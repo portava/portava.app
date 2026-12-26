@@ -139,7 +139,7 @@ function makeView(evidence: { present: ReadonlySet<string>; unverifiable: Readon
 }
 
 /**
- * Read the evidence `rows` need (at most three reads, none when no row is a
+ * Read the evidence `rows` need (at most four reads, none when no row is a
  * presence stamp with a re-checkable source) and return the view.
  *
  * Never throws: a read that throws is an unreadable table, and its rows'

@@ -517,37 +517,37 @@ router.get("/users/:username/passport/postcards", async (req, res) => {
     return;
   }
 
-  let { data: postcards, error: postcardErr } = await sc
-    .from("passport_postcards")
-    .select(PUBLIC_POSTCARD_COLUMNS)
-    .eq("user_id", profile.id)
-    .eq("status", "active")
-    .eq("visibility", "public")
-    .order("pinned_at", { ascending: false, nullsFirst: false })
-    .order("created_at", { ascending: false })
-    .limit(50);
-
-  if (postcardErr && (postcardErr as any).code === "42703") {
-    const fb = await sc
+  // Others get the copies whose post is out for everybody now (lib/postcardRelease). What is left out does not
+  // use up the length of the wall: it is read on until it is full or there is nothing more.
+  const WALL = 50; const postcards: any[] = []; const placeWithheldPostIds = new Set<string>();
+  for (let from = 0, more = true; more && postcards.length < WALL; from += WALL) {
+    const part = (query: any) => (from === 0 ? query.limit(WALL) : query.range(from, from + WALL - 1));
+    let page = await part(sc
+      .from("passport_postcards")
+      .select(PUBLIC_POSTCARD_COLUMNS)
+      .eq("user_id", profile.id).eq("status", "active").eq("visibility", "public")
+      .order("pinned_at", { ascending: false, nullsFirst: false })
+      .order("created_at", { ascending: false }).order("id"));
+    if (page.error?.code === "42703") page = await part(sc
       .from("passport_postcards")
       .select(PUBLIC_POSTCARD_COLUMNS_FALLBACK)
-      .eq("user_id", profile.id)
-      .eq("status", "active")
-      .eq("visibility", "public")
-      .order("created_at", { ascending: false })
-      .limit(50);
-    postcards = fb.data as any;
-    postcardErr = fb.error;
+      .eq("user_id", profile.id).eq("status", "active").eq("visibility", "public")
+      .order("created_at", { ascending: false }).order("id"));
+    if (page.error) {
+      req.log.error({ err: page.error }, "Failed to list public postcards");
+      sendError(res, "db_error", page.error.message);
+      return;
+    }
+    const rows: any[] = page.data ?? []; const ids = rows.map((r) => r.post_id);
+    if (isMe) { postcards.push(...rows); break; }
+    const [placeWithheld, notOut] = await Promise.all([postcardPostIdsWithPlaceWithheld(sc, ids, viewerId), postsNotOut(sc, ids)]);
+    for (const id of placeWithheld) placeWithheldPostIds.add(id);
+    postcards.push(...rows.filter((r) => !notOut.ids.has(r.post_id))); more = rows.length === WALL && !notOut.unread;
   }
-
-  if (postcardErr) {
-    req.log.error({ err: postcardErr }, "Failed to list public postcards");
-    sendError(res, "db_error", postcardErr.message);
-    return;
-  }
+  postcards.length = Math.min(postcards.length, WALL);
 
   // Batch-fetch structured media for all returned postcards (fail-open)
-  const postIds = (postcards ?? []).map((r: any) => r.post_id).filter(Boolean) as string[];
+  const postIds = postcards.map((r: any) => r.post_id).filter(Boolean) as string[];
   let publicMediaByPostId: Record<string, any[]> = {};
   if (postIds.length > 0) {
     try {
@@ -563,8 +563,8 @@ router.get("/users/:username/passport/postcards", async (req, res) => {
     } catch { /* fail-open: missing media is better than a 500 */ }
   }
 
-  const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, postIds, viewerId); const notOut = isMe ? new Set<string>() : await postcardPostIdsNotOut(sc, postIds); res.status(200).json({ // census-media §43: the postcard's venue is a copy made at create; whether a non-owner may see it is decided NOW, from its post's current mode
-    postcards: (postcards ?? []).filter((r: any) => !notOut.has(r.post_id)).map((r) => ({
+  res.status(200).json({ // census-media §43: the postcard's venue is a copy made at create; whether a non-owner may see it is decided NOW, from its post's current mode
+    postcards: postcards.map((r) => ({
       ...(isMe ? mapPostcard(r, false) : postcardForViewer(mapPostcard(r, false), placeWithheldPostIds)),
       media: buildMediaArray(publicMediaByPostId[r.post_id] ?? []),
     })),
@@ -2110,15 +2110,4 @@ async function signedOutContext(sc: SupabaseClient, ownerId: string, viewerId: s
 }
 import { isRestrictionRowInForce } from "../lib/accountStateGate.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-
-/**
- * The postcards that nobody but the owner may see yet: the copy is written when
- * the post is made, also when that post still waits until its author has left,
- * or was made private while it waited. Unreadable: all of them.
- */
-async function postcardPostIdsNotOut(sc: any, postIds: readonly string[]): Promise<Set<string>> {
-  if (postIds.length === 0) return new Set();
-  const { data, error } = await sc.from("posts").select("id, post_status, visibility").in("id", [...new Set(postIds)]);
-  if (error) return new Set(postIds);
-  return new Set(((data as any[]) ?? []).filter((post) => (post.post_status ?? "published") !== "published" || post.visibility === "private").map((post) => String(post.id)));
-}
+import { postsNotOut } from "../lib/postcardRelease.js";

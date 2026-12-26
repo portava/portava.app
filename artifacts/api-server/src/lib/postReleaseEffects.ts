@@ -1,14 +1,14 @@
 /**
- * What other people learn from a post being published: the stamp of a city that
- * was visited, and the notices of those who are mentioned. A post that waits
- * must not tell either before it is out, so every way out ends in afterRelease:
- * the publisher, "release now", a change of its privacy, and a moderator.
+ * What other people learn from a post being published: the stamps that it earns
+ * its author, and the notices of those who are mentioned. A post that waits or is
+ * private must not tell either before it is out, so every way out ends in afterRelease:
+ * the publisher, "release now", a change of privacy or audience, and a moderator.
  *
  * Everything here may be repeated. A city or milestone stamp is given once, a
  * tag is one row per post and person, and nobody is told twice.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isTableAbsentError } from "./tableAbsence.js";
+import { isTableAbsentError } from "./tableAbsence.js"; import { postsNotReleased } from "./postcardRelease.js";
 import { upsertCityStamp } from "./stampHelper.js";
 import { evaluateAndAwardCriteria } from "./stamps/criteria/index.js";
 import { awardStamp } from "../services/passport/StampAwardEngine.js";
@@ -31,9 +31,9 @@ export async function awardVerifiedCity(sc: SupabaseClient, visit: Visit, log: L
 }
 
 async function awardMilestones(sc: SupabaseClient, { userId, postId, city, country }: Visit): Promise<void> {
-  const { data: postcardRows } = await sc.from("passport_postcards")
-    .select("location_city, location_country").eq("user_id", userId).eq("stamp_eligible", true);
-  const rows = (postcardRows ?? []) as { location_city: string | null; location_country: string | null }[];
+  const { data: cards } = await sc.from("passport_postcards").select("post_id, location_city, location_country").eq("user_id", userId).eq("stamp_eligible", true);
+  const waiting = await postsNotReleased(sc, (cards ?? []).map((card) => card.post_id)); // those count when they are published
+  const rows = ((cards ?? []) as { post_id: string; location_city: string | null; location_country: string | null }[]).filter((card) => !waiting.ids.has(card.post_id));
   const distinct = (values: (string | null)[]) => new Set(values.map((one) => (one ?? "").toLowerCase().trim()).filter(Boolean)).size;
   const slugs = [
     ...(distinct(rows.map((row) => row.location_city)) >= 1 ? ["city_explorer"] : []),
@@ -98,16 +98,17 @@ export async function tellMentioned(
 export async function afterRelease(sc: SupabaseClient, postId: string, log: Log): Promise<void> {
   try {
     const [found, cards, links] = await Promise.all([
-      sc.from("posts").select("id, author_id, status, post_status, content, location_city, location_country, postcard_draft_state" as never).eq("id", postId).maybeSingle(),
+      sc.from("posts").select("id, author_id, status, post_status, visibility, category, media_count, media_urls, content, location_city, location_country, postcard_draft_state" as never).eq("id", postId).maybeSingle(),
       sc.from("passport_postcards").select("id, stamp_eligible, stamp_revoked").eq("post_id", postId).maybeSingle(),
       sc.from("post_entity_mentions").select("start_char, end_char").eq("post_id", postId),
     ]);
     if (found.error) throw found.error;
     const post = found.data as any, card = cards.data as any;
-    if (!post || post.status !== "active" || post.post_status !== "published") return;
+    if (!post || post.status !== "active" || post.post_status !== "published" || post.visibility === "private") return; // a private one: when it is opened
     if (card?.stamp_eligible === true && card.stamp_revoked !== true && post.location_city) {
       await awardVerifiedCity(sc, { userId: post.author_id, postId, postcardId: card.id, city: post.location_city, country: post.location_country ?? null }, log);
     }
+    await awardPosting(sc, post, !!card, log);
     // An unread link could be taken for the handle of a person who is called like the place.
     // Without the table (4375) no post could be published with a link: there are none.
     if (links.error && !isTableAbsentError(links.error) && links.error.code !== "SCHEMA_MISSING") throw links.error;
@@ -118,3 +119,29 @@ export async function afterRelease(sc: SupabaseClient, postId: string, log: Log)
     log?.warn?.({ err, postId }, "the stamps and notices of a released post could not be given");
   }
 }
+
+/**
+ * The stamps for posting itself: the first post, the tenth, the first postcard.
+ * They name no place, but others see them, and when they were earned. A post
+ * that is out at once earns them where it is made (routes/posts.ts); one from the
+ * postcard composer, or written by a visit to a hidden gem, never did. Never throws.
+ */
+async function awardPosting(sc: SupabaseClient, post: any, hasPostcard: boolean, log: Log): Promise<void> {
+  if (post.postcard_draft_state || post.category === "hidden_gem_checkin") return;
+  const tell = async (sourceType: "posts" | "postcards", params: Record<string, string>) => {
+    const row = await new NotificationService(sc).create({ userId: post.author_id, eventType: "passport.stamp_earned", sourceType, sourceId: post.id, params });
+    if (row) await new NotificationRouter(sc).route(row);
+  };
+  try {
+    if (hasPostcard) {
+      const first = await awardStamp(sc, placelessAward({ userId: post.author_id, definitionSlug: "first_postcard", sourceType: "postcards", sourceId: post.id }));
+      if (first.awarded) await tell("postcards", { location: FIRST_POSTCARD_STAMP_LOCATION_TEXT });
+    }
+    const { awardSocialPostStamps } = await import("../routes/posts.js"); // asked for here: that file imports this one
+    const slugs = await awardSocialPostStamps(sc, post.author_id, post.id, post.media_count > 0 || (post.media_urls ?? []).length > 0);
+    if (slugs.length > 0) await tell("posts", { stamps: slugs.join(","), count: String(slugs.length) });
+  } catch (err) {
+    log?.warn?.({ err, postId: post.id }, "the stamps for posting could not be given");
+  }
+}
+import { FIRST_POSTCARD_STAMP_LOCATION_TEXT, placelessAward } from "../services/passport/nonPresenceStampAwards.js";
