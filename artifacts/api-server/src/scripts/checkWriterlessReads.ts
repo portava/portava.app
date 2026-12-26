@@ -244,7 +244,7 @@ export const KNOWN_WRITERLESS_READS: Record<
   safety_cases: { readers: 2, classification: "external-seed", note: "Written by safety_case_propose() in safety_review.sql (src/test/db/proposals), called with rpc. The switch in front of it is off." },
   account_ending_notices: { readers: 1, classification: "external-seed", note: "Written by account_ending_notice_give() in safety_review.sql (src/test/db/proposals), called with rpc. The switch in front of it is off." },
   guide_eligibility: { readers: 1, classification: "external-seed", note: "Written by guide_eligibility_decide() in market_sellers.sql (src/test/db/proposals), called with rpc. The switch in front of it is off." },
-  legal_holds: { readers: 1, classification: "external-seed", note: "Written by legal_hold_place() in records_and_requests.sql (src/test/db/proposals), called with rpc. The switch in front of it is off." },
+  legal_holds: { readers: 2, classification: "external-seed", note: "Written by legal_hold_place() in records_and_requests.sql (src/test/db/proposals), called with rpc. The switch in front of it is off." },
   retention_failures: { readers: 1, classification: "external-seed", note: "Written by retention_failed() in records_and_requests.sql (src/test/db/proposals), called with rpc. The switch in front of it is off." },
   child_safety_contacts: { readers: 1, classification: "human-allowlist", note: "The current contact of each authority, written by the owner of the database by hand after somebody confirmed it (child_safety.sql). Empty until then, and the page says so." },
 };

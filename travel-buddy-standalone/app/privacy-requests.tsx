@@ -9,6 +9,7 @@ import { AppHeader } from '../src/components/ui/AppHeader.tsx';
 import { FormScrollView } from '../src/components/ui/FormScrollView.tsx';
 import { useSession } from '../src/context/SessionContext.tsx';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
+import { errorCopy } from '../src/lib/errorCopy.ts';
 import { myPrivacyRequests, REQUEST_KINDS, sendPrivacyRequest, type MyRequests, type RequestKind } from '../src/services/fiveMarkets.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../src/services/messagingOwnerRequest.ts';
 import { color, radius, space, type as t } from '../src/theme/tokens.ts';
@@ -25,12 +26,12 @@ function Mine({ bottom }: { bottom: number }) { const [owner] = useState(capture
 function Requests({ owner, bottom }: { owner: MessagingOwnerRequest; bottom: number }) {
   const alive = useRef(true), busy = useRef(false), context = { owner, isCurrent: () => alive.current };
   const [list, setList] = useState<MyRequests | null>(null), [failed, setFailed] = useState<string | null>(null), [kind, setKind] = useState<RequestKind | null>(null), [words, setWords] = useState(''), [working, setWorking] = useState(false), [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null);
-  async function load() { setFailed(null); const result = await myPrivacyRequests(context); if (!alive.current) return; if (result.ok) setList(result.data); else setFailed(result.message); }
+  async function load() { setFailed(null); const result = await myPrivacyRequests(context); if (!alive.current) return; if (result.ok) setList(result.data); else setFailed(errorCopy(result.message, 'Your requests could not be loaded. Try again.')); }
   useEffect(() => { alive.current = true; void load(); return () => { alive.current = false; }; }, []);
   async function send() {
     if (!kind || busy.current) return; busy.current = true; setWorking(true); setError(null); setNotice(null);
     const result = await sendPrivacyRequest(kind, words.trim(), context); if (!alive.current) return; busy.current = false; setWorking(false);
-    if (!result.ok) { setError(result.message); return; }
+    if (!result.ok) { setError(errorCopy(result.message, 'It could not be sent. Look at the list before you try again.')); return; }
     setNotice(`We received it. Reference ${result.data.reference}. You hear from us by ${day(result.data.answerBy)}, and it is done by ${day(result.data.doneBy)}.`); setKind(null); setWords(''); void load();
   }
   if (failed) return <AdminError message={failed} onRetry={() => { void load(); }} />; if (!list) return <AdminLoading />;

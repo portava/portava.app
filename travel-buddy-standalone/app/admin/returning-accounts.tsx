@@ -38,7 +38,7 @@ const EMPTY = { reason: '', facts: '', corroboration: '', features: [] as string
 
 function List({ owner }: { owner: MessagingOwnerRequest }) {
   const alive = useRef(true), asked = useRef(0), busy = useRef(false);
-  const [cases, setCases] = useState(false), [state, setState] = useState<'open' | 'decided'>('open'), [rows, setRows] = useState<ReturningAccount[]>([]), [page, setPage] = useState(1), [more, setMore] = useState(false);
+  const [cases, setCases] = useState(false), [loadedAt, setLoadedAt] = useState(0), [state, setState] = useState<'open' | 'decided'>('open'), [rows, setRows] = useState<ReturningAccount[]>([]), [page, setPage] = useState(1), [more, setMore] = useState(false);
   const [works, setWorks] = useState<'yes' | 'off' | 'no_key'>('yes'), [loading, setLoading] = useState(true), [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null), [form, setForm] = useState(EMPTY), [saving, setSaving] = useState(false);
   const session = { owner, isCurrent: () => alive.current };
@@ -50,14 +50,14 @@ function List({ owner }: { owner: MessagingOwnerRequest }) {
     setLoading(false);
     if (!result.ok) { setError(staffErrorCopy(result.error, 'The list could not be loaded.')); return; }
     setRows(before => at === 1 ? result.data.accounts : [...new Map([...before, ...result.data.accounts].map(row => [row.id, row])).values()]);
-    setPage(at); setMore(result.data.more); setWorks(!result.data.enabled ? 'off' : result.data.ready ? 'yes' : 'no_key');
+    setLoadedAt(Date.now()); setPage(at); setMore(result.data.more); setWorks(!result.data.enabled ? 'off' : result.data.ready ? 'yes' : 'no_key');
   }
   useEffect(() => { alive.current = true; void load('open'); return () => { alive.current = false; }; }, []);
   const show = (of: 'open' | 'decided') => { if (busy.current) return; setCases(false); setState(of); setRows([]); setPicked(null); setNotice(null); void load(of); };
   const pick = (next: Picked | null) => { if (busy.current) return; setPicked(next); setForm(EMPTY); setError(null); setNotice(null); };
 
   const days = /^\d{1,2}$/.test(form.days) ? Number(form.days) : 0, long = (text: string) => text.trim().length >= SHORTEST;
-  const complete = picked !== null && long(form.reason) && (picked.decision !== 'restrict' || long(form.facts) && long(form.corroboration) && form.features.length > 0 && days >= 1 && days <= 14 && form.read && (form.urgent || picked.row.explained_at !== null || askedLongAgo(picked.row)));
+  const complete = picked !== null && long(form.reason) && (picked.decision !== 'restrict' || long(form.facts) && long(form.corroboration) && form.features.length > 0 && days >= 1 && days <= 14 && form.read && (form.urgent || picked.row.explained_at !== null || askedLongAgo(picked.row, loadedAt)));
   async function confirm() {
     if (!picked || !complete || busy.current) return;
     busy.current = true; setSaving(true); setError(null); setNotice(null); const { row, decision } = picked;
@@ -97,7 +97,7 @@ function List({ owner }: { owner: MessagingOwnerRequest }) {
         {FEATURES.map(({ value, label }) => box(label, form.features.includes(value), () => setForm(was => ({ ...was, features: was.features.includes(value) ? was.features.filter(each => each !== value) : [...was.features, value] }))))}
         {field('Days, 14 at most', form.days, days => setForm(was => ({ ...was, days })), false)}
         {box('I have read the earlier ruling', form.read, () => setForm(was => ({ ...was, read: !was.read })))}
-        <Text style={a.meta}>{picked.row.explanation ? `The person says: ${picked.row.explanation}` : askedLongAgo(picked.row) ? 'The person was asked and did not answer within 72 hours.' : 'The person has not answered. Ask first, unless it is urgent.'}</Text>
+        <Text style={a.meta}>{picked.row.explanation ? `The person says: ${picked.row.explanation}` : askedLongAgo(picked.row, loadedAt) ? 'The person was asked and did not answer within 72 hours.' : 'The person has not answered. Ask first, unless it is urgent.'}</Text>
         {box('It is urgent, there was no time to ask', form.urgent, () => setForm(was => ({ ...was, urgent: !was.urgent })))}
       </> : null}
       <View style={a.row}>
@@ -126,10 +126,10 @@ const NEW = { userId: '', market: '', offence: '', finding: '', authority: '', e
 type Step = { row: SafetyCase; what: 'confirm' | 'overturned' | 'mistaken_identity' } | { ban: OldBan };
 function Cases({ owner }: { owner: MessagingOwnerRequest }) {
   const alive = useRef(true), busy = useRef(false), session = { owner, isCurrent: () => alive.current };
-  const [rows, setRows] = useState<SafetyCase[] | null>(null), [bans, setBans] = useState<OldBan[]>([]), [enabled, setEnabled] = useState(true), [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null), [step, setStep] = useState<Step | null>(null), [note, setNote] = useState(''), [making, setMaking] = useState(false), [form, setForm] = useState(NEW), [saving, setSaving] = useState(false);
+  const [rows, setRows] = useState<SafetyCase[] | null>(null), [loadedAt, setLoadedAt] = useState(0), [bans, setBans] = useState<OldBan[]>([]), [enabled, setEnabled] = useState(true), [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null), [step, setStep] = useState<Step | null>(null), [note, setNote] = useState(''), [making, setMaking] = useState(false), [form, setForm] = useState(NEW), [saving, setSaving] = useState(false);
   async function load() {
     const [proposed, active, old] = await Promise.all([listSafetyCases('proposed', session), listSafetyCases('active', session), listBansToReview(session)]); if (!alive.current) return;
-    if (!proposed.ok || !active.ok || !old.ok) { setError('The cases could not be loaded.'); return; } setError(null); setEnabled(proposed.data.enabled); setRows([...proposed.data.cases, ...active.data.cases]); setBans(old.data.bans);
+    if (!proposed.ok || !active.ok || !old.ok) { setError('The cases could not be loaded.'); return; } setError(null); setEnabled(proposed.data.enabled); setRows([...proposed.data.cases, ...active.data.cases]); setBans(old.data.bans); setLoadedAt(Date.now());
   }
   useEffect(() => { alive.current = true; void load(); return () => { alive.current = false; }; }, []);
   async function run(act: () => ReturnType<typeof confirmSafetyCase>, done: string) {
@@ -153,13 +153,14 @@ function Cases({ owner }: { owner: MessagingOwnerRequest }) {
     {rows === null && !error ? <AdminLoading /> : null}{rows?.length === 0 ? <AdminEmpty message="There is no case." /> : null}
     {rows?.map(row => <View key={row.case_ref} style={a.card} testID={`case-${row.case_ref}`}>
       <Text style={a.cardTitle}>{row.case_ref} · {offenceLabel(row.offence)} · {row.state === 'proposed' ? 'waits for a second person' : `matched until ${day(row.expires_at)}`}</Text><Text style={a.meta}>{row.finding} By: {row.authority}. Evidence: {row.evidence_ref}. Decided on {day(row.decided_at)}.</Text>
-      {row.state === 'active' && row.review_due_at ? <Text style={Date.parse(row.review_due_at) - Date.now() < 14 * 86_400_000 ? a.formError : a.meta}>Somebody has to look again by {day(row.review_due_at)}. Otherwise it ends.</Text> : null}
+      {row.state === 'active' && row.review_due_at ? <Text style={Date.parse(row.review_due_at) - loadedAt < 14 * 86_400_000 ? a.formError : a.meta}>Somebody has to look again by {day(row.review_due_at)}. Otherwise it ends.</Text> : null}
       <View style={a.row}>{row.proposed_by_me ? <Text style={a.meta}>You proposed it. Somebody else has to look.</Text> : <AdminButton label={row.state === 'proposed' ? 'Confirm' : 'Looked at again'} disabled={saving} testID={`confirm-${row.case_ref}`} onPress={() => { setStep({ row, what: 'confirm' }); setNote(''); setMaking(false); }} />}
         <AdminButton label="The ruling was wrong" disabled={saving} testID={`overturned-${row.case_ref}`} onPress={() => setStep({ row, what: 'overturned' })} /><AdminButton label="It was somebody else" disabled={saving} testID={`mistaken-${row.case_ref}`} onPress={() => setStep({ row, what: 'mistaken_identity' })} /></View>
     </View>)}
   </>;
 }
-const askedLongAgo = (row: ReturningAccount) => row.asked_at !== null && Date.now() - Date.parse(row.asked_at) >= 72 * 3_600_000;
+/** `now`: when the list was loaded. The server counts for itself. */
+const askedLongAgo = (row: ReturningAccount, now: number) => row.asked_at !== null && now - Date.parse(row.asked_at) >= 72 * 3_600_000;
 const day = (at: string) => new Date(at).toLocaleDateString();
 const nameOfBan = (ban: OldBan) => (ban.handle ? `@${ban.handle}` : `${ban.user_id.slice(0, 8)}…`);
 const nameOf = (row: ReturningAccount) => row.display_name ?? (row.handle ? `@${row.handle}` : `${row.user_id.slice(0, 8)}…`);

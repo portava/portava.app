@@ -12,6 +12,7 @@ import { AdminButton } from '../src/components/admin/AdminConsoleParts.tsx';
 import { AppHeader } from '../src/components/ui/AppHeader.tsx';
 import { FormScrollView } from '../src/components/ui/FormScrollView.tsx';
 import { useSession } from '../src/context/SessionContext.tsx';
+import { errorCopy } from '../src/lib/errorCopy.ts';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import { answerQuestion, askWithoutCase, callLines, MARKET_NAMES, mySafety, objectToMine, objectToRestriction, reviewStatus, type Asked, type Call, type MarketCode, type OwnSafety, type ReviewStatus } from '../src/services/fiveMarkets.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../src/services/messagingOwnerRequest.ts';
@@ -30,7 +31,7 @@ export default function SafetyReviewScreen() {
   async function run<T>(ask: () => Promise<{ ok: true; data: T } | { ok: false; message: string; call?: Call }>, done: (data: T) => void) {
     if (busy.current) return; busy.current = true; setWorking(true); setError(null);
     const result = await ask(); busy.current = false; setWorking(false);
-    if (result.ok) done(result.data); else { setError(result.message); setNumbers(result.call ?? null); }
+    if (result.ok) done(result.data); else { setError(errorCopy(result.message, 'It could not be sent. Check your connection and try again.')); setNumbers(result.call ?? null); }
   }
   const send = () => run(() => (kind === 'case' ? objectToRestriction(caseNumber.trim(), code.trim(), words.trim()) : askWithoutCase(kind, contact.trim(), words.trim(), country ?? undefined)), data => { setSent(data); setNumbers(data.call ?? null); setWords(''); });
   const pick = (value: Kind) => { if (busy.current) return; setKind(value); setError(null); setSent(null); setStatus(null); setNumbers(null); };
@@ -71,12 +72,12 @@ function Mine() { const [owner] = useState(captureMessagingOwnerRequest); return
 function OwnList({ owner }: { owner: MessagingOwnerRequest }) {
   const alive = useRef(true), busy = useRef(false), context = { owner, isCurrent: () => alive.current };
   const [mine, setMine] = useState<OwnSafety | null>(null), [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null), [open, setOpen] = useState<string | null>(null), [words, setWords] = useState(''), [working, setWorking] = useState(false);
-  async function load() { const result = await mySafety(context); if (!alive.current) return; if (result.ok) { setMine(result.data); setError(null); } else setError(result.message); }
+  async function load() { const result = await mySafety(context); if (!alive.current) return; if (result.ok) { setMine(result.data); setError(null); } else setError(errorCopy(result.message, 'What is restricted could not be loaded. The form below still works.')); }
   useEffect(() => { alive.current = true; void load(); return () => { alive.current = false; }; }, []);
   async function send(id: string, question: boolean) {
     if (busy.current || words.trim().length < 10) return; busy.current = true; setWorking(true); setError(null); setNotice(null);
     const result = question ? await answerQuestion(id, words.trim(), context) : await objectToMine(id, words.trim(), context); if (!alive.current) return; busy.current = false; setWorking(false);
-    if (!result.ok) { setError(result.message); return; } setNotice(question ? 'Thank you. A person reads it.' : 'We received your objection. A person looks at it within 24 hours.'); setOpen(null); setWords(''); void load();
+    if (!result.ok) { setError(errorCopy(result.message, 'It could not be sent. Try again.')); return; } setNotice(question ? 'Thank you. A person reads it.' : 'We received your objection. A person looks at it within 24 hours.'); setOpen(null); setWords(''); void load();
   }
   const field = (id: string, label: string, question: boolean) => (open === id ? <>
     <TextInput accessibilityLabel={label} placeholder={label} value={words} onChangeText={setWords} multiline editable={!working} maxLength={3000} style={[s.input, s.words]} />

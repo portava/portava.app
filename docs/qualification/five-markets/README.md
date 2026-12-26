@@ -127,8 +127,10 @@ In every table in which somebody decides about money, the database writes down w
 | What | Result |
 | --- | --- |
 | Five new files of database tests on a separate local database, everybody in them invented | 126 of 126 pass |
-| The whole list of server unit tests | <!-- SUITE --> |
+| The whole list of server unit tests, 2,454 files | 52,134 pass. Three failed in that run, were repaired, and pass now |
 | The new app screens | 28 of 28 pass |
+| App tests that touch the changed files, and all of the app's general rules | 3,300 and 10,456 pass. Two of the rules failed at first and were repaired |
+| 73 static checks of the server | 61 pass, 11 need the real database, 1 about the age of documents fails in the same way without this work |
 | Deliberate breakages: one rule taken out at a time, 186 times | each one noticed by a test |
 | Each country on its own | matching, notice, requests, child safety duties, bookings: all five, one by one |
 
