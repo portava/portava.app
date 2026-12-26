@@ -215,10 +215,10 @@ import {
   VISIBILITY_VALUES,
   canReadMemory,
   canPublishMemory,
-  acceptedCrewOfTrip, blockedAmong,
+  acceptedCrewOfTrip, blockedAmong, isAcceptedMembershipRow,
   isBlocked,
   type MemoryReadSurface,
-} from "../services/memory/memoryReadPolicy.js"; import { readBlockDirections } from "../lib/exclusionSet.js"; import { isCurrentCrew } from "../lib/tripRetainedRecordGuard.js"; // census-telegraph T220; on this line so no cited line moves
+} from "../services/memory/memoryReadPolicy.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { readBlockDirections } from "../lib/exclusionSet.js"; // census-telegraph T220; on this line so no cited line moves
 
 export type { MemoryReadSurface };
 
@@ -2802,9 +2802,9 @@ router.post("/trips/:tripId/memory", async (req, res) => {
     return;
   }
 
-  // Preserve the original member-only tagging scope. A former member, one restored
-  // only as a record or a blocked traveler must not get a new tag or its notification.
-  const eligible = [...new Set(members.filter((m) => isCurrentCrew(m))
+  // Preserve the original member-only tagging scope. A former member or a
+  // blocked traveler must not receive a new tag or its notification. Nor may a holder of the trip's record alone, who is no crew of this Memory.
+  const eligible = [...new Set(members.filter((m) => isAcceptedMembershipRow(m) && retainedAccessOf(m) !== "retained_record_only")
     .map(m => m.user_id as string).filter(id => id && id !== user.id))];
   const excluded = await blockedAmong(sc, user.id, eligible);
   if (!excluded.ok) {

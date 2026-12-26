@@ -368,6 +368,52 @@ describe("Off-app solicitation detection — messaging route", () => {
     assert.ok(warnings.length >= 1, "'pay me directly' should trigger warning");
   });
 
+  // The words and what must not be taken for them: policyWordsLanguages.test.ts. Here: what follows is the same.
+  const warnings = () => state.bookingEvents.filter((e) => e.event === "off_app_solicitation_warning");
+  for (const body of [
+    "Zalo của mình là 0900 000 000, mình nói chuyện bên đó nhé.",
+    "Ban tra tien truc tiep cho minh nhe.",
+    "ادفع لي خارج التطبيق.",
+    "كلمني على الواتساب.",
+  ]) {
+    it(`Vietnamese and Arabic: the message goes through and one warning is stored: ${body}`, async () => {
+      const r = await sendBuddyMessage(body);
+      assert.equal(r.status, 201, JSON.stringify(r.body));
+      await new Promise((res) => setTimeout(res, 80));
+      assert.deepEqual(state.messages.map((m) => m.body), [body]);
+      assert.deepEqual(warnings().map((w) => [w.actor_user_id, w.booking_id, w.metadata.excerpt, w.metadata.visibility]), [[BUDDY_USER, BOOKING_ID, body, "admin_only"]]);
+      assert.doesNotMatch(JSON.stringify(r.body), /off_app|warning/, "the Buddy is not told");
+    });
+  }
+
+  it("Vietnamese and Arabic: the same words from the traveller store no warning", async () => {
+    for (const body of ["Zalo của mình là 0900 000 000.", "كلمني على الواتساب."]) {
+      assert.equal((await sendTravelerMessage(body)).status, 201);
+    }
+    await new Promise((res) => setTimeout(res, 80));
+    assert.equal(state.messages.length, 2);
+    assert.equal(warnings().length, 0);
+  });
+
+  it("Vietnamese and Arabic: ordinary messages of the Buddy store no warning", async () => {
+    const bodies = ["Đến nơi thì nhắn mình, mình đợi bên ngoài.", "Phần còn lại bạn trả tiền mặt khi gặp nhé.", "الدفع مباشرة إلى المطعم.", "راسلني هنا في التطبيق عند وصولك."];
+    for (const body of bodies) assert.equal((await sendBuddyMessage(body)).status, 201);
+    await new Promise((res) => setTimeout(res, 80));
+    assert.deepEqual(state.messages.map((m) => m.body), bodies);
+    assert.equal(warnings().length, 0);
+  });
+
+  it("the third such message opens one case, whatever the language of each, and the Buddy is not suspended", async () => {
+    for (const body of ["Just text my whatsapp.", "Nhắn mình qua Zalo nhé.", "ادفع لي خارج التطبيق."]) {
+      assert.equal(state.policyFlags.length, 0, `a case before the third message: ${body}`);
+      assert.equal((await sendBuddyMessage(body)).status, 201);
+      await new Promise((res) => setTimeout(res, 80));
+    }
+    assert.equal(warnings().length, 3);
+    assert.deepEqual(state.policyFlags.map((f) => [f.category, f.flagged_user_id, f.booking_id]), [["off_app_solicitation", BUDDY_USER, BOOKING_ID]]);
+    assert.equal(state.buddyProfiles[BUDDY_PROF].status, "active");
+  });
+
   it("no warning when thread has no linked buddy booking", async () => {
     state.bookings = {};
     const r = await sendBuddyMessage("I can cashapp you the payment, no app needed.");

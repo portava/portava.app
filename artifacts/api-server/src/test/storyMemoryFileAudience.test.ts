@@ -163,6 +163,8 @@ const AUDIENCE: Record<string, { row: Row; people: Person[] }> = {
   custom: { row: { allowed_user_ids: [PEOPLE.follower, PEOPLE.stranger, PEOPLE.blockedByOwner] }, people: ["owner", "stranger", "follower"] },
 };
 const STORY_AUDIENCE = { ...AUDIENCE, close_friends: { row: { close_friends_only: true }, people: ["owner", "closeFriend"] as Person[] } };
+/** A memory has no close friends, and an audience of nobody. Its crew is the crew of a story:
+ *  who only holds the record of the ended trip is in neither. */
 const MEMORY_AUDIENCE = {
   ...AUDIENCE,
   only_me: { row: { allowed_user_ids: [PEOPLE.friend] }, people: ["owner"] as Person[] },

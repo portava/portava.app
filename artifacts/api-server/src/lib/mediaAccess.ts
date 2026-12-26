@@ -307,7 +307,7 @@ async function decide(
   sc: SupabaseClient,
   viewerId: string,
   bucket: string,
-  path: string,
+  path: string, shownInReview: boolean = false,
 ): Promise<boolean> {
   if (retainedObjectPath(path)) return false;
   // ── profile-media: avatars and cover photos ────────────────────────────────
@@ -484,7 +484,7 @@ async function decide(
     const blocked = await fetchBlockedSet(sc, viewerId);
     if (blocked === null) return false;
     if (blocked.has(owner)) return false;
-  }
+  } if (shownInReview) return moderationRows.every((row) => row.processing_status === "ready"); // authorizeReviewPhoto, foot of file; a file that is still being prepared may hold what the camera wrote into it (3a)
 
   const publicUrl = publicUrlFor(bucket, path);
   if (!publicUrl) return false;
@@ -1302,3 +1302,14 @@ async function passportMemoryOpens(sc: SupabaseClient, owner: string, viewerId: 
 }
 
 import type { MemoryRow } from "../services/passport/PassportPrivacyGuard.js";
+
+/**
+ * May this person see a file as the photo of a review? The caller has found that they may read the review, and that the
+ * file is its author's (lib/reviewPhotos.ts). What closes a file for everybody else closes it here too: moderation, a
+ * deletion, a block between the two, an account that is not in use. It is a question of its own, because the answer of
+ * authorizeMediaAccess to the same file stays no: the address of the file names the author of an anonymous review.
+ */
+export async function authorizeReviewPhoto(sc: SupabaseClient, viewerId: string, bucket: string, path: string): Promise<boolean> {
+  if (retainedObjectPath(path) || !isExactObjectPath(bucket, path)) return false;
+  return await mediaAccountAllowsAccess(sc, viewerId) && await decide(sc, viewerId, bucket, path, true);
+}

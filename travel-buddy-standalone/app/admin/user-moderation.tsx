@@ -344,7 +344,7 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
             <View style={s.section}>
               <Text style={s.sectionTitle}>Moderation actions</Text>
               <View style={s.actionsWrap}>
-                {ACTIONS.filter(def => def.slug !== 'reactivate-profile' || (profile?.account_status === 'deactivated' && summary?.accountStates.every(state => state.state !== 'deactivated' || Boolean(state.id)))).filter((def) => !reportId || REPORT_ACTIONS.includes(def.slug)).map((def) => (
+                {ACTIONS.filter(def => def.slug !== 'reactivate-profile' || (profile?.account_status === 'deactivated' && summary?.accountStates.every(state => state.state !== 'deactivated' || Boolean(state.id)))).filter((def) => !reportId || REPORT_ACTIONS.includes(def.slug)).filter((def) => !(summary.ownAccount && def.slug === 'restore')).map((def) => (
                   <Pressable
                     key={def.slug}
                     style={[s.actionChip, def.destructive && s.actionChipDestructive]}

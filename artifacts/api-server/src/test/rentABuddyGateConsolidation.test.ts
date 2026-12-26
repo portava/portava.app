@@ -574,7 +574,7 @@ describe("rent_buddy_city_restrictions changes booking-gate behaviour", () => {
       id: "cr-1", city: "Miami", category: null,
       require_public_meetup: true, disable_deposit_cash: false, require_full_in_app: false,
     }];
-    const blocked = await directBooking({ meetupLocation: "come to my room" });
+    const blocked = await directBooking({ meetupLocation: "my flat" });
     assert.equal(blocked.status, 400, JSON.stringify(blocked.body));
     assert.equal(blocked.body.error, "public_meetup_required");
     assert.equal(state.insertedBookings.length, 0, "no booking row should be created");
@@ -1029,5 +1029,60 @@ describe("RAB marketplace product entry points",()=>{
     const content={title:"Museum walk",audience:"Visitors",market:"Fixture",service:"culture",hours:1,feeMinor:4000,capacity:2,itinerary:["Museum"],meeting:"Square",includes:[],excludes:["Admission"],addons:[],transport:"Walk",accessibility:"Lift",fallback:"Gallery"};
     const r=await req("POST",root+"/studio",{series:"45454545-4545-4454-8454-454545454545",edition:0,action:"save",content});
     assert.equal(r.status,200);assert.equal(r.body.data.edition,1);assert.equal(calls[0][1].p_actor,TRAVELER_ID);assert.deepEqual(calls[0][1].p_body,content);
+  });
+});
+
+// ── Gate: the meeting place has to be public ───────────────────────────────────
+// `new_buddy_public_only` is true for every Buddy (DDL default, no writer), so an
+// ordinary booking may not name a private place. The route tested the CITY for it.
+// Each case ends with a public place being taken, so a gate that refuses
+// everything fails here too. The short request is in rentABuddySpecParity.test.ts.
+
+const PRIVATE_PLACES: unknown[] = [
+  "my apartment", "my flat", "My house", "a private apartment", "Come to my room", "The hotel room, floor 3", "my\n apartment", "my\0 apartment",
+  { type: "private" }, { type: "public", name: "my apartment" }, ["my apartment"],
+];
+
+describe("a private meeting place is refused, and nothing is stored", () => {
+  beforeEach(() => {
+    currentCategory = "city";
+    state.buddyProfiles[BUDDY_PROF].new_buddy_public_only = true;
+  });
+
+  const refused = (r: { status: number; body: any }, what: unknown) => {
+    assert.deepEqual([r.status, r.body.error], [400, "invalid_location"], `${JSON.stringify(what)}: ${JSON.stringify(r.body)}`);
+    assert.match(r.body.message, /public location/);
+    assert.equal(state.insertedBookings.length, 0, `${JSON.stringify(what)}: no booking row should be created`);
+  };
+  const taken = (r: { status: number; body: any }, rows: number) => {
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(state.insertedBookings.length, rows);
+  };
+
+  it("POST /bookings: refused for an ordinary booking; a public place, and none, are taken", async () => {
+    for (const place of PRIVATE_PLACES) refused(await directBooking({ meetupLocation: place }), place);
+    taken(await directBooking({ meetupLocation: "Hotel lobby" }), 1);
+    taken(await directBooking({ meetupLocation: { type: "public", name: "Museum entrance" } }), 2);
+    taken(await directBooking(), 3);
+  });
+
+  it("POST /bookings: it is the Buddy's rule that refuses, and nightlife has it without the Buddy's", async () => {
+    refused(await directBooking({ meetupLocation: "my apartment" }), "city");
+    state.buddyProfiles[BUDDY_PROF].new_buddy_public_only = false;
+    currentCategory = "nightlife";
+    refused(await directBooking({ meetupLocation: "my apartment" }), "nightlife");
+    currentCategory = "city";
+    taken(await directBooking({ meetupLocation: "my apartment" }), 1);
+  });
+
+  it("rebook: refused when the old booking has a private place; with a public one, or none stored, it is taken", async () => {
+    const again = (label?: string) => {
+      const original = seedCompletedBooking();
+      if (label) state.bookings[original].rab_meeting_label = label;
+      return req("POST", `/api/buddy-bookings/${original}/rebook`, { bookingDate: FUTURE_DATE, startTime: "10:00" });
+    };
+    for (const place of ["my apartment", "my flat"]) refused(await again(place), place);
+    taken(await again("Museum entrance, by the clock"), 1);
+    taken(await again(), 2);
   });
 });

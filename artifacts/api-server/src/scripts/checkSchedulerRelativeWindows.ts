@@ -488,6 +488,16 @@ export const ALLOWLIST: readonly AllowEntry[] = [
       "Same judgement as the entry above and the same open question: a claim that aged past the floor inside a " +
       "stall is abandoned silently, with no row recording that a reminder was promised and never sent.",
   },
+  {
+    key: 'lib/intelPatternScheduler.ts::runPatternLearningPass::intel_historical_patterns.gte("computed_at")',
+    kind: "governed",
+    requires: ["MAX_WINDOW_DAYS = Math.max(", "currentlyServedPatterns(curRead.rows"],
+    reason:
+      "The pass looks for patterns that are still being served, to withdraw those that no longer qualify. The bound " +
+      "is the widest window a pattern can have (180 days), and both readers leave out a row whose own window has " +
+      "passed (lib/intelPatternLearning patternWindowPassed). A row outside the bound is therefore served by nobody " +
+      "and needs no withdrawal, however long the host was suspended.",
+  },
 ];
 
 // ── Reachability: which files a scheduled job can reach ─────────────────────

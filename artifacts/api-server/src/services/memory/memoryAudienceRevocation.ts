@@ -210,9 +210,9 @@ export async function resolveRevocationTargets(
       .filter((t): t is string => typeof t === "string" && t.length > 0),
   )];
   for (const tripId of tripIds) {
-    const crew = await acceptedCrewOfTrip(sc, tripId);
+    const crew = await acceptedCrewOfTrip(sc, tripId, { withRecordHolders: true }); // no crew any more, but their cache may be from before
     if (!crew.ok) degraded.push({ table: "trip_members", error: crew.error });
-    else for (const id of crew.seated) targets.add(id); // a cache can be older than a seat's change into a mere record
+    else for (const id of crew.ids) targets.add(id);
   }
 
   if (sides.some((s) => s.visibility === "circle_only")) {

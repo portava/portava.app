@@ -1,7 +1,7 @@
 import { Router } from "express";
 import type { Response } from "express";
 import { auditServedResurfacing } from "../services/highlights/resurfacingSuppressionAudit.js";
-import { requireUser, sendError } from "../lib/http"; import { isCurrentCrew } from "../lib/tripRetainedRecordGuard.js";
+import { requireUser, sendError } from "../lib/http"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
 import { getServiceClient } from "../lib/supabase"; import { isExcluded, readBlockExclusions, readPairExclusion, readBlockDirections } from "../lib/exclusionSet.js";
 import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEngine.js";
 import {
@@ -427,12 +427,12 @@ function gateEngagement(
  * same answer a genuine "not shared" produces, so the response shape is
  * unchanged — only the log line distinguishes them.
  * ============================================================================ */
-/**
- * Which rows count is `isCurrentCrew`: an accepted place on the trip. One that was
- * only given back as a record, after the trip had ended, is no place in its crew,
- * for the viewer and for the owner. So each read here asks for `permissions` too.
- */
+const ACCEPTED_TRIP_ROLES = new Set(["owner", "co_host", "member", "viewer"]);
 
+function isAcceptedMembershipRow(r: { role?: string | null; status?: string | null; permissions?: unknown }): boolean {
+  if (!r.role || !ACCEPTED_TRIP_ROLES.has(r.role) || retainedAccessOf(r) === "retained_record_only") return false; // the record of an ended trip is no crew (isLiveTripMember)
+  return r.status == null || r.status === "accepted";
+}
 
 type SharesTripResult =
   | { ok: true; shared: Set<string> }
@@ -468,7 +468,7 @@ async function sharesAcceptedTrip(
   const viewerTrips = new Set<string>();
   for (const r of (viewerRows.data ?? []) as any[]) {
     viewerRowTrips.add(r.trip_id as string);
-    if (isCurrentCrew(r)) viewerTrips.add(r.trip_id as string);
+    if (isAcceptedMembershipRow(r)) viewerTrips.add(r.trip_id as string);
   }
   for (const t of (viewerOwned.data ?? []) as any[]) {
     if (!viewerRowTrips.has(t.id as string)) viewerTrips.add(t.id as string);
@@ -486,7 +486,7 @@ async function sharesAcceptedTrip(
   const ownerRowKeys = new Set<string>();
   for (const r of (ownerRows.data ?? []) as any[]) {
     ownerRowKeys.add(`${r.trip_id}:${r.user_id}`);
-    if (isCurrentCrew(r)) shared.add(r.user_id as string);
+    if (isAcceptedMembershipRow(r)) shared.add(r.user_id as string);
   }
   for (const t of (ownerOwned.data ?? []) as any[]) {
     if (!ownerRowKeys.has(`${t.id}:${t.owner_id}`)) shared.add(t.owner_id as string);
@@ -514,7 +514,7 @@ async function acceptedMemberIdsOfTrip(
   const rowUsers = new Set<string>();
   for (const r of (rows.data ?? []) as any[]) {
     rowUsers.add(r.user_id as string);
-    if (isCurrentCrew(r)) ids.add(r.user_id as string);
+    if (isAcceptedMembershipRow(r)) ids.add(r.user_id as string);
   }
   const ownerId = (trip.data as any)?.owner_id as string | null | undefined;
   if (ownerId && !rowUsers.has(ownerId)) ids.add(ownerId);

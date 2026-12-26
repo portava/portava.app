@@ -294,12 +294,12 @@ export async function viewerRosters(
     if (members.value.some((m) => m.userId !== viewerId)) rosters.push("layover_crew");
   }
   if (tripId) {
-    const crew = await acceptedCrewOfTrip(db, tripId);
+    const crew = await acceptedCrewOfTrip(db, tripId, { withRecordHolders: true }); // whoever holds the trip's record knows its people by name too
     if (!crew.ok) {
       logger.warn({ err: crew.error, tripId }, "layover presence intents: trip crew unreadable — refusing rather than serving a count beside a roster");
       return { ok: false, reason: "trip_crew_unreadable" };
     }
-    if ([...crew.seated].some((id) => id !== viewerId)) rosters.push("trip_crew"); // the wider set withholds more
+    if ([...crew.ids].some((id) => id !== viewerId)) rosters.push("trip_crew");
   }
   if (city) {
     const { data: buddies, error: buddyErr } = await db

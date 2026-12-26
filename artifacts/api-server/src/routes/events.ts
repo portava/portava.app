@@ -203,7 +203,7 @@ import {
   EVENT_START_TRANSITION_FLAG,
   type EventState,
 } from "../lib/eventLifecycle.js";
-import { affectedRows } from "../lib/affectedRows.js";
+import { affectedRows } from "../lib/affectedRows.js"; import { EVENT_WORDS } from "../lib/rentaBuddyScanner.js";
 import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
 import {
   resolveGateAge,
@@ -4498,10 +4498,10 @@ function formatEvent(ev: any, viewerId: string, opts?: { goingRsvp?: boolean; ho
 // ── Spam / prohibited-content validation ──────────────────────────────────────
 // Applied on both POST /events (publishNow=true) and POST /events/:id/publish.
 
-const PROHIBITED_PATTERNS = [
+const PROHIBITED_PATTERNS: Array<{ test(text: string): boolean }> = [
   /\b(free\s*money|get\s*rich\s*quick|pyramid\s*scheme|ponzi)\b/i,
   /\b(xxx|pornography|escort)\b/i,
-  /\b(drugs?\s+for\s+sale|buy\s+drugs?|sell\s+drugs?)\b/i,
+  /\b(drugs?\s+for\s+sale|buy\s+drugs?|sell\s+drugs?)\b/i, ...EVENT_WORDS, // the same in Vietnamese and Arabic
 ];
 
 const ALLOWED_TICKET_HOSTS = [

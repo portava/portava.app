@@ -216,7 +216,18 @@ export function bookingFailureCode(body: unknown, status: number): string {
   return typeof code === 'string' ? code : `HTTP ${status}`;
 }
 
+// A booking that exists already has a private meeting place, and no page can change it there. The checkout, where another
+// place can be chosen, has its own words for both codes (REQUEST_REFUSED_COPY).
+const PRIVATE_PLACE_KEPT = "The meeting place of this booking isn't public, so this can't go ahead. The place can't be changed here. It takes a new request with a public place, such as a hotel lobby, an airport or a café.";
+
+/** The way on is a new request, with another meeting place. */
+export function needsAnotherPlace(code: string | null | undefined): boolean {
+  return code === 'invalid_location' || code === 'public_meetup_required';
+}
+
 const BOOKING_FAILURE_COPY: Record<string, string> = {
+  invalid_location: PRIVATE_PLACE_KEPT,
+  public_meetup_required: PRIVATE_PLACE_KEPT,
   rescue_review_required: 'Nothing was cancelled. The reported delay needs to be resolved before you can cancel.',
   cancel_refused: 'Nothing was cancelled. Check the updated booking before trying again.',
   no_answer: 'Rumazi did not answer, so this may or may not have gone through. Check it here before you try again.', unauthenticated: 'Could not check your sign-in, so nothing was changed. Please try again.',

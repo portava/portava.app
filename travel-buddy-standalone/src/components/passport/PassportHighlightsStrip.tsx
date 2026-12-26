@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { Plus } from 'lucide-react-native';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
-import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx';
+import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx'; import { MemoryCover } from '../ui/MemoryCover.tsx';
 
 interface Highlight {
   id: string;
@@ -64,7 +64,7 @@ function HighlightBubble({
           the signed-URL hydration layer (DisplayMediaImage/useHydratedMedia)
           rather than binding straight to <Image>. */}
       <View style={b.bubble}>
-        {highlight.mediaType === POST_REFERENCE_MEDIA_TYPE ? <PostReferenceCover uri={highlight.mediaUrl} /> : <DisplayMediaImage
+        {highlight.mediaType === POST_REFERENCE_MEDIA_TYPE ? <PostReferenceCover uri={highlight.mediaUrl} /> : <MemoryCover uri={highlight.mediaUrl} mediaType={highlight.mediaType} posterUri={highlight.thumbnailUrl} style={StyleSheet.absoluteFill} small><DisplayMediaImage
           uri={src}
           width={BUBBLE_SIZE}
           height={BUBBLE_SIZE}
@@ -72,7 +72,7 @@ function HighlightBubble({
           resizeMode="cover"
           fallback={<View style={[StyleSheet.absoluteFill, b.placeholderBg]} />}
           testID="highlight-bubble-image"
-        />}
+        /></MemoryCover>}
       </View>
     </Pressable>
   );
