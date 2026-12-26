@@ -17,7 +17,7 @@ import { logger } from "../lib/logger.js";
 import {
   requireUser,
   optionalUser,
-  requireTripMember,
+  requireTripMember, tripIdsThatStand,
   sendError,
   type ApiErrorCode,
 } from "../lib/http.js";
@@ -166,14 +166,14 @@ router.get("/trips/me", async (req, res) => {
 
   const { data: memberRows, error: memErr } = await sc
     .from("trip_members")
-    .select("trip_id, role")
+    .select("trip_id, role, permissions")
     .eq("user_id", user.id)
     .neq("role", "invited").eq("status", "accepted");
 
   if (memErr) { sendError(res, "db_error", memErr.message); return; }
   if (!memberRows || memberRows.length === 0) { res.json({ trips: [] }); return; }
 
-  const tripIds = (memberRows as any[]).map((r) => r.trip_id as string);
+  const tripIds = await tripIdsThatStand(sc, memberRows);
 
   // Archived trips are left out: DELETE /trips/:id and POST …/archive both
   // write status 'archived', and the app tells the traveller a deleted or
@@ -206,12 +206,12 @@ router.get("/trips/upcoming", async (req, res) => {
 
   const { data: memberRows, error: memberRowsErr } = await sc
     .from("trip_members")
-    .select("trip_id")
+    .select("trip_id, permissions")
     .eq("user_id", user.id)
     .neq("role", "invited").eq("status", "accepted");
   if (memberRowsErr) throw readUnavailable("trip_members", memberRowsErr);
 
-  const tripIds = (memberRows ?? []).map((r: any) => r.trip_id as string);
+  const tripIds = await tripIdsThatStand(sc, memberRows ?? []);
   if (tripIds.length === 0) { res.json({ trips: [] }); return; }
 
 
@@ -239,12 +239,12 @@ router.get("/trips/active", async (req, res) => {
 
   const { data: memberRows, error: memberRowsErr } = await sc
     .from("trip_members")
-    .select("trip_id")
+    .select("trip_id, permissions")
     .eq("user_id", user.id)
     .neq("role", "invited").eq("status", "accepted");
   if (memberRowsErr) throw readUnavailable("trip_members", memberRowsErr);
 
-  const tripIds = (memberRows ?? []).map((r: any) => r.trip_id as string);
+  const tripIds = await tripIdsThatStand(sc, memberRows ?? []);
   if (tripIds.length === 0) { res.json({ trips: [] }); return; }
 
 

@@ -65,7 +65,7 @@
  *    (counted in `uncovered`). A deleted trip is not this case: its
  *    trip_members rows cascade with it, so it leaves the scope too.
  */
-import { logger } from "./logger.js";
+import { logger } from "./logger.js"; import { tripIdsThatStand } from "./http.js";
 import {
   markSchemaMissing,
   resolveCapability,
@@ -177,13 +177,13 @@ function emptyReport(path: TripLayerPath, capability: TripLayerCapabilityReport)
 export async function loadViewerTripScope(sc: any, viewerId: string): Promise<string[] | null> {
   const { data, error } = await sc
     .from("trip_members")
-    .select("trip_id, role")
+    .select("trip_id, role, permissions")
     .eq("user_id", viewerId)
     .neq("role", "invited").eq("status", "accepted");
   if (error) return null;
-  return ((data ?? []) as any[])
-    .map((r) => r?.trip_id)
-    .filter((id): id is string => typeof id === "string" && id.length > 0);
+  // The record of a trip that has got new dates is no place on it (lib/http.ts).
+  const rows = ((data ?? []) as any[]).filter((r) => typeof r?.trip_id === "string" && r.trip_id.length > 0);
+  try { return await tripIdsThatStand(sc, rows); } catch { return null; }
 }
 
 /**

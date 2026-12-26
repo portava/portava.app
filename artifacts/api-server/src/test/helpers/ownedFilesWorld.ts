@@ -70,6 +70,8 @@ function test(col: string, expr: string): (r: Row) => boolean {
     case "lt": return (r) => has(r) && (typeof get(r) === "number" ? get(r) < Number(raw) : asText(get(r)) < raw);
     case "lte": return (r) => has(r) && asText(get(r)) <= raw;
     case "ilike": {
+      const within = /^%([^%_*]+)%$/.exec(raw);
+      if (within) return (r) => has(r) && asText(get(r)).toLowerCase().includes(within[1]!.toLowerCase());
       if (/[%_*]/.test(raw)) throw new Error(`ownedFilesWorld: a pattern in ilike on ${col} is not modelled`);
       return (r) => has(r) && asText(get(r)).toLowerCase() === raw.toLowerCase();
     }

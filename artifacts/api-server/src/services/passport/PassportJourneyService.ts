@@ -21,7 +21,7 @@ import { loadMemories } from "./PassportMemoryService.js";
 import { filterMemories, type CallerContext } from "./PassportPrivacyGuard.js";
 import { fetchBlockedSet } from "../../lib/blocks.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../../lib/publicIdentity.js";
-import { tripsWithoutDates } from "../../lib/privacy/absenceDisclosure.js"; import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { readStampPresenceView, withPresencePlaces } from "./stampPresenceView.js";
+import { tripsWithoutDates } from "../../lib/privacy/absenceDisclosure.js"; import { openTrips } from "../../domain/trips/policies/tripView.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js"; import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js"; import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { readStampPresenceView, withPresencePlaces } from "./stampPresenceView.js";
 
 export interface JourneyMemory {
   id: string;
@@ -152,7 +152,7 @@ export interface JourneysProjection {
 export interface JourneyPermissions {
   isSelf: boolean;
   canSeeTrips: boolean;
-  /** Viewer may see friends-only trips (friend/crew-level relationship). */
+  /** A friend of this person or somebody on a trip with them: friends-only events. Not trips, which openTrips decides. */
   canSeeRestricted: boolean;
   /**
    * Per-item visibility context for the memories attached to a trip (§29 step 9).
@@ -236,25 +236,25 @@ export function journeyWeight(input: {
   );
 }
 
-/** Is a trip visible to this viewer? Owners see all; others honour visibility. */
-function tripVisibleToViewer(trip: any, perms: JourneyPermissions): boolean {
+/** Is a trip visible to this viewer? Owners see all. Others see what is kept on
+ *  the profile and what they may open themselves: `open` is openTrips' answer
+ *  (domain/trips/policies/tripView.ts), the rule of the trip's own page, which
+ *  is read once for the whole list. */
+function tripVisibleToViewer(trip: any, perms: JourneyPermissions, open: ReadonlyMap<string, unknown>): boolean {
   if (perms.isSelf) return true;
   if (trip.show_on_profile === false) return false;
-  const v = String(trip.visibility ?? "private");
-  if (v === "public") return true;
-  if ((v === "buddies" || v === "invite") && perms.canSeeRestricted) return true;
-  return false; // private, or restricted without relationship
+  return open.has(trip.id);
 }
 
 /** Load the canonical trips a user belongs to (owner OR accepted member). */
 async function loadUserTrips(sc: SupabaseClient, userId: string): Promise<any[]> {
-  const tripIds = new Set<string>();
+  const tripIds = new Set<string>(); const records = new Set<string>();
   try {
     const [members, owned] = await Promise.all([
-      sc.from("trip_members").select("trip_id").eq("user_id", userId).neq("role", "invited").eq("status", "accepted"),
+      sc.from("trip_members").select("trip_id, permissions").eq("user_id", userId).neq("role", "invited").eq("status", "accepted"),
       sc.from("trips").select("id").eq("owner_id", userId),
     ]);
-    for (const r of ((members as any).data ?? []) as any[]) if (r.trip_id) tripIds.add(r.trip_id);
+    for (const r of ((members as any).data ?? []) as any[]) if (r.trip_id) { tripIds.add(r.trip_id); if (retainedAccessOf(r) === "retained_record_only") records.add(r.trip_id); }
     for (const r of ((owned as any).data ?? []) as any[]) if (r.id) tripIds.add(r.id);
   } catch {
     return [];
@@ -264,11 +264,11 @@ async function loadUserTrips(sc: SupabaseClient, userId: string): Promise<any[]>
     const { data } = await sc
       .from("trips")
       .select(
-        "id, owner_id, title, destination_city, destination_country, start_date, end_date, status, visibility, show_on_profile, show_exact_dates, travel_style, trip_type",
+        "id, owner_id, title, destination_city, destination_country, start_date, end_date, timezone, status, visibility, show_on_profile, show_exact_dates, travel_style, trip_type",
       )
       .in("id", Array.from(tripIds))
       .not("status", "is", null);
-    return ((data as any[]) ?? []).filter((t) => t.status !== "draft" && t.status !== "cancelled");
+    return ((data as any[]) ?? []).filter((t) => t.status !== "draft" && t.status !== "cancelled" && !(records.has(t.id) && t.owner_id !== userId && !tripHasEnded(t))); // the record of a trip counts once the trip is over
   } catch {
     return [];
   }
@@ -542,11 +542,11 @@ const JOURNEY_ATTENDING_STATUSES = new Set(["going"]);
  * May this viewer be told this event was part of the owner's journey?
  *
  * `event_visibility` is public|friends_only|invite_only
- * (`baseline/20260819_baseline_structure.sql:189`). The ladder is the SAME one
- * `tripVisibleToViewer` already applies to the trip that contains it — public to
- * anyone permitted to see the trip, the restricted tier only to a viewer with the
- * relationship, and the closed tier to the owner alone — so an event can never be
- * a wider disclosure than the journey it hangs on. An unrecognised visibility
+ * (`baseline/20260819_baseline_structure.sql:189`). It is asked of a trip that is
+ * already open to the viewer — public to anyone permitted to see the trip, the
+ * restricted tier only to a friend of this person or somebody on a trip with
+ * them, and the closed tier to the owner alone — so an event can never be a wider
+ * disclosure than the journey it hangs on. An unrecognised visibility
  * falls through to the owner-only arm (fail-closed).
  */
 function eventVisibleToViewer(visibility: unknown, perms: JourneyPermissions): boolean {
@@ -920,8 +920,9 @@ function groupJourneys(journeys: JourneyProjection[]): JourneysProjection["years
 
 /** The trips this viewer may see. One whose dates they are not told is marked, and its events, which have dates, stay out. */
 async function visibleTrips(sc: SupabaseClient, trips: any[], perms: JourneyPermissions): Promise<any[]> {
-  const visible = trips.filter((t) => tripVisibleToViewer(t, perms));
-  if (perms.isSelf) return visible;
+  if (perms.isSelf) return trips;
+  const open = await openTrips(sc, perms.viewerId, trips);
+  const visible = trips.filter((t) => tripVisibleToViewer(t, perms, open));
   const undated = await tripsWithoutDates(sc, perms.viewerId, visible);
   return visible.map((t) => (undated.has(t.id) ? { ...t, dates_withheld: true } : t));
 }

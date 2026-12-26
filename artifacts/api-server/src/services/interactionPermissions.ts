@@ -68,7 +68,7 @@ export interface InteractionPermissions {
   profileVisibility: "public" | "friends_only" | "private" | "unavailable";
 
   canViewProfile: boolean;
-  canViewFullProfile: boolean;
+  canViewFullProfile: boolean; // the profile itself; which trips are listed on it is decided per trip (domain/trips/policies/tripView.ts)
 
   canMessage: boolean;
   canSendMessageRequest: boolean;

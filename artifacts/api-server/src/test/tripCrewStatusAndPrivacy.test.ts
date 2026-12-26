@@ -558,7 +558,7 @@ describe("C. GET /crew/map — an unreadable privacy table is not a permissive o
 
   it("C6. an UNREADABLE trip_members roster refuses rather than serving a short crew", async () => {
     // Fail ONLY the roster read inside getCrewMap. It projects user_id first;
-    // the access gate projects "role, status". Failing the table wholesale
+    // the access gate projects "role, status, permissions". Failing the table wholesale
     // would knock out the gate too and the resulting 403 would masquerade as
     // the refusal under test. `fired` proves the injector actually matched —
     // a rename of the projection must break this test loudly, not silently

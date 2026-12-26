@@ -43,7 +43,7 @@ import { isPostPublished } from "../lib/postVisibility.js"; import { postPlaceWi
  */
 import { Router } from "express";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http";
+import { requireUser, sendError } from "../lib/http"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity";
 import { getServiceClient } from "../lib/supabase"; import { whoIsSeenThere } from "../lib/circleAccessGuard.js"; import { readBlockDirections } from "../lib/exclusionSet.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; // census-telegraph T220; on this line so no cited line moves
 import { stampOverlayCol } from "../lib/postMediaOverlay";
@@ -1414,11 +1414,11 @@ router.get("/pulse/live", async (req, res) => {
   try {
     const { data: memberRows } = await sc
       .from("trip_members")
-      .select("trip_id, role, status")
+      .select("trip_id, role, status, permissions")
       .eq("user_id", user.id)
       .in("role", ["owner", "co_host", "member"]);
 
-    const members = ((memberRows as any[]) ?? []).filter(isAcceptedStatus);
+    const members = ((memberRows as any[]) ?? []).filter((r) => isAcceptedStatus(r) && retainedAccessOf(r) !== "retained_record_only"); // only trips that are not over are shown here, and a record is no place on one
     callerTripIds = members.map((r: any) => r.trip_id as string);
     const roleMap = new Map<string, string>(members.map((r: any) => [r.trip_id as string, r.role as string]));
 

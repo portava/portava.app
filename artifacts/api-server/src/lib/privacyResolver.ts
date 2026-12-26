@@ -20,7 +20,7 @@
  *   access_denied — pending invite, not a member, or DB error
  *   unauthenticated — (returned by requireUser before resolver is reached)
  */
-import type { SupabaseClient } from "@supabase/supabase-js"; import { withoutBlockedMembers } from "./circleMembers.js"; import { isEndedMembership } from "../domain/trips/invariants/tripMembership.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { withoutBlockedMembers } from "./circleMembers.js"; import { tripIdsThatStand } from "./http.js"; import { isEndedMembership } from "../domain/trips/invariants/tripMembership.js";
 
 export type TelegraphAccessLevel =
   | "full"          // accepted trip member
@@ -147,7 +147,7 @@ export async function resolveContext(
   try {
     const { data: membership, error } = await client
       .from("trip_members")
-      .select("role, status")
+      .select("trip_id, role, status, permissions")
       .eq("trip_id", tripId)
       .eq("user_id", userId)
       .maybeSingle();
@@ -158,7 +158,7 @@ export async function resolveContext(
 
     const role = isEndedMembership(membership) ? null : (membership as any)?.role ?? null;
 
-    if (!role) {
+    if (!role || (await tripIdsThatStand(client, [{ trip_id: tripId, permissions: (membership as any).permissions }])).length === 0) {
       return { ...base, access: "access_denied", denialReason: "not_a_member" };
     }
 

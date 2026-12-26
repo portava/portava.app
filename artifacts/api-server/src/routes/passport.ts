@@ -1598,10 +1598,10 @@ router.get("/passport/:userId/journeys", async (req, res) => {
     const journeys = await buildJourneys(sc, targetId, {
       isSelf,
       canSeeTrips: resolution.permissions.canSeeTrips,
-      canSeeRestricted:
-        resolution.permissions.canViewFullProfile ||
-        resolution.context === "trip_crew" ||
-        resolution.context === "trip_host",
+      // As in the aggregate: a friend of this person, or somebody on a trip with
+      // them. It opens friends-only events; the trips are decided by openTrips.
+      canSeeRestricted: resolution.permissions.canSeeFriendOnlyPosts ||
+        resolution.context === "trip_crew" || resolution.context === "trip_host",
       // Per-memory visibility gate for the memories attached to each journey
       // (§29 step 9) — a public trip must not leak its private memories.
       callerCtx: toCallerContext(resolution.context, resolution.permissions),

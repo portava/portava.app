@@ -314,7 +314,9 @@ describe("buildJourneys — §14 people context", () => {
       },
       auth: base.auth,
     };
+    const own = await buildJourneys(guarded, OWNER, { isSelf: true, canSeeTrips: true, canSeeRestricted: true, viewerId: OWNER });
+    assert.deepEqual(peopleOfTVN(own), [], "uncertain block state ⇒ show nobody");
     const r = await buildJourneys(guarded, OWNER, { isSelf: false, canSeeTrips: true, canSeeRestricted: true, viewerId: VIEWER });
-    assert.deepEqual(peopleOfTVN(r), [], "uncertain block state ⇒ show nobody");
+    assert.equal(r.totalJourneys, 0, "and to somebody else no trip either, as its page does not open then");
   });
 });

@@ -668,6 +668,8 @@ describe("the crew map of a trip, its live shares and who has arrived", () => {
       expires_at: inHours(1), allowed_member_ids: EVERYONE.filter((o) => o !== who).map((o) => PEOPLE[o]), purpose: CREW_LIVE_SHARE_PURPOSE, subgroup_id: null,
     }));
   }
+  /** A record is one of a trip that is over. While the trip goes on again, its holder reads the trip as any visitor does. */
+  const endedByHand = () => { w.tables.trips![0]!.status = "completed"; };
   const shareOf = (who: Person): Row => w.tables.trip_crew_location_sessions!.find((r) => r.user_id === PEOPLE[who])!;
 
   it("the map opens for who is on the trip now, wherever it is read", async () => {
@@ -691,6 +693,8 @@ describe("the crew map of a trip, its live shares and who has arrived", () => {
     const r = await get("organizer", `/trips/${TRIP}/crew/map`);
     assert.deepEqual([r.status, r.body.members], [200, []], said("the map", r));
     seatOf("restored").role = "viewer";
+    assert.equal((await get("restored", `/trips/${TRIP}/map`)).status, 403, "the trip goes on again");
+    endedByHand();
     const reading = async () => (await get("restored", `/trips/${TRIP}/map`)).body.crewPresenceReading as string;
     assert.match(await reading(), /^not shown/);
     fullPlace();
@@ -698,11 +702,13 @@ describe("the crew map of a trip, its live shares and who has arrived", () => {
   });
 
   it("the same map in the trip's map, in the Pulse, in today's numbers and from the assistant", async () => {
+    endedByHand();
     await onlyForWhoIsOnTheTripNow("the crew in the trip's map", async (who) => {
       const r = await get(who, `/trips/${TRIP}/map`);
       if (who !== "left" && !w.readErrors.trip_members) assert.equal(r.status, 200, said("the map itself is the trip's record", r));
       return /[1-9]\d* crew member\(s\) read/.test(r.body?.crewPresenceReading ?? "");
     });
+    w.tables.trips![0]!.status = "active";
     await onlyForWhoIsOnTheTripNow("the crew in the Pulse", async (who) => {
       if (who === "left") return false; // the Pulse asks for a place on the trip before it looks at the crew
       return /area only/.test((await readCrewPresenceForPulse(w.client, TRIP, PEOPLE[who], Date.now())).source.detail ?? "");
@@ -718,6 +724,7 @@ describe("the crew map of a trip, its live shares and who has arrived", () => {
   });
 
   it("a record is told that the crew is not shown, and never that nobody shares", async () => {
+    endedByHand();
     const [today, pulse, assistant] = [
       await readCrewSummary(w.client, TRIP, PEOPLE.restored, w.tables.trip_members!, Date.now()),
       await readCrewPresenceForPulse(w.client, TRIP, PEOPLE.restored, Date.now()),

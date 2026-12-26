@@ -62,17 +62,18 @@ export function absenceDisclosure(trip: AbsenceDisclosureInput, now: number, gua
  * begun, unless the viewer is on it. When it cannot be read who is on it, the dates are withheld. The person's own view does not ask.
  */
 export async function tripsWithoutDates(
-  sc: SupabaseClient, viewerId: string | null | undefined, trips: ReadonlyArray<AbsenceDisclosureInput & { id: string; owner_id?: string | null }>, now = Date.now(),
+  sc: SupabaseClient, viewerId: string | null | undefined, trips: ReadonlyArray<AbsenceDisclosureInput & { id: string; owner_id?: string | null; status?: string | null; timezone?: string | null }>, now = Date.now(),
 ): Promise<ReadonlySet<string>> {
   const ahead = trips.filter((t) => absenceDisclosure(t, now, true).withholdDates && !(viewerId && t.owner_id === viewerId)).map((t) => t.id);
   if (ahead.length === 0 || !(await isFlagEnabled(sc, "trip_absence_guard_enabled"))) return new Set();
   const withheld = new Set(ahead);
   if (!viewerId) return withheld;
   try {
-    const { data, error } = await sc.from("trip_members").select("trip_id").eq("user_id", viewerId).eq("status", "accepted").neq("role", "invited").in("trip_id", ahead);
-    if (!error) for (const row of (data ?? []) as Array<{ trip_id: string }>) withheld.delete(row.trip_id);
+    const places = await readPlacesOnTrips(sc, viewerId, trips.filter((t) => withheld.has(t.id)), new Date(now));
+    for (const id of places?.keys() ?? []) withheld.delete(id);
   } catch { /* not read: withheld */ }
   return withheld;
 }
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isFlagEnabled } from "../featureFlags.js";
+import { readPlacesOnTrips } from "../http.js";

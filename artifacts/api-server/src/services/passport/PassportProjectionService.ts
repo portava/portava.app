@@ -63,7 +63,7 @@ import {
 } from "./OpenToPlansService.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { LOCATE_FRIENDS_CREW_PRESENCE } from "../../lib/capability/registry.js";
-import { resolveCapability } from "../../lib/capability/schemaCapability.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js"; import { tripsWithoutDates } from "../../lib/privacy/absenceDisclosure.js";
+import { resolveCapability } from "../../lib/capability/schemaCapability.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js"; import { tripsWithoutDates } from "../../lib/privacy/absenceDisclosure.js"; import { openTrips } from "../../domain/trips/policies/tripView.js";
 import { logger as rootLogger } from "../../lib/logger.js"; import { readPairDirections } from "../../lib/exclusionSet.js"; import { ownerAvailabilityWithheld } from "../telegraph/availabilityInvisibility.js"; // lead ruling P-T1
 import { THREAD_ALLOWED_STATUSES, isOneOf } from "../../lib/rentBuddyBookingStatus.js";
 
@@ -1691,13 +1691,13 @@ function tierPermits(tier: string | null | undefined, caller: CallerContext): bo
 async function buildUpcomingPlans(
   sc: SupabaseClient,
   userId: string,
-  permissions: ViewerPermissions,
-  context: PassportViewerContext, viewerId: string | null,
+  context: PassportViewerContext,
+  viewerId: string | null,
 ): Promise<PlanProjection[]> {
   // Plans use PER-PLAN visibility (§16), not the blanket trips gate that
-  // governs travel history: a trip explicitly set public + show_on_profile is
-  // shown to any viewer; buddies/invite trips require a full-profile
-  // relationship; private plans are never exposed (§34 non-goal).
+  // governs travel history: a trip that is shown on the profile is told to
+  // those who may open its page (openTrips), and to nobody else (§34 non-goal:
+  // a Passport is no second door to a trip).
   const isSelf = context === "self";
   const tripIds = new Set<string>();
   try {
@@ -1724,14 +1724,14 @@ async function buildUpcomingPlans(
     return [];
   }
 
-  const canSeeRestricted = permissions.canViewFullProfile || context === "trip_crew" || context === "trip_host"; const undated = isSelf ? new Set<string>() : await tripsWithoutDates(sc, viewerId, rows);
+  const open = isSelf ? null : await openTrips(sc, viewerId, rows); const undated = isSelf ? new Set<string>() : await tripsWithoutDates(sc, viewerId, rows);
   return rows
     .filter((t) => {
       if (isSelf) return true;
       if (t.show_on_profile === false) return false; // Plans default private/followers (TABLE 24)
-      const v = String(t.visibility ?? "private");
-      if (v === "public") return true;
-      return (v === "buddies" || v === "invite") && canSeeRestricted;
+      // Kept off the Passport also for those who may open it: whoever is on the
+      // trip finds it among their own. Of the rest, those this viewer may open.
+      return open !== null && open.has(t.id);
     })
     .map((t) => {
       const showDates = isSelf || (t.show_exact_dates !== false && !undated.has(t.id)); // §6.3: not when somebody will be away
@@ -2269,7 +2269,7 @@ export async function buildPassportProjection(
   const journeyPerms: JourneyPermissions = {
     isSelf,
     canSeeTrips: permissions.canSeeTrips,
-    canSeeRestricted: permissions.canViewFullProfile || context === "trip_crew" || context === "trip_host",
+    canSeeRestricted: callerCtx === "circle" || callerCtx === "trip_crew",
     // Per-memory gate for the featured journey's memories (same context the
     // standalone `memories` array uses in step 9).
     callerCtx,
@@ -2278,7 +2278,7 @@ export async function buildPassportProjection(
   };
   const [featuredJourney, upcomingPlans] = await Promise.all([
     buildFeaturedJourney(sc, userId, journeyPerms).catch(() => null),
-    buildUpcomingPlans(sc, userId, permissions, context, viewerId ?? null),
+    buildUpcomingPlans(sc, userId, context, viewerId ?? null),
   ]);
 
   // 9. Memories (privacy-guarded per item + collection tier).

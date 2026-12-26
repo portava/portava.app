@@ -13,7 +13,7 @@
  * live label (current state, if any, comes only from the gated live-claim read).
  */
 
-import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";
+import { openTrips } from "../../domain/trips/policies/tripView.js"; import { tripsWithoutDates } from "../../lib/privacy/absenceDisclosure.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkEventEligibility } from "../../routes/events.js";
 import {
@@ -129,8 +129,8 @@ export interface MediaExperienceProjection {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Roles that count as trip membership (mirrors mediaEligibility.ACCEPTED_TRIP_ROLES). */
-const TRIP_MEMBER_ROLES = ["owner", "co_host", "member", "viewer"];
+/** What Media may tell this viewer about a trip. A date is null when the trip's own page would not tell it either. */
+export type VisibleMediaTrip = { id: string; title: string | null; start_date: string | null; end_date: string | null };
 
 /**
  * Resolve an experience id into a projection, or null when the viewer may not
@@ -288,12 +288,12 @@ export async function readVisibleMediaTrip(
   sc: SupabaseClient,
   viewer: ViewerResolved,
   tripId: string,
-) {
+): Promise<VisibleMediaTrip | null> {
   let trip: any = null;
   try {
     const { data, error } = await (sc as any)
       .from("trips")
-      .select("id, title, owner_id, visibility, start_date, end_date")
+      .select("id, title, owner_id, visibility, status, start_date, end_date, timezone, show_exact_dates")
       .eq("id", tripId)
       .maybeSingle();
     if (error) return null;
@@ -303,24 +303,24 @@ export async function readVisibleMediaTrip(
   }
   if (!trip) return null;
 
-  const visibility = (trip.visibility as string | null) ?? "members";
-  let mayView = visibility === "public" || trip.owner_id === viewer.viewerId;
-  if (!mayView) {
-    try {
-      const { data: member, error } = await (sc as any)
-        .from("trip_members")
-        .select("role, permissions")
-        .eq("trip_id", tripId)
-        .eq("user_id", viewer.viewerId)
-        .in("role", TRIP_MEMBER_ROLES)
-        .eq("status", "accepted")
-        .maybeSingle();
-      mayView = !error && Boolean(member) && retainedAccessOf(member) !== "retained_record_only";
-    } catch {
-      mayView = false;
-    }
-  }
-  return mayView ? trip : null;
+  // The rule of the trip's own page (domain/trips/policies/tripView.ts), and
+  // narrower in one thing: Media is about being on a trip, or about a trip that
+  // is public. A trip for buddies, and the record of one that is over, are
+  // opened on the page and not here.
+  const opening = (await openTrips(sc, viewer.viewerId, [trip])).get(tripId);
+  if (!opening) return null;
+  const onTrip = opening === "organizer" || opening === "crew";
+  if (!onTrip && trip.visibility !== "public") return null;
+
+  // The dates follow the page as well. Whoever is on the trip, or has its
+  // record, is told both days. A visitor is not told them when the organizer
+  // hides them, nor ahead of a trip that has not begun (tripsWithoutDates, the
+  // answer the Passport gives too).
+  const told = opening !== "visitor" || (
+    trip.show_exact_dates !== false
+    && !(await tripsWithoutDates(sc, viewer.viewerId, [trip])).has(tripId)
+  );
+  return told ? trip : { ...trip, start_date: null, end_date: null };
 }
 
 async function resolveTrip(

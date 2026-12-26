@@ -20,7 +20,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceClient, isServiceClientReady } from "../lib/supabase";
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
-import { requireUser, isAcceptedTripMember, requireTripMember, sendError, canEditPlanItem, canEditPlan, type PlanEditPermission } from "../lib/http.js";
+import { requireUser, isAcceptedTripMember, requireTripMember, tripIdsThatStand, sendError, canEditPlanItem, canEditPlan, type PlanEditPermission } from "../lib/http.js";
 import { canEditTrip, canInviteParticipant, isTripOwner, planEditPermits } from "../domain/trips/policies/tripPolicy.js";
 import {
   TRIP_PLAN_PRIVACY_SCOPES,
@@ -1524,14 +1524,14 @@ router.get("/me/plan-editable-trips", async (req, res) => {
   // silently vanish from this picker even though they see the trip everywhere else.
   const { data: memberRows, error: memErr } = await sc
     .from("trip_members")
-    .select("trip_id, role")
+    .select("trip_id, role, permissions")
     .eq("user_id", user.id)
     .neq("role", "invited").eq("status", "accepted");
 
   if (memErr) { sendError(res, "db_error", memErr.message); return; }
   if (!memberRows || memberRows.length === 0) { res.json({ trips: [] }); return; }
 
-  const tripIds = memberRows.map((r: any) => r.trip_id as string);
+  const tripIds = await tripIdsThatStand(sc, memberRows);
 
   // Fetch trip details including plan_edit_permission
   const { data: trips, error: tripsErr } = await sc

@@ -193,7 +193,7 @@ describe("TripCompassMembershipProjection — memberships by role, and Trips' on
     if (!built.ok) return;
     assert.deepEqual(built.projection.tripIds, [TRIP, TRIP2, "t-invited"]);
     assert.deepEqual(built.projection.acceptedTripIds, [TRIP, TRIP2]);
-    assert.deepEqual(calls.map((c) => [c.table, c.select, c.ops]), [["trip_members", "trip_id, role, status", ["eq:user_id", "in:role"]]]);
+    assert.deepEqual(calls.map((c) => [c.table, c.select, c.ops]), [["trip_members", "trip_id, role, status, permissions", ["eq:user_id", "in:role"]]]);
     assert.equal(built.projection.freshness, "unattributable", "a membership set spans trips: it is not one aggregate's version");
     assert.equal(built.projection.sourceTripVersion, null);
   });
