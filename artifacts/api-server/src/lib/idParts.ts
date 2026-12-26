@@ -60,9 +60,17 @@ async function answersOf<P>(parts: P[], read: (part: P) => PromiseLike<Answer>):
 }
 
 /** The rows of all parts, one part after the other. A single part is handed on as it is. */
-async function rowsOf<P, T>(parts: P[], read: (part: P) => PromiseLike<Answer>): Promise<Rows<T>> {
+function rowsOf<P, T>(parts: P[], read: (part: P) => PromiseLike<Answer>): Promise<Rows<T>> {
+  // Keep single reads on the caller's original schedule, including concurrent search reads.
+  if (parts.length === 1) {
+    try { return Promise.resolve(read(parts[0]!)) as Promise<Rows<T>>; }
+    catch (error) { return Promise.reject(error); }
+  }
+  return mergeRows(parts, read);
+}
+
+async function mergeRows<P, T>(parts: P[], read: (part: P) => PromiseLike<Answer>): Promise<Rows<T>> {
   const answers = await answersOf(parts, read);
-  if (parts.length === 1) return answers[0] as Rows<T>;
   const broken = answers.find((answer) => answer?.error || !Array.isArray(answer?.data));
   if (broken) return { data: null, error: broken.error ?? new Error("a part of the list came back without rows") };
   return { data: answers.flatMap((answer) => answer.data as T[]), error: null };

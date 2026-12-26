@@ -1413,7 +1413,8 @@ async function eventPhotoShows(...[sc, owner, viewerId, urlForms, where]: Parame
  */
 async function anyEventShows(sc: SupabaseClient, events: any[], owner: string, viewerId: string, rule: "eventPageShowsCover" | "eventShowsPhotos"): Promise<boolean> {
   if (events.length === 0) return false;
-  const shows = (await import("../routes/events.js"))[rule];
+  const { eventPageShowsCover, eventShowsPhotos } = await import("./eventPictureAudience.js");
+  const shows = rule === "eventPageShowsCover" ? eventPageShowsCover : eventShowsPhotos;
   for (const ev of events) {
     if (await shows(sc, ev, viewerId) && await authorizeMediaContext(sc, viewerId, owner, { contextType: "event", contextId: String(ev.id) })) return true;
   }

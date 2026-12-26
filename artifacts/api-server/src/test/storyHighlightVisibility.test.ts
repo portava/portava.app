@@ -152,6 +152,7 @@ function makeClient(state: State) {
       insert(p: any) { pendingInsert = p; state.writes.push({ table, kind: "insert", payload: p }); return b; },
       update(p: any) { pendingUpdate = p; state.writes.push({ table, kind: "update", payload: p }); return b; },
       eq(c: string, v: any) { filters.push((r) => r[c] === v); return b; },
+      in(c: string, values: string[]) { filters.push((r) => values.includes(r[c])); return b; },
       maybeSingle() { return resolve(true); },
       single() { return resolve(true); },
       then(f: any, r: any) { return resolve(false).then(f, r); },

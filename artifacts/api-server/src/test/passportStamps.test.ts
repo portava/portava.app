@@ -68,6 +68,7 @@ function req(
 // ── Fake client ───────────────────────────────────────────────────────────────
 
 interface FakeState {
+  blocks?: { blocker_id: string; blocked_id: string }[];
   profiles?: Record<string, any>[];
   privacy?: Record<string, any>[];
   featureFlags?: Record<string, boolean>;
@@ -125,6 +126,16 @@ function makeFakeClient(state: FakeState, userId: string) {
       upsert(row: any) { pendingUpsert = row; return builder; },
       delete() { return builder; },
       eq(col: string, val: any) { filters.push((r) => r[col] === val); return builder; },
+      or(expression: string) {
+        // These relation tables have no rows in this fixture, for any filter.
+        if (["trust_restrictions", "circle_memberships", "rent_buddy_bookings"].includes(table)) return builder;
+        assert.equal(table, "blocks");
+        const pair = (a: string, b: string) => `and(blocker_id.eq.${a},blocked_id.eq.${b})`;
+        assert.equal(expression, [pair(OTHER_USER_ID, USER_ID), pair(USER_ID, OTHER_USER_ID)].join(","));
+        filters.push(r => (r.blocker_id === USER_ID && r.blocked_id === OTHER_USER_ID)
+          || (r.blocker_id === OTHER_USER_ID && r.blocked_id === USER_ID));
+        return builder;
+      },
       neq(col: string, val: any) { filters.push((r) => r[col] !== val); return builder; },
       // buildStats walks user_stamps by keyset (`gt` the last id seen).
       gt(col: string, val: any) { filters.push((r) => String(r[col]) > String(val)); return builder; },
@@ -158,6 +169,7 @@ function makeFakeClient(state: FakeState, userId: string) {
     function rows(): any[] {
       const tableData: Record<string, any[]> = {
         feature_flags: Object.entries(state.featureFlags ?? {}).map(([key, enabled]) => ({ flag: key, enabled })),
+        blocks: state.blocks ?? [],
         profiles: state.profiles ?? [],
         profile_privacy_settings: state.privacy ?? [],
         passport_stamps: state.stamps ?? [],
@@ -880,6 +892,12 @@ it("the public legacy shelf honors collection withdrawal and leaves the owner's 
     return response.body.stamps.map((stamp: { id: string }) => stamp.id);
   };
   assert.deepEqual(await shelf("other-token"), [STAMP_ID]);
+  for (const [blocker_id, blocked_id] of [[USER_ID, OTHER_USER_ID], [OTHER_USER_ID, USER_ID]]) {
+    state.blocks = [{ blocker_id, blocked_id }];
+    assert.deepEqual(await shelf("other-token"), []);
+    assert.deepEqual(await shelf(FAKE_TOKEN), [STAMP_ID]);
+  }
+  state.blocks = [];
   state.privacy = [{ user_id: USER_ID, show_stamps: false }];
   assert.deepEqual(await shelf("other-token"), []);
   assert.deepEqual(await shelf(FAKE_TOKEN), [STAMP_ID]);
