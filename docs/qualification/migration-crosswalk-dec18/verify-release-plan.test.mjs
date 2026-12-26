@@ -12,11 +12,12 @@ function fixture(server = '17.0') {
     return { file, rollback, outcome, left: Number(left), receiptKept: retained === 'yes', drops };
   });
   const stage = { stage: '3-release', pending, applied: pending.length, trialFeeRule: 'off' };
-  return [{ arm: 'shared-ci', server, completed: true, stages: [stage] }, { steps }];
+  const restore = { receiptsSame: true, facts: 0, tables: 0, receipts: 1072, tablesCompared: 36, factsCompared: 1 };
+  return [{ arm: 'shared-ci', server, completed: true, stages: [stage] }, { steps, restore }];
 }
 
 for (const major of [16, 17]) {
-  test('approved files match the planner and recorded rollback on PG' + major, () => {
+  test('pinned files match the planner and recorded rollback on PG' + major, () => {
     verifyReleasePlan(...fixture(major + '.0'));
   });
 }
@@ -30,7 +31,7 @@ test('refuses a changed migration digest or transaction shape', () => {
 test('requires the complete ordered batch and the disabled trial fee rule', () => {
   const [run, report] = fixture();
   const stage = run.stages[0];
-  for (const change of [{ applied: 82 }, { pending: stage.pending.slice(1) },
+  for (const change of [{ applied: stage.applied - 1 }, { pending: stage.pending.slice(1) },
     { pending: stage.pending.toReversed() }, { trialFeeRule: 'on' }]) {
     assert.throws(() => verifyReleasePlan({ ...run, stages: [{ ...stage, ...change }] }, report), assert.AssertionError);
   }
@@ -41,6 +42,13 @@ test('detects lost receipt evidence, duplicated results and a suppressed rollbac
   const refusal = report.steps.find(s => s.file.startsWith('4394_'));
   for (const change of [{ receiptKept: false }, { outcome: 'ran' }, { file: report.steps[0].file }]) {
     const steps = report.steps.map(s => s === refusal ? { ...s, ...change } : s);
-    assert.throws(() => verifyReleasePlan(run, { steps }), /4394/);
+    assert.throws(() => verifyReleasePlan(run, { ...report, steps }), /4394|Duplicate rollback/);
+  }
+});
+
+test('requires an exact restore as well as the rollback outcomes', () => {
+  const [run, report] = fixture();
+  for (const edit of [{ facts: 1 }, { tables: 1 }, { receiptsSame: false }, { receipts: 0 }, { factsCompared: 0 }]) {
+    assert.throws(() => verifyReleasePlan(run, { ...report, restore: { ...report.restore, ...edit } }), /Backup restore/);
   }
 });

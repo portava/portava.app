@@ -1,0 +1,99 @@
+position,migration,sha256,shape,rollback_file,replay_rollback_result,receipt_retained,catalog_pg16,catalog_pg17,drops
+1,4075_distribution_stats_classify_enum.sql,d0eefa13d0728bd1c3f46e5429d2265c60cb8ec182c46b1b3e56e57f73092af4,unwrapped,2026-12-18-4075-distribution-rollback.sql,ran,no,0,0,
+2,4076_place_contributor_stamp_tiers.sql,9174ef9ff538c41ed009878457f85563d4b3fbaf5e4980ca9d7ccb46d955d588,unwrapped,2026-12-18-4076-stamps-rollback.sql,ran,no,0,0,
+3,4318_trail_replacement_identity.sql,903dbf60fef544283227152237abc915fd21b863062be937fb048cee49b8fc75,unwrapped,2026-12-15-4318-trail-replacement-identity-rollback.sql,ran,no,0,0,
+4,4319_trip_opportunity_access.sql,4c0b016946390f42785d674779948f773b9369995d3943ace87f9708635b910c,unwrapped,2026-12-15-4319-trip-opportunity-access-rollback.sql,ran,yes,0,0,column share_access
+5,4320_trail_fare_disputes.sql,139ce84664e327c2bc716f136c900317743cf81e02dbfa141063486fe6ed3912,unwrapped,2026-12-18-4320-trail-fare-disputes-rollback.sql,ran,no,0,0,table public.trail_fare_disputes
+6,4323_roam_coordinator_expiry.sql,bdb213c72161dff4d7bf141a2a566748833bb67d1ae06cb08b52e17f683d3863,unwrapped,2026-12-15-4323-roam-coordinator-expiry-rollback.sql,ran,yes,0,0,
+7,4324_telegraph_live_reference_visibility.sql,eaa972396d43c4d756c8d03e7164d557c0356fd9513efee1d4e1320d37abb3ed,unwrapped,2026-12-15-4324-telegraph-live-reference-visibility-rollback.sql,ran,yes,0,0,
+8,4325_trip_invitation_responses.sql,9793b033fbefceb6cc5c3f5c2d2fb897e4dbbd5a25d6ed189fd382d1e9ee9daf,unwrapped,2026-12-16-4325-trip-invitation-responses-rollback.sql,ran,yes,0,0,
+9,4326_trip_legacy_invitation_response.sql,dea943acc6908ee014f3e85dbbddc92693fe6bcd493c9c9c6c9266b73e7112ce,unwrapped,2026-12-16-4326-trip-legacy-invitation-response-rollback.sql,ran,yes,0,0,
+10,4327_trip_invitation_replay.sql,82ecb5ce00f9d8dfd76fa040ee299960996c4cdb99d92b9e16f9aa8256bf12da,unwrapped,2026-12-16-4327-trip-invitation-replay-rollback.sql,ran,yes,20,20,
+11,4328_trip_return_invitations.sql,2ef9eabacecc979d0be62cc5fe2ab4d38e1195cd74ba6ff1871e7fbd927f9c14,unwrapped,2026-12-16-4328-trip-return-invitations-rollback.sql,ran,yes,20,20,
+12,4329_trip_chat_departure.sql,73ce8ba6d404ca70cd7445586335ef73cd0c03dabb6b5317e36fb495ad3c078d,unwrapped,2026-12-16-4329-trip-chat-departure-rollback.sql,ran,yes,7,7,column trip_access_ended_at
+13,4330_roam_trip_replacement_consent.sql,b59efb6c3c2fed08eeb92d9da527896d78b2fb38fb9c8ad2eea88531a6930001,unwrapped,2026-12-16-4330-roam-trip-replacement-consent-rollback.sql,ran,yes,11,11,
+14,4331_roam_request_receipt.sql,35fb65affd07a80d97e2fb92bfef42a5b69c5110408d03aad2dd92aa4a90b73a,unwrapped,2026-12-16-4331-roam-request-receipt-rollback.sql,ran,yes,0,0,
+15,4332_trail_mixed_admission.sql,7ebc281b9313770c0de8a9e9a724c4608d21b780e5026a572aa81088cc037824,unwrapped,2026-12-16-4332-trail-mixed-admission-rollback.sql,ran,yes,0,0,
+16,4333_trail_dispatch_claim.sql,16a89398d4df0da9a957c2dd8a1caf7a56e0b48343e2154ab6bee0747ec19fd1,unwrapped,2026-12-16-4333-trail-dispatch-claim-rollback.sql,ran,yes,1,1,column roam_dispatch_digest
+17,4334_trail_dispatch_owner.sql,8a9a1d2e2952f6d163f460ae55892d6daa8d88eb5507088d7c3e3aa2449385b8,unwrapped,2026-12-16-4334-trail-dispatch-owner-rollback.sql,ran,yes,1,1,
+18,4335_trip_reviewed_hours.sql,6144ecf12a87c69600b9fc66593504bec4c894d57d2279fccb39e6e6ce55e735,unwrapped,2026-12-16-4335-trip-reviewed-hours-rollback.sql,ran,yes,0,0,
+19,4336_event_menu_audience.sql,aa47af182f24a66cf462ebea00254c8b445e3e2c6f8f7660e9e3e4c9790b3886,unwrapped,2026-12-16-4336-event-menu-audience-rollback.sql,ran,yes,7,7,
+20,4337_event_admission.sql,ec8730fab1676ccad4f37eca29ee6574bb31e803a03fb0d7c776157d98431ea0,unwrapped,2026-12-18-4337-event-admission-rollback.sql,ran,no,0,0,
+21,4338_postcard_shell_receipts.sql,81d8c839669beac560101d8dada0b325e7446b5071a92f1a9ffcdeac94eba552,unwrapped,2026-12-18-4338-postcard-shell-receipts-rollback.sql,ran,yes,19,19,
+22,4339_group_call_presence.sql,409837766a81fcf5f7917531ebe30c0b82030511b6040c398b3fd91c0ef1ce78,unwrapped,2026-12-18-4339-group-call-presence-rollback.sql,ran,yes,8,8,
+23,4340_trip_reviewed_options.sql,496b1cf3709cf5edc919c20077fd88f0468400c9d9a5d3c70ebd09fe3d7e4c64,unwrapped,2026-12-16-4340-trip-reviewed-options-rollback.sql,ran,yes,0,0,
+24,4341_event_menu_qualified_signals.sql,bd238b9d0fabd321e40b6fa0bafb38ffa335eefa6ac09feb341f9483c9b67e33,unwrapped,2026-12-16-4341-event-menu-qualified-signals-rollback.sql,ran,yes,20,20,
+25,4342_trail_option_bookings.sql,c3f01bea742d1a8ddd32faf18da582ea7b299cd15864835f2f8926cd5362aba0,unwrapped,2026-12-16-4342-trail-option-bookings-rollback.sql,ran,yes,0,0,
+26,4343_roam_trip_access.sql,23925a0aa1a97941ce1ce548c1b4c627f02b6ff283da8af90007016291dd7291,unwrapped,2026-12-16-4343-roam-trip-access-rollback.sql,ran,yes,16,16,
+27,4344_rab_payment_dispute_evidence.sql,cc57d0126d3b825630b4150a73b7f068b6243dc8a9c6ef3d576f0fd98f46b4c2,unwrapped,2026-12-16-4344-rab-payment-dispute-evidence-rollback.sql,ran,no,3,3,
+28,4345_compass_visible_withdrawal.sql,a4655bddb5f5d78fe98e5f773a97515f79f013e9c41814507d5e06c13e025ca7,unwrapped,2026-12-16-4345-compass-visible-withdrawal-rollback.sql,ran,yes,0,0,
+29,4346_roam_draft_party.sql,82655dd2219731b6c9969e560f8d1a59d5f92b127bbd6de52e0aeb7456bcc6dc,unwrapped,2026-12-16-4346-roam-draft-party-rollback.sql,ran,yes,0,0,
+30,4347_trail_fare_chargeback_recovery.sql,f41b154238dbd6a2c4dddfc85ab50931cce9f51331272bc6d856aa5dc493077b,unwrapped,2026-12-16-4347-trail-fare-chargeback-recovery-rollback.sql,ran,no,0,0,
+31,4348_trail_host_admission.sql,fe32727008a0b03c0f318717cc71cfa35a8acf311a2cc12e9f0ac123faa049a1,unwrapped,2026-12-16-4348-trail-host-admission-rollback.sql,ran,no,3,3,
+32,4349_trail_title_history.sql,4f66daace736fe92b1c17f5266070d1ea514f1a4aab1cc4f15d652be549acc24,unwrapped,2026-12-16-4349-trail-title-history-rollback.sql,ran,no,0,0,
+33,4350_roam_inbox_receipts.sql,f6f471b98f72242b3404fb701223fa7e9d8361babcd8915250908d8f674938be,unwrapped,2026-12-16-4350-roam-inbox-receipts-rollback.sql,ran,yes,0,0,
+34,4351_roam_filing_status.sql,975338381401ee04cf9ebdf406a7e2a0630d70fdc08ac3a471058840ae69a087,unwrapped,2026-12-16-4351-roam-filing-status-rollback.sql,ran,yes,0,0,
+35,4352_telegraph_direct_conversations.sql,ff97d5676ac3c91833d056f858b31838aa0c61fd4c4966463451e1bda7acf821,unwrapped,2026-12-16-4352-telegraph-direct-conversations-rollback.sql,ran,yes,0,0,
+36,4353_trail_mixed_native_payment_status_text.sql,e96c104441130642d4e10275ceea154a620d081f2648048d058e591cdcde3e4a,unwrapped,2026-12-17-4353-trail-mixed-native-payment-status-text-rollback.sql,ran,no,0,0,
+37,4354_trail_service_evidence_original_charge.sql,4f83a32874de49b7e68ba4e9f5abf43752fff90ce0d7bb90114e2710db8ace5b,unwrapped,2026-12-17-4354-trail-service-evidence-original-charge-rollback.sql,ran,no,0,0,
+38,4355_discovery_community_writes.sql,177032eb574fe1d2bfe2a3c384a35e0cf65995f58e03c4d560860a1d0eb91eae,unwrapped,2026-12-17-4355-discovery-community-writes-rollback.sql,ran,yes,0,0,
+39,4356_event_admission_standing.sql,f47f7667a9a7935ccfc5be081caab3a6e37d2569cf9e9a40b4f5a0d0ea469a8a,unwrapped,2026-12-17-4356-event-admission-standing-rollback.sql,ran,no,0,0,
+40,4357_event_offer_holder_seat.sql,ac854909496c936c358dff666d67b9d0273e766ee1170750e15b20ceb4b88b74,unwrapped,2026-12-17-4357-event-offer-holder-seat-rollback.sql,ran,no,0,0,
+41,4358_event_attendance_manager.sql,979e39838cfd8886289f074976c21ef81a9b22f4f0a776129b6e10ae7cad212e,unwrapped,2026-12-17-4358-event-attendance-manager-rollback.sql,ran,no,0,0,
+42,4359_event_capacity_cut_offers.sql,6286b97f2c47265fe8f557511c7f645670f14c438b07cd8ca0045e2fb49ee554,unwrapped,2026-12-17-4359-event-capacity-cut-offers-rollback.sql,ran,no,0,0,
+43,4360_safe_return_start_receipts.sql,de4dce67c3e79f0505914050834162578d03221ecb7f7afdf4fc2054d8b1a0d0,unwrapped,2026-12-17-4360-safe-return-start-receipts-rollback.sql,ran,no,17,17,
+44,4361_safe_return_reviewed_start.sql,39af888a6962d4018cf46919893826655e1405d243b894353ed4c7feb781ade0,unwrapped,2026-12-17-4361-safe-return-reviewed-start-rollback.sql,ran,no,0,0,
+45,4362_notification_atomic_delivery.sql,b58b537c0bd2923839b4420f10c1f397e412523456806d3a102b2c6f0cbd9fe2,bare,2026-12-17-4362-notification-atomic-delivery-rollback.sql,ran,no,21,21,
+46,4363_roam_dispatch_withdrawal.sql,fbfc944a9a55b8fd1c33288d23c8d61716565a4c5f8f8c1f08450acc450d32a6,unwrapped,2026-12-17-4363-roam-dispatch-withdrawal-rollback.sql,ran,yes,2,2,
+47,4364_event_offer_withdrawal_notices.sql,27d543ff2b208014a10be92704173518ffc6af39c88079159d6652f29838103e,unwrapped,2026-12-17-4364-event-offer-withdrawal-notices-rollback.sql,ran,no,0,0,
+48,4367_compass_memory_commit.sql,a1ff711d53be01a45495d13a4e3b782f01bca7fb61ec1e9f6bb059bfe9f32d14,unwrapped,2026-12-18-4367-compass-memory-commit-rollback.sql,ran,no,0,0,
+49,4368_trail_confirmed_generation.sql,1d8128c41036df89874a57f30ced4ded7450cab457abc1fe4825f5d8c787f6e6,unwrapped,2026-12-17-4368-trail-confirmed-generation-rollback.sql,ran,no,0,0,
+50,4369_trail_retired_replacement.sql,1178181d280d63329afc7dd5578da41bd5ada2ce4dd1a989f3bc6580d3c0cc90,unwrapped,2026-12-17-4369-trail-retired-replacement-rollback.sql,ran,no,25,25,
+51,4370_account_deletion_progress.sql,47923e538143b5334d829bcb4f0e712598038e99e88e4f32475690463c9d6f75,unwrapped,2026-12-17-4370-account-deletion-progress-rollback.sql,ran,yes,0,0,
+52,4371_trip_reservation_plan_cancellation.sql,ce2db245ebb5d3498c194a22d7268b97f07bfe2346eefaf5f3e91801c19720a7,unwrapped,2026-12-18-4371-trip-reservation-plan-cancellation-rollback.sql,ran,yes,0,0,
+53,4372_rab_answer_write_deadline.sql,8827a88a335576b2c75b14f39c8e28b1a3c82ea6f024de5d17bdcedfc8585da5,unwrapped,2026-12-17-4372-rab-answer-write-deadline-rollback.sql,ran,yes,0,0,
+54,4373_rab_quote_write_deadline.sql,051710ad2686fb41157d129ede33f610a74bcd9106bfe32cc6634b3b3c6e2b65,unwrapped,2026-12-17-4373-rab-quote-write-deadline-rollback.sql,ran,yes,0,0,
+55,4374_rab_outer_write_deadline.sql,a963a42e32d5ffb8dfa358e05b3b1a1d5fa0a762d214a862a6909ad7679299b9,unwrapped,2026-12-17-4374-rab-outer-write-deadline-rollback.sql,ran,yes,0,0,
+56,4375_post_entity_mentions.sql,80f08608f71f9243a451c8c6ad6d9c20685aa8d32d79623801a779e8c97fe554,unwrapped,2026-12-18-4375-post-entity-mentions-rollback.sql,ran,yes,23,23,
+57,4376_account_media_progress.sql,1704323872d5c24034a758c961b644d3d4d225a598214dbc5ff2ae7d0a72e5c0,unwrapped,2026-12-18-4376-account-media-progress-rollback.sql,ran,yes,0,0,
+58,4377_memory_public_feed_scoped.sql,d07ba936f14f899fb25d8f76d4afc3c62821d28cc83331e0e473f17f2298a282,bare,2026-12-18-4377-memory-public-feed-scoped-rollback.sql,ran,no,0,0,
+59,4378_account_post_progress.sql,0399dfb93977fbd53558b9ff4da36b2107e6d22f216e5335d3dbe69a005e93fb,unwrapped,2026-12-18-4378-account-post-progress-rollback.sql,ran,yes,0,0,
+60,4379_visual_acceptance.sql,ea42a31388d3733acd7cf3f69bb044f2465893029d5cb0c92b70e6a4990a5a49,unwrapped,2026-12-18-4379-visual-acceptance-rollback.sql,ran,yes,0,0,
+61,4380_rab_review_release_effects.sql,e1f93fb95ee108f8da99e844be0f5555310ac34fdb9bcdeb11239b302a6e652f,unwrapped,2026-12-16-4380-rab-review-release-effects-rollback.sql,ran,yes,0,0,table public.rab_review_effects
+62,4381_stamp_non_repeatable_once.sql,34ddede620161ff8881b2b4fc8cb991f101db36eaf6776f447f6ac61552a60e6,unwrapped,2026-12-16-4381-stamp-non-repeatable-once-rollback.sql,ran,yes,0,0,
+63,4382_rab_passport_service_reviews_auto_approved.sql,2e200b8bcfaf3c46ed00cac6565108e0a379b61224329585baf99d520182ae26,unwrapped,2026-12-16-4382-rab-passport-service-reviews-auto-approved-rollback.sql,ran,yes,0,0,
+64,4384_roam_refused_review_retry.sql,342bc643dc6784fd81de7f86cc94202a8a1b4ce0137ae059862489ff0403fec6,unwrapped,2026-12-18-4384-roam-refused-review-retry-rollback.sql,ran,yes,1,1,
+65,4385_trail_capture_withdrawal_fence.sql,387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b,unwrapped,2026-12-18-4385-trail-capture-withdrawal-fence-rollback.sql,ran,no,3,3,
+66,4386_rab_payout_balance.sql,50922e2bef84479e15599e7e7c53fe62416c4eb910cff27849801d0bcf37549a,unwrapped,2026-12-18-4386-rab-payout-balance-rollback.sql,line 42: ERROR: ROLLBACK REFUSED (4386): roll back 4394 first,yes,19,19,column resolution column gross_minor column minimum_minor column adjustment_minor
+67,4387_notification_cutover.sql,4a4b314605bebab03f392a37b032de6e9fe150ef5b78c77a6590a5878de15196,bare,2026-12-17-4362-notification-atomic-delivery-rollback.sql,paired with 4362,no,34,34,
+68,4388_roam_upcoming_cards.sql,0bebd9e70a27796c7165254cf894e5fcb74ba46e9613106beda1f5a2980cb343,unwrapped,2026-12-18-4388-roam-upcoming-cards-rollback.sql,ran,no,0,0,column upcoming
+69,4389_roam_calendar.sql,2c9706b8217c0d049f4cccbaecc631d66c7db114a9bdc743a45155a69e3e1901,unwrapped,2026-12-18-4389-roam-calendar-rollback.sql,ran,no,11,11,
+70,4390_roam_last_call.sql,51f0c922ef06406a66a133ca59a94500ad1c7fc8d9189317b628553756da462f,unwrapped,2026-12-18-4390-roam-last-call-rollback.sql,ran,no,0,0,
+71,4391_roam_withdrawal_hold.sql,8b3ec25f4d1299a599f99b9ad40d427a3bc8d2d9d76b12dc378b191a2d75fdf4,unwrapped,2026-12-18-4391-roam-withdrawal-hold-rollback.sql,ran,no,3,3,table public.roam_consent_withdrawals table public.roam_block_endings table public.roam_review_endings
+72,4392_rab_refund_reconciliation.sql,53bc55547992996dfd485c72bd9d098488f586fab82645ad1c7552a591fad168,unwrapped,2026-12-18-4392-rab-refund-reconciliation-rollback.sql,line 22: ERROR: ROLLBACK REFUSED (4392): 4393 depends on the Finance journal. Roll it back first.,yes,60,60,column first_sent_at table public.rab_refund_reconciliations
+73,4393_rab_loss_share.sql,acb835ea116e105b5f5bf0b45cf2afe25aa6ea94f60d21a93d04dc471ed20d66,unwrapped,2026-12-18-4393-rab-loss-share-rollback.sql,line 45: ERROR: ROLLBACK REFUSED (4393): 4394 is in place and goes back first.,yes,164,164,column given_up_by_hand_minor column paid_outside_minor column given_up_minor column not_repeated_by table public.rab_finance_decisions column loss_adjustment_minor
+74,4394_rab_single_payout_path.sql,b49f34d0335f5d54541639be512a76e8646d30aebae1f53bc2e52e8046a96c75,unwrapped,2026-12-18-4394-rab-single-payout-path-rollback.sql,line 33: ERROR: ROLLBACK REFUSED (4394): a payout may have been sent.,yes,94,94,table public.rab_payout_reconciliations column proof_needed column asked_at column carried_payment_ids column refunds_counted column settled
+75,4395_trail_payment_cancellation.sql,dfa4f749da37ab70317ed44824b1930185dfe0280f94943422e6b17d59ee2de0,unwrapped,2026-12-18-4395-trail-payment-cancellation-rollback.sql,ran,no,75,75,
+76,4396_trip_invite_access.sql,4a69cf2876bc3658896cb6f42922950ee58cd5aa41a4ef4cf96d3a4c20bc6803,unwrapped +postconditions,2026-12-18-4396-trip-invite-access-rollback.sql,ran,no,6,6,
+77,4397_rescue_response_deletion_read.sql,8c22f69627cf7a42e72f14952907d0f0fc79f46cce939b7d9484daaf4cbbe67b,unwrapped,2026-12-19-4397-rescue-response-deletion-read-rollback.sql,ran,no,0,0,
+78,4399_client_database_access.sql,608366dea1730fff4b578614948397bbe375c2168ada3b506efbe091278ee3c7,unwrapped,2026-12-18-4399-client-database-access-rollback.sql,ran,no,1240,1238,
+79,4400_push_accepted_unconfirmed.sql,23396f9fc8b312b0060f13615ce14a69333bad66f3805257f6c84e747637b6fd,bare,2026-12-18-4400-push-accepted-unconfirmed-rollback.sql,ran,no,1,1,
+80,4402_account_deletion_owner_rules.sql,eafb90bd9518e647edf77eb42280f67fd176246a341decaf938d6c4c815682e0,unwrapped,2026-12-19-4402-account-deletion-owner-rules-rollback.sql,ran,no,0,0,table public.identity_copies_unconfirmed
+81,4403_account_deletion_open_ends.sql,7932d5102dde23b63fd9c6413ca5e5ab0dc954fbe35ffff280523a5ce782ff9d,unwrapped,2026-12-19-4403-account-deletion-open-ends-rollback.sql,ran,no,0,0,table public.identity_redaction_requests table public.
+82,4405_rab_booking_chat.sql,29c99705696747c0b2678af3e9d019ef3e62b657bf3a698fb8e565d42ce69e1f,unwrapped,2026-12-18-4405-rab-booking-chat-rollback.sql,ran,no,0,0,
+83,4406_rab_discreet_endings.sql,061db7a49467f68718eb9219f5ed8ec6909327a73336fa627c0e45df70040c43,unwrapped,2026-12-19-4406-rab-discreet-endings-rollback.sql,ran,no,0,0,table public.rab_ending_notices table public.rab_internal_holds
+84,4407_retire_trial_commission_writer.sql,24b29dbfca3b8e9bf06bd8e70f4636029b053a9c33d7e6731af4e137d236a0bc,unwrapped,2026-12-22-4407-retire-trial-commission-writer-rollback.sql,ran,no,0,0,
+85,4408_referral_requires_observed_view.sql,67dab20d3500fcebc54d7bed22db935b2d3a2cec0ef1a8e6d3271577bf8dc15a,unwrapped,2026-12-22-4408-referral-requires-observed-view-rollback.sql,ran,no,0,0,
+86,4410_story_publication_receipts.sql,483aca39c615cfc6bba2f7aaaafa0e78ff75d3c9c53d7593fafee1ff2cdcae3e,unwrapped,2026-12-22-4410-story-publication-receipts-rollback.sql,ran,no,29,29,
+87,4411_trail_payment_operator_hold.sql,d4ba4bfcb2f6df044c513e19f422e8f0a8852512fd70ad4ecc731e1655d3c5e8,unwrapped,2026-12-22-4411-trail-payment-operator-hold-rollback.sql,ran,no,0,0,
+88,4412_rab_attach_booking_addons.sql,46bc67c1b2e2ba0f63eecdef353da91042dbaba6d23bc028e801973ddba253ff,unwrapped,2026-12-22-4412-rab-attach-booking-addons-rollback.sql,ran,no,0,0,
+89,4413_safe_return_missed_alerts.sql,5851b9c5a5a9f63eedd4fbfb7803130d3916c807bae5d380044f86e2d9a3b949,unwrapped,2026-12-22-4413-safe-return-missed-alerts-rollback.sql,ran,no,0,0,table public.safe_return_pending_alerts
+90,4414_push_ended_sessions.sql,f1bebd0e21718da0b1705cf0496b87834c3fdcd1113ceb4d7b2e6a93ab4ced9d,unwrapped,2026-12-26-4414-push-ended-sessions-rollback.sql,ran,no,0,0,column auth_session_id column auth_session_at
+91,4416_rab_appointment_overlap.sql,03e46b6c5a1d62b21de3e03ff9da39016d9d08248b6884ea8a78e2713048c805,unwrapped,2026-12-24-4416-rab-appointment-overlap-rollback.sql,ran,yes,0,0,
+92,4417_voted_plan_visible.sql,6807ee14c89b0485463a3eb5250900c845923b2e17bee57cb707e3de1d9f0ef1,unwrapped,2026-12-24-4417-voted-plan-visible-rollback.sql,ran,yes,0,0,
+93,4418_event_manager_erasure.sql,50b689f0f2bce53ad61bd2bfe28aec4b578e4c119dd70eaf2f63ff4e1019f4cf,unwrapped,2026-12-24-4418-event-manager-erasure-rollback.sql,ran,yes,0,0,
+94,4419_booking_records_without_person.sql,ee59005fb27d2e4de8ae626a2bea7b159c7b06fcfb24f29bf3b812a9ce4436fd,unwrapped,2026-12-24-4419-booking-records-without-person-rollback.sql,ran,yes,0,0,
+95,4420_account_table_rulings.sql,d58bf0416a8276f50374a974e94acd85e31dbc904834f5f64b2edf7074de0b76,unwrapped,2026-12-24-4420-account-table-rulings-rollback.sql,ran,yes,0,0,table public.account_table_ruling_numbers table public.account_table_ruling_now table public.account_table_ruling_opened_columns
+96,4421_account_table_doors.sql,3618eef1caab3aadfc00b060a3705b4cf2a8742ce91a41c0a05dfecea0256f8b,unwrapped,2026-12-24-4421-account-table-doors-rollback.sql,ran,yes,0,0,column person_left
+97,4422_returning_after_ban.sql,c0aff19e11647ac678c98de53a246b768338c268e4bf457e284d60ddb8f78572,unwrapped,2026-12-25-4422-returning-after-ban-rollback.sql,ran,yes,0,0,table public.ban_return_signs
+98,4423_event_lists_lookup.sql,595f7a37da77188a2f07a969cf1711b7b4c9322564af6a8d69c455bbec942a0d,unwrapped,2026-12-25-4423-event-lists-lookup-rollback.sql,ran,yes,0,0,

@@ -174,10 +174,12 @@ async function buildAll() {
     banner: CJS_BANNER,
   });
 
+  // Dedicated staging branch. The host and beta credentials are checked at runtime
+  // before app import, even when the builder has no deployment environment.
   // ── main application bundle ──────────────────────────────────────────────────
   await esbuild({
     entryPoints: {
-      index: path.resolve(artifactDir, "src/index.ts"),
+      index: path.resolve(artifactDir, "src/betaStage.ts"),
       runMediaDerivativeWorker: path.resolve(artifactDir, "src/scripts/runMediaDerivativeWorker.ts"),
       runMediaDerivativeCleanup: path.resolve(artifactDir, "src/scripts/runMediaDerivativeCleanup.ts"),
       runNotificationWorker: path.resolve(artifactDir, "src/scripts/runNotificationWorker.ts"),

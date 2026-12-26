@@ -5,14 +5,14 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { classifyMigration } from '../../../scripts/src/apply-migrations.ts';
 
-const header = 'position,migration,sha256,shape,missing_claims,rollback_file,replay_rollback_result,receipt_retained,catalog_pg16,catalog_pg17,drops';
+const header = 'position,migration,sha256,shape,rollback_file,replay_rollback_result,receipt_retained,catalog_pg16,catalog_pg17,drops';
 const here = import.meta.url;
-export const recordedPlan = readFileSync(new URL('dec21-plan.csv', here), 'utf8');
+export const recordedPlan = readFileSync(new URL('release-4423.csv', here), 'utf8');
 
 export function verifyReleasePlan(run, rollback, plan = recordedPlan) {
   const [columns, ...rows] = plan.trimEnd().split(/\r?\n/);
   assert.equal(columns, header);
-  assert.equal(rows.length, 83);
+  assert.equal(rows.length, 98);
   assert.equal(run.arm, 'shared-ci');
   assert.equal(run.completed, true);
   const major = Number(run.server.split('.')[0]);
@@ -26,11 +26,15 @@ export function verifyReleasePlan(run, rollback, plan = recordedPlan) {
   assert.equal(rollback.steps.length, rows.length);
   // 4387 is paired with 4362. Reverse position is not a reliable join key.
   const steps = new Map(rollback.steps.map(s => [s.file, s]));
+  assert.equal(steps.size, rows.length, 'Duplicate rollback result');
+  assert.ok(rollback.restore?.receiptsSame === true && rollback.restore.facts === 0 &&
+    rollback.restore.tables === 0 && rollback.restore.receipts === 1072 &&
+    rollback.restore.tablesCompared === 36 && rollback.restore.factsCompared > 0, 'Backup restore mismatch');
   for (const [i, line] of rows.entries()) {
     // This frozen CSV contains no quoted fields. Reject any new format.
     const fields = line.split(',');
-    assert.equal(fields.length, 11);
-    const [pos, file, digest, shape, , script, outcome, kept, pg16, pg17, drops] = fields;
+    assert.equal(fields.length, 10);
+    const [pos, file, digest, shape, script, outcome, kept, pg16, pg17, drops] = fields;
     assert.equal(pos, String(i + 1));
     assert.equal(file, stage.pending[i], 'Release order at position ' + pos);
     assert.match(file, /^\d{4}_[a-zA-Z0-9_]+\.sql$/);

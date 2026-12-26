@@ -4,6 +4,7 @@
 // CI, newest first, on the disposable replay, and reports what does not return to
 // the state before them. Then it restores the backup replay.mjs took before those
 // files and compares that. It writes no new rollback and never touches a shared database.
+import assert from "node:assert/strict";
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -57,6 +58,12 @@ for (const file of [...pending].reverse()) {
   if (file === '4320_trail_fare_disputes.sql') checkFareRollback(psql, readFileSync(join(dir, rollback), 'utf8'));
   let outcome = null;
   let setup = PAUSED;
+  if (file === '4414_push_ended_sessions.sql') {
+    if (!rollback) throw new Error('Missing session rollback');
+    const sql = readFileSync(join(dir, rollback), 'utf8');
+    assert.throws(() => psql(sql), /4414 rollback requires paused writers/);
+    setup += "SET rumazi.notification_writers_paused = 'on';\n";
+  }
   if (sharedPrefixes.has(file)) {
     const number = file.slice(0, 4);
     const snapshot = JSON.parse(readFileSync(join(OUT, `before-${number}.json`), 'utf8'));
@@ -65,6 +72,7 @@ for (const file of [...pending].reverse()) {
     checkDistributionStampRollback(psql, number, setup, readFileSync(join(dir, rollback), 'utf8'));
   }
   if (rollback) { try { psql(setup + readFileSync(join(dir, rollback), 'utf8')); outcome = 'ran'; } catch (e) { outcome = e.message; } }
+  if (file === '4414_push_ended_sessions.sql' && outcome !== 'ran') throw new Error('4414 rollback failed: ' + outcome);
   steps.push({ file, rollback, outcome });
   if (file === owner && paired) {
     if (outcome !== 'ran') throw new Error('paired notification rollback failed: ' + outcome);
