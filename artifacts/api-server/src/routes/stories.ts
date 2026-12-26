@@ -573,23 +573,23 @@ router.get("/stories/:id", asyncHandler(async (req, res) => {
   // on a DB error, so `const { data: story }` bound null and every one of these
   // handlers answered a table outage with "Story not found" — a statement about
   // the owner's content made from a lookup that never happened. §28.11.
-  const { data: story, error: storyErr } = await sc
-    .from("stories")
-    .select(STORY_COLS)
-    .eq("id", id)
-    .maybeSingle();
+  //
+  // Who may open it is decided once, in readStoryFor (foot of file): a report of
+  // a story is taken on the same answer, so the two cannot come apart.
+  const view = await readStoryFor(sc, user.id, id);
 
-  if (storyErr) {
-    req.log.error({ err: storyErr, storyId: id }, "stories: story read failed");
-    sendError(res, "db_error", storyErr.message);
+  if (!view.ok && view.reason === "unreadable") {
+    req.log.error({ err: view.error, storyId: id }, "stories: story read failed");
+    sendError(res, "db_error", view.error.message);
     return;
   }
-  if (!story) { sendError(res, "not_found", "Story not found"); return; }
-  if ((story as any).state !== "active") { sendError(res, "not_found", "Story not found"); return; }
-  if (new Date((story as any).expires_at) <= new Date()) { sendError(res, "not_found", "Story not found"); return; }
-
-  const access = await checkStoryAccess(sc, story, user.id);
-  if (!access.allowed) { denyStory(req, res, access, id); return; }
+  if (!view.ok && view.reason === "refused") {
+    denyStory(req, res, view.access, id);
+    return;
+  }
+  // Missing, not active any more, or its time is over: one answer.
+  if (!view.ok) { sendError(res, "not_found", "Story not found"); return; }
+  const { story } = view;
 
   // A missing receipt must not mark this story seen. A failed view write
   // still leaves the already-authorized content readable.
@@ -972,7 +972,7 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
     .from("stories")
     .update({ saved_to_highlight_id: (highlight as any).id, state: "saved" })
     .eq("id", id)
-    .eq("owner_id", user.id)
+    .eq("owner_id", user.id).in("state", ["active", "expired", "saved"]) // not one that was taken down or deleted in between
     .select("id");
 
   const linked = !linkErr && Array.isArray(linkedRows) && linkedRows.length > 0;
@@ -1158,3 +1158,20 @@ async function acceptedCrews(sc: any, tripIds: string[]): Promise<
 }
 
 import { askOwners, refusedOwners } from "../lib/contentOwnerAccounts.js";
+
+/** What GET /stories/:id decides before it shows a story. */
+export type StoryView =
+  | { ok: true; story: any }
+  | { ok: false; reason: "unreadable"; error: any }
+  /** No such row, not active any more, or its time is over. */
+  | { ok: false; reason: "missing" }
+  | { ok: false; reason: "refused"; access: StoryAccess };
+
+/** One story for one viewer. lib/reportTargetAccess.ts asks it too: whoever may open a story may report it, and nobody else. */
+export async function readStoryFor(sc: any, viewerId: string, id: string): Promise<StoryView> {
+  const { data: story, error } = await sc.from("stories").select(STORY_COLS).eq("id", id).maybeSingle();
+  if (error) return { ok: false, reason: "unreadable", error };
+  if (!story || story.state !== "active" || new Date(story.expires_at) <= new Date()) return { ok: false, reason: "missing" };
+  const access = await checkStoryAccess(sc, story, viewerId);
+  return access.allowed ? { ok: true, story } : { ok: false, reason: "refused", access };
+}

@@ -93,7 +93,7 @@ Would stay without the person. One of the 312 undecided tables.
 - **Why:** A report protects other people, so it stays. That you sent it is taken out.
 - **What is done:** `reporter_id` is emptied.
 - **Who else notices:** The people the report was meant to protect.
-- **Shown by:** measured: the row is gone when the reporter leaves, and also when the author of the highlight leaves, because the highlight goes. The second case is right: the app sends one word as the reason, and that leads nowhere without the highlight. Written at src/routes/highlights.ts:2820, read nowhere. The column may not be empty today and takes the row along; it is loosened with the step. MOD-1, MOD-2, R4.
+- **Shown by:** measured: the row is gone when the reporter leaves, and also when the author of the highlight leaves, because the highlight goes. The second case is right: the app sends one word as the reason, and that leads nowhere without the highlight. It holds the older reports: one about a highlight goes into moderation_reports now, like every other (src/routes/highlights.ts:2822). The column may not be empty today and takes the row along; it is loosened with the step. MOD-1, MOD-2, R4.
 
 ## `message_reports`
 

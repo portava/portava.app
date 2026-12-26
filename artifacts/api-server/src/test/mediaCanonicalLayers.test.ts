@@ -823,3 +823,26 @@ describe("MD369 — POST /media/:id/attachments, over HTTP", () => {
     assert.equal(badAudience.writes.length + badEntity.writes.length, 0);
   });
 });
+
+// ── A Moment that a moderator took down ──────────────────────────────────────
+
+describe("shared_moment: a Moment that was taken down is nobody's audience any more", () => {
+  /** The viewer is an accepted member of every Moment the post is in. */
+  const memberOf = (moments: Array<{ id: string; status: string }>) => makeDb((c) => {
+    if (c.table === "shared_moment_contributions") return { data: moments.map(({ id }) => ({ moment_id: id })), error: null };
+    if (c.table === "shared_moment_memberships") return { data: moments.filter(({ id }) => (inOf(c, "moment_id") ?? []).includes(id)).map(({ id, status }) => ({ moment_id: id, shared_moments: { status } })), error: null };
+    return { data: null, error: null };
+  }).client;
+  const mayView = (moments: Array<{ id: string; status: string }>, entity = { entityType: "post", entityId: POST }) => mayViewUnderOverride(memberOf(moments), VIEWER, OWNER, "shared_moment", { entity });
+  const other = "66666666-6666-4666-8666-666666666666";
+
+  it("neither for a post in it nor for what is attached to it", async () => {
+    assert.equal(await mayView([{ id: MOMENT, status: "removed" }]), false);
+    assert.equal(await mayView([{ id: MOMENT, status: "removed" }], { entityType: "shared_moment", entityId: MOMENT }), false);
+    for (const status of ["active", "archived"]) assert.equal(await mayView([{ id: MOMENT, status }]), true, `CONTROL: ${status}`);
+  });
+
+  it("another Moment with the same post still is", async () => {
+    for (const moments of [[{ id: MOMENT, status: "removed" }, { id: other, status: "active" }], [{ id: other, status: "active" }, { id: MOMENT, status: "removed" }]]) assert.equal(await mayView(moments), true);
+  });
+});

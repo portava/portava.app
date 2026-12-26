@@ -1441,7 +1441,7 @@ describe("T366 wave 5 correction — a history read consumed only as a yes/no (R
   const clientViolations = (a: Analysis) => a.files.flatMap((f) => a.crossings(f)
     .filter((c) => !REVIEWED_CLIENT_JSX_NON_FLOWS.some((r) => relative(CLIENT, f) === r.file && c.unit.startsWith(r.unit) && c.creates.every((x) => r.components.some((k) => x === `call:${k}`))))
     .map((c) => `${relative(CLIENT, f)} :: ${c.unit} — reads ${c.reads.join(",")} → creates ${c.creates.join(",")}`)).sort();
-  const MEMORY_DETAIL = "app/memory/[id].tsx :: function MemoryDetail({ id, userId, social, requestedAction, claimAction }:";
+  const MEMORY_DETAIL = "app/memory/[id].tsx :: function MemoryDetail({ id, userId, social, requestedAction, claimAction, onReport }:";
 
   it("every entry holds on the real tree: a declared boolean, primitive parameters, no module state, exactly its reads and selects", () => {
     assert.ok(REVIEWED_PREDICATE_READS.length >= 1);

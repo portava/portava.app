@@ -17,7 +17,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context'; import { ArrowLeft } from 'lucide-react-native'; // on this line so no cited line moves
+import { SafeAreaView } from 'react-native-safe-area-context'; import { ArrowLeft, Flag } from 'lucide-react-native'; import { usePageReport } from '../../src/hooks/usePageReport.tsx'; import { useSession } from '../../src/context/SessionContext.tsx'; // on this line so no cited line moves
 import {
   archiveSharedMoment, getSharedMomentPreview, leaveSharedMoment, loadSharedMoment,
   type SharedMomentDetail, type SharedMomentPreview,
@@ -36,7 +36,7 @@ type State =
   | { kind: 'unavailable' }
   | { kind: 'error'; message: string };
 
-export default function SharedMomentDetailScreen() {
+function MomentPage({ onReport }: { onReport: (momentId: string) => void }) {
   const { id } = useLocalSearchParams<{ id: string }>();
   const momentId = Array.isArray(id) ? id[0] : id;
   const [state, setState] = useState<State>({ kind: 'loading' });
@@ -84,7 +84,7 @@ export default function SharedMomentDetailScreen() {
     return (
       <SafeAreaView style={styles.safe} edges={['bottom']}>
         <MomentHeader title={state.preview.moment.title} />
-        <ScrollView><SharedMomentJoinPanel preview={state.preview} onJoined={load} /></ScrollView>
+        <ScrollView><SharedMomentJoinPanel preview={state.preview} onJoined={load} />{state.preview.myRole !== 'owner' ? <ReportMoment onPress={() => onReport(state.preview.moment.id)} /> : null}</ScrollView>
       </SafeAreaView>
     );
   }
@@ -121,6 +121,7 @@ export default function SharedMomentDetailScreen() {
               : <Pressable onPress={askLeave} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Leave Moment</Text></Pressable>}
           </View>
         ) : <Text style={styles.member}>Archived</Text>}
+        {detail.moment.role !== 'owner' ? <ReportMoment onPress={() => onReport(detail.moment.id)} /> : null}
       </FormScrollView>
     </SafeAreaView>
   );
@@ -131,7 +132,28 @@ const styles = StyleSheet.create({
   heading: { ...t.heading, color: color.ink }, title: { ...t.bodyStrong, color: color.ink }, body: { ...typography.body, color: color.mute }, member: { ...typography.caption, color: color.signal },
   chat: { borderLeftWidth: 3, borderLeftColor: color.signal, paddingLeft: space.md, gap: space.xs },
   actions: { marginTop: space.lg }, secondary: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, alignItems: 'center' }, secondaryText: { ...t.bodyStrong, color: color.deep },
+  report: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, minHeight: 44, paddingHorizontal: space.lg }, reportText: { ...t.bodyStrong, color: color.mute },
 });
+
+/**
+ * The page and its report sheet. Nobody is offered for a block there: a Moment holds what several people added, and the
+ * sheet could not say whom it means.
+ */
+export default function SharedMomentDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { userId } = useSession();
+  const { report, sheet } = usePageReport('shared_moment', JSON.stringify([id, userId]));
+  return <><MomentPage onReport={(momentId) => report({ subjectId: momentId })} />{sheet}</>;
+}
+
+/** For everybody but the person whose Moment it is, also where only its title and description are shown. */
+function ReportMoment({ onPress }: { onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={styles.report} accessibilityRole="button" accessibilityLabel="Report this Moment" testID="moment-report">
+      <Flag size={16} color={color.mute} /><Text style={styles.reportText}>Report this Moment</Text>
+    </Pressable>
+  );
+}
 
 /** A Moment opened from a shared link is the only screen in the stack. */
 function returnFromMoment() {

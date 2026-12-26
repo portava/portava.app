@@ -418,6 +418,23 @@ describe("a story that was saved as a highlight", () => {
     assert.deepEqual(await whoOpens(), ["owner"]);
   });
 
+  it("nor save it as a highlight, also when it is taken down or deleted in between", async () => {
+    for (const gone of ["removed", "deleted"]) {
+      const s: Record<string, any> = story({ state: gone, visibility: "public", deleted_at: gone === "deleted" ? inHours(-1) : null });
+      w.tables.stories = [s];
+      w.tables.highlights = [];
+      const refused = await call("owner", "POST", `/stories/${s.id}/save-to-highlight`, {});
+      assert.deepEqual([refused.status, w.tables.highlights.length], [404, 0], gone);
+      s.state = "active";
+      w.beforeWrite = (table) => { if (table === "stories") s.state = gone; };
+      const late = await call("owner", "POST", `/stories/${s.id}/save-to-highlight`, {});
+      assert.deepEqual([late.body.linked, s.state, s.saved_to_highlight_id], [false, gone, null], JSON.stringify(late));
+      w.beforeWrite = () => {};
+      // By then the highlight is there. It shows the photo of a story its owner deleted, and not of one that was taken down.
+      assert.deepEqual([w.tables.highlights.length, await whoOpens()], [1, gone === "removed" ? ["owner"] : NOT_BLOCKED], gone);
+    }
+  });
+
   it("a story that is over leaves the file to its highlight, and to nothing else", async () => {
     w.tables.trips![0]!.cover_url = FILE;
     for (const over of [{ state: "deleted", deleted_at: inHours(-1) }, { state: "expired", expires_at: inHours(-1) }]) {

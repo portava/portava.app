@@ -7,7 +7,7 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { recordTrustEvent } from "../trust/TrustEventService.js";
+import { recordTrustEvent } from "../trust/TrustEventService.js"; import { giveBackTakenDown } from "./takenDownContent.js";
 import { executeTripCommand, tripKernelClient } from "../../domain/trips/commands/tripKernel.js"; import { reverseModeratedEventOnAppeal } from "../../lib/eventModerationClaim.js"; import { isEndedMembership } from "../../domain/trips/invariants/tripMembership.js"; // the event case: through the transition authority (wave 5, honesty 3)
 
 export interface Appeal {
@@ -241,28 +241,28 @@ async function reverseDecision( // resolveAppeal, at the foot, says when there w
       return restorePost(sc, appeal); // at the foot
     }
 
-    case "memory": {
-      const { data, error } = await sc
-        .from("memories")
-        .update({ state: "published", updated_at: new Date().toISOString() })
-        .eq("id", target_id)
-        .eq("owner_id", appellant_id)
-        .select("id");
-      if (error) return { ok: false, action: "noop", reason: `memory restore failed: ${error.message}` };
-      if (affectedRows(data) === 0) return matchedNothing(appeal, "memory restore");
-      return { ok: true, action: "memory_restored" };
-    }
-
-    case "highlight": {
-      const { data, error } = await sc
-        .from("highlights")
-        .update({ deleted_at: null, updated_at: new Date().toISOString() })
-        .eq("id", target_id)
-        .eq("owner_id", appellant_id)
-        .select("id");
-      if (error) return { ok: false, action: "noop", reason: `highlight restore failed: ${error.message}` };
-      if (affectedRows(data) === 0) return matchedNothing(appeal, "highlight restore");
-      return { ok: true, action: "highlight_restored" };
+    case "story": case "highlight": case "memory": case "shared_moment": {
+      // Only what a moderator took down comes back, and as it was before. What its
+      // owner deleted or archived stays that way: no approval shows others again
+      // what somebody took away themselves.
+      //
+      //   - A story, a memory and a shared moment say it themselves: nothing but
+      //     the audited removal of reported content writes `removed`.
+      //   - A highlight has one column, `deleted_at`, for both. Its removal writes
+      //     a record in the same moment, so the two times are compared. Another
+      //     moment is its owner's own.
+      //
+      // The record also says how it was before: a memory that was in the archive
+      // goes back there. The write asks for the row as it was read, so one that
+      // changed meanwhile is left alone. The return is recorded like the removal.
+      //
+      // The removal of a memory ended its invitations, its shared experiences and
+      // its snapshots for good. Those do not come back with it.
+      //
+      // One that is not in force any more, or never was, is said to be that: an
+      // earlier attempt of this approval can have given it back already, and an
+      // approval that failed half way can be tried again.
+      return giveBackTakenDown(sc, appeal, target_type);
     }
 
     // ── Trust Score reversal ────────────────────────────────────────────────
@@ -722,8 +722,8 @@ export const NOTHING_TAKEN_BACK: Readonly<Partial<Record<string, string>>> = {
 const NOT_IN_FORCE: ReversalApplied = { ok: true, action: "decision_not_in_force" }, TRIP_NOT_CHANGED: ReversalApplied = { ok: true, action: "trip_not_changed" };
 /** The decisions that are taken back by an UPDATE. It matches a row that was never taken away as well, so the row is read first. */
 const IN_FORCE: Readonly<Partial<Record<string, { read: (sc: any, id: string, person: string) => any; when: (row: any) => boolean }>>> = {
-  highlight:         { read: (sc, id, person) => sc.from("highlights").select("deleted_at").eq("id", id).eq("owner_id", person), when: (r) => r.deleted_at != null },
-  memory:            { read: (sc, id, person) => sc.from("memories").select("state").eq("id", id).eq("owner_id", person), when: (r) => r.state !== "published" },
+  // Not a story, highlight, memory or shared moment: takenDownContent.ts asks the record of the removal
+  // whether a decision is in force, because its owner can have taken it away as well.
   review:            { read: (sc, id, person) => sc.from("reviews").select("state").eq("id", id).eq("reviewer_id", person), when: (r) => r.state !== "published" },
   trust_score_event: { read: (sc, id, person) => sc.from("trust_events").select("status").eq("id", id).eq("user_id", person), when: (r) => r.status !== "dismissed" },
   no_show:           { read: (sc, id, person) => sc.from("event_attendee_states").select("no_show_at").eq("event_id", id).eq("user_id", person), when: (r) => r.no_show_at != null },

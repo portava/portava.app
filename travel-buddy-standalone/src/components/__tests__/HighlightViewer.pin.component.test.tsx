@@ -116,7 +116,6 @@ jest.mock('../../services/highlights.ts', () => ({
   markHighlightViewed: async () => {},
   toggleHighlightLike: async () => ({ ok: false, data: null }),
   replyToHighlight: async () => ({ ok: false, data: null }),
-  reportHighlight: async () => ({ ok: false, data: null }),
   deleteHighlight: async () => ({ ok: false, data: null }),
 }));
 

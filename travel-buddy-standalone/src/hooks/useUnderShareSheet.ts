@@ -7,7 +7,7 @@
  * Only another account does not wait, nor a login that has really ended. What the earlier one saw goes at once, also when
  * an iPhone then has to start the app again.
  */
-import { useState, useSyncExternalStore } from 'react';
+import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { currentAccountKey } from '../services/observedOwnerSnapshot.ts';
 
 let sheet: { account: string | undefined } | null = null;
@@ -19,6 +19,18 @@ const current = () => sheet;
 export function noteShareSheet(open: boolean): void {
   sheet = open ? { account: currentAccountKey() } : null;
   for (const changed of [...listeners]) changed();
+}
+
+/**
+ * For a sheet of our own inside a viewer that somebody writes in: a report about what is shown. What lies below keeps the
+ * viewer for so long, so that the words and an added photo are not lost, and it does not go while the sheet comes up.
+ */
+export function useKeepsViewerBelow(open: boolean): void {
+  useLayoutEffect(() => {
+    if (!open) return;
+    noteShareSheet(true);
+    return () => noteShareSheet(false);
+  }, [open]);
 }
 
 /** The value, and under the share sheet the one it had when that came up. */

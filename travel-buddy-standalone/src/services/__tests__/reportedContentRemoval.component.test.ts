@@ -58,3 +58,17 @@ it('does not treat an invalid receipt as success or lose the recovery intent', a
   await expect(submitContentRemoval(request, intent)).rejects.toMatchObject({ status: 503 });
   expect(pendingContentRemoval(request)).toBe(intent);
 });
+it.each(['story', 'highlight', 'memory', 'shared_moment'] as const)('%s: asks at its own address, and takes only an answer about it', async (subjectType) => {
+  const own = { ...request, target: { ...target, subjectType } };
+  const fetcher = jest.fn(async () => response({ ...context, subjectType }));
+  globalThis.fetch = fetcher as unknown as typeof fetch;
+  await expect(getContentRemovalContext(own)).resolves.toMatchObject({ subjectType, effect: 'remove_content' });
+  expect(String((fetcher.mock.calls as unknown[][])[0][0])).toContain(`/reports/${target.reportId}/content/${subjectType}/${target.subjectId}/removal`);
+  globalThis.fetch = jest.fn(async () => response(context));
+  await expect(getContentRemovalContext(own)).rejects.toMatchObject({ status: 503 });
+});
+it('a kind that cannot be taken down is not asked about', async () => {
+  const fetcher = jest.fn(); globalThis.fetch = fetcher;
+  await expect(getContentRemovalContext({ ...request, target: { ...target, subjectType: 'place' as never } })).rejects.toMatchObject({ status: 400 });
+  expect(fetcher).not.toHaveBeenCalled();
+});

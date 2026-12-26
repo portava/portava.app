@@ -16,6 +16,8 @@ const WHAT_WAS_DONE: Readonly<Record<string, string>> = {
   post_restored: 'The post is back.',
   memory_restored: 'The memory is back.',
   highlight_restored: 'The highlight is back.',
+  story_restored: 'The story is back as it was. If its time is over, nobody else sees it.',
+  shared_moment_restored: 'The shared moment is back for its members.',
   review_restored: 'The review is shown again.',
   trip_restored: 'The trip is back.',
   event_restored: 'The event is back as it was.',

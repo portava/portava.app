@@ -498,7 +498,7 @@ describe("§23: the routes consult canEngageHighlight, they do not restate it", 
       const r = await call(app, "POST", `/api/highlights/${H_MINE}/report`, VIEWER, { reason: "spam" });
       assert.equal(r.status, 400, JSON.stringify(r.body));
       assert.equal(r.body?.message, "Cannot report your own highlight");
-      assert.equal(app.tables.highlight_reports.length, 0);
+      assert.equal(app.tables.moderation_reports.length, 0);
     } finally { await app.close(); }
   });
 

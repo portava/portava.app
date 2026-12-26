@@ -806,7 +806,7 @@ async function decide(
       .in("media_url", urlForms).eq("owner_id", owner)
       .order("expires_at", { ascending: false }).limit(STORY_ROW_CAP); // those that still run come first
     noteLookupFailure("3d stories", storiesErr, { bucket, path });
-    const rows = (stories as any[]) ?? []; // more than one only from before a file could make one story (migration 4410)
+    if (storiesErr) return false; const rows = (stories as any[]) ?? []; // unread: one of them may have been taken down (below). More than one only from before a file could make one story (migration 4410)
     if (rows.length > 0) {
       // The story is found BY media_url, so the row claiming "this is my media"
       // is the same row deciding whether to publish it. So the query asks only

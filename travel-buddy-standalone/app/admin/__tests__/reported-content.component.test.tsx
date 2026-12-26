@@ -88,3 +88,23 @@ it('invalidates an open confirmation when the session changes', async () => {
   expect(removal.submitContentRemoval).not.toHaveBeenCalled();
   expect(screen.getByText('Your session changed.')).toBeTruthy();
 });
+
+describe('a story, a highlight, a memory and a shared moment', () => {
+  afterEach(() => { mockTarget.subjectType = 'post'; });
+  it.each([
+    ['story', /Takes this story down/, 'If it was also saved as a highlight, that highlight stays'],
+    ['highlight', /Takes this highlight down/, 'An appeal can bring it back'],
+    ['memory', /Takes this memory down/, 'but not the experience it shared with other people or its invitations'],
+    ['shared_moment', /Takes this shared moment down for all its members/, 'What they added to it stays theirs'],
+  ])('%s: the page says beforehand what goes, and takes it down', async (subjectType, takes, besides) => {
+    mockTarget.subjectType = subjectType;
+    (removal.getContentRemovalContext as jest.Mock).mockResolvedValue({ ...context, subjectType, preview: null });
+    await render(<ReportedContentScreen />);
+    await waitFor(() => expect(screen.getByText('Remove content…')).toBeTruthy());
+    expect((removal.getContentRemovalContext as jest.Mock).mock.calls[0][0].target).toEqual({ ...mockTarget });
+    expect([screen.queryByText(takes) !== null, screen.queryByText(new RegExp(besides)) !== null]).toEqual([true, true]);
+    await fireEvent.press(screen.getByText('Remove content…'));
+    await act(async () => { mockPrompt.onSubmit('Reviewed report'); });
+    expect(screen.getByText('Return to reports')).toBeTruthy();
+  });
+});

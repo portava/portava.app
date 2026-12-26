@@ -2,13 +2,11 @@
  * HighlightViewer — reacting to a friend's Highlight says what really happened.
  *
  * WHAT WAS WRONG (lane highlights, 2026-10-03):
- *   - REPORT. `reportHighlight` resolves `{ ok: false }` on a refusal or a
- *     dropped connection and never rejects, but the viewer chained
- *     `.then(() => Alert.alert('Reported', 'Thank you.'))` — so a report the
- *     server never took was thanked as sent. On a safety control.
  *   - LIKE. The server answers `likeCount: null` when the like landed but the
  *     count could not be read; the viewer wrote that null over the count and
  *     the number vanished from the screen.
+ *
+ * Reporting a highlight has a suite of its own: HighlightViewer.report.component.test.tsx.
  *
  * Run with: pnpm test:component
  */
@@ -105,7 +103,6 @@ jest.mock('../ui/KeyboardSafeView.tsx', () => {
   };
 });
 
-const mockReport = jest.fn();
 const mockLike = jest.fn();
 const mockReply = jest.fn(async (..._a: unknown[]): Promise<unknown> => ({ ok: false, data: null }));
 jest.mock('../../services/highlights.ts', () => ({
@@ -113,7 +110,6 @@ jest.mock('../../services/highlights.ts', () => ({
   markHighlightViewed: async () => {},
   toggleHighlightLike: (...a: unknown[]) => mockLike(...a),
   replyToHighlight: (...a: unknown[]) => mockReply(...a),
-  reportHighlight: (...a: unknown[]) => mockReport(...a),
   deleteHighlight: async () => ({ ok: false, data: null }),
   archiveHighlight: async () => ({ ok: false, data: null }),
 }));
@@ -137,7 +133,6 @@ jest.mock('../../features/highlights/lifetimeApi.ts', () => ({
 }));
 
 import { HighlightViewer } from '../HighlightViewer.tsx';
-import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import type { Highlight } from '../../services/highlights.ts';
 
 const OWNER = '11111111-1111-4111-8111-111111111111';
@@ -171,50 +166,13 @@ function highlight(): Highlight {
   };
 }
 
-type AlertButton = { text?: string; onPress?: () => void };
-
 describe('HighlightViewer — honest engagement', () => {
   let alertSpy: jest.SpyInstance;
   beforeEach(() => {
-    mockReport.mockReset();
     mockLike.mockReset();
     alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   });
   afterEach(() => { alertSpy.mockRestore(); });
-
-  async function reportAs(reason: 'Spam' | 'Inappropriate') {
-    await render(<HighlightViewer visible highlights={[highlight()]} currentUserId={OTHER} onClose={() => {}} />);
-    fireEvent.press(await screen.findByTestId('highlight-report'));
-    const buttons = alertSpy.mock.calls[0][2] as AlertButton[];
-    buttons.find((b) => b.text === reason)!.onPress!();
-  }
-
-  it('a refused report is NOT thanked as sent', async () => {
-    mockReport.mockResolvedValue({ ok: false, data: null, errorKind: 'network_unreachable' });
-    await reportAs('Spam');
-    await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(2));
-    expect(mockReport).toHaveBeenCalledWith(HID, 'spam');
-    expect(alertSpy.mock.calls[1][0]).not.toBe('Reported');
-    expect(alertSpy.mock.calls[1][0]).toBe('Could not send report');
-  });
-
-  it('an accepted report is thanked', async () => {
-    mockReport.mockResolvedValue({ ok: true, data: null });
-    await reportAs('Inappropriate');
-    await waitFor(() => expect(alertSpy).toHaveBeenCalledTimes(2));
-    expect(mockReport).toHaveBeenCalledWith(HID, 'inappropriate');
-    expect(alertSpy.mock.calls[1][0]).toBe('Reported');
-  });
-
-  it('a report that somebody else answers after signing in is not sent', async () => {
-    setDiscoveryViewerFromSession(OTHER);
-    await render(<HighlightViewer visible highlights={[highlight()]} currentUserId={OTHER} onClose={() => {}} />);
-    fireEvent.press(await screen.findByTestId('highlight-report'));
-    setDiscoveryViewerFromSession('somebody-else');
-    for (const button of alertSpy.mock.calls[0][2] as AlertButton[]) button.onPress?.();
-    expect(mockReport).not.toHaveBeenCalled();
-    setDiscoveryViewerFromSession(null);
-  });
 
   async function reply(text: string) {
     if (!screen.queryByPlaceholderText('Send a reply…')) await fireEvent.press(await screen.findByRole('button', { name: 'Reply to this highlight' }));

@@ -32,14 +32,14 @@ export type ReportPhoto =
   | { state: "not_opened" };
 
 /** `reporter_id` is null once that person's account is deleted. The photo stays as evidence, and only the column counts then. */
-export async function openReportPhotos(sc: any, report: PhotoColumns & { reporter_id: string | null }): Promise<ReportPhoto[]> {
+export async function openReportPhotos(sc: any, report: PhotoColumns & { reporter_id: string | null }, seconds = OPEN_FOR_S): Promise<ReportPhoto[]> {
   return Promise.all(photosOfReport(report).map(async (ref): Promise<ReportPhoto> => {
     const file = postMediaStorageRef(ref);
     if (file.kind !== "object" || !isExactObjectPath(file.bucket, file.path)) return { state: "not_opened" };
     const sent = report.reporter_id ? isOwnStoredFile(file.bucket, file.path, report.reporter_id) : ref === report.image_url;
     if (!sent) return { state: "not_opened" };
     try {
-      const { data, error } = await sc.storage.from(file.bucket).createSignedUrl(file.path, OPEN_FOR_S);
+      const { data, error } = await sc.storage.from(file.bucket).createSignedUrl(file.path, seconds);
       if (data?.signedUrl && !error) return { state: "ok", url: data.signedUrl };
       return { state: await provesObjectMissing(sc, file.bucket, error) ? "gone" : "unavailable" };
     } catch { return { state: "unavailable" }; }

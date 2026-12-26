@@ -66,7 +66,7 @@ export default function ReportedContentScreen() {
       <Text style={styles.body}>{listing
         ? 'Suspends this Buddy listing and records the reason. Existing bookings are not cancelled.'
         : params.subjectType === 'event' ? 'Archives this event and hides it from normal discovery. Attendance history is retained.'
-        : 'Removes this item from normal retrieval and records the reason. Its retained evidence is not erased.'}</Text>
+        : TAKES_DOWN[params.subjectType] ?? 'Removes this item from normal retrieval and records the reason. Its retained evidence is not erased.'}</Text>
       <Text style={styles.body}>The report stays open. This action does not apply an account sanction or Trust penalty.</Text>
       {context ? <Text selectable style={styles.body}>{context.preview || 'This item has no text preview. Inspect the reported item before acting.'}</Text> : null}
       {busy || adminLoading ? <ActivityIndicator /> : null}
@@ -89,3 +89,11 @@ export default function ReportedContentScreen() {
   </SettingsScreen>;
 }
 const styles = StyleSheet.create({ body: { padding: 16, color: '#111827', fontSize: 15 }, error: { padding: 16, color: '#B91C1C' } });
+
+/** What a moderator should know of these before it is done. */
+const TAKES_DOWN: Readonly<Record<string, string>> = {
+  story: 'Takes this story down: nobody else can open it any more. If it was also saved as a highlight, that highlight stays and has to be reported by itself. An appeal can bring the story back.',
+  highlight: 'Takes this highlight down: nobody else can open it any more. An appeal can bring it back.',
+  memory: 'Takes this memory down: nobody else can open it any more. An appeal can bring it back, but not the experience it shared with other people or its invitations.',
+  shared_moment: 'Takes this shared moment down for all its members. What they added to it stays theirs. An appeal can bring it back.',
+};

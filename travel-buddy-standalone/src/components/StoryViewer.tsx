@@ -7,13 +7,15 @@
  * - Tap the left or right half of the MEASURED media area to navigate; hold to pause
  * - Escape, Android back and the close button dismiss (the viewer list first, when open)
  * - Viewer list sheet for story owner
+ * - Report a story of somebody else (ReportSheet)
  *
  * Playback is held while any reason applies — an explicit pause, a hold, the reply
- * field, the viewer list, the stamp inspector, or the app in the background — and
- * each reason releases only itself, so a hold's release never resumes a story the
+ * field, the viewer list, the report sheet, the stamp inspector, or the app in the
+ * background — and each reason releases only itself, so a hold's release never resumes a story the
  * person paused. Every advance names the presentation it came from: a stale timer,
  * a late video end or a press from an older render is ignored, never a double step.
- * A story past its expires_at is no longer displayed (the server's own rule).
+ * A story past its expires_at is no longer displayed (the server's own rule); one that
+ * is just being reported goes when that sheet is closed.
  */
 import { RecordingStampBadge } from '../features/capture-stamps/RecordingStamp.tsx';
 import { SharedVideoPlayer } from './ui/SharedVideoPlayer.tsx';
@@ -24,12 +26,15 @@ import {
   type GestureResponderEvent, type LayoutChangeEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { X, Eye, Users, Bookmark, Send, ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react-native';
+import { X, Eye, Users, Bookmark, Send, ChevronLeft, ChevronRight, Pause, Play, Flag } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';
 import type { Story, StoryFeedUser } from '../services/stories.ts';
 import { getViewers, reactToStory, saveToHighlight, type StoryViewer } from '../services/stories.ts';
 import { sendStoryReply } from '../services/storyReply.ts'; import { tellNotSent } from '../features/telegraph/sharing/tellNotSent.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
+import { ReportSheet } from './ReportSheet.tsx';
+import { useBlockedIds } from '../context/BlockedIdsContext.tsx';
+import { useKeepsViewerBelow, useUnderShareSheet } from '../hooks/useUnderShareSheet.ts';
 
 /** PLAT-F33 quick reactions. Any short emoji is accepted by the route (max 10 chars). */
 const QUICK_REACTIONS = ['❤️', '😂', '😮', '🔥', '👏'];
@@ -45,9 +50,9 @@ const STORY_DURATION_MS = 5000;
 const MAX_TIMER_MS = 2_147_483_647;
 const ORIENTATIONS = ['portrait', 'portrait-upside-down', 'landscape', 'landscape-left', 'landscape-right'] as const;
 
-type HoldReason = 'user' | 'press' | 'reply' | 'viewers' | 'inspect' | 'background';
+type HoldReason = 'user' | 'press' | 'reply' | 'viewers' | 'report' | 'inspect' | 'background';
 type Holds = Record<HoldReason, boolean>;
-const NO_HOLDS: Holds = { user: false, press: false, reply: false, viewers: false, inspect: false, background: false };
+const NO_HOLDS: Holds = { user: false, press: false, reply: false, viewers: false, report: false, inspect: false, background: false };
 
 interface Props {
   visible: boolean;
@@ -81,7 +86,9 @@ function usePendingStories() {
   return { ids, begin, end };
 }
 
-export function StoryViewer({ visible, feedUser, onClose, onStoryViewed }: Props) {
+export function StoryViewer({ visible: wanted, feedUser: given, onClose, onStoryViewed }: Props) {
+  // A report that is being written keeps the story it is about, also when the page below loses it.
+  const { visible, feedUser } = useUnderShareSheet({ visible: wanted, feedUser: given });
   // Outlive one opening: a save that landed stays true, and a story already
   // reported as viewed is not reported again on reopen.
   const [savedHighlightIds, setSavedHighlightIds] = useState<Record<string, string>>({});
@@ -124,8 +131,8 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
   // The clock that decides expiry; moved forward at each expiry and on foreground.
   const [clock, setClock] = useState(() => Date.now());
   const stories: Story[] = feedUser.stories ?? [];
-  const live = useMemo(() => stories.filter(s => s.id && s.owner_id === feedUser.userId &&
-    s.state === 'active' && expiresAt(s) > clock), [stories, feedUser.userId, clock]);
+  const live = useUnderShareSheet(useMemo(() => stories.filter(s => s.id && s.owner_id === feedUser.userId &&
+    s.state === 'active' && expiresAt(s) > clock), [stories, feedUser.userId, clock]));
 
   // The story on screen is tracked by id (a refreshed list keeps it), its last
   // position (a removed story is replaced by the one now in its place), and a
@@ -147,6 +154,9 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
   const [viewersHidden, setViewersHidden] = useState(false);
   const [loadingViewers, setLoadingViewers] = useState(false);
   const [viewersError, setViewersError] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  useKeepsViewerBelow(reportOpen);
+  const { blockedIds } = useBlockedIds();
   // PLAT-F33: react / reply (someone else's story) and save-to-highlight (your own).
   const [drafts, setDrafts] = useState(() => new Map<string, { text: string }>());
   const draft = current && drafts.get(current.id);
@@ -209,6 +219,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
   /** An explicit close (button, escape, back) is always honoured. */
   const closeNow = useCallback(() => {
     closed.current = true;
+    setReportOpen(false); // the chat of a reply can be asked for from above the report sheet
     onCloseRef.current();
   }, []);
 
@@ -221,6 +232,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
     // Retire every affordance tied to that presentation before the next paint.
     viewersRequest.current++;
     setViewersOpen(false);
+    setReportOpen(false);
     setLoadingViewers(false);
     setViewers([]);
     setHolds(h => ({ ...NO_HOLDS, user: h.user, background: h.background }));
@@ -298,7 +310,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
   // Mounting a modal, buffering or looking at a covered screen isn't a view.
   useEffect(() => {
     if (!shown || loaded !== token || token !== seqRef.current || !settled || !current || closed.current
-      || !userId || isOwner || holds.background || holds.inspect || viewersOpen || current.viewedByMe
+      || !userId || isOwner || holds.background || holds.inspect || viewersOpen || reportOpen || current.viewedByMe
       || !onStoryViewed || !(expiresAt(current) > Date.now())) return;
     const key = JSON.stringify([userId, current.owner_id, current.id]);
     if (attempted.current === token || impressed.has(key)) return;
@@ -306,7 +318,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
     impressed.add(key);
     const acknowledgement = onStoryViewed(current.id);
     if (acknowledgement) void acknowledgement.then(ok => { if (!ok) impressed.delete(key); }, () => impressed.delete(key));
-  }, [shown, loaded, token, settled, current, userId, isOwner, holds.background, holds.inspect, viewersOpen, onStoryViewed, impressed]);
+  }, [shown, loaded, token, settled, current, userId, isOwner, holds.background, holds.inspect, viewersOpen, reportOpen, onStoryViewed, impressed]);
 
   const onVideoEnd = useCallback((from: number) => {
     if (closed.current || from !== seqRef.current) return;
@@ -314,8 +326,8 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
     step(1, from);
   }, [step]);
 
-  // The viewer list covers the story; the stamp check only holds playback.
-  const overlayOpen = viewersOpen;
+  // The viewer list and the report sheet cover the story; the stamp check only holds playback.
+  const overlayOpen = viewersOpen || reportOpen;
   const navigate = (delta: 1 | -1) => { if (!overlayOpen) step(delta, token); };
 
   function onMediaLayout(e: LayoutChangeEvent) {
@@ -372,8 +384,22 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
     hold('viewers', false);
   }
 
+  function openReport() {
+    if (!current || overlayOpen || closed.current || token !== seqRef.current) return;
+    hold('report', true);
+    setReportOpen(true);
+  }
+
+  function closeReport() {
+    // Somebody just blocked from the sheet is not shown any longer.
+    if (blockedIds.has(feedUser.userId)) { closeNow(); return; }
+    setReportOpen(false);
+    hold('report', false);
+  }
+
   function onRequestClose() {
     if (viewersOpen) closeViewers();
+    else if (reportOpen) closeReport();
     else closeNow();
   }
 
@@ -451,11 +477,11 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
         onAccessibilityEscape={onRequestClose}
         onMagicTap={() => { if (!overlayOpen) hold('user', !userPaused); }}
       >
-        {/* Everything under the viewer list is hidden from assistive tech while it is open. */}
+        {/* Everything under the viewer list or the report sheet is hidden from assistive tech while it is open. */}
         <View
           style={s.root}
-          accessibilityElementsHidden={viewersOpen}
-          importantForAccessibility={viewersOpen ? 'no-hide-descendants' : 'auto'}
+          accessibilityElementsHidden={overlayOpen}
+          importantForAccessibility={overlayOpen ? 'no-hide-descendants' : 'auto'}
         >
         {/* Progress bars */}
         <View style={s.progressRow} accessible accessibilityLabel={`Story ${pos + 1} of ${live.length}`}>
@@ -491,6 +517,11 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
               </View>
             </UserIdentityLink>
           </View>
+          {isOwner ? null : (
+            <Pressable onPress={openReport} style={s.iconBtn} accessibilityRole="button" accessibilityLabel="Report this story" testID="story-report">
+              <Flag size={20} color="#fff" />
+            </Pressable>
+          )}
           <Pressable onPress={closeNow} hitSlop={12} style={s.iconBtn} accessibilityRole="button" accessibilityLabel="Close stories" testID="story-close">
             <X size={24} color="#fff" />
           </Pressable>
@@ -663,6 +694,17 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
               )}
             </View>
           </Modal>
+        )}
+
+        {reportOpen && (
+          <ReportSheet
+            visible
+            onClose={closeReport}
+            subjectType="story"
+            subjectId={current.id}
+            subjectUserId={feedUser.userId}
+            subjectName={primaryIdentityText({ name: feedUser.name, handle: feedUser.handle })}
+          />
         )}
       </View>
       </KeyboardSafeScrollView>

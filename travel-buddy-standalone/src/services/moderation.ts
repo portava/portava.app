@@ -26,7 +26,7 @@ export type ModerationSubjectType =
   | 'event'
   | 'review'
   | 'buddy_listing'
-  | 'place';
+  | 'place' | 'media' | 'story' | 'highlight' | 'memory' | 'shared_moment';
 
 export type ModerationCategory =
   | 'impersonation'
@@ -57,7 +57,7 @@ export const MODERATION_SUBJECT_LABELS: Record<ModerationSubjectType, string> = 
   event:         'Event',
   review:        'Review',
   buddy_listing: 'Buddy listing',
-  place:         'Place',
+  place:         'Place', media: 'Photo or video', story: 'Story', highlight: 'Highlight', memory: 'Memory', shared_moment: 'Shared Moment',
 };
 
 // ── Place report categories ───────────────────────────────────────────────────

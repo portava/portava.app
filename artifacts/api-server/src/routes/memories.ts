@@ -213,7 +213,7 @@ function protectMemoryRow(
 // adding a fourth transcription of the rule to the repository.
 import {
   VISIBILITY_VALUES,
-  canReadMemory,
+  canOpenMemory, canReadMemory,
   canPublishMemory,
   acceptedCrewOfTrip, blockedAmong, isAcceptedMembershipRow,
   isBlocked,
@@ -1780,12 +1780,12 @@ router.get("/memories/:id", async (req, res) => {
   // the generated row type cannot be resolved statically here.
   const memory = memoryRow as any;
 
-  if (memory.owner_id !== user.id) {
-    const blocked = await isBlocked(sc, user.id, memory.owner_id);
-    if (blocked) { sendError(res, "not_found", "Memory not found"); return; }
-
-    const ok = await canReadMemory(sc, memory, user.id, "single");
-    if (!ok) { sendError(res, "not_found", "Memory not found"); return; }
+  // Its owner, or somebody whom no block and no audience keeps out. The answer
+  // comes from one function, because a report of a memory is taken on the same
+  // one (lib/reportTargetAccess.ts).
+  if (!(await canOpenMemory(sc, memory, user.id))) {
+    sendError(res, "not_found", "Memory not found");
+    return;
   }
 
   const [items, tags, likeCount, likedByMe, saveCount, savedByMe] = await Promise.all([

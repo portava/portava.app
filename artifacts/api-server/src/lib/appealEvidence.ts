@@ -8,6 +8,7 @@
 import { postMediaStorageRef } from "./media/postMediaModerationHold.js";
 import { openReportPhotos, type ReportPhoto } from "./reportPhotos.js";
 import { picturesOf, type AppealRow } from "./appealSubject.js";
+import { openReportedContentMedia, type ReportedMedia } from "./reportedContentMedia.js";
 
 export type AppealEvidence =
   | { kind: "none" }
@@ -37,8 +38,18 @@ export async function openAppealPhoto(sc: any, appeal: { appellant_id: string; e
 }
 
 const MOST = 10;
-/** The pictures of what the appeal is about (lib/appealSubject.ts), also of something that is hidden now. Only files of the person who appeals. Null when they could not be read. */
-export async function openAppealedPhotos(sc: any, appeal: AppealRow): Promise<ReportPhoto[] | null> {
+/**
+ * The pictures of what the appeal is about (lib/appealSubject.ts), also of something that is hidden or taken down now.
+ * Only files of the person who appeals, and in a shared moment of the members who added them. Null when they could not be
+ * read. The videos stand by themselves: an app from before they were shown takes everything in `photos` for a picture.
+ * `more`: there are others that are not among them.
+ */
+export async function openAppealedPhotos(sc: any, appeal: AppealRow): Promise<{ photos: (ReportPhoto | ReportedMedia)[]; videos: ReportedMedia[]; more: boolean } | null> {
+  const page = await openReportedContentMedia(sc, appeal.target_type, appeal.target_id, appeal.appellant_id);
+  if (page.ok) return { photos: page.photos, videos: page.videos, more: page.more };
+  if (page.reason !== "other_kind") return page.reason === "gone" ? { photos: [], videos: [], more: false } : null;
   const refs = await picturesOf(sc, appeal);
-  return refs && (await Promise.all(refs.slice(0, MOST).map((image_url) => openReportPhotos(sc, { reporter_id: appeal.appellant_id, image_url })))).flat();
+  if (!refs) return null;
+  const photos = await Promise.all(refs.slice(0, MOST).map((image_url) => openReportPhotos(sc, { reporter_id: appeal.appellant_id, image_url })));
+  return { photos: photos.flat(), videos: [], more: refs.length > MOST };
 }

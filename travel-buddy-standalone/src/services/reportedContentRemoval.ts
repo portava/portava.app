@@ -4,7 +4,10 @@ import { newReportedReviewOperationId } from './reportsAdmin.ts';
 
 const id = z.string().uuid().transform(value => value.toLowerCase());
 const token = z.string().regex(/^[0-9a-f]{64}$/);
-export const removalTarget = z.object({ subjectType: z.enum(['post', 'comment', 'message', 'buddy_listing', 'media', 'event']), subjectId: id, reportId: id });
+/** The kinds of routes/reportedContentRemoval.ts on the server. */
+const REMOVABLE = ['post', 'comment', 'message', 'buddy_listing', 'media', 'event', 'story', 'highlight', 'memory', 'shared_moment'] as const;
+export const isRemovable = (kind: string): boolean => (REMOVABLE as readonly string[]).includes(kind);
+export const removalTarget = z.object({ subjectType: z.enum(REMOVABLE), subjectId: id, reportId: id });
 const contextSchema = removalTarget.extend({ contractVersion: z.literal(1), reportStatus: z.enum(['open', 'reviewing']),
   preview: z.string().nullable(), effect: z.enum(['remove_content', 'suspend_listing']), contentToken: token, reportToken: token });
 const intentSchema = removalTarget.extend({ operationId: id, contentToken: token, reportToken: token,

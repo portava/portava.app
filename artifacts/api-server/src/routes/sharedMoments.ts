@@ -6,7 +6,7 @@ import { getServiceClient } from "../lib/supabase.js";
 import { fetchBlockedSet } from "../lib/blocks.js";
 import { excludePrivateAuthorPosts } from "../lib/privacyFilter.js";
 import { isLivePlacesCapabilityEnabled } from "../lib/featureFlags.js";
-import { appendMomentAudit, areSharedMomentsEnabled, momentRole } from "../lib/places/sharedMoments.js";
+import { appendMomentAudit, areSharedMomentsEnabled, momentRole, previewMomentFor, readMoment } from "../lib/places/sharedMoments.js";
 import { recordMediaAttachment } from "../lib/mediaAssets.js"; import { recordMediaInviteIfAttributable } from "../lib/mediaAnalytics.js";
 
 const router = Router();
@@ -46,9 +46,9 @@ function mapMoment(row: any, role: string | null = null) {
     status: row.status, createdAt: row.created_at, updatedAt: row.updated_at, role,
   };
 }
-async function getMoment(sc: any, id: string) {
-  const { data, error } = await sc.from("shared_moments").select("*").eq("id", id).maybeSingle();
-  return { row: data as any, error };
+/** One that a moderator took down reads as gone. */
+function getMoment(sc: any, id: string) {
+  return readMoment(sc, id);
 }
 async function ownerOrManager(sc: any, momentId: string, userId: string) {
   const role = await momentRole(sc, momentId, userId);
@@ -227,7 +227,7 @@ router.patch("/shared-moments/:id", asyncHandler(async (req, res) => {
   if (parsed.data.description !== undefined) updates.description = parsed.data.description;
   if (parsed.data.status !== undefined) updates.status = parsed.data.status;
   if (parsed.data.status === "archived") updates.archived_at = new Date().toISOString();
-  const { data, error } = await ctx.sc.from("shared_moments").update(updates).eq("id", params.data.id).select("*").maybeSingle();
+  const { data, error } = await ctx.sc.from("shared_moments").update(updates).eq("id", params.data.id).in("status", ["active", "archived"]).select("*").maybeSingle(); // not one that was taken down in between
   if (error || !data) { sendError(res, error ? "db_error" : "not_found", error?.message); return; }
   await appendMomentAudit(ctx.sc, params.data.id, ctx.userId, parsed.data.status === "archived" ? "archived" : "updated");
   res.json({ moment: mapMoment(data, await momentRole(ctx.sc, params.data.id, ctx.userId)) });
@@ -396,7 +396,7 @@ async function notifyMomentPerson(sc: any, input: {
 }
 
 /** Public-feed predicate for a contribution's post — the same one GET /feed applies. */
-function postIsFeedVisible(post: any, nowMs: number): boolean {
+export function postIsFeedVisible(post: any, nowMs: number): boolean {
   return Boolean(post) && post.visibility === "public" && post.status === "active"
     && (!post.post_status || post.post_status === "published")
     && (!post.publish_at || new Date(post.publish_at).getTime() <= nowMs);
@@ -420,26 +420,26 @@ function previewOf(row: any, acceptedMember = false) {
 router.get("/shared-moments/:id/preview", asyncHandler(async (req, res) => {
   const ctx = await guard(req, res); if (!ctx) return;
   const params = idParams.safeParse(req.params); if (!params.success) { sendError(res, "invalid_payload"); return; }
-  const { row, error } = await getMoment(ctx.sc, params.data.id);
-  if (error) { sendError(res, "db_error", error.message); return; }
-  if (!row) { sendError(res, "not_found"); return; }
-  const blocked = await fetchBlockedSet(ctx.sc, ctx.userId);
-  if (blocked === null) { sendError(res, "degraded_unavailable", "This Moment could not be checked right now. Please try again."); return; }
-  if (blocked.has(row.owner_id)) { sendError(res, "not_found"); return; }
-  const { data: membership, error: membershipError } = await ctx.sc.from("shared_moment_memberships")
-    .select("status, role").eq("moment_id", row.id).eq("user_id", ctx.userId).maybeSingle();
-  if (membershipError) { sendError(res, "db_error", membershipError.message); return; }
-  const myStatus: string | null = (membership as any)?.status ?? null;
-  let open = myStatus === "invited" || myStatus === "requested" || myStatus === "accepted"
-    || (row.status === "active" && row.join_policy === "approval_required");
-  if (!open) {
-    const { data: suggestion, error: suggestionError } = await ctx.sc.from("shared_moment_suggestions")
-      .select("id").eq("moment_id", row.id).eq("recipient_id", ctx.userId).eq("status", "offered").limit(1);
-    if (suggestionError) { sendError(res, "db_error", suggestionError.message); return; }
-    open = ((suggestion ?? []) as any[]).length > 0;
+  // previewMomentFor (lib/places/sharedMoments.ts) decides to whom it is open. A
+  // report of a Moment is taken on the same answer, so the two cannot come
+  // apart: whoever sees it may report it, and nobody else.
+  const seen = await previewMomentFor(ctx.sc, ctx.userId, params.data.id);
+  if (!seen.ok) {
+    if (seen.reason === "missing") sendError(res, "not_found");
+    else if (seen.reason === "unreadable") sendError(res, "db_error", seen.error.message);
+    else sendError(res, "degraded_unavailable", "This Moment could not be checked right now. Please try again.");
+    return;
   }
-  if (!open) { sendError(res, "not_found"); return; }
-  res.json({ moment: previewOf(row, myStatus === "accepted"), myStatus, myRole: myStatus === "accepted" ? (membership as any)?.role ?? null : null });
+
+  const { row, membership } = seen;
+  const myStatus = membership?.status ?? null;
+  const joined = myStatus === "accepted";
+
+  res.json({
+    moment: previewOf(row, joined),
+    myStatus,
+    myRole: joined ? membership?.role ?? null : null,
+  });
 }));
 
 // GET /me/shared-moment-invites — the caller's pending invitations.

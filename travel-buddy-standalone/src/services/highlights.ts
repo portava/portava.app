@@ -678,27 +678,6 @@ export async function fetchHighlightSources(
   }).catch((e: unknown): HighlightResult<HighlightSource[]> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : 'Network error' }; });
 }
 
-export async function reportHighlight(highlightId: string, reason: string): Promise<HighlightResult<null>> {
-  return withServiceRequest<HighlightResult<null>>(async (request) => {
-    if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-    const token = await request.token(freshToken);
-    if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
-    try {
-      const res = await request.fetch(`${apiBase()}/api/highlights/${highlightId}/report`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ reason }),
-      });
-      if (res.status === 204 || res.ok) return { ok: true, data: null };
-      return mapApiError<null>(res.status, await res.json().catch(() => ({})));
-    } catch (e) {
-      if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-      return { ok: false, data: null, errorKind: 'db_error' };
-    }
-
-  }).catch((e: unknown): HighlightResult<null> => { return { ok: false, data: null, errorKind: 'network_unreachable', message: e instanceof Error ? e.message : 'Network error' }; });
-}
-
 export interface HighlightFeedUser {
   userId: string;
   handle: string | null;

@@ -1,7 +1,7 @@
 /** The appeals, for administrators: the queue, what each is about, the evidence, the decisions and what they still owe (routes/appeals.ts on the server). */
 import { z } from 'zod';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
-import { ModerationReviewError, openedPhoto, type ReportPhoto } from './reportsAdmin.ts';
+import { ModerationReviewError, openedPage, openedPhoto, type OpenedPage, type ReportPhoto } from './reportsAdmin.ts';
 
 export const APPEAL_STATES = ['submitted', 'under_review', 'approved', 'denied'] as const;
 export type AppealState = (typeof APPEAL_STATES)[number];
@@ -128,11 +128,11 @@ export async function fetchAppealPhotos(id: string, context: OwnedApiContext = {
   return [z.object({ photo: openedPhoto }).parse(await response.json()).photo];
 }
 
-/** The pictures of what the appeal is about, also of something hidden. The rules are those of the evidence. */
-export async function fetchAppealedPhotos(id: string, context: OwnedApiContext = {}): Promise<ReportPhoto[]> {
+/** The pictures and videos of what the appeal is about, also of something hidden or taken down. The rules are those of the evidence. */
+export async function fetchAppealedPhotos(id: string, context: OwnedApiContext = {}): Promise<OpenedPage> {
   const response = await fetchOwnedApi(`/api/appeals/${encodeURIComponent(id)}/photos`, context);
   if (!response.ok) throw new Error('Unable to load the photos of this appeal.');
-  return z.object({ photos: z.array(openedPhoto) }).parse(await response.json()).photos;
+  return openedPage.parse(await response.json());
 }
 
 /** The most the server takes as a note (UpdateAppealSchema). */
