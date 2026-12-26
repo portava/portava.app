@@ -105,8 +105,10 @@ const acts = (method: string, path: string, body?: unknown): Door => async (who)
   assert.ok([200, 201, 204, 404].includes(r.status), `${method} ${path}: ${r.status} ${JSON.stringify(r.body)}`);
   return r.status !== 404;
 };
-const lists = (path: string, id: string): Door => async (who) => {
+/** `refused`: the word with which a list that is not for everybody turns this person away. */
+const lists = (path: string, id: string, refused?: string): Door => async (who) => {
   const r = await call(who, "GET", path);
+  if (refused && r.status === 403 && r.body?.error === refused) return false;
   assert.equal(r.status, 200, `${path}: ${JSON.stringify(r.body)}`);
   return JSON.stringify(r.body).includes(id);
 };
@@ -148,7 +150,7 @@ const highlightDoors = (h: Row): Record<string, Door> => ({
   "the page": acts("GET", `/highlights/${h.id}`),
   "the list on the profile": lists(`/users/${h.owner_id}/highlights`, h.id),
   "the active list": lists("/highlights/active", h.id),
-  "the active list of the trip": lists(`/highlights/active?tripId=${TRIP}`, h.id),
+  "the active list of the trip": lists(`/highlights/active?tripId=${TRIP}`, h.id, "not_member"),
   "the feed of the people one follows": lists("/highlights/following-feed", h.id),
   "a view": acts("POST", `/highlights/${h.id}/view`),
   "a like": acts("POST", `/highlights/${h.id}/like`),
