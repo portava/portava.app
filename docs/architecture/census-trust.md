@@ -5006,7 +5006,7 @@ on another database.
   (`artifacts/api-server/src/routes/admin.ts:2935#if (evErr || !Array.isArray(events))`) and, the same class, the trips
   queue (`artifacts/api-server/src/routes/admin.ts:2700#if (tripsErr) { sendError(res, "db_error", tripsErr.message); return; }`).
 
-**Tests.** `artifacts/api-server/src/test/legacyReportStatusLifecycle.test.ts:212#describe("a trip report filed through POST /reports reaches the trip queue and trip report-resolve"`
+**Tests.** `artifacts/api-server/src/test/legacyReportStatusLifecycle.test.ts:215#describe("a trip report filed through POST /reports reaches the trip queue and trip report-resolve"`
 has 34 cases on schemaStrictSupabase. The double is given the live column defaults of `reports`, because the default
 is the defect. Red first on c9c7933db: 26 red, and the 8 controls green. 22 mutants were killed, each restored and
 checked by sha256. A source scan in the same file fails if any `reports` statement writes or filters a status outside

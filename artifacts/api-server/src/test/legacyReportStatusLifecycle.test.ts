@@ -104,6 +104,9 @@ function world(): Seed {
   };
 }
 
+/** Hiding a post asks whether it is a draft postcard. The snapshot of the live columns is older than those two (4028, on production since November). */
+const HIDES_A_POST: InstallOptions = { strict: { unchecked: ["posts"] } };
+
 let seq = 0;
 /** Addition 1: the live column defaults of public.reports, applied on insert. */
 function withReportDefaults(row: Row): Row {
@@ -412,7 +415,7 @@ describe("GET /admin/reports, resolve, dismiss and hide-content move only unreso
   });
 
   it("RED before: hide-content moves an open report to in_review; it is listed there and can be DISMISSED", async () => {
-    const { seed } = install(world());
+    const { seed } = install(world(), {}, HIDES_A_POST);
     const id = await file("post", POST);
     const hide = await asAdmin("POST", `/admin/reports/${id}/hide-content`, { reason: "spam" });
     assert.equal(hide.status, 200, hide.raw);
@@ -451,7 +454,7 @@ describe("GET /admin/reports, resolve, dismiss and hide-content move only unreso
   });
 
   it("RED before: hide-content does not REOPEN a resolved report; it answers the status the row holds", async () => {
-    const { seed } = install(world());
+    const { seed } = install(world(), {}, HIDES_A_POST);
     const id = await file("post", POST);
     assert.equal((await asAdmin("POST", `/admin/reports/${id}/resolve`, { action: "removed" })).status, 200);
     const r = await asAdmin("POST", `/admin/reports/${id}/hide-content`, { reason: "late hide" });
