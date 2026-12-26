@@ -587,6 +587,32 @@ describe("NotificationTemplateService", () => {
     }
   });
 
+  it("does not persist a missing detail identifier in any template action", () => {
+    for (const entry of TEMPLATES) {
+      const url = entry.actionUrl?.({});
+      if (url) assert.doesNotMatch(url, /(?:[/=])(?:undefined|null)(?:[?&#/]|$)/, entry.eventType);
+    }
+  });
+
+  it("keeps the notification list available when the detail target is absent", () => {
+    for (const [event, field, path] of [
+      ["trip_crew.friend_accepted", "userId", "/profile/"],
+      ["passport.viewed", "userId", "/passport/"],
+      ["plan.item_added", "tripId", "/trip/"],
+      ["compass.notice.new_recommendation", "id", "/(tabs)/discovery?compassPlaceId="],
+      ["compass.notice.buddy_available", "id", "/(rent-a-buddy)/buddy/"],
+      ["compass.notice.event_match", "id", "/event/"],
+    ] as const) {
+      for (const missing of [undefined, null, "", "   "]) {
+        const params = { [field]: missing } as Record<string, string>;
+        assert.equal(renderTemplate(event, params)?.actionUrl, "/notifications", event);
+      }
+      assert.equal(renderTemplate(event, { [field]: OTHER_ID })?.actionUrl, path + OTHER_ID, event);
+    }
+    assert.equal(renderTemplate("compass.notice.new_recommendation", { type: "hidden_gem" })?.actionUrl, "/notifications");
+    assert.equal(renderTemplate("compass.notice.new_recommendation", { type: "hidden_gem", id: "123" })?.actionUrl, "/gems/123");
+  });
+
   it("renders trip.invite_received template", () => {
     const rendered = renderTemplate("trip.invite_received", { actor: "Alice", tripTitle: "Thailand Adventure", destination: "Bangkok" });
     assert.ok(rendered, "should render");
