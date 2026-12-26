@@ -6,7 +6,9 @@
  *   - A rejected post is its author's alone, and its author cannot send it out
  *     again. The route once wrote a state that `delayed_post_status` does not
  *     have: PostgreSQL refused it, and the post stayed where it was.
- *   - A post that its author has cancelled is not published by an approval.
+ *   - An approval says that nothing is wrong with a post, and no more. When a
+ *     post goes out, and whether it does, stays its author's choice: one that
+ *     waited waits again, and one that they have cancelled stays cancelled.
  *
  * EVERY ASSERTION READS THE RESULT (CONTRIBUTING.md, "verify the resulting
  * STATE"): the stored rows, and what other people are then shown. A case that
@@ -116,6 +118,10 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
     return made.body.id;
   }
   const waiting = () => posted({ locationPrivacyMode: "delayed_until_exit", showPlaceNow: undefined });
+  const leaves = (id: string) => ask(author, "POST", "/location/exit-geofence", { postId: id, lat: POINT.lat + 1, lng: POINT.lng });
+  const waitingAfterLeaving = async () => { const id = await waiting(); assert.equal((await leaves(id)).status, 200); return id; };
+  const waitingForATime = (over: Record<string, unknown> = {}) =>
+    posted({ locationPrivacyMode: "delayed_until_time", showPlaceNow: undefined, publishAfterTime: new Date(Date.now() + 86_400_000).toISOString(), ...over });
 
   /** Everything its author can press that ever sends a post out, and then the background job, long after everything was due. */
   async function authorTriesEverything(id: string): Promise<void> {
@@ -123,15 +129,37 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
     await ask(author, "PATCH", `/posts/${id}`, { content: "paper lantern tide", visibility: "public" });
     await ask(author, "POST", `/posts/${id}/publish-now-without-location`);
     for (const locationPrivacyMode of MODES) await ask(author, "PATCH", `/posts/${id}/location-privacy`, { locationPrivacyMode, publishAfterTime: day });
-    await ask(author, "POST", "/location/exit-geofence", { postId: id, lat: POINT.lat + 1, lng: POINT.lng });
+    await leaves(id);
     await ask(author, "POST", `/postcards/${id}/publish`);
     await later();
   }
   const cancels = (id: string) => ask(author, "POST", `/posts/${id}/cancel-delayed-publish`);
   async function later(): Promise<void> {
     await db.exec("UPDATE public.posts SET publish_eligible_at = now() - interval '1 minute' WHERE publish_eligible_at IS NOT NULL");
+    await jobRuns();
+  }
+  async function jobRuns(): Promise<void> {
     await runDelayedPostPublisher({ client: db.client });
     await quiet();
+  }
+
+  /** What the server asks the database passes through here, until `press` is answered. */
+  async function between<T>(press: () => Promise<T>, meets: (table: string, method: string) => Promise<Response | void>): Promise<T> {
+    const rest = (db.client as any).rest, real = rest.fetch;
+    rest.fetch = async (input: any, init: any = {}) => {
+      const table = /\/rest\/v1\/(\w+)/.exec(String(input?.url ?? input))?.[1] ?? "";
+      return (await meets(table, String(init.method ?? "GET").toUpperCase())) ?? real(input, init);
+    };
+    try { return await press(); } finally { rest.fetch = real; }
+  }
+  /** The author cancels after a decision has read the post, and before it is written. */
+  async function cancelledMeanwhile<T>(id: string, press: () => Promise<T>): Promise<T> {
+    let met = false;
+    const answer = await between(press, async (table, method) => {
+      if (table === "posts" && method === "PATCH" && !met) { met = true; await set(id, "post_status = 'canceled'"); }
+    });
+    assert.ok(met, "the decision wrote nothing, so nothing came in between");
+    return answer;
   }
 
   // ── what the world looks like ───────────────────────────────────────────────
@@ -143,21 +171,25 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
   const records = async (id: string) =>
     (await db.query<{ action_type: string }>(`SELECT action_type FROM public.moderation_actions WHERE metadata->>'target_id' = ${lit(id)} AND target_user_id = ${lit(author.id)} AND performed_by = ${lit(moderator.id)} ORDER BY created_at`)).map((r) => r.action_type);
 
-  /** Where somebody meets it: the post itself, its author's profile and passport, everybody's feed, and the trip's. */
-  async function seenBy(who: PressedUser, id: string): Promise<string[]> {
-    const places: Array<[string, string]> = [
-      ["post", `/posts/${id}`], ["profile", `/users/${author.handle}/posts`], ["passport", `/users/${author.handle}/passport/postcards`], ["feed", "/posts?feed=global"], ["trip", `/trips/${tripId}/posts`],
+  /** How often the stranger was told that this post mentions them. */
+  const told = async (id: string) => (await one<{ n: number }>(`SELECT count(*)::int AS n FROM public.notifications WHERE user_id = ${lit(stranger.id)} AND source_id = ${lit(id)} AND event_type = 'pulse.user_tagged'`)).n;
+
+  /** Where somebody meets each of them: the post itself, its author's profile and passport, everybody's feed, and the trip's. */
+  async function seenBy(who: PressedUser, ids: readonly string[]): Promise<string[][]> {
+    const lists: Array<[string, string]> = [
+      ["profile", `/users/${author.handle}/posts`], ["passport", `/users/${author.handle}/passport/postcards`], ["feed", "/posts?feed=global"], ["trip", `/trips/${tripId}/posts`],
     ];
-    const seen: string[] = [];
-    for (const [name, path] of places) {
+    const seen: string[][] = ids.map(() => []);
+    for (const [name, path] of [...ids.map((id) => ["post", `/posts/${id}`]), ...lists] as Array<[string, string]>) {
       const { status, body } = await ask(who, "GET", path);
       assert.ok(status === 200 || (status === 404 && name === "post"), `${name} answered ${status}: ${JSON.stringify(body)}`);
-      if (JSON.stringify(body).includes(id)) seen.push(name);
+      ids.forEach((id, i) => { if (JSON.stringify(body).includes(id)) seen[i]!.push(name); });
     }
     return seen;
   }
-  async function assertOthersSee(id: string, where: readonly string[]): Promise<void> {
-    for (const who of [stranger, crew]) assert.deepEqual(await seenBy(who, id), where, who === crew ? "somebody on the trip" : "a stranger");
+  async function assertOthersSee(which: string | readonly string[], where: readonly string[]): Promise<void> {
+    const ids = typeof which === "string" ? [which] : which;
+    for (const who of [stranger, crew]) assert.deepEqual(await seenBy(who, ids), ids.map(() => where), who === crew ? "somebody on the trip" : "a stranger");
   }
 
   // ── "reject" ────────────────────────────────────────────────────────────────
@@ -214,7 +246,7 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
       if (rejected) await decided(id, "reject");
       assert.equal((await ask(author, "POST", `/postcards/${id}/publish`)).status, 200);
       assert.equal(await state(id), rejected ? "private" : "pending_location_exit");
-      await ask(author, "POST", "/location/exit-geofence", { postId: id, lat: POINT.lat + 1, lng: POINT.lng });
+      await leaves(id);
       await later();
       await assertOthersSee(id, rejected ? [] : EVERYWHERE.alone);
     }
@@ -230,13 +262,13 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
     assert.deepEqual(await records(id), ["content_removed", "content_approved"]);
   });
 
-  it("and then whoever is mentioned in it hears of it, once", async () => {
-    const id = await posted({ content: `paper lantern drift with @${stranger.handle}`, locationPrivacyMode: "delayed_until_exit", showPlaceNow: undefined });
-    const told = async () => (await one<{ n: number }>(`SELECT count(*)::int AS n FROM public.notifications WHERE user_id = ${lit(stranger.id)} AND source_id = ${lit(id)} AND event_type = 'pulse.user_tagged'`)).n;
+  it("and then whoever its author has mentioned in it meanwhile hears of it, once", async () => {
+    const id = await posted();
     await decided(id, "reject");
-    assert.equal(await told(), 0);
+    await ask(author, "PATCH", `/posts/${id}`, { content: `paper lantern drift with @${stranger.handle}` });
+    assert.equal(await told(id), 0);
     for (const again of ["approve", "reject", "approve"] as const) await decided(id, again);
-    assert.equal(await told(), 1);
+    assert.equal(await told(id), 1);
   });
 
   // ── "approve" ───────────────────────────────────────────────────────────────
@@ -247,6 +279,67 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
     await assertOthersSee(id, []);
     await decided(id, "approve");
     assert.equal(await state(id), "published");
+    await assertOthersSee(id, EVERYWHERE.alone);
+  });
+
+  it("\"approve\" leaves a post that waits waiting, whatever was decided about it before", async () => {
+    const cases: Array<[() => Promise<string>, string, Action[]]> = [
+      ...([[], ["flag"], ["reject"], ["flag", "reject"], ["reject", "flag"], ["flag", "approve", "reject"]] as Action[][])
+        .map((before): [() => Promise<string>, string, Action[]] => [waiting, "pending_location_exit", before]),
+      [waitingAfterLeaving, "pending_delay", ["flag"]],
+      [waitingForATime, "pending_delay", ["reject"]],
+    ];
+    const ids: string[] = [];
+    for (const [post, waits, before] of cases) {
+      const id = await post();
+      assert.equal(await state(id), waits);
+      for (const action of [...before, "approve"] as const) await decided(id, action);
+      assert.equal(await state(id), waits, `${waits}: ${[...before, "approve"].join(", ")}`);
+      assert.equal((await records(id)).at(-1), "content_approved");
+      ids.push(id);
+    }
+    await jobRuns(); // nothing is due
+    await assertOthersSee(ids, []);
+
+    // The wait is a real one: it ends as it would have without a moderator.
+    for (const id of ids) if (await state(id) === "pending_location_exit") assert.equal((await leaves(id)).status, 200);
+    await later();
+    await assertOthersSee(ids, EVERYWHERE.alone);
+  });
+
+  it("nobody who is mentioned hears of a waiting post by an approval, but when it goes out", async () => {
+    const id = await posted({ content: `paper lantern drift with @${stranger.handle}`, locationPrivacyMode: "delayed_until_exit", showPlaceNow: undefined });
+    for (const action of ["approve", "flag", "approve"] as const) await decided(id, action);
+    assert.equal(await told(id), 0);
+    await leaves(id);
+    await later();
+    assert.equal(await told(id), 1);
+  });
+
+  it("the place of a waiting post does not get on the list that everybody sees by an approval, but when the post goes out", async () => {
+    await db.setFlag("external_places_enabled", true);
+    const listed = async () => (await one<{ n: number }>("SELECT count(*)::int AS n FROM public.places WHERE name = 'Lantern Pier'")).n;
+    const id = await waitingForATime({ locationName: "Lantern Pier" });
+    for (const action of ["approve", "flag", "approve"] as const) await decided(id, action);
+    assert.equal(await listed(), 0);
+    await later();
+    assert.equal(await listed(), 1);
+    await decided(id, "reject");
+    assert.equal(await listed(), 0);
+    await decided(id, "approve");
+    assert.equal(await listed(), 1);
+    await db.setFlag("external_places_enabled", false);
+  });
+
+  it("a post whose time comes during the review goes out with the next run of the job, not by the approval", async () => {
+    const id = await waitingForATime();
+    await decided(id, "flag");
+    await later();
+    assert.equal(await state(id), "pending_safety_review");
+    await decided(id, "approve");
+    assert.equal(await state(id), "pending_delay");
+    await assertOthersSee(id, []);
+    await jobRuns();
     await assertOthersSee(id, EVERYWHERE.alone);
   });
 
@@ -263,18 +356,98 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
 
   it("nor one that its author cancels while the moderator presses", async () => {
     const id = await waiting();
-    const rest = (db.client as any).rest, real = rest.fetch;
-    let met = false;
-    rest.fetch = async (input: any, init: any = {}) => {
-      const writesPosts = /\/rest\/v1\/posts\b/.test(String(input?.url ?? input)) && String(init.method ?? "GET").toUpperCase() === "PATCH";
-      if (writesPosts && !met) { met = true; await set(id, "post_status = 'canceled'"); }
-      return real(input, init);
-    };
-    try { assert.equal((await decide(id, "approve")).status, 409); } finally { rest.fetch = real; }
-    assert.ok(met, "the approval wrote nothing, so nothing came in between");
+    assert.equal((await cancelledMeanwhile(id, () => decide(id, "approve"))).status, 409);
     assert.equal(await state(id), "canceled");
     await assertOthersSee(id, []);
     assert.deepEqual(await records(id), []);
+  });
+
+  it("nor one that was cancelled before the review, during it, or after an earlier one", async () => {
+    const ids: string[] = [];
+    for (const before of [["flag"], ["reject"], ["flag", "reject"]] as Action[][]) {
+      const id = await waiting();
+      await cancels(id);
+      for (const action of [...before, "approve"] as const) await decided(id, action);
+      assert.equal(await state(id), "canceled", before.join(", "));
+      ids.push(id);
+    }
+    const during = await waiting();
+    await decided(during, "flag");
+    await cancels(during);
+    assert.equal((await decide(during, "approve")).status, 409);
+    const twice = await waiting();
+    await decided(twice, "flag");
+    await decided(twice, "approve");
+    await cancels(twice);
+    await decided(twice, "flag");
+    await decided(twice, "approve");
+    for (const id of [during, twice]) assert.equal(await state(id), "canceled");
+    ids.push(during, twice);
+    for (const id of ids) await leaves(id);
+    await later();
+    await assertOthersSee(ids, []);
+  });
+
+  it("nor one that its author cancels while a moderator flags or rejects it", async () => {
+    for (const action of ["flag", "reject"] as const) {
+      const id = await waiting();
+      assert.equal((await cancelledMeanwhile(id, () => decide(id, action))).status, 200);
+      assert.equal(await state(id), action === "flag" ? "pending_safety_review" : "private");
+      await decided(id, "approve");
+      assert.equal(await state(id), "canceled", action);
+      await assertOthersSee(id, []);
+    }
+  });
+
+  it("a post that no moderator put under review goes back to what its author chose, too", async () => {
+    // The third geotag credit in a day at one venue was the last: the next post there is held as it is created.
+    const credited = await posted();
+    await db.exec(`INSERT INTO public.delayed_post_location_events(post_id, user_id, event_type, metadata) SELECT ${lit(credited)}, ${lit(author.id)}, 'geotag_credit_awarded', '{"venue_name":"Lantern Kiosk"}' FROM generate_series(1, 3)`);
+    const there = { locationSource: "gps", userGpsLat: POINT.lat, userGpsLng: POINT.lng, venueName: "Lantern Kiosk" };
+    for (const [over, back, where] of [
+      [{}, "published", EVERYWHERE.alone],
+      [{ locationPrivacyMode: "delayed_until_exit", showPlaceNow: undefined }, "pending_location_exit", []],
+    ] as const) {
+      const id = await posted({ ...there, ...over });
+      assert.equal(await state(id), "pending_safety_review");
+      await decided(id, "approve");
+      assert.equal(await state(id), back);
+      await assertOthersSee(id, where);
+    }
+  });
+
+  it("and so does one that was put under review before the decisions kept what they replaced", async () => {
+    const out = async () => { const id = await waiting(); await leaves(id); await later(); return id; };
+    const cancelled = async () => { const id = await waiting(); await cancels(id); return id; };
+    const reviewedThenCancelled = async () => { const id = await waiting(); await decided(id, "flag"); await decided(id, "approve"); await cancels(id); return id; };
+    for (const [post, was] of [[posted, "published"], [out, "published"], [waiting, "pending_location_exit"], [waitingAfterLeaving, "pending_delay"], [waitingForATime, "pending_delay"], [cancelled, "canceled"], [reviewedThenCancelled, "canceled"]] as const) {
+      for (const held of ["pending_safety_review", "private"]) {
+        const id = await post();
+        assert.equal(await state(id), was);
+        await set(id, `post_status = ${lit(held)}`);
+        await decided(id, "approve");
+        assert.equal(await state(id), was, `${was}, held as ${held}`);
+      }
+    }
+  });
+
+  it("an approval that cannot find out what the post was changes nothing, and is not on record", async () => {
+    for (const unread of ["moderation_actions", "delayed_post_location_events"]) {
+      const id = await waiting();
+      await set(id, "post_status = 'pending_safety_review'");
+      let met = false;
+      const answer = await between(() => decide(id, "approve"), async (table, method) => {
+        if (table !== unread || method !== "GET") return;
+        met = true;
+        return new Response(JSON.stringify({ code: "XX000", message: "synthetic failure" }), { status: 500, headers: { "content-type": "application/json" } });
+      });
+      assert.ok(met, `${unread} was not asked`);
+      assert.equal(answer.status, 500, JSON.stringify(answer.body));
+      assert.equal(await state(id), "pending_safety_review");
+      assert.deepEqual(await records(id), []);
+      await decided(id, "approve");
+      assert.equal(await state(id), "pending_location_exit");
+    }
   });
 
   it("a cancelled post can still be rejected, and then its author cannot send it out", async () => {
@@ -291,13 +464,20 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
   it("the database knows every state that a decision writes, from every state a post can be in", async () => {
     const labels = (await db.query<{ label: string }>("SELECT enumlabel AS label FROM pg_enum WHERE enumtypid = 'public.delayed_post_status'::regtype ORDER BY enumsortorder")).map((r) => r.label);
     assert.ok(labels.length > 0);
-    const wanted: Record<Action, string> = { approve: "published", reject: "private", flag: "pending_safety_review" };
-    const id = await posted();
-    for (const from of labels) for (const action of Object.keys(wanted) as Action[]) {
-      await set(id, `post_status = ${lit(from)}`);
+    const held: Record<string, string> = { reject: "private", flag: "pending_safety_review" };
+    const id = await posted(); // which waits for nothing
+    const press = async (action: Action, from: string, becomes: string) => {
       const refused = action === "approve" && from === "canceled";
       assert.equal((await decide(id, action)).status, refused ? 409 : 200, `${action} from ${from}`);
-      assert.equal(await state(id), refused ? from : wanted[action], `${action} from ${from}`);
+      assert.equal(await state(id), becomes, `${action} from ${from}`);
+    };
+    for (const from of labels) {
+      const back = Object.values(held).includes(from) ? "published" : from;
+      for (const pressed of [["approve"], ["reject", "approve"], ["flag", "approve"]] as Action[][]) {
+        await db.exec("DELETE FROM public.moderation_actions");
+        await set(id, `post_status = ${lit(from)}`);
+        for (const [i, action] of pressed.entries()) await press(action, i === 0 ? from : held[pressed[0]!]!, action === "approve" ? back : held[action]!);
+      }
     }
   });
 
