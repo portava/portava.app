@@ -100,7 +100,7 @@ import { enrichSpans } from '../lib/enrichSpans';
 import { circleThreadTitle } from '../lib/displayName'; import { readRecentMessages, readRosterPaged, selectByIdsChunked, asSupabaseResult, asPageResult, sortByActivityDesc, nameVisibilitySetChunked, catchUpInbox, readNewestVisibleMessage, mapLimit, INBOX_CATCHUP_CONCURRENCY } from '../services/telegraph/inboxReads.js'; // past db-max-rows (TELEGRAPH lane 2026-10-03)
 import { NotificationService } from '../services/notifications/NotificationService.js'; import { readThreadNotificationStates, NO_THREAD_CHOICE, writeThreadNotificationChoice } from '../services/telegraph/threadNotificationState.js'; import { decideThreadNotification } from '../domain/telegraph/policies/threadNotificationPolicy.js'; // §30A.6, census T398 — on this line so no cited line moves
 import { NotificationRouter } from '../services/notifications/NotificationRouter.js';
-import { readBlockExclusions, isExcluded } from '../lib/exclusionSet.js'; import { refusedOwners } from '../lib/contentOwnerAccounts.js'; import { withholdLocationAcrossBlocks, isLocationWithheld } from '../services/telegraph/locationAcrossBlocks.js'; import { applySharedCardTruth, withheldCardBody, isSharedCardRow } from '../services/telegraph/sharedCardTruth.js'; // census-telegraph T448/T359/T445 (lane w-tg-cardtruth): a shared card is served as its source is NOW, for this viewer — PR-TREL-5 (§76): a location never crosses a block on the read path
+import { readBlockExclusions, isExcluded } from '../lib/exclusionSet.js'; import { refusedOwners } from '../lib/contentOwnerAccounts.js'; import { canViewHighlight, type HighlightRecord } from '../lib/highlightPermissions.js'; import { filterProjectable, readProjectionInputs } from '../services/highlights/highlightPublicProjection.js'; import { readResurfacingSuppressionsForOwners } from '../services/highlights/highlightResurfacing.js'; import { withholdLocationAcrossBlocks, isLocationWithheld } from '../services/telegraph/locationAcrossBlocks.js'; import { applySharedCardTruth, withheldCardBody, isSharedCardRow } from '../services/telegraph/sharedCardTruth.js'; // census-telegraph T448/T359/T445 (lane w-tg-cardtruth): a shared card is served as its source is NOW, for this viewer — PR-TREL-5 (§76): a location never crosses a block on the read path
 
 const router = Router();
 
@@ -1459,18 +1459,18 @@ router.get('/me/unread-counts', async (req, res) => {
 
     if (circleIds.length > 0) {
       // 3. Count active highlights from circle members posted after last view.
-      const countOf = (owners: string[]) => {
-        const q = (sc as any).from('highlights').select('id', { count: 'exact', head: true }).in('owner_id', owners)
-          .in('visibility', ['public', 'travelers_nearby', 'circle_only'])
-          .is('deleted_at', null).is('archived_at', null) // an archived one is in no list
-          .or(`expires_at.is.null,expires_at.gt.${now}`); // census H98: NULL is a §4 PERMANENT Highlight (2975) and is live; `.gt` alone dropped it
-        return highlightsViewedAt ? q.gt('created_at', highlightsViewedAt) : q;
-      };
-      // Whose highlights are open to the caller (highlightOwnersOpenTo, at the foot) is asked only when there is something to count: the app polls this route.
-      const all = await countOf(circleIds); const open = all.count ? await highlightOwnersOpenTo(sc, user.id, circleIds, req.log) : null;
-      if (open && !open.whole) degraded.push('newHighlights');
-      const { count: hCount, error: hCountErr } = open && open.letInBy.length < circleIds.length ? await countOf(open.owners).or(forEverybodyOrBy(open.letInBy)) : all; // T344: the last unbound read in this block; its two neighbours above already log.
-      if (hCountErr) req.log.warn({ err: hCountErr }, 'unread-counts: highlights count unreadable — newHighlights reported as 0'); else newHighlights = hCount ?? 0; if (hCountErr) degraded.push('newHighlights');
+      // The newest come with the number of all, in one query. Nothing new asks nothing more: the app polls this route.
+      const q = (sc as any).from('highlights').select('id, owner_id, visibility, expires_at, deleted_at, archived_at', { count: 'exact' }).in('owner_id', circleIds)
+        .in('visibility', ['public', 'travelers_nearby', 'circle_only'])
+        .is('deleted_at', null).is('archived_at', null) // an archived one is in no list
+        .or(`expires_at.is.null,expires_at.gt.${now}`) // census H98: NULL is a §4 PERMANENT Highlight (2975) and is live; `.gt` alone dropped it
+        .order('created_at', { ascending: false }).limit(NEW_HIGHLIGHTS_LOOKED_AT);
+      const { data: newest, count: hCount, error: hCountErr } = await (highlightsViewedAt ? q.gt('created_at', highlightsViewedAt) : q); // T344: the last unbound read in this block; its two neighbours above already log.
+
+      // What the caller is not shown is taken off again (withheldHighlights, at the foot).
+      const withheld = newest?.length ? await withheldHighlights(sc, user.id, newest, req.log) : { number: 0, whole: true };
+      if (!withheld.whole) degraded.push('newHighlights');
+      if (hCountErr) req.log.warn({ err: hCountErr }, 'unread-counts: highlights count unreadable — newHighlights reported as 0'); else newHighlights = Math.max(0, (hCount ?? 0) - withheld.number); if (hCountErr) degraded.push('newHighlights');
     }
   } catch (e) {
     req.log.warn({ err: e }, 'unread-counts newHighlights query failed — defaulting to 0'); degraded.push('newHighlights');
@@ -4657,32 +4657,43 @@ async function leaveWithoutTripExitMarker(sc: any, threadId: string, userId: str
   return error;
 }
 
-/**
- * Which of these people's highlights the caller may open, for the count of new
- * ones: `owners`, and among them `letInBy`, whose highlights for the circle are
- * open as well. The rule is the one of the highlight's own page
- * (routes/highlights.ts, decideHighlightRecordAccess), after the blocks, which
- * the caller of this function has left out.
- *
- * A circle has a direction. The caller's own circle, which `ids` comes from,
- * holds the people the caller let in; a `circle_only` highlight is open to the
- * people its OWNER let in.
- *
- * What cannot be read is left out, and `whole` is false.
- */
-async function highlightOwnersOpenTo(
-  sc: any, viewerId: string, ids: string[], log: { error: (obj: unknown, msg: string) => void; warn: (obj: unknown, msg: string) => void },
-): Promise<{ owners: string[]; letInBy: string[]; whole: boolean }> {
-  const [closed, circles] = await Promise.all([
-    refusedOwners(sc, viewerId, ids, log, 'GET /me/unread-counts'),
-    sc.from('circle_memberships').select('user_id').eq('other_id', viewerId).in('user_id', ids),
-  ]);
-  if (circles.error) log.warn({ err: circles.error }, 'unread-counts: whose circle the caller is in is unreadable — highlights for a circle are not counted');
-  const letIn = new Set<string>((circles.data ?? []).map((r: { user_id: string }) => r.user_id));
-  const owners = ids.filter((id) => !closed.has(id));
-  return { owners, letInBy: owners.filter((id) => letIn.has(id)), whole: !circles.error && ![...closed.values()].includes('owner_unreadable') };
-}
+/** How many new highlights are looked at one by one, newest first. What lies beyond is counted unseen: the app writes "9+" above nine. */
+const NEW_HIGHLIGHTS_LOOKED_AT = 100;
 
-/** The filter for `highlightOwnersOpenTo`: a highlight for everybody, or any of an owner who let the caller in. The ids come from the database. */
-const forEverybodyOrBy = (letInBy: string[]): string =>
-  ['visibility.in.(public,travelers_nearby)', ...(letInBy.length ? [`owner_id.in.(${letInBy.join(',')})`] : [])].join(',');
+/**
+ * How many of these new highlights the caller is not shown. The blocks are not
+ * asked here: the caller of this function has left those people out.
+ *
+ * The number stands above the feed that Portava puts together, and nobody asked
+ * for it, so it follows the rule of that feed (GET /highlights/active): the
+ * account of the owner, the audience, and what the owner and the caller decided
+ * under §10/§11, which is how one that is kept private or not shared stays out.
+ *
+ * A circle has a direction. These are highlights of people the caller let in; a
+ * `circle_only` one is open to the people its OWNER let in.
+ *
+ * What cannot be read is withheld, and `whole` is false.
+ */
+async function withheldHighlights(
+  sc: any, viewerId: string, rows: HighlightRecord[], log: { error: (obj: unknown, msg: string) => void },
+): Promise<{ number: number; whole: boolean }> {
+  const where = 'GET /me/unread-counts';
+  const owners = [...new Set(rows.map((h) => h.owner_id))];
+  const [closed, circles, decided, viewerControls] = await Promise.all([
+    refusedOwners(sc, viewerId, owners, log, where),
+    rows.some((h) => h.visibility === 'circle_only')
+      ? sc.from('circle_memberships').select('user_id').eq('other_id', viewerId).in('user_id', owners)
+      : { data: [], error: null },
+    readProjectionInputs(sc, owners, rows.map((h) => h.id)),
+    readResurfacingSuppressionsForOwners(sc, [viewerId]),
+  ]);
+  if (circles.error) log.error({ err: circles.error, where }, 'highlights: whose circle the caller is in is unreadable — highlights for a circle are withheld');
+  if (viewerControls.state === 'unreadable') log.error({ reason: viewerControls.reason, where }, 'highlights: §11 viewer controls UNREADABLE — all are withheld');
+
+  const letIn = new Set<string>((circles.data ?? []).map((r: { user_id: string }) => r.user_id));
+  const open = rows.filter((h) => !closed.has(h.owner_id) && canViewHighlight(viewerId, h, { viewerFollowsOwner: letIn.has(h.owner_id) }));
+  const shown = filterProjectable(open, viewerId, 'proactive_resurfacing', { ...decided, viewerControls }, log, where);
+  const unread = Boolean(circles.error) || [...closed.values()].includes('owner_unreadable')
+    || [decided.controls, decided.policies, viewerControls].some((read) => read.state === 'unreadable');
+  return { number: rows.length - shown.length, whole: !unread };
+}

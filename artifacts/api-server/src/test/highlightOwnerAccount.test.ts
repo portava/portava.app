@@ -46,6 +46,8 @@ let ownersUnreadable = false;
 /** Every request that asks whose circle the caller is in. */
 let circleReads: URL[] = [];
 let circlesUnreadable = false;
+/** Every table that was asked, in order. */
+let tablesAsked: string[] = [];
 
 /**
  * The wire between the client and the stand-in. Two things PostgREST does and
@@ -54,6 +56,7 @@ let circlesUnreadable = false;
  */
 const wireTo = (database: typeof fetch): typeof fetch => async (input, init = {}) => {
   const url = new URL(String(input));
+  tablesAsked.push(url.pathname.slice("/rest/v1/".length));
   const select = url.searchParams.get("select") ?? "*";
   const isProfiles = url.pathname === "/rest/v1/profiles" && (init.method ?? "GET") === "GET";
   if (isProfiles && select.includes("account_status") && url.searchParams.get("id") !== `eq.${caller}`) {
@@ -102,7 +105,7 @@ beforeEach(() => {
   H = highlight(OWNER);
   w.tables.highlights = [H];
   w.tables.collection_items = [{ id: randomUUID(), collection_id: COLLECTION, entity_type: "highlight", entity_id: H.id, saved_at: inHours(-1) }];
-  logged = []; ownerReads = []; ownersUnreadable = false; circleReads = []; circlesUnreadable = false;
+  logged = []; ownerReads = []; ownersUnreadable = false; circleReads = []; circlesUnreadable = false; tablesAsked = [];
   _setTestClient(client, true);
 });
 
@@ -478,12 +481,66 @@ describe("the number of new highlights on the inbox badge", () => {
     assert.equal(logged.filter((l) => l.includes("circle")).length, 1, logged.join("\n"));
   });
 
-  it("asks whose circle the caller is in once, and not at all when there is nothing new", async () => {
+  it("asks whose circle the caller is in once, and only when a new highlight is for a circle", async () => {
+    await badge();
+    assert.deepEqual(circleReads.map(String), []);
+    H.visibility = "circle_only";
     await badge();
     assert.equal(circleReads.length, 1, circleReads.map(String).join("\n"));
-    circleReads = [];
+  });
+
+  /** What somebody decided, as the app stores it. Each is taken back by deleting the row. */
+  const control = (owner: string, name: string, subject: string, type: string) => () => {
+    w.tables.highlight_resurfacing_preferences = [{ id: randomUUID(), owner_id: owner, control: name, subject_type: type, subject_id: subject }];
+  };
+  const consent = (column: string) => () => { w.tables.highlight_projection_policies = [{ highlight_id: H.id, owner_id: OWNER, [column]: false }]; };
+  const CHOICES: Record<string, () => void> = {
+    "the owner keeps it private for ever": () => control(OWNER, "KEEP_PRIVATE_FOREVER", H.id as string, "highlight")(),
+    "the owner does not want it shared": consent("consent_share"),
+    "the owner does not want it brought up": () => control(OWNER, "DO_NOT_RESURFACE", H.id as string, "highlight")(),
+    "the owner refused that it is brought up": consent("consent_resurface"),
+    "the caller does not want to see its owner": control(VIEWER, "HIDE_PERSON_FROM_RESURFACING", OWNER, "person"),
+  };
+  for (const [name, decide] of Object.entries(CHOICES)) {
+    it(`${name}: is the number the feed shows, with the choice and without it`, async () => {
+      decide();
+      assert.deepEqual(await listed(VIEWER, "/highlights/active"), [theirs.id]);
+      assert.deepEqual(await badge(), counts(1));
+      w.tables.highlight_resurfacing_preferences = [];
+      w.tables.highlight_projection_policies = [];
+      assert.equal((await listed(VIEWER, "/highlights/active")).length, 2);
+      assert.deepEqual(await badge(), counts(2));
+    });
+  }
+
+  for (const table of ["highlight_resurfacing_preferences", "highlight_projection_policies"]) {
+    it(`${table} cannot be read: nothing is counted that somebody may have closed, and the number says so`, async () => {
+      assert.deepEqual(await badge(), counts(2), "control");
+      logged = [];
+      w.readErrors[table] = { code: "57014", message: "statement timeout" };
+      assert.deepEqual(await badge(), { newHighlights: 0, degraded: ["newHighlights"] });
+      assert.ok(logged.some((l) => l.includes("UNREADABLE")), logged.join("\n"));
+    });
+  }
+
+  it("asks one thing while there is nothing new, however often the app comes back", async () => {
     w.tables.profiles!.find((p) => p.id === VIEWER)!.highlights_last_viewed_at = new Date().toISOString();
+    tablesAsked = [];
     assert.deepEqual(await badge(), counts(0));
-    assert.deepEqual(circleReads.map(String), []);
+    assert.deepEqual(tablesAsked.filter((t) => t.startsWith("highlight")), ["highlights"]);
+    assert.deepEqual([ownerReads, circleReads], [[], []]);
+  });
+
+  it("looks at the newest hundred, and counts what lies beyond them unseen", async () => {
+    RESTRICTIONS.banned.begin();
+    w.tables.highlights = [
+      highlight(OWNER, { created_at: inHours(-1) }),
+      ...Array.from({ length: 100 }, (_, i) => highlight(NEIGHBOUR, { created_at: inHours(-2 - i / 100) })),
+      highlight(OWNER, { created_at: inHours(-8) }),
+      highlight(OWNER, { created_at: inHours(-9) }),
+    ];
+    assert.deepEqual(await badge(), counts(102), "103 new ones, of which the newest is withheld and the two oldest are not looked at");
+    w.tables.highlights.splice(5, 60);
+    assert.deepEqual(await badge(), counts(40), "43 new ones: all three of the restricted owner are seen");
   });
 });

@@ -1182,7 +1182,7 @@ describe("the list of the readers", () => {
     "routes/highlights.ts": [5, 0, "highlights for the circle, after the block with their owner", "decideHighlightRecordAccess", "decideHighlightViewAccessMany", "GET /users/:userId/highlights", "GET /highlights/active", "GET /highlights/following-feed"],
     "routes/locateFriends.ts": [1, 1],
     "routes/meetups.ts": [2, 2],
-    "routes/messaging.ts": [3, 0, "the viewer's own circle without who is across a block, a pair after the block of the two, and which of that circle let the viewer into theirs", "GET /me/unread-counts", "GET /circles/:circleOwnerId/chat", "highlightOwnersOpenTo"],
+    "routes/messaging.ts": [3, 0, "the viewer's own circle without who is across a block, a pair after the block of the two, and which of that circle let the viewer into theirs", "GET /me/unread-counts", "GET /circles/:circleOwnerId/chat", "withheldHighlights"],
     "routes/posts.ts": [3, 1, "after the block with the author", "POST /posts/:postId/comments", "POST /posts/:postId/comments/:commentId/replies"],
     "routes/profileTabs.ts": [1, 1, "the query is built first and then given to the gate", "GET /users/:username/circles"],
     "routes/stories.ts": [2, 0, "stories for the circle, after the block with their owner", "checkStoryAccess", "GET /stories/feed"],
