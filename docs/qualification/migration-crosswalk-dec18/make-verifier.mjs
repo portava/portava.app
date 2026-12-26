@@ -28,11 +28,12 @@ const bodyHash = (def) => { const m = /\nAS (\$[A-Za-z_]*\$)([\s\S]*)\1\n/.exec(
 // After the merge, 4407 depends on the PR 827 commission tables. Replay
 // these files on the joint history, never on an incomplete release arm.
 const followups = ownRelease.filter(f => f >= '4407' && !leftOut.includes(f));
-const joint = followups.length ? filesOf('combined').filter(f => f.filename >= '4407') : [];
+const joint = followups.length ? filesOf('merged').filter(f => f.filename >= '4407') : [];
+if (joint.some(f => f.status !== 'applied')) throw new Error('Unsuccessful joint replay');
 if (JSON.stringify(joint.map(f => f.filename)) !== JSON.stringify(followups))
   throw new Error('The joint replay must cover every follow-up in migration order');
-const middle = followups.length ? catalogOf('combined', 'middle') : new Map();
-const latest = followups.length ? catalogOf('combined', '1-release') : new Map();
+const middle = followups.length ? catalogOf('merged', 'middle') : new Map();
+const latest = followups.length ? catalogOf('merged', '6-release') : new Map();
 const functions = [];
 for (const k of new Set([...ends.flatMap(([, c]) => [...c.keys()]), ...middle.keys(), ...latest.keys()])) {
   const [kind, key] = k.split('\t');

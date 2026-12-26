@@ -37,11 +37,12 @@ const die = (msg) => { console.error(`::error::crosswalk: ${msg}`); process.exit
 const release = (keep = () => true) => ({ tree: 'release', keep });
 const throughDec15 = (f) => f < '4318' && !/^407[56]_/.test(f);
 const ARMS = {
-  release: [release()],
+  // The release-only reference arm predates the joint history required by 4407.
+  release: [release(f => f < '4407')],
   pr827: [{ tree: 'pr827', keep: () => true }],
   'pr827-first': [{ tree: 'pr827', keep: () => true }, release()],
   // The other way round on a target that has neither history.
-  'release-first': [release(), { tree: 'pr827', keep: () => true }],
+  'release-first': [release(f => f < '4407'), { tree: 'pr827', keep: () => true }, release()],
   // Plain filename order of both trees together, which is what scripts/local-db/up.sh and, since
   // decision D2, the planner run on a fresh database from a merged checkout.
   merged: [
@@ -162,7 +163,7 @@ function snapshot(label) {
     writeFileSync(join(OUT, `verify-${label}.txt`), report);
     // The legacy grant in 4047 reopens captions when applied after 4399.
     // Require a specific refusal even if a different check already stopped.
-    const mediaConflict = arm === 'release-first' && label === '2-pr827';
+    const mediaConflict = arm === 'release-first' && (label === '2-pr827' || label === '3-release');
     if (/^STOP \| 4399 media access \|/m.test(report) !== mediaConflict ||
         (mediaConflict && !/^RESULT \| STOP \|/m.test(report))) {
       throw new Error(`Unexpected 4399 media verdict for ${arm} at ${label}`);
@@ -247,6 +248,9 @@ for (const [i, stage] of ARMS[arm].entries()) {
   // As the planner does before it applies anything: a left-out file gets a 'backfill' receipt.
   for (const o of stage.command ? [] : inForce) if ('skip' in o && plan.supersededUnrecorded.includes(o.skip)) psql(buildSkipRecordStatement(o));
   for (const filename of stage.command ? [] : plan.pending) {
+    // The verifier needs the snapshot immediately before the first joint change.
+    if (arm === 'merged' && filename === plan.pending.find(f => f >= '4407'))
+      writeFileSync(join(OUT, 'catalog-middle.tsv'), catalogText(true));
     if (arm === 'shared-ci' && ['4075_distribution_stats_classify_enum.sql', '4076_place_contributor_stamp_tiers.sql'].includes(filename)) {
       const number = filename.slice(0, 4);
       const owner = number === '4075' ? 'distribution' : 'stamps';

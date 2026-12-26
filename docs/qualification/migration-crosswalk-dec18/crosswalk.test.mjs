@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listMigrationFiles, planApply, serviceGrantConflicts } from '../../../scripts/src/apply-migrations.ts';
+import { checksumOf, MIGRATIONS_DIR, listMigrationFiles, planApply, serviceGrantConflicts } from '../../../scripts/src/apply-migrations.ts';
 import { localDatabase } from './local-database.mjs';
 import { judge, knownFailures, LIST } from './suite-results.mjs';
 import { leftOut, overrides, overridesWith4383, REPAIR, WITHDRAWALS } from './trees.mjs';
@@ -132,4 +132,15 @@ test('every finding named by the list of known failures exists, and every entry 
   const ids = new Set(readFileSync(join(HERE, 'findings.csv'), 'utf8').split('\n').slice(1).map((l) => l.split(',')[0]));
   for (const k of knownFailures(LIST)) for (const id of k.finding.match(/\b[A-Z]\d+\b/g) ?? []) assert.ok(ids.has(id) || /^D\d$/.test(id), `${id} for ${k.key}`);
   for (const k of knownFailures(LIST)) assert.ok(k.error?.length >= 10, `no error for ${k.key}`);
+});
+
+test('the target verifier pins every migration in the merged checkout since the histories diverged', () => {
+  const sql = readFileSync(join(HERE, 'verify-target.sql'), 'utf8');
+  const receipts = sql.split('), expected_trigger(')[0];
+  const entries = [...receipts.matchAll(/,'([^']+\.sql)','([0-9a-f]{64})'\)/g)];
+  const names = listMigrationFiles().filter(f => f >= '4044');
+  assert.deepEqual(entries.map(([, file]) => file).sort(), names.sort(), 'missing or duplicate receipt');
+  for (const [, file, digest] of entries) {
+    assert.equal(digest, checksumOf(readFileSync(join(MIGRATIONS_DIR, file), 'utf8')), file);
+  }
 });
