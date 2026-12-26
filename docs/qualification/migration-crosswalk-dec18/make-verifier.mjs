@@ -25,8 +25,16 @@ const base = catalogOf('release', 'base');
 const ends = [['release 4200-4317', catalogOf('shared-ci', '1-release')], [group('4318'), catalogOf('release', '1-release')], ['PR 827', catalogOf('pr827', '1-pr827')]];
 const WATCH = /\.(roam_calendar|roam_upcoming_panel|roam_consume_review|roam_issue_last_call|roam_inbox_delivery|roam_unscoped_delivery_step|rab_payout_balance|rab_dispatch_guard|rab_payout_credits|notification_insert_unless_duplicate|notification_require_guarded_writer|notification_require_retry_claim|resolve_notification_dispatch|claim_rent_buddy_payout_dispatch|reconcile_verified_booking_commission|rab_segment_statement|rab_require_settled_disputes|mention_notice_allowed|rab_studio_edit|approve_rent_buddy_shared_trip|trail_fare_instruction_internal|trail_fare_instruction_unfenced|trail_fare_capture_pending|trail_review_action_4097)\(/;
 const bodyHash = (def) => { const m = /\nAS (\$[A-Za-z_]*\$)([\s\S]*)\1\n/.exec(def ?? ''); return m ? createHash('md5').update(m[2]).digest('hex') : ''; };
+// After the merge, 4407 depends on the PR 827 commission tables. Replay
+// these files on the joint history, never on an incomplete release arm.
+const followups = ownRelease.filter(f => f >= '4407' && !leftOut.includes(f));
+const joint = followups.length ? filesOf('combined').filter(f => f.filename >= '4407') : [];
+if (JSON.stringify(joint.map(f => f.filename)) !== JSON.stringify(followups))
+  throw new Error('The joint replay must cover every follow-up in migration order');
+const middle = followups.length ? catalogOf('combined', 'middle') : new Map();
+const latest = followups.length ? catalogOf('combined', '1-release') : new Map();
 const functions = [];
-for (const k of new Set(ends.flatMap(([, c]) => [...c.keys()]))) {
+for (const k of new Set([...ends.flatMap(([, c]) => [...c.keys()]), ...middle.keys(), ...latest.keys()])) {
   const [kind, key] = k.split('\t');
   if (kind !== 'function' || !(base.has(k) || WATCH.test(key))) continue;
   const start = bodyHash(base.get(k));
@@ -36,13 +44,15 @@ for (const k of new Set(ends.flatMap(([, c]) => [...c.keys()]))) {
   if (early !== start) rows.push(['1', ends[0][0], early]);
   if (late !== early) rows.push(['2', ends[1][0], late]);
   if (pr827 !== start) { if (rows.length > 1) throw new Error(`${key} is replaced by both histories; the verifier cannot say which body to expect`); rows.push(['1', ends[2][0], pr827]); }
+  if (bodyHash(middle.get(k)) !== bodyHash(latest.get(k)))
+    rows.push(['4', group('4407'), bodyHash(latest.get(k))]);
   if (rows.length > 1) functions.push(...rows.map((r) => [key.replace(/(\(|, )[a-z_0-9]+ /g, '$1'), ...r]));
 }
 // Triggers: every file that adds, replaces or removes one, so the last recorded file decides.
 const triggers = [];
 for (const c of [...base.keys()].filter((k) => k.startsWith('trigger\t'))) { const [s, t, ...n] = c.split('\t')[1].split('.'); triggers.push(['', `${s}.${t}`, n.join('.'), 'present']); }
 const touched = new Set();
-for (const arm of ['release', 'pr827']) for (const f of filesOf(arm)) for (const c of f.changes) if (c.kind === 'trigger') { const [s, t, ...n] = c.key.split('.'); touched.add(`${s}.${t}\t${n.join('.')}`); triggers.push([f.filename, `${s}.${t}`, n.join('.'), c.op === 'remove' ? 'absent' : 'present']); }
+for (const arm of ['release', 'pr827']) for (const f of (arm === 'release' ? [...filesOf(arm).filter(r => r.filename < '4407'), ...joint] : filesOf(arm))) for (const c of f.changes) if (c.kind === 'trigger') { const [s, t, ...n] = c.key.split('.'); touched.add(`${s}.${t}\t${n.join('.')}`); triggers.push([f.filename, `${s}.${t}`, n.join('.'), c.op === 'remove' ? 'absent' : 'present']); }
 triggers.splice(0, triggers.length, ...triggers.filter((r) => touched.has(`${r[1]}\t${r[2]}`)));
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const values = (rows) => rows.sort((a, b) => (a.join() < b.join() ? -1 : 1)).map((r) => `  (${r.map(q).join(',')})`).join(',\n');
