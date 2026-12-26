@@ -23,7 +23,7 @@ import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js"; import { postRowForViewer } from "../lib/postPlaceDisclosure.js"; import { canReadPost, isPostPublished } from "../lib/postVisibility.js";
+import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js"; import { postRowForViewer } from "../lib/postPlaceDisclosure.js"; import { canReadPost, isPostPublished } from "../lib/postVisibility.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 
 const router = Router();
 
@@ -140,7 +140,9 @@ router.get("/featured", asyncHandler(async (req, res) => {
   // from a private account must be excluded entirely — we cannot check
   // whether an anonymous viewer follows the author. is_private is now
   // included in the profiles join above.
-  const visible = filtered.filter((r: any) => (r.posts as any)?.profiles?.is_private !== true && everybodyMayRead(r.posts));
+  const open = filtered.filter((r: any) => (r.posts as any)?.profiles?.is_private !== true && everybodyMayRead(r.posts));
+  const visible = await byCurrentAuthors(sc, open).catch((err: unknown) => { req.log.error({ err }, "Featured authors could not be checked"); return null; });
+  if (!visible) { sendError(res, "db_error", "Featured content is temporarily unavailable. Please try again later.", { exposeDetail: true }); return; }
 
   // ── Fallback: synthesise from @Portava's own posts when the table is empty ──
   //
@@ -353,4 +355,10 @@ export default router;
  */
 function everybodyMayRead(post: any): boolean {
   return post?.status === "active" && !post.deleted_at && isPostPublished(post) && canReadPost(post, "", false);
+}
+
+/** Of these rows, those whose author has an account in good standing: the post of one who is suspended or has closed the account can be opened by nobody. Throws when that cannot be read. */
+async function byCurrentAuthors(sc: any, rows: any[]): Promise<any[]> {
+  const asked = rows.map((row) => ({ author_id: row.posts.author_id as string, row }));
+  return (await filterCurrentPostAuthors(sc, "", asked, { throwOnUnavailable: true })).map((one) => one.row); // private accounts are left out above, so nobody's follows are asked for
 }

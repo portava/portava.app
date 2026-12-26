@@ -120,6 +120,38 @@ describe("Featured shows a post only while everybody may read it", { skip: PRESS
     });
   }
 
+  const profile = (sql: string) => db.exec(`UPDATE public.profiles SET ${sql} WHERE id = ${lit(author.id)}`);
+  const AUTHORS: Array<[string, () => Promise<unknown>, () => Promise<unknown>]> = [
+    ["closed the account", () => profile("account_status = 'deactivated'"), () => profile("account_status = 'active'")],
+    ["is suspended", () => db.exec(`INSERT INTO public.user_account_states(user_id, state) VALUES (${lit(author.id)}, 'suspended')`), () => db.exec(`DELETE FROM public.user_account_states WHERE user_id = ${lit(author.id)}`)],
+    ["made the account private", () => profile("is_private = true"), () => profile("is_private = false")],
+  ];
+  for (const [how, begin, end] of AUTHORS) {
+    it(`the posts of somebody who ${how} are not on the page, and are again when that is over`, async () => {
+      const id = await featured();
+      try {
+        assert.equal(await met(id), true, "control: it was there");
+        await begin();
+        assert.equal(await met(id), false, how);
+      } finally { await end(); }
+      assert.equal(await met(id), true, "over");
+    });
+  }
+
+  it("when the authors cannot be read, the page says so and shows nothing", async () => {
+    const id = await featured();
+    const rest = (db.client as any).rest, real = rest.fetch;
+    let failed = 0;
+    rest.fetch = async (input: any, init: any = {}) => (/\/rest\/v1\/profiles\?.*user_account_states/.test(decodeURIComponent(String(input?.url ?? input))) && ++failed
+      ? new Response(JSON.stringify({ message: "synthetic outage", code: "57P01", details: null, hint: null }), { status: 500, headers: { "content-type": "application/json" } })
+      : real(input, init));
+    try {
+      const answer = await call("GET", "/featured", undefined, 500, null);
+      assert.deepEqual([failed > 0, answer.error, JSON.stringify(answer).includes(id)], [true, "db_error", false]);
+    } finally { rest.fetch = real; }
+    assert.equal(await met(id), true, "readable again");
+  });
+
   it("a post that is opened to everybody again is shown again", async () => {
     const id = await featured();
     await audience("private")(id);
