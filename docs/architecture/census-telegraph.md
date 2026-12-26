@@ -7617,7 +7617,7 @@ absent rather than accepted, and gets the same 404 the pre-read gives.
   prior-language read failed billed a ~200-message sweep for a change nobody had made. The gate
   call now carries `!beforeErr`, and the failure is warned.
 - **Request introduction.** The September fix logged insert failures after the response. The current handler records the error code and returns an unconfirmed outcome before responding (`artifacts/api-server/src/routes/messaging.ts:4577#if (previewErr)`). See §19.6 for the recovery rule.
-- **`artifacts/api-server/src/routes/messaging.ts:1472#const { count: hCount, error: hCountErr } = await q;` — the highlights count in the unread badge.** The last read in
+- **`artifacts/api-server/src/routes/messaging.ts:1472#const { count: hCount, error: hCountErr } =` — the highlights count in the unread badge.** The last read in
   that block whose error was not bound at all, while its two neighbours — the block set and the
   circle-membership read — each already log and each already say the badge under-reports. The
   `0` on the wire and the test that pins it are untouched: **the owner decision §19.6 item 4

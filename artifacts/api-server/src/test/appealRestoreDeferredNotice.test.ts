@@ -32,6 +32,10 @@
  *                        so this is not a fix that shouts "pending" at
  *                        everybody.
  *   restored, no note    still says the action has been reversed.
+ *   nothing taken back   (a warning, a member who was never gone, an RSVP that is
+ *                        still there, a decision that is not in force) neither the
+ *                        person nor the administrator is told that anything was
+ *                        reversed, note or no note.
  *   the admin's own response carries restored:false and the queue path, so the
  *   fact that the appeal SUCCEEDED and the fact that the restoration did NOT
  *   are reported as two different facts in the same body.
@@ -51,6 +55,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import app from "../app.js";
 import { _setTestClient } from "../lib/http.js";
+import { RSVP_ANSWERS } from "./helpers/eventRsvpAnswers.js";
 
 const APPELLANT = "aaaaaaaa-0000-0000-0000-000000000001";
 const ADMIN     = "cccccccc-0000-0000-0000-000000000003";
@@ -133,7 +138,7 @@ function makeClient(spec: Spec): any {
   };
 }
 
-function spec(members: Row[]): Spec {
+function spec(members: Row[], appeal: Row = {}, tables: Record<string, Row[]> = {}): Spec {
   return {
     tables: {
       trip_members: members,
@@ -150,8 +155,10 @@ function spec(members: Row[]): Spec {
         moderator_id: null,
         created_at: "2026-01-01T00:00:00Z",
         updated_at: "2026-01-01T00:00:00Z",
+        ...appeal,
       }],
       notifications: [],
+      ...tables,
     },
     writes: [],
   };
@@ -251,34 +258,144 @@ describe("a deferred restoration always says so — a resolution note must not s
     assert.match(String(notif.body), PENDING);
     assert.doesNotMatch(String(notif.body), REVERSED);
   });
+});
 
-  it("NOT deferred, WITH a note: the note is delivered and nothing is marked pending", async () => {
-    const s = spec([{ trip_id: TRIP, user_id: APPELLANT, role: "member", status: "accepted" }]);
-    server = await startServer(makeClient(s));
+// ── What an approval took back, and what it did not ──────────────────────────
 
-    const { status, body } = await approve(server.url, NOTE);
+const GONE = "2025-12-30T00:00:00Z";
+const mine = (id: string, owner: string, column: string, value: unknown): Row => ({ [id]: TRIP, [owner]: APPELLANT, [column]: value });
+/** Every kind that an UPDATE takes back: where it stands, the column that holds the decision, and that column in force and not. */
+const TAKEN_BACK: Array<{ kind: string; table: string; row: (value: unknown) => Row; column: string; inForce: unknown; not: unknown; action: string }> = [
+  { kind: "post", table: "posts", column: "status", inForce: "hidden", not: "active", action: "post_restored", row: (v) => mine("id", "author_id", "status", v) },
+  { kind: "highlight", table: "highlights", column: "deleted_at", inForce: GONE, not: null, action: "highlight_restored", row: (v) => mine("id", "owner_id", "deleted_at", v) },
+  { kind: "memory", table: "memories", column: "state", inForce: "removed", not: "published", action: "memory_restored", row: (v) => mine("id", "owner_id", "state", v) },
+  { kind: "review", table: "reviews", column: "state", inForce: "hidden", not: "published", action: "review_restored", row: (v) => mine("id", "reviewer_id", "state", v) },
+  { kind: "trust_score_event", table: "trust_events", column: "status", inForce: "applied", not: "dismissed", action: "trust_event_dismissed", row: (v) => mine("id", "user_id", "status", v) },
+  { kind: "no_show", table: "event_attendee_states", column: "no_show_at", inForce: GONE, not: null, action: "no_show_cleared", row: (v) => mine("event_id", "user_id", "no_show_at", v) },
+  { kind: "trip", table: "trips", column: "status", inForce: "completed", not: "planning", action: "trip_restored", row: (v) => mine("id", "owner_id", "status", v) },
+];
+const MEMBER = { trip_id: TRIP, user_id: APPELLANT, role: "member", status: "accepted" };
+const TRIP_NOT_CHANGED = "Nothing on the trip was changed. If it was hidden, you can choose who sees it when you edit the trip.";
+const NOT_IN_FORCE = "The decision is not in force, so nothing more had to be undone.";
+/** The records of the two ways in which a moderator takes a post away: "hide" on a report, and the audited removal (4004). */
+const decided = (metadata: Row = {}, over: Row = {}): Row => ({ target_user_id: APPELLANT, action_type: "content_removed", created_at: GONE, metadata: { target_type: "post", target_id: TRIP, ...metadata }, ...over });
+const REMOVED = (previous_status = "active") => decided({ command: "REMOVE_REPORTED_CONTENT_V1", previous_status });
+const NOTHING_TAKEN_BACK: Array<{ kind: string; action: string; says: string; of: () => Spec }> = [
+  { kind: "account_warning", action: "account_warning_acknowledged", says: "The approval does not remove the warning by itself: a moderator has to do that by hand.",
+    of: () => spec([], { target_type: "account_warning" }) },
+  { kind: "trip_membership", action: "trip_membership_already_present", says: "You are on the trip, so there was nothing to restore.", of: () => spec([{ ...MEMBER }]) },
+  ...RSVP_ANSWERS.map((status) => ({ kind: `event_membership with the RSVP '${status}'`, action: "event_membership_already_present", says: "You still have your RSVP for this event, and your answer was not changed.",
+    of: () => spec([], { target_type: "event_membership" }, { event_rsvps: [{ ...mine("event_id", "user_id", "status", status), updated_at: GONE }] }) })),
+  ...TAKEN_BACK.map(({ kind, table, row, not }) => ({ kind, action: kind === "trip" ? "trip_not_changed" : "decision_not_in_force", says: kind === "trip" ? TRIP_NOT_CHANGED : NOT_IN_FORCE, of: () => spec([], { target_type: kind }, { [table]: [row(not)] }) })),
+];
 
-    assert.equal(status, 200, `got ${status} ${JSON.stringify(body)}`);
-    assert.equal(body.restored, true);
-    assert.equal(body.restorationQueue, undefined, "nothing is owed, so no queue pointer");
+describe("an approval says that something was reversed only when it was", () => {
+  let server: { url: string; close: () => Promise<void> } | undefined;
+  afterEach(async () => { await server?.close(); server = undefined; });
 
-    const notif = s.tables.notifications[0];
-    assert.ok(String(notif.body).includes(NOTE));
-    assert.doesNotMatch(
-      String(notif.body),
-      PENDING,
-      "this fix must not tell every appellant a restoration is pending",
-    );
-    assert.equal(notif.metadata.restored, true);
-    assert.equal(notif.metadata.restorationPending, undefined);
+  for (const { kind, action, says, of } of NOTHING_TAKEN_BACK) for (const note of [undefined, NOTE]) {
+    it(`${kind}, nothing taken back, ${note ? "with" : "without"} a note: the person and the administrator are told so, and nothing is owed`, async () => {
+      const s = of(), before = structuredClone(s.tables);
+      server = await startServer(makeClient(s));
+      const { status, body } = await approve(server.url, note);
+
+      assert.equal(status, 200, JSON.stringify(body));
+      assert.deepEqual([body.state, body.restored, body.reversalAction, body.restorationRequired, body.restorationQueue], ["approved", false, action, undefined, undefined]);
+      assert.equal(s.tables.appeals[0].state, "approved", "the appeal is upheld all the same");
+      const [notice, ...more] = s.tables.notifications;
+      assert.equal(more.length, 0);
+      assert.equal(notice.body, `Your appeal was approved.${note ? ` ${note}` : ""} ${says}`);
+      assert.deepEqual([notice.metadata.restored, notice.metadata.reversalAction, notice.metadata.restorationPending], [false, action, undefined]);
+      // And it is true: what stood before the approval stands as it was.
+      for (const { table, column } of TAKEN_BACK) assert.equal(s.tables[table]?.[0]?.[column], before[table]?.[0]?.[column], table);
+      assert.deepEqual([s.tables.trip_members, s.tables.event_rsvps], [before.trip_members, before.event_rsvps]);
+    });
+  }
+
+  for (const { kind, table, row, column, inForce, not, action } of TAKEN_BACK) for (const note of [undefined, NOTE]) {
+    it(`${kind}, taken back, ${note ? "with" : "without"} a note (CONTROL): it is back, and only then is it said to be`, async () => {
+      const s = spec([], { target_type: kind }, { [table]: [row(inForce)], moderation_actions: [decided()] });
+      server = await startServer(makeClient(s));
+      const { status, body } = await approve(server.url, note);
+
+      assert.equal(status, 200, JSON.stringify(body));
+      assert.equal(s.tables[table][0][column], not, "the decision is not in force any more");
+      assert.deepEqual([body.restored, body.reversalAction], [true, action]);
+      const [notice] = s.tables.notifications;
+      assert.deepEqual([notice.body, notice.metadata.restored], [note ? `Your appeal was approved. ${note}` : "Your appeal was approved and the action has been reversed.", true]);
+    });
+  }
+
+  const LATER = "2025-12-31T00:00:00Z";
+  const away = { status: "deleted", deleted_at: GONE };
+  const POSTS: Array<{ what: string; was: Row; records: Row[]; then: [status: string, deleted_at: string | null]; back: boolean }> = [
+    { what: "a moderator removed it", was: away, records: [REMOVED()], then: ["active", null], back: true },
+    { what: "a moderator hid it", was: { status: "hidden", deleted_at: null }, records: [decided()], then: ["active", null], back: true },
+    { what: "a moderator hid it and later removed it", was: away, records: [REMOVED("hidden"), decided()], then: ["active", null], back: true },
+    { what: "its author had archived it, and a moderator removed it", was: away, records: [REMOVED("hidden")], then: ["hidden", null], back: true },
+    // The media review records its decisions about a post in the same words, with a `target`.
+    { what: "its author archived it, and the media review once rejected it", was: { status: "hidden", deleted_at: null }, records: [decided({ target: "post" })], then: ["hidden", null], back: false },
+    // The author's own "Archive" and "Delete" write the same words. No approval undoes them.
+    { what: "its author archived it", was: { status: "hidden", deleted_at: null }, records: [], then: ["hidden", null], back: false },
+    { what: "its author deleted it", was: away, records: [], then: ["deleted", GONE], back: false },
+    { what: "a moderator hid it, and its author then deleted it", was: { status: "deleted", deleted_at: LATER }, records: [decided()], then: ["deleted", LATER], back: false },
+    { what: "a moderator removed another post, or something else with the same id", was: away, then: ["deleted", GONE], back: false,
+      records: [decided({ command: "REMOVE_REPORTED_CONTENT_V1", target_id: APPEAL }), decided({ command: "REMOVE_REPORTED_CONTENT_V1", target_type: "comment" })] },
+  ];
+  for (const { what, was, records, then, back } of POSTS) {
+    it(`a post, ${what}: ${back ? "it is back" : "it stays as it is"}`, async () => {
+      const s = spec([], { target_type: "post" }, { posts: [{ id: TRIP, author_id: APPELLANT, ...was }], moderation_actions: records });
+      server = await startServer(makeClient(s));
+      const { status, body } = await approve(server.url);
+      assert.deepEqual([status, body.restored, body.reversalAction], [200, back, back ? "post_restored" : "decision_not_in_force"], JSON.stringify(body));
+      assert.deepEqual([s.tables.posts[0].status, s.tables.posts[0].deleted_at], then);
+    });
+  }
+
+  it("a post that its author deletes while the appeal is approved stays deleted", async () => {
+    const s = spec([], { target_type: "post" }, { posts: [{ id: TRIP, author_id: APPELLANT, status: "hidden", deleted_at: null }], moderation_actions: [decided()] });
+    const client = makeClient(s), { from } = client;
+    client.from = (table: string) => {
+      if (table === "moderation_actions") Object.assign(s.tables.posts[0], { status: "deleted", deleted_at: LATER });
+      return from(table);
+    };
+    server = await startServer(client);
+    const { status, body } = await approve(server.url);
+    assert.deepEqual([status, body.error, s.tables.posts[0].status, s.tables.appeals[0].state], [422, "reversal_failed", "deleted", "under_review"]);
   });
 
-  it("NOT deferred, no note: still states the action has been reversed", async () => {
-    const s = spec([{ trip_id: TRIP, user_id: APPELLANT, role: "member", status: "accepted" }]);
-    server = await startServer(makeClient(s));
+  it("whether a moderator took a post away cannot be read: nothing is written, and nobody is told anything", async () => {
+    const s = spec([], { target_type: "post" }, { posts: [{ id: TRIP, author_id: APPELLANT, ...away }], moderation_actions: [REMOVED()] }), client = makeClient(s), { from } = client;
+    client.from = (table: string) => {
+      const chain = from(table);
+      if (table === "moderation_actions") chain.then = (ok: any, no: any) => Promise.resolve({ data: null, error: { message: "connection terminated" } }).then(ok, no);
+      return chain;
+    };
+    server = await startServer(client);
+    const { status, body } = await approve(server.url);
+    assert.deepEqual([status, body.error, s.tables.posts[0].status, s.tables.appeals[0].state, s.tables.notifications], [422, "reversal_failed", "deleted", "under_review", []]);
+  });
 
-    const { status } = await approve(server.url);
-    assert.equal(status, 200);
-    assert.match(String(s.tables.notifications[0].body), REVERSED);
+  it("a trust event that was dismissed before, whose limit still stood: the limit goes, and the person is told that something was reversed", async () => {
+    const event = TAKEN_BACK.find(({ kind }) => kind === "trust_score_event")!;
+    const s = spec([], { target_type: "trust_score_event" }, { trust_events: [event.row("dismissed")], trust_caps: [{ id: "cap-1", user_id: APPELLANT, source_event_id: TRIP, lifted_at: null }] });
+    server = await startServer(makeClient(s));
+    const { status, body } = await approve(server.url);
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.ok(s.tables.trust_caps[0].lifted_at, "the limit is gone");
+    assert.deepEqual([body.restored, body.reversalAction, s.tables.notifications[0].body], [true, "trust_event_dismissed", "Your appeal was approved and the action has been reversed."]);
+  });
+
+  it("a decision that cannot be read holds the appeal: nothing is written, and nobody is told anything", async () => {
+    const s = spec([], { target_type: "post" }, { posts: [TAKEN_BACK[0].row("hidden")], moderation_actions: [decided()] }), client = makeClient(s), { from } = client;
+    client.from = (table: string) => {
+      const chain = from(table);
+      if (table === "posts") chain.maybeSingle = async () => ({ data: null, error: { message: "connection terminated" } });
+      return chain;
+    };
+    server = await startServer(client);
+    const { status, body } = await approve(server.url);
+    assert.deepEqual([status, body.error], [422, "reversal_failed"]);
+    assert.deepEqual([s.tables.appeals[0].state, s.tables.posts[0].status, s.tables.notifications], ["under_review", "hidden", []]);
   });
 });

@@ -3,19 +3,27 @@
  *
  * The nightly autonomous pass (spec §21 "Pattern learning nightly from finalized
  * outcomes; never from mutable live projection alone"). Each run:
- *   1. reads FINALIZED intel_observations inside the widest Table-19 window,
+ *   1. reads ALL finalized intel_observations inside the widest Table-19 window
+ *      and keeps those of people who consent now, each under the person's label:
+ *      the stored contributor id changes every 7 days (migration 3002), so over
+ *      this window it would count one person again every week,
  *   2. derives recurring cohort patterns (lib/intelPatternLearning.derivePatterns),
  *      Table-19 minimums enforced there and re-verified by the DB CHECK,
- *   3. writes invalidation tombstones for patterns whose source claim family was
- *      retracted/superseded/corrected (spec §12 "Pattern invalidation") — one per
- *      CURRENTLY SERVED pattern, carrying the full read key (time_band AND dow)
- *      so liveClaimRead.readTypicalPatterns can actually match it, and skipping
+ *   3. writes tombstones for served patterns whose source claim family was
+ *      retracted/superseded/corrected (spec §12 "Pattern invalidation") and for
+ *      those this pass did not derive again — one per CURRENTLY SERVED pattern,
+ *      carrying the full read key (time_band AND dow) so
+ *      liveClaimRead.readTypicalPatterns can actually match it, and skipping
  *      scopes already retired so the pass is idempotent night over night,
  *   4. INSERTs the derived patterns (append-only — supersession is a new row).
+ * When the reports, the people or the stored patterns could not be read whole, the
+ * pass writes NOTHING: on a partial set a missing one means "not seen", not "gone".
+ * The claims are the exception. A pattern they would withdraw and this pass did not
+ * derive is withdrawn without them, only under another reason.
  *
  * Gated on `intel_pattern_learning`, fail-closed, self-rescheduling — the house
  * scheduler shape (see intelCoverageScheduler). Off ⇒ an inert no-op that writes
- * nothing. Never writes outcomes; reads observations + claims only.
+ * nothing. Never writes outcomes.
  */
 import { getServiceClient } from "./supabase.js";
 import { logger } from "./logger.js";
@@ -23,7 +31,9 @@ import { isFlagEnabled } from "./featureFlags.js";
 import {
   derivePatterns,
   deriveInvalidations,
+  deriveLapsed,
   currentlyServedPatterns,
+  newestPerScope,
   scopeKeysOf,
   PATTERN_MINIMUMS,
   CLAIM_TYPE_PATTERN_KIND,
@@ -33,13 +43,16 @@ import {
   type StoredPatternRow,
   type PatternKind,
 } from "./intelPatternLearning.js";
+import { readContributorPersons } from "./intelConsent.js";
+import { readAllByIdKeyset } from "./keysetRead.js";
 
 const PATTERN_FLAG = "intel_pattern_learning";
 const STARTUP_DELAY_MS = 6 * 60 * 1000;          // after projection/coverage settle
 const INTERVAL_MS = 24 * 60 * 60 * 1000;         // nightly
-const MAX_OBS = 50000;
+// Bounds on memory, not samples: a set above its bound refuses the pass.
+const MAX_OBS = 200_000;
+const MAX_CURRENT_PATTERNS = 200_000; // scopes, not rows: see newestRowsPerScope
 const MAX_CLAIMS = 20000;
-const MAX_CURRENT_PATTERNS = 50000;
 
 // Widest Table-19 window across all produced kinds, so one observation read
 // covers every kind (each kind then applies its own narrower window internally).
@@ -50,10 +63,29 @@ let _timer: ReturnType<typeof setTimeout> | null = null; let _generation = 0; //
 
 export interface PatternPassResult {
   skipped: boolean;
-  reason: "disabled" | "no_client" | "error" | null;
+  reason: "disabled" | "no_client" | "contributors_unresolved" | "error" | null;
   observations: number;
   patternsWritten: number;
   invalidationsWritten: number;
+}
+
+function toStoredPattern(r: any): StoredPatternRow {
+  return {
+    id: String(r.id),
+    subjectId: String(r.subject_id),
+    zoneId: r.zone_id ?? null,
+    claimFamily: String(r.claim_family),
+    patternKind: String(r.pattern_kind) as PatternKind,
+    timeBand: String(r.time_band),
+    dow: typeof r.dow === "number" ? r.dow : r.dow == null ? null : Number(r.dow),
+    computedAt: String(r.computed_at),
+    isInvalidation: r.is_invalidation === true,
+  };
+}
+
+function newestRowsPerScope(rows: any[]): any[] {
+  const newest = new Set(newestPerScope(rows.map(toStoredPattern)).map((p) => p.id));
+  return rows.filter((r) => newest.has(String(r.id)));
 }
 
 export async function runPatternLearningPass(opts: { client?: any; now?: Date } = {}): Promise<PatternPassResult> {
@@ -68,26 +100,39 @@ export async function runPatternLearningPass(opts: { client?: any; now?: Date } 
 
   try {
     // 1. finalized observations for the produced families, inside the widest window.
-    const { data: obsData, error: obsErr } = await db
+    const obsRead = await readAllByIdKeyset(() => db
       .from("intel_observations")
-      .select("subject_id, zone_id, claim_type, value, observed_at, actor_id, group_key, moderation_state")
+      .select("id, subject_id, zone_id, claim_type, value, observed_at, actor_id, group_key, moderation_state")
       .in("claim_type", PRODUCED_CLAIM_TYPES)
-      .gte("observed_at", windowIso)
-      .limit(MAX_OBS);
-    if (obsErr) { logger.warn({ err: obsErr }, "pattern pass: observation read failed"); return { ...empty, reason: "error" }; }
-
+      .gte("observed_at", windowIso), MAX_OBS);
+    if (!obsRead.ok || obsRead.truncated) {
+      logger.warn({ err: obsRead.ok ? null : obsRead.error, cut: obsRead.ok }, "pattern pass: observations could not be read completely — nothing written");
+      return { ...empty, reason: "error" };
+    }
     // Only moderation-eligible content backs a pattern (invalidated content excluded).
-    const observations: FinalizedObservation[] = ((obsData ?? []) as any[])
-      .filter((r) => r.moderation_state == null || r.moderation_state === "allowed" || r.moderation_state === "pending")
-      .map((r) => ({
+    const eligible = obsRead.rows
+      .filter((r) => r.moderation_state == null || r.moderation_state === "allowed" || r.moderation_state === "pending");
+
+    // Who is behind them. Without this answer neither the people nor their consent
+    // are known, and a pattern written anyway would claim both.
+    const persons = await readContributorPersons(db, eligible.map((r) => r.actor_id));
+    if (!persons.ok) {
+      logger.warn({ reason: persons.reason }, "pattern pass: contributors could not be resolved — nothing written");
+      return { ...empty, reason: "contributors_unresolved" };
+    }
+    const observations: FinalizedObservation[] = eligible.flatMap((r) => {
+      const person = persons.personFor.get(r.actor_id);
+      // No subject = seen in a zone, at no known place (3002). It is a pattern of none.
+      return person === undefined || r.subject_id == null ? [] : [{
         subjectId: String(r.subject_id),
         zoneId: r.zone_id ?? null,
         claimType: String(r.claim_type),
         value: r.value,
         observedAt: String(r.observed_at),
-        actorId: r.actor_id ?? null,
+        actorId: person,
         groupKey: r.group_key ?? null,
-      }));
+      }];
+    });
 
     const patterns = derivePatterns(observations, { now });
 
@@ -105,36 +150,29 @@ export async function runPatternLearningPass(opts: { client?: any; now?: Date } 
       status: String(r.status),
     }));
 
-    let currentPatterns: ExistingPattern[] = [];
-    if (invalidating.length > 0) {
-      // Read tombstones TOO (no is_invalidation filter): a scope whose newest row
-      // is already a tombstone is not served, so it must not be tombstoned again.
-      // Filtering them out here is what made the pass re-insert the same tombstone
-      // every night. currentlyServedPatterns applies the reader's own rule —
-      // newest row per (subject, zone, family, kind, time_band, dow) — so the
-      // invalidation pass is idempotent.
-      const { data: curData, error: curErr } = await db
-        .from("intel_historical_patterns")
-        .select("id, subject_id, zone_id, claim_family, pattern_kind, time_band, dow, computed_at, is_invalidation")
-        .limit(MAX_CURRENT_PATTERNS);
-      if (curErr) logger.warn({ err: curErr }, "pattern pass: current-pattern read failed (non-fatal)");
-      const stored: StoredPatternRow[] = ((curData ?? []) as any[]).map((r) => ({
-        id: String(r.id),
-        subjectId: String(r.subject_id),
-        zoneId: r.zone_id ?? null,
-        claimFamily: String(r.claim_family),
-        patternKind: String(r.pattern_kind) as PatternKind,
-        timeBand: String(r.time_band),
-        dow: typeof r.dow === "number" ? r.dow : r.dow == null ? null : Number(r.dow),
-        computedAt: String(r.computed_at),
-        isInvalidation: r.is_invalidation === true,
-      }));
-      currentPatterns = currentlyServedPatterns(stored);
+    // Read tombstones TOO (no is_invalidation filter): a scope whose newest row
+    // is already a tombstone is not served, so it must not be tombstoned again.
+    // Filtering them out here is what made the pass re-insert the same tombstone
+    // every night. currentlyServedPatterns applies the reader's own rule —
+    // newest row per (subject, zone, family, kind, time_band, dow) — so the
+    // invalidation pass is idempotent. Rows older than the widest window are not
+    // served any more (patternWindowPassed), which also bounds this read. Every
+    // pass adds a row per scope, so only the newest of each is kept in memory.
+    const curRead = await readAllByIdKeyset(() => db
+      .from("intel_historical_patterns")
+      .select("id, subject_id, zone_id, claim_family, pattern_kind, time_band, dow, computed_at, is_invalidation")
+      .gte("computed_at", windowIso), MAX_CURRENT_PATTERNS, newestRowsPerScope);
+    if (!curRead.ok || curRead.truncated) {
+      logger.warn({ err: curRead.ok ? null : curRead.error, cut: curRead.ok }, "pattern pass: stored patterns could not be read completely — nothing written");
+      return { ...empty, reason: "error" };
     }
-    const tombstones = deriveInvalidations(invalidating, currentPatterns, scopeKeysOf(patterns));
+    const currentPatterns: ExistingPattern[] = currentlyServedPatterns(curRead.rows.map(toStoredPattern));
+    const invalidated = deriveInvalidations(invalidating, currentPatterns, scopeKeysOf(patterns));
+    const alreadyRetired = new Set(invalidated.map((t) => t.supersedesId));
+    const tombstones = [...invalidated, ...deriveLapsed(currentPatterns, patterns).filter((t) => !alreadyRetired.has(t.supersedesId))];
 
     // 4. persist — tombstones first, then fresh patterns. Both append-only INSERTs.
-    let invalidationsWritten = 0;
+    let invalidationsWritten = 0; let withdrawalFailed = false;
     if (tombstones.length > 0) {
       const rows = tombstones.map((t) => ({
         subject_id: t.subjectId,
@@ -156,7 +194,9 @@ export async function runPatternLearningPass(opts: { client?: any; now?: Date } 
         computed_at: now.toISOString(),
       }));
       const { error: invErr } = await db.from("intel_historical_patterns").insert(rows);
-      if (invErr) logger.warn({ err: invErr }, "pattern pass: invalidation write failed (non-fatal)");
+      // Nothing else withdraws a pattern, so this is no success. The rows stay
+      // served and the next pass tries again; the new patterns need not wait.
+      if (invErr) { logger.warn({ err: invErr, patterns: rows.length }, "pattern pass: tombstones not written — patterns that no longer qualify stay served"); withdrawalFailed = true; }
       else invalidationsWritten = rows.length;
     }
 
@@ -186,7 +226,7 @@ export async function runPatternLearningPass(opts: { client?: any; now?: Date } 
     if (patternsWritten > 0 || invalidationsWritten > 0) {
       logger.info({ observations: observations.length, patternsWritten, invalidationsWritten }, "pattern learning pass complete");
     }
-    return { skipped: false, reason: null, observations: observations.length, patternsWritten, invalidationsWritten };
+    return { skipped: false, reason: withdrawalFailed ? "error" : null, observations: observations.length, patternsWritten, invalidationsWritten };
   } catch (err) {
     logger.warn({ err }, "pattern learning pass threw");
     return { ...empty, reason: "error" };

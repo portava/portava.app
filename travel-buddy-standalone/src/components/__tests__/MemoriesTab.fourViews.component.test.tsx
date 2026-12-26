@@ -298,3 +298,18 @@ it.each([false,true])('the video action returns to the memory list (collapsed=%s
   await fireEvent.press(checkButton('Close memory video'));
   expect(screen.queryByLabelText('Close memory video')).toBeNull();
 });
+
+it('"+2 more memories" shows the other two, and opens no form for a new one',async()=>{
+  const titles=[1,2,3,4,5,6,7].map(n=>`Memory ${n}`);
+  const onScreen=()=>screen.getAllByText(/^Memory \d$/).map(node=>node.props.children);
+  await render(<MemoriesTab collapsed memories={titles.map(title=>mem({id:title,title}))} onReload={jest.fn()}/>);
+  await fireEvent.press(screen.getByText('Memories (7)'));
+  expect(onScreen()).toEqual(titles.slice(0,5));
+  await fireEvent.press(checkButton('+2 more memories'));
+  expect(onScreen()).toEqual(titles);
+  expect(screen.queryByText(/more memories/)).toBeNull();
+  expect(screen.queryByText('New Memory')).toBeNull();
+  // The form is still behind its own button, and this is how it would have shown.
+  await fireEvent.press(screen.getByText('Add memory'));
+  expect(screen.getByText('New Memory')).toBeTruthy();
+});

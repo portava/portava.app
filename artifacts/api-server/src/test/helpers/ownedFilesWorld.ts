@@ -22,7 +22,9 @@ export interface OwnedFilesWorld {
   downloads: string[];
   /** Bearer token to user id. */
   tokens: Record<string, string>;
-  /** Table name to the error its reads answer with. */
+  /** People whose account may not see any file now. */
+  withoutMedia: Set<string>;
+  /** Table name to the error its reads answer with. `<table> <id>`: only the reads of that one row by its id. */
   readErrors: Record<string, { code: string; message: string }>;
   /** Called with a table name before each write to it, for a write that lands in between. */
   beforeWrite: (table: string) => void;
@@ -105,7 +107,7 @@ export function ownedFilesWorld(): OwnedFilesWorld {
   const tokens: Record<string, string> = {};
   const readErrors: OwnedFilesWorld["readErrors"] = {};
   const downloads: string[] = [];
-  const world = { tables, files, downloads, tokens, readErrors, beforeWrite: () => {} } as unknown as OwnedFilesWorld;
+  const world = { tables, files, downloads, tokens, readErrors, withoutMedia: new Set<string>(), beforeWrite: () => {} } as unknown as OwnedFilesWorld;
 
   const reply = (body: unknown, status = 200) =>
     new Response(body === null ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -133,7 +135,8 @@ export function ownedFilesWorld(): OwnedFilesWorld {
       return files.has(file) ? new Response(PICTURE, { headers: { "content-type": "image/png" } }) : reply({ message: "Object not found" }, 400);
     }
     if (url.pathname === "/rest/v1/rpc/account_recovery_status") {
-      return reply({ userId: JSON.parse(body ?? "{}").p_user, accountStatus: "active", mediaAccessAllowed: true });
+      const userId = JSON.parse(body ?? "{}").p_user;
+      return reply({ userId, accountStatus: "active", mediaAccessAllowed: !world.withoutMedia.has(userId) });
     }
     if (url.pathname.startsWith("/rest/v1/rpc/")) return reply({ code: "PGRST202", message: "no such function" }, 404);
 
@@ -159,7 +162,8 @@ export function ownedFilesWorld(): OwnedFilesWorld {
     };
 
     if (method === "GET" || method === "HEAD") {
-      if (readErrors[table]) return reply(readErrors[table], 400);
+      const failure = readErrors[table] ?? readErrors[`${table} ${url.searchParams.get("id")?.replace(/^eq\./, "")}`];
+      if (failure) return reply(failure, 400);
       let out = hit();
       const order = url.searchParams.get("order")?.split(",")[0]?.split(".");
       if (order) {

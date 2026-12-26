@@ -1,12 +1,24 @@
 /**
  * rentaBuddyScanner.ts — pure keyword scanner for Rent a Buddy policy enforcement.
  *
- * No imports. No DB calls. Safe to import in tests without triggering module-load
- * side-effects (Supabase client init, environment variable checks, etc.).
+ * Imports nothing but the word lists. No DB calls. Safe to import in tests without
+ * triggering module-load side-effects (Supabase client init, environment variable
+ * checks, etc.).
+ *
+ * The English patterns stand here. The Vietnamese and Arabic words stand in
+ * policyWords.ts and take the severity of their category from the English rules below; what
+ * they do to an account by themselves is less (consequenceOf).
  *
  * Exported from here; re-exported by rentABuddy.ts (which also has the DB-backed
  * scanForPolicyViolations and applyPolicySeverity wrappers).
  */
+
+import {
+  ARABIC, ARABIC_BOOKING_CHAT, ARABIC_EVENTS, ARABIC_MASSAGE_OFFER, ARABIC_MASSAGE_VISIT, ARABIC_PRIVATE_PLACES, ARABIC_REQUEST_NOTES,
+  VIETNAMESE, VIETNAMESE_BOOKING_CHAT, VIETNAMESE_EVENTS, VIETNAMESE_MASSAGE_OFFER, VIETNAMESE_MASSAGE_VISIT, VIETNAMESE_PRIVATE_PLACES, VIETNAMESE_REQUEST_NOTES,
+  type PolicyCategory,
+} from "./policyWords.js";
+import { arabic, vietnamese, type Found, type PhraseMatcher } from "./policyPhrases.js";
 
 // ── Policy language ───────────────────────────────────────────────────────────
 
@@ -27,8 +39,11 @@ export const PRIVATE_LOCATION_PATTERNS: RegExp[] = [
   /private\s+home/i,
 ];
 
+const PRIVATE_PLACES = [vietnamese(VIETNAMESE_PRIVATE_PLACES), arabic(ARABIC_PRIVATE_PLACES)];
+
 export function isPrivateLocation(text: string): boolean {
-  return PRIVATE_LOCATION_PATTERNS.some((p) => p.test(text));
+  // Callers hand over what the request carried, which is not always a string.
+  return PRIVATE_LOCATION_PATTERNS.some((p) => p.test(text)) || PRIVATE_PLACES.some((p) => p.test(String(text)));
 }
 
 // ── Category risk levels ──────────────────────────────────────────────────────
@@ -58,11 +73,25 @@ export interface PolicyMatch {
   category: string;
   severity: "low" | "medium" | "high" | "critical";
   excerpt: string;
+  /** Found only in a list that no native speaker has read yet (policyWords.ts). */
+  unread?: true;
+}
+
+/**
+ * What a text does to the account of the person who wrote it, before anybody of the staff has seen it. The flag for the
+ * staff keeps its full severity either way.
+ *
+ * "disable" closes the profile. A Vietnamese or Arabic word does not do that by itself: until a native speaker has read
+ * the two lists, an ordinary sentence can be in them ("nhận đi khách đoàn", I take groups of guests), so it only limits.
+ */
+export function consequenceOf(matches: PolicyMatch[]): "disable" | "limit" | null {
+  if (matches.some((m) => m.severity === "critical" && !m.unread)) return "disable";
+  return matches.some((m) => m.severity === "critical" || m.severity === "high") ? "limit" : null;
 }
 
 export const POLICY_RULES: Array<{
   patterns: RegExp[];
-  category: string;
+  category: PolicyCategory;
   severity: "low" | "medium" | "high" | "critical";
 }> = [
   {
@@ -122,26 +151,64 @@ export const POLICY_RULES: Array<{
   },
 ];
 
-export function scanText(text: string): PolicyMatch[] {
+/** The Vietnamese and Arabic words, per category of POLICY_RULES. */
+const OTHER_LANGUAGES = Object.fromEntries(
+  POLICY_RULES.map(({ category }) => [category, [vietnamese(VIETNAMESE[category]), arabic(ARABIC[category])]]),
+) as Record<PolicyCategory, PhraseMatcher[]>;
+
+/** What rentABuddyMarketplace.ts looks for in the notes of an open request, beside its English list. */
+export const REQUEST_NOTE_WORDS = [vietnamese(VIETNAMESE_REQUEST_NOTES), arabic(ARABIC_REQUEST_NOTES)];
+
+/** What events.ts refuses to publish, beside its English list. */
+export const EVENT_WORDS = [vietnamese(VIETNAMESE_EVENTS), arabic(ARABIC_EVENTS)];
+
+/** What messaging.ts counts in the chat of a booking when the Buddy writes it, beside its English list. */
+export const BOOKING_CHAT_WORDS = [vietnamese(VIETNAMESE_BOOKING_CHAT), arabic(ARABIC_BOOKING_CHAT)];
+
+/**
+ * A massage is an ordinary thing to do in Da Nang, and Vietnamese has the English word for it.
+ * So a visit to a parlour or a foot massage, said in Vietnamese or Arabic, is taken out of the
+ * text before the category looks for "massage" in any language; an offer by the writer is found
+ * all the same. In an English text nothing changes: "foot massage" is flagged as it always was.
+ */
+const MASSAGE_VISITS = [vietnamese({ match: {}, harmless: VIETNAMESE_MASSAGE_VISIT.match }), arabic({ match: {}, harmless: ARABIC_MASSAGE_VISIT.match })];
+const MASSAGE_OFFERS = [vietnamese(VIETNAMESE_MASSAGE_OFFER), arabic(ARABIC_MASSAGE_OFFER)];
+
+function firstMatch(text: string, rule: (typeof POLICY_RULES)[number], englishOnly: boolean): (Found & { unread?: true }) | null {
+  const isMassage = rule.category === "massage_service";
+  const read = isMassage ? MASSAGE_VISITS.reduce((t, visits) => visits.clean(t), text) : text;
+  for (const pattern of rule.patterns) {
+    const m = read.match(pattern);
+    if (m) return { index: m.index ?? 0, length: m[0].length };
+  }
+  if (englishOnly) return null;
+  for (const words of OTHER_LANGUAGES[rule.category]) {
+    const found = words.find(read);
+    if (found) return { ...found, unread: true };
+  }
+  for (const offers of isMassage ? MASSAGE_OFFERS : []) {
+    const found = offers.find(text);
+    if (found) return { ...found, unread: true };
+  }
+  return null;
+}
+
+export function scanText(input: string): PolicyMatch[] {
+  // One spelling for letters with marks: some keyboards send "ạ" as "a" and a dot.
+  const text = input.normalize("NFC");
   const matches: PolicyMatch[] = [];
-  const seen = new Set<string>();
   for (const rule of POLICY_RULES) {
-    if (seen.has(rule.category)) continue;
-    for (const pattern of rule.patterns) {
-      const m = text.match(pattern);
-      if (m) {
-        matches.push({
-          category: rule.category,
-          severity: rule.severity,
-          excerpt: text.substring(
-            Math.max(0, (m.index ?? 0) - 20),
-            (m.index ?? 0) + m[0].length + 20,
-          ),
-        });
-        seen.add(rule.category);
-        break;
-      }
-    }
+    const at = matches.findIndex((m) => m.category === rule.category);
+    if (at >= 0 && !matches[at]!.unread) continue;
+    // A category has several rules: an English word of a later one counts for more than a word of the other lists.
+    const m = firstMatch(text, rule, at >= 0);
+    if (!m) continue;
+    matches[at >= 0 ? at : matches.length] = {
+      category: rule.category,
+      severity: rule.severity,
+      excerpt: text.substring(Math.max(0, m.index - 20), m.index + m.length + 20),
+      ...(m.unread ? { unread: true } : {}),
+    };
   }
   return matches;
 }

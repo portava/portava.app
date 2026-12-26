@@ -79,3 +79,12 @@ export function safetyColors(rating: string): { bg: string; fg: string } {
     default:                   return { bg: color.haze, fg: color.mute };
   }
 }
+
+/**
+ * How long one leg of a route takes, in words. The server fills a drive's minutes
+ * from Google's `staticDuration`, which leaves traffic out; only the total of the
+ * route counts it. So never use this for that total.
+ */
+export function legMinutesWords(leg: { mode: string; minutes: number }): string {
+  return `${leg.minutes} min${travelModeWords(leg.mode) === 'Drive' ? ' without traffic' : ''}`;
+}
