@@ -9,13 +9,16 @@ export const bookings: GroupProposals = { group: {
   {
     table: 'buddy_booking_change_requests', fate: 'unname',
     steps: [
+      { act: 'delete', column: 'booking_id', through: { table: 'rent_buddy_bookings', key: 'id', by: 'traveler_id' }, only: { column: 'change_field', in: ['meeting_place'] } },
+      { act: 'delete', column: 'requested_by', only: { column: 'change_field', in: ['meeting_place'] } },
       { act: 'clear', column: 'requested_by', empty: ['reason'] },
       { act: 'clear', column: 'responded_by', empty: ['response_note'] },
     ],
-    holds: 'Requests to change the date, time, length, meeting place or price of a booking, with notes.',
-    why: 'What was asked and agreed stays for the other person. Your name and what you wrote go.',
-    evidence: "measured: both names are emptied by the database, the reason and the answer stay. Written at src/routes/rentABuddy.ts:9112 and src/migrations/4372_rab_answer_write_deadline.sql:156, answered at src/routes/rentABuddy.ts:9221. The old and the new value are a date, a time, hours, a package or a price; of a meeting place only the new one is kept. The server stores the new value as the app sends it and checks only a date (src/routes/rentABuddy.ts:9069 and 9118). The row goes today with the traveller's booking. See MON-10. With booking_records_without_person.sql the booking stays without its traveller, so this row stays with it.",
+    holds: 'Requests to change the date, time, length, price or meeting place of a booking, with notes.',
+    why: 'What was asked and agreed stays for the other person. Your name and what you wrote go. A suggested meeting place goes when you were the traveller of that booking or suggested it yourself.',
+    evidence: "measured: both names are emptied by the database, the reason and the answer stay. Written at src/routes/rentABuddy.ts:9112 and src/migrations/4372_rab_answer_write_deadline.sql:156, answered at src/routes/rentABuddy.ts:9221. The old and the new value are a date, a time, hours, a package or a price. The new value can also be a meeting place that one person suggests to the other (src/lib/rentBuddyMeetingPlace.ts); the place of now is not copied into the row. For the other fields the server stores the new value as the app sends it and checks only a date (src/routes/rentABuddy.ts:9069 and 9118). The row goes today with the traveller's booking. See MON-10. With booking_records_without_person.sql the booking stays without its traveller, so this row stays with it. A suggested meeting place is somebody's own words, and the owner decided on 25 December 2026 that it goes with the traveller, as the meeting place on the booking does, and with whoever suggested it.",
     others: 'The other person of the booking. Today the Buddy loses these requests when the traveller leaves.',
+    doubt: 'A place that the traveller accepted stands on the booking as well, and there it goes with the traveller and not with the Buddy who suggested it (rent_buddy_bookings). The history of a booking does not name the place any more. A line from before December 2026 can hold one, and that goes with whoever wrote it (buddy_booking_events).',
   },
   {
     table: 'buddy_booking_events', fate: 'unname',

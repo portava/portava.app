@@ -84,6 +84,8 @@ const clear = () => exec(`SET LOCAL session_replication_role = replica;
   DELETE FROM public.buddy_booking_events WHERE booking_id IN (SELECT id FROM public.rent_buddy_bookings WHERE traveler_id='${traveler}');
   DELETE FROM public.rent_buddy_earnings_ledger WHERE booking_id IN (SELECT id FROM public.rent_buddy_bookings WHERE traveler_id='${traveler}');
   DELETE FROM public.rent_buddy_emergency_contacts_snapshot WHERE user_id IN ('${traveler}','${buddy}');
+  DELETE FROM public.rent_buddy_policy_flags WHERE flagged_user_id IN ('${traveler}','${buddy}');
+  DELETE FROM public.rent_buddy_user_limits WHERE user_id IN ('${traveler}','${buddy}');
   DELETE FROM public.rent_buddy_bookings WHERE traveler_id='${traveler}';
   DELETE FROM public.notifications WHERE user_id IN ('${traveler}','${buddy}');`, { single: true });
 
@@ -495,6 +497,17 @@ describe("another meeting place that the Buddy suggests", { skip }, () => {
       assert.deepEqual([r.status, r.body.error], [400, error]);
     }
     assert.deepEqual(filed(id), []);
+  });
+
+  it("gets the policy scan of a booked place, against the person who wrote it, and the history does not repeat it", async () => {
+    const id = await asked(), flags = () => rows<Row>(`SELECT flagged_user_id, booking_id, source_type, category FROM public.rent_buddy_policy_flags WHERE flagged_user_id IN ('${traveler}','${buddy}')`);
+    const refused = await suggest(id, { proposedLocation: "Rossio, and pay outside" });
+    assert.deepEqual([refused.status, refused.body.error, filed(id)], [400, "policy_violation", []]);
+    assert.deepEqual(flags(), [{ flagged_user_id: buddy, booking_id: id, source_type: "booking_note", category: "off_app_payment" }]);
+    assert.equal((await suggest(id, { proposedLocation: OTHER })).status, 201);
+    for (let i = 0; i < 40 && rows<Row>(`SELECT id FROM public.buddy_booking_events WHERE booking_id='${id}' AND event='changes_suggested'`).length === 0; i += 1) await new Promise((ok) => setTimeout(ok, 50));
+    const [event] = rows<Row>(`SELECT metadata FROM public.buddy_booking_events WHERE booking_id='${id}' AND event='changes_suggested'`);
+    assert.ok(event, "the history says that something was suggested"); assert.equal(JSON.stringify(event).includes("Brasileira"), false);
   });
 
   it("a present place that cannot be read is left out, not called missing; and an accept that the database refuses changes nothing", async () => {

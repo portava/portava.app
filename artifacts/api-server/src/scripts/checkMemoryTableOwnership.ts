@@ -246,6 +246,9 @@ const BOTH_ALLOWED = new Set([ "test/MemorySnapshotLockFixture.ts",
   // carried out before the owner said yes to that group.
   "lib/deletion/proposals/usage.ts",
   "migrations/4420_account_table_rulings.sql",
+  // The same list again with one table changed, and what takes that back.
+  "test/db/proposals/account_table_rulings_suggested_place.sql",
+  "test/db/proposals/account_table_rulings_suggested_place.rollback.sql",
   // The guard registry's `responsibility` string states what this check is FOR,
   // which cannot be said without naming both logs. It is a description, not a
   // reference: nothing in that file reads or writes either table. Caught by

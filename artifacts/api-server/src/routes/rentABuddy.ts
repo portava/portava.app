@@ -3547,7 +3547,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
   if (proposedTime) changes.push({ field: "start_time", current: { start_time: (booking as any).start_time }, proposed: { start_time: proposedTime } });
   if (proposedDurationH !== undefined && Number.isFinite(Number(proposedDurationH))) {
     changes.push({ field: "duration_h", current: { duration_h: (booking as any).duration_h }, proposed: { duration_h: Number(proposedDurationH) } });
-  } const place = otherPlace(booking as any, proposedLocation); if (place && isPrivatePlace(place, (booking as any).category)) return res.status(400).json({ error: "invalid_location", message: "The meeting place must be public (hotel lobby, airport, coffee shop, landmark, etc.). Private rooms and private homes are not allowed." }); if (place && place.length > LONGEST_PLACE) return res.status(400).json({ error: "invalid_appointment", message: `The meeting place can have ${LONGEST_PLACE} characters at most.` }); /* no `current`: the place of the traveller stands on the booking alone, where an account deletion empties it */ if (place) changes.push({ field: "meeting_place", current: {}, proposed: { meeting_place: place } }); if (changes.length === 0) return res.status(400).json({ error: "invalid_payload", message: "At least one proposed change is required." });
+  } const place = otherPlace(booking as any, proposedLocation); if (place && isPrivatePlace(place, (booking as any).category)) return res.status(400).json({ error: "invalid_location", message: "The meeting place must be public (hotel lobby, airport, coffee shop, landmark, etc.). Private rooms and private homes are not allowed." }); if (place && place.length > LONGEST_PLACE) return res.status(400).json({ error: "invalid_appointment", message: `The meeting place can have ${LONGEST_PLACE} characters at most.` }); /* no `current`: the place of the traveller stands on the booking alone, where an account deletion empties it */ if (place && await refusedForItsWords(serviceClient, res, bookingId, auth.user.id, place)) return; if (place) changes.push({ field: "meeting_place", current: {}, proposed: { meeting_place: place } }); if (changes.length === 0) return res.status(400).json({ error: "invalid_payload", message: "At least one proposed change is required." });
 
   // The write decides (RAB-05). rab_suggest_booking_changes stores every
   // changed field in ONE statement (all or none), under a share lock on the
@@ -3570,7 +3570,7 @@ router.post("/rent-a-buddy/bookings/:bookingId/suggest", async (req, res) => {
       proposed_date: proposedDate ?? null,
       proposed_time: proposedTime ?? null,
       proposed_duration_h: proposedDurationH ?? null,
-      proposed_location: proposedLocation ?? null,
+      // A suggested place stands in the change request alone: it goes when one of the two leaves, and a copy here would stay.
       message: message ?? null,
     },
   });
@@ -10025,3 +10025,12 @@ router.put("/rent-a-buddy/bookings/:bookingId/safety/safe-return", asyncHandler(
   if (!safeReturnStored) return sendError(res, "db_error", "The Safe Return check-in could not be saved.");
   return res.json({ ok: true, safeReturnCheckIn: on });
 }));
+
+/** The other person reads a suggested place, so its words get the policy scan that a booked place gets. True: it is refused, and answered. */
+async function refusedForItsWords(client: any, res: any, bookingId: string, by: string, place: string): Promise<boolean> {
+  const matches = await scanForPolicyViolations({ sc: client, text: place, sourceType: "booking_note", bookingId, flaggedUserId: by });
+  await applyPolicySeverity({ sc: client, userId: by, matches });
+  if (!matches.some((m) => m.severity === "critical" || m.severity === "high")) return false;
+  res.status(400).json({ error: "policy_violation", message: "The meeting place contains content that violates Rent a Buddy policy. Please review our policy and try again." });
+  return true;
+}
