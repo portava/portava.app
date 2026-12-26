@@ -1,6 +1,6 @@
 # PERF-002 — gather context facts for several items at once, and read the viewer's trips once
 
-Status: PLANNED (this section is committed before any product code for it changes)
+Status: **A NOT KEPT (2026-12-26): it fails its frozen rule. B not attempted.** Everything down to "Rollback" was committed in `1c5f108f13`, before any product code for it changed, and has not been edited since except this line. The result follows it.
 
 ## Why this is next: what the trace shows after PERF-001, PERF-003 and PERF-004
 
@@ -71,3 +71,50 @@ A: `attachContextThreads` in `WallProjectionService.ts` only. B: `ContextThreadS
 ## Rollback
 
 Each is one commit; `git revert` restores the ordered, per-item behaviour. No data is written differently.
+
+---
+
+## Result of A
+
+Attempted on `733c32b265`. The change is not in the tree; it is kept as `rumazi-performance-kit/evidence/PERF-002/attempt-A.not-kept.patch`.
+
+### What it delivered (STRUCTURAL, exact counts, one run)
+
+| Warm For You first page | Before (PERF-004) | With A |
+|---|---|---|
+| Serialized read depth, 20 items | 31 | 27 |
+| Depth by page size 5 / 20 / 40 | 25 / 31 / 37 | 24 / 27 / 30 |
+| Rounds owned by the context-thread stage | 8 | 4 |
+| Reads warm / uncached; writes | 74 / 119; 2 | unchanged |
+| Page hash, response outside items, analytics rows, threads | — | identical |
+| Reads held together in a context round | 4 | 8 |
+
+The depth prediction was right, and the benchmark page is byte-identical.
+
+### Why it is not kept
+
+The frozen rule required the reads to be the same multiset as the ordered loop issues, on every page of a seeded differential run. They are not.
+
+The existing differential test (`wallContextThreadSaturation.test.ts`, 400 seeded pages) fails at seed 4, and a counting copy of it shows the extent: **149 of 400 pages issue one read the ordered loop does not**, always the same one: `intel_live_promoted_scopes`.
+
+The cause is not in the loop. `lib/liveClaimRead.ts` keeps the promoted-scope list in a 30-second module-level cache, and a miss is not shared: two callers that miss at the same moment each read the table. The ordered loop never has two callers at the same moment, so the first item's read fills the cache for the second. Gathering two items together makes both miss.
+
+The hypothesis on this card said "nothing is gathered that the ordered loop would not have gathered, so no read is added". The first half is true and the conclusion does not follow from it: the same gathers can cost more reads when they overlap, because a cache between them is filled by one and read by the next.
+
+How much this would cost in production is small: one extra read when two items of a run both reach the live-label reader while that cache is cold, which is at most once per 30 seconds per server process. The flag-row cache (`lib/hotPathCache.ts`) has the same property (the benchmark already records that eight pages started together on an empty cache issue 160 flag reads, none shared), so the same would apply to a cold flag row. The differential run cannot see that one, because its client is not opted into the flag cache.
+
+Small is not none, and the rule was frozen before the result. It was not relaxed.
+
+### What would make A pass
+
+A miss that is shared: concurrent callers of `loadPromotedScopes`, and of the flag-row cache, await the one read in flight. That is the backlog's PERF-005. It has its own risks (a failed read must not be handed to every waiter as if it were a value, and nothing may be cached that is not cached today), so it needs its own card and review and is not smuggled into this one.
+
+With PERF-005 in place, A can be re-run against this card unchanged.
+
+## Decision
+
+**A: NOT KEPT. Reverted before commit; nothing of it is in the product tree.** Order of work changes: PERF-005 (share cold misses) first, then A, then B.
+
+Evidence: `rumazi-performance-kit/evidence/PERF-002/` — the patch, the differential output with the per-table count of extra reads, and the benchmark ledger taken with the patch applied.
+
+What the benchmark could not see: its corpus never reaches the live-label reader, so reads were "unchanged" there. The frozen rule's differential run is what caught this; a benchmark-only rule would have passed it.
