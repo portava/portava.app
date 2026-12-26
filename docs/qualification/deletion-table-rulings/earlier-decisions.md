@@ -1721,7 +1721,7 @@ What is proposed for each of them stands in [proposals.md](proposals.md).
 
 ## Retention jobs: which table is emptied by age, and is the job on
 
-All jobs are timers inside the API server. The server sleeps after about fifteen quiet minutes, and then no job runs (`docs/ops/scheduler-hosting.md:5-8`). "On" means that nothing has to be switched on first. "Off" means that a switch in the database is delivered as off. Where a document reports the state of production, it is named; I did not look at production.
+All jobs are timers inside the API server. The server sleeps after about fifteen quiet minutes, and then no job runs (`docs/ops/scheduler-hosting.md:8-11`). "On" means that nothing has to be switched on first. "Off" means that a switch in the database is delivered as off. Where a document reports the state of production, it is named; I did not look at production.
 
 **On**
 
@@ -1744,7 +1744,7 @@ All jobs are timers inside the API server. The server sleeps after about fifteen
 | `notifications` * | at `expires_at` | `API/services/notifications/NotificationService.ts:456` | none; `NOTIFICATION_MAINTENANCE_DISABLED=1` turns it off on one server |
 | `identity_verifications` *, failed or expired | 90 days after the last change | `API/services/identityVerification/retention.ts:31-34` | none |
 | `identity_redaction_requests` * | 7 days after it is settled | `MIG/4403_account_deletion_open_ends.sql:50-59` | none |
-| `stories` * and what belongs to them | 365, 30 and 30 days | `API/services/stories/storyRetentionPolicy.ts:45-54` | none; the outside trigger for it "has failed every run since 2026-10-03" (`docs/ops/scheduler-hosting.md:83`) |
+| `stories` * and what belongs to them | 365, 30 and 30 days | `API/services/stories/storyRetentionPolicy.ts:45-54` | none; the outside trigger for it reached the API last on 2026-11-19 (`docs/ops/scheduler-hosting.md:87-90`) |
 | `layover_events` *, only rows without a name | 365 days | `API/lib/layoverAuditRetentionScheduler.ts:12-15` | none |
 | `layover_presence` *, `layover_crews` * | at `expires_at` | `MIG/3952_layover_presence_crew_expiry_flags.sql:12-13` | two switches, delivered on |
 | `layover_service_write_audit` * | 30 days | `API/lib/layoverServiceAudit.ts:84` | none |
