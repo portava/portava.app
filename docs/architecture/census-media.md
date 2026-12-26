@@ -15260,15 +15260,15 @@ kept everywhere, as mapPublicPost keeps them.
   `artifacts/api-server/src/routes/passport.ts:568#...(isMe ? mapPostcard(r, false) : postcardForViewer(mapPostcard(r, false), placeWithheldPostIds)),`),
   through `artifacts/api-server/src/routes/passport.ts:2036#export async function postcardPostIdsWithPlaceWithheld(`
   and `artifacts/api-server/src/routes/passport.ts:2065#export function postcardForViewer(`.
-  - `locationName` becomes null; city and country stay.
+  - `locationName` becomes null; city and country stay, as on the post itself. Since 2026-12-26 a post near a hidden gem withholds its venue here too, as its own page does (`gemPostTest`; D6).
   - It fails closed: an unreadable posts read withholds every venue (D3; since 2026-12-26 the whole postcard, as for any post that is not out for everybody), and
     a postcard whose post row is missing is withheld (D1).
-  - The owner's wall costs no extra read and is unchanged (D2).
+  - The owner's wall keeps every venue (D2). Since 2026-12-26 the text of a card is its post's text as it is now, for the owner too, so the posts are read for that (`lib/postcardRelease.ts`).
 - The other postcard readers were read and need nothing:
   - the Wall's postcard loader is covered by 2 above;
   - Media's "View in Passport" action and the ranking loader read status and
     visibility only;
-  - PassportRemembers reads the owner's own rows.
+  - PassportRemembers reads the owner's own rows, and since 2026-12-26 the text from their posts.
 
 **7. The Hidden-Gem gate on Pulse, Discovery event posts and the trip feed
 (§42.6, item 7): not added, because it is not a reusable function.**

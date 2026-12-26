@@ -1,9 +1,10 @@
 /**
  * The passport keeps a copy of a post with a photo, written when the post is
  * made. The copy says neither that the post still waits ("Publish after I
- * leave"), nor that it was hidden, deleted or closed later: every reader has to
- * ask the post. Executed on a real PostgreSQL built from the migration chain,
- * through the routes the app and a shared link call.
+ * leave"), nor that it was hidden, deleted or closed later, and it keeps the
+ * words an edit took away: every reader has to ask the post. Executed on a real
+ * PostgreSQL built from the migration chain, through the routes the app and a
+ * shared link call.
  *
  * EVERY ASSERTION READS WHAT SOMEBODY ELSE IS TOLD (CONTRIBUTING.md, "verify the
  * resulting STATE"): `PASSPORT` is asked by a stranger, by a follower and
@@ -31,6 +32,7 @@ import stampShowcaseRouter from "../../routes/stampShowcase.js";
 import profileTabsRouter from "../../routes/profileTabs.js";
 import mediaActionsRouter from "../../routes/mediaActions.js";
 import wellKnownShareRouter from "../../routes/wellKnownShare.js";
+import compassRouter from "../../routes/compass.js";
 import { runDelayedPostPublisher } from "../../lib/delayedPostPublisher.js";
 
 const TOWN = "Testhaven", VENUE = "Lantern Kiosk", CAPTION = "paper lantern drift";
@@ -59,7 +61,7 @@ describe("the copy of a post in the passport follows its post", { skip: PRESSED_
     const app = express();
     app.use((req, _res, next) => { (req as any).log = logger; next(); });
     app.use(express.json());
-    for (const router of [postsRouter, passportRouter, passportStampsRouter, stampsRouter, stampShowcaseRouter, profileTabsRouter, mediaActionsRouter, wellKnownShareRouter]) app.use(router);
+    for (const router of [postsRouter, passportRouter, passportStampsRouter, stampsRouter, stampShowcaseRouter, profileTabsRouter, mediaActionsRouter, wellKnownShareRouter, compassRouter]) app.use(router);
     server = createServer(app);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -252,6 +254,143 @@ describe("the copy of a post in the passport follows its post", { skip: PRESSED_
     }
   });
 
+  // ── the words of a post that is edited ─────────────────────────────────────
+
+  const BEFORE = "meet me at the blue door", AFTER = "a quiet evening", NOTE = "my own remark";
+  const cardIn = (text: string, id: string) => JSON.parse(text).postcards.find((card: any) => card.postId === id);
+  /** Every page of the passport as others get it: the wall has the card with these words, and the words of before are nowhere. */
+  async function assertOthersRead(id: string, words: string, gone: string, when: string): Promise<void> {
+    for (const [name, who] of Object.entries({ nobody: null, stranger, follower })) {
+      for (const page of PASSPORT) {
+        if (!who && page.signedIn) continue;
+        _resetRateLimit();
+        const { text } = await ask(who, "GET", page.path(id));
+        assert.ok(!text.includes(gone), `${name}, ${page.name}, ${when}: ${text.slice(0, 300)}`);
+        if (page.name === WALL) assert.equal(cardIn(text, id)?.caption, words, `${name}, ${when}`);
+      }
+    }
+  }
+  /** What Compass says that Portava remembers of the author's own cards. */
+  const remembered = async () => (await call("GET", "/compass/me/passport/remembers", undefined, 200)).groups.find((group: any) => group.group === "saved_content");
+  async function assertTheAuthorReads(id: string, words: string, title: string, when: string): Promise<void> {
+    for (const path of ["/me/passport/postcards", `/users/${author.handle}/passport/postcards`]) {
+      assert.equal(cardIn((await ask(author, "GET", path)).text, id)?.caption, words, `${path}, ${when}`);
+    }
+    const cardId = (await copyOf(id)).id, saved = await remembered();
+    assert.deepEqual(saved.items.filter((item: any) => item.subjectId === cardId).map((item: any) => item.title), [title], `what Compass remembers, ${when}`);
+  }
+  const wordsOfTheCopy = async (id: string) => (await db.query<{ caption: string }>(`SELECT caption FROM public.passport_postcards WHERE post_id = ${lit(id)}`))[0]!.caption;
+
+  it("an edit changes the words of the card for everybody at once, and the copy that was written before is not asked", async () => {
+    const id = await post({ content: BEFORE });
+    await release(id);
+    await assertOthersRead(id, BEFORE, AFTER, "before the edit"); // the control: the same questions do find them
+    await assertTheAuthorReads(id, BEFORE, BEFORE, "before the edit");
+    await call("PATCH", `/posts/${id}`, { content: AFTER }, 200);
+    assert.equal(await wordsOfTheCopy(id), BEFORE, "the row is one of those that exist already: nothing changed it");
+    await assertOthersRead(id, AFTER, BEFORE, "edited");
+    await assertTheAuthorReads(id, AFTER, AFTER, "edited");
+  });
+
+  it("words that are taken away altogether are gone, and the card stays", async () => {
+    const id = await post({ content: BEFORE });
+    await release(id);
+    await call("PATCH", `/posts/${id}`, { content: "" }, 200);
+    await assertOthersRead(id, "", BEFORE, "taken away");
+    await assertTheAuthorReads(id, "", "Postcard", "taken away");
+  });
+
+  it("a post that is edited while it waits comes out with the words it has then", async () => {
+    const id = await post({ content: BEFORE });
+    await call("PATCH", `/posts/${id}`, { content: AFTER }, 200);
+    await assertTheAuthorReads(id, AFTER, AFTER, "waiting");
+    await release(id);
+    await assertOthersRead(id, AFTER, BEFORE, "released");
+  });
+
+  it("the author's own note on a card is not a copy: it stays as it was written, and so does its answer", async () => {
+    const id = await post({ content: BEFORE });
+    await release(id);
+    await call("PATCH", `/posts/${id}`, { content: AFTER }, 200);
+    const answer = await call("PATCH", `/passport/postcards/${(await copyOf(id)).id}`, { note: NOTE }, 200);
+    assert.deepEqual([answer.note, answer.caption], [NOTE, AFTER]);
+    for (const who of [null, stranger, author]) {
+      const card = cardIn((await ask(who, "GET", `/users/${author.handle}/passport/postcards`)).text, id);
+      assert.deepEqual([card.note, card.caption], [NOTE, AFTER]);
+    }
+    await call("PATCH", `/posts/${id}`, { content: "" }, 200);
+    await assertTheAuthorReads(id, "", NOTE, "without words Compass names the card by the note");
+  });
+
+  it("when the posts cannot be read, the author is told so and is not shown the words of before", async () => {
+    const id = await post({ content: BEFORE });
+    await release(id);
+    await call("PATCH", `/posts/${id}`, { content: AFTER }, 200);
+    await withoutPosts(async () => {
+      for (const path of ["/me/passport/postcards", `/users/${author.handle}/passport/postcards`]) {
+        const { status, text } = await ask(author, "GET", path);
+        assert.deepEqual([status, JSON.parse(text).error, text.includes(BEFORE)], [500, "db_error", false], path);
+      }
+      const saved = await remembered();
+      assert.deepEqual([saved.availability, saved.items.filter((item: any) => item.label === "Postcard")], ["unavailable", []]);
+    });
+    await assertTheAuthorReads(id, AFTER, AFTER, "readable again");
+  });
+
+  // ── its place ──────────────────────────────────────────────────────────────
+
+  type Told = [string | null, string | null, string | null];
+  const WITH_VENUE: Told = [VENUE, TOWN, "Portugal"], TOWN_ONLY: Told = [null, TOWN, "Portugal"];
+  /** Others are told of the place on the card what the post itself tells them now; the author keeps their own record. */
+  async function assertPlaceTold(id: string, told: Told, when: string): Promise<void> {
+    const page = JSON.parse((await ask(stranger, "GET", `/posts/${id}`)).text);
+    assert.deepEqual([page.location_name, page.location_city, page.location_country], told, `the post itself, ${when}`);
+    for (const [name, who] of Object.entries({ nobody: null, stranger, follower })) {
+      const { text } = await ask(who, "GET", `/users/${author.handle}/passport/postcards`), card = cardIn(text, id);
+      assert.deepEqual([card.locationName, card.locationCity, card.locationCountry], told, `${name}, ${when}`);
+      assert.equal(text.includes(VENUE), told[0] !== null, `${name}, anywhere in the answer, ${when}`);
+    }
+    for (const path of ["/me/passport/postcards", `/users/${author.handle}/passport/postcards`]) {
+      assert.equal(cardIn((await ask(author, "GET", path)).text, id).locationName, VENUE, `${path}, ${when}`);
+    }
+  }
+
+  it("the card tells others no more of the place than the post does, whichever way the post came out", async () => {
+    const ways: Array<[string, (id: string) => Promise<unknown>, Told]> = [
+      ["its author has left", (id) => release(id), WITH_VENUE],
+      ["\"Release now without location\"", (id) => call("POST", `/posts/${id}/publish-now-without-location`, {}, 200), TOWN_ONLY],
+      ["only the town", (id) => call("PATCH", `/posts/${id}/location-privacy`, { locationPrivacyMode: "city_only" }, 200), TOWN_ONLY],
+      ["no location", (id) => call("PATCH", `/posts/${id}/location-privacy`, { locationPrivacyMode: "hidden" }, 200), TOWN_ONLY],
+    ];
+    for (const [when, comeOut, told] of ways) {
+      const id = await post();
+      await comeOut(id);
+      await assertPlaceTold(id, told, when);
+      await nothingPosted();
+    }
+  });
+
+  it("nor does it name a venue near a hidden gem that others may not be shown", async () => {
+    const place = randomUUID();
+    const tagged = `canonical_place_id = ${lit(place)}, public_lat = NULL, public_lng = NULL`, pointOnly = `canonical_place_id = NULL, public_lat = ${POINT.lat}, public_lng = ${POINT.lng}`;
+    await db.exec(`INSERT INTO public.places(id, name, normalized_name, latitude, longitude) VALUES (${lit(place)}, 'Synthetic place', 'synthetic place', ${POINT.lat}, ${POINT.lng})`);
+    try {
+      for (const [where, sql] of [["tagged with its place", tagged], ["known by its point", pointOnly]] as const) {
+        const id = await post();
+        await release(id);
+        await set(id, sql);
+        await assertPlaceTold(id, WITH_VENUE, `no gem there, ${where}`);
+        await db.exec(`INSERT INTO public.hidden_gems(name, category, city, latitude, longitude, sensitivity_level, status) VALUES ('Synthetic gem', 'food', ${lit(TOWN)}, ${POINT.lat}, ${POINT.lng}, 'protected', 'active')`);
+        await assertPlaceTold(id, TOWN_ONLY, `a protected gem, ${where}`);
+        await db.exec("DELETE FROM public.hidden_gems WHERE name = 'Synthetic gem'");
+        await nothingPosted();
+      }
+    } finally {
+      await nothingPosted();
+      await db.exec(`DELETE FROM public.hidden_gems WHERE name = 'Synthetic gem'; DELETE FROM public.places WHERE id = ${lit(place)}`);
+    }
+  });
+
   // ── the audience the post has when it is released ──────────────────────────
 
   it("an audience that is changed while the post waits is the one the copy is released with", async () => {
@@ -301,18 +440,23 @@ describe("the copy of a post in the passport follows its post", { skip: PRESSED_
   it("when the posts cannot be read, nothing is shown to others", async () => {
     const id = await post();
     await release(id);
+    await withoutPosts(async () => {
+      const { status, text } = await ask(stranger, "GET", `/users/${author.handle}/passport/postcards`);
+      assert.deepEqual([status, JSON.parse(text).postcards], [200, []]);
+    });
+    await assertOnTheWall(id, "readable again");
+  });
+  async function withoutPosts(meanwhile: () => Promise<void>): Promise<void> {
     const rest = (db.client as any).rest, real = rest.fetch;
     let failed = 0;
     rest.fetch = async (input: any, init: any = {}) => (/\/rest\/v1\/posts\?/.test(String(input?.url ?? input)) && ++failed
       ? new Response(JSON.stringify({ message: "synthetic outage", code: "57P01", details: null, hint: null }), { status: 500, headers: { "content-type": "application/json" } })
       : real(input, init));
     try {
-      const { status, text } = await ask(stranger, "GET", `/users/${author.handle}/passport/postcards`);
-      assert.deepEqual([status, JSON.parse(text).postcards], [200, []]);
+      await meanwhile();
       assert.ok(failed > 0, "the posts were asked for");
     } finally { rest.fetch = real; }
-    await assertOnTheWall(id, "readable again");
-  });
+  }
 
   // ── stamps, counts and the map ─────────────────────────────────────────────
 

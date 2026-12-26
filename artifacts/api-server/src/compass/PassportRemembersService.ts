@@ -29,7 +29,7 @@
  *     user's underlying Postcard / saved place / trip / etc.
  */
 import type { SupabaseClient } from "@supabase/supabase-js"; import { acceptedTripRows } from "./CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; // CT-02
-
+import { postTexts, withPostText } from "../lib/postcardRelease.js";
 export type RememberGroup =
   | "derived_memory"
   | "profile"
@@ -417,16 +417,16 @@ export async function buildSavedContent(
   await safe(async () => {
     const { data, error } = await client
       .from("passport_postcards")
-      .select("id, caption, note, status, visibility, deleted_at, created_at")
+      .select("id, post_id, note, status, visibility, deleted_at, created_at")
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
-      .limit(SOURCE_LIMIT); if (error) throw error;
-    for (const r of asRows(data)) {
+      .limit(SOURCE_LIMIT); if (error) throw error; const words = await postTexts(client, asRows(data).map((r) => r.post_id)); if (words.unread) throw new Error("the posts of the postcards could not be read"); // the words are the post's, not the copy's (lib/postcardRelease)
+    for (const r of withPostText(asRows(data), words.texts)) {
       if (String(r.status ?? "") !== "active") continue; // hidden/reported/deleted excluded
       if (r.deleted_at != null) continue;                 // tombstoned excluded
       items.push(originItem({
         group: "saved_content", label: "Postcard",
-        title: String(r.caption ?? r.note ?? "Postcard"),
+        title: String(r.caption || r.note || "Postcard"),
         subjectType: "passport:postcard", subjectId: String(r.id),
         originTable: "passport_postcards", originId: String(r.id),
         visibility: String(r.visibility ?? "private"),

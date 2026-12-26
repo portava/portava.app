@@ -1225,7 +1225,8 @@ describe("D. The public postcard wall — a postcard's copied venue follows its 
     location_verified: true, stamp_eligible: false, visibility: "public", status: "active", pinned_at: null,
     note: null, created_at: minutesAgo(minutes),
   });
-  const post = (id: string, mode: string | null, post_status = "published") => ({ id, author_id: T, location_privacy_mode: mode, post_status });
+  /** Its text is that of its card: a card is served with the words of its post (lib/postcardRelease). */
+  const post = (id: string, mode: string | null, post_status = "published") => ({ id, author_id: T, location_privacy_mode: mode, post_status, content: id === "p-orphan" ? "card pc-o" : `card ${id.replace("p-", "pc-")}` });
   const world = (posts: any[]): Tables => ({
     profiles: [{ id: T, handle: "target", username: "target", display_name: "T", name: "T", avatar_url: null, passport_visibility: "public", is_private: false, account_status: "active" }],
     passport_postcards: [card("pc-n", "p-n", 1), card("pc-w", "p-w", 2), card("pc-u", "p-u", 3), card("pc-r", "p-r", 4), card("pc-o", "p-orphan", 5)],
@@ -1252,7 +1253,8 @@ describe("D. The public postcard wall — a postcard's copied venue follows its 
       const byId = new Map((res.json.postcards as any[]).map((c) => [c.id, c]));
       const old = new Map((before.json.postcards as any[]).map((c) => [c.id, c]));
       for (const id of ["pc-n"]) assert.deepStrictEqual(byId.get(id), old.get(id), `${id} WHOLE`);
-      for (const id of ["pc-w", "pc-u", "pc-o", "pc-r"]) assert.deepStrictEqual(byId.get(id), { ...old.get(id), locationName: null }, `${id}: one field fewer`);
+      for (const id of ["pc-w", "pc-u", "pc-r"]) assert.deepStrictEqual(byId.get(id), { ...old.get(id), locationName: null }, `${id}: one field fewer`);
+      assert.deepStrictEqual(byId.get("pc-o"), { ...old.get("pc-o"), locationName: null, caption: null }, "without its post nobody knows what it says now");
       assert.equal(byId.get("pc-w").locationCity, "Lisbon");
     }
     assert.deepEqual(venues(before), { "pc-n": "Hidden Courtyard", "pc-w": "Hidden Courtyard", "pc-u": "Hidden Courtyard", "pc-r": "Hidden Courtyard", "pc-o": "Hidden Courtyard" }, "the pre-§43 wall served every copy");
@@ -1273,11 +1275,12 @@ describe("D. The public postcard wall — a postcard's copied venue follows its 
     }
   });
 
-  it("D2. the owner's own wall is unchanged (and costs no extra read)", async () => {
+  it("D2. the owner's own wall has every venue (and asks nothing about places)", async () => {
     use(world(POSTS()));
     const res = await h.request("GET", "/api/users/target/passport/postcards", "tok-t");
     assert.ok(Object.values(venues(res)).every((v) => v === "Hidden Courtyard"));
-    assert.ok(!log.selects.some((s) => s.table === "posts"), "no posts read for the owner");
+    assert.deepEqual(log.selects.filter((s) => s.table === "posts").map((s) => s.cols), ["id, content"], "the posts are read for their words, and for nothing else");
+    assert.ok(!log.selects.some((s) => s.table === "hidden_gems"));
   });
 
   it("D3. an unreadable posts read withholds every venue from a non-owner (fail closed)", async () => {
@@ -1297,6 +1300,22 @@ describe("D. The public postcard wall — a postcard's copied venue follows its 
     res = await h.request("GET", "/api/users/target/passport/postcards", "tok-v");
     assert.equal(venues(res)["pc-r"], null, "after it");
     assert.equal(JSON.stringify(res.json).includes("published_at"), false, "the release time is never served");
+  });
+
+  it("D6. a post near a protected hidden gem withholds the venue of its postcard, and so does every card when the gems cannot be read", async () => {
+    const PLACE = "71000000-0000-4000-a000-000000000001", FAR = "71000000-0000-4000-a000-000000000002";
+    const tables = (): Tables => ({
+      ...world(POSTS().map((p) => ({ ...p, location_privacy_mode: "none", canonical_place_id: p.id === "p-w" ? PLACE : FAR }))),
+      places: [{ id: PLACE, latitude: -31.246813, longitude: -98.135792 }, { id: FAR, latitude: 12.5, longitude: -140.5 }],
+      hidden_gems: [{ id: "g1", canonical_place_id: null, sensitivity_level: "protected", status: "active", latitude: -31.246813, longitude: -98.135792, approx_latitude: null, approx_longitude: null }],
+    });
+    const asked = async (token: string | null, opts: Partial<FakeOpts> = {}) => { use(tables(), opts); return venues(await h.request("GET", "/api/users/target/passport/postcards", token)); };
+    const V = "Hidden Courtyard";
+    for (const token of [null, "tok-v"]) {
+      assert.deepEqual(await asked(token), { "pc-n": V, "pc-w": null, "pc-u": V, "pc-r": V, "pc-o": null }, String(token));
+      assert.ok(Object.values(await asked(token, { failTables: new Set(["hidden_gems"]) })).every((v) => v === null), "unread gems");
+    }
+    assert.ok(Object.values(await asked("tok-t", { failTables: new Set(["hidden_gems"]) })).every((v) => v === V), "the owner's own record");
   });
 
   it("D4. the two helpers", async () => {

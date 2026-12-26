@@ -60,7 +60,7 @@ const PUBLIC_PROFILE_COLUMNS_FALLBACK =
   "id, username, name, bio, avatar_url, home_city, home_country, travel_style, interests, verified, verification_status, verified_at, passport_visibility, created_at, show_profile_picture_publicly";
 
 const PUBLIC_POSTCARD_COLUMNS =
-  "id, post_id, user_id, media_url, caption, location_name, location_city, location_country, location_verified, stamp_eligible, visibility, status, pinned_at, note, created_at";
+  "id, post_id, user_id, media_url, location_name, location_city, location_country, location_verified, stamp_eligible, visibility, status, pinned_at, note, created_at"; // no caption: a card has the words its post has now (lib/postcardRelease)
 
 /** Fallback: select everything; mapPostcard handles missing fields with ?? null. */
 const PUBLIC_POSTCARD_COLUMNS_FALLBACK = "*";
@@ -539,10 +539,10 @@ router.get("/users/:username/passport/postcards", async (req, res) => {
       return;
     }
     const rows: any[] = page.data ?? []; const ids = rows.map((r) => r.post_id);
-    if (isMe) { postcards.push(...rows); break; }
+    if (isMe) { const own = await postTexts(sc, ids); if (own.unread) { sendError(res, "db_error", POSTCARD_TEXTS_UNREAD); return; } postcards.push(...withPostText(rows, own.texts)); break; }
     const [placeWithheld, notOut] = await Promise.all([postcardPostIdsWithPlaceWithheld(sc, ids, viewerId), postsNotOut(sc, ids)]);
     for (const id of placeWithheld) placeWithheldPostIds.add(id);
-    postcards.push(...rows.filter((r) => !notOut.ids.has(r.post_id))); more = rows.length === WALL && !notOut.unread;
+    postcards.push(...withPostText(rows.filter((r) => !notOut.ids.has(r.post_id)), notOut.texts)); more = rows.length === WALL && !notOut.unread;
   }
   postcards.length = Math.min(postcards.length, WALL);
 
@@ -581,7 +581,7 @@ router.get("/me/passport/postcards", async (req, res) => {
   const { client, user } = auth;
 
   const OWNER_POSTCARD_COLUMNS =
-    "id, post_id, user_id, media_url, caption, location_name, location_city, location_country, location_verified, stamp_eligible, stamp_reason, verification_method, visibility, status, pinned_at, note, created_at";
+    "id, post_id, user_id, media_url, location_name, location_city, location_country, location_verified, stamp_eligible, stamp_reason, verification_method, visibility, status, pinned_at, note, created_at";
 
   /** Fallback: select everything; mapper handles missing fields with ?? null. */
   const OWNER_POSTCARD_COLUMNS_FALLBACK = "*";
@@ -613,7 +613,7 @@ router.get("/me/passport/postcards", async (req, res) => {
   }
 
   // Batch-fetch structured media for owner's postcards (fail-open)
-  const ownerPostIds = (data ?? []).map((r: any) => r.post_id).filter(Boolean) as string[];
+  const ownerPostIds = (data ?? []).map((r: any) => r.post_id).filter(Boolean) as string[]; const words = await postTexts(client, ownerPostIds); if (words.unread) { sendError(res, "db_error", POSTCARD_TEXTS_UNREAD); return; }
   let ownerMediaByPostId: Record<string, any[]> = {};
   if (ownerPostIds.length > 0) {
   const sc = getServiceClient();
@@ -633,7 +633,7 @@ router.get("/me/passport/postcards", async (req, res) => {
   }
 
   res.status(200).json({
-    postcards: (data ?? []).map((r) => ({
+    postcards: withPostText(data ?? [], words.texts).map((r) => ({
       id: r.id,
       postId: r.post_id,
       mediaUrl: r.media_url ?? null,
@@ -733,7 +733,7 @@ router.patch("/passport/postcards/:id", async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-  res.status(200).json(data);
+  res.status(200).json(data && withPostText([data], (await postTexts(client, [data.post_id])).texts)[0]);
 });
 
 /* ===========================================================================
@@ -2016,7 +2016,7 @@ export default router;
 // ── census-media §43: a postcard's copied venue, decided at read time ────────
 // Appended at the tail so no cited line above moves; ESM hoists imports and
 // function declarations.
-import { postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js";
+import { gemPostTest, postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js";
 
 /**
  * Which of these postcards' posts withhold their place from this viewer?
@@ -2028,9 +2028,9 @@ import { postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js";
  * decision is taken here, at READ time, from the post's CURRENT mode through
  * mapPublicPost's own rule. That makes it reversible: an owner who later sets
  * the mode to `none` shows the venue again, and one who restricts it hides it
- * on every postcard already written.
+ * on every postcard already written. A post near a hidden gem withholds it too, as its own page does.
  *
- * FAIL CLOSED: an unreadable posts read withholds every postcard's venue, and
+ * FAIL CLOSED: an unreadable posts or gem read withholds every postcard's venue, and
  * a postcard whose post row is missing is withheld (its mode is unknown).
  */
 export async function postcardPostIdsWithPlaceWithheld(
@@ -2043,13 +2043,13 @@ export async function postcardPostIdsWithPlaceWithheld(
   try {
     const { data, error } = await sc
       .from("posts")
-      .select("id, author_id, location_privacy_mode, post_status, published_at") // published_at: census-media MD79, the released place window
+      .select("id, author_id, location_privacy_mode, post_status, published_at, canonical_place_id, public_lat, public_lng") // published_at: census-media MD79, the released place window
       .in("id", ids);
     if (error) return new Set(ids);
-    const byId = new Map<string, any>(((data as any[]) ?? []).map((row: any) => [String(row.id), row]));
+    const byId = new Map<string, any>(((data as any[]) ?? []).map((row: any) => [String(row.id), row])); const nearGem = await gemPostTest(sc, [...byId.values()]);
     return new Set(ids.filter((id) => {
       const row = byId.get(id);
-      return row === undefined || postPlaceWithheldFrom(row, viewerId);
+      return row === undefined || postPlaceWithheldFrom(row, viewerId) || (String(row.author_id) !== viewerId && nearGem(row));
     }));
   } catch {
     return new Set(ids);
@@ -2110,4 +2110,4 @@ async function signedOutContext(sc: SupabaseClient, ownerId: string, viewerId: s
 }
 import { isRestrictionRowInForce } from "../lib/accountStateGate.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { postsNotOut } from "../lib/postcardRelease.js";
+import { POSTCARD_TEXTS_UNREAD, postsNotOut, postTexts, withPostText } from "../lib/postcardRelease.js";
