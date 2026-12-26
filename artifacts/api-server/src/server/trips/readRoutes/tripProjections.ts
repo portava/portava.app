@@ -64,7 +64,7 @@ import { serveMapProjection } from "./tripMapProjection.js"; import { fetchBlock
 import { liveEnvelope, readTripVersion } from "../../../domain/trips/contracts/TripProjectionEnvelope.js";
 import { proposalContractPayload } from "../../../domain/trips/contracts/TripProposalContract.js";
 import { comparesAsStored, exactly, momentIn, overlapScales, storedMs } from "../../../domain/trips/services/PlanItemTime.js"; import { buildTripTimeline, withStageLocalTimes, type TimelineStage } from "../../../domain/trips/projections/TripTimelineProjection.js";
-import { projectTripSafety, type SafetySessionRow } from "../../../domain/trips/projections/TripSafetyProjection.js";
+import { projectTripSafety, type SafetySessionRow } from "../../../domain/trips/projections/TripSafetyProjection.js"; import { isOnlyTheRecord } from "../../../domain/trips/services/TripCrewSharingStanding.js";
 import { buildTripCompassProjection } from "../../../domain/trips/projections/TripCompassProjection.js";
 import { buildTripTelegraphProjection, TELEGRAPH_PARTICIPANT_CAP } from "../../../domain/trips/projections/TripTelegraphProjection.js";
 import { buildTripFreedomProjection } from "../../../domain/trips/projections/TripFreedomProjection.js";
@@ -897,7 +897,7 @@ router.get("/trips/:tripId/safety", asyncHandler(async (req, res) => {
   // read — a roster of "the owner and nobody else" is a claim, not a fallback.
   const { data: members, error: membersErr } = await sc
     .from("trip_members")
-    .select("user_id, status")
+    .select("user_id, status, permissions")
     .eq("trip_id", tripId)
     .in("role", ["owner", "co_host", "member", "viewer"]);
   if (membersErr) {
@@ -948,7 +948,7 @@ router.get("/trips/:tripId/safety", asyncHandler(async (req, res) => {
   }
 
   res.json(projectTripSafety(
-    { tripId, viewerId: user.id, crewIds, sessions: rows, sharePrefs, letOthersSee },
+    { tripId, viewerId: user.id, crewIds, sessions: rows, sharePrefs, letOthersSee, recordOnly: new Set((members ?? []).filter(isOnlyTheRecord).map((m) => String(m.user_id))) },
     liveEnvelope(sourceTripVersion),
   ));
 }));

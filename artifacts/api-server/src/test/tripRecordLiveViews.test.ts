@@ -38,6 +38,11 @@ import { toolGetCrewState } from "../compass/CompassTools.js";
 import { readCrewPresenceForPulse } from "../domain/trips/projections/TripPulseCrewPresence.js";
 import { readCrewSummary } from "../domain/trips/projections/TripTodayProjection.js";
 import { endStrandedShares } from "../domain/trips/services/TripCrewSharingStanding.js";
+import { buildTripHealthProjection } from "../domain/trips/projections/TripHealthProjection.js";
+import { loadImpactState } from "../domain/trips/services/TripImpactState.js";
+import { readTripLifecycleFacts } from "../routes/trips-expansion.js";
+import { mapSession } from "../services/safeReturn/SafeReturnService.js";
+import { notifyTripCrew } from "../services/safeReturn/SafeReturnNotificationService.js";
 import { ownedFilesWorld, type OwnedFilesWorld } from "./helpers/ownedFilesWorld.js";
 
 type Row = Record<string, any>;
@@ -170,7 +175,7 @@ before(async () => {
   app.use(express.json());
   app.use((req: any, _res, next) => { req.log = { info() {}, debug() {}, warn() {}, error() {} }; next(); });
   // The trip routers stand first, as in routes/index.ts: they bring the guard that refuses a record's writes on the trip.
-  for (const name of ["routes/trips", "server/trips/readRoutes/tripMapProjection", "server/trips/readRoutes/tripProjections", "routes/telegraphSharedContext", "routes/availability", "routes/geofence", "routes/tripCrewLocation", "routes/circle", "routes/calls", "routes/locateFriends"]) {
+  for (const name of ["routes/trips", "routes/trips-expansion", "server/trips/readRoutes/tripMapProjection", "server/trips/readRoutes/tripProjections", "routes/telegraphSharedContext", "routes/availability", "routes/geofence", "routes/tripCrewLocation", "routes/circle", "routes/calls", "routes/locateFriends"]) {
     app.use("/api", (await import(`../${name}.js`)).default);
   }
   app.use(globalErrorHandler);
@@ -839,5 +844,113 @@ describe("the crew map of a trip, its live shares and who has arrived", () => {
     const checkIn = await call("restored", "POST", `/trips/${TRIP}/geofence/check-in`, { lat: 38.7, lng: -9.1 });
     assert.deepEqual([checkIn.status, checkIn.body.error], [403, "trip_record_read_only"]);
     assert.deepEqual(w.tables.plan_checkins, []);
+  });
+});
+
+describe("a Safe Return on the trip", () => {
+  const other = (who: Person): Person => (who === "crew" ? "organizer" : "crew");
+  const PIER = id(420);
+  beforeEach(() => {
+    Object.assign(w.tables.trips![0]!, { status: "active", start_date: day(-1), end_date: day(2), version: 3 });
+    w.tables.feature_flags!.push({ flag: "trip_operational_projections_enabled", enabled: true });
+    w.tables.trip_crew_location_preferences = []; w.tables.location_preferences = []; w.tables.user_privacy_settings = [];
+    w.tables.trip_plan_items = [{ id: PIER, trip_id: TRIP, title: "The pier", category: "activity", status: "confirmed", day_date: day(0), starts_at: inHours(-2), ends_at: inHours(3), lat: 38.7, lng: -9.1, location_name: "The pier", location_is_private: false, creator_id: PEOPLE.organizer, removed_at: null, plan_scope: null, privacy_scope: "crew", source_type: null, source_id: null }];
+    w.tables.safe_return_events = [];
+  });
+  type State = "on the way" | "needs help";
+  /** Everybody named is on the way home, or missed the time they gave; each of them lets the crew know. */
+  const out = (state: State, ...people: Person[]) => {
+    w.tables.safe_return_sessions = people.map((who) => ({
+      id: id(430 + EVERYONE.indexOf(who)), user_id: PEOPLE[who], trip_id: TRIP, plan_item_id: PIER, subgroup_id: null, status: state === "on the way" ? "active" : "missed", escalation_level: state === "on the way" ? 0 : 3,
+      timer_start_at: inHours(-2), timer_end_at: inHours(state === "on the way" ? 1 : -0.5), notify_trip_crew_enabled: true, closed_at: null, updated_at: inHours(-0.1), created_at: inHours(-2), last_prompt_at: null,
+    }));
+  };
+  const safety = async (viewer: Person) => {
+    const r = await get(viewer, `/trips/${TRIP}/safety`);
+    return { status: r.status, body: r.body, who: r.status === 200 ? names(r.body.members.map((m: Row) => m.userId)) : [] };
+  };
+
+  it("who is on the way home is told to, and of, who is on the trip now", async () => {
+    await onlyForWhoIsOnTheTripNow("reading of the others", async (who) => { out("on the way", other(who)); return (await safety(who)).who.includes(other(who)); });
+    await onlyForWhoIsOnTheTripNow("being read of", async (who) => { out("on the way", who); return (await safety(other(who))).who.includes(who); });
+    await onlyForWhoIsOnTheTripNow("reading that somebody else needs help", async (who) => { out("needs help", other(who)); return (await safety(who)).who.includes(other(who)); });
+  });
+
+  it("with only a record: their own is there, nothing is said of the others, not even a number, and the page says so", async () => {
+    for (const who of ["restored", "organizer"] as const) {
+      onlyTheRecord(who);
+      out("on the way", ...EVERYONE);
+      for (const s of w.tables.safe_return_sessions!) if (s.user_id !== PEOPLE[who]) s.notify_trip_crew_enabled = s.user_id === PEOPLE.crew; // one of the others does not share it either
+      const r = await safety(who);
+      assert.equal(r.status, 200, "the page stays open for their own");
+      assert.deepEqual([r.who, r.body.withheld, r.body.needsHelpCount], [[who], 0, 0]);
+      assert.match(r.body.reading, /does not mean that nobody is/);
+      fullPlace(who);
+    }
+    onlyTheRecord();
+  });
+
+  it("the call for help of somebody with only a record still reaches the crew, on the page and as an alert", async () => {
+    for (const who of ["restored", "organizer"] as const) {
+      onlyTheRecord(who);
+      out("needs help", who);
+      const r = await safety("crew");
+      assert.deepEqual([r.who, r.body.needsHelpCount], [[who], 1], `${who}: on the page`);
+      w.tables.notifications = [];
+      const outcome = await notifyTripCrew(w.client, mapSession(w.tables.safe_return_sessions![0]));
+      assert.ok(outcome.delivered > 0, JSON.stringify(outcome));
+      assert.equal(rowsOf("notifications", "crew", { event_type: "safe_return.trusted_circle_alert" }).length, 1, `${who}: the alert`);
+      fullPlace(who);
+    }
+    onlyTheRecord();
+    out("needs help", "left");
+    assert.deepEqual((await safety("crew")).who, [], "somebody who left is not on this page, as before");
+  });
+
+  it("the same on the trip's map, in its health, in what a change would touch, and in how the trip is doing", async () => {
+    const point = async (viewer: Person, owner: Person) => {
+      const r = await get(viewer, `/trips/${TRIP}/map`);
+      return (r.body?.safetyPoints?.items ?? []).some((p: Row) => p.kind === "safe_return" && p.id === id(430 + EVERYONE.indexOf(owner)));
+    };
+    await onlyForWhoIsOnTheTripNow("the points on the map", async (who) => { out("on the way", other(who)); return point(who, other(who)); });
+    await onlyForWhoIsOnTheTripNow("being a point on the map", async (who) => { out("on the way", who); return point(other(who), who); });
+
+    const inHealth = async (viewer: Person, owner: Person) => {
+      const built = await buildTripHealthProjection(w.client, TRIP, PEOPLE[viewer]);
+      if (!built.ok) { assert.equal(built.reason, "TRIP_PROJECTION_UNAVAILABLE", built.message); return false; }
+      return JSON.stringify(built.projection.reasons).includes(PEOPLE[owner]);
+    };
+    await onlyForWhoIsOnTheTripNow("who needs help, in the trip's health", async (who) => { if (who === "left") return false; out("needs help", other(who)); return inHealth(who, other(who)); });
+
+    const touched = async (viewer: Person, owner: Person) => {
+      const loaded = await loadImpactState(w.client, TRIP, { viewerId: PEOPLE[viewer] });
+      assert.ok(loaded.ok);
+      return !loaded.unread.includes("trip_members") && loaded.state.safeReturnActiveFor.includes(PEOPLE[owner]);
+    };
+    await onlyForWhoIsOnTheTripNow("who a change would touch on the way home", async (who) => { if (who === "left") return false; out("on the way", other(who)); return touched(who, other(who)); });
+
+    const disrupted = async (viewer: Person) => (await readTripLifecycleFacts(w.client, TRIP, PEOPLE[viewer], new Date(), PEOPLE.organizer)).activeDisruptions;
+    await onlyForWhoIsOnTheTripNow("that something is wrong", async (who) => { if (who === "left") return false; out("needs help", other(who)); return (await disrupted(who)) === 1; });
+    w.readErrors.trip_members = DOWN;
+    out("needs help", "organizer");
+    assert.equal(await disrupted("crew"), null, "not known, and not zero");
+  });
+
+  it("their own, and their call for help, count there too", async () => {
+    out("needs help", "restored");
+    const health = async (viewer: Person) => {
+      const built = await buildTripHealthProjection(w.client, TRIP, PEOPLE[viewer]);
+      assert.ok(built.ok, JSON.stringify(built));
+      return JSON.stringify(built.projection.reasons).includes(PEOPLE.restored);
+    };
+    assert.deepEqual([await health("restored"), await health("crew")], [true, true]);
+    const own = await get("restored", `/trips/${TRIP}/map`);
+    out("on the way", "restored");
+    const map = await get("restored", `/trips/${TRIP}/map`);
+    assert.equal(own.status, 200);
+    assert.ok(map.body.safetyPoints.items.some((p: Row) => p.kind === "safe_return" && p.meta.own === true), "their own point on the map");
+    assert.equal((await readTripLifecycleFacts(w.client, TRIP, PEOPLE.restored, new Date(), PEOPLE.organizer)).activeDisruptions, 0);
+    out("needs help", "restored");
+    assert.equal((await readTripLifecycleFacts(w.client, TRIP, PEOPLE.restored, new Date(), PEOPLE.organizer)).activeDisruptions, 1);
   });
 });

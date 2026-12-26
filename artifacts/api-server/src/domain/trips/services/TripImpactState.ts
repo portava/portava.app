@@ -6,7 +6,7 @@
  * and nothing is written.
  */
 import { tripOperationalProjectionsGate, refusalForGate } from "../policies/tripOperationalProjections.js";
-import { projectTripSafety, type SafetySessionRow } from "../projections/TripSafetyProjection.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
+import { projectTripSafety, type SafetySessionRow } from "../projections/TripSafetyProjection.js"; import { isOnlyTheRecord } from "./TripCrewSharingStanding.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import type { ImpactState, StatePlan, StateReservation, StateTransport, StateCommitment } from "./TripImpactPreview.js";
 import { withholdDecidedPlanItems, planScopeAdmitsCrew, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js"; import { layoversAmong } from "../policies/layoverInPlan.js";
 import { withBookingTimes, withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { isUnsettledBooking, openBookings } from "../../../server/trips/bookingAnswer.js"; import { knownMoments } from "./PlanItemTime.js"; import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
@@ -78,7 +78,7 @@ export async function loadImpactState(sc: any, tripId: string, opts: { now?: Dat
   const commitmentRows = await read("trip_commitments", sc.from("trip_commitments").select("id, type, starts_at, required_arrival_at, flexibility").eq("trip_id", tripId));
   const commitments: StateCommitment[] = commitmentRows.map((c) => ({ id: String(c.id), type: String(c.type ?? ""), startsAt: c.starts_at ?? null, requiredArrivalAt: c.required_arrival_at ?? null, flexibility: c.flexibility ?? null, participantIds: crewIds }));
   const sessions = await read("safe_return_sessions", sc.from("safe_return_sessions").select("id, user_id, trip_id, status, escalation_level, timer_start_at, timer_end_at, notify_trip_crew_enabled, closed_at, updated_at").eq("trip_id", tripId).in("status", ["active", "missed"]));
-  const letOthersSee = await whoLetsOthersSee(sc, crewIds); if (!letOthersSee) unread.push("location_preferences"); const { safeReturnActiveFor, safeReturnKnownOnlyTo } = safeReturnFor(tripId, opts.viewerId ?? "", crewIds, sessions as SafetySessionRow[], await read("trip_crew_location_preferences", sc.from("trip_crew_location_preferences").select("user_id, share_safe_return_status").eq("trip_id", tripId)), letOthersSee ?? new Set(), now);
+  const letOthersSee = await whoLetsOthersSee(sc, crewIds); if (!letOthersSee) unread.push("location_preferences"); const { safeReturnActiveFor, safeReturnKnownOnlyTo } = safeReturnFor(tripId, opts.viewerId ?? "", crewIds, sessions as SafetySessionRow[], await read("trip_crew_location_preferences", sc.from("trip_crew_location_preferences").select("user_id, share_safe_return_status").eq("trip_id", tripId)), letOthersSee ?? new Set(), new Set(members.filter(isOnlyTheRecord).map((m) => String(m.user_id))), now);
   return {
     ok: true, unread, sourceTripVersion: typeof (trip as any).version === "number" ? (trip as any).version : null,
     state: { plans, reservations, reservationsIncomplete: bookings.notShown !== null || unread.includes("trip_reservations"), transport, commitments, safeReturnActiveFor, safeReturnKnownOnlyTo, crewIds, timezone: typeof trip.timezone === "string" ? trip.timezone : null },
@@ -91,9 +91,9 @@ export async function loadImpactState(sc: any, tripId: string, opts: { now?: Dat
  * shared, and nothing says that a session was left out: with few participants
  * that would name the person.
  */
-function safeReturnFor(tripId: string, viewerId: string, crewIds: readonly string[], sessions: readonly SafetySessionRow[], prefs: readonly any[], letOthersSee: ReadonlySet<string>, now: Date) {
+function safeReturnFor(tripId: string, viewerId: string, crewIds: readonly string[], sessions: readonly SafetySessionRow[], prefs: readonly any[], letOthersSee: ReadonlySet<string>, recordOnly: ReadonlySet<string>, now: Date) {
   const sharePrefs = new Map<string, boolean>(prefs.map((p) => [String(p.user_id), p.share_safe_return_status === true]));
-  const knownTo = (reader: string) => [...new Set(projectTripSafety({ tripId, viewerId: reader, crewIds: new Set(crewIds), sessions, sharePrefs, letOthersSee, now: now.getTime() }, liveEnvelope(null))
+  const knownTo = (reader: string) => [...new Set(projectTripSafety({ tripId, viewerId: reader, crewIds: new Set(crewIds), sessions, sharePrefs, letOthersSee, recordOnly, now: now.getTime() }, liveEnvelope(null))
     .members.filter((m) => m.state !== "ARRIVED").map((m) => m.userId))];
   const crew = knownTo("");
   const safeReturnActiveFor = knownTo(viewerId);

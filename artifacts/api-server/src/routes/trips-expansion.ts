@@ -28,7 +28,7 @@ import {
 import { isFlagEnabled } from "../lib/featureFlags.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { absenceDisclosure } from "../lib/privacy/absenceDisclosure.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
-import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellTripEnded } from "../domain/trips/policies/trailPaymentNotice.js"; import { endLiveShares, endSharesIfOver } from "../domain/trips/services/TripCrewSharingStanding.js"; import { tripJoinRequestEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
+import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellTripEnded } from "../domain/trips/policies/trailPaymentNotice.js"; import { endLiveShares, endSharesIfOver, readRecordHolders } from "../domain/trips/services/TripCrewSharingStanding.js"; import { tripJoinRequestEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
 import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor, presentedName, resolveHandle } from "../lib/publicIdentity.js"; import { resolveAccountRestriction } from "../lib/accountStateGate.js";
 import { truncateDisplayName } from "../lib/displayName.js";
 import {
@@ -3208,7 +3208,7 @@ export async function readTripLifecycleFacts(
   const planRows = rows(plans) === null ? null : withholdDecidedPlanItems(rows(plans)!.filter((p) => !isSomebodyElsesLayover(p, viewerId)), await planItemAccessFor(sc, tripId, viewerId)); // census-trips §96: the viewer's lifecycle counts only plans they may see. TR425: somebody else's layover is nothing that this trip did for them
   const memoryRows = rows(memories);
   const sessionRows = rows(sessions);
-  const tripSessions = sessionRows?.length ? await sessionsOfTrip(sc, tripId, ownerId, sessionRows) : sessionRows; // null: not readable, so the fact is not known
+  const recordOnly = sessionRows?.length ? await readRecordHolders(sc, tripId) : new Set<string>(); const tripSessions = recordOnly === null ? null : sessionRows?.length ? await sessionsOfTrip(sc, tripId, ownerId, sessionRows) : sessionRows; // null: not readable, so the fact is not known
   return {
     confirmedBookings: resRows === null ? null : resRows.length,
     // §3.1's TRAVELING and RETURNING are about the journey, so only the two
@@ -3219,7 +3219,7 @@ export async function readTripLifecycleFacts(
     completedPlanItems: planRows === null ? null : planRows.length,
     recordedMemories: memoryRows === null ? null : memoryRows.length,
     activeDisruptions: tripSessions === null ? null : tripSessions.filter((s) => {
-      const visible = String(s.user_id) === viewerId || s.notify_trip_crew_enabled === true;
+      const visible = String(s.user_id) === viewerId || (s.notify_trip_crew_enabled === true && !recordOnly!.has(viewerId)); // with only the record of the trip nobody is told that somebody else needs help
       return visible && operationalState(s, now.getTime()) === "NEEDS_HELP";
     }).length,
   };
