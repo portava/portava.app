@@ -127,8 +127,8 @@ member, viewer) AND coalesce(status,'accepted') = 'accepted'` where a row
 exists, `trips.owner_id` where none does — with every read `.error`-checked.
 On error the caller **withholds** every `trip_only` highlight and logs it; the
 public ones are still served. `?tripId=` on `/highlights/active` scopes to the
-trip's accepted crew and is `db_error` on an unreadable crew and an **empty**
-page for a trip with none — it used to be an *unfiltered* page in both cases.
+trip's accepted crew and is `db_error` on an unreadable crew — it used to be an
+*unfiltered* page. Since 2026-12-26 anybody who is not that crew gets `not_member`.
 
 `src/test/highlightsTripMembership.test.ts` — 56 tests, exit 0 — drives four
 routes (`/users/:id/highlights`, `/highlights/active`,

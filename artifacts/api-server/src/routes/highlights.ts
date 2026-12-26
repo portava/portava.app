@@ -394,9 +394,9 @@ function gateEngagement(
 /**
  * The accepted crew of one trip, by the rule of sharesAcceptedTrip
  * (services/highlights/highlightViewAccess.ts): accepted rows plus the
- * trips.owner_id fallback when the owner holds no row. Used only to scope the
- * `?tripId=` filter on /highlights/active; the per-highlight permission check
- * still runs on top of it.
+ * trips.owner_id fallback when the owner holds no row. Used only for the
+ * `?tripId=` filter on /highlights/active, for who may ask and whose highlights
+ * are on the page; the per-highlight permission check still runs on top of it.
  */
 async function acceptedMemberIdsOfTrip(
   sc: SupabaseClient,
@@ -1202,9 +1202,9 @@ router.get("/highlights/active", async (req, res) => {
   // Resolve the trip's ACCEPTED crew when a tripId filter is provided. This
   // scopes the query to that crew's highlights; the per-highlight permission
   // check below still decides each one. FAIL CLOSED: an unreadable membership
-  // is an error, and a trip with no accepted crew (or no such trip) is an empty
-  // page — it used to be an UNFILTERED page, because `data ?? []` on an errored
-  // or empty read produced a zero-size set and the filter was skipped.
+  // is an error. The page is for that crew only: whose public highlights are on
+  // it says who is on the trip. Anybody else is refused, and a trip that does
+  // not exist gets the same answer, so the refusal does not say which ids are real.
   let tripMemberIds: Set<string> | null = null;
 
   if (filterTripId) {
@@ -1214,8 +1214,8 @@ router.get("/highlights/active", async (req, res) => {
       sendError(res, "db_error", "Could not resolve trip membership");
       return;
     }
-    if (members.ids.size === 0) {
-      res.status(200).json({ highlights: [] });
+    if (!members.ids.has(user.id)) {
+      sendError(res, "not_member", "Not a trip member");
       return;
     }
     tripMemberIds = members.ids;
