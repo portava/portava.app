@@ -19,7 +19,7 @@ import { eraseAccountComposerUploads } from './composerUploads.js';
  * deleting posts cascades post_media away and we would lose the paths. The same
  * rule is what puts `collect_intel_evidence_paths` in section 1 rather than next
  * to the intel steps in section 3: erase_intel_for_actor deletes the evidence
- * rows, and their `reference` is the only record of where the bytes live.
+ * rows, and their `reference` is the only record of where the bytes live. Section 3 starts with those steps, then each post goes after the place it had put on the shared list (postPlaces.ts).
  *
  * ── Every set-returning read is PAGED ───────────────────────────────────────
  * A range-less PostgREST read stops at the project's db-max-rows (1000 here)
@@ -110,7 +110,7 @@ import { eraseAccountComposerUploads } from './composerUploads.js';
 import { logger as rootLogger } from "../../lib/logger.js"; import { randomUUID } from "node:crypto"; import { layoverEventPseudonymPatch, isMissingLayoverAuditColumn } from "../../lib/layoverEventPseudonymisation.js"; // census-layover L163: one pseudonym per deletion; ONE pseudonymisation, shared with the post-session pass (PR-R-L163a)
 import { enumerateSensingRevocationReach, type SensingRevocationReachOutcome } from "./sensingRevocationReach.js";
 import { pruneMemoryLineageAfterErasure, recomputeSnapshotsAfterErasure } from "./sensingErasureRecompute.js";
-import { presenceFusion } from "../../presence/fusion/store.js";
+import { presenceFusion } from "../../presence/fusion/store.js"; import { placesOfPosts } from "./postPlaces.js";
 import { resolveStoragePath } from "../../lib/storagePath.js";
 import { addUnwritten, fileTargets, keyWithQuestion, looksLikeTheirs, namesWithin, plainReference, whoseFile, type FileTargets } from "./accountFiles.js";
 import { requestProviderDeletionForUser } from "../identityVerification/providerErasure.js";
@@ -141,7 +141,7 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
  * the STEPS change; bump the policy version when the RULES do.
  */
 export const DELETION_POLICY_VERSION = "d6-2026-08-23";
-export const DELETION_WORKER_VERSION = "2026-12-22.1";
+export const DELETION_WORKER_VERSION = "2026-12-26.1";
 
 /** Per-step outcome. Steps are independent so one failure cannot hide another. */
 export interface DeletionStepResult {
@@ -978,7 +978,7 @@ async function executeAccountDeletionSteps(
     }
     return ((reports as any[]) ?? []).length > 0;
   }
-
+  await eraseReportsAndNotices(); // before the posts: a report of theirs about a place keeps that place on the shared list (postPlaces.ts)
   //
   // THE READ IS PAGED, and this is the more serious half of the defect the
   // collectors had. `select("id").eq("author_id", …)` carried no bound, so a
@@ -1007,7 +1007,7 @@ async function executeAccountDeletionSteps(
         return rows.length;
       },
     );
-
+    const takePlaceAway = await placesOfPosts(sc, userId, postIds, { reportsErased: steps.some(({ step: name, ok }) => name === "erase_intel_contributions" && ok), identityGoes: Boolean(receipt) });
     let tombstoned = 0;
     let deleted = 0;
     // Attempt every post independently. A failing tombstone (e.g. the RPC is
@@ -1019,7 +1019,7 @@ async function executeAccountDeletionSteps(
     // account is never reported erased with survivors behind it.
     const postFailures: string[] = [];
     for (const postId of postIds) {
-      try {
+      try { await takePlaceAway(postId); // the post is the only way back to a place it put on the shared list, so it waits if that stays
         if (receipt) {
           const { data, error } = await sc.rpc('erase_account_post', { p_actor: userId, p_post_id: postId, ...receipt });
           if (error || data?.postId !== postId || !['deleted', 'tombstoned'].includes(data?.disposition)) {
@@ -1290,7 +1290,7 @@ async function executeAccountDeletionSteps(
     must(await sc.from("devices").delete().eq("user_id", userId), "delete devices");
   });
   if (!devOk) warnings.push("devices rows may remain");
-
+  async function eraseReportsAndNotices(): Promise<void> { // it runs before the posts, see there. It stands here, because documents cite these lines
   // ── Sensing revocation lineage reach (census-sensing S112) — READ-ONLY ─────
   // `erase_intel_contributions` below is the one production revocation of
   // canonical intel evidence. §18.4's lineage says a revocation reaches the
@@ -1410,7 +1410,7 @@ async function executeAccountDeletionSteps(
     });
     if (!lineageOk) warnings.push("derived memories may still reference withdrawn evidence");
   }
-
+  }
   // ── IG mission-candidate acceptance (migration 2167) ──────────────────────
   // intel_mission_candidates.accepted_by names the contributor who accepted a
   // dispatched mission. The column is `uuid REFERENCES profiles(id) ON DELETE

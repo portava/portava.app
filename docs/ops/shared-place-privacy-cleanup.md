@@ -60,9 +60,13 @@ has no centre.
 
 ## What this does not reach
 
-- **Hard-deleted posts.** Deleting an account deletes its posts, but not the places only they had added. The
-  count shows those as "the post no longer exists", and the clean-up takes them. To stop new ones, account
-  deletion has to call `withdrawPostPlace` for each post before it deletes the post.
+- **Accounts deleted before this repair.** Their posts went, but not the places only those had added. The count
+  shows them as "the post no longer exists", and the clean-up takes them. Account deletion now takes each post's
+  place off the list before it removes the post (`src/services/accountDeletion/postPlaces.ts`), and an attempt that
+  cannot is not reported as done: the post stays, and the next attempt finds the place through it.
+- **A route in the calendar of a booking that is cancelled, or on a trip its owner has left.** The database refuses
+  to delete a place where such a route starts or ends, and its function takes back only the route of a confirmed
+  booking of a member (4295). The place then outlasts the account, without the reference to the post.
 - **An account that is made private, suspended or deactivated later.** Its posts keep the places they had added
   while it was open, until the next change to the post, or the next clean-up.
 - **A place that something else stands on.** Taking the location off a post removes the post's trace, but the
