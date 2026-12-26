@@ -90,13 +90,13 @@ import { isNonNumericCoord } from "../lib/coords.js";
 import { SEED_CITIES } from "../lib/popularCities.js";
 import {
   POLICY_TEXT,
-  isPrivateLocation,
   CATEGORY_RISK_LEVELS,
   getCategoryRiskLevel,
   type PolicyMatch,
   scanText,
   worstSeverity,
 } from "../lib/rentaBuddyScanner.js";
+import { isPrivatePlace, privatePlaceRefusal } from "../lib/rentBuddyPublicPlace.js";
 import {
   // The public buddy field-exposure rules live in lib/buddyMapRead.ts so the
   // Map Intelligence Gateway (§19) and this marketplace read through ONE
@@ -1716,7 +1716,7 @@ export async function enforceCityRestrictions(opts: {
 
   const r = restriction.row as any;
   const meetupIsPrivate =
-    (meetupLocation != null && isPrivateLocation(meetupLocation)) ||
+    isPrivatePlace(meetupLocation) ||
     (meetupType === "private");
   if (r.require_public_meetup && meetupIsPrivate) {
     res.status(400).json({ error: "public_meetup_required", message: "Bookings in this location must start at a public meeting place (venue entrance, hotel lobby, landmark, etc.). Private rooms and homes are not allowed." });
@@ -2003,12 +2003,12 @@ export async function enforceBookingCreationGates(opts: {
     return false;
   }
 
-  // ── Nightlife bookings require a public meetup location ──────────────────────
-  if (category === "nightlife" && meetupLocation && isPrivateLocation(meetupLocation)) {
-    res.status(400).json({
-      error: "invalid_location",
-      message: "Nightlife meetups must start at a public location (venue entrance, hotel lobby, landmark, etc.). Private rooms and homes are not allowed.",
-    });
+  // ── The meeting place has to be public ──────────────────────────────────────
+  // For nightlife, and with every Buddy under `new_buddy_public_only`. An admin's
+  // city restriction above has its own answer and does not depend on the Buddy.
+  const privatePlace = privatePlaceRefusal(buddyProfile, category, meetupLocation, meetupType);
+  if (privatePlace) {
+    res.status(400).json({ error: "invalid_location", message: privatePlace });
     return false;
   }
 
@@ -2234,7 +2234,7 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
   // value (never the client body) both drives the gate and is snapshotted onto
   // the booking below so later buddy-location edits can't change the rules that
   // applied at creation time.
-  const serviceCountry = marketTerms?.country ?? deriveServiceCountry(buddyProfile); if (!await requireBookingKyc(serviceClient, res, serviceCountry)) return; let layoverContext: LayoverBuddyBookingContext | null = null; if (category === 'layover' || req.body?.layoverSessionId) { if (category !== 'layover') return res.status(400).json({ error: 'layover_specialist_required' }); if (typeof meetupLocation !== 'string' || !meetupLocation.trim() || isPrivateLocation(meetupLocation) || /\b(private|apartment|bedroom|home|residence)\b/i.test(meetupLocation)) return res.status(400).json({ error: 'layover_public_meetup_required' }); const prepared = await prepareLayoverBuddyBooking(serviceClient, { userId: user.id, sessionId: req.body?.layoverSessionId, buddy: buddyProfile, bookingDate, startTime, durationH }); if (!prepared.ok) return res.status(prepared.status).json({ error: prepared.reason }); layoverContext = prepared; }
+  const serviceCountry = marketTerms?.country ?? deriveServiceCountry(buddyProfile); if (!await requireBookingKyc(serviceClient, res, serviceCountry)) return; let layoverContext: LayoverBuddyBookingContext | null = null; if (category === 'layover' || req.body?.layoverSessionId) { if (category !== 'layover') return res.status(400).json({ error: 'layover_specialist_required' }); if (typeof meetupLocation !== 'string' || !meetupLocation.trim() || isPrivatePlace(meetupLocation) || /\b(private|apartment|bedroom|home|residence)\b/i.test(meetupLocation)) return res.status(400).json({ error: 'layover_public_meetup_required' }); const prepared = await prepareLayoverBuddyBooking(serviceClient, { userId: user.id, sessionId: req.body?.layoverSessionId, buddy: buddyProfile, bookingDate, startTime, durationH }); if (!prepared.ok) return res.status(prepared.status).json({ error: prepared.reason }); layoverContext = prepared; }
 
   // Launch controls (age/DOB/ID/phone), blocks, self-booking, nightlife
   // category-approval + admin-approval + public-meetup, and high-risk two-sided
@@ -2265,11 +2265,11 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
   //     (`.eq("new_buddy_public_only", true)`) matches everyone and so filters
   //     nothing; and
   //   • CompatibilityScoreService's `publicOnly` exclusion is a no-op for the
-  //     same reason — but the traveller is NOT exposed, because this branch
-  //     rejects private meetup locations for every buddy anyway.
+  //     same reason. What protects the traveller is enforceBookingCreationGates
+  //     above, which refuses a private meeting place; here only `city` is read.
   // src/test/rentBuddyWriterlessGateDirection.test.ts pins both directions.
   if (buddyProfile.new_buddy_public_only) {
-    if (isPrivateLocation(city)) {
+    if (isPrivatePlace(city)) {
       return res.status(400).json({
         error: "invalid_location",
         message: "First meetup must be at a public location (hotel lobby, airport, coffee shop, landmark, etc.). Private rooms and private homes are not allowed.",
@@ -9394,14 +9394,14 @@ router.post("/rent-a-buddy/bookings/:bookingId/rebook", async (req, res) => {
   // stack as POST /rent-a-buddy/bookings — kill switches, rollout (incl. the MVP
   // unverified-user block via action:"book"), account limits, launch controls
   // (age/DOB/ID/phone), block table, self-booking, and the nightlife / high-risk
-  // gates. Category/city are carried verbatim from the original booking, so a
-  // 'nightlife' original must clear the nightlife gates on the rebook too.
-  // (audit RAB-1: this path previously ran none of these.)
+  // gates. Category, city and meeting place are those of the original booking. A
+  // private place is refused, not dropped: both people would expect the old one,
+  // and the app has no field for another here, so it leads to a new request.
   if (!await enforceBookingCreationGates({
     sc: serviceClient, res, userId: auth.user.id, buddyProfile,
     city: (original as any).city,
     countryCode: rebookCountry,
-    category: (original as any).category,
+    category: (original as any).category, meetupLocation: (original as any).rab_meeting_label,
     groupSize: groupSize ?? (original as any).group_size,
     applyKillSwitch: true, applyRollout: true, applyLimits: true,
   })) return;

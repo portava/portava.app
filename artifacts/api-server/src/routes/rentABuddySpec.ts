@@ -15,7 +15,7 @@ import { TRAINING_CHECKLIST_ITEMS } from "./rentABuddy.js";
 import { isKillSwitchEngaged, engagedRabBookingKillSwitch } from "../lib/featureFlags.js";
 import { checkRentBuddyAccess } from "./rentABuddyRollout.js";
 import { loadTravelerIdentity } from "../lib/travelerVerification.js";
-import { isPrivateLocation } from "../lib/rentaBuddyScanner.js";
+import { isPrivatePlace, privatePlaceRefusal } from "../lib/rentBuddyPublicPlace.js";
 import { normalizeLaunchControlKey, upsertLaunchControlRow } from "../lib/rentBuddyLaunchControls.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
@@ -490,7 +490,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
   // country can be derived server-side from the buddy (never the client body).
   const { data: bp } = await serviceClient
     .from("rent_buddy_profiles")
-    .select("id, user_id, status, admin_status, verified, categories, country")
+    .select("id, user_id, status, admin_status, verified, categories, country, new_buddy_public_only")
     .eq("id", buddyId)
     .maybeSingle();
 
@@ -659,7 +659,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
         (meetupLocation && typeof meetupLocation === "object" ? ((meetupLocation as any).type ?? null) : null);
       const meetupText: string | null = typeof meetupLocation === "string" ? meetupLocation : null;
       const declaresPublicMeetup =
-        declaredType === "public" && !(meetupText != null && isPrivateLocation(meetupText));
+        declaredType === "public" && !isPrivatePlace(meetupText);
       if (!declaresPublicMeetup) {
         return res.status(403).json({
           error: "public_meetup_required",
@@ -668,7 +668,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
       }
     }
   }
-
+  const privatePlace = privatePlaceRefusal(bp, category, meetupLocation, meetupType); if (privatePlace) return res.status(400).json({ error: "invalid_location", message: privatePlace }); // as in enforceBookingCreationGates
   // Blocked/vacation date enforcement
   const blocking = await findBlockingAvailabilityException(serviceClient, buddyId, bookingDate);
   if (blocking) return sendBuddyUnavailable(res, blocking.exception_type);
