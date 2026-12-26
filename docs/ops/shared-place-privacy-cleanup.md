@@ -67,6 +67,10 @@ has no centre.
 - **A route in the calendar of a booking that is cancelled, or on a trip its owner has left.** The database refuses
   to delete a place where such a route starts or ends, and its function takes back only the route of a confirmed
   booking of a member (4295). The place then outlasts the account, without the reference to the post.
+- **Three things of the person's own that go only at the end of a deletion.** A recap of an album of theirs, a
+  recap of a day that was never published or was taken back, and a Trail that still waits or was refused keep
+  their place when the posts go, and are removed after that. The place then outlasts the account. It names
+  nobody, and the count shows it as "nothing stands behind it at all".
 - **An account that is made private, suspended or deactivated later.** Its posts keep the places they had added
   while it was open, until the next change to the post, or the next clean-up.
 - **A place that something else stands on.** Taking the location off a post removes the post's trace, but the
