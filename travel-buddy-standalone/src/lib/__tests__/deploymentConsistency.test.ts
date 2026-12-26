@@ -77,7 +77,7 @@ describe('deploymentConsistencyProblem', () => {
   });
 
   it('REFUSED: a beta-declared build with only its API on production, case-insensitive host', () => {
-    assert.ok(problem({ supabaseUrl: BETA_DB, apiBaseUrl: 'https://RUMAZI.replit.app', deploymentEnv: 'beta' }));
+    assert.ok(problem({ supabaseUrl: BETA_DB, apiBaseUrl: 'https://PORTAVA.replit.app', deploymentEnv: 'beta' }));
   });
 
   it('REFUSED (verifier N7): an http:// or path-suffixed Supabase URL is judged by its host', () => {

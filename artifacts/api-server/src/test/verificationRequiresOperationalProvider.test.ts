@@ -437,7 +437,7 @@ const RUNNER = { NODE_TEST_CONTEXT: "child-v8" };
 describe("P-5b — where a sandbox key may make a certified provider operational", () => {
   const CASES: Array<[string, Record<string, string>, boolean]> = [
     ["PORTAVA_DEPLOYMENT_ENV=production, even under the test runner", { ...RUNNER, PORTAVA_DEPLOYMENT_ENV: "production" }, false],
-    ["REPLIT_DOMAINS names portava.replit.app (any position, any case), under the test runner", { ...RUNNER, REPLIT_DOMAINS: "abc.picard.replit.dev, Rumazi.Replit.App" }, false],
+    ["REPLIT_DOMAINS names portava.replit.app (any position, any case), under the test runner", { ...RUNNER, REPLIT_DOMAINS: "abc.picard.replit.dev, Portava.Replit.App" }, false],
     ["labelled beta but REPLIT_DOMAINS names the production host", { PORTAVA_DEPLOYMENT_ENV: "beta", REPLIT_DOMAINS: "portava.replit.app", NODE_ENV: "production" }, false],
     ["an unlabelled Replit deployment (production is unlabelled today, BETA-7)", { REPLIT_DEPLOYMENT: "1", NODE_ENV: "production" }, false],
     ["an unlabelled dev host (pnpm dev), not the test runner", { NODE_ENV: "development" }, false],
