@@ -33,7 +33,7 @@ import { listMemoryMediaBindings, reconcileMemoryMediaBinding, MemoryMediaBindin
 import { resolveStoragePath } from "../lib/storagePath.js";
 import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js"; import { syncPostPlace } from "../lib/places/postPlace.js";
 import { logModerationAction, checkContentReportLink } from "../lib/moderationAudit.js"; import { UNRESOLVED_REPORT_STATUSES, exactListCount, listTotalRefusal, parseLegacyReportStatusFilter, parseListPage } from "../lib/moderationCounts.js"; import { moveLegacyReport, LEGACY_REPORT_CLOSE_READ } from "../lib/legacyReportClose.js";
-import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js";
+import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js"; import { BEFORE_REVIEW_COLUMNS, hiddenByModerator, isUnderReview, stateBeforeReview, tellAuthorPostTakenDown, UNDER_REVIEW, type PostState } from "../lib/postRejection.js";
 
 const router = Router();
 
@@ -675,7 +675,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.errors[0]?.message ?? "Invalid body");
     return;
   }
-  const { action, target, reason } = parsed.data;
+  const { action, target, reason } = parsed.data; if (action === "delete" && target !== "post_media") { sendError(res, "invalid_payload", "Only a photo or video can be deleted here (target post_media). To take anything else down, reject it."); return; } // it fell through to "flag", and answered ok for a deletion
   const now = new Date().toISOString();
 
   /**
@@ -700,7 +700,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
    */
   const link = await checkContentReportLink(sc, (req.body as any)?.report_id, target, id, admin.userId); if (!link.ok) { sendError(res, link.code, link.message); return; } // TV-4a: the moderation report this answers, checked against the content OWNER before anything is written
   type AuditOutcome = "recorded" | "skipped_no_owner" | "skipped_owner_lookup_failed" | "not_applicable";
-  let auditOutcome: AuditOutcome = "not_applicable"; let canonicalOutcome: CanonicalModerationOutcome | null = null; let postcardSync: PostcardModerationSync | null = null; // census-media §37.9
+  let auditOutcome: AuditOutcome = "not_applicable"; let canonicalOutcome: CanonicalModerationOutcome | null = null; let postcardSync: PostcardModerationSync | null = null; let authorTold: boolean | undefined; // census-media §37.9; authorTold: a rejected post only
 
   /**
    * Resolve the owner and say, out loud, which of the four outcomes happened.
@@ -766,7 +766,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
         { target: "post", target_type: "post", target_id: id, previous_post_status: decision.was, ...link.metadata },
       );
       if (!audit.ok) { sendError(res, "db_error", `Audit write failed: ${audit.error}`, { exposeDetail: true }); return; }
-      auditOutcome = "recorded";
+      auditOutcome = "recorded"; if (action === "reject") authorTold = await tellAuthorPostTakenDown(sc, { id, authorId: ownerId }, reason, req.log);
     }
 
   } else if (target === "post_media" && action === "delete") {
@@ -937,7 +937,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
   // `audit` is additive and is the whole point of the change above: an operator
   // who moderates content is told whether the action left an accountable record,
   // instead of getting an unqualified `ok: true` for an action with no audit row.
-  res.json({ ok: true, id, action, target, audit: auditOutcome, ...(canonicalOutcome ? { canonical: canonicalOutcome } : {}), ...(postcardSync ? { postcard: postcardSync } : {}) }); // census-media §37.9: `postcard` says whether the decision re-ran the postcard step
+  res.json({ ok: true, id, action, target, audit: auditOutcome, ...(canonicalOutcome ? { canonical: canonicalOutcome } : {}), ...(postcardSync ? { postcard: postcardSync } : {}), ...(authorTold === undefined ? {} : { notified: authorTold }) }); // census-media §37.9: `postcard` says whether the decision re-ran the postcard step
 }));
 
 export default router;
@@ -1021,9 +1021,9 @@ import { isExactObjectPath } from "../lib/mediaUrl.js";
 
 const POST_DECISION_ATTEMPTS = 3;
 
-type PostDecision =
+type Decided =
   | { ok: true; was: PostState; is: PostState }
-  | { ok: false; code: "not_found" | "conflict" | "db_error"; message: string };
+  | { ok: false; code: "not_found" | "conflict" | "db_error" | "degraded_unavailable"; message: string };
 
 /**
  * Writes what a moderator has decided about a post. When a post goes out, and whether
@@ -1033,10 +1033,10 @@ type PostDecision =
  * The write names the state that it replaces. The author may cancel, or the publisher
  * send the post out, while the moderator presses: then it is looked at again.
  */
-async function decideAboutPost(sc: any, id: string, action: "approve" | "reject" | "flag"): Promise<PostDecision> {
+async function decideAboutPost(sc: any, id: string, action: "approve" | "reject" | "flag"): Promise<Decided> {
   for (let attempt = 0; attempt < POST_DECISION_ATTEMPTS; attempt++) {
     const { data: post, error: unread } = await sc.from("posts")
-      .select(`post_status, ${BEFORE_REVIEW_COLUMNS}`).eq("id", id).maybeSingle();
+      .select(`id, status, post_status, ${BEFORE_REVIEW_COLUMNS}`).eq("id", id).maybeSingle();
     if (unread) return { ok: false, code: "db_error", message: unread.message };
     if (!post) return { ok: false, code: "not_found", message: "Post not found" };
     const was = post.post_status as PostState;
@@ -1048,10 +1048,12 @@ async function decideAboutPost(sc: any, id: string, action: "approve" | "reject"
       if (!before.ok) return { ok: false, code: "db_error", message: before.message };
       is = before.state;
     }
-    const { data: written, error } = await sc.from("posts").update({ post_status: is }).eq("id", id).eq("post_status", was).select("id");
+    // Until 2026-12-26 "hide" from a report wrote what "Archive" writes. Such a post is let out of there too.
+    const hidden = action === "approve" && await hiddenByModerator(sc, post);
+    if (hidden === "unreadable") return { ok: false, code: "degraded_unavailable", message: "Who hid this post could not be read. Nothing was changed. Please try again." };
+    const { data: written, error } = await sc.from("posts").update({ post_status: is, ...(hidden ? { status: "active" } : {}) }).eq("id", id).eq("post_status", was).eq("status", post.status).select("id");
     if (error) return { ok: false, code: "db_error", message: error.message };
     if (affectedRows(written) > 0) return { ok: true, was, is };
   }
   return { ok: false, code: "conflict", message: "This post kept changing while you decided. Reload it and decide again." };
 }
-import { BEFORE_REVIEW_COLUMNS, isUnderReview, stateBeforeReview, UNDER_REVIEW, type PostState } from "../lib/postRejection.js"; // here, so that no cited line above moves

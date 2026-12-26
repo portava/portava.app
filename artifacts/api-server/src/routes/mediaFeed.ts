@@ -30,7 +30,7 @@ import {
   loadViewerTripIds,
   type MediaCandidate,
   type ViewerCtx,
-} from "../lib/mediaEligibility.js";
+} from "../lib/mediaEligibility.js"; import { isPostPublished } from "../lib/postVisibility.js";
 import { filterMediaByCurrentPlace } from "../lib/media/mediaPlaceGovernance.js";
 import { resolveGateAge, ageForFailClosedFilter } from "../lib/gateAge.js";
 import { excludePrivateAuthorPosts } from "../lib/privacyFilter.js";
@@ -2385,9 +2385,9 @@ async function verifyMediaAccess(
   // ── Try posts first (most common path) ────────────────────────────────────
   const { data: postRow, error: postReadErr } = await sc
     .from("posts")
-    .select("id, author_id, status, visibility, trip_id")
+    .select("id, author_id, status, visibility, trip_id, post_status")
     .eq("id", id)
-    .maybeSingle(); if (postReadErr) return "unreadable";
+    .maybeSingle(); if (postReadErr) return "unreadable"; if (postRow && (postRow as any).author_id !== viewerUserId && !isPostPublished(postRow as any)) return null; // not out: its author only, as GET /posts/:postId
 
   if (postRow && (postRow as any).status === "active") {
     const authorId: string = (postRow as any).author_id;

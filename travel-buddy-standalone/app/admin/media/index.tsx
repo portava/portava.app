@@ -153,7 +153,7 @@ function ModerateSheet({
         </View>
 
         <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets style={{ flex: 1 }} contentContainerStyle={{ padding: space.md, gap: space.md }}>
-          <Text style={sc.sectionLabel}>Reason (required for reject / flag)</Text>
+          <Text style={sc.sectionLabel}>{target === 'post' ? 'Reason (required for reject / flag). If you reject, the author is shown it.' : 'Reason (required for reject / flag)'}</Text>
           <TextInput
             style={sc.input}
             value={reason}

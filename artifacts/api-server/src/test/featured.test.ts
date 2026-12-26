@@ -71,7 +71,7 @@ function makeRow(opts: {
     featured_at: "2025-07-25T12:00:00.000Z",
     status:      "live",
     posts: {
-      id:               opts.post_id,
+      id:               opts.post_id, status: "active", post_status: "published",
       content:          opts.postContent ?? `Post content for ${opts.category}`,
       location_city:    "Barcelona",
       location_country: "ES",
@@ -418,7 +418,7 @@ function makeRowForCreator(opts: {
     featured_at: "2025-07-25T12:00:00.000Z",
     status:      "live",
     posts: {
-      id:               opts.post_id,
+      id:               opts.post_id, status: "active", post_status: "published",
       content:          `Post by ${opts.username}`,
       location_city:    "Madrid",
       location_country: "ES",
@@ -680,7 +680,7 @@ function makeRowWithPrivacy(opts: {
     featured_at: "2025-07-25T12:00:00.000Z",
     status:      "live",
     posts: {
-      id:               opts.post_id,
+      id:               opts.post_id, status: "active", post_status: "published",
       content:          `Post from ${opts.isPrivate ? "private" : "public"} profile`,
       location_city:    "Rome",
       location_country: "IT",
@@ -774,7 +774,7 @@ function makeRowWithMedia(opts: { id: string; post_id: string; category: string;
     featured_at: "2025-07-25T12:00:00.000Z",
     status:      "live",
     posts: {
-      id:               opts.post_id,
+      id:               opts.post_id, status: "active", post_status: "published",
       content:          "media shape fixture",
       location_city:    "Porto",
       location_country: "PT",

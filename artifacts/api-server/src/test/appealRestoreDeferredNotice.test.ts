@@ -84,7 +84,7 @@ function makeClient(spec: Spec): any {
       upsert(p: any) { verb = "upsert"; payload = p; return b; },
       update(p: any) { verb = "update"; payload = p; return b; },
       delete() { verb = "delete"; return b; },
-      eq(c: string, v: any) { preds.push((r) => r[c] === v); return b; },
+      eq(c: string, v: any) { const [col, key] = c.split("->>"); preds.push((r) => (key ? r[col!]?.[key] : r[c]) === v); return b; }, // "metadata->>target_id" reads inside the jsonb column
       neq(c: string, v: any) { preds.push((r) => r[c] !== v); return b; },
       in(c: string, v: any[]) { preds.push((r) => v.includes(r[c])); return b; },
       is(c: string, v: any) { preds.push((r) => (v === null ? r[c] == null : r[c] === v)); return b; },

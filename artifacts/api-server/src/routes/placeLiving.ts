@@ -214,7 +214,7 @@ async function assembleLivingPayload(sc: any, placeId: string): Promise<any> {
         .from("posts")
         .select("like_count")
         .eq("canonical_place_id", survivorId)
-        .eq("status", "active")
+        .eq("status", "active").eq("post_status", "published")
         // Aggregate only over posts this anonymous surface may actually count.
         // Private and trip_only engagement must not move a public rating.
         .eq("visibility", "public");

@@ -59,6 +59,7 @@ it('requires the explicit reason prompt before submitting the current preview', 
   await waitFor(() => expect(screen.getByText('Current reported item')).toBeTruthy());
   await fireEvent.press(screen.getByText('Remove content…'));
   expect(mockPrompt.visible).toBe(true);
+  expect(mockPrompt.message).toMatch(/author of the post is shown this reason/); // the API passes it on (artifacts/api-server/src/lib/postRejection.ts)
   expect(removal.submitContentRemoval).not.toHaveBeenCalled();
   await act(async () => { mockPrompt.onSubmit('Reviewed report'); });
   expect(removal.confirmContentRemoval).toHaveBeenCalledWith(expect.anything(), context, 'Reviewed report');

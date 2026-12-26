@@ -38,7 +38,7 @@ import { executeAccountDeletion, reconcileAccountDeletion } from "../services/ac
 import { runSchemaDriftCheck, getCachedSchemaDriftResult } from "../lib/schemaDriftCheck";
 import { logAdminAccess, accessReason } from "../lib/adminAudit.js";
 import { resolveStoragePath } from "../lib/storagePath.js";
-import { logModerationAction, auditReportAction, checkActionReportLink, checkContentReportLink, reportLinkColumnId } from "../lib/moderationAudit.js"; import { applyAccountRestriction, revokeAccountRestrictions, parseRestrictionEnd, recordModerationNotApplied, notAppliedAuditNote } from "../lib/accountModeration.js"; import { countOpenReportsAgainst, exactListCount, LEGACY_REPORT_STATUSES, UNRESOLVED_REPORT_STATUSES } from "../lib/moderationCounts.js"; import { moveLegacyReport, moveLegacyReports, describeLegacyBulkFailure, LEGACY_REPORT_CLOSE_READ, type LegacyReportRow } from "../lib/legacyReportClose.js"; import { readReportedVenueQueue } from "../lib/reportedVenueQueue.js"; import { applyEventModeration, decideModeratedEventState, decideRestoredEventVisibility, stateKeptRecordOf, type ModeratedEventRow, type EventModerationStateIntent } from "../lib/eventModerationClaim.js"; // same line: admin.ts is cited by line
+import { POST_REJECTED, tellAuthorPostTakenDown } from "../lib/postRejection.js"; import { logModerationAction, auditReportAction, checkActionReportLink, checkContentReportLink, reportLinkColumnId } from "../lib/moderationAudit.js"; import { applyAccountRestriction, revokeAccountRestrictions, parseRestrictionEnd, recordModerationNotApplied, notAppliedAuditNote } from "../lib/accountModeration.js"; import { countOpenReportsAgainst, exactListCount, LEGACY_REPORT_STATUSES, UNRESOLVED_REPORT_STATUSES } from "../lib/moderationCounts.js"; import { moveLegacyReport, moveLegacyReports, describeLegacyBulkFailure, LEGACY_REPORT_CLOSE_READ, type LegacyReportRow } from "../lib/legacyReportClose.js"; import { readReportedVenueQueue } from "../lib/reportedVenueQueue.js"; import { applyEventModeration, decideModeratedEventState, decideRestoredEventVisibility, stateKeptRecordOf, type ModeratedEventRow, type EventModerationStateIntent } from "../lib/eventModerationClaim.js"; // same line: admin.ts is cited by line
 import { loadCapturedReportContent, loadModerationSubjectSnapshots, resolveContentOwnerDetailed, MODERATION_REPORT_CATEGORIES, MODERATION_REPORT_STATUSES, MODERATION_REPORT_TRANSITIONS, type ModerationReportStatus } from "../lib/moderationReportSnapshots.js"; import { reportedAccountIsGone } from "../lib/contentOwner.js";
 import { pickRestriction, isRestrictionRowInForce } from "../lib/accountStateGate.js";
 import { requireAdmin } from "../lib/requireAdmin.js"; import { computeAttemptsPerVerifiedUser } from "../services/identityVerification/attemptMetrics.js"; // same line on purpose: a new import line shifts every anchored citation into this file
@@ -2376,7 +2376,7 @@ router.post("/admin/reports/:id/dismiss", async (req, res) => {
  * Also moves an UNRESOLVED report to "in_review"; a resolved or dismissed one stays closed.
  *
  * Supported target_types:
- *   post  — sets posts.status = 'hidden' (the moderation status, not delayed-release lifecycle)
+ *   post  — sets posts.post_status = 'private', as a rejection does: its author cannot undo it (lib/postRejection.ts)
  *   trip  — sets trips.visibility = 'private'
  *   event — sets events.visibility = 'invite_only'
  *   (other types: report is moved to in_review but no content mutation is applied)
@@ -2400,7 +2400,7 @@ router.post("/admin/reports/:id/hide-content", async (req, res) => {
     ? (req.body as any).reason.slice(0, 500)
     : "Content hidden by admin";
 
-  const now = new Date().toISOString();
+  const now = new Date().toISOString(); const { data: post, error: unread } = target_type === "post" ? await sc.from("posts").select("post_status").eq("id", target_id).maybeSingle() : { data: null, error: null }; if (unread) { sendError(res, "db_error", unread.message); return; }
 
   // Audit against the content OWNER (fail-closed). This used to carry its own
   // owner-resolution block covering only post/trip/event, and fell back to
@@ -2413,12 +2413,12 @@ router.post("/admin/reports/:id/hide-content", async (req, res) => {
     targetId: target_id,
     adminUserId,
     actionType: "content_removed",
-    reason,
+    reason, ...(post ? { replaces: { previous_post_status: post.post_status } } : {}), // an approval finds the way back there (lib/postRejection.ts)
   });
   if (!auditR.ok) { sendError(res, "db_error", `Audit write failed: ${auditR.error}`, { exposeDetail: true }); return; }
 
   // Apply content mutation based on target type
-  let contentHidden = false;
+  let contentHidden = false; const wasDown = post?.post_status === POST_REJECTED; // a post that a moderator had already taken down; its author knows
   if (target_type === "post") {
     // `.select("id")` is load-bearing: a report can name content that has since
     // been hard-deleted, and an UPDATE matching zero rows resolves with no
@@ -2428,10 +2428,10 @@ router.post("/admin/reports/:id/hide-content", async (req, res) => {
     // happened. The kernel's trip path already answers TRIP_NOT_FOUND here; the
     // other target types now agree with it instead of contradicting it.
     const { data: hiddenRows, error } = await sc.from("posts")
-      .update({ status: "hidden", updated_at: now })
-      .eq("id", target_id)
+      .update({ post_status: POST_REJECTED, updated_at: now })
+      .eq("id", target_id).eq("post_status", post?.post_status ?? POST_REJECTED) // as it was read, and recorded
       .select("id");
-    if (error) { sendError(res, "db_error", error.message); return; }
+    if (error) { sendError(res, "db_error", error.message); return; } if (post && !hiddenRows?.length) { sendError(res, "conflict", "This post changed while you decided, so it was not hidden. Please try again."); return; }
     contentHidden = Array.isArray(hiddenRows) && hiddenRows.length > 0; if (contentHidden) await syncPostPlace(sc, target_id); // the place only this post had added leaves the shared list with it
   } else if (target_type === "trip") {
     // Trip Kernel path (ADMIN_HIDE_TRIP, admin family: actor_role 'admin' AND
@@ -2528,7 +2528,7 @@ router.post("/admin/reports/:id/hide-content", async (req, res) => {
     .eq("id", req.params.id).in("status", UNRESOLVED_REPORT_STATUSES).select("id");
   const prevStatus = String((reportRow as any).status); const closed = !(UNRESOLVED_REPORT_STATUSES as readonly string[]).includes(prevStatus); const moved = !moveErr && Array.isArray(movedRows) && movedRows.length === 1;
   if (!moved && !closed) req.log.error({ err: moveErr ?? null, reportId: req.params.id, prevStatus }, "hide-content: the report was NOT moved to in_review — its status is unknown, not claimed");
-  res.json({ reportId: req.params.id, targetType: target_type, targetId: target_id, contentHidden, status: moved ? "in_review" : closed ? prevStatus : null });
+  const notified = target_type === "post" && contentHidden && !wasDown && auditR.ownerUserId ? await tellAuthorPostTakenDown(sc, { id: target_id, authorId: auditR.ownerUserId }, typeof req.body?.reason === "string" ? req.body.reason.slice(0, 500) : undefined, req.log) : undefined; res.json({ reportId: req.params.id, targetType: target_type, targetId: target_id, contentHidden, status: moved ? "in_review" : closed ? prevStatus : null, ...(notified === undefined ? {} : { notified }) });
 });
 
 // ── Admin deletion request queue ──────────────────────────────────────────────

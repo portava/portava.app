@@ -81,7 +81,7 @@ export async function auditReportAction(
     targetId: string;
     adminUserId: string;
     actionType: string;
-    reason: string | null;
+    reason: string | null; /** What the decision replaces, where that has to be found again. */ replaces?: ModerationMetadata;
   },
 ): Promise<
   | { ok: true; audit: "recorded"; id?: string; ownerUserId: string; metadata: ModerationMetadata }
@@ -137,7 +137,7 @@ export async function auditReportAction(
     // metadata only: moderation_actions.report_id (3705) references moderation_reports.
     report_table: LEGACY_REPORTS_TABLE,
     target_type: opts.targetType,
-    target_id: opts.targetId,
+    target_id: opts.targetId, ...opts.replaces,
   };
 
   if (resolution.outcome === "lookup_failed") {

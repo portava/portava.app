@@ -224,7 +224,9 @@ async function reverseDecision( // resolveAppeal, at the foot, says when there w
       // without one the author took the post away, and no approval shows it to
       // others again.
       //
-      //   - hide-content writes the status alone, and one record with it.
+      //   - "reject" and hide-content write `post_status`, which no author route
+      //     does (lib/postRejection.ts). Until 2026-12-26 hide-content wrote the
+      //     status alone, and one record with it.
       //   - remove_reported_content (4004) writes `deleted_at` and its receipt in
       //     one moment. Another moment is the author's own.
       //
@@ -787,20 +789,17 @@ async function restorePost(sc: any, appeal: Appeal): Promise<ReversalResult> {
   const { data: post, error } = await sc.from("posts").select(`status, deleted_at, post_status, ${BEFORE_REVIEW_COLUMNS}`).eq("id", target_id).eq("author_id", appellant_id).maybeSingle();
   if (error) return { ok: false, action: "noop", reason: `post restore failed: ${error.message}` };
   if (!post) return matchedNothing(appeal, "post restore");
-  const deleted = post.deleted_at != null, rejected = !deleted && post.post_status === POST_REJECTED; // only a moderator writes it (lib/postRejection.ts)
+  const deleted = post.deleted_at != null, rejected = post.post_status === POST_REJECTED; // only a moderator writes it (lib/postRejection.ts)
   if (!deleted && !rejected && post.status !== "hidden") return NOT_IN_FORCE;
 
-  const { data: actions, error: unread } = await sc.from("moderation_actions").select("metadata, created_at")
-    .eq("target_user_id", appellant_id).eq("action_type", "content_removed").order("created_at", { ascending: false }).limit(1000);
-  if (unread) return { ok: false, action: "noop", reason: `post restore failed: ${unread.message}` };
-  const records = ((actions ?? []) as any[]).filter((r) => r.metadata?.target_type === "post" && r.metadata?.target_id === target_id && r.metadata.target !== "post"); // `target`: the media review's record
-  const removal = records.find((r) => r.metadata.command === REMOVAL_COMMAND && Date.parse(r.created_at) === Date.parse(post.deleted_at));
-  const hidden = records.some((r) => r.metadata.command !== REMOVAL_COMMAND);
-  const taken = deleted ? !!removal : hidden; // by a moderator, and not archived or deleted by its author
-  if (!taken && !rejected) return NOT_IN_FORCE;
+  const decisions = await decisionsAboutPost(sc, target_id, appellant_id);
+  if (!decisions) return { ok: false, action: "noop", reason: "post restore failed: the moderators' decisions about this post could not be read" };
+  const removal = deleted ? decisions.find((one) => isAuditedRemoval(one) && Date.parse(one.created_at) === Date.parse(post.deleted_at)) : undefined;
+  const hidden = hiddenByDecision(decisions);
+  if (deleted ? !removal : !hidden && !rejected) return NOT_IN_FORCE; // archived or deleted by its author
 
   // Archived by its author before a moderator removed it: it goes back into the archive. A rejection has left the status alone.
-  const status = !taken ? post.status : removal?.metadata.previous_status === "hidden" && !hidden ? "hidden" : "active";
+  const status = hidden ? "active" : removal ? (removal.metadata?.previous_status === "hidden" ? "hidden" : "active") : post.status;
   const before = rejected ? await stateBeforeReview(sc, target_id, post) : null; // as an approval by the media review: one that waited waits again, one that its author had cancelled stays cancelled
   if (before && !before.ok) return { ok: false, action: "noop", reason: `post restore failed: ${before.message}` };
   const asRead = sc.from("posts").update({ deleted_at: null, status, ...(before ? { post_status: before.state } : {}), updated_at: new Date().toISOString() })
@@ -810,13 +809,13 @@ async function restorePost(sc: any, appeal: Appeal): Promise<ReversalResult> {
   if (unwritten) return { ok: false, action: "noop", reason: `post restore failed: ${unwritten.message}` };
   if (affectedRows(data) === 0) return matchedNothing(appeal, "post restore"); // a write that matched nothing is no error
   if (before?.state === "published") await afterRelease(sc, target_id, console); // it may never have been out
+  // Without this entry an old "hide" would still count, and its author could not take the post out of their archive again.
+  await logModerationAction(sc, appellant_id, appeal.moderator_id ?? null, "content_approved", appeal.resolution_note, { target: "post", target_type: "post", target_id, appeal_id: appeal.id });
   await syncPostPlace(sc, target_id); // the place only this post had added comes back with it
   return { ok: true, action: "post_restored" };
 }
-/** The audited removal of reported content (migration 4004). */
-const REMOVAL_COMMAND = "REMOVE_REPORTED_CONTENT_V1";
-
 import { syncPostPlace } from "../../lib/places/postPlace.js";
 import { historyOf, readPlaceActivity, type EventPlace } from "./eventPlace.js";
 import { afterRelease } from "../../lib/postReleaseEffects.js";
-import { BEFORE_REVIEW_COLUMNS, POST_REJECTED, stateBeforeReview } from "../../lib/postRejection.js";
+import { logModerationAction } from "../../lib/moderationAudit.js";
+import { BEFORE_REVIEW_COLUMNS, decisionsAboutPost, hiddenByDecision, isAuditedRemoval, POST_REJECTED, stateBeforeReview } from "../../lib/postRejection.js";

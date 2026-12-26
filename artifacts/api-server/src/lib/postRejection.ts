@@ -12,7 +12,9 @@
  * nothing in the row would say who did it. Not `canceled`: that is how an author
  * calls a post off, and an approval must not send that one out.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "./database.types.js";
+import { NotificationService } from "../services/notifications/NotificationService.js";
 
 /** What the database can store. Typed, because most clients here are not: a word it does not know is refused there, and nothing changes. */
 export type PostState = Database["public"]["Enums"]["delayed_post_status"];
@@ -53,4 +55,78 @@ export async function stateBeforeReview(
   if (post.published_at) return { ok: true, state: "published" };
   if (post.publish_eligible_at) return { ok: true, state: "pending_delay" };
   return { ok: true, state: post.publish_after_exit ? "pending_location_exit" : "published" };
+}
+
+export interface PostDecision { action_type: string; created_at: string; metadata: { command?: string; target?: string; previous_status?: string; previous_post_status?: PostState } | null }
+
+/** What moderators decided about this post, the newest first. Null: it could not be read. */
+export async function decisionsAboutPost(sc: any, id: string, authorId: string): Promise<PostDecision[] | null> {
+  const { data, error } = await sc.from("moderation_actions").select("action_type, created_at, metadata")
+    .eq("target_user_id", authorId).eq("metadata->>target_type", "post").eq("metadata->>target_id", id).in("action_type", ["content_removed", "content_approved"])
+    .order("created_at", { ascending: false }).limit(50);
+  return error || !Array.isArray(data) ? null : data;
+}
+
+/** The audited removal (4004) records itself with this command. Approving a post does not undo it, an appeal does. */
+export const isAuditedRemoval = (one: PostDecision): boolean => one.metadata?.command === "REMOVE_REPORTED_CONTENT_V1";
+
+/**
+ * Hiding a post from a report wrote `status = 'hidden'` until 2026-12-26, which is
+ * also what archiving writes; only the record tells them apart. One that names the
+ * state it replaced is newer, and has left the status alone.
+ */
+export function hiddenByDecision(decisions: readonly PostDecision[]): boolean {
+  const last = decisions.find((one) => one.action_type === "content_approved"
+    || (!isAuditedRemoval(one) && one.metadata?.target !== "post" && one.metadata?.previous_post_status === undefined));
+  return last?.action_type === "content_removed";
+}
+
+/** Did a moderator hide this post, rather than its author archive it? */
+export async function hiddenByModerator(sc: any, post: { id: string; author_id: string; status: string }): Promise<boolean | "unreadable"> {
+  if (post.status !== "hidden") return false;
+  const decisions = await decisionsAboutPost(sc, post.id, post.author_id);
+  return decisions === null ? "unreadable" : hiddenByDecision(decisions);
+}
+
+/** The start of the post, or its date: an author who cannot open it any more has to know which one is meant. */
+async function whichPost(db: SupabaseClient, postId: string): Promise<string> {
+  const { data } = await db.from("posts").select("content, created_at").eq("id", postId).maybeSingle();
+  const text = Array.from(String(data?.content ?? "").replace(/\s+/g, " ").trim()), at = new Date(String(data?.created_at ?? ""));
+  if (text.length) return `your post “${text.slice(0, 80).join("").trimEnd()}${text.length > 80 ? "…" : ""}”`;
+  return Number.isNaN(at.getTime()) ? "your post" : `your post of ${at.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}`;
+}
+
+/**
+ * Tells the author, in their inbox, that a moderator took their post down, and
+ * the reason as the moderator wrote it. Not which moderator, and not who
+ * reported it: the inbox answers the sender's id, so none is stored.
+ *
+ * `removal` is the audit entry of the audited removal. The author cannot open
+ * that post any more, so the notice says which one it was and leads to the
+ * appeal. The entry's id is also the notice's: a removal that is confirmed
+ * again after a lost answer is told once.
+ *
+ * False: it was not stored. What the moderator did stands either way. Never throws.
+ */
+export async function tellAuthorPostTakenDown(
+  db: SupabaseClient, post: { id: string; authorId: string }, reason: string | undefined,
+  log: { error(o: object, m: string): void } | undefined, removal?: string,
+): Promise<boolean> {
+  const why = reason?.trim() || null;
+  try {
+    if (removal && (await db.from("notifications").select("id").eq("id", removal).maybeSingle()).data) return true;
+    const { refusal } = await new NotificationService(db).createDetailed({
+      ...(removal ? { idempotentId: removal } : {}),
+      userId: post.authorId, eventType: "admin.moderation_action", sourceType: "post", sourceId: post.id,
+      title: "Your post was removed",
+      body: `A moderator removed ${removal ? await whichPost(db, post.id) : "your post"}. ${why ? `Reason: ${why}` : "No reason was given."}`,
+      actionUrl: removal ? `/appeals?targetType=post&targetId=${post.id}` : `/post/${post.id}`, metadata: { postId: post.id, reason: why },
+      dedupNotBefore: new Date().toISOString(), // each decision has its own reason: an earlier notice about this post is no duplicate
+    });
+    if (refusal) log?.error({ refusal, postId: post.id }, "post taken down, but its author was NOT told");
+    return !refusal;
+  } catch (err) {
+    log?.error({ err, postId: post.id }, "post taken down, but its author was NOT told");
+    return false;
+  }
 }
