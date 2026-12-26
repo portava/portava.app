@@ -75,6 +75,35 @@ async function call(who: string, method: string, path: string, body?: unknown): 
 
 interface World { traveler: string; buddy: string; stranger: string; profile: string }
 let w: World;
+const seeded: string[] = []; // noted one by one, so that a failure between two of them leaves nobody behind
+const person = (label: string) => { const id = seedUser(label); seeded.push(id); return id; };
+
+/** Counts the rows of every table. What this file leaves is found here, also where no foreign key points and no name is left. */
+const rowCounts = () => new Map(rows<{ name: string; n: string }>(`SELECT format('%I.%I', n.nspname, c.relname) AS name,
+    (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text AS n
+  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind='r' AND n.nspname !~ '^pg_' AND n.nspname<>'information_schema'`).map((r) => [r.name, r.n]));
+let atStart: Map<string, string> | undefined;
+
+/** Removes everything this file made, whichever test failed. Suites that copy the whole database refuse to start while anybody is left. */
+function clear(): void {
+  if (seeded.length === 0) return;
+  const who = seeded.map((id) => `'${id}'`).join(",");
+  const bookings = `SELECT b.id FROM public.rent_buddy_bookings b JOIN public.rent_buddy_profiles p ON p.id=b.buddy_id WHERE p.user_id IN (${who})`;
+  exec([
+    // The payment records refuse every deletion, and would stay without a name when the person goes.
+    "SET LOCAL session_replication_role = replica;",
+    `DELETE FROM public.rent_buddy_payment_recipients WHERE party_id IN (SELECT id FROM public.payment_parties WHERE profile_id IN (${who}));`,
+    `DELETE FROM public.payment_parties WHERE profile_id IN (${who});`,
+    // From here on with triggers, so that every cascade runs: notices take their dispatch rows and delivery attempts along.
+    "SET LOCAL session_replication_role = origin;",
+    `DELETE FROM public.message_threads WHERE created_by IN (${who}) OR id IN (SELECT thread_id FROM public.message_thread_members WHERE user_id IN (${who}));`,
+    // These keep their booking: no cascade, on purpose.
+    `DELETE FROM public.rab_late_rescues WHERE offer_id IN (${bookings});`,
+    `DELETE FROM public.rent_buddy_safety_events WHERE booking_id IN (${bookings});`,
+    `DELETE FROM public.rent_buddy_bookings WHERE id IN (${bookings});`,
+    `DELETE FROM auth.users WHERE id IN (${who});`,
+  ].join("\n"), { single: true });
+}
 
 /** One more booking between the same two people, on its own day. */
 let day = 10;
@@ -116,6 +145,7 @@ describe("the chat of a Buddy booking", { skip }, () => {
   before(async () => {
     globalThis.fetch = (() => Promise.reject(new Error("no other computer"))) as typeof fetch;
     https.request = (() => { throw new Error("no other computer"); }) as any;
+    atStart = rowCounts();
     bridge = makeBridge(engine, { url: "https://booking-chat.invalid", tokens: () => people });
     bridge.faults.push(({ method, target, params }) =>
       method === "GET" && target === "feature_flags" && params.get("flag") === "eq.rent_buddy_enabled"
@@ -134,7 +164,7 @@ describe("the chat of a Buddy booking", { skip }, () => {
     await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
-    w = { traveler: seedUser("chattraveler"), buddy: seedUser("chatbuddy"), stranger: seedUser("chatstranger"), profile: randomUUID() };
+    w = { traveler: person("chattraveler"), buddy: person("chatbuddy"), stranger: person("chatstranger"), profile: randomUUID() };
     for (const id of [w.traveler, w.buddy, w.stranger]) people[id] = id;
     const verified = (id: string) => `
       UPDATE public.profiles SET verification_level='id_verified',date_of_birth='1990-01-01',phone_verified_at=now() WHERE id='${id}';
@@ -147,15 +177,16 @@ describe("the chat of a Buddy booking", { skip }, () => {
 
   after(async () => {
     await quiet();
-    server.closeAllConnections();
-    await new Promise((ok) => server.close(ok));
+    server?.closeAllConnections();
+    if (server) await new Promise((ok) => server.close(ok));
     _setTestServiceClient(null as any);
     globalThis.fetch = realFetch;
     https.request = realHttps;
-    // Only this file's own rows; the people stay, as in the other suites on a disposable database.
-    const own = `SELECT id FROM public.message_threads WHERE created_by IN ('${w.traveler}','${w.buddy}')`;
-    exec(`DELETE FROM public.messages WHERE thread_id IN (${own}); DELETE FROM public.message_threads WHERE created_by IN ('${w.traveler}','${w.buddy}');`);
-    await pool!.end();
+    try {
+      clear();
+      const changed = atStart ? [...rowCounts()].filter(([name, n]) => n !== atStart!.get(name)).map(([name, n]) => `${name}: ${atStart!.get(name)} -> ${n}`) : [];
+      assert.deepEqual(changed, [], "this file left rows behind, or took rows that were not its own");
+    } finally { await pool!.end(); }
   });
 
   it("from accept to a message the other person reads in the inbox", async () => {

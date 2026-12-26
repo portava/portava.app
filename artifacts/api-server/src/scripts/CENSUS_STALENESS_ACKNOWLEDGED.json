@@ -5643,7 +5643,7 @@
         "artifacts/api-server/src/domain/trips/policies/trailPaymentNotice.ts": "7bd6d962ccdbf60697485eb81f8dd01493fe00c4",
         "artifacts/api-server/src/test/db/trailPaymentCancellation.db.test.ts": "7ee6840a6fd234314623d4ca8f161d25dd754bec",
         "travel-buddy-standalone/src/features/trips/shared/trailPaymentNotice.ts": "21b7781b98b63168f929bcf30e0ba55280a4569a",
-        "artifacts/api-server/src/test/db/rentBuddyBookingChat.db.test.ts": "a0db6e9ade85a6a7d766030b94d43bd88e902b6e",
+        "artifacts/api-server/src/test/db/rentBuddyBookingChat.db.test.ts": "8cc3fa99cfabaa1cb4248d227dba2cfd9e14ca17",
         "artifacts/api-server/src/test/db/rabCancelledBookingStop.db.test.ts": "c4b520c8eec8b5bcd917103a6e2c08d269cf72c4",
         "artifacts/api-server/src/test/db/rabRefundRequests.db.test.ts": "d9610b10317212ca77d641bcee291d845cd92e39",
         "artifacts/api-server/src/lib/privacy/dtos.ts": "ce9749d2b3bb8a85f6061f33e443708970e8620a",
@@ -6054,7 +6054,8 @@
       "review20261225CompassSettings": "Join of the Compass settings with the version before it. src/services/compass.ts: a place and an event of an answer may carry what their card offers to hide, and the zone of the event's place from the other side stays. Both are optional fields of a type; no request and no session rule changed.",
       "review20261225CompassRepairs": "routes/compass.ts: saving a hidden kind or topic also answers which of them were hidden before, from the row that is read anyway. The app's Undo then leaves an older choice alone. The two indexes for the lists of events have the number 4423; their test reads them from there and is otherwise the same. No other request, right or rating changes.",
       "review20261224Overlaps": "A plan is compared with what is on each day that it runs into, and not only with what is on its first day, so the timeline and the plan also mark the overlap of a plan that began the day before. A stay is compared on its first day only, as going out during a stay is no conflict; so is what may be a journey but lasts two days or longer, a hired car for example. Two plans that share several days are compared once and are one conflict. A layover keeps its own rule and meets each plan once. What a time means, and whether it is known exactly, is unchanged. No verdict moves.",
-      "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. No verdict moves."
+      "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. No verdict moves.",
+      "review20261226BookingChatCleanup": "rentBuddyBookingChat.db.test.ts now removes everything it made in its after hook, also when a test failed, and compares the number of rows of every table with the number before its first test. It is in the Trips scope only by its folder. No case, route, writer or claim changed, and no verdict moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
