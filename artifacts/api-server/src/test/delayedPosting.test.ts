@@ -8,7 +8,7 @@ import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { runDelayedPostPublisher } from "../lib/delayedPostPublisher.js";
-import { newPostMode, WAIT_WITHOUT_POSITION_MS } from "../lib/delayedPosting.js";
+import { heldColumns, newPostMode, WAIT_WITHOUT_POSITION_MS } from "../lib/delayedPosting.js";
 import { UNWATCHED_WAIT_HOURS } from "../../../../travel-buddy-standalone/src/services/media/mediaPrivacy.ts";
 import { saveCompassPreferences } from "../compass/CompassPreferencesStore.js";
 import postsRouter from "../routes/posts.js";
@@ -272,10 +272,18 @@ describe("a place that nobody can watch", () => {
   });
 
   it("a city is watched as widely as a city; an unknown kind is not guessed from the name", async () => {
-    const radius = async (kind?: string) => row(await publish({ ...cafe, locationName: "Lisbon", locationLat: 38.7112, locationLng: -9.1393, ...(kind ? { locationKind: kind } : {}) })).geofence_radius_meters;
+    const radius = async (kind?: string) => row(await publish({ ...cafe, locationLat: 38.7123, locationLng: -9.1412, locationName: "Lisbon", ...(kind ? { locationKind: kind } : {}) })).geofence_radius_meters;
     assert.ok(await radius("city") >= 25_000);
     assert.equal(await radius(), 400);
     assert.equal(await radius("place"), 400);
+  });
+
+  it("a position the server rounded to about 1 km is watched wider by as much, in a post and in what publishes with the setting on", async () => {
+    // 38.71, -9.14 can stand for a point 707 m away: with 400 m its author could be outside while still there.
+    assert.equal(row(await publish(cafe)).geofence_radius_meters, 400 + 707);
+    assert.equal(heldColumns("Blue Cup", { lat: 38.71, lng: -9.14 }).geofence_radius_meters, 400 + 707);
+    assert.equal(heldColumns("Blue Cup", { lat: 38.7123, lng: -9.1412 }).geofence_radius_meters, 400);
+    assert.equal(heldColumns("Blue Cup", null).geofence_radius_meters, 400);
   });
 });
 

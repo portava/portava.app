@@ -111,7 +111,7 @@ export async function newPostMode(
 
 /** The columns of a post that a route writes as published, when it has to wait instead. */
 export function heldColumns(venueName: string | null | undefined, at: { lat?: number | null; lng?: number | null } | null, radius = 0) {
-  const meters = Math.max(radius, geofenceRadius(sensitivityLevel(venueName))) + roundedPointSlackMeters(at?.lat, at?.lng); // as POST /posts
+  const meters = Math.max(radius, geofenceRadius(sensitivityLevel(venueName))) + roundedPointSlackMeters(at?.lat, at?.lng);
   return {
     ...waitingColumns(at, meters),
     location_privacy_mode: heldMode(venueName),

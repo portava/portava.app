@@ -20,7 +20,6 @@ import ts from "typescript";
 import { PRODUCTION_PUBLISHABLE_KEY, PRODUCTION_SUPABASE_REF } from "../lib/deploymentEnvironment.js";
 import { APP_ADDRESSES, SCRIPT_ADDRESSES, addressFault, keyFault, localTargetRefusal } from "../lib/localTarget.mjs";
 import { LOCAL_TARGET_SCRIPTS } from "./helpers/localTargetScripts.js";
-import { acquireTreeLock } from "./helpers/treeMutationLock.js";
 
 const REPO = resolve(fileURLToPath(import.meta.url), "../../../../..");
 const PRODUCTION_URL = `https://${PRODUCTION_SUPABASE_REF}.supabase.co`;
@@ -243,19 +242,15 @@ describe("the scripts behind the guard", () => {
   const GUARD = /(^|\/)localTargetGuard\.mjs$/;
   const importsGuard = (statement: ts.Statement) => ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier) && GUARD.test(statement.moduleSpecifier.text);
 
-  it("are the ones that localTargetScripts.test.ts starts, no more and no fewer", async () => {
-    // guardCoverageReachability.test.ts writes a file into src for a moment, and that one imports the guard too.
-    const release = await acquireTreeLock("localTargetGuard");
-    try {
-      const walk = (folder: string): string[] => readdirSync(join(REPO, folder), { withFileTypes: true }).flatMap((entry) => {
-        const path = `${folder}/${entry.name}`;
-        if (entry.isDirectory()) return entry.name === "node_modules" ? [] : walk(path);
-        return /\.(ts|mts|mjs|js)$/.test(entry.name) ? [path] : [];
-      });
-      const files = ["artifacts/api-server/src", "artifacts/api-server/scripts", "scripts"].flatMap(walk);
-      const importing = files.filter((file) => readFileSync(join(REPO, file), "utf8").includes("localTargetGuard.mjs") && read(file).statements.some(importsGuard));
-      assert.deepEqual(importing.sort(), LOCAL_TARGET_SCRIPTS.map((s) => s.file).sort());
-    } finally { release(); }
+  it("are the ones that localTargetScripts.test.ts starts, no more and no fewer", () => {
+    const walk = (folder: string): string[] => readdirSync(join(REPO, folder), { withFileTypes: true }).flatMap((entry) => {
+      const path = `${folder}/${entry.name}`;
+      if (entry.isDirectory()) return entry.name === "node_modules" ? [] : walk(path);
+      return /\.(ts|mts|mjs|js)$/.test(entry.name) ? [path] : [];
+    });
+    const files = ["artifacts/api-server/src", "artifacts/api-server/scripts", "scripts"].flatMap(walk);
+    const importing = files.filter((file) => readFileSync(join(REPO, file), "utf8").includes("localTargetGuard.mjs") && read(file).statements.some(importsGuard));
+    assert.deepEqual(importing.sort(), LOCAL_TARGET_SCRIPTS.map((s) => s.file).sort());
   });
 
   /** Variables that are no address and no key. */

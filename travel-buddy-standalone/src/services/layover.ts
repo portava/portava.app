@@ -2979,7 +2979,7 @@ export interface AbortReturnRoute {
   mode: 'walk' | 'drive'; departAt: string; minutes: number; conservativeMinutes: number;
   hardReturnBy: string; leaveBy: string; expectedAirportReturnAt: string; canMeetDeadline: boolean;
   confidence: 'HIGH' | 'MEDIUM' | 'LOW' | 'INSUFFICIENT'; expiresAt: string; independentRoutes: number;
-  conveyances: Array<{ mode: string; minutes: number; interruptibility: string; endsAt: string | null }>;
+  conveyances: Array<{ mode: string; minutes: number; interruptibility: string; endsAt: string | null }>; // endsAt: the instant the leg is estimated to end, or null. An older server sends a stop's name here
 }
 
 import { routedCardOf, routedEnvelopeOf, type RoutedCardContract, type RoutedSafeEnvelope } from '../lib/layoverRoutedMap.ts';

@@ -59,14 +59,14 @@ export function AdminEmpty({ message, testID }: { message: string; testID?: stri
 }
 
 export function AdminButton({
-  label, onPress, tone = 'neutral', disabled, testID,
-}: { label: string; onPress: () => void; tone?: 'neutral' | 'primary' | 'danger'; disabled?: boolean; testID?: string }) {
+  label, onPress, tone = 'neutral', disabled, testID, role = 'button',
+}: { label: string; onPress: () => void; tone?: 'neutral' | 'primary' | 'danger'; disabled?: boolean; testID?: string; role?: 'button' | 'link' }) {
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled}
       testID={testID}
-      accessibilityRole="button"
+      accessibilityRole={role}
       accessibilityLabel={label}
       accessibilityState={{ disabled: !!disabled }}
       style={({ pressed }) => [

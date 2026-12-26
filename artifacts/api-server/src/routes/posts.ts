@@ -664,7 +664,7 @@ router.post("/posts", async (req, res) => {
   const uploadPlan = planPostMediaUploads(mediaUrls ?? [], user.id, mediaType ?? null); if (!uploadPlan.ok) { sendError(res, uploadPlan.code, uploadPlan.message); return; } const moderatedKeys = await moderatedUploadKeys(flagSc, uploadPlan.uploads); if (moderatedKeys === null) { sendError(res, "degraded_unavailable", POST_MEDIA_UNREADABLE_MESSAGE); return; } if (uploadPlan.uploads.some((u) => moderatedKeys.has(u.path))) { sendError(res, "conflict", POST_MEDIA_HELD_MESSAGE); return; } // ── Delayed geotag: compute sensitivity / privacy mode / geofence radius ── (and, before it, 2026-10-24 video playback part B: uploads become post_media rows per 2083/2098; a key that is not the author's or carries a moderation verdict is refused before anything is written)
   const sens = sensitivityLevel(venueName ?? null); const vantageDecision = await decidePerspectiveVantageWrite(flagSc, perspectiveVantage ?? null, category ?? null); if (!vantageDecision.ok) { sendError(res, vantageDecision.code, vantageDecision.message); return; } // §12 vantage: refused while media_perspective_vantage_enabled is off, and outside the category's §12 groups (census-media §36)
   const { mode: privacyMode, waits, at: watchedAt } = await newPostMode(flagSc!, user.id, parsed.data); // also "Use delayed posting by default", lib/delayedPosting
-  const radius = leftAfterMeters(parsed.data.locationKind, sens, geofenceRadiusMeters) + roundedPointSlackMeters(locationLat ?? watchedAt?.lat, locationLng ?? watchedAt?.lng); // a point GET /places/reverse rounded: without the slack the fence can already leave its author outside, and "after I leave" would publish while they are there
+  const radius = leftAfterMeters(parsed.data.locationKind, sens, geofenceRadiusMeters) + roundedPointSlackMeters(locationLat, locationLng); // a tagged point GET /places/reverse rounded: without the slack the fence can already leave its author outside, and "after I leave" would publish while they are there
   const publicLabel = safeLocationLabel(locationName ?? null, locationCity ?? null, locationCountry ?? null, privacyMode, sens);
 
   // Determine delayed-publish status from chosen privacy mode
@@ -2031,8 +2031,8 @@ router.get("/posts/:postId", async (req, res) => {
 /* ===========================================================================
  * PATCH /posts/:postId/location-privacy  — change privacy mode
  * ===========================================================================
- * Author-only. Validates ownership, changes mode, recomputes post_status and
- * publish_eligible_at, logs a privacy_changed event.
+ * Author-only. Validates ownership, changes mode, recomputes post_status and publish_eligible_at, logs a privacy_changed event.
+ * Mode `hidden` is the app's "Make private" for a waiting post: the post is saved for its author alone, not published to its old audience.
  */
 router.patch("/posts/:postId/location-privacy", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -2083,7 +2083,7 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
     patch.published_at = new Date(nowMs).toISOString();
     patch.publish_eligible_at = null;
   }
-
+  if (newMode === "hidden") { patch.visibility = "private"; const copy = await client.from("passport_postcards").update({ visibility: "private" }).eq("post_id", postId).eq("user_id", user.id); if (copy.error) { sendError(res, "db_error", copy.error.message); return; } } // audience and release are ONE write below; the passport's copy, which has an audience of its own, goes first, so that a failure leaves the post waiting and nothing shown
   const { data: updated, error: updateErr } = await client
     .from("posts")
     .update(patch)

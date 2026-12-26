@@ -59,10 +59,13 @@ export async function liftLimits(db: SupabaseClient, userId: string, by: string)
 }
 
 /** After an objection was upheld and the event is dismissed: its limit goes, and the score is worked out again. Neither may
- * take the decision back, so a failure is logged. The maintenance run works the score out later as well. */
-export async function undoDismissedEvent(db: SupabaseClient, { userId, eventId, by }: { userId: string; eventId: string; by: string | null }): Promise<void> {
+ * take the decision back, so a failure is logged. The maintenance run works the score out later as well. True when a limit went. */
+export async function undoDismissedEvent(db: SupabaseClient, { userId, eventId, by }: { userId: string; eventId: string; by: string | null }): Promise<boolean> {
+  let lifted = false;
   try {
-    if ((await liftCapsBySourceEvents(db, [eventId], by)).failed) logger.error({ userId, eventId }, 'an objection was upheld, and the limit of the score still stands');
+    const limits = await liftCapsBySourceEvents(db, [eventId], by); lifted = limits.lifted > 0;
+    if (limits.failed) logger.error({ userId, eventId }, 'an objection was upheld, and the limit of the score still stands');
     await recalculateTrustScore(db, userId);
   } catch (err) { logger.error({ err, userId, eventId }, 'an objection was upheld, and the score was not worked out again'); }
+  return lifted;
 }

@@ -106,16 +106,16 @@ async function publishPost(db: any, post: any): Promise<boolean> {
     patch.public_lng = post.original_lng;
   }
 
-  // Only while the post still waits and is still due: an author who cancelled it,
-  // released it, or put it off to a later time, since this tick read it, wins.
-  const { data: out, error } = await db.from("posts").update(patch).eq("id", post.id)
+  // Only while the post still waits and is still due: an author who cancelled it, released it
+  // or put it off to a later time, since this tick read it, wins.
+  const { data: moved, error } = await db.from("posts").update(patch).eq("id", post.id)
     .eq("post_status", post.post_status).lte("publish_eligible_at", now).select("id");
 
-  if (error || !out?.length) {
+  if (error) {
     logger.warn({ err: error, postId: post.id }, "delayedPostPublisher: failed to publish post");
     return false;
   }
-
+  if (!moved?.length) { logger.info({ postId: post.id }, "delayedPostPublisher: changed by its author since this tick read it; left alone"); return false; }
   // Append published event (non-fatal)
   {
     const { error: evtError } = await db.from("delayed_post_location_events").insert({

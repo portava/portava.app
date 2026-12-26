@@ -61,7 +61,7 @@ import { revokeModerationTrustConsequences } from "../services/trust/TrustAdminS
 import { promoteLiveScope, withdrawLiveScope, liveScopeKey } from "../lib/intelLiveScopePromotion.js";
 import { isPromotedScopeActive } from "../lib/liveClaimRead.js";
 import { isFlagEnabled, getFlagRow } from "../lib/featureFlags.js"; import { syncPostPlace } from "../lib/places/postPlace.js";
-import { ACCEPTED_ENGINE_MODE_SPELLINGS } from "../lib/discoveryEngineMode.js"; import { keptReports, keptReportsOr500, leaveOutIds, readAccountActions, readWithoutKept, reasonsFor, refusedAsOwnReport, reportsKeptFrom } from "../lib/adminOwnCases.js";
+import { ACCEPTED_ENGINE_MODE_SPELLINGS } from "../lib/discoveryEngineMode.js"; import { keptReports, keptReportsOr500, leaveOutIds, readAccountActions, readWithoutKept, reasonsFor, refusedAsOwnReport, reportsKeptFrom, refusedOwnRestore } from "../lib/adminOwnCases.js";
 
 const router = Router();
 
@@ -1834,7 +1834,7 @@ router.post("/admin/users/:userId/restore", async (req, res) => {
   const admin = await requireAdmin(req, res, { withDisplayName: true });
   if (!admin) return;
   const { sc, userId: adminUserId } = admin;
-  const { userId } = req.params;
+  const { userId } = req.params; if (refusedOwnRestore(res, adminUserId, userId)) return; // before the log: nothing happened
   const reason: string | null = (req.body as any)?.reason ?? null;
   const now = new Date();
 
@@ -3849,24 +3849,51 @@ import { invalidateFeatureFlagCache } from "../lib/hotPathCache.js";
 import { withBanOffence } from "../lib/banOffence.js"; // at the foot: this file is cited by line
 
 /**
- * GET /admin/moderation/reports/:id/photos — the photos of one report, each with an address that lives for a minute
- * (lib/reportPhotos.ts). Not for a report that concerns this administrator, nor for one nobody can place: the list
- * hides there who sent it and what they wrote. Every look is noted. At the foot so no cited line moves.
+ * The report whose photos an administrator asks for, or null after it answered. Not one that concerns this administrator,
+ * nor one nobody can place: the list hides there who sent it and what they wrote. At the foot so no cited line moves.
+ */
+async function reportToOpen(req: any, res: any, admin: { sc: any; userId: string }) {
+  const { sc, userId } = admin, id = req.params.id.toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) { sendError(res, "invalid_payload", "Report id must be a UUID"); return null; }
+  res.set("Cache-Control", "private, no-store");
+  const own = await keptReports(req, sc, userId, "moderation_reports", (q) => q.eq("id", id), true);
+  if (!own || own.unknown.has(id)) { sendError(res, "degraded_unavailable", "It could not be read whether this report concerns you, so its photos stay closed. Please try again."); return null; }
+  if (own.ids.includes(id)) { sendError(res, "not_found", "Report not found"); return null; }
+  const { data: report, error } = await sc.from("moderation_reports").select("id, reporter_id, subject_type, subject_id, details, image_url").eq("id", id).maybeSingle();
+  if (error) { sendError(res, "degraded_unavailable", "This report could not be read right now. Please try again."); return null; }
+  if (!report) { sendError(res, "not_found", "Report not found"); return null; }
+  return report;
+}
+
+/**
+ * GET /admin/moderation/reports/:id/photos — the photos that the reporter sent with one report, each with an address that
+ * lives for a minute (lib/reportPhotos.ts). Every look is noted.
  */
 router.get("/admin/moderation/reports/:id/photos", async (req, res) => {
   const admin = await requireAdmin(req, res, { withDisplayName: true });
   if (!admin) return;
-  const { sc, userId } = admin, id = req.params.id.toLowerCase();
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) { sendError(res, "invalid_payload", "Report id must be a UUID"); return; }
-  res.set("Cache-Control", "private, no-store");
-  const own = await keptReports(req, sc, userId, "moderation_reports", (q) => q.eq("id", id), true);
-  if (!own || own.unknown.has(id)) { sendError(res, "degraded_unavailable", "It could not be read whether this report concerns you, so its photos stay closed. Please try again."); return; }
-  if (own.ids.includes(id)) { sendError(res, "not_found", "Report not found"); return; }
-  const { data: report, error } = await sc.from("moderation_reports").select("id, reporter_id, details, image_url").eq("id", id).maybeSingle();
-  if (error) { sendError(res, "degraded_unavailable", "This report could not be read right now. Please try again."); return; }
-  if (!report) { sendError(res, "not_found", "Report not found"); return; }
-  const photos = await openReportPhotos(sc, report);
-  if (photos.length > 0) await logAdminAccess(sc, userId, "profile", report.reporter_id ?? id, "expand", [accessReason(req), `photos of moderation report ${id}`].filter(Boolean).join(" | "));
+  const report = await reportToOpen(req, res, admin);
+  if (!report) return;
+  const photos = await openReportPhotos(admin.sc, report);
+  if (photos.length > 0) await logAdminAccess(admin.sc, admin.userId, "profile", report.reporter_id ?? report.id, "expand", [accessReason(req), `photos of moderation report ${report.id}`].filter(Boolean).join(" | "));
   res.json({ photos });
 });
-import { openReportPhotos, photosOfReport } from "../lib/reportPhotos.js";
+
+/**
+ * GET /admin/moderation/reports/:id/review-photos — the same for the photos of the review that was reported, in whatever
+ * state it is now (lib/reviewPhotos.ts). The note names the report and not the author, who may have written without a name.
+ */
+router.get("/admin/moderation/reports/:id/review-photos", async (req, res) => {
+  const admin = await requireAdmin(req, res, { withDisplayName: true });
+  if (!admin) return;
+  const report = await reportToOpen(req, res, admin);
+  if (!report) return;
+  if (report.subject_type !== "review") { sendError(res, "not_found", "This report is not about a review"); return; }
+  const { data: review, error } = await admin.sc.from("reviews").select("id, reviewer_id, photos").eq("id", report.subject_id).maybeSingle();
+  if (error) { sendError(res, "degraded_unavailable", "The reported review could not be read right now. Please try again."); return; }
+  if (!review) { sendError(res, "not_found", "The reported review no longer exists"); return; }
+  const photos = await openReportedReviewPhotos(admin.sc, review);
+  if (photos.length > 0) await logAdminAccess(admin.sc, admin.userId, "profile", report.id, "expand", [accessReason(req), `photos of the review in moderation report ${report.id}`].filter(Boolean).join(" | "));
+  res.json({ photos });
+});
+import { openReportPhotos, photosOfReport } from "../lib/reportPhotos.js"; import { openReportedReviewPhotos } from "../lib/reviewPhotos.js";

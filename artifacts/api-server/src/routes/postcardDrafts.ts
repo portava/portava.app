@@ -3,8 +3,8 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { requireUser } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { isKillSwitchEngaged } from '../lib/featureFlags.js';
-import { syncPostPlace } from '../lib/places/postPlace.js';
 import { carriesPlace, heldColumns, holdsNewPosts } from '../lib/delayedPosting.js';
+import { syncPostPlace } from '../lib/places/postPlace.js';
 import { processTagging } from '../services/tagging/TaggingService.js';
 type Client = NonNullable<ReturnType<typeof getServiceClient>>;
 type Held = { visibility: 'public' | 'trip_only'; venue: string | null; at: { lat: number | null; lng: number | null }; radius: number };
@@ -75,7 +75,7 @@ export async function publishPostcardDraft(sc: Client, actor: string, postId: st
         return { ok: false, error: result?.error ?? 'unavailable' };
     if (held && !await holdPostcard(sc, actor, postId, held))
         return { ok: false, error: 'unavailable' };
-    await syncPostPlace(sc, postId); // one that is out may add its place now; one that waits is only matched to a place, and adds its own when it is published
+    await syncPostPlace(sc, postId); // published: from now on it may add its place, or stands behind the one it was matched to. One that waits: when it is released
     const { data: post } = await sc.from('posts').select('content, post_status').eq('id', postId).eq('author_id', actor).maybeSingle();
     // One that waits: when it is published (lib/postReleaseEffects).
     if (post?.content && post.post_status === 'published')
