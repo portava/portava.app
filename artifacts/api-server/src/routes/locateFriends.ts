@@ -128,7 +128,7 @@ type ScopeVerifier = (sc: any, scopeId: string, userId: string) => Promise<boole
  * never as an ownerless group anyone may join.
  */
 export const SCOPE_MEMBERSHIP_VERIFIERS: Partial<Record<GroupScopeKind, ScopeVerifier>> = {
-  /** Accepted trip crew: the owner, or a trip_members row with an accepted role. */
+  /** Accepted trip crew: the owner, or a trip_members row with an accepted role that is more than the restored record of an ended trip. */
   trip: async (sc, tripId, userId) => {
     const { data: trip, error: tripError } = await sc
       .from("trips")
@@ -139,13 +139,13 @@ export const SCOPE_MEMBERSHIP_VERIFIERS: Partial<Record<GroupScopeKind, ScopeVer
     if ((trip as any)?.owner_id === userId) return true;
     const { data, error } = await sc
       .from("trip_members")
-      .select("role, status")
+      .select("role, status, permissions")
       .eq("trip_id", tripId)
       .eq("user_id", userId)
       .in("role", ["owner", "co_host", "member"])
       .maybeSingle();
     if (error) return false;
-    return Boolean(data) && isAcceptedStatus(data);
+    return Boolean(data) && isAcceptedStatus(data) && onTripNow(data);
   },
   /**
    * Event: RSVP'd going. Matches the rule lib/circleAccessGuard.ts already
@@ -709,4 +709,4 @@ import { DEFAULT_FUSED_READ_DEPS, type FusedReadDeps } from "../lib/locateFriend
 /** The read's dependencies: the default guard, plus the group-scope re-check (census-map M93, verifier 2026-10-24). */
 export const LOCATE_READ_DEPS: FusedReadDeps = Object.freeze({ ...DEFAULT_FUSED_READ_DEPS, scopeMember: (db: any, kind: string, scopeId: string, userId: string) => verifyScopeMembership(db, kind as GroupScopeKind, scopeId, userId) });
 
-import { isAcceptedStatus } from "../domain/trips/invariants/tripMembership.js";
+import { isAcceptedStatus } from "../domain/trips/invariants/tripMembership.js"; import { onTripNow } from "../lib/tripRetainedRecordGuard.js";

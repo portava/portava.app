@@ -13,6 +13,8 @@
  *   S5  CONTROL: members still in the trip read each other and publish
  *   S6  the route wires the re-check (LOCATE_READ_DEPS carries routes/locateFriends.ts verifyScopeMembership)
  *   S7  a verifier that throws is a refusal
+ *   S8  a place given back only as the record of an ended trip is no place in the group: it joins, reads,
+ *       publishes and is shown nowhere (2026-12-26)
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -20,10 +22,10 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  MEMBERS_TABLE, POSITIONS_TABLE, POSITION_TTL_MS, SESSIONS_TABLE, readSessionForViewer,
+  MEMBERS_TABLE, POSITIONS_TABLE, POSITION_TTL_MS, SESSIONS_TABLE, leaveSession, readSessionForViewer,
   type PositionRow, type SessionRow,
 } from "../lib/locateFriendsSession.js";
-import { LOCATE_READ_DEPS, publishPosition } from "../routes/locateFriends.js";
+import { LOCATE_READ_DEPS, publishPosition, startOrJoinSession } from "../routes/locateFriends.js";
 
 const ALICE = "11111111-1111-4111-8111-111111111111";
 const BOB = "11111111-1111-4111-8111-111111111112";
@@ -85,6 +87,7 @@ function makeDb(opts: FakeOpts = {}) {
     let payload: any = null;
     let orFilter: string | null = null;
     const filters: Array<{ col: string; val: any; kind: string }> = [];
+    let asked: string[] | null = null; // of a trip place only the columns the query names come back
 
     const match = (row: any) => {
       if (orFilter) {
@@ -132,7 +135,8 @@ function makeDb(opts: FakeOpts = {}) {
         writes[table] = (writes[table] ?? 0) + 1;
         return { data: null, error: null };
       }
-      return { data: store.filter(match), error: null, count: store.filter(match).length };
+      const found = store.filter(match).map((r) => (asked ? Object.fromEntries(asked.filter((c) => c in r).map((c) => [c, r[c]])) : r));
+      return { data: found, error: null, count: found.length };
     }
 
     const first = () => {
@@ -141,7 +145,8 @@ function makeDb(opts: FakeOpts = {}) {
     };
 
     const b: any = {
-      select() {
+      select(cols?: string) {
+        if (table === "trip_members" && cols) asked = cols.split(",").map((c) => c.trim());
         op = op === "insert" ? "insert_select" : op;
         return b;
       },
@@ -315,3 +320,53 @@ for (const status of ['invited', 'declined', 'removed', 'left']) {
     assert.ok(!r.members.some(m => m.memberId === BOB));
   });
 }
+
+describe("S8 — a place given back only as the record of an ended trip", () => {
+  // `permissions` as an appeal on an ended trip writes it (services/appeals/adminRestoreParticipant.ts).
+  const RECORD = { access: "retained_record_only" };
+  const bobHolds = (permissions: unknown, over: Record<string, unknown> = {}) => world({ tripMembers: [
+    { trip_id: TRIP, user_id: BOB, role: "member", status: "accepted", permissions },
+    { trip_id: TRIP, user_id: CAROL, role: "member", status: "accepted", permissions: {} },
+  ], ...over });
+  const start = (db: any, who: string) => startOrJoinSession(db, who, { groupScopeKind: "trip", groupScopeId: TRIP, ttlMinutes: 60 }, NOW);
+  const shownTo = async (db: any, who: string) => {
+    const r = await readSessionForViewer(db, SESSION, who, NOW, LOCATE_READ_DEPS);
+    return r.status === "ok" ? r.members.map((m: any) => m.memberId).sort() : r.status;
+  };
+
+  it("does not start a session, and does not join the one that runs", async () => {
+    for (const running of [true, false]) {
+      const over = { members: running ? [member(ALICE)] : [], sessions: running ? [session()] : [], positions: [] };
+      const refused = bobHolds(RECORD, over);
+      const out = await start(refused, BOB);
+      assert.equal(out.ok === false && out.code, "forbidden", `running: ${running}`);
+      assert.deepEqual(refused._writes, {}, "nothing is written");
+      const full = await start(bobHolds({}, over), BOB);
+      assert.equal(full.ok, true, `control, a full place: ${JSON.stringify(full)}`);
+      assert.equal(full.ok && full.joined, running);
+    }
+  });
+
+  it("reads nobody's position, also when the person joined before", async () => {
+    assert.equal(await shownTo(bobHolds(RECORD), BOB), "not_member");
+    assert.deepEqual(await shownTo(bobHolds({}), BOB), [ALICE, CAROL], "control, a full place");
+  });
+
+  it("publishes no position", async () => {
+    const db = bobHolds(RECORD, { positions: [] });
+    assert.equal((await pub(db, BOB)).ok, false);
+    assert.deepEqual(db._writes, {}, "nothing is written");
+    assert.equal((await pub(bobHolds({}), BOB)).ok, true, "control, a full place");
+  });
+
+  it("is not shown to the others, with a position from before", async () => {
+    assert.deepEqual(await shownTo(bobHolds(RECORD), CAROL), [ALICE]);
+    assert.deepEqual(await shownTo(bobHolds({}), CAROL), [ALICE, BOB], "control, a full place");
+  });
+
+  it("can still leave", async () => {
+    const db = bobHolds(RECORD);
+    assert.equal((await leaveSession(db as any, SESSION, BOB, NOW)).outcome, "left");
+    assert.ok(!db._tables[POSITIONS_TABLE]!.some((p) => p.user_id === BOB), "the position is gone");
+  });
+});
