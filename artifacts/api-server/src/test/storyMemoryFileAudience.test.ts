@@ -271,6 +271,78 @@ describe("the file of a memory has the audience of the memory", () => {
   });
 });
 
+describe("a video and its poster picture have the audience of the story or memory", () => {
+  const VIDEO = `${OWNER}/1766700000000.mp4`;
+  const POSTER = `${VIDEO}.poster.jpg`; // the app asks for it by this name, no row names it
+  const inVideo = { media_url: `post-media/${VIDEO}`, media_type: "video/mp4" };
+  const videoStory = (over: Row = {}) => { w.tables.stories = [story({ ...inVideo, ...over })]; };
+  const videoMemory = (m: Row, item: Row = {}) => { w.tables.memories = [m]; w.tables.memory_items = [photoIn(m, { ...inVideo, ...item })]; };
+  const bothOpenTo = async (people: Person[], why?: string) => {
+    assert.deepEqual(await whoOpens(VIDEO), people, `the video ${why ?? ""}`);
+    assert.deepEqual(await whoOpens(POSTER), people, `the poster ${why ?? ""}`);
+  };
+
+  for (const [visibility, { row, people }] of Object.entries(STORY_AUDIENCE)) {
+    it(`a story, ${visibility}`, async () => {
+      videoStory({ visibility, ...row });
+      await bothOpenTo(people);
+      const hidden = people.find((p) => p !== "owner")!;
+      videoStory({ visibility, ...row, hidden_user_ids: [PEOPLE[hidden]] });
+      await bothOpenTo(people.filter((p) => p !== hidden), "that is hidden from one of them");
+    });
+  }
+
+  for (const [visibility, { row, people }] of Object.entries(MEMORY_AUDIENCE)) {
+    it(`a memory, ${visibility}`, async () => {
+      videoMemory(memory({ visibility, ...row }));
+      await bothOpenTo(people);
+      const hidden = people.find((p) => p !== "owner");
+      if (!hidden) return;
+      videoMemory(memory({ visibility, ...row, hidden_user_ids: [PEOPLE[hidden]] }));
+      await bothOpenTo(people.filter((p) => p !== hidden), "that is hidden from one of them");
+    });
+  }
+
+  it("a story that is over, a memory that is a draft and a hidden video open neither", async () => {
+    videoStory({ visibility: "circle_only", expires_at: inHours(-1) });
+    await bothOpenTo(["owner"], "of a story that is over");
+    w.tables.stories = [];
+    videoMemory(memory({ visibility: "circle_only", state: "draft" }));
+    await bothOpenTo(["owner"], "of a draft");
+    videoMemory(memory({ visibility: "circle_only" }), { visibility: "only_me" });
+    await bothOpenTo(["owner"], "its owner has hidden");
+  });
+
+  it("nobody else sees them while the owner is banned", async () => {
+    w.tables.profiles!.find((p) => p.id === OWNER)!.account_status = "banned";
+    videoStory();
+    videoMemory(memory());
+    await bothOpenTo(["owner"]);
+  });
+
+  it("the poster of another video says nothing about this one", async () => {
+    videoStory({ visibility: "circle_only" });
+    assert.deepEqual(await whoOpens(`${OWNER}/1766700000001.mp4.poster.jpg`), ["owner"]);
+  });
+
+  it("a video taken from a post, with its recorded poster, opens for the memory's people", async () => {
+    const p = post({ visibility: "followers", media_urls: [`post-media/${VIDEO}`] });
+    w.tables.posts = [p];
+    w.tables.post_media = [{ ...attached(p), storage_path: VIDEO, public_url: `post-media/${VIDEO}`, media_type: "video", thumbnail_storage_path: POSTER, thumbnail_url: `post-media/${POSTER}` }];
+    const ofThePost = await whoOpens(VIDEO);
+    assert.equal(ofThePost.includes("stranger"), false, "control: the post is not for strangers");
+    videoMemory(memory({ visibility: "custom", allowed_user_ids: [PEOPLE.stranger] }));
+    await bothOpenTo(EVERYONE.filter((who) => ofThePost.includes(who) || who === "stranger"));
+  });
+
+  it("a poster is given out for as long as its video", async () => {
+    videoStory({ visibility: "circle_only" });
+    const until = (path: string) => mediaAccessDeadline(w.client, PEOPLE.inCircle, "post-media", path);
+    assert.equal(await until(VIDEO), Date.parse(w.tables.stories![0]!.expires_at));
+    assert.equal(await until(POSTER), await until(VIDEO));
+  });
+});
+
 describe("one photo in more than one place", () => {
   it("a story, a highlight and a memory each open it for their own people", async () => {
     w.tables.stories = [story({ visibility: "custom", allowed_user_ids: [PEOPLE.stranger] })];
