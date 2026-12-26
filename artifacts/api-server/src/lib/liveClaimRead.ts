@@ -47,9 +47,9 @@ import {
   normalizeConflictState,
   capForConflict,
   conflictBlock,
-  type ConflictState,
-  type ConflictBlock,
+  type ConflictState, type ConflictBlock,
 } from "./intelConflict.js";
+import { patternWindowPassed } from "./intelPatternLearning.js";
 
 export interface LiveClaim {
   /** Snapshot id — the provenance reference the "why" surface points at. */
@@ -558,7 +558,7 @@ export async function readTypicalPatterns(
       // reads as 0 and is withheld.
       const distinctContributors = typeof row.distinct_contributors === "number" ? row.distinct_contributors : 0;
       if (!meetsKAnonymity(distinctContributors, PRIVACY_THRESHOLD_V1.minUniqueActors)) continue;
-
+      if (patternWindowPassed(row, now.getTime())) continue; // nothing in its window is left to describe
       const confidence = typeof row.confidence === "number" ? row.confidence : null;
       const computedAt = String(row.computed_at);
       const windowDays = typeof row.window_days === "number" ? row.window_days : 0;

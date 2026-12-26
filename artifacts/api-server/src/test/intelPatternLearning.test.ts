@@ -150,6 +150,8 @@ function makeDb(cfg: { flags: Record<string, boolean>; tables: Record<string, an
       eq(k: string, v: any) { st.filters[k] = v; return b; },
       in(k: string, v: any) { st.filters["in:" + k] = v; return b; },
       gte(k: string, v: any) { st.filters["gte:" + k] = v; return b; },
+      gt(k: string, v: any) { st.filters["gt:" + k] = v; return b; },
+      is(k: string, v: any) { st.filters[k] = v; return b; },
       order() { return b; },
       limit() { return b; },
       maybeSingle() { st.single = true; return Promise.resolve(run()); },
@@ -168,20 +170,24 @@ function makeDb(cfg: { flags: Record<string, boolean>; tables: Record<string, an
       let rows = (cfg.tables[name] ?? []).slice();
       for (const [k, v] of Object.entries(st.filters)) {
         if (k.startsWith("in:")) { const c = k.slice(3); rows = rows.filter((r: any) => (v as any[]).includes(r[c])); }
+        else if (k.startsWith("gt:")) { const c = k.slice(3); rows = rows.filter((r: any) => String(r[c]) > String(v)); }
         else if (k.startsWith("gte:")) { const c = k.slice(4); rows = rows.filter((r: any) => String(r[c]) >= String(v)); }
         else rows = rows.filter((r: any) => r[k] === v);
       }
       if (st.single) return { data: rows[0] ?? null, error: null };
-      return { data: rows, error: null };
+      return { data: rows, error: null, count: rows.length };
     }
     return b;
   }
   return { from, _inserted: inserted };
 }
 
+/** The job counts only people who consent now. */
+const consenting = (n: number) => Array.from({ length: n }, (_, i) => ({ user_id: `a${i}`, enabled: true, withdrawn_at: null }));
+
 const obsRow = (actor: string, weeksAgo: number, level: string) => {
   const d = new Date(NOW_MS - weeksAgo * 7 * DAY); d.setUTCHours(20, 0, 0, 0); // same weekday × hour bucket
-  return { subject_id: "p1", zone_id: "z1", claim_type: "crowd.level", value: { level }, observed_at: d.toISOString(), actor_id: actor, group_key: null, moderation_state: "allowed" };
+  return { id: `obs-${actor}-${weeksAgo}`, subject_id: "p1", zone_id: "z1", claim_type: "crowd.level", value: { level }, observed_at: d.toISOString(), actor_id: actor, group_key: null, moderation_state: "allowed" };
 };
 
 describe("intelPatternScheduler — flag gating (fail-closed)", () => {
@@ -196,7 +202,7 @@ describe("intelPatternScheduler — flag gating (fail-closed)", () => {
 
   it("writes qualifying patterns when enabled", async () => {
     const rows = Array.from({ length: 8 }, (_, i) => obsRow(`a${i}`, i + 1, "busy"));
-    const db = makeDb({ flags: { intel_pattern_learning: true }, tables: { intel_observations: rows } });
+    const db = makeDb({ flags: { intel_pattern_learning: true }, tables: { intel_observations: rows, intel_contribution_consent: consenting(rows.length) } });
     const r = await runPatternLearningPass({ client: db as any, now: NOW });
     assert.equal(r.skipped, false);
     assert.equal(r.patternsWritten, 1);
@@ -206,11 +212,12 @@ describe("intelPatternScheduler — flag gating (fail-closed)", () => {
     assert.equal(written[0].source_label, "historical_pattern");
     assert.equal(written[0].is_invalidation, undefined); // fresh pattern row, not a tombstone
     assert.ok(written[0].cohort_size >= 8);
+    assert.equal(written[0].distinct_contributors, 8);
   });
 
   it("writes nothing (not skipped) when no bucket clears its minimum", async () => {
     const rows = Array.from({ length: 3 }, (_, i) => obsRow(`a${i}`, i + 1, "busy"));
-    const db = makeDb({ flags: { intel_pattern_learning: true }, tables: { intel_observations: rows } });
+    const db = makeDb({ flags: { intel_pattern_learning: true }, tables: { intel_observations: rows, intel_contribution_consent: consenting(rows.length) } });
     const r = await runPatternLearningPass({ client: db as any, now: NOW });
     assert.equal(r.skipped, false);
     assert.equal(r.patternsWritten, 0);
