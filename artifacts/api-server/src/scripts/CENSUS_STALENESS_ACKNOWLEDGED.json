@@ -3,7 +3,7 @@
   "acknowledged": [
     {
       "census": "census-passport.md",
-      "review20261226TripShown": "The Plans screen asks before one tap makes a trip public, and says that Discover and search then show it with the names of its plans. What is written afterwards, the other three choices, the overlap and the Connect button are unchanged. No verdict moves.",
+      "review20261226TripShown": "The Plans screen asks before one tap makes a trip public, and says when Discover and search then show it with the names of its plans. What is written afterwards, the other three choices, the overlap and the Connect button are unchanged. No verdict moves.",
       "review20261223DiscoveryCentre": "Provider and ranking caches distinguish explicit centres rounded to two decimals and geocoded cities. Only the coarse centre goes to the provider and shared cache. The live rank fixture uses its own coordinates. Guest counts apply existing place moderation on each read. No ranking formula, tracking event, passport or layover rule changed. Hosted route results pending.",
       "review20261218Chip": "1c60bd725 uses a paired thumbnail only on exact definition URL equality and retries the full art before the placeholder. Stamp verification, display rules and detail art are unchanged.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
@@ -181,7 +181,7 @@
         "artifacts/api-server/src/test/passportStampTypeVocabulary.test.ts": "f6b97dbdbe6f12fd067c9c33fd488e45ed352162",
         "travel-buddy-standalone/src/components/passport/PassportStampCollection.tsx": "4be551aabec76ce192b17b4d8e5e3482a27c5115",
         "artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts": "181b5787c8c5c438f8c9b425f765f1d105323bfe",
-        "travel-buddy-standalone/src/features/passport/PlansScreen.tsx": "198cf779ceb2fa85d098714e5d3fc16b13fa4621",
+        "travel-buddy-standalone/src/features/passport/PlansScreen.tsx": "11ca57acdac7c83015e0422d1e4163057c1e7ac4",
         "artifacts/api-server/src/test/passportJourneyEventsRecommendations.test.ts": "c017a65e7672b9d6ac485cb141cd809f2f215655",
         "travel-buddy-standalone/src/features/passport/usePassportWorld.ts": "ab8296a9704bb94163ccd6636b520d61d6d1b507",
         "travel-buddy-standalone/src/features/passport/useTravelIdentity.ts": "88514d3b9f5c24ab5693c9a9cab5ac18edca5ee2",

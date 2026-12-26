@@ -243,7 +243,7 @@ export async function currentTripPage(query: any, offset: number, limit: number,
  * The discoverability predicate runs in SQL so pagination is over admitted
  * rows only. Every returned projection has discoverable = true.
  */
-export async function searchTripDiscoveryProjections(sc: any, q: TripDiscoverySearchQuery, now = new Date()): Promise<TripDiscoveryProjectionResult> {
+export async function searchTripDiscoveryProjections(sc: any, q: TripDiscoverySearchQuery, now = new Date(), viewerId: string | null = null): Promise<TripDiscoveryProjectionResult> {
   const generatedAt = now.toISOString();
   try {
     const pat = tripDiscoveryIlikePattern(q.text), guard = await isFlagEnabled(sc, "trip_absence_guard_enabled");
@@ -254,13 +254,13 @@ export async function searchTripDiscoveryProjections(sc: any, q: TripDiscoverySe
       .eq("visibility", "public")
       .eq("show_in_discovery", true)
       .not("status", "in", `(${TRIP_DISCOVERY_EXCLUDED_STATUSES.map((s) => `"${s}"`).join(",")})`)
-      .order(guard ? "created_at" : "start_date", { ascending: !guard }); if (guard && (q.startsAfter || q.startsBefore)) query = onlyShownStartDates(query, now);
+      .order(guard ? "created_at" : "start_date", { ascending: !guard }); if (guard && (q.startsAfter || q.startsBefore)) query = onlyShownStartDates(query, now, viewerId);
     if (q.startsAfter) query = query.gte("start_date", q.startsAfter.slice(0, 10));
     if (q.startsBefore) query = query.lt("start_date", q.startsBefore.slice(0, 10));
     const { data, error } = await currentTripPage(query, q.offset, q.limit, now);
     if (error) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: String(error.message ?? error) };
     const rows: any[] = Array.isArray(data) ? data : [];
-    return { ok: true, generatedAt, projections: rows.filter(r => isTripDiscoverable(r, new Date(generatedAt))).map((r) => projectTripForDiscovery(r, generatedAt, guard)) };
+    return { ok: true, generatedAt, projections: rows.filter(r => isTripDiscoverable(r, new Date(generatedAt))).map((r) => projectTripForDiscovery(r, generatedAt, guard && (viewerId === null || r.owner_id !== viewerId))) };
   } catch (e) {
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: (e as Error)?.message ?? String(e) };
   }
@@ -270,7 +270,7 @@ export async function searchTripDiscoveryProjections(sc: any, q: TripDiscoverySe
  * Projections for specific trips, discoverable or not (the consumer applies
  * tripDiscoveryAdmits per viewer). Ids that do not exist are simply absent.
  */
-export async function readTripDiscoveryProjections(sc: any, tripIds: readonly string[], now = new Date()): Promise<TripDiscoveryProjectionResult> {
+export async function readTripDiscoveryProjections(sc: any, tripIds: readonly string[], now = new Date(), viewerId: string | null = null): Promise<TripDiscoveryProjectionResult> {
   const generatedAt = now.toISOString();
   const ids = [...new Set(tripIds)].filter((id) => typeof id === "string" && id.length > 0);
   if (ids.length === 0) return { ok: true, generatedAt, projections: [] };
@@ -278,16 +278,17 @@ export async function readTripDiscoveryProjections(sc: any, tripIds: readonly st
     const { data, error } = await sc.from("trips").select(TRIP_DISCOVERY_SOURCE_COLUMNS).in("id", ids); const guard = await isFlagEnabled(sc, "trip_absence_guard_enabled");
     if (error) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: String(error.message ?? error) };
     const rows: any[] = Array.isArray(data) ? data : [];
-    return { ok: true, generatedAt, projections: rows.map((r) => projectTripForDiscovery(r, generatedAt, guard)) };
+    return { ok: true, generatedAt, projections: rows.map((r) => projectTripForDiscovery(r, generatedAt, guard && (viewerId === null || r.owner_id !== viewerId))) };
   } catch (e) {
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: (e as Error)?.message ?? String(e) };
   }
 }
 
 /**
- * With the absence guard on, a search for a time ("next week") finds only trips whose start date a stranger may see:
- * found or not found would otherwise tell the date that the card leaves out. Same "today" as absenceDisclosure.
+ * With the absence guard on, a search for a time ("next week") finds only trips whose start date the viewer may see, their
+ * own among them: found or not found would otherwise tell the date that the card leaves out. Same "today" as absenceDisclosure.
  */
-export function onlyShownStartDates(query: any, now: Date): any {
-  return query.lte("start_date", now.toISOString().slice(0, 10)).eq("show_exact_dates", true);
+export function onlyShownStartDates(query: any, now: Date, viewerId: string | null): any {
+  const shown = `and(start_date.lte.${now.toISOString().slice(0, 10)},show_exact_dates.is.true)`;
+  return query.or(viewerId === null ? shown : `${shown},owner_id.eq.${viewerId}`);
 }

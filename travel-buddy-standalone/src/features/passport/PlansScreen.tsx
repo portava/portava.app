@@ -449,7 +449,7 @@ function askThenChange(plan: PlanProjection, v: TripVisibility, change: () => vo
   if (v !== 'public') { change(); return; }
   showAlert(
     `Make "${plan.title}" public?`,
-    'Anyone can open it. Other travelers can also find it, and the names of its plans, in Discover and search, unless you switched off "Show this trip in discovery" in Edit trip.',
+    'Anyone can open it. Other travelers can also find it, and the names of its plans, in Discover and search, if "Show this trip in discovery" is on in Edit trip. It is on for new trips.',
     [{ text: 'Cancel', style: 'cancel' }, { text: 'Make public', onPress: change }],
   );
 }

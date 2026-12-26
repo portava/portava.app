@@ -874,7 +874,7 @@ async function searchTrips(
         startsBefore: ctx?.startsBefore,
         offset,
         limit: fetchLimit,
-      });
+      }, undefined, userId);
       if (!r.ok) {
         logger.warn({ reason: r.reason, detail: r.detail }, "trip discovery projection unavailable; trips search returns nothing");
         return [];
@@ -899,7 +899,7 @@ async function searchTrips(
         // Same shape as the events fix above: a denylist of real labels that also
         // drops unpublished `draft` trips the broken filter would have surfaced.
         .not("status", "in", '("draft","completed","cancelled","archived")')
-        .order(guard ? "created_at" : "start_date", { ascending: !guard }); if (guard && (ctx?.startsAfter || ctx?.startsBefore)) trQ = onlyShownStartDates(trQ, now);
+        .order(guard ? "created_at" : "start_date", { ascending: !guard }); if (guard && (ctx?.startsAfter || ctx?.startsBefore)) trQ = onlyShownStartDates(trQ, now, userId);
       // Apply time-intent date bounds to trip start_date when present
       if (ctx?.startsAfter)  trQ = trQ.gte("start_date", ctx.startsAfter.slice(0, 10));
       if (ctx?.startsBefore) trQ = trQ.lt("start_date",  ctx.startsBefore.slice(0, 10));
@@ -921,7 +921,7 @@ async function searchTrips(
         destinationCity: (t.destination_city as string | null) ?? null,
         destinationCountry: (t.destination_country as string | null) ?? null,
         coverUrl: (t.cover_url as string | null) ?? null,
-        startDate: absenceDisclosure(t, now.getTime(), guard).withholdDates ? null : (t.start_date as string | null) ?? null,
+        startDate: absenceDisclosure(t, now.getTime(), guard && t.owner_id !== userId).withholdDates ? null : (t.start_date as string | null) ?? null,
         status: t.status as string,
         createdAt: (t.created_at as string | null) ?? null,
       }));
@@ -1013,7 +1013,7 @@ async function searchPlans(
       // Not filtered by discoverability in SQL: the by-id reader returns the
       // owner's own private trip too, and tripDiscoveryAdmits — Trips' rule,
       // not restated here — decides per viewer. A failed read is `[]`.
-      const r = await readTripDiscoveryProjections(sc, tripIds);
+      const r = await readTripDiscoveryProjections(sc, tripIds, undefined, userId);
       if (!r.ok) {
         logger.warn({ reason: r.reason, detail: r.detail }, "trip discovery projection unavailable; plans search returns nothing");
         return [];
@@ -1046,7 +1046,7 @@ async function searchPlans(
       parents = ((trips ?? []) as any[]).filter(t => !tripHasEnded(t)).map((t: any): DiscoveryPlanParentTrip => ({
         id: t.id as string,
         ownerId: t.owner_id as string,
-        startDate: absenceDisclosure(t, Date.now(), guard).withholdDates ? null : (t.start_date as string | null) ?? null,
+        startDate: absenceDisclosure(t, Date.now(), guard && t.owner_id !== userId).withholdDates ? null : (t.start_date as string | null) ?? null,
         // Public trips: also require show_in_discovery so owners who opted out are excluded.
         // Caller-owned trips are always visible regardless of the flag.
         admitted:
@@ -1055,9 +1055,9 @@ async function searchPlans(
       }));
     }
 
-    const allowedTrips = parents.filter(
+    const shownDatesOnly = Boolean(ctx?.startsAfter || ctx?.startsBefore) && await isFlagEnabled(sc, "trip_absence_guard_enabled"); const allowedTrips = parents.filter( // §6.3: a word for a time finds no trip whose date is withheld, as in searchTrips
       (t) =>
-        t.admitted &&
+        t.admitted && !(shownDatesOnly && !t.startDate) &&
         !blockedSet.has(t.ownerId) &&
         !ageRestrictedSet.has(t.ownerId) &&
         // Time-intent: filter by parent trip's start_date when bounds are present
@@ -1066,7 +1066,7 @@ async function searchPlans(
     );
 
     const allowedOwnerIds: string[] = [...new Set<string>(allowedTrips.map((t) => t.ownerId))];
-    const activeTripOwnerSet = await fetchActiveOwnerSet(sc, allowedOwnerIds);
+    const activeTripOwnerSet = await fetchActiveOwnerSet(sc, [...new Set<string>([...allowedOwnerIds, ...items.map((p: any) => p.creator_id as string)])]); // and who added the plan
 
     const visibleTripIds = new Set<string>(
       allowedTrips
@@ -1084,7 +1084,7 @@ async function searchPlans(
     // planItemAccess.ts, not restated here. Applied LAST, after the parent-trip
     // read, so an unreadable `trips` table still refuses rather than answering
     // an empty list.
-    const onAdmittedTrip = items.filter((p: any) => visibleTripIds.has(p.trip_id as string));
+    const onAdmittedTrip = items.filter((p: any) => visibleTripIds.has(p.trip_id as string) && (p.creator_id == null || activeTripOwnerSet.has(p.creator_id as string)));
     const accessByTrip = new Map<string, PlanItemAccess>();
     for (const tripId of new Set<string>(onAdmittedTrip.map((p: any) => p.trip_id as string))) {
       accessByTrip.set(tripId, await planItemAccessFor(sc, tripId, userId)); if (gemsUndecided(accessByTrip.get(tripId)!, onAdmittedTrip.filter((p: any) => p.trip_id === tripId))) throw new DiscoverySearchReadError("hidden_gems", { message: "who may see the gems of a plan could not be read" }); // a plan left out is not "no result"

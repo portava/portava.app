@@ -120,6 +120,14 @@ describe("a public trip is found until its owner switches that off", { skip: PRE
     assert.deepEqual([suggested.raw.includes(ahead), suggested.raw.includes(day(1)), suggested.raw.includes("buddies"), suggested.raw.includes("invite")], [true, false, false, false], suggested.raw);
     // Found or not found for a day would tell the day.
     assert.deepEqual((await search("trips", `${word} tomorrow`)).body.results, []);
+    const own = (await search("trips", `${word} tomorrow`, owner)).body.results;
+    assert.deepEqual(own.map((c: any) => [c.id, c.startsAt]), [[ahead, day(1)]], "the owner finds their own by it, with the date");
+    // A date that the owner hides altogether is not told by a word for a time either, also when the trip has begun.
+    const hidden = await create(`${word} hidden`, "public", day(0));
+    const tonight = async () => (await search("trips", `${word} tonight`)).body.results.map((c: any) => c.id);
+    assert.deepEqual(await tonight(), [hidden], "a trip that begins today is found by it");
+    await save(hidden, { showExactDates: false });
+    assert.deepEqual(await tonight(), []);
     assert.equal((await search("trips", word, null)).status, 401, "not signed in: no search");
     const page = await app.call("GET", `/api/trips/${ahead}`, null);
     assert.deepEqual([page.body.title, page.body.startDate, page.body.endDate, page.body.datesWithheld, page.body.ownerId, page.raw.includes("Notes are")], [`${word} ahead`, null, null, "future_absence", null, false]);
@@ -143,7 +151,14 @@ describe("a public trip is found until its owner switches that off", { skip: PRE
     const r = await search("plans", word);
     assert.deepEqual(r.body.results.map((x: any) => x.title), [`${word} crew`]);
     for (const secret of ["Teahouse", "39.65", "66.97", "Aziz", day(1), day(2)]) assert.ok(!r.raw.includes(secret), `${secret} in ${r.raw}`);
-    assert.deepEqual((await search("plans", `${word} tomorrow`)).body.results.length, (await search("plans", `${word} next week`)).body.results.length, "a word for a time does not tell the trip's date");
+    for (const when of ["tomorrow", "this weekend", "next week"]) assert.deepEqual((await search("plans", `${word} ${when}`)).body.results, [], `a word for a time does not tell the trip's date: ${when}`);
+    assert.equal((await search("plans", `${word} tomorrow`, owner)).body.results.length, 5, "the owner finds their own by it");
+    const adder = (state: string) => `INSERT INTO public.user_account_states (user_id, state, set_by) VALUES ('${friend.id}', '${state}', '${owner.id}')`;
+    await db.exec(`UPDATE public.trip_plan_items SET creator_id = '${friend.id}' WHERE trip_id = '${trip}' AND title = '${word} crew'`);
+    assert.equal((await search("plans", word)).body.results.length, 1);
+    await db.exec(adder("banned"));
+    assert.deepEqual((await search("plans", word)).body.results, [], "a plan that a banned person added");
+    await db.exec(`DELETE FROM public.user_account_states WHERE user_id = '${friend.id}'`);
     assert.equal((await app.call("GET", `/api/trips/${trip}/plan`, stranger)).status, 403);
     await save(trip, { showInDiscovery: false });
     assert.deepEqual((await search("plans", word)).body.results, []);
