@@ -251,13 +251,13 @@ export async function loadViewerContext(sc: any, viewerId: string): Promise<Wall
     preferredCities: new Set<string>(),
     interests: new Set<string>(),
   };
-  // Each read below is independent, and every one of them BINDS `error`:
+  // The four reads below are independent and are issued TOGETHER — one round trip, not four (PERF-003, wallViewerContextOverlap.test.ts) — and every one of them BINDS `error`:
   // supabase-js resolves on a database error, so a `try/catch` alone is dead
   // code for the failure that matters and an unreadable table arrives as an
   // empty result. Where an empty result is a merely poorer ranking that is
   // fine and is said so per read; where it is a CLAIM (the follow graph, in
   // Following) the failure is recorded instead of being absorbed (spec §34).
-  try {
+  const followGraphRead = (async () => { try {
     // census-wall §19: the WHOLE graph, keyset-paged — a range-less read stopped at PostgREST's
     // 1,000-row db-max-rows and said nothing. `error` is also set when the graph outgrows
     const { data, error } = await readWholeFollowGraph(sc, viewerId); // the bounded read
@@ -278,8 +278,8 @@ export async function loadViewerContext(sc: any, viewerId: string): Promise<Wall
   } catch (err) {
     ctx.followGraphKnown = false;
     logger.warn({ err, viewerId, code: "wall_follow_graph_unknown" }, "wall: follow graph read threw");
-  }
-  try {
+  } })();
+  const tripMembershipRead = (async () => { try {
     const { data, error } = await sc
       .from("trip_members")
       .select("trip_id, status, role")
@@ -299,8 +299,8 @@ export async function loadViewerContext(sc: any, viewerId: string): Promise<Wall
     }
   } catch (err) {
     logger.warn({ err, viewerId }, "wall: trip membership read threw — trip-only posts withheld this request");
-  }
-  try {
+  } })();
+  const locationRead = (async () => { try {
     // `current_country` DOES NOT EXIST on profiles — it is a column of
     // compass_user_profiles (migration 0051). Selecting it here failed the
     // WHOLE read with PGRST100, and the catch below swallowed that, so
@@ -346,10 +346,10 @@ export async function loadViewerContext(sc: any, viewerId: string): Promise<Wall
     }
   } catch (err) {
     logger.warn({ err }, "wall: viewer location read threw");
-  }
+  } })();
   // Upcoming/active trip destination cities — a real-world discovery signal
   // (spec §13). Reads only the viewer's OWN trips, so nothing else leaks.
-  try {
+  const upcomingTripsRead = (async () => { try {
     const { data, error } = await sc
       .from("trips")
       .select("destination_city, status, end_date, timezone")
@@ -367,7 +367,7 @@ export async function loadViewerContext(sc: any, viewerId: string): Promise<Wall
     }
   } catch (err) {
     logger.warn({ err }, "wall: upcoming trips read failed");
-  }
+  } })(); await Promise.all([followGraphRead, tripMembershipRead, locationRead, upcomingTripsRead]); // each fills fields no other touches; the read below needs the WHOLE follow set, so it waits
   // Second-degree follows: authors that people the viewer follows also follow.
   // Powers the "followed by people you follow" discovery explanation (spec §13).
   try {
@@ -1010,7 +1010,7 @@ router.get(
       return;
     }
 
-    const viewer = await loadViewerContext(sc, user.id), asked = await askedBy(sc, user.id), choices = mode === "for_you" ? asked.choices : DEFAULT_CHOICES; // the Following list is the viewer's own; what is said around it is not
+    const [viewer, asked] = await Promise.all([loadViewerContext(sc, user.id), askedBy(sc, user.id)]), choices = mode === "for_you" ? asked.choices : DEFAULT_CHOICES; // the Following list is the viewer's own; what is said around it is not
 
     // ── Session intent (spec §17). A per-request `session_intent` query param is
     //    a TEMPORARY steer (parsed fresh, not persisted); otherwise the stored

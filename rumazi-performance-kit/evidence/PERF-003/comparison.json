@@ -1,0 +1,78 @@
+{
+  "evidence_class": "STRUCTURAL: real /wall router over loopback HTTP against the in-memory fake Supabase client, seeded 150-post corpus. Counts of database calls and of sequential round trips. Not a latency.",
+  "baseline": "PERF-001 candidate, commit f79f234e18 (evidence/PERF-001/wall-structural.candidate.ledger.run1..4.json, byte-identical)",
+  "candidate": "f79f234e18 + PERF-003 working tree (evidence/PERF-003/wall-structural.candidate.ledger.run1..3.json, byte-identical)",
+  "frozen_rule": "KEEP if warm depth of the 20-item page falls 35 -> 33 or fewer with reads, writes and page content unchanged, and the widest round does not grow",
+  "page_content": {
+    "itemsSha256_before": "f90166b35c61c0388d069d7bd15f2a8d0c78bf83b13064104eb1d270acd0b85e",
+    "itemsSha256_after": "f90166b35c61c0388d069d7bd15f2a8d0c78bf83b13064104eb1d270acd0b85e",
+    "identical": true
+  },
+  "metrics": {
+    "serialized_depth_warm_flags_limit20": {
+      "before": 35,
+      "after": 31
+    },
+    "serialized_depth_warm_flags_by_limit_5_20_40": {
+      "before": [
+        29,
+        35,
+        41
+      ],
+      "after": [
+        25,
+        31,
+        37
+      ]
+    },
+    "serialized_depth_warm_flags_threads_off_limit20": {
+      "before": 27,
+      "after": 23
+    },
+    "serialized_depth_uncached_flags_limit20": {
+      "before": 60,
+      "after": 56,
+      "source": "wallPerformance.candidate.run*.txt, existing depth case"
+    },
+    "reads_uncached": {
+      "before": 119,
+      "after": 119
+    },
+    "writes_uncached": {
+      "before": 150,
+      "after": 150
+    },
+    "calls_by_table_identical": true,
+    "reads_warm_flags": {
+      "before": 74,
+      "after": 74
+    },
+    "calls_issued_after_response": {
+      "before": 0,
+      "after": 0
+    },
+    "widest_round_calls_in_flight": {
+      "before": 153,
+      "after": 153
+    },
+    "opening_round_calls_in_flight": {
+      "before": 1,
+      "after": 5
+    }
+  },
+  "opening_rounds_before": [
+    "user_follows",
+    "trip_members",
+    "profiles",
+    "trips",
+    "user_follows",
+    "compass_user_preferences",
+    "wall_session_intents"
+  ],
+  "opening_rounds_after": [
+    "user_follows trip_members profiles trips compass_user_preferences",
+    "user_follows",
+    "wall_session_intents"
+  ],
+  "not_claimed": "No latency. The benchmark's 'modelled at 4 ms per round trip' line adds measured CPU time, which moved from about 3 ms to about 27 ms between runs as the host's load average rose from about 15 to over 50; it is not comparable across these runs and is not used."
+}

@@ -663,8 +663,8 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
   // item, depth 110) are left standing as they were and still hold.
   /** READS (not writes) for one 20-item first page on the uncached fake. Recorded 119. */
   const FIRST_PAGE_READS_ONLY_RATCHET = 125;
-  /** Serialized round trips for one 20-item first page with the flag-row cache warm. Recorded 35. */
-  const WARM_ROUND_TRIP_DEPTH_RATCHET = 37;
+  /** Serialized round trips for one 20-item first page with the flag-row cache warm. Recorded 31 (35 before the viewer's opening reads were issued together). */
+  const WARM_ROUND_TRIP_DEPTH_RATCHET = 33;
   /** Of those, the rounds the context-thread stage owns (depth with the stage on minus off). Recorded 8. */
   const CONTEXT_THREAD_STAGE_DEPTH_RATCHET = 9;
 
@@ -898,6 +898,14 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
       `with the flag cache warm the first page now waits on ${on.rounds} serialized round trips, over the ` +
         `recorded ratchet of ${WARM_ROUND_TRIP_DEPTH_RATCHET}. Re-run with WALL_BENCH_DIAG=1 for the round-by-round trace.`,
     );
+    // The request opens with five reads that take nothing from one another: the
+    // viewer's follow graph, trip membership, location and upcoming trips, and
+    // their Compass choices. They are one round, not five (PERF-003). The depth
+    // ratchet above has two rounds of slack, so this is asserted on its own.
+    const opening = String(tracedPage.trace[0] ?? "").split(" ").map((t) => t.replace(/×\d+$/, ""));
+    for (const table of ["user_follows", "trip_members", "profiles", "trips", "compass_user_preferences"]) {
+      assert.ok(opening.includes(table), `the first round no longer includes the ${table} read (it waits on: ${tracedPage.trace[0]}) — the request's opening reads are queued behind one another again`);
+    }
     assert.ok(
       on.rounds - off.rounds <= CONTEXT_THREAD_STAGE_DEPTH_RATCHET,
       `the context-thread stage now owns ${on.rounds - off.rounds} serialized round trips of a 20-item page, over the ` +
