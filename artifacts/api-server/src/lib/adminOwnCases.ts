@@ -330,14 +330,14 @@ export function refusedOwnRestore(res: any, adminId: string, userId: unknown): b
 }
 
 const OWN_CONTENT = {
-  posts: { person: "author_id", error: "own_post", what: "a post of your own" },
-  post_media: { person: "user_id", error: "own_media", what: "a photo or video of your own" },
-  hidden_gems: { person: "submitted_by", error: "own_gem", what: "a hidden gem of your own" },
+  posts: { person: "author_id", of: (sc: any) => sc.from("posts").select("id, author_id"), error: "own_post", what: "a post of your own" },
+  post_media: { person: "user_id", of: (sc: any) => sc.from("post_media").select("id, user_id"), error: "own_media", what: "a photo or video of your own" },
+  hidden_gems: { person: "submitted_by", of: (sc: any) => sc.from("hidden_gems").select("id, submitted_by"), error: "own_gem", what: "a hidden gem of your own" },
 };
 /** For approving, rejecting, flagging or removing content: true after it answered, because it is the administrator's own, or that could not be read. What does not exist is the route's own to answer. */
 export async function refusedOwnContent(req: any, res: any, sc: any, adminId: string, table: keyof typeof OWN_CONTENT, id: string): Promise<boolean> {
-  const { person, error: code, what } = OWN_CONTENT[table];
-  const { data, error } = await sc.from(table).select(`id, ${person}`).eq("id", id).maybeSingle();
+  const { person, of, error: code, what } = OWN_CONTENT[table];
+  const { data, error } = await of(sc).eq("id", id).maybeSingle();
   if (error) return undecided(req, res, adminId, table, error, what);
   if (!data || bareId(data[person]) !== bareId(adminId)) return false;
   res.status(403).json({ error: code, message: `This is ${what}. Another administrator has to decide it. Nothing was changed.` });
