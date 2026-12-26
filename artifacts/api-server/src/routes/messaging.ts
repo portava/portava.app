@@ -1453,7 +1453,9 @@ router.get('/me/unread-counts', async (req, res) => {
     if (circleErr) {
       req.log.warn({ err: circleErr }, 'unread-counts: circle membership unreadable — newHighlights reported as 0'); degraded.push('newHighlights');
     }
-    const circleIds = (circleRows ?? []).map((r: any) => r.other_id as string).filter((id: string) => !isExcluded(blockSet, id));
+    const circleIds = (circleRows ?? [])
+      .map((r: any) => r.other_id as string)
+      .filter((id: string) => !isExcluded(blockSet, id));
 
     if (circleIds.length > 0) {
       // 3. Count active highlights from circle members posted after last view.

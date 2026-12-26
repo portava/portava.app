@@ -218,7 +218,26 @@ async function reverseDecision( // resolveAppeal, at the foot, says when there w
   switch (target_type) {
     // ── Content restoration ─────────────────────────────────────────────────
 
-    case "post": return restorePost(sc, appeal); // at the foot
+    case "post": {
+      // A post is away as `hidden` or `deleted`, and its author's own "Archive"
+      // and "Delete" write the same words. So the record of the decision is read:
+      // without one the author took the post away, and no approval shows it to
+      // others again.
+      //
+      //   - hide-content writes the status alone, and one record with it.
+      //   - remove_reported_content (4004) writes `deleted_at` and its receipt in
+      //     one moment. Another moment is the author's own.
+      //
+      // The write asks for the post as it was read: one that its author deletes
+      // meanwhile stays deleted. One that was archived before a moderator removed
+      // it goes back into the archive.
+      //
+      // A write that matches no row is no error: the rows it touched are read.
+      //
+      // `status` as well as `deleted_at` is given back: no reader shows a post that
+      // is not active, so with `deleted_at` alone "the post is back" was not true.
+      return restorePost(sc, appeal); // at the foot
+    }
 
     case "memory": {
       const { data, error } = await sc
@@ -761,13 +780,7 @@ import { classifyEventRestoration, laterDecisionOn, readEventRecords, thatStands
 
 // ── post: back only from what a moderator did ────────────────────────────────
 
-/**
- * A post is away as `hidden` or `deleted`, and its author's own "Archive" and "Delete" write the same words. So the
- * record of the decision is read: without one the author took it away, and no approval shows it to others again.
- *   - hide-content writes the status alone, and one record with it.
- *   - remove_reported_content (4004) writes `deleted_at` and its receipt in one moment. Another moment is the author's.
- * The write asks for the post as it was read: one that its author deletes meanwhile stays deleted.
- */
+/** Why it reads the record of the decision first: see `case "post"`. */
 async function restorePost(sc: any, appeal: Appeal): Promise<ReversalResult> {
   const { appellant_id, target_id } = appeal;
   // author_id, not user_id: `posts` has no user_id column (routes/posts.ts POST_COLUMNS).

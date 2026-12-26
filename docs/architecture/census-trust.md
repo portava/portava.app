@@ -6020,7 +6020,7 @@ answer and the capacity of the event. The approval reads the row and answers `ev
 (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:343#return { ok: true, action: "event_membership_already_present" };`): nothing restored, nothing owed, and the person is told that their RSVP
 stands. An RSVP that is gone is deferred to a person, as before.
 
-A host can also change somebody's answer without removing them (`artifacts/api-server/src/routes/events.ts:5360#router.patch("/events/:id/attendees/:userId/status"`). That counts as nothing owed as well.
+A host can also change somebody's answer without removing them (`artifacts/api-server/src/routes/events.ts:5363#router.patch("/events/:id/attendees/:userId/status"`). That counts as nothing owed as well.
 
 Tests: `artifacts/api-server/src/test/appealReversalAffectedRows.test.ts` (what is written),
 `artifacts/api-server/src/test/appealRestoreDeferredNotice.test.ts` (what is told) and
