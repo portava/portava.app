@@ -1466,10 +1466,10 @@ router.get('/me/unread-counts', async (req, res) => {
           .or(`expires_at.is.null,expires_at.gt.${now}`); // census H98: NULL is a §4 PERMANENT Highlight (2975) and is live; `.gt` alone dropped it
         return highlightsViewedAt ? q.gt('created_at', highlightsViewedAt) : q;
       };
-      // Whose account closes their highlights to others is asked only when there is something to count: the app polls this route.
-      const all = await countOf(circleIds); const closed = all.count ? await refusedOwners(sc, user.id, circleIds, req.log, 'GET /me/unread-counts') : null;
-      if (closed && [...closed.values()].includes('owner_unreadable')) degraded.push('newHighlights');
-      const { count: hCount, error: hCountErr } = closed?.size ? await countOf(circleIds.filter((id) => !closed.has(id))) : all; // T344: the last unbound read in this block; its two neighbours above already log.
+      // Whose highlights are open to the caller (highlightOwnersOpenTo, at the foot) is asked only when there is something to count: the app polls this route.
+      const all = await countOf(circleIds); const open = all.count ? await highlightOwnersOpenTo(sc, user.id, circleIds, req.log) : null;
+      if (open && !open.whole) degraded.push('newHighlights');
+      const { count: hCount, error: hCountErr } = open && open.letInBy.length < circleIds.length ? await countOf(open.owners).or(forEverybodyOrBy(open.letInBy)) : all; // T344: the last unbound read in this block; its two neighbours above already log.
       if (hCountErr) req.log.warn({ err: hCountErr }, 'unread-counts: highlights count unreadable — newHighlights reported as 0'); else newHighlights = hCount ?? 0; if (hCountErr) degraded.push('newHighlights');
     }
   } catch (e) {
@@ -4656,3 +4656,33 @@ async function leaveWithoutTripExitMarker(sc: any, threadId: string, userId: str
     .eq('thread_id', threadId).eq('user_id', userId).is('left_at', null);
   return error;
 }
+
+/**
+ * Which of these people's highlights the caller may open, for the count of new
+ * ones: `owners`, and among them `letInBy`, whose highlights for the circle are
+ * open as well. The rule is the one of the highlight's own page
+ * (routes/highlights.ts, decideHighlightRecordAccess), after the blocks, which
+ * the caller of this function has left out.
+ *
+ * A circle has a direction. The caller's own circle, which `ids` comes from,
+ * holds the people the caller let in; a `circle_only` highlight is open to the
+ * people its OWNER let in.
+ *
+ * What cannot be read is left out, and `whole` is false.
+ */
+async function highlightOwnersOpenTo(
+  sc: any, viewerId: string, ids: string[], log: { error: (obj: unknown, msg: string) => void; warn: (obj: unknown, msg: string) => void },
+): Promise<{ owners: string[]; letInBy: string[]; whole: boolean }> {
+  const [closed, circles] = await Promise.all([
+    refusedOwners(sc, viewerId, ids, log, 'GET /me/unread-counts'),
+    sc.from('circle_memberships').select('user_id').eq('other_id', viewerId).in('user_id', ids),
+  ]);
+  if (circles.error) log.warn({ err: circles.error }, 'unread-counts: whose circle the caller is in is unreadable — highlights for a circle are not counted');
+  const letIn = new Set<string>((circles.data ?? []).map((r: { user_id: string }) => r.user_id));
+  const owners = ids.filter((id) => !closed.has(id));
+  return { owners, letInBy: owners.filter((id) => letIn.has(id)), whole: !circles.error && ![...closed.values()].includes('owner_unreadable') };
+}
+
+/** The filter for `highlightOwnersOpenTo`: a highlight for everybody, or any of an owner who let the caller in. The ids come from the database. */
+const forEverybodyOrBy = (letInBy: string[]): string =>
+  ['visibility.in.(public,travelers_nearby)', ...(letInBy.length ? [`owner_id.in.(${letInBy.join(',')})`] : [])].join(',');

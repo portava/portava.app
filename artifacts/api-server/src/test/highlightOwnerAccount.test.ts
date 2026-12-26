@@ -43,6 +43,9 @@ let logged: string[] = [];
 let ownerReads: URL[] = [];
 let caller = "";
 let ownersUnreadable = false;
+/** Every request that asks whose circle the caller is in. */
+let circleReads: URL[] = [];
+let circlesUnreadable = false;
 
 /**
  * The wire between the client and the stand-in. Two things PostgREST does and
@@ -56,6 +59,10 @@ const wireTo = (database: typeof fetch): typeof fetch => async (input, init = {}
   if (isProfiles && select.includes("account_status") && url.searchParams.get("id") !== `eq.${caller}`) {
     ownerReads.push(url);
     if (ownersUnreadable) return new Response(JSON.stringify({ code: "57014", message: "statement timeout" }), { status: 500 });
+  }
+  if (url.pathname === "/rest/v1/circle_memberships" && url.searchParams.get("other_id") === `eq.${caller}`) {
+    circleReads.push(url);
+    if (circlesUnreadable) return new Response(JSON.stringify({ code: "57014", message: "statement timeout" }), { status: 500 });
   }
   if (init.method === "HEAD") {
     const rows = await (await database(url, { ...init, method: "GET" })).json() as unknown[];
@@ -95,7 +102,7 @@ beforeEach(() => {
   H = highlight(OWNER);
   w.tables.highlights = [H];
   w.tables.collection_items = [{ id: randomUUID(), collection_id: COLLECTION, entity_type: "highlight", entity_id: H.id, saved_at: inHours(-1) }];
-  logged = []; ownerReads = []; ownersUnreadable = false;
+  logged = []; ownerReads = []; ownersUnreadable = false; circleReads = []; circlesUnreadable = false;
   _setTestClient(client, true);
 });
 
@@ -432,5 +439,51 @@ describe("the number of new highlights on the inbox badge", () => {
     w.tables.profiles!.find((p) => p.id === VIEWER)!.highlights_last_viewed_at = new Date().toISOString();
     assert.deepEqual(await badge(), counts(0));
     assert.deepEqual(ownerReads.map(String), [], "the app asks this route again and again");
+  });
+
+  /** OWNER's row says who is in the circle of OWNER. The caller's own circle is the other direction, and is set above. */
+  const letIn = (owner: string) => w.tables.circle_memberships!.push({ user_id: owner, other_id: VIEWER });
+
+  it("a highlight for the circle counts for who is in the circle of its owner, not for who has the owner in theirs", async () => {
+    H.visibility = "circle_only";
+    assert.deepEqual(await listed(VIEWER, "/highlights/active"), [theirs.id]);
+    assert.equal(await ACTIONS["the page"]!(VIEWER), false);
+    assert.deepEqual(await badge(), counts(1));
+    letIn(OWNER);
+    assert.equal((await listed(VIEWER, "/highlights/active")).length, 2);
+    assert.equal(await ACTIONS["the page"]!(VIEWER), true);
+    assert.deepEqual(await badge(), counts(2));
+  });
+
+  it("the owner's other highlights count as before, whichever circle they are in", async () => {
+    const forAll = [highlight(OWNER), highlight(OWNER, { visibility: "travelers_nearby" })];
+    H.visibility = "circle_only";
+    w.tables.highlights!.push(...forAll);
+    assert.deepEqual(await badge(), counts(3));
+    letIn(NEIGHBOUR);
+    assert.deepEqual(await badge(), counts(3), "being let in by one owner opens nothing of another");
+    letIn(OWNER);
+    assert.deepEqual(await badge(), counts(4));
+    RESTRICTIONS.suspended.begin();
+    assert.deepEqual(await badge(), counts(1), "and a restricted owner has nothing to count, for the circle or for all");
+  });
+
+  it("a circle that cannot be read counts what is for everybody, and the number says that it is not whole", async () => {
+    H.visibility = "circle_only";
+    letIn(OWNER);
+    assert.deepEqual(await badge(), counts(2), "control");
+    logged = [];
+    circlesUnreadable = true;
+    assert.deepEqual(await badge(), { newHighlights: 1, degraded: ["newHighlights"] });
+    assert.equal(logged.filter((l) => l.includes("circle")).length, 1, logged.join("\n"));
+  });
+
+  it("asks whose circle the caller is in once, and not at all when there is nothing new", async () => {
+    await badge();
+    assert.equal(circleReads.length, 1, circleReads.map(String).join("\n"));
+    circleReads = [];
+    w.tables.profiles!.find((p) => p.id === VIEWER)!.highlights_last_viewed_at = new Date().toISOString();
+    assert.deepEqual(await badge(), counts(0));
+    assert.deepEqual(circleReads.map(String), []);
   });
 });

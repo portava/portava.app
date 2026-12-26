@@ -217,7 +217,7 @@ function makeClient() {
               : self._rows([]);
           }
           case "circle_memberships":
-            return self._rows([{ other_id: CIRCLE_ID }]);
+            return self._rows([{ user_id: CIRCLE_ID, other_id: CIRCLE_ID }]); // each is in the circle of the other
           default:
             return self._rows([]);
         }
