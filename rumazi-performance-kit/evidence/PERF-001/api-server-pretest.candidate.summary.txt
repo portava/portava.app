@@ -1,0 +1,19 @@
+# the api-server "pretest" step, run through pnpm run -s test in a worktree nested under the main checkout
+# it stops the run before the main list. The same three failures occur at the unchanged baseline (see evidence/PERF-000/baseline-inventory.md, section 6).
+
+ℹ cancelled 0
+ℹ duration_ms 226401.488541
+ℹ fail 3
+ℹ pass 3141
+ℹ skipped 0
+ℹ suites 101
+ℹ tests 3144
+ℹ todo 0
+✖ failing tests:
+✖ production assets preserve source bytes and vision resolves inside dist (0.041291ms)
+✖ production child encodes and decodes eight real synthetic variants without source tooling (0.32875ms)
+✖ production worker standalone guard runs OFF with no credentials or TypeScript loader (950.391667ms)
+
+    actual: '▲ [WARNING] Cannot find base config file "expo/tsconfig.base" [tsconfig.json]\n\n    ../../../../../tsconfig.json:2:13:\n      2 │   "extends": "expo/tsconfig.base",\n        ╵              ~~~~~~~~~~~~~~~~~~~~\n\n1 warni
+    expected: /Cannot find base config file/,
+    actual: '▲ [WARNING] Cannot find base config file "expo/tsconfig.base" [tsconfig.json]\n\n    ../../../../../tsconfig.json:2:13:\n      2 │   "extends": "expo/tsconfig.base",\n        ╵              ~~~~~~~~~~~~~~~~~~~~\n\n1 warni

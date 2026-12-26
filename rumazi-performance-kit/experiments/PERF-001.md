@@ -1,6 +1,6 @@
 # PERF-001 — skip context-thread gathering for a saturated window
 
-Status: PLANNED (this section was committed before any product code changed)
+Status: **KEPT** (2026-12-26). Everything down to "Rollback" was committed before any product code changed and has not been edited since, except this line; the results, the review and the decision follow it.
 
 ## User outcome and primary metric
 
@@ -56,3 +56,102 @@ Decision rule: KEEP if 1–4 pass and the primary metric meets the frozen effect
 ## Rollback
 
 One commit; `git revert` restores the previous loop. Nothing is persisted.
+
+---
+
+## Result
+
+Candidate commit `f79f234e18`, plus the review follow-up after it (tests, one comment; no behaviour change). Evidence: `rumazi-performance-kit/evidence/PERF-001/`.
+
+### Primary metric — STRUCTURAL (in-memory fake, seeded 150-post corpus, exact counts)
+
+| 20-item For You page | Baseline `3ca1c42592` | Candidate | Predicted |
+|---|---|---|---|
+| **Serialized depth, flag cache warm** | **47** | **35** (−25.5%) | 35 |
+| Depth with the context-thread stage off | 27 | 27 | 27 |
+| Depth by page size 5 / 20 / 40 | 32 / 47 / 67 | 29 / 35 / 41 | |
+| Depth, flags uncached (existing guard) | 96 | 60 | |
+| Reads, flag cache warm | 122 | 74 | −48 |
+| Reads, flags uncached | 203 | 119 | 155 |
+| Writes | 150 | 150 | 150 |
+| Calls issued after the response | 0 | 0 | 0 |
+| Items carrying a thread | 8 of 20 | the same 8, same kinds and labels | same |
+| `itemsSha256` | `f90166b3…0b85e` | identical | identical |
+
+Four candidate runs and three baseline runs; the ledgers within each set are byte-identical. The frozen rule asked for 47 → 44 or fewer with the page unchanged; the result is 47 → 35.
+
+Two things in that table need saying plainly.
+
+- **The uncached read prediction was wrong, in the conservative direction.** I predicted 203 → 155 and measured 203 → 119. Each skipped gather also saves three `feature_flags` reads when flags are not cached (81 → 45 on the page), which I had not counted: 12 × 3 = 36. With the flag cache warm, as in a running production process, the prediction of −48 reads holds exactly.
+- **"The page is unchanged" means the `items` array.** `itemsSha256` covers `items` with the per-request `ranking.session` id masked. It does not cover `liveForYou`, `nextCursor` or `mode`. Nothing in this change can reach those fields (the stage only annotates items, and nothing after it reads the database), and the reviewer's 3,000-page differential found no difference in the stage's output, but the fingerprint itself is narrower than "byte-identical page". The benchmark's fingerprint is widened in a separate harness commit.
+
+### Confirmation — LOCAL-DB (real PostgreSQL 17 + PostgREST on loopback, the repository's W146 harness)
+
+Three runs per arm, interleaved baseline / candidate so drift in host load falls on both. 20 measured requests per run after 5 warm-up. Details and raw output: `rumazi-performance-kit/evidence/LOCAL-DB/`.
+
+| First page, 150-post corpus | Baseline | Candidate |
+|---|---|---|
+| HTTP calls to the database edge, harness as committed (flags uncached) | 392 | 308 (−84 = 12 gathers × 7) |
+| HTTP calls, flag cache on as in production | 275 | 227 (−48 = 12 gathers × 4) |
+| p50 per run, harness as committed | 159 / 179 / 165 ms | 136 / 117 / 134 ms |
+| p50 per run, flag cache on | 133 / 120 / 143 ms | 110 / 95 / 109 ms |
+
+The call counts are exact and match the structural prediction. The candidate's p50 is lower than the baseline's in all six interleaved pairs. That is a loopback figure on a machine whose load average was 18–30 during the runs: it has no network, TLS, pooler or production data volume, and it is not a production latency.
+
+### Where the saving does and does not apply
+
+The structural corpus is the most favourable case: every post has a place and the Compass bridge is on, so every item is eligible and 12 of 20 are skipped. The saving needs at least three placed items inside six consecutive positions, the first two of which earn a thread. The independent reviewer measured the other cases:
+
+| Case | Depth at 20 items | Depth at 40 items |
+|---|---|---|
+| The benchmark corpus (Compass bridge on) | 47 → 35 | 67 → 41 |
+| Compass bridge off, viewer in a city the corpus covers | 47 → 35 | 67 → 55 |
+| Compass bridge off, no item earns a thread | 47 → 47 | — |
+
+**Production today is the last row.** It holds 15 published posts, one with a place, so no window can fill and this change saves nothing there yet. It removes a cost that appears as pages fill with placed posts; it is not a present-day production improvement and is not claimed as one.
+
+## Checks
+
+| Check | Result |
+|---|---|
+| Equivalence with the every-item loop: 14 hand-written scenarios and the flag-off case | pass |
+| 400 seeded random pages (all eight thread kinds, 104 cluster threads): same page, same object identity, no write, no read the every-item loop did not issue | pass |
+| Selector invariant: a saturated window yields no thread for any kind or policy | pass |
+| Avoided work, by place and by exact count per table | pass |
+| The same test at the baseline loop | 4 of 22 fail (the avoided-work cases) |
+| Mutant: skip one slot early | 16 of 22 fail |
+| Mutant: still reads the viewer's trips for a saturated item | 3 of 22 fail |
+| Structural benchmark with ratchets; with the old loop restored | 9 of 9 pass; 2 fail |
+| Full api-server `test` list, run directly | 53,294 pass, 0 fail |
+| api-server `pretest` step | 3 failures in `mediaImageVariantsBuild.test.ts`, identical at the unchanged baseline (nested-worktree environment; see `evidence/PERF-000/baseline-inventory.md` §6) |
+| `tsc --noEmit` (product sources); the new test file compiled on its own with the test settings | pass; pass |
+| `check:doc-citations`, `citation-targets` (116/116), `citation-symbols`, `test-registration`, `test-runner-flags`, `census-integrity` | pass |
+
+`typecheck:tests` exits 0 here but reports "0 diagnostics across 0 files", so it checked nothing in this setup; the new file was compiled directly instead.
+
+## Independent review
+
+A separate reviewer, briefed to refute the change, examined semantics, side effects, callers, tests, the measurement and the repository rules.
+
+Held: a saturated window can yield no thread through any path, including the §21 cluster candidate; the gather only reads; the only production caller reads nothing from the database after the stage; the benchmark numbers, which the reviewer reproduced with its own in-process transport and its own copy of the old loop; the citation rules. Its 3,000-page differential found identical output and no write.
+
+Found, and what was done:
+
+| Finding | Action |
+|---|---|
+| The saving is zero in production today | Stated above and in the scorecard; no production claim is made |
+| "Byte-identical page" overstates a fingerprint of `items` only | Wording corrected here; fingerprint widened in a separate harness commit |
+| The avoided-work test saw only reads that name a place; a loop that still read the viewer's trips for saturated items would pass | Exact per-table count added; that mutant now fails 3 cases |
+| Hand-written scenarios earn only three of the eight thread kinds, and never a cluster thread | The reviewer's seeded generator is now a test in the repository (400 pages, every kind) |
+| One assertion required a pre-annotated item to come back as the same object, which is not an invariant | Replaced by comparing object identity with the every-item loop; open-window and full-window pre-annotated scenarios added |
+| The benchmark corpus never exercises live-label reads, Rent-a-Buddy or strip dedup | Pre-existing limit of the corpus, recorded; depth per skipped item is unaffected, reads per skipped item are under-counted |
+| Evidence gaps: no captured check output, card still PLANNED, read-count gap unexplained | Captured (`candidate.check_*.txt`, `candidate.typecheck.txt`), and written above |
+| A code comment said "up to four round trips per item" | Corrected: four or more reads, in one to three round trips |
+
+Observable difference that remains, accepted on the card in advance: warnings that a failed read for a saturated item used to log are no longer logged, because the read is no longer made.
+
+## Decision
+
+**KEEP.** Protocol items 1–4 pass and the primary metric meets the frozen effect (47 → 35 against a threshold of 44). The threshold was not changed after the result.
+
+Follow-ups this leaves: the remaining eight rounds of the stage (PERF-002), and the corpus limit in the review table.

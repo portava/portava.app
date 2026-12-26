@@ -1,0 +1,29 @@
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ Wall first-page performance (spec §33 / TABLE 4)
+  ✔ the benchmark measures a REAL first page, not an error path (21.641667ms)
+[bench] GET /wall?mode=for_you (first page, 150-post corpus): n=20 min=2.7ms p50=2.9ms p95=6.3ms max=7.8ms mean=3.5ms
+[bench] headroom on this machine: p50 103x, p95 79x
+  ✔ For You first page stays inside the p50/p95 ceiling (90.603666ms)
+[bench] GET /wall?mode=following (first page, 150-post corpus): n=12 min=1.9ms p50=2.1ms p95=2.3ms max=2.3ms mean=2.1ms
+  ✔ Following first page stays inside the same ceiling (31.861ms)
+[bench] GET /wall?mode=for_you: 269 supabase calls (ratchet 375)
+  ✔ one first page stays inside its recorded read ratchet (10.138416ms)
+[bench] supabase calls: limit=5 → 221, limit=40 → 317 (2.7/item, ratchet 9)
+  ✔ the per-item read slope stays at its recorded ratchet (7.62325ms)
+[bench] first page modelled at 4ms/round-trip: 243ms (cpu 2.9ms + 60 serialized round trips, counted; ratchet 110) — implies a per-round-trip budget of 8.3ms to hold 500ms. [119 calls released over the 60 rounds]
+  ✔ the first page's serialized round-trip depth stays inside its ratchet (454.998709ms)
+[perf000] uncached fake: 269 calls = 119 reads + 150 writes (0 issued after the response); writes {"rank_events":150}; threads on 8/20 items
+  ✔ PERF-000: one first page, reads counted apart from writes (12.613709ms)
+[perf000] flag cache: cold 244 calls (20 flag reads), warm 224 calls (1 flag reads); 8 pages together on an empty cache: 160 flag reads (20.0/page — 20 would mean no page shared another's read)
+  ✔ PERF-000: the flag-row cache, cold, warm and under concurrent identical misses (199.640917ms)
+[perf000] depth, flags warm: 20-item page 35 rounds with context threads, 27 without (the stage owns 8); by limit 5/20/40 on: 29/35/41, off: 27/27/27
+  ✔ PERF-000: serialized depth with the flag cache warm, context threads on and off (1603.060375ms)
+✔ Wall first-page performance (spec §33 / TABLE 4) (2437.5195ms)
+ℹ tests 9
+ℹ suites 1
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3832.73925

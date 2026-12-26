@@ -1,0 +1,2091 @@
+# node --import tsx/esm --test src/test/wallContextThreadSaturation.test.ts on f79f234e18 + review follow-up; 2026-12-26T15:26:50Z
+[fuzz] 400 pages: 2274 threads {"trip_relevance":644,"memory":370,"hidden_gem":98,"compass":525,"buddy":87,"social_presence":272,"live_place":166,"map":112}, 104 cluster, 202 pages saved reads, 6 with the stage off
+▶ attachContextThreads — skipping a saturated window does not change the page
+  ✔ a dense page at the default cap (2 per window of 6) (3.312458ms)
+  ✔ cap 0 — no thread may ever attach (0.532125ms)
+  ✔ cap 1 in the smallest window (2) — every other item (0.530084ms)
+  ✔ cap 1 at the default window (1.245584ms)
+  ✔ cap 3 at the default window (0.906708ms)
+  ✔ a sparse page — the window fills, empties and reopens (0.720084ms)
+  ✔ items with no place sit inside the window without filling it (0.539666ms)
+  ✔ an item that ARRIVES annotated counts toward the window and keeps its thread (0.390208ms)
+  ✔ an item that arrives annotated in an OPEN window is gathered for like any other, and its thread replaced (0.5205ms)
+  ✔ an item that arrives annotated in a FULL window keeps its thread, is not read for, and still counts (0.599625ms)
+  ✔ a fact read from the database outranks the map bridge and fills the window the same way (0.598ms)
+  ✔ a reader that is rejected by the database (trips answers { error }) (0.524ms)
+  ✔ a reader whose connection throws (passport_memories) (1.463958ms)
+  ✔ the Compass bridge on — every placed item is eligible, the densest real case (0.537416ms)
+  ✔ with the flag off the items come back untouched and nothing is gathered (0.101416ms)
+✔ attachContextThreads — skipping a saturated window does not change the page (13.291167ms)
+▶ selectContextThread — a saturated window yields no thread, whatever the candidates
+  ✔ refuses every kind alone and all of them together (0.1165ms)
+  ✔ gatherContextThread itself returns nothing for a saturated window that an open one would fill (0.159917ms)
+✔ selectContextThread — a saturated window yields no thread, whatever the candidates (0.323625ms)
+▶ attachContextThreads — reads are issued for open windows only
+  ✔ no read mentions the place of an item whose window was full (0.372709ms)
+  ✔ the page costs exactly one gather per open-window item — no read of ANY table for the others (3.022166ms)
+  ✔ an item read for and found to earn nothing does not close the window behind it (0.479459ms)
+  ✔ cap 0 reads the flag and nothing else (0.098708ms)
+✔ attachContextThreads — reads are issued for open windows only (4.053875ms)
+▶ attachContextThreads — 400 seeded random pages against the every-item loop
+  ✔ the same page, the same objects, never a write, and never a read the every-item loop did not issue (707.032875ms)
+✔ attachContextThreads — 400 seeded random pages against the every-item loop (707.097833ms)
+[10:26:51.007] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.008] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.008] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.008] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.008] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.008] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.008] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.008] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.008] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.008] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.008] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.008] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.050] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.050] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.050] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.050] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.050] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.051] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.051] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.051] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.051] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.054] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.054] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.055] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.056] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.056] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.110] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.124] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.124] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.125] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.125] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.125] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.125] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.125] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.125] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.125] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.125] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.125] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.125] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.126] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.126] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.126] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.126] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.146] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.146] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.146] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.146] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.146] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.146] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.150] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.151] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.151] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.151] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.151] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.151] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.151] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.151] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.151] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.151] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.151] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.151] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.151] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.151] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.151] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.151] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.151] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.152] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.152] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.152] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.182] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.182] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.182] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.182] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.182] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.182] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.183] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.183] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.183] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.183] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.183] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.183] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.183] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.184] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.184] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.184] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.243] [33mWARN[39m (72723): [36mrecommendations: the authors could not be checked, nothing of theirs is shown[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.243] [33mWARN[39m (72723): [36mrecommendations: the authors could not be checked, nothing of theirs is shown[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.243] [33mWARN[39m (72723): [36mrecommendations: the authors could not be checked, nothing of theirs is shown[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.243] [33mWARN[39m (72723): [36mrecommendations: the authors could not be checked, nothing of theirs is shown[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.243] [33mWARN[39m (72723): [36mrecommendations: the authors could not be checked, nothing of theirs is shown[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.243] [33mWARN[39m (72723): [36mrecommendations: the authors could not be checked, nothing of theirs is shown[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.243] [33mWARN[39m (72723): [36mrecommendations: the authors could not be checked, nothing of theirs is shown[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.243] [33mWARN[39m (72723): [36mrecommendations: the authors could not be checked, nothing of theirs is shown[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.243] [33mWARN[39m (72723): [36mrecommendations: the authors could not be checked, nothing of theirs is shown[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.243] [33mWARN[39m (72723): [36mrecommendations: the authors could not be checked, nothing of theirs is shown[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.243] [33mWARN[39m (72723): [36mrecommendations: the authors could not be checked, nothing of theirs is shown[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.244] [33mWARN[39m (72723): [36mrecommendations: the authors could not be checked, nothing of theirs is shown[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.244] [33mWARN[39m (72723): [36mrecommendations: the authors could not be checked, nothing of theirs is shown[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.244] [33mWARN[39m (72723): [36mrecommendations: the authors could not be checked, nothing of theirs is shown[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.244] [33mWARN[39m (72723): [36mrecommendations: the authors could not be checked, nothing of theirs is shown[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.244] [33mWARN[39m (72723): [36mrecommendations: the authors could not be checked, nothing of theirs is shown[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.305] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.312] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.313] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.313] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.313] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.313] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.313] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.313] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.313] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.313] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.313] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.314] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.314] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.314] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.314] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.314] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.314] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.314] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.314] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.314] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.373] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.373] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.373] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.373] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.411] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.411] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.412] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.412] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.412] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.412] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.412] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.431] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.432] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.432] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.432] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.432] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.432] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.432] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.432] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.432] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.432] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.432] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.433] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.433] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.433] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.435] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.435] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.435] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.435] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.435] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.435] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.435] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.435] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.435] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.435] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.435] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.435] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.435] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.436] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.436] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.436] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.436] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.436] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.436] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.436] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.436] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.436] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.436] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.436] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.436] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.436] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.436] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.437] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.437] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.437] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.437] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.437] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.437] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.437] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.437] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.437] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.437] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.437] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.437] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.437] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.437] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.437] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.437] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.438] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.438] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.438] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.439] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.439] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.440] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.440] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.440] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.440] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.440] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.440] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.440] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.440] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.440] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.440] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.440] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.440] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.440] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.441] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.441] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.441] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.441] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.441] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.441] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.441] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.441] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.441] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.441] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.441] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.441] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.441] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.442] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.442] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.442] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.442] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.442] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.442] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.442] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.487] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.487] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.487] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.504] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.504] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.505] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.505] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.505] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.505] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.505] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.505] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.505] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.505] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.505] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.505] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.505] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.505] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.505] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.505] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.505] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.505] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.506] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.506] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.506] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.506] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.506] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.506] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.506] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.506] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.506] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.506] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.506] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.506] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.506] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.506] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.506] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.506] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.508] [33mWARN[39m (72723): [36mcontextThread: social_presence read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.508] [33mWARN[39m (72723): [36mcontextThread: social_presence read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.508] [33mWARN[39m (72723): [36mcontextThread: social_presence read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.508] [33mWARN[39m (72723): [36mcontextThread: social_presence read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.508] [33mWARN[39m (72723): [36mcontextThread: social_presence read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.508] [33mWARN[39m (72723): [36mcontextThread: social_presence read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.508] [33mWARN[39m (72723): [36mcontextThread: social_presence read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.508] [33mWARN[39m (72723): [36mcontextThread: social_presence read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.508] [33mWARN[39m (72723): [36mcontextThread: social_presence read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.508] [33mWARN[39m (72723): [36mcontextThread: social_presence read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.508] [33mWARN[39m (72723): [36mcontextThread: social_presence read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.508] [33mWARN[39m (72723): [36mcontextThread: social_presence read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.508] [33mWARN[39m (72723): [36mcontextThread: social_presence read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.508] [33mWARN[39m (72723): [36mcontextThread: social_presence read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.516] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.516] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.516] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.517] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.517] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.523] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.523] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.523] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.523] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.523] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.524] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.525] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.525] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.525] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.525] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.525] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.525] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.525] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.525] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.525] [33mWARN[39m (72723): [36mcontextThread: trip_relevance read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.533] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.533] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.533] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.533] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.533] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.533] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.537] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.537] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.537] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.537] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.538] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.538] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.538] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.542] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.543] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.543] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.543] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.543] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.544] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.544] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.544] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.583] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.583] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.583] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.584] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.584] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.584] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.584] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.584] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.584] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.590] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.590] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.590] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.590] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.590] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.591] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.591] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.591] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.591] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.591] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.591] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.591] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.591] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.591] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.591] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.591] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.591] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.591] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.592] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.592] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.592] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.592] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.592] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.593] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.593] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.593] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.603] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.603] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.603] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.603] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.603] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.603] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.603] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.603] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.603] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.603] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.604] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.604] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.604] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.604] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.604] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.604] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.604] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.604] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.604] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.604] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.604] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.604] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.604] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.604] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.604] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.604] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.605] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.605] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.605] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.605] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.605] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.605] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.606] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.606] [33mWARN[39m (72723): [36mgem aggregate: verifications read failed (non-fatal)[39m
+    [35mservice[39m: "HiddenGemContributionService"
+    err: {
+      "type": "Error"
+    }
+[10:26:51.617] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.617] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.617] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.617] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.617] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.617] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.617] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.617] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.617] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.617] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.617] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.617] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.617] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.617] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.618] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.618] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.618] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.618] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.618] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.618] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.618] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.618] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.677] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.677] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.677] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.677] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.677] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.677] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.677] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.677] [33mWARN[39m (72723): [36mcontextThread: hidden_gem read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.688] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.688] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.688] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.688] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.689] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.689] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.689] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.689] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.689] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.689] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.689] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.689] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.689] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.689] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.689] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.690] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.690] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.690] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.690] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.690] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.690] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.690] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.690] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.690] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.690] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.690] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.690] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.691] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.691] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.691] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.691] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.691] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.691] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.691] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.691] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.691] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.691] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.691] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.691] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.692] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.692] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.692] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.692] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.692] [33mWARN[39m (72723): [36mcontextThread: buddy read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.695] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.696] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.696] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.696] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.696] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.696] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.696] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.696] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.696] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.696] [33mWARN[39m (72723): [36mliveClaimRead: snapshot read threw[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.704] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.704] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.704] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.705] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.705] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.705] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.705] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.705] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.705] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.705] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.705] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.705] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.705] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:26:51.705] [33mWARN[39m (72723): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+ℹ tests 22
+ℹ suites 4
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1479.484083
