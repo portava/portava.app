@@ -1,0 +1,113 @@
+{
+  "page_content": {
+    "itemsSha256_equal": true,
+    "baseline_itemsSha256": "f90166b35c61c0388d069d7bd15f2a8d0c78bf83b13064104eb1d270acd0b85e",
+    "candidate_itemsSha256": "f90166b35c61c0388d069d7bd15f2a8d0c78bf83b13064104eb1d270acd0b85e",
+    "threads_equal": true,
+    "threads": [
+      "0:map:Place 12 \u00b7 see it on the map",
+      "1:map:Place 12 \u00b7 see it on the map",
+      "6:map:Place 8 \u00b7 see it on the map",
+      "7:map:Place 8 \u00b7 see it on the map",
+      "12:map:Place 19 \u00b7 see it on the map",
+      "13:map:Place 7 \u00b7 see it on the map",
+      "18:compass:Ask Compass about Place 1",
+      "19:compass:Ask Compass about Place 21"
+    ],
+    "items": [
+      20,
+      20
+    ],
+    "hasCursor": [
+      true,
+      true
+    ]
+  },
+  "metrics": [
+    {
+      "metric": "depth_rounds_flags_warm_limit20",
+      "baseline": 47,
+      "candidate": 35,
+      "change": -12,
+      "change_pct": -25.5
+    },
+    {
+      "metric": "depth_rounds_flags_warm_limit5",
+      "baseline": 32,
+      "candidate": 29,
+      "change": -3,
+      "change_pct": -9.4
+    },
+    {
+      "metric": "depth_rounds_flags_warm_limit40",
+      "baseline": 67,
+      "candidate": 41,
+      "change": -26,
+      "change_pct": -38.8
+    },
+    {
+      "metric": "depth_rounds_stage_off_limit20",
+      "baseline": 27,
+      "candidate": 27,
+      "change": 0,
+      "change_pct": 0.0
+    },
+    {
+      "metric": "calls_flags_warm",
+      "baseline": 272,
+      "candidate": 224,
+      "change": -48,
+      "change_pct": -17.6
+    },
+    {
+      "metric": "reads_flags_warm",
+      "baseline": 122,
+      "candidate": 74,
+      "change": -48,
+      "change_pct": -39.3
+    },
+    {
+      "metric": "writes_flags_warm",
+      "baseline": 150,
+      "candidate": 150,
+      "change": 0,
+      "change_pct": 0.0
+    },
+    {
+      "metric": "calls_flags_cold",
+      "baseline": 292,
+      "candidate": 244,
+      "change": -48,
+      "change_pct": -16.4
+    },
+    {
+      "metric": "calls_uncached_fake",
+      "baseline": 353,
+      "candidate": 269,
+      "change": -84,
+      "change_pct": -23.8
+    },
+    {
+      "metric": "reads_uncached_fake",
+      "baseline": 203,
+      "candidate": 119,
+      "change": -84,
+      "change_pct": -41.4
+    },
+    {
+      "metric": "writes_uncached_fake",
+      "baseline": 150,
+      "candidate": 150,
+      "change": 0,
+      "change_pct": 0.0
+    },
+    {
+      "metric": "issued_after_response",
+      "baseline": 0,
+      "candidate": 0,
+      "change": 0,
+      "change_pct": null
+    }
+  ],
+  "evidence_class": "structural-fake-client (exact counts; not a latency)"
+}

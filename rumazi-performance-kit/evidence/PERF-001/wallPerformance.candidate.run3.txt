@@ -1,0 +1,67 @@
+# candidate: d29bc5e742534d9ff12a0fdac88cda7ea431b5e6 + PERF-001 working tree  date 2026-12-26T14:53:53Z  node v24.16.0  load: 22.16 17.42 19.11
+# cmd: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy WALL_BENCH_DIAG=1 WALL_BENCH_LEDGER=<file> node --import tsx/esm --test src/test/wallPerformance.test.ts
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ Wall first-page performance (spec §33 / TABLE 4)
+  ✔ the benchmark measures a REAL first page, not an error path (20.353416ms)
+[bench] GET /wall?mode=for_you (first page, 150-post corpus): n=20 min=2.5ms p50=2.9ms p95=6.0ms max=7.6ms mean=3.4ms
+[bench] headroom on this machine: p50 105x, p95 83x
+  ✔ For You first page stays inside the p50/p95 ceiling (85.362208ms)
+[bench] GET /wall?mode=following (first page, 150-post corpus): n=12 min=1.5ms p50=1.8ms p95=2.0ms max=2.0ms mean=1.8ms
+  ✔ Following first page stays inside the same ceiling (27.351333ms)
+[diag] rank_events=151 feature_flags=45 posts=12 hidden_gems=11 trips=10 passport_memories=8 profiles=7 blocks=5 places=4 user_follows=3 trip_members=2 events=2 compass_user_preferences=1 wall_session_intents=1 passport_postcards=1 identity_verifications=1 user_mutes=1 post_hides=1 post_saves=1 creator_activity_scores=1 viewer_creator_fatigue=1
+[bench] GET /wall?mode=for_you: 269 supabase calls (ratchet 375)
+  ✔ one first page stays inside its recorded read ratchet (5.943167ms)
+[bench] supabase calls: limit=5 → 221, limit=40 → 317 (2.7/item, ratchet 9)
+  ✔ the per-item read slope stays at its recorded ratchet (11.535917ms)
+[bench] first page modelled at 4ms/round-trip: 243ms (cpu 2.6ms + 60 serialized round trips, counted; ratchet 110) — implies a per-round-trip budget of 8.3ms to hold 500ms. [119 calls released over the 60 rounds]
+  ✔ the first page's serialized round-trip depth stays inside its ratchet (449.957042ms)
+[perf000] uncached fake: 269 calls = 119 reads + 150 writes (0 issued after the response); writes {"rank_events":150}; threads on 8/20 items
+  ✔ PERF-000: one first page, reads counted apart from writes (12.246167ms)
+[perf000] flag cache: cold 244 calls (20 flag reads), warm 224 calls (1 flag reads); 8 pages together on an empty cache: 160 flag reads (20.0/page — 20 would mean no page shared another's read)
+  ✔ PERF-000: the flag-row cache, cold, warm and under concurrent identical misses (198.162542ms)
+[perf000] round  1: user_follows
+[perf000] round  2: trip_members
+[perf000] round  3: profiles
+[perf000] round  4: trips
+[perf000] round  5: user_follows
+[perf000] round  6: compass_user_preferences
+[perf000] round  7: wall_session_intents
+[perf000] round  8: posts
+[perf000] round  9: posts
+[perf000] round 10: profiles
+[perf000] round 11: places
+[perf000] round 12: hidden_gems
+[perf000] round 13: hidden_gems
+[perf000] round 14: profiles×2 passport_postcards identity_verifications user_follows trip_members trips
+[perf000] round 15: posts
+[perf000] round 16: places
+[perf000] round 17: blocks×2
+[perf000] round 18: user_mutes
+[perf000] round 19: profiles
+[perf000] round 20: post_hides
+[perf000] round 21: post_saves rank_events
+[perf000] round 22: blocks×2 places profiles
+[perf000] round 23: feature_flags
+[perf000] round 24: creator_activity_scores viewer_creator_fatigue
+[perf000] round 25: rank_events×150 hidden_gems posts blocks
+[perf000] round 26: places
+[perf000] round 27: events×2
+[perf000] round 28: trips posts hidden_gems passport_memories
+[perf000] round 29: trips posts hidden_gems passport_memories
+[perf000] round 30: trips posts hidden_gems passport_memories
+[perf000] round 31: trips posts hidden_gems passport_memories
+[perf000] round 32: trips posts hidden_gems passport_memories
+[perf000] round 33: trips posts hidden_gems passport_memories
+[perf000] round 34: trips posts hidden_gems passport_memories
+[perf000] round 35: trips posts hidden_gems passport_memories
+[perf000] depth, flags warm: 20-item page 35 rounds with context threads, 27 without (the stage owns 8); by limit 5/20/40 on: 29/35/41, off: 27/27/27
+  ✔ PERF-000: serialized depth with the flag cache warm, context threads on and off (1548.736375ms)
+✔ Wall first-page performance (spec §33 / TABLE 4) (2364.770542ms)
+ℹ tests 9
+ℹ suites 1
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3773.916958

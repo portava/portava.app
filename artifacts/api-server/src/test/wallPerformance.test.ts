@@ -656,6 +656,18 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
   // this corpus and this commit; none of them is a latency. WALL_BENCH_LEDGER=<file>
   // writes them as JSON so a baseline and a candidate run can be diffed.
 
+  // Shrink-only, like every ratchet in this file, and with the same small
+  // margins because the figures are exact. They sit HERE rather than in the
+  // constants at the top because docs/architecture/census-wall.md cites those
+  // lines by their literal text; the older, looser bounds (375 calls, 9 per
+  // item, depth 110) are left standing as they were and still hold.
+  /** READS (not writes) for one 20-item first page on the uncached fake. Recorded 119. */
+  const FIRST_PAGE_READS_ONLY_RATCHET = 125;
+  /** Serialized round trips for one 20-item first page with the flag-row cache warm. Recorded 35. */
+  const WARM_ROUND_TRIP_DEPTH_RATCHET = 37;
+  /** Of those, the rounds the context-thread stage owns (depth with the stage on minus off). Recorded 8. */
+  const CONTEXT_THREAD_STAGE_DEPTH_RATCHET = 9;
+
   const ledger: Record<string, unknown> = {};
   const tally = (xs: readonly string[]): Record<string, number> => {
     const out: Record<string, number> = {};
@@ -769,6 +781,13 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
       page.calls <= FIRST_PAGE_READ_RATCHET,
       `${page.calls} calls here but the ratchet above holds ${FIRST_PAGE_READ_RATCHET} — the two counts disagree`,
     );
+    // PERF-001 (recorded 119 reads, down from 203): the loop no longer gathers
+    // context facts for an item whose annotation window is already full.
+    assert.ok(
+      page.reads <= FIRST_PAGE_READS_ONLY_RATCHET,
+      `one first page issued ${page.reads} READS (writes apart), over the recorded ratchet of ` +
+        `${FIRST_PAGE_READS_ONLY_RATCHET}. See callsByTable in the ledger for which table grew.`,
+    );
   });
 
   /** Flag reads one first page still issues with the flag-row cache warm (see the case below). */
@@ -874,6 +893,16 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
     // on this corpus when it is on.
     assert.ok(on.threads > 0, "no item carries a thread with the stage on — this corpus does not exercise it");
     assert.ok(on.rounds >= off.rounds, "the page got SHALLOWER with the stage on — the two runs are not comparable");
+    assert.ok(
+      on.rounds <= WARM_ROUND_TRIP_DEPTH_RATCHET,
+      `with the flag cache warm the first page now waits on ${on.rounds} serialized round trips, over the ` +
+        `recorded ratchet of ${WARM_ROUND_TRIP_DEPTH_RATCHET}. Re-run with WALL_BENCH_DIAG=1 for the round-by-round trace.`,
+    );
+    assert.ok(
+      on.rounds - off.rounds <= CONTEXT_THREAD_STAGE_DEPTH_RATCHET,
+      `the context-thread stage now owns ${on.rounds - off.rounds} serialized round trips of a 20-item page, over the ` +
+        `recorded ${CONTEXT_THREAD_STAGE_DEPTH_RATCHET} — it is gathering for items whose window is already full, or reading in more steps.`,
+    );
 
     if (process.env.WALL_BENCH_LEDGER) {
       writeFileSync(process.env.WALL_BENCH_LEDGER, JSON.stringify({ evidenceClass: "structural-fake-client", ...ledger }, null, 2) + "\n");
