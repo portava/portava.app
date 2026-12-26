@@ -236,10 +236,16 @@ describe("Existing canonical projection and legitimate consumer controls", () =>
     assert.equal(result.people![0]!.handle, "@member1");
     assert.equal(result.people!.at(-1)!.handle, "@member19");
     assert.doesNotMatch(JSON.stringify(result), /@member20/);
-    const targets = requests.find((url) => url.pathname.endsWith("/trip_members") && url.searchParams.get("user_id")?.startsWith("in."));
+    const targets = requests.find((url) => asksForTheirRows(url));
     assert.equal(targets!.searchParams.get("user_id")!.slice(4, -1).split(",").length, 20);
   });
 });
+
+/** The read of the people that are looked at. The check of whether the viewer is on the trip now asks for rows by user as well, for the viewer alone. */
+function asksForTheirRows(url: URL): boolean {
+  const users = url.searchParams.get("user_id");
+  return url.pathname.endsWith("/trip_members") && users !== null && users.startsWith("in.") && users !== `in.(${VIEWER})`;
+}
 
 describe("Typed social roster whole-response and envelope boundary", () => {
   for (const tool of tools) {
@@ -433,7 +439,7 @@ describe("Social roster conversion preserves the existing privacy and ordering g
     const { client, requests } = clientFor(store);
     const result = await getWhosAround(client, VIEWER, new Set([MEMBER, ids[0]!]));
     assert.deepEqual(result.people.map((entry) => entry.handle), ids.slice(1, 21).map((_, index) => `@ordered${index + 1}`));
-    const targets = requests.find((url) => url.pathname.endsWith("/trip_members") && url.searchParams.get("user_id")?.startsWith("in."))!;
+    const targets = requests.find((url) => asksForTheirRows(url))!;
     assert.equal(targets.searchParams.get("user_id"), `in.(${ids.slice(1, 21).join(",")})`);
   });
 });
