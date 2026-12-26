@@ -387,7 +387,7 @@ The [scored writer](../../artifacts/api-server/src/lib/rankLog.ts#L124) and [ser
 | Remove a list entry or clear several | The deletion trigger in 4086 reconciles each affected owner and place. The API also requests the current count for its local cache. | A plain or prefixed place ID on another list keeps the save. The last removal drops it once. A collection reference alone does not count as a wishlist entry. |
 | Older databases | Only a missing reconciliation function permits the older save and delete handlers. The save handler prefers the 4355 function when available. | Server and transport errors stop reconciliation. Verify installed functions and triggers before rollout. |
 
-The concurrent save and last-copy regression cases are in `releaseContractGaps.db.test.ts`. The API callback and sorting cases are in `wishlist.test.ts` and `discoverySort.test.ts`.
+The service client verifies the 4086 checksum before sending the bookmark request. A missing migration receipt permits the older counting path. A conflicting or unreadable receipt, a partial result, a stale function cache or a lost reply leaves the committed wishlist intact and stops the count update. The capability tests cover these decisions. The concurrent save and last-copy regression cases are in `releaseContractGaps.db.test.ts`. The API callback and sorting cases are in `wishlist.test.ts` and `discoverySort.test.ts`.
 
 ### Verified behavior
 

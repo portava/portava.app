@@ -104,7 +104,7 @@ export async function trackOsmPlaceSave(
     actor: userId,
     item:  placeId,
   });
-  if (saveError && NOT_INSTALLED.has(String(saveError.code))) {
+  if (saveError && COMMUNITY_SAVE_UNAVAILABLE.has(String(saveError.code))) {
     newCount = await countOsmSaveWithout4355(svc, userId, placeId, seen, osmId);
   } else if (saveError) {
     wishlistLogger.warn({ err: saveError, osmId }, "trackOsmPlaceSave: save not recorded (non-blocking)");
@@ -412,8 +412,8 @@ router.delete("/wishlist", async (req, res) => {
 
 export default router;
 
-/** Nothing was sent or stored: the function is absent (42883, PGRST202) or its receipt is not confirmed (v2SchemaCapability). */
-const NOT_INSTALLED: ReadonlySet<string> = new Set(["42883", "PGRST202", "SCHEMA_MISSING", "SCHEMA_UNKNOWN"]);
+/** Compatibility for the community writer on databases predating bookmark reconciliation. */
+const COMMUNITY_SAVE_UNAVAILABLE: ReadonlySet<string> = new Set(["42883", "PGRST202", "SCHEMA_MISSING", "SCHEMA_UNKNOWN"]);
 
 /**
  * The same for a database without 4355. The insert still decides who counts; the count is written only over the
@@ -454,14 +454,16 @@ async function countOsmSaveWithout4355(svc: any, userId: string, placeId: string
 // A save or delete callback can arrive after another list change. The owner
 // introduced in 4086 checks the current lists under the place lock and returns
 // the count even when the deletion trigger has already removed the last save.
-// Only an absent function justifies the older sequence of separate writes.
+// Only an absent migration receipt permits the older sequence of separate writes.
 async function reconcileBookmark(svc: NonNullable<ReturnType<typeof getServiceClient>>,
   userId: string, osmId: string, details: Record<string, unknown> | null, source: string | null): Promise<boolean> {
   try {
     const { data, error } = await svc.rpc("sync_discovery_osm_bookmark", {
       p_user_id: userId, p_osm_id: osmId, p_details: details, p_source_id: source,
     });
-    if (error && NOT_INSTALLED.has(String(error.code))) return false;
+    // A missing RPC after a verified receipt can indicate a stale schema
+    // cache or an error inside the writer. Never repeat it as separate writes.
+    if (error?.code === "SCHEMA_MISSING") return false;
     if (error) wishlistLogger.warn({ err: error, osmId }, "OSM save count could not be confirmed");
     else if (typeof data === "number" && Number.isSafeInteger(data) && data >= 0) patchOsmSavedCount(osmId, data);
   } catch (err) {

@@ -1,6 +1,7 @@
 // Reviewed v2-only PostgREST names. Each entry pins the migration receipt(s)
 // required on the connected project before the service may send the operation.
 export const migrationContracts: readonly [string, string, readonly string[]][] = [
+  ["4086_sync_discovery_osm_bookmark.sql", "3d69e72ec27ed19f64196f0044819bbd85fb85a0b5ee2b226b6dfbe30540a7b6", ["sync_discovery_osm_bookmark()"]],
   ["4200_rab_booking_terms_and_occupancy.sql", "4bcc839187778d647475fb1635f295b8195c1e5346cff6e8b5a82a04f4d8a0b9", ["rent_buddy_bookings.reviewed_total_minor"]],
   ["4201_rab_scoped_inventory.sql", "7865250eaa651753c86c46219a7d942c7774854befe2ba4c1b770bec8fd5e6ad", ["rab_criteria_catalog", "rab_ingest_inventory()", "rab_inventory_batches", "rab_inventory_requests", "rab_pending_inventory()", "rab_publish_provider()", "rab_read_party_fence()"]],
   ["4202_rab_quote_consent.sql", "597f5424f34f0b857c836c6390e610b2b6b41cd4312b92371c75345c43851350", ["rab_appointment_notices", "rab_claim_appointment_notices()", "rab_quote_action()", "rab_read_inventory()", "rab_replay_quote_action()", "rab_set_turnover()", "rent_buddy_bookings.rab_accepted_version", "rent_buddy_bookings.rab_generation", "rent_buddy_bookings.rab_open_key", "rent_buddy_bookings.rab_quote_retired", "rent_buddy_bookings.rab_quote_version", "rent_buddy_bookings.rab_request_id", "rent_buddy_bookings.rab_starts_at", "rent_buddy_bookings.rab_supersedes", "rent_buddy_bookings.rab_zone"]],
