@@ -5,7 +5,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isVideoRef, derivedVideoPosterRef, VIDEO_POSTER_SUFFIX, postTileStill } from '../videoPosterRef.ts';
+import { isVideoRef, derivedVideoPosterRef, VIDEO_POSTER_SUFFIX, postTileStill, postcardStill } from '../videoPosterRef.ts';
 
 describe('isVideoRef', () => {
   it('recognises the video files the app uploads, in any case, with or without a query', () => {
@@ -47,5 +47,21 @@ describe('postTileStill', () => {
   });
   it('a text-only post has no still', () => {
     assert.deepEqual(postTileStill({ media: [], mediaUrls: [] }), { uri: null, isVideo: false });
+  });
+});
+
+describe('postcardStill', () => {
+  const item = (url: string, media_type: string, thumbnail_url: string | null = null, processing_status = 'ready') => ({ url, media_type, thumbnail_url, processing_status });
+  it('a photo postcard keeps its own address', () => {
+    assert.deepEqual(postcardStill({ mediaUrl: 'post-media/u/a.jpg', media: [item('post-media/u/a.jpg', 'image', 'post-media/u/a.t.jpg')] }), { uri: 'post-media/u/a.jpg', isVideo: false });
+    assert.deepEqual(postcardStill({ mediaUrl: null }), { uri: null, isVideo: false });
+  });
+  it('a video postcard is the poster of that very video', () => {
+    const media = [item('post-media/u/a.jpg', 'image', 'post-media/u/a.t.jpg'), item('post-media/u/v.mov', 'video', 'post-media/u/p.jpg')];
+    assert.deepEqual(postcardStill({ mediaUrl: 'post-media/u/v.mov', media }), { uri: 'post-media/u/p.jpg', isVideo: true });
+    assert.deepEqual(postcardStill({ mediaUrl: 'post-media/u/v.mov' }), { uri: 'post-media/u/v.mov.poster.jpg', isVideo: true });
+  });
+  it('a small picture of another file never stands for the video', () => {
+    assert.deepEqual(postcardStill({ mediaUrl: 'post-media/u/v.mov', media: [item('post-media/u/a.jpg', 'image', 'post-media/u/a.t.jpg')] }), { uri: 'post-media/u/v.mov.poster.jpg', isVideo: true });
   });
 });

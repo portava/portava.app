@@ -39,6 +39,7 @@
         "artifacts/api-server/src/test/passportTrustConfidenceBasis.test.ts",
         "artifacts/api-server/src/test/trustStampVerified.test.ts",
         "travel-buddy-standalone/src/components/MemoriesTab.tsx",
+        "travel-buddy-standalone/src/utils/destinationGrouping.ts",
         "travel-buddy-standalone/src/features/passport/TrustScreen.tsx",
         "travel-buddy-standalone/src/features/passport/useTrustProjection.ts",
         "travel-buddy-standalone/src/navigation/portavaRoutes.ts",
@@ -226,7 +227,8 @@
       "review20261224HideOnMap": "The app offers to hide a category or mute a topic on more cards and on the map, and its buttons fit small phones; what is read, sent and shown otherwise is unchanged. Discovery answers carry the category and hashtags that a card may hide; what is served, its order and its sources are unchanged. The Compass chat tells its cards who asks, so that they can offer to hide a category or mute a topic. It also reads who added a place, who hosts an event and an event's tags, and shows a hidden kind when the traveler names it; who may see it is unchanged. No grade moves.",
       "review20261224PressedButtons": "Repairs from pressing every button of a built app, 2026-12-24, read file by file against this census. One sheet closes before the next opens, a failed read offers another try, a hidden follower number stays hidden instead of reading 0, and journeys that cannot be opened do not look like buttons. No projection or privacy rule changed. MyWorldScreen.tsx and its test: words, states and another try after a failed read.",
       "review20261225CompassRepairs": "routes/compass.ts: saving a hidden kind or topic also answers which of them were hidden before, from the row that is read anyway. No other request, right or rating changes.",
-      "review20261225MemoryVideoCovers": "PassportHomePreviews.tsx: a memory whose file is a video shows its poster with a play mark in the preview, and the opened memory plays the video instead of handing the file to an image. The two scrolling areas keep the first tap on a button while somebody types, because the player brings a caption field. Which memories come, for whom, the five previews and the viewer actions are unchanged, and the cited lines stand where they stood. No verdict moves."
+      "review20261225MemoryVideoCovers": "PassportHomePreviews.tsx: a memory whose file is a video shows its poster with a play mark in the preview, and the opened memory plays the video instead of handing the file to an image. The two scrolling areas keep the first tap on a button while somebody types, because the player brings a caption field. Which memories come, for whom, the five previews and the viewer actions are unchanged, and the cited lines stand where they stood. No verdict moves.",
+      "review20261225PostcardVideos": "utils/destinationGrouping.ts: the picture across the top of a destination is a photo postcard, then the trip cover, then the poster of a video postcard; it could be a video file before, which an image cannot draw. How places, trips and stamps are keyed and grouped, which this census cites for the Places view, is unchanged. components/MemoriesTab.tsx: a photo put in place of a video is saved as a photo, a photo that is taken away takes its type with it, and the form asks for the stored photo through the signing every private photo uses; the views and their tabs are unchanged. components/passport/PassportHighlightsStrip.tsx: a video highlight without a recorded small picture shows the poster stored beside it, with a play mark, instead of the video file; which highlights come and how they open is unchanged. routes/passportStamps.ts: photoUrl or mediaType sent as null clears it instead of being ignored; the owner check and the stats route are unchanged. No verdict moves."
     },
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
@@ -2630,6 +2632,7 @@
         "travel-buddy-standalone/src/components/media/__tests__/MediaMoreMenu.refusal.component.test.tsx",
         "travel-buddy-standalone/src/components/media/__tests__/WatchRadialMenu.focus.component.test.tsx",
         "travel-buddy-standalone/app/destinations/[city].tsx",
+        "travel-buddy-standalone/src/utils/destinationGrouping.ts",
         "artifacts/api-server/src/compass/CompassMediaContext.ts",
         "artifacts/api-server/src/lib/crowdFlowProducer.ts",
         "artifacts/api-server/src/lib/mediaAccess.ts",
@@ -3508,7 +3511,7 @@
         "travel-buddy-standalone/src/components/media/__tests__/MediaMoreMenu.refusal.component.test.tsx": "920d6ed8980cedee3578bf3022f72fe6e9c7b0fc",
         "artifacts/api-server/src/test/postcards.test.ts": "addd597625c8335176bb9a61ebfe1277ebfcfd20",
         "travel-buddy-standalone/src/components/media/__tests__/WatchRadialMenu.focus.component.test.tsx": "c06b9e0eb48b6dd3b37a0748b61886d20199fbd3",
-        "travel-buddy-standalone/app/destinations/[city].tsx": "808a993a620ea7e561cb322761805e9b2c15f79a",
+        "travel-buddy-standalone/app/destinations/[city].tsx": "65dbe7b81d1437f2d1a238df3597b15014a16b11",
         "travel-buddy-standalone/src/services/media/__tests__/storyForeground.component.test.ts": "d2d3e8ec7b291ddd0d6d3db20e8475691f3dbb3e",
         "travel-buddy-standalone/src/services/media/postcardForeground.ts": "2f57da6381c761c6b2f1099ea9ee32ae8994e6a8",
         "travel-buddy-standalone/src/services/media/publicationCheckpoint.ts": "5d3e7ce2677f58852c3b0a0ba9ac6a064d99eea6",
@@ -3780,7 +3783,8 @@
       "review20261225CompassRepairs": "routes/compass.ts: saving a hidden kind or topic also answers which of them were hidden before, from the row that is read anyway. No other request, right or rating changes.",
       "review20261225HighlightOwner": "The file of a highlight asks the gate of the highlight's page, and that gate now holds the question about the owner's account itself; the answer for the file is the same as before the two changes were joined. No verdict moves.",
       "review20261225StoryMemoryOwnerAndFile": "lib/mediaAccess.ts: the file of a story is opened by the rule of the story's page, the file of a memory by the rule of the memory's page, without a photo its owner has hidden. Moderation, blocks, the attachment of a post, messages, covers and generated pictures are decided as before; a post that was taken down or deleted still closes its photo. routes/stories.ts also asks for the owner's account, and a person who only holds the record of an ended trip is no crew. ownedFilesWorld.ts models the joined read of a photo with its memory. highlightFileAudience.test.ts: one expectation follows, a story for the circle opens for the circle. No cited line moved and no verdict changes.",
-      "review20261225MemoryVideoCovers": "app/destinations/[city].tsx: a memory whose file is a video shows the poster stored beside that video, with a play mark, or the marked grey tile without one; it handed the video file to an image before. The poster goes through the same signing as every other picture, so nobody sees more than before. The postcard list of this page, which the census names, is unchanged. No verdict moves."
+      "review20261225MemoryVideoCovers": "app/destinations/[city].tsx: a memory whose file is a video shows the poster stored beside that video, with a play mark, or the marked grey tile without one; it handed the video file to an image before. The poster goes through the same signing as every other picture, so nobody sees more than before. The postcard list of this page, which the census names, is unchanged. No verdict moves.",
+      "review20261225PostcardVideos": "app/destinations/[city].tsx and utils/destinationGrouping.ts: a postcard whose file is a video shows its recorded poster, or the one stored beside it, with a play mark, and the picture across the top is never a video file; this follows review20261225MemoryVideoCovers, which had left the postcard list as it was. A postcard without a cover still reads as no picture, as the table of readers says. lib/media/videoPosterRef.ts: one small function added at the end, the cited one stands where it stood. The posts of a recap, a hashtag and a place and the archived highlights follow the same rule: a video is its poster with a play mark, a photo is drawn as before. Posters go through the same signing as every other picture. No verdict moves."
     },
     {
       "census": "census-sensing.md",
