@@ -15263,7 +15263,7 @@ kept everywhere, as mapPublicPost keeps them.
   - `locationName` becomes null; city and country stay, as on the post itself. Since 2026-12-26 a post near a hidden gem withholds its venue here too, as its own page does (`gemPostTest`; D6).
   - It fails closed: an unreadable posts read withholds every venue (D3; since 2026-12-26 the whole postcard, as for any post that is not out for everybody), and
     a postcard whose post row is missing is withheld (D1).
-  - The owner's wall keeps every venue (D2). Since 2026-12-26 the text of a card is its post's text as it is now, for the owner too, so the posts are read for that (`lib/postcardRelease.ts`).
+  - The owner's wall keeps every venue (D2). Since 2026-12-26 the text of a card is its post's text as it is now, for the owner too, so the posts are read for that.
 - The other postcard readers were read and need nothing:
   - the Wall's postcard loader is covered by 2 above;
   - Media's "View in Passport" action and the ranking loader read status and
