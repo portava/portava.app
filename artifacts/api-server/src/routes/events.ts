@@ -8283,3 +8283,31 @@ function draftCoverRefused(cover: unknown, host: string, stored?: unknown): bool
   if (cover === undefined || cover === null) return false;
   return typeof cover !== "string" || namesAnotherPersonsFile(cover, host, typeof stored === "string" ? stored : null);
 }
+
+/**
+ * Whether the event's page shows this person its cover, for the file check (lib/mediaAccess.ts), which asks here and has no rule of
+ * its own for it. `ev` is the whole row, because the page's rule decides which columns count. Throws when that could not be read.
+ *
+ * While an event is not public, "Show cover image to non-members" is its host's own switch (app/events/create). With it off the cover
+ * is for whoever takes part, as routes/mediaFile.ts isHeaderPrivate has it for a drawn cover: host, co-host, moderator, going or maybe.
+ */
+export async function eventPageShowsCover(sc: any, ev: any, userId: string): Promise<boolean> {
+  if (!await opensForReader(sc, ev, userId)) return false;
+  const may = await checkEventEligibility(sc, ev, userId);
+  if (!may.ok && may.unavailable) throw new EventAccessUnavailableError("eligibility", may.message);
+  if (!may.ok) return false;
+  return ev.visibility === "public" || ev.show_header_publicly !== false || await takesPart(sc, ev.id, userId, ["host", "co_host", "moderator"]);
+}
+
+/** The same for the event's photos and the pictures in its posts, which the event shows to whoever takes part (GET /events/:id/media, /posts). */
+export async function eventShowsPhotos(sc: any, ev: any, userId: string): Promise<boolean> {
+  return await opensForReader(sc, ev, userId) && await takesPart(sc, ev.id, userId, ["host", "co_host"]);
+}
+
+/** Somebody with one of these roles at the event, or who said "going" or "maybe". */
+async function takesPart(sc: any, eventId: string, userId: string, roles: readonly string[]): Promise<boolean> {
+  if (roles.includes(await getEventRole(sc, eventId, userId) ?? "")) return true;
+  const { data, error } = await sc.from("event_rsvps").select("status").eq("event_id", eventId).eq("user_id", userId).maybeSingle();
+  if (error) throw new EventAccessUnavailableError("event_rsvps", error);
+  return ["going", "maybe"].includes(data?.status ?? "");
+}

@@ -13,8 +13,8 @@ import { filterCurrentPostAuthors } from './postAuthorAudience.js';
  * (owner, blocks fail-closed, visibility, membership).
  *
  * DENY BY DEFAULT: an object nothing references (orphan/unknown) is denied.
- * A story, a highlight and a memory open their file to exactly the people their
- * own page opens to: this module asks the page's rule and has no copy of it.
+ * A story, a highlight, a memory, an event, a gem and a trip open their file to the
+ * people their own page shows it to: this module asks the page's rule and has no copy of it.
  * Anything it has no rule for is denied rather than guessed at.
  *
  * Used by GET /api/media/file/* which serves a 302 to a short-lived
@@ -297,10 +297,10 @@ async function ownerDeletedThisStory(
     if (stories.length === 0) return false; // not story media at all
     // Inside the disclosed recovery window the owner keeps their bytes: the
     // archive's Deleted tab shows them what they are about to restore. Once it closes they do not, whether or
-    // not the hourly job has reached the row — unless the photo is still theirs in another story, as a highlight or in a memory, which stays.
+    // not the hourly job has reached the row — unless the photo is still theirs in another story, as a highlight, in a memory or as a picture of something else they show (pictureOpens), which stays.
     const config = resolveStoryRetentionConfig();
     if (stories.some((story) => story.state !== "deleted" || retentionDatesFor(story, config).recoverable)) return false;
-    return !(await ownerKeepsHighlight(sc, viewerId, urlForms, { bucket, path })) && (await memoriesOfFile(sc, viewerId, urlForms, OWN_MEMORY_STATES, { bucket, path })).length === 0 && (await passportMemoriesOfFile(sc, viewerId, urlForms, { bucket, path })).length === 0;
+    return !(await ownerKeepsHighlight(sc, viewerId, urlForms, { bucket, path })) && (await memoriesOfFile(sc, viewerId, urlForms, OWN_MEMORY_STATES, { bucket, path })).length === 0 && (await passportMemoriesOfFile(sc, viewerId, urlForms, { bucket, path })).length === 0 && !(await pictureOpens(sc, viewerId, viewerId, urlForms, { bucket, path }));
   } catch (err) {
     noteLookupFailure("owner deleted-story", err, { bucket, path });
     return true;
@@ -796,7 +796,7 @@ async function decide(
       })) return true;
     }
   } catch { /* fall through */ }
-  if (owner === viewerId) return false; // their stories, highlights and memories were asked in ownerDeletedThisStory
+  if (owner === viewerId) return false; // their stories, highlights, memories and other pictures were asked in ownerDeletedThisStory
   // 3d. Story media — whoever may open the story may open its file, by the rule
   //     of the story's own page (checkStoryAccess; storyOpens, at the tail).
   let storyRefuses = false; if (owner) try {
@@ -847,10 +847,10 @@ async function decide(
       // saved a story as a Highlight and deletes the story keeps the Highlight,
       // with its photo. Restoring a deleted story or posting it again takes the
       // word `saved` off the row as well, and says nothing about the Highlight
-      // either. The Highlight alone: `storyRefuses` ends it after 3e, as before.
+      // either. What else may still open the file is asked before `storyRefuses` ends it, below 3e.
       //
-      // Not for one a moderator removed: neither a Highlight nor a cover opens
-      // that file.
+      // Not for one a moderator removed: neither a Highlight nor anything else
+      // opens that file.
       const allRead = rows.length < STORY_ROW_CAP;
       if (rows.some((story) => story.state === "removed") || (!allRead && await hasRemovedStory(sc, owner, urlForms, { bucket, path }))) return false;
       for (const story of rows) if (story.state !== "saved" && await storyOpens(sc, story, viewerId, { bucket, path })) return true;
@@ -874,14 +874,14 @@ async function decide(
   //
   //     A highlight that does not open the file to this viewer says nothing
   //     about the owner's other uses of it. Another highlight may open it
-  //     (highlightOpens, at the tail, asks each one), and so may a memory
-  //     (memoryOpens) and 3f. When nothing does, §4 denies.
+  //     (highlightOpens, at the tail, asks each one), and so may a memory (memoryOpens),
+  //     an event, a gem or a Buddy listing (pictureOpens) and 3f. When nothing does, §4 denies.
   if (owner) try {
     if (await highlightOpens(sc, owner, viewerId, urlForms, { bucket, path })) return true;
   } catch (err) { noteLookupFailure("3e highlight decision", err, { bucket, path }); /* fall through */ }
-  if (owner && await memoryOpens(sc, owner, viewerId, urlForms, { bucket, path })) return true; if (storyRefuses) return false; // 3d: a story that does not show its file leaves the decision to a highlight or a memory, and to nothing else
-  // 3f. Trip cover (user-uploaded) — trip member (owner handled above).
-  //     Only a trip of the file's owner opens it, or one they organised before
+  if (owner && (await memoryOpens(sc, owner, viewerId, urlForms, { bucket, path }) || await pictureOpens(sc, owner, viewerId, urlForms, { bucket, path }))) return true; if (storyRefuses) return false; // 3d: a story that does not show its file leaves the decision to the owner's other uses of it, and not to the cover of a trip
+  // 3f. Trip cover (user-uploaded) — trip member, or shown to them by the trip's page or an
+  //     invitation. Only a trip of the file's owner opens it, or one they organised before
   //     they handed it over (tripCoverOpens, at the tail). Any other trip that
   //     names the file is no match, and 3g still decides. Not for a generated
   //     image: 3g alone decides that, from the trip, event or place it was made
@@ -1047,7 +1047,7 @@ export async function mediaAccessDeadline(
     if (stories.length === 0) return null; // not story media — no story boundary applies
     if ((data as any[]).length >= STORY_ROW_CAP) return Date.now(); // the one that ends first may be among those that were not read
     // Of several, the first to end of those that run. One that runs longer may be for other people, and whoever may open that one asks again.
-    const story = stories.sort(firstToEnd)[0]; const ended = async (at: number) => (owner && await memoryOpens(sc, owner, viewerId, urlForms, { bucket, path }) ? null : at); // what is over ends nothing while a memory shows the photo to this viewer
+    const story = stories.sort(firstToEnd)[0]; const ended = async (at: number) => (owner && (await memoryOpens(sc, owner, viewerId, urlForms, { bucket, path }) || await pictureOpens(sc, owner, viewerId, urlForms, { bucket, path })) ? null : at); // what is over ends nothing while a memory, an event, a gem or a Buddy listing shows the photo to this viewer
     // A saved story has been promoted into a Highlight and is governed by the
     // Highlight's own expiry, not the story's 24h window. That sentence used to
     // sit above `return null`, which governed it by nothing: the token kept the
@@ -1165,8 +1165,8 @@ async function originalOfRecordedVariant(
 const TRIP_COVER_ROW_CAP = 25;
 
 /**
- * Whether `viewerId` may see this file as a trip cover: they are on a trip that
- * uses it AND that trip is the file owner's.
+ * Whether `viewerId` may see this file as a trip cover: they are on a trip that uses it,
+ * or it is shown to them from outside (coverShownOutside), AND that trip is the file owner's.
  *
  * An organiser can hand a trip over (migration 4291), which changes
  * `trips.owner_id` and leaves the cover where the first organiser uploaded it.
@@ -1185,27 +1185,27 @@ async function tripCoverOpens(
   urlForms: string[],
   where: { bucket: string; path: string },
 ): Promise<boolean> {
-  const tripsWithCover = async (owner: string | null): Promise<Array<{ id: string; owner_id: string }>> => {
-    let query = sc.from("trips").select("id, owner_id").in("cover_url", urlForms);
+  const tripsWithCover = async (owner: string | null): Promise<CoveredTrip[]> => {
+    let query = sc.from("trips").select("id, owner_id, visibility, status, end_date, timezone, show_header_publicly").in("cover_url", urlForms);
     if (owner) query = query.eq("owner_id", owner);
     const { data, error } = await query.order("created_at", { ascending: true }).limit(TRIP_COVER_ROW_CAP);
     noteLookupFailure("3f trips.cover_url", error, where);
-    return error ? [] : ((data ?? []) as Array<{ id: string; owner_id: string }>);
+    return error ? [] : ((data ?? []) as CoveredTrip[]);
   };
   const onAnyOf = async (tripIds: string[]): Promise<boolean> => {
     for (const tripId of new Set(tripIds)) if (await isTripMember(sc, tripId, viewerId)) return true;
     return false;
   };
 
-  if (await onAnyOf((await tripsWithCover(fileOwner)).map((t) => t.id))) return true;
+  const own = await tripsWithCover(fileOwner); if (await onAnyOf(own.map((t) => t.id))) return true;
   if (!fileOwner) return false;
-
-  const ofOthers = (await tripsWithCover(null)).filter((t) => t.owner_id !== fileOwner).map((t) => t.id);
+  if (await coverShownOutside(sc, fileOwner, viewerId, own, where)) return true;
+  const ofOthers = (await tripsWithCover(null)).filter((t) => t.owner_id !== fileOwner);
   if (ofOthers.length === 0) return false;
   // The offer is about the trip. The file counts only when the same history does
   // not show another cover at that time (lib/mediaPathOwnership.ts).
-  for (const tripId of ofOthers) {
-    if (await isTripMember(sc, tripId, viewerId) && await leftAsCoverAtHandover(sc, tripId, fileOwner, urlForms)) return true;
+  for (const trip of ofOthers) {
+    if ((await isTripMember(sc, trip.id, viewerId) || await coverShownOutside(sc, fileOwner, viewerId, [trip], where)) && await leftAsCoverAtHandover(sc, trip.id, fileOwner, urlForms)) return true;
   }
   return false;
 }
@@ -1347,3 +1347,130 @@ export async function authorizeReviewPhoto(sc: SupabaseClient, viewerId: string,
   if (retainedObjectPath(path) || !isExactObjectPath(bucket, path)) return false;
   return await mediaAccountAllowsAccess(sc, viewerId) && await decide(sc, viewerId, bucket, path, true);
 }
+
+// ── Pictures of events, gems and Buddy listings, asked between 3e and 3f ─────
+/** Rows read per question and file, the newest first. */
+const PICTURE_ROW_CAP = 25;
+type PictureQuestion = (sc: SupabaseClient, owner: string, viewerId: string, urlForms: string[], where: Record<string, unknown>) => Promise<boolean>;
+
+/**
+ * Whether something else the file's owner made shows this picture to `viewerId`: an event, a gem or their Buddy listing.
+ *
+ * Each is found BY the address of the file, so only what the OBJECT's owner made is asked for, as in 3d and 3e: another person's
+ * row with this address opens nothing. Then the rule of its own page decides, which also closes what was called off, taken out,
+ * removed or deleted. An owner whose account is closed shows nobody a picture, and a read that fails opens nothing.
+ */
+async function pictureOpens(sc: SupabaseClient, owner: string, viewerId: string, urlForms: string[], where: Record<string, unknown>): Promise<boolean> {
+  const ask = async (kind: string, shows: PictureQuestion): Promise<boolean> => {
+    try { return await shows(sc, owner, viewerId, urlForms, where); } catch (err) { noteLookupFailure(kind, err, where); return false; }
+  };
+  const answers = await Promise.all([ask("event cover", eventCoverShows), ask("event photo", eventPhotoShows), ask("gem", gemShows), ask("Buddy listing", buddyListingShows)]);
+  return answers.includes(true) && (await askOwners(sc, viewerId, [owner], undefined, "shared picture")).isOpen(owner);
+}
+
+/** The cover of an event they host, or of one where they are co-host and put it there themselves: the role alone is no proof (lib/sharedCover.ts). */
+async function eventCoverShows(...[sc, owner, viewerId, urlForms, where]: Parameters<PictureQuestion>): Promise<boolean> {
+  const own = await sc.from("events").select("*").eq("host_id", owner).in("cover_url", urlForms).order("created_at", { ascending: false }).limit(PICTURE_ROW_CAP);
+  noteLookupFailure("event covers", own.error, where);
+  if (await anyEventShows(sc, own.data ?? [], owner, viewerId, "eventPageShowsCover")) return true;
+
+  const named = await sc.from("events").select("*").in("cover_url", urlForms).order("created_at", { ascending: false }).limit(PICTURE_ROW_CAP);
+  noteLookupFailure("event covers of others", named.error, where);
+  const ofOthers = (named.data ?? []).filter((ev) => ev.host_id !== owner);
+  if (ofOthers.length === 0) return false;
+  const { COHOST_COVER_ACTION } = await import("./sharedCover.js");
+  const set = await sc.from("event_activity_log").select("event_id").eq("actor_id", owner).eq("action", COHOST_COVER_ACTION).in("event_id", ofOthers.map((ev) => ev.id));
+  noteLookupFailure("event cover set by a co-host", set.error, where);
+  const theirs = new Set((set.data ?? []).map((row) => row.event_id));
+  return anyEventShows(sc, ofOthers.filter((ev) => theirs.has(ev.id)), owner, viewerId, "eventPageShowsCover");
+}
+
+/** A photo they added to an event, or a picture in a post of theirs there. */
+async function eventPhotoShows(...[sc, owner, viewerId, urlForms, where]: Parameters<PictureQuestion>): Promise<boolean> {
+  const [photos, posts] = await Promise.all([
+    sc.from("event_media").select("event_id").eq("uploader_id", owner).in("media_url", urlForms).order("created_at", { ascending: false }).limit(PICTURE_ROW_CAP),
+    sc.from("event_posts").select("event_id").eq("author_id", owner).overlaps("media_urls", urlForms).order("created_at", { ascending: false }).limit(PICTURE_ROW_CAP),
+  ]);
+  noteLookupFailure("event photos", photos.error, where);
+  noteLookupFailure("event posts", posts.error, where);
+  const ids = [...new Set([...(photos.data ?? []), ...(posts.data ?? [])].map((row) => row.event_id))];
+  if (ids.length === 0) return false;
+  const { data, error } = await sc.from("events").select("*").in("id", ids);
+  noteLookupFailure("events of a photo", error, where);
+  return anyEventShows(sc, data ?? [], owner, viewerId, "eventShowsPhotos");
+}
+
+/**
+ * Whether one of these events, read as whole rows, shows its picture to this person. As in 3a and 3g, not where one of the two
+ * has hidden the other at that event. The rule is imported late for the reason above (highlightOpens).
+ */
+async function anyEventShows(sc: SupabaseClient, events: any[], owner: string, viewerId: string, rule: "eventPageShowsCover" | "eventShowsPhotos"): Promise<boolean> {
+  if (events.length === 0) return false;
+  const shows = (await import("../routes/events.js"))[rule];
+  for (const ev of events) {
+    if (await shows(sc, ev, viewerId) && await authorizeMediaContext(sc, viewerId, owner, { contextType: "event", contextId: String(ev.id) })) return true;
+  }
+  return false;
+}
+
+/** The picture of a gem they submitted: who may open the gem, and whether the place it is linked to is shown at all. */
+async function gemShows(...[sc, owner, viewerId, urlForms, where]: Parameters<PictureQuestion>): Promise<boolean> {
+  const { GEM_DOOR_COLUMNS, gemPageDoor } = await import("../services/hiddenGems/gemDoor.js");
+  const { data, error } = await sc.from("hidden_gems").select(`${GEM_DOOR_COLUMNS}, canonical_place_id`)
+    .eq("submitted_by", owner).in("image_url", urlForms).order("created_at", { ascending: false }).limit(PICTURE_ROW_CAP);
+  noteLookupFailure("gems", error, where);
+  if (!data?.length) return false;
+  const { applyGemPrivacy } = await import("../services/hiddenGems/HiddenGemPrivacyGuard.js");
+  for (const gem of data) {
+    const { refusal, viewer } = await gemPageDoor(sc, gem, viewerId);
+    if (refusal === null && await applyGemPrivacy(gem, sc, viewer) !== null) return true;
+  }
+  return false;
+}
+
+/** The cover, the gallery or the intro video of their Buddy listing, while the marketplace shows it: listed by them, and not held back by staff. */
+async function buddyListingShows(...[sc, owner, viewerId, urlForms, where]: Parameters<PictureQuestion>): Promise<boolean> {
+  const { data, error } = await sc.from("rent_buddy_profiles").select("status, admin_status, cover_photo_url, gallery_urls, intro_video_url").eq("user_id", owner).limit(1);
+  noteLookupFailure("Buddy listings", error, where);
+  return (data ?? []).some((listing) => (viewerId === owner || (listing.status === "active" && listing.admin_status === "active"))
+    && [listing.cover_photo_url, listing.intro_video_url, ...(listing.gallery_urls ?? [])].some((url) => urlForms.includes(url)));
+}
+
+/** What 3f reads of a trip: what the rule of its page needs, and whether its organizer shows the cover to people outside. */
+type CoveredTrip = ListedTrip & { show_header_publicly?: boolean | null };
+
+/**
+ * 3f, for somebody who is not on the trip now: whether one of these trips shows them its cover.
+ *
+ * Its page does (GET /trips/:tripId) for whoever keeps the record of a trip that is over, and for a visitor when the organizer
+ * shows the cover to people outside. Not while the trip is a draft or was cancelled: then it is in no list for a visitor. An
+ * invitation shows it too, with the same switch: "When off, non-members see a generic placeholder instead of your cover photo"
+ * (app/trip/edit.tsx), and whoever is invited is no member yet.
+ */
+async function coverShownOutside(sc: SupabaseClient, fileOwner: string, viewerId: string, trips: CoveredTrip[], where: Record<string, unknown>): Promise<boolean> {
+  if (trips.length === 0) return false;
+  const opened = await openTrips(sc, viewerId, trips);
+  const forOutside = trips.filter((t) => t.show_header_publicly === true);
+  const shown = trips.some((t) => opened.get(t.id) === "record")
+    || forOutside.some((t) => opened.get(t.id) === "visitor" && !["draft", "cancelled"].includes(t.status ?? ""))
+    || await isInvitedToOneOf(sc, viewerId, forOutside, where);
+  return shown && (await askOwners(sc, viewerId, [fileOwner], undefined, "trip cover")).isOpen(fileOwner);
+}
+
+/** Whether an invitation to one of these trips waits for this person's answer, as their list of invitations has it (GET /me/trip-invites/pending). */
+async function isInvitedToOneOf(sc: SupabaseClient, viewerId: string, trips: CoveredTrip[], where: Record<string, unknown>): Promise<boolean> {
+  const ahead = trips.filter((t) => t.owner_id && t.owner_id !== viewerId && !tripHasEnded(t));
+  if (ahead.length === 0) return false;
+  const [{ data, error }, blocked] = await Promise.all([
+    sc.from("trip_members").select("trip_id, role, status").eq("user_id", viewerId).eq("role", "invited").in("trip_id", ahead.map((t) => t.id)),
+    fetchBlockedSet(sc, viewerId),
+  ]);
+  noteLookupFailure("3f invitations", error, where);
+  if (error || blocked === null) return false;
+  const invitedTo = new Set((data ?? []).filter(isPendingTripInvite).map((row) => row.trip_id));
+  return ahead.some((t) => invitedTo.has(t.id) && !blocked.has(t.owner_id!));
+}
+
+import { openTrips, type ListedTrip } from "../domain/trips/policies/tripView.js";
+import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
+import { isPendingTripInvite } from "../domain/trips/invariants/tripMembership.js";
