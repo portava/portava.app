@@ -31,7 +31,7 @@ import { sendError } from "../lib/http.js";
 import { requireAdmin } from "../lib/requireAdmin.js";
 import { listMemoryMediaBindings, reconcileMemoryMediaBinding, MemoryMediaBindingConflict } from "../services/memory/memoryMediaBinding.js";
 import { resolveStoragePath } from "../lib/storagePath.js";
-import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js"; import { syncPostPlace } from "../lib/places/postPlace.js";
+import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js"; import { syncPostPlace } from "../lib/places/postPlace.js"; import { notifyPostApproved } from "../services/notifications/postDecisionNotifier.js";
 import { logModerationAction, checkContentReportLink } from "../lib/moderationAudit.js"; import { UNRESOLVED_REPORT_STATUSES, exactListCount, listTotalRefusal, parseLegacyReportStatusFilter, parseListPage } from "../lib/moderationCounts.js"; import { moveLegacyReport, LEGACY_REPORT_CLOSE_READ } from "../lib/legacyReportClose.js";
 import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js"; import { BEFORE_REVIEW_COLUMNS, draftColumns, hiddenByModerator, isUnderReview, stateBeforeReview, tellAuthorPostTakenDown, UNDER_REVIEW, type PostState } from "../lib/postRejection.js";
 
@@ -766,7 +766,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
         { target: "post", target_type: "post", target_id: id, previous_post_status: decision.was, ...link.metadata },
       );
       if (!audit.ok) { sendError(res, "db_error", `Audit write failed: ${audit.error}`, { exposeDetail: true }); return; }
-      auditOutcome = "recorded"; if (action === "reject") authorTold = await tellAuthorPostTakenDown(sc, { id, authorId: ownerId }, reason, req.log);
+      auditOutcome = "recorded"; if (action === "reject") authorTold = await tellAuthorPostTakenDown(sc, { id, authorId: ownerId }, reason, req.log); else if (action === "approve" && decision.was !== decision.is && ownerId !== userId) await notifyPostApproved(sc, { id, authorId: ownerId }, decision.is, req.log);
     }
 
   } else if (target === "post_media" && action === "delete") {

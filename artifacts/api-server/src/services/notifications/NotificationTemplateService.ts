@@ -1409,3 +1409,20 @@ for (const notice of [
     body: ({ interest }) => `It matches your interest in ${interest}. Take a look at the details.`,
     actionUrl: ({ id }) => `/event/${id}` }),
 ]) { TEMPLATES.push(notice); TEMPLATE_MAP.set(notice.eventType, notice); }
+
+// A moderator approved a post (postDecisionNotifier.ts). Filed under `pulse`, not `admin`: quiet hours and a switched-off push hold. Appended to preserve all existing template indexes.
+const POST_NOW: Record<string, string> = {
+  published: 'is out now.', pending_location_exit: 'goes out once you have left the place.', pending_delay: 'goes out at its time.',
+  draft: 'is your draft again.', canceled: 'stays cancelled. You can post it again.',
+};
+for (const approval of [
+  tpl({
+    eventType: 'pulse.post_approved',
+    category: 'pulse',
+    defaultPriority: 'normal',
+    defaultChannels: ['in_app', 'push'],
+    title: () => 'Your post was approved',
+    body: ({ preview, state }) => `${preview ? `“${preview}”` : 'Your post'} ${POST_NOW[state ?? ''] ?? 'was looked at, and nothing is wrong with it.'}`,
+    actionUrl: ({ postId, state }) => (state?.startsWith('pending_') || state === 'canceled' ? '/pending-posts' : `/post/${postId}`),
+  }),
+]) { TEMPLATES.push(approval); TEMPLATE_MAP.set(approval.eventType, approval); }

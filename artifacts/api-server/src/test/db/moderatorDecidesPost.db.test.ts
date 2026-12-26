@@ -646,6 +646,22 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
     await assertOthersSee(ids, []);
   });
 
+  it("the author is told that a review ended well, once, and what becomes of the post", async () => {
+    const news = async (id: string) => (await db.query<{ body: string; action_url: string }>(`SELECT body, action_url FROM public.notifications WHERE user_id = ${lit(author.id)} AND source_id = ${lit(id)} AND event_type = 'pulse.post_approved' ORDER BY created_at`)).map((n) => [n.body.replace(/^“.*” /, ""), n.action_url]);
+    const cases: Array<[string, string, string]> = [
+      [await posted(), "is out now.", "/post/"], [await waiting(), "goes out once you have left the place.", "/pending-posts"], [await draft(), "is your draft again.", "/post/"],
+    ];
+    for (const [id, text, link] of cases) {
+      await decided(id, "approve"); // nothing was held, so there is nothing to tell
+      assert.deepEqual(await news(id), []);
+      for (const held of ["flag", "reject"] as const) { await decided(id, held); await decided(id, "approve"); await decided(id, "approve"); }
+      const said = [text, link === "/post/" ? link + id : link];
+      assert.deepEqual(await news(id), [said, said]);
+    }
+    const stored = JSON.stringify(await db.query(`SELECT * FROM public.notifications WHERE event_type = 'pulse.post_approved'`));
+    assert.equal(stored.includes(moderator.id), false, "not who decided");
+  });
+
   it("CONTROL: a draft that nobody decided about does go out, by itself or when its author publishes it", async () => {
     const itself = await draft(), pressed = await draft({ deferPublication: true });
     assert.deepEqual([await postcard(itself), await postcard(pressed)], [DRAFT, { ...DRAFT, publishesItself: false }]);
