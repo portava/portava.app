@@ -16,7 +16,7 @@
 --   seller_tax_records     what tax rules need about a Buddy, apart from their public page, the tax number sealed by the server
 --
 -- NOTHING IS TAKEN OUT while `retention_execution_enabled` is off. retention_apply() asks for the switch and for every proof
--- itself, in the same transaction, and knows only the five things that it may do. No record about money is among them.
+-- itself, in the same transaction, and knows only the few things that it may do. No record about money is among them.
 -- Rollback: records_and_requests.rollback.sql.
 BEGIN;
 SET LOCAL lock_timeout = '3s';

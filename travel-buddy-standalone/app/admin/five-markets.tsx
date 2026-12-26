@@ -26,7 +26,8 @@ type Values = Record<string, string>;
 interface Ask { title: string; what: string; least: number; label: string; fields?: readonly Field[]; danger?: boolean; run: (words: string, values: Values) => Promise<AdminApiResult<true>>; done: string }
 const MARKET_CODES = Object.keys(MARKET_NAMES), PERSON: Field = { key: 'userId', label: 'Number of the account', least: 36 }, COUNTRY: Field = { key: 'market', label: 'Country', least: 2, options: MARKET_CODES };
 const whole = (text: string | undefined) => (/^\d{1,3}$/.test((text ?? '').trim()) ? Number(text) : 0), list = (text: string | undefined) => (text ?? '').split(/[\s,]+/).filter(Boolean);
-const HELD_IN = ['moderation_reports', 'reports', 'messages', 'posts', 'media_assets', 'events', 'rent_buddy_bookings', 'rent_buddy_booking_payments'] as const;
+/** The words the server knows for them (routes/privacyRequests.ts). */
+const HELD_IN = ['member_reports', 'older_reports', 'messages', 'posts', 'uploads', 'events', 'bookings', 'payments'] as const;
 
 export default function FiveMarketsScreen() {
   const pending = useRequireAdmin(), { isAuthed, role } = useSession(), scope = usePrivateSurfaceKey(), insets = useSafeAreaInsets();

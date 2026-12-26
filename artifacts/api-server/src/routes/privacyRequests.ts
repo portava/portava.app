@@ -83,11 +83,13 @@ router.get('/admin/legal-holds', asyncHandler(async (req, res) => {
   if (error) { sendError(res, 'db_error', error.message); return; }
   const now = Date.now(); res.json({ holds: (data as any[]).filter(row => Date.parse(row.expires_at) > now).map(({ release_asked_by, ...row }) => ({ ...row, release_asked: release_asked_by !== null, release_asked_by_me: release_asked_by === admin.userId, review_overdue: Date.parse(row.review_due_at) <= now })) });
 }));
+/** What can be held, in words for the page of the team. The names of the tables stay here. */
+const HOLDABLE: Readonly<Record<string, string>> = { member_reports: 'moderation_reports', older_reports: 'reports', messages: 'messages', posts: 'posts', uploads: 'media_assets', events: 'events', bookings: 'rent_buddy_bookings', payments: 'rent_buddy_booking_payments' };
 const holdSchema = z.object({ table: z.string().max(60), recordIds: z.array(uuid).min(1).max(200), kind: z.enum(['preservation_request', 'order', 'claim', 'duty']), market: z.enum(MARKETS), legalReason: z.string().trim().min(20).max(2000), reference: z.string().trim().min(3).max(300), ownerName: z.string().trim().min(2).max(200), days: z.number().int().min(1).max(730) });
 router.post('/admin/legal-holds', asyncHandler(async (req, res) => {
   const admin = await requireAdmin(req, res); if (!admin) return;
   const parsed = holdSchema.safeParse(req.body); if (!parsed.success) { sendError(res, 'invalid_payload', parsed.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; ')); return; }
-  const { table, recordIds, kind, market, legalReason, reference, ownerName, days } = parsed.data;
+  const { recordIds, kind, market, legalReason, reference, ownerName, days } = parsed.data, table = HOLDABLE[parsed.data.table] ?? parsed.data.table;
   const { data, error } = await admin.sc.rpc('legal_hold_place', { p: { table_name: table, record_ids: recordIds, kind, market, legal_reason: legalReason, reference, owner_id: admin.userId, owner_name: ownerName, days } });
   if (error) { refused(res, error); return; }
   res.status(201).json({ id: data, filesMissing: await copyFilesOfHold(admin.sc, data, table, recordIds) });

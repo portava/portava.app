@@ -5906,10 +5906,10 @@
         "artifacts/api-server/src/test/db/proposals/market_sellers.rollback.sql": "96faeaecaf8e929d2b24b6def7dc3852e22c6890",
         "artifacts/api-server/src/test/db/proposals/market_sellers.sql": "2d42eabe98adba13d007ab044eda1af0f2e4ae07",
         "artifacts/api-server/src/test/db/proposals/records_and_requests.rollback.sql": "49206c01cdafdcde38916909cd4d594ee14a1a1a",
-        "artifacts/api-server/src/test/db/proposals/records_and_requests.sql": "e9256aca2bea7646a25c040cb157f5ad092b8901",
+        "artifacts/api-server/src/test/db/proposals/records_and_requests.sql": "93b8b60c6bd66beefff6cdcf5d100107bd5bdc40",
         "artifacts/api-server/src/test/db/proposals/safety_review.rollback.sql": "9471d527ae5c0ab74d797db25c86098d3efdf8ad",
         "artifacts/api-server/src/test/db/proposals/safety_review.sql": "3927fea0457c0515ed070b39c7f5ed8013aa2452",
-        "artifacts/api-server/src/test/db/recordsAndRequests.db.test.ts": "a75808311ecb596bd7de705b45fe167e76997a18",
+        "artifacts/api-server/src/test/db/recordsAndRequests.db.test.ts": "e10e77a5126382de98b9f75f67f647cf8912379c",
         "artifacts/api-server/src/test/db/safetyReview.db.test.ts": "ca6c60b85ef7c39e9ea22574a3fb7e5a1c3ab1cb"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",

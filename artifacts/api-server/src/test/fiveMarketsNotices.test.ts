@@ -18,7 +18,7 @@ describe('the drafts of the privacy notice', () => {
   });
   it('name the periods that the database has', () => {
     const cases = file('./db/proposals/safety_review.sql'), records = file('./db/proposals/records_and_requests.sql'); assert.match(cases, /WHEN 'spam' THEN interval '90 days' WHEN 'repeated_harm' THEN interval '1 year' WHEN 'severe_harm' THEN interval '2 years'/); assert.match(cases, /forget_at timestamptz NOT NULL DEFAULT now\(\) \+ interval '30 days'/);
-    assert.match(records, /pg_catalog\.now\(\)-interval '30 days'/); assert.match(records, /pg_catalog\.now\(\)-interval '180 days'/); assert.match(records, /closed_at \+ interval '24 months'/);
+    assert.match(records, /WHEN 'strip' THEN interval '30 days' ELSE interval '180 days'/); assert.match(records, /closed_at \+ interval '24 months'/);
     for (const language of NOTICE_LANGUAGES) { const rows = notice(language).split('\n').filter(line => line.startsWith('| ')).slice(2).map(line => /\d+/.exec(line.split('|')[2]!)?.[0] ?? null); assert.deepEqual(rows, ['30', '90', '1', '2', '30', '180', '24', null], language); }
   });
 });
