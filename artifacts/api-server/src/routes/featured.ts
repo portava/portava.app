@@ -23,7 +23,7 @@ import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js"; import { postRowForViewer } from "../lib/postPlaceDisclosure.js";
+import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js"; import { postRowForViewer } from "../lib/postPlaceDisclosure.js"; import { canReadPost, isPostPublished } from "../lib/postVisibility.js";
 
 const router = Router();
 
@@ -112,7 +112,7 @@ router.get("/featured", asyncHandler(async (req, res) => {
   // String must be a literal directly in .select() so the column-drift checker can parse it.
   let query = sc
     .from("portava_featured")
-    .select("id, post_id, category, featured_at, posts!post_id(id, content, location_city, location_country, location_privacy_mode, author_id, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private))")
+    .select("id, post_id, category, featured_at, posts!post_id(id, status, post_status, visibility, deleted_at, content, location_city, location_country, location_privacy_mode, author_id, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private))")
     .eq("status", "live")
     .order("featured_at", { ascending: false })
     .limit(200);
@@ -140,7 +140,7 @@ router.get("/featured", asyncHandler(async (req, res) => {
   // from a private account must be excluded entirely — we cannot check
   // whether an anonymous viewer follows the author. is_private is now
   // included in the profiles join above.
-  const visible = filtered.filter((r: any) => (r.posts as any)?.profiles?.is_private !== true);
+  const visible = filtered.filter((r: any) => (r.posts as any)?.profiles?.is_private !== true && everybodyMayRead(r.posts));
 
   // ── Fallback: synthesise from @Portava's own posts when the table is empty ──
   //
@@ -257,7 +257,7 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
     .from("posts")
     .select("id, content, location_city, location_country, location_privacy_mode, author_id, like_count, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private)")
     .eq("author_id", portavaProfile.id)
-    .eq("status", "active")
+    .eq("status", "active").eq("visibility", "public")
     .eq("post_status", "published")
     .order("like_count", { ascending: false })
     .limit(18);
@@ -343,3 +343,14 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
 }
 
 export default router;
+
+/**
+ * May somebody who is not signed in read this post now? The row that features a
+ * post outlives what happens to the post: its author makes it private, keeps it
+ * for followers or a trip, archives or deletes it, or a moderator takes it down.
+ * So the post is asked each time. The row stays, and a post that is opened again
+ * is shown again.
+ */
+function everybodyMayRead(post: any): boolean {
+  return post?.status === "active" && !post.deleted_at && isPostPublished(post) && canReadPost(post, "", false);
+}
