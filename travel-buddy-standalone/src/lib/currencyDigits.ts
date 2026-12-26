@@ -19,6 +19,18 @@ export function currencyDigits(currency: string): number {
   return Object.prototype.hasOwnProperty.call(CURRENCY_DIGITS, currency) ? CURRENCY_DIGITS[currency] : 2;
 }
 
+/** What was typed, in minor units, with a point or a comma before the decimals. Null where it is no amount of this currency. */
+export function typedToMinor(text: string, currency: string): number | null {
+  const digits = currencyDigits(currency), m = /^(\d{1,9})(?:[.,](\d+))?$/.exec(text.trim());
+  return !m || (m[2]?.length ?? 0) > digits ? null : Number(m[1] + (m[2] ?? '').padEnd(digits, '0'));
+}
+
+/** A price in dollars as the pages write it: whole dollars without cents, and never "$12.5". */
+export const dollarsText = (usd: number): string => `$${Number(usd) % 1 ? Number(usd).toFixed(2) : usd}`;
+
+/** Minor units as a person types them, for a field that already has an amount. */
+export const minorToTyped = (minor: number, currency: string): string => (minor / 10 ** currencyDigits(currency)).toFixed(currencyDigits(currency));
+
 /** Minor units written as a price. The formatter is given the digits too: left to itself it would round some of them away. */
 export function formatMinorUnits(minor: number, currency: string, locale?: string, currencyDisplay?: 'code'): string {
   const digits = currencyDigits(currency);

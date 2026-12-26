@@ -16,6 +16,7 @@ import type {
   WallCoverage,
   WallTruthClass,
 } from './wallProjection.ts';
+import type { CardFeedback } from '../../../types/hideableCard.ts';
 
 export type LiveObjectType =
   | 'place_state'
@@ -65,4 +66,6 @@ export interface LiveForYouItem {
    */
   promotionLabel?: string;
   action?: WallAction;
+  /** Its category and topics, for the ⋯ menu. Only a gem or an event has them. */
+  feedback?: CardFeedback;
 }

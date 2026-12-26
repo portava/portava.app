@@ -211,8 +211,8 @@ export async function runPipeline(
   context: CompassContext,
   db: SupabaseClient | null = null,
   _testOverrides?: PipelineTestOverrides,
-  circleMemoryTags?: Set<string>,
-): Promise<PipelineSummary> { const asked = items.length; ({ items, profile } = await withChosen(items, profile, db)); // Gate 0: the Compass Preferences page, see the end of this file
+  circleMemoryTags?: Set<string>, choices?: CompassChoices,
+): Promise<PipelineSummary> { const asked = items.length; ({ items, profile } = await withChosen(items, profile, db, choices)); // Gate 0: the Compass Preferences page, see the end of this file
   // Pre-load feature flags once for the whole batch
   const flags = await loadFlags(db);
 
@@ -461,15 +461,16 @@ export async function runPipeline(
 
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { choicesForRecommendations, keepRecommendations, type Recommended } from "../lib/recommendationChoices.js";
-import { withChoices } from "./CompassProfileService.js";
+import { withChoices } from "./CompassProfileService.js"; import type { CompassChoices } from "../lib/compassChoices.js";
 
 /**
  * What the person chose on the Compass Preferences page. Read on every run and
  * never from the cached profile: another server may just have saved it.
+ * `known`: read a moment ago, for a search by name.
  */
-async function withChosen(items: CompassItem[], profile: CompassProfile, db: SupabaseClient | null) {
+async function withChosen(items: CompassItem[], profile: CompassProfile, db: SupabaseClient | null, known?: CompassChoices) {
   if (!db) return { items, profile };
-  const choices = await choicesForRecommendations(db, profile.userId);
+  const choices = known ?? await choicesForRecommendations(db, profile.userId);
   const kept = await keepRecommendations(db, profile.userId, items, recommendedItem, { choices });
   return {
     profile: withChoices(profile, choices),

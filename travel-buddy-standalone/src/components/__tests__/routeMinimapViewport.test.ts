@@ -60,3 +60,13 @@ test('stops with partial coordinates are ignored, not defaulted', () => {
   const vp = computeViewport([stop(10, 20), stop(50, null)])!;
   assert.deepEqual(vp.center, [20, 10]);
 });
+
+test('with the size of the map, stops far north are zoomed out until both pins are whole', () => {
+  const stops = [stop(65.0, 25.4), stop(65.05, 25.4)], size = { width: 343, height: 220 };
+  const y = (lat: number) => 0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI);
+  const apart = (zoom: number) => (y(65.0) - y(65.05)) * 512 * 2 ** zoom;
+  assert.ok(apart(computeViewport(stops)!.zoom) > size.height, 'the plain guess is too close here');
+  assert.ok(apart(computeViewport(stops, size)!.zoom) <= size.height - 26 + 1e-6, 'a pin is 26 high');
+  // Where the plain guess leaves room, nothing changes.
+  assert.deepEqual(computeViewport([stop(10, 20), stop(10.02, 20.02)], size), computeViewport([stop(10, 20), stop(10.02, 20.02)]));
+});

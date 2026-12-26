@@ -32,7 +32,7 @@ import {
   type LiveClaimEnvelope,
 } from "../../lib/liveClaimRead.js";
 import { deriveGemProjection } from "../hiddenGems/HiddenGemContributionService.js"; import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; // one line: this file is cited by line
-import { fetchBlockedSet } from "../../lib/blocks.js"; import { onlySuggestable } from "../../lib/chosenVisibility.js"; import { keepFor, recommendedBuddy, recommendedEvent, recommendedGem, type AskedFor } from "../../lib/recommendationChoices.js";
+import { fetchBlockedSet } from "../../lib/blocks.js"; import { onlySuggestable } from "../../lib/chosenVisibility.js"; import { keepFor, recommendedBuddy, recommendedEvent, recommendedGem, taggedFeedback, type AskedFor, type CardFeedback } from "../../lib/recommendationChoices.js";
 // The ONE privacy-complete events reader (visibility + friendship + eligibility
 // + block set + show_exact_location redaction). routes/mapProjection.ts and
 // routes/mapProjectionTemporal.ts already consume it the same way; the Wall
@@ -148,7 +148,7 @@ export interface LiveForYouCandidate {
    * a `join` into the canonical event surface (spec §2), where the event's OWN
    * eligibility/capacity gate runs. The Wall never re-implements that gate.
    */
-  action?: WallAction;
+  action?: WallAction; /** What its card offers to hide. Only for what the choices can leave out: a gem and an event of somebody else. */ feedback?: CardFeedback;
 }
 
 export interface BuildLiveForYouOptions {
@@ -277,7 +277,7 @@ export async function buildLiveForYou(
         // never silently "observed".
         truthClass: r.truthClass ?? "unknown",
         coverage: r.coverage ?? "unknown",
-        action: actionFor(cand),
+        action: actionFor(cand), ...(cand.feedback ? { feedback: cand.feedback } : {}),
       });
       continue;
     }
@@ -403,7 +403,7 @@ export async function buildGemLiveCandidates(
       out.push({
         subjectId: placeId,
         liveObjectType: "hidden_gem",
-        subject,
+        subject, ...(row.submitted_by && row.submitted_by === opts.asked?.viewerId ? {} : { feedback: taggedFeedback(row.category, row.vibe_tags) }),
         resolved: {
           id: `gem-${row.id}`,
           label: subject.name ? `${subject.name} · ${phrase}` : phrase,
@@ -763,7 +763,7 @@ export async function buildEventStateLiveCandidates(
       out.push({
         subjectId: place.placeId,
         liveObjectType: "event_state",
-        subject: place,
+        subject: place, ...((best.ev as any).host_id === viewerId ? {} : { feedback: taggedFeedback((best.ev as any).category, (best.ev as any).tags) }),
         resolved: {
           id: `event-${best.ev.id}`,
           label,

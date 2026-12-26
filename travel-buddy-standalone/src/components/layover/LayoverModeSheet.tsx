@@ -5,6 +5,7 @@
  * time pickers in the airport's local time (overnight layovers supported),
  * live duration preview, then straight into the layover dashboard.
  */
+import { zoneWords } from '../../lib/meetupTime.ts';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, Modal, ScrollView, Pressable, Switch,
@@ -252,7 +253,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
   };
 
   const tzNote = airport
-    ? `Times are local to ${airport.iataCode} (${airport.timezone})`
+    ? `Times are local to ${airport.iataCode} (${zoneWords(airport.timezone)})`
     : 'Pick an airport from the list so times use its local timezone';
 
   return (
@@ -318,7 +319,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
             <View style={styles.selectedCard}>
               <MapPin size={14} color={color.deep} />
               <Text style={styles.selectedText} numberOfLines={1}>
-                {airport.city}, {airport.country} · {airport.timezone}
+                {airport.city}, {airport.country} · {zoneWords(airport.timezone)}
               </Text>
             </View>
           )}
@@ -525,7 +526,7 @@ const styles = StyleSheet.create({
   sectionLabel: { ...t.stamp, color: color.mute, textTransform: 'uppercase', marginTop: space.xl, marginBottom: space.sm },
 
   searchWrap:   { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 2 },
-  searchInput:  { flex: 1, ...t.body, color: color.ink, paddingVertical: space.md },
+  searchInput:  { flex: 1, ...t.body, lineHeight: undefined, minHeight: 46, color: color.ink, paddingVertical: space.md },
   resultsBox:   { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, marginTop: space.xs, overflow: 'hidden' },
   resultItem:   { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
   // QA round 2, bug 15b: a solid color.ink fill is this sheet's SELECTED state

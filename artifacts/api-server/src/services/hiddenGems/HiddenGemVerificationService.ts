@@ -152,11 +152,11 @@ export async function recordGpsCheckin(
         .eq("result", "approved");
 
       if ((count ?? 0) >= COMMUNITY_CONFIRMATIONS_NEEDED) {
-        await db
+        const { error: refused } = await db
           .from("hidden_gems")
           .update({ verification_level: "community", updated_at: new Date().toISOString() })
           .eq("id", gemId);
-        verificationUpgraded = true;
+        if (refused) logger.warn({ err: refused, gemId }, "gem level could not be raised"); else verificationUpgraded = true;
       }
     }
 

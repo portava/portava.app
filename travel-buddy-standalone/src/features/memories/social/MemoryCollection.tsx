@@ -1,11 +1,12 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, Text } from 'react-native';
+import { Text } from 'react-native';
 import { router } from 'expo-router';
 import { useSession } from '../../../context/SessionContext.tsx';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { currentSocialVersion, useSocialVersion } from '../../../hooks/useSocialVersion.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
 import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
+import { SmallButton } from '../../../components/ui/SmallButton.tsx';
 
 type Content = (access: MemoryDetailAccess) => React.ReactNode;
 
@@ -21,9 +22,7 @@ export function MemoryCollection({ children }: { children: Content }) {
   if (viewer?.ownerId === userId && viewer?.isCurrent() && !openedBy.current) openedBy.current = viewer;
   if (!viewer?.isCurrent() || userId !== viewer.ownerId || openedBy.current?.ownerId !== userId
     || openedBy.current.sessionId !== viewer.sessionId) {
-    return <Pressable accessibilityRole="button" onPress={() => router.back()}>
-      <Text>Go back and reopen Memories with your current account.</Text>
-    </Pressable>;
+    return <SmallButton centered label="Go back and reopen Memories with your current account." onPress={() => router.back()} />;
   }
   return <FocusedCollection key={JSON.stringify([scope, social])} viewer={viewer} social={social}>
     {children}

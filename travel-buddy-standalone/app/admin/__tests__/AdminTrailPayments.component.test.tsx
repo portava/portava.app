@@ -1,4 +1,4 @@
-/** Trail payments that somebody has to settle: why each is listed, finding one, asking to cancel one, closing the case of a paid one, and money that was sent back by hand. */
+/** Trail payments that somebody has to settle: why each is listed, finding one, asking to cancel one, closing the case of a paid one, credits that go back by themselves or are taken over, and money that was sent back by hand. */
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 
@@ -29,6 +29,8 @@ const started = { instruction: uid(1), trip: uid(2), request: uid(3), payer: uid
 const paid = { ...started, instruction: uid(5), taken: true, case_open: true, others_unpaid: true, last_verified: { at: '2026-12-22T10:00:00Z', state: 'succeeded' } };
 /** One refund as the server lists it. */
 const refund = (credit: string, amount: number, state: string, more: object = {}) => ({ credit, amount, state, sent: 0, owes: ['refused', 'undone', 'ended', 'held', 'offered', 'short'].includes(state) ? amount : 0, same_as: null, asks: state === 'held' ? 'new' : null, guess: false, ...more });
+/** What the server says of a credit that its payer did not ask for. An older one says nothing (`by_itself` is missing in the payments above). */
+const alone = (credit: string, amount: number, how: string, more: object = {}) => ({ credit, amount, how, from: null, case: null, since: null, ...more });
 const reply = (status: number, body: unknown) => ({ status, ok: status === 200, headers: { get: () => null }, json: async () => body }) as unknown as Response;
 const request = jest.fn<Promise<Response>, [string, RequestInit?]>();
 const base = process.env.EXPO_PUBLIC_API_BASE_URL, originalFetch = global.fetch, ROOT = 'https://admin.test/api/admin/trail-payments';
@@ -106,7 +108,7 @@ it('finds a payment that has left the list, by its number or a case, and goes on
   await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), 'CASE-9'); await fireEvent.changeText(screen.getByTestId('trail-payment-amount-' + uid(5)), '6');
   request.mockResolvedValueOnce(reply(200, { entry: uid(30), owed: 0 })); request.mockResolvedValueOnce(reply(200, { payments: [{ ...settled, returned_outside: 600 }] })); await twice('trail-payment-record-' + uid(5));
   expect(await screen.findByText('USD 6.00 is on record as sent back by hand.')).toBeTruthy();
-  request.mockResolvedValueOnce(reply(200, { payments: [] })); await fireEvent.press(screen.getByTestId(find)); expect(await screen.findByText(/^No payment was found\./)).toBeTruthy();
+  request.mockResolvedValueOnce(reply(200, { payments: [], payers: true })); await fireEvent.press(screen.getByTestId(find)); expect(await screen.findByText(/^No payment was found\. The number, the payer's id or the case has to be complete/)).toBeTruthy();
   list([paid]); await fireEvent.press(screen.getByTestId('trail-payments-back')); await screen.findByTestId('trail-payment-' + uid(5)); expect(screen.queryByTestId('trail-payments-back')).toBeNull();
   const looked = `${ROOT}/find?word=CASE-9%2Fa%20b`; expect(request.mock.calls.filter(([, o]) => o?.method !== 'POST').map(([url]) => url)).toEqual([ROOT, looked, looked, looked, ROOT]);
   request.mockResolvedValueOnce(reply(200, { payments: [{ ...paid, left: undefined }] })); await fireEvent.changeText(screen.getByTestId('trail-payments-word'), 'CASE-9'); await fireEvent.press(screen.getByTestId(find));
@@ -220,7 +222,7 @@ it('says what each question is about, and offers money that went back without a 
   list([held(5, 'back', { bank_returned: 300 }), held(7, 'back', { refunded_directly: 300, refund_after_return: true }), held(8, 'changed', {}), held(9, 'new', { returned_outside: 200, refunds: [refund('one', 600, 'held', { sent: 200 })] })]);
   await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5));
   expect(screen.getAllByText(/^Money of this payment went back in another way\./)).toHaveLength(2);
-  for (const text of ['The card processor refunded USD 3.00 that nobody asked for here.', 'The card processor refunded money that nobody asked for here, after some had been sent back by hand', /^Somebody had said that this is the same money as another one, and the carrier changed an amount since\./]) expect(screen.getByText(text)).toBeTruthy();
+  for (const text of ['The card processor refunded USD 3.00 that nobody asked for here.', 'The card processor refunded money that nobody asked for here, after some had been sent back by hand', /^Somebody had said that this is the same money as another one, and something about them has changed since\./]) expect(screen.getByText(text)).toBeTruthy();
   expect([5, 7, 8, 9].map((n) => [!!screen.queryByTestId('trail-refund-new-1-' + uid(n)), !!screen.queryByTestId('trail-refund-sent-1-' + uid(n)), !!screen.queryByTestId('trail-payment-record-1-' + uid(n)), !!screen.queryByText('I have sent this amount')])).toEqual([[true, true, true, false], [true, true, true, false], [true, false, true, false], [true, false, true, false]]);
 });
 
@@ -356,6 +358,201 @@ it('says what the payer can take and never asked for, and nothing else about it'
   const text = 'The payer can take a refund of USD 2.00 and has not asked for it yet. Do not send that by hand. Their account cannot be deleted before it went back.';
   list([{ ...paid, others_unpaid: false, refund_refused: true, return_owed: 1000, by_hand: 1000, unclaimed: 200 }, { ...paid, instruction: uid(7) }]);
   await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5)); expect(screen.getAllByText(text)).toHaveLength(1); expect(screen.getByText('USD 10.00 of it has to be sent back by hand.')).toBeTruthy();
+});
+
+const quiet = { ...paid, others_unpaid: false, case_open: false }, take = (refundNo: number, n = 5) => `trail-refund-take-${refundNo}-${uid(n)}`, local = (at: string) => new Date(at).toLocaleString();
+const SOON = new Date(Date.now() + 86_400_000).toISOString(), LATE = '2026-12-20T10:00:00Z', FIRST = /^To send it by hand instead, take it over first\. From then on neither the payer nor the app sends it, so you have to\./;
+const waiting = { ...quiet, unclaimed: 200, by_itself: [alone('credit-a', 200, 'waits', { from: SOON })] };
+const taken = { ...quiet, case_open: true, credit_held: true, return_owed: 200, refunds: [refund('credit-a', 200, 'held')], by_itself: [alone('credit-a', 200, 'taken', { case: 'CASE-9', since: LATE })] };
+/** The server's answer to a take-over. */
+const over = (sends: number | null, more: object = {}) => reply(200, { taken: true, sends, stated: true, since: null, ...more });
+
+it('says of every credit that waits how much it is, that the payer can take it, and when it goes back by itself if they do not', async () => {
+  list([waiting, { ...quiet, instruction: uid(7), return_owed: 600, payer_can_take: 600, unclaimed: 200, refunds: [refund('credit-b', 600, 'offered'), refund('credit-c', 100, 'done')], by_itself: [alone('credit-b', 600, 'waits'), alone('credit-d', 300, 'waits', { from: LATE })] }]);
+  await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5));
+  // One that nobody asked for is not among the refunds. It is counted on from there, and what the line about it says besides is not said twice.
+  for (const text of ['Nobody has to settle this payment now.', 'Refund 1: USD 2.00 was credited by the carrier, and the payer can take it', 'credit-a', `If the payer does not take it, it goes back by itself after ${local(SOON)}.`,
+    'What the payer has not asked for yet stands below. Their account cannot be deleted before it went back.',
+    'Refund 1: USD 6.00 was credited by the carrier, and the payer can take it', 'Another credit of this payment went back already, and the carrier may have corrected that one. So this one does not go back by itself. The payer can take it, and if they do not, you are asked about it after a week.',
+    'Refund 3: USD 3.00 was credited by the carrier, and the payer can take it', `It was to go back by itself after ${local(LATE)}, and has not yet. The app tries it again.`,
+    'What the payer has not asked for yet stands below. No more than USD 2.00 of it can still go back. Their account cannot be deleted before it went back.']) expect(screen.getAllByText(text)).toHaveLength(1);
+  expect(screen.queryByText(/has not asked for it yet\. Do not send that by hand/)).toBeNull(); expect(screen.queryByText(/^Nobody pressed for this refund/)).toBeNull();
+  // What it means to take one over is there before the button is pressed.
+  expect(screen.getAllByText(FIRST)).toHaveLength(3); expect(screen.getAllByText('Take over refund 1. I will send it by hand')).toHaveLength(2);
+  expect([take(1), take(1, 7), take(2, 7), take(3, 7)].map((name) => !!screen.queryByTestId(name))).toEqual([true, true, false, true]);
+});
+
+it('says why a credit does not go back by itself after another one of the payment went back', async () => {
+  const WHY = 'Another credit of this payment went back already, and the carrier may have corrected that one. So this one does not go back by itself. The payer can take it, and if they do not, you are asked about it after a week.';
+  const second = { ...waiting, refunds: [refund('credit-b', 300, 'done')], by_itself: [alone('credit-a', 200, 'waits')] };
+  list([second, { ...second, instruction: uid(7), case_open: true }, { ...second, instruction: uid(8), by_itself: [alone('credit-a', 200, 'waits', { from: SOON })] }, { ...second, instruction: uid(9), refunds: [refund('credit-b', 300, 'by_hand')] }]);
+  await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(9));
+  // Where another one is not back yet, or something is open, that is the reason.
+  for (const [text, times] of [[WHY, 1], ['It does not go back by itself yet, because something else about this payment has to be settled first.', 2], [`If the payer does not take it, it goes back by itself after ${local(SOON)}.`, 1]] as const) expect(screen.getAllByText(text)).toHaveLength(times);
+  expect(screen.getAllByText(FIRST)).toHaveLength(4);
+});
+
+it('says after a take-over what to ask before any money is sent: whose case it was, and whether the carrier still states it', async () => {
+  const TOOK = 'Case CASE-9 took it over: neither the payer nor the app sends this USD 2.00 any more. ', THEN = 'Send USD 2.00 by hand only after that, and record it here afterwards. Until then it stays on the list.';
+  const HAD = `Case CASE-9 has had it since ${local(LATE)}. If that was not you, ask first whether the money was sent already. `, OTHER = 'The carrier states another credit now, and that may be the same money. Ask the carrier how much this payer gets in all before you send anything. ', UNREAD = 'The carrier could not be read just now, so this amount is from an earlier day. Ask the carrier whether it still stands before you send anything. ';
+  for (const [answer, says] of [[over(200, { since: LATE }), TOOK + HAD + THEN], [over(200, { stated: false }), TOOK + OTHER + THEN], [over(200, { stated: null }), TOOK + UNREAD + THEN], [over(200, { stated: null, since: LATE }), TOOK + HAD + UNREAD + THEN],
+    [over(300), `${TOOK}Send USD 3.00 by hand now, and record it here afterwards. Until then it stays on the list. The carrier credits more now than before, so this is more than you saw here.`]] as const) {
+    list([waiting]); const view = await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5)); await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), 'CASE-9');
+    request.mockResolvedValueOnce(answer); list([taken]); await twice(take(1)); expect(await screen.findByText(says)).toBeTruthy(); await view.unmount();
+  }
+});
+
+it('while the bank decides, or a refund is on its way, it says so and offers nobody to take a credit over', async () => {
+  const both = { ...waiting, return_owed: 600, payer_can_take: 600, refunds: [refund('credit-b', 600, 'offered')], by_itself: [alone('credit-a', 200, 'waits'), alone('credit-b', 600, 'waits')] };
+  list([{ ...both, dispute_open: true }, { ...waiting, instruction: uid(7), refund_waiting: true, by_itself: [alone('credit-a', 200, 'waits')] },
+    ...['asked', 'accepted', 'accepted_after_close'].map((state, i) => ({ ...waiting, instruction: uid(8 + i), refunds: [refund('credit-c', 100, state)], by_itself: [alone('credit-a', 200, 'waits')] }))]);
+  await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(10));
+  expect(screen.getAllByText("The payer's bank decides first. Until then the payer cannot take it, and it does not go back by itself.")).toHaveLength(2);
+  for (const text of ['Refund 1: USD 6.00 was credited by the carrier', 'Refund 2: USD 2.00 was credited by the carrier']) expect(screen.getByText(text)).toBeTruthy();
+  expect(screen.queryByText(/The payer can take USD 6\.00/)).toBeNull();
+  expect(screen.getAllByText('It does not go back by itself yet, because another refund of this payment has no outcome yet. Do not send it by hand before that.')).toHaveLength(4);
+  expect(screen.queryByText(FIRST)).toBeNull(); expect(screen.queryByText(/^Take over refund/)).toBeNull();
+});
+
+it('takes a credit over once, under a case, and then says whose case it is and how it is settled', async () => {
+  list([waiting]); await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5));
+  expect(screen.getByTestId(take(1)).props.accessibilityState).toEqual({ disabled: true });
+  for (const bad of ['', 'x', 'two words']) { await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), bad); await twice(take(1)); }
+  expect(posts()).toEqual([]);
+  await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), ' CASE-9 '); expect(screen.getByTestId(take(1)).props.accessibilityState).toEqual({ disabled: false });
+  request.mockResolvedValueOnce(over(200)); list([taken]); await twice(take(1));
+  expect(await screen.findByText('Case CASE-9 took it over: neither the payer nor the app sends this USD 2.00 any more. Send USD 2.00 by hand now, and record it here afterwards. Until then it stays on the list.')).toBeTruthy();
+  expect(posts()).toEqual([[`${ROOT}/${uid(5)}/take-over`, { case: 'CASE-9', credit: 'credit-a' }]]);
+  // Read again. It is a question now, but nobody had settled anything before, and whoever took it over sends it.
+  for (const text of ['Somebody took a credit over, to send it back by hand. Until that is on record, the payer is not offered it, and it does not go back by itself', 'Refund 1: USD 2.00 was credited by the carrier and waits for your answer',
+    `Case CASE-9 took this over on ${local(LATE)}, so neither the payer nor the app sends it. If that was not you, ask before you send anything. After it was sent by hand, record it below.`,
+    'If it was not sent and nobody will send it, say under the same case that it is money of its own. Then the payer can take it again.']) expect(await screen.findByText(text)).toBeTruthy();
+  for (const text of [/after somebody had settled something here/, /^A refund or credit waits for your answer below/, FIRST]) expect(screen.queryByText(text)).toBeNull();
+  // The answers are the same as for any other one that waits for them.
+  request.mockImplementationOnce(async (_url, o) => reply(200, { entry: JSON.parse(String(o!.body)).entry, owed: 200 })); list([taken]); await twice('trail-refund-new-1-' + uid(5)); await screen.findByText(/^Recorded: it is money of its own/);
+  await fireEvent.changeText(await screen.findByTestId('trail-payment-amount-' + uid(5)), '2');
+  request.mockImplementationOnce(async (_url, o) => reply(200, { entry: JSON.parse(String(o!.body)).entry, owed: 0 })); list([]); await twice('trail-payment-record-1-' + uid(5)); await screen.findByText(/^Recorded: USD 2\.00 was sent back by hand/);
+  const by = { case: 'CASE-9', entry: expect.any(String), credit: 'credit-a' }; expect(posts().slice(1)).toEqual([0, 200].map((amount_minor) => [`${ROOT}/${uid(5)}/returns`, { ...by, amount_minor }]));
+});
+
+it('says after a take-over how much to send, or that something has to be said about it before anybody sends anything', async () => {
+  const pair = [refund('credit-x', 200, 'replaced', { same_as: 'credit-a' }), refund('credit-a', 200, 'offered')], AGAIN = /^Somebody had said that this is the same money as another one, and something about them has changed since\./;
+  list([{ ...waiting, refunds: pair }]); const view = await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5)); expect(screen.queryByText(AGAIN)).toBeNull();
+  await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), 'CASE-9'); request.mockResolvedValueOnce(over(null));
+  list([{ ...taken, refunds: ['credit-x', 'credit-a'].map((credit) => refund(credit, 200, 'held', { asks: 'changed' })) }]); await twice(take(2));
+  expect(await screen.findByText('Case CASE-9 took it over: neither the payer nor the app sends this USD 2.00 any more. Do not send it yet: first say below what it is. If it is money of its own, take it over once more after that, and then send it. It stays on the list until it is settled.')).toBeTruthy();
+  expect(await screen.findAllByText(AGAIN)).toHaveLength(2); expect(screen.getAllByText(/^Case CASE-9 took this over on /)).toHaveLength(1); expect(screen.getByTestId('trail-refund-same-1-2-' + uid(5))).toBeTruthy(); await view.unmount();
+  // One that is a question already stays the question that it is, so nothing is asked once more. Here not all of it can go back any more.
+  list([{ ...taken, refunds: [pair[0], refund('credit-a', 200, 'held')], by_itself: [alone('credit-a', 200, 'stuck')] }]); await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5));
+  await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), 'CASE-9'); request.mockResolvedValueOnce(over(150)); list([taken]); await twice(take(2)); await screen.findByText('Case CASE-9 took it over: neither the payer nor the app sends this USD 2.00 any more. Send USD 1.50 by hand now, and not more than that, and record it here afterwards. Until then it stays on the list.');
+});
+
+it('a take-over that was refused or has no clear answer is not called done, and the payment is read again', async () => {
+  const other = 'Case CASE-3 has taken this credit over already. Nothing was changed. Do not send any money before you have asked there.';
+  for (const [answer, says] of [[async () => reply(409, { error: 'conflict', message: other }), `Not confirmed: ${other}`], [async () => reply(200, {}), 'Not confirmed: The answer could not be read. Refresh the list.'],
+    [async () => over(200, { taken: false }), 'Not confirmed: The answer could not be read. Refresh the list.'], [async () => over(200, { sends: undefined }), 'Not confirmed: The answer could not be read. Refresh the list.'],
+    // An answer that does not say what has to be asked first is no answer.
+    [async () => over(200, { stated: undefined }), 'Not confirmed: The answer could not be read. Refresh the list.'], [async () => over(200, { since: undefined }), 'Not confirmed: The answer could not be read. Refresh the list.'], [async () => reply(502, { message: 'The server is being restarted.' }), 'Not confirmed: The server is being restarted.'],
+    [async () => { throw new Error('offline'); }, 'Not confirmed: Request could not be confirmed.']] as const) {
+    list([waiting]); const view = await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5)); await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), 'CASE-9');
+    request.mockImplementationOnce(answer); list([waiting]); const before = request.mock.calls.length; await twice(take(1));
+    expect((await screen.findByText(says)).props.accessibilityRole).toBe('alert'); expect(screen.queryByText(/took it over/)).toBeNull();
+    // It can be pressed again: the same case can say it twice.
+    await screen.findByTestId(take(1)); expect(request.mock.calls.length - before).toBe(2); expect(screen.queryByTestId('trail-payment-again')).toBeNull(); await view.unmount();
+  }
+});
+
+it('says whose case a credit is as long as money has to go back for it, and what else a credit waits for', async () => {
+  const row = (n: number, one: object, by: object, more: object = {}) => ({ ...taken, instruction: uid(n), refunds: [one], by_itself: [by], ...more }), mine = alone('one', 600, 'taken', { case: 'CASE-3' }), stuck = alone('one', 600, 'stuck'), THEIRS = /^Case CASE-3 took this over, so neither the payer nor the app sends it\./;
+  const on = async (payment: object, texts: [RegExp, number][]) => { list([payment]); await render(<AdminTrailPaymentsScreen />); await screen.findByTestId(/^trail-payment-af/); expect(texts.map(([text]) => [text, screen.queryAllByText(text).length])).toEqual(texts); await cleanup(); };
+  const NEW = /after somebody had settled something here/, BACK = /^Money of this payment went back in another way\./, WEEK = /^This was to go back by itself, and was still here a week later\. The carrier or the card processor could not be read, or it cannot go back by itself any more\./, ANSWER = /^A refund or credit waits for your answer below\./, OVER = /^Somebody took a credit over/, NOT = /^If it was not sent and nobody will send it/;
+  // Money went back in another way since: that is asked, and the case may have sent the money already.
+  await on(row(5, refund('one', 600, 'held', { asks: 'back' }), mine, { refunded_directly: 300 }), [[BACK, 1], [THEIRS, 1], [NOT, 1], [NEW, 0], [ANSWER, 1], [OVER, 0]]);
+  // A part was sent. Whoever sends the rest has to know whose case it is.
+  await on(row(5, refund('one', 600, 'short', { sent: 200, owes: 400 }), mine, { credit_held: false, credit_short: true }), [[THEIRS, 1], [NOT, 0], [NEW, 0]]);
+  await on(row(5, refund('one', 600, 'by_hand', { sent: 600 }), mine, { credit_held: false }), [[THEIRS, 0], [NOT, 0]]);
+  await on(row(5, refund('one', 600, 'held'), stuck), [[WEEK, 1], [/^If it still stands, send it by hand and record it below\. Or say that it is money of its own\./, 1], [NEW, 0], [ANSWER, 1], [OVER, 0], [THEIRS, 0]]);
+  await on(row(5, refund('one', 600, 'held', { asks: 'changed' }), stuck), [[WEEK, 0], [/^Somebody had said that this is the same money as another one/, 1]]);
+  await on(row(5, refund('one', 600, 'by_hand'), stuck, { credit_held: false }), [[WEEK, 0], [/^Take it over before/, 0]]);
+  // Another one waits for another answer.
+  await on({ ...taken, refunds: [refund('one', 600, 'held'), refund('two', 100, 'held')], by_itself: [mine] }, [[THEIRS, 1], [NEW, 1], [ANSWER, 1], [OVER, 1]]);
+});
+
+it('a credit that got stuck is taken over before it is sent as well, so that two people here do not both send it', async () => {
+  const stuck = { ...taken, by_itself: [alone('credit-a', 200, 'stuck')] }, HOW = 'Take it over before you send it, so that nobody else here sends it too. Then send it, then record it here.', button = /^Take over refund/;
+  list([stuck]); const view = await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5));
+  expect(screen.getByText(HOW)).toBeTruthy(); expect(screen.queryByText(FIRST)).toBeNull();
+  await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), 'CASE-9'); request.mockResolvedValueOnce(over(200)); list([taken]); await twice(take(1));
+  expect(await screen.findByText(/^Case CASE-9 took this over on .*, so neither the payer nor the app sends it\./)).toBeTruthy(); expect(screen.queryByText(HOW)).toBeNull(); expect(screen.queryByText(button)).toBeNull();
+  expect(posts()).toEqual([[`${ROOT}/${uid(5)}/take-over`, { case: 'CASE-9', credit: 'credit-a' }]]); await view.unmount();
+  // Nobody could record it now, so nobody is told to send it.
+  for (const [more, says] of [[{ dispute_open: true }, "The payer's bank decides first. Do not send this one by hand before that."], [{ refund_waiting: true }, 'Another refund of this payment has no outcome yet. Do not send this one by hand before that.']] as const) {
+    list([{ ...stuck, ...more }]); const now = await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5));
+    expect(screen.getByText(says)).toBeTruthy(); expect(screen.queryByText(HOW)).toBeNull(); expect(screen.queryByText(button)).toBeNull(); await now.unmount();
+  }
+  // Somebody has to say something else about it first.
+  list([{ ...stuck, refunds: [refund('credit-a', 200, 'held', { asks: 'back' })] }]); await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5)); expect(screen.queryByText(button)).toBeNull();
+});
+
+it('does not say that a person has no payment where the server cannot look for a payer', async () => {
+  for (const answer of [{ payments: [] }, { payments: [], payers: false }]) {
+    list([]); const view = await render(<AdminTrailPaymentsScreen />); await screen.findByText('No Trail payment waits for anybody.');
+    await fireEvent.changeText(screen.getByTestId('trail-payments-word'), uid(4)); request.mockResolvedValueOnce(reply(200, answer)); await fireEvent.press(screen.getByTestId('trail-payments-find'));
+    expect(await screen.findByText(/^No payment was found by its number or a case\..*This server cannot look for a payer's id yet, so a person can have payments all the same\.$/)).toBeTruthy(); await view.unmount();
+  }
+});
+
+it('says that nobody pressed for a refund that was asked for by itself', async () => {
+  list([{ ...quiet, refunds: [refund('one', 100, 'accepted'), refund('two', 200, 'done'), refund('three', 300, 'done')], by_itself: [alone('one', 100, 'asked'), alone('two', 200, 'asked')] }]);
+  await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5));
+  expect(screen.getAllByText('Nobody pressed for this refund. The app asked for it by itself.')).toHaveLength(2); expect(screen.queryByText(/^Take over refund/)).toBeNull();
+});
+
+it('works with a server that sends no credit back by itself, and shows nothing that it cannot read', async () => {
+  const old = { ...quiet, return_owed: 600, payer_can_take: 600, unclaimed: 200, refunds: [refund('one', 600, 'offered')] };
+  for (const payment of [old, { ...old, by_itself: [] }]) {
+    list([payment]); const view = await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5));
+    for (const text of ['Refund 1: USD 6.00 was credited by the carrier, and the payer can take it', 'The payer can take USD 6.00 as a refund. Do not send that by hand.', /^The payer can take a refund of USD 2\.00 and has not asked for it yet\. Do not send that by hand\./]) expect(screen.getByText(text)).toBeTruthy();
+    for (const text of [/goes? back by itself/, FIRST, /^Take over refund/]) expect(screen.queryByText(text)).toBeNull(); await view.unmount();
+  }
+  for (const by_itself of [null, [alone('one', 600, 'lost')], [alone('one', -1, 'waits')]]) {
+    list([{ ...old, by_itself }]); const view = await render(<AdminTrailPaymentsScreen />); await screen.findByText('The list could not be verified.'); expect(screen.queryByTestId('trail-payment-' + uid(5))).toBeNull(); await view.unmount();
+  }
+});
+
+it('offers no take-over where the two answers of the server do not fit, because something changed between them', async () => {
+  list([{ ...waiting, refunds: [refund('credit-b', 600, 'held')], by_itself: [alone('credit-b', 600, 'waits', { from: SOON }), alone('credit-a', 200, 'taken', { case: 'CASE-3' })] }, { ...waiting, instruction: uid(7), by_itself: [alone('credit-a', 200, 'asked')] }]);
+  await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(7));
+  expect(screen.queryByText(/^Take over refund/)).toBeNull(); expect(screen.queryByText(/goes back by itself/)).toBeNull(); expect(screen.queryByTestId('trail-refund-2-' + uid(5))).toBeNull(); expect(screen.queryByTestId('trail-refund-1-' + uid(7))).toBeNull();
+  expect(screen.getAllByText(/^The payer can take a refund of USD 2\.00 and has not asked for it yet\. Do not send that by hand\./)).toHaveLength(2);
+});
+
+it('money that was sent for something else is not taken for a credit that waits', async () => {
+  list([waiting]); await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5)); expect(screen.queryByText('I have sent this amount')).toBeNull();
+  await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), 'CASE-9'); await fireEvent.changeText(screen.getByTestId('trail-payment-amount-' + uid(5)), '2');
+  request.mockImplementationOnce(async (_url, o) => reply(200, { entry: JSON.parse(String(o!.body)).entry, owed: 0 })); list([waiting]); await fireEvent.press(screen.getByText('I have sent this amount, for something else')); await screen.findByText(/^Recorded: USD 2\.00 was sent back by hand/);
+  expect(posts()).toEqual([[`${ROOT}/${uid(5)}/returns`, { case: 'CASE-9', entry: expect.any(String), amount_minor: 200, credit: null }]]);
+});
+
+it('finds the payments of a payer, and says that this is possible', async () => {
+  list([]); await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payments-empty');
+  await fireEvent.changeText(screen.getByLabelText("Payment number, payer's id or case reference"), uid(4)); request.mockResolvedValueOnce(reply(200, { payments: [waiting, { ...quiet, instruction: uid(7) }] })); await fireEvent.press(screen.getByTestId('trail-payments-find'));
+  await screen.findByTestId('trail-payment-' + uid(5)); expect(screen.getByTestId('trail-payment-' + uid(7))).toBeTruthy(); expect(request.mock.calls[1][0]).toBe(`${ROOT}/find?word=${uid(4)}`);
+  // After a take-over the same payments are read again.
+  await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), 'CASE-9'); request.mockResolvedValueOnce(over(200)); request.mockResolvedValueOnce(reply(200, { payments: [taken] })); await twice(take(1));
+  expect(await screen.findByText(/^Case CASE-9 took this over/)).toBeTruthy(); expect(request.mock.calls[3][0]).toBe(`${ROOT}/find?word=${uid(4)}`);
+});
+
+it('a take-over that is under way cannot be pressed again, and whoever signs in next neither sends nor hears anything', async () => {
+  let answer!: (value: Response) => void; const next = () => { seedObservedOwnerSession('operator-B', 'initial'); setDiscoveryViewerFromSession('operator-B'); };
+  list([waiting]); await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5)); await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), 'CASE-9');
+  request.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; })); await twice(take(1));
+  expect(screen.getByTestId(take(1)).props.accessibilityState).toEqual({ disabled: true }); await twice(take(1)); expect(posts()).toHaveLength(1);
+  await act(async () => { next(); }); await act(async () => { answer(over(200)); });
+  expect(request).toHaveBeenCalledTimes(2); expect(screen.queryByText(/took it over|Not confirmed/)).toBeNull(); expect(screen.queryByTestId('trail-payment-' + uid(5))).toBeNull(); await cleanup();
+  // Pressed at the moment at which somebody else signs in.
+  seedObservedOwnerSession('operator-A', 'initial'); setDiscoveryViewerFromSession('operator-A'); list([waiting]); await render(<AdminTrailPaymentsScreen />); await screen.findByTestId('trail-payment-' + uid(5)); await fireEvent.changeText(screen.getByTestId('trail-payment-case-' + uid(5)), 'CASE-9');
+  await act(async () => { next(); void fireEvent.press(screen.getByTestId(take(1))); }); expect(posts()).toHaveLength(1);
 });
 
 it('warns while a refund may be on its way, and does not offer to close the case then', async () => {

@@ -40,7 +40,8 @@
  * surface may appear at all, and it wins. The withholding is reported with the
  * server's own reason, never silently.
  */
-import type { TripToday } from './tripToday.ts';
+import type { TodayCurrentPlan, TodayFreeWindow, TodayNextCommitment, TripToday } from './tripToday.ts';
+import { plainSentence, commitmentWords, countOf, healthWords, lengthWords, tripMoment } from '../shared/tripWords.ts';
 
 /** §3.2's eight, exactly as `domain/trips/services/TripOperationalPhase.ts` emits them. */
 export const OPERATIONAL_PHASES = [
@@ -57,8 +58,10 @@ export const SECTION_KEYS = ['plan', 'commitment', 'windows', 'crew', 'opportuni
 export type SectionKey = (typeof SECTION_KEYS)[number];
 
 export interface PhasePresentation {
-  /** §3.2's second column, as this client would say it. The server's own `primaryFocus` is preferred when present. */
-  focus: string;
+  /** What this part of the trip is called. */
+  label: string;
+  /** Why the trip is in it right now. */
+  why: string;
   /** What this phase leads with, in order. */
   lead: SectionKey[];
   /** What this phase withholds, and why. */
@@ -68,38 +71,38 @@ export interface PhasePresentation {
 
 const P: Record<OperationalPhase, PhasePresentation> = {
   ARRIVAL_DAY: {
-    focus: 'Arrival logistics, accommodation, crew arrivals, payments/connectivity basics.',
+    label: 'Arrival day', why: 'Today your trip begins.',
     lead: ['actions', 'crew', 'commitment'], suppress: [], suppressionReason: null,
   },
   FREE_TIME: {
-    focus: 'Temporal Freedom windows, Saved Ideas, nearby opportunities, social availability.',
+    label: 'Free time', why: 'Nothing is planned for right now.',
     lead: ['windows', 'opportunities', 'crew'], suppress: [], suppressionReason: null,
   },
   ACTIVE_PLAN: {
-    focus: 'Current activity, participants, next constraint, leave-by time if relevant.',
+    label: 'On a plan', why: 'One of your plans is under way.',
     lead: ['plan', 'commitment', 'crew'], suppress: [], suppressionReason: null,
   },
   TRANSIT: {
-    focus: 'Route, destination, ETA, group progress, transport state.',
+    label: 'On the way', why: 'It is time to be on the way to what comes next.',
     lead: ['commitment', 'crew', 'plan'], suppress: [], suppressionReason: null,
   },
   NIGHTLIFE: {
-    focus: 'Live vibe, crowd movement, queue/entry constraints, crew state, safe return.',
+    label: 'Night out', why: 'Your evening is under way.',
     lead: ['crew', 'opportunities', 'commitment'], suppress: [], suppressionReason: null,
   },
   REST: {
-    focus: 'Suppress low-value interruptions and avoid aggressive recommendation churn.',
+    label: 'Resting', why: 'It is night where your trip is, and nothing is planned.',
     lead: ['health', 'actions'], suppress: ['opportunities', 'windows'],
-    suppressionReason: 'resting — low-value interruptions are suppressed (§3.2)',
+    suppressionReason: 'while you rest',
   },
   DEPARTURE_DAY: {
-    focus: 'Checkout, baggage, airport timing, remaining viable opportunities.',
+    label: 'Departure day', why: 'Today your trip ends.',
     lead: ['commitment', 'actions', 'opportunities'], suppress: [], suppressionReason: null,
   },
   DISRUPTED: {
-    focus: 'Recovery-first UX. Entertainment/commercial surfaces are deprioritized.',
+    label: 'Something went wrong', why: 'First things first: what happened, and what to do about it.',
     lead: ['health', 'actions', 'commitment'], suppress: ['opportunities'],
-    suppressionReason: 'recovery first — entertainment and commercial surfaces are deprioritised (§3.2)',
+    suppressionReason: 'until this is solved',
   },
 };
 
@@ -114,63 +117,71 @@ export function phasePresentation(phase: unknown): PhasePresentation | null {
 
 export interface PhaseSection { key: SectionKey; label: string; detail: string }
 
-const hhmm = (iso: string | null | undefined): string | null => {
-  if (!iso) return null;
-  const t = Date.parse(iso);
-  return Number.isFinite(t) ? new Date(t).toISOString().slice(11, 16) : null;
-};
+// ── sentences both halves of the card use ───────────────────────────────────
+
+export const currentPlanWords = (p: TodayCurrentPlan): string => `${p.title ?? 'A plan'}${p.locationName ? ` at ${p.locationName}` : ''}`;
+
+/** What comes next, on the trip's clock. A leave-by time that could not be worked out is said, not left out. */
+export function nextWords(c: TodayNextCommitment, zone: string | null | undefined, now: number = Date.now()): string {
+  const what = commitmentWords(c.type), known = (iso: string | null) => !!iso && Number.isFinite(Date.parse(iso));
+  const be = known(c.arriveBy) ? `, be there by ${tripMoment(c.arriveBy, zone, now)}` : '';
+  return `${what}${be}. ${known(c.mustLeaveBy) ? `Leave by ${tripMoment(c.mustLeaveBy!, zone, now)}.` : 'We cannot say yet when to leave.'}`;
+}
+
+export function freeWords(w: TodayFreeWindow, zone: string | null | undefined, now: number = Date.now()): string {
+  const from = Date.parse(w.beginsAt), left = (Date.parse(w.endsAt) - now) / 60_000, until = `until ${tripMoment(w.endsAt, zone, now)}`;
+  return `${from > now ? `From ${tripMoment(w.beginsAt, zone, now)} ${until}` : `${lengthWords(Number.isFinite(left) ? left : w.durationMinutes)}, ${until}`}${w.certified ? '' : ' (estimate)'}`;
+}
+
+/** Why no ideas are offered while the trip needs attention. */
+export const pausedWords = (t: TripToday): string =>
+  plainSentence(t.attention.suppression.detail) || (t.attention.mode === 'SAFETY_EVENT' ? 'Ideas are on hold until everybody is safe.' : 'Ideas are on hold until the problem on this trip is solved.');
 
 /** The content of one section, drawn from the projection. Null when it has nothing to say. */
-function section(key: SectionKey, t: TripToday): PhaseSection | null {
+function section(key: SectionKey, t: TripToday, now: number = Date.now()): PhaseSection | null {
   switch (key) {
-    case 'plan': {
-      const p = t.currentPlan;
-      if (!p) return null;
-      return { key, label: 'Now', detail: `${p.title ?? 'a plan'}${p.locationName ? ` at ${p.locationName}` : ''}${p.status ? ` — ${p.status}` : ''}` };
-    }
-    case 'commitment': {
-      const c = t.nextCommitment;
-      if (!c) return null;
-      const arrive = hhmm(c.arriveBy); const leave = hhmm(c.mustLeaveBy);
-      return { key, label: 'Next', detail: `${c.type}${arrive ? `, arrive by ${arrive}` : ''}${leave ? ` — leave by ${leave}` : ' — leave-by unknown'}` };
-    }
+    case 'plan': return t.currentPlan ? { key, label: 'Now', detail: currentPlanWords(t.currentPlan) } : null;
+    case 'commitment': return t.nextCommitment ? { key, label: 'Next', detail: nextWords(t.nextCommitment, t.timezone, now) } : null;
     case 'windows': {
       const w = t.freeWindows[0];
-      if (!w) return null;
-      return { key, label: 'Free', detail: `${w.durationMinutes} min until ${hhmm(w.endsAt) ?? 'later'}${w.certified ? '' : ' (not certified)'}` };
+      return w ? { key, label: 'Free time', detail: freeWords(w, t.timezone, now) } : null;
     }
     case 'crew': {
       const c = t.crewSummary;
       if (!c.featureEnabled) return null;
-      const bits = [`${c.accepted} of ${c.total}`];
-      if (c.liveSharing) bits.push(`${c.liveSharing} sharing`);
-      if (c.safeReturnActive) bits.push(`${c.safeReturnActive} on safe return`);
+      const bits = [`${c.accepted} of ${c.total} on this trip`];
+      if (c.liveSharing) bits.push(`${c.liveSharing} sharing ${c.liveSharing === 1 ? 'a' : 'their'} location`);
+      if (c.safeReturnActive) bits.push(`${c.safeReturnActive} on Safe Return`);
       return { key, label: 'Crew', detail: bits.join(' · ') };
     }
     case 'opportunities': {
       if (t.opportunities.status !== 'ok' || t.opportunities.items.length === 0) return null;
-      return { key, label: 'Could do', detail: `${t.opportunities.items.length} thing(s) — ${t.opportunities.items.slice(0, 2).map((o) => o.title ?? o.label ?? 'an idea').join(', ')}` };
+      const names = t.opportunities.items.map((o) => o.title ?? o.label).filter((x): x is string => !!x);
+      const more = t.opportunities.items.length - Math.min(names.length, 2);
+      return { key, label: 'Ideas', detail: names.length === 0 ? countOf(t.opportunities.items.length, 'idea') : `${names.slice(0, 2).join(', ')}${more > 0 ? ` and ${more} more` : ''}` };
     }
     case 'actions': {
       if (t.unresolvedActions.length === 0) return null;
-      const critical = t.unresolvedActions.filter((u) => u.severity === 'critical').length;
-      return { key, label: 'To sort out', detail: `${t.unresolvedActions.length} open${critical > 0 ? `, ${critical} critical` : ''} — ${t.unresolvedActions[0]!.detail}` };
+      // Each of them is listed at the end of the card; here it is said how many there are.
+      const urgent = t.unresolvedActions.filter((u) => u.severity === 'critical').length;
+      return { key, label: 'To sort out', detail: `${countOf(t.unresolvedActions.length, 'open thing')}${urgent > 0 ? `, ${urgent} urgent` : ''}` };
     }
     case 'health': {
       if (t.health === 'HEALTHY' && t.healthReasons.length === 0) return null;
-      return { key, label: 'State', detail: `${t.health}${t.healthReasons.length > 0 ? ` — ${t.healthReasons[0]!.detail}` : ''}` };
+      return { key, label: 'What is going on', detail: t.healthReasons.length > 0 ? healthWords(t.healthReasons[0]!) : 'Something on this trip needs a look' };
     }
     default:
       return null;
   }
 }
 
+/** What is hidden, in a sentence of its own. */
+const HIDDEN: Partial<Record<SectionKey, string>> = { opportunities: 'Ideas are hidden', windows: 'Free time is hidden' };
+
 export interface PhaseView {
   phase: OperationalPhase | null;
-  /** The server's own words when it sent them; else this client's copy of §3.2's column. */
-  focus: string | null;
   sections: PhaseSection[];
-  /** Sections this phase withheld that WOULD have had content, and why. Never silent. */
+  /** Sections this phase withheld that WOULD have had content, and a sentence that says so. Never silent. */
   withheld: { key: SectionKey; reason: string }[];
 }
 
@@ -180,25 +191,23 @@ export interface PhaseView {
  * with the reason, because a card that quietly drops content and a card with
  * nothing to show look identical.
  */
-export function phaseView(t: TripToday): PhaseView {
+export function phaseView(t: TripToday, now: number = Date.now()): PhaseView {
   const phase = isOperationalPhase(t.nowState.phase) ? t.nowState.phase : null;
   const pres = phase ? P[phase] : null;
-  if (!pres) return { phase: null, focus: t.nowState.primaryFocus ?? null, sections: [], withheld: [] };
+  if (!pres) return { phase: null, sections: [], withheld: [] };
   const suppressed = new Map<SectionKey, string>();
-  for (const k of pres.suppress) suppressed.set(k, pres.suppressionReason ?? 'suppressed by the phase');
+  for (const k of pres.suppress) suppressed.set(k, `${HIDDEN[k] ?? 'Some of it is hidden'} ${pres.suppressionReason ?? 'for now'}.`);
   // §17.2 outranks §3.2: a switch that suppressed discovery suppresses it in
-  // the phase block too, in the server's words.
-  if (t.attention.suppression.discovery || t.attention.suppression.commercial) {
-    suppressed.set('opportunities', t.attention.suppression.detail ?? t.attention.suppression.reason ?? `withheld by the ${t.attention.mode} switch (§17.2)`);
-  }
+  // the phase block too, and says why.
+  if (t.attention.suppression.discovery || t.attention.suppression.commercial) suppressed.set('opportunities', pausedWords(t));
   const sections = pres.lead
     .filter((k) => !suppressed.has(k))
-    .map((k) => section(k, t))
+    .map((k) => section(k, t, now))
     .filter((s): s is PhaseSection => s !== null);
   const withheld = [...suppressed.entries()]
     .filter(([k]) => section(k, t) !== null)
     .map(([key, reason]) => ({ key, reason }));
-  return { phase, focus: t.nowState.primaryFocus ?? pres.focus, sections, withheld };
+  return { phase, sections, withheld };
 }
 
 /** Is this section suppressed by the phase? The card asks before rendering anything below the block. */

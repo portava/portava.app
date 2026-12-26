@@ -4,12 +4,15 @@
 //
 // Creates an ephemeral Supabase user via the Admin API, exercises the five
 // save endpoints against the local API server, asserts 200s, and deletes the
-// user. Run with the api-server workflow running:
+// user. Run with the api-server running:
 //
 //   node artifacts/api-server/scripts/smoke-settings-saves.mjs
 //
-// Requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the environment.
+// Requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the environment, of a
+// Supabase stack on this machine. The API is at SMOKE_API_BASE (default
+// http://localhost:80). The import refuses everything else with exit code 2.
 // Last run 2026-07-16: all five flows returned 200 (see docs/migrations.md).
+import "../src/lib/localTargetGuard.mjs";
 
 const SB = process.env.SUPABASE_URL?.replace(/\/$/, "");
 const SRK = process.env.SUPABASE_SERVICE_ROLE_KEY;

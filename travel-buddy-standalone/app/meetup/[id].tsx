@@ -34,7 +34,7 @@ import {
   DATE_NEEDED, afterShowing, changedParts, meetupEditForm, meetupPatch, needsDate, overwrittenParts,
   type MeetupEditForm, type MeetupEditPart,
 } from '../../src/lib/meetupEditForm.ts';
-import { meetupWallTime, showClock, showMeetupDay, showMeetupDayTime } from '../../src/lib/meetupTime.ts';
+import { meetupWallTime, showClock, showMeetupDay, showMeetupDayTime, zoneWords } from '../../src/lib/meetupTime.ts';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
@@ -1010,7 +1010,7 @@ export default function MeetupScreen() {
       {/* Success toast */}
       <Animated.View style={[s.toast, { opacity: toastOpacity }]} pointerEvents="none">
         <Check size={14} color="#fff" />
-        <Text style={s.toastText}>Added to your calendar{calendarZone ? ` (${calendarZone.replace(/_/g, ' ')} time)` : ''}</Text>
+        <Text style={s.toastText}>Added to your calendar{calendarZone ? ` (${zoneWords(calendarZone)})` : ''}</Text>
       </Animated.View>
 
       {/* Permission-denied bottom sheet */}
@@ -1055,7 +1055,7 @@ const s = StyleSheet.create({
   editSaveBtn: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, backgroundColor: color.signal, minWidth: 52, alignItems: 'center', justifyContent: 'center' },
   editSaveBtnText: { ...t.small, color: color.onInk, fontWeight: '700' },
   editLabel:      { ...t.small, color: color.mute, fontWeight: '600', marginBottom: 4, marginTop: space.sm },
-  editInput:      { ...t.body, color: color.ink, backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm, minHeight: 42 },
+  editInput:      { ...t.body, lineHeight: undefined, color: color.ink, backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm, minHeight: 42 },
   editInputMulti: { minHeight: 80, textAlignVertical: 'top', paddingTop: space.sm },
   blockRow:       { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   blockBtn:       { paddingHorizontal: space.md, paddingVertical: 7, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper },
@@ -1069,7 +1069,7 @@ const s = StyleSheet.create({
   ageRangeRow:    { flexDirection: 'row', gap: space.md, marginTop: space.xs },
   ageRangeField:  { flex: 1 },
   ageRangeLabel:  { ...t.small, color: color.mute, fontWeight: '600', marginBottom: 4 },
-  ageRangeInput:  { ...t.body, color: color.ink, backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm, minHeight: 42, textAlign: 'center' },
+  ageRangeInput:  { ...t.body, lineHeight: undefined, color: color.ink, backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm, minHeight: 42, textAlign: 'center' },
 
   scroll: { padding: space.lg, gap: space.md, paddingBottom: space.xxxl },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md },

@@ -248,9 +248,16 @@ describe('TV-4a report handoff — queue, real wrappers and mocked HTTP', () => 
     }
     await screen.findByTestId('reason-input');
     await confirmReason();
+    if (slug === 'ban') { // a ban also says what it is for
+      expect(posts()).toEqual([]);
+      await fireEvent.press(screen.getByLabelText('Spam'));
+      await fireEvent.press(screen.getByLabelText('Harassment'));
+      expect(screen.getByLabelText('Spam').props.accessibilityState).toEqual({ checked: false });
+      await fireEvent.press(screen.getByTestId('reason-confirm-btn'));
+    } else expect(screen.queryByText('What is the ban for?')).toBeNull();
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0].url.pathname).toBe(`/api/admin/users/${USER_ONE}/${slug}`);
-    expect(body(posts()[0])).toEqual({ reason: REASON, report_id: REPORT_ONE });
+    expect(body(posts()[0])).toEqual({ reason: REASON, report_id: REPORT_ONE, ...(slug === 'ban' && { offence: 'harassment' }) });
     await screen.findByTestId('action-warn');
   });
 

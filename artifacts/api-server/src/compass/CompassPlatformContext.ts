@@ -47,7 +47,7 @@ import {
 import { liveLabelsServable } from "../lib/liveClaimRead.js";
 import type { OpportunityRefusal, SurfaceProjection } from "../lib/opportunityEngine.js";
 import type { CompassHomeProjection } from "../routes/compassHome.js";
-import { wrapUgc } from "./CompassStructuredContext.js";
+import { wrapUgc } from "./CompassStructuredContext.js"; import { momentText } from "../lib/eventStartText.js";
 import { INTENT_MODE_LABELS, INTENT_MODE_TO_DECISION_INTENT, type IntentMode } from "../lib/intentModes.js";
 
 /** Labels the tests and the model both read; declared once. */
@@ -86,7 +86,7 @@ export function formatHomeProjectionLines(home: CompassHomeProjection): string[]
   else if (home.startingSoon && home.startingSoon.length > 0) {
     const events = home.startingSoon
       .slice(0, 5)
-      .map((e) => `${wrapUgc(String(e.title).slice(0, 120))}${e.startsAt ? ` at ${e.startsAt}` : ""}`)
+      .map((e) => `${wrapUgc(String(e.title).slice(0, 120))}${e.startsAt ? ` at ${momentText(e.startsAt, e.timezone)}` : ""}`)
       .join("; ");
     lines.push(`Starting soon: ${events}`);
   }

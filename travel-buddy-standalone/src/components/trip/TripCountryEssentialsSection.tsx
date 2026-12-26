@@ -17,8 +17,12 @@ import { View, Text, StyleSheet } from 'react-native';
 import { Info, Zap, Car, Phone } from 'lucide-react-native';
 import { getTripEssentials, type TripEssentialsItem, type CountryEssentials } from '../../services/countryEssentials.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { COUNTRY_DICTIONARY } from '../../platform/input-assistance/data/countries.ts';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
+
+/** The server names a country by its code. */
+const countryName = (code: string) => COUNTRY_DICTIONARY.find((c) => c.code === code)?.label ?? code;
 
 function plugHint(plugTypes: string[]): string {
   if (!plugTypes.length) return '';
@@ -35,7 +39,7 @@ function driveLabel(side: string | null): string {
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function EssentialsCard({ item }: { item: TripEssentialsItem }) {
-  const { country, essentials } = item;
+  const { essentials } = item, country = countryName(item.country);
   if (!essentials) return null;
   const e: CountryEssentials = essentials;
 

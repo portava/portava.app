@@ -50,10 +50,12 @@ describe.each(['Asia/Ho_Chi_Minh', 'Europe/London', 'Europe/Dublin', 'Europe/Lis
     on('getDashboardRequests').mockResolvedValue({ ok: true, data: { requests: [booking] } });
     await render(<Requests />); await settle();
     await press('Suggest changes');
-    await press('10:00 AM');
+    const shown = () => screen.getAllByText('10:00 AM'); // on the card, and in the field of the form
+    expect(shown()).toHaveLength(2);
+    await fireEvent.press(shown()[1]); await settle();
     expect(hour()).toBe('10:00');
     await turn('10:00'); // set to what it was
-    expect(screen.getByText('10:00 AM')).toBeTruthy();
+    expect(shown()).toHaveLength(2);
     await turn('14:30');
     expect(screen.getByText('02:30 PM')).toBeTruthy();
     await press('Send suggestion');

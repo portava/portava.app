@@ -271,7 +271,7 @@ describe("S — Trending: the Trending objective inside each claimed state", () 
       assert.ok(out.ok, `${name}: ${JSON.stringify(out)}`);
       if (!out.ok) continue;
       assert.deepEqual(out.body.items.map((i) => i.placeId), TRENDING_OFF, name);
-      assert.equal(sha(out.body.items), GOLDEN.trending, `${name}: ${sha(out.body.items)}`);
+      const pinned = out.body.items.map(({ feedback, ...rest }) => { assert.equal(typeof feedback?.category, "string"); return rest; }); assert.equal(sha(pinned), GOLDEN.trending, `${name}: ${sha(pinned)}`); // what a card may hide was added later
     }
   });
 

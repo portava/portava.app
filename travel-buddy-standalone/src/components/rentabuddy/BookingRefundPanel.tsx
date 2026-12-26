@@ -11,21 +11,28 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View 
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { listBookingPayments, refundBookingPayment, refundIsAnswered, type AdminBookingPayment } from '../../services/rentABuddyAdmin.ts';
 import { closeOpenRefund, keepOpenRefund, readOpenRefund, type OpenRefund } from '../../services/openRefund.ts';
-import { currencyDigits, formatMinorUnits } from '../../lib/currencyDigits.ts'; import { staffErrorCopy } from '../../lib/errorCopy.ts';
+import { formatMinorUnits, typedToMinor } from '../../lib/currencyDigits.ts'; import { staffErrorCopy } from '../../lib/errorCopy.ts';
+import { dayTime } from '../../lib/dateTime/dayTime.ts';
 
 const money = (minor: number, currency: string) => formatMinorUnits(minor, currency, 'en');
 
-/** What was typed, in minor units, with a point or a comma before the decimals. Null where it is no amount of this currency. */
-export function toMinor(text: string, currency: string): number | null {
-  const digits = currencyDigits(currency), m = /^(\d{1,9})(?:[.,](\d+))?$/.exec(text.trim());
-  if (!m || (m[2]?.length ?? 0) > digits) return null;
-  const minor = Number(m[1] + (m[2] ?? '').padEnd(digits, '0'));
-  return minor > 0 ? minor : null;
-}
+/** What was typed, in minor units. Null where it is no amount of this currency, or nothing: a refund of nothing is none. */
+export const toMinor = (text: string, currency: string): number | null => typedToMinor(text, currency) || null;
 
 const words = (code: string) => code.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const methodOf = (p: AdminBookingPayment) => (!p.method ? 'Payment method not known' : p.method.brand ? `${words(p.method.brand)} ${p.method.kind}` : words(p.method.kind));
-const whenOf = (p: AdminBookingPayment) => (p.paidAt ? `Paid ${new Date(p.paidAt).toLocaleString()}` : `Started ${new Date(p.startedAt).toLocaleString()}, time of payment not known`);
+const whenOf = (p: AdminBookingPayment) => (p.paidAt ? `Paid ${dayTime(p.paidAt)}` : `Started ${dayTime(p.startedAt)}, time of payment not known`);
+/** What was repaid another way, by what is known of it. */
+const outsideOf = (p: AdminBookingPayment) => {
+  const sure = p.confirmedOutsideMinor ?? 0, twice = p.perhapsTwiceMinor ?? 0, entered = p.paidOutsideMinor - sure - twice;
+  return [sure > 0 && `${money(sure, p.currency)} confirmed`, entered > 0 && `${money(entered, p.currency)} entered but not confirmed`,
+    twice > 0 && `${money(twice, p.currency)} that the traveller may have twice, because that refund went through after all`].filter(Boolean).join(', ');
+};
+/** What is open after a refund failed. The traveller can have its money by bank transfer, and then it is not owed. */
+const openAfter = (f: AdminBookingPayment['failedRefunds'][number], currency: string) => {
+  const has = f.alreadyHasMinor ?? 0;
+  return has <= 0 ? ' and may still be owed' : has >= f.amountMinor ? ', but the traveller has that money by bank transfer' : `. The traveller has ${money(has, currency)} of it by bank transfer, and the rest may still be owed`;
+};
 const newKey = () => `refund-${globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`}`;
 
 export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
@@ -86,9 +93,11 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
   };
   const confirm = () => {
     if (!payment || minor === null) return;
-    const warning = failures.map((f) => ` A refund of ${money(f.amountMinor, f.currency)} failed before and may still be owed${f.refundedElsewhereSinceMinor > 0 ? `, and ${money(f.refundedElsewhereSinceMinor, f.currency)} was refunded on another payment since, perhaps in its place` : ''}.`).join('');
-    const asked = { paymentId: payment.paymentId, amountMinor: minor, currency: payment.currency, seenRemainingMinor: payment.remainingMinor, seenFailedRefundIds: failures.map((f) => f.refundId), requestKey: newKey() };
-    Alert.alert('Refund this payment?', `${money(minor, payment.currency)} of the payment of ${money(payment.amountMinor, payment.currency)}. ${methodOf(payment)}. ${whenOf(payment)}.${warning}`, [
+    const warning = failures.map((f) => ` A refund of ${money(f.amountMinor, f.currency)} failed before${openAfter(f, f.currency)}${f.refundedElsewhereSinceMinor > 0 ? `, and ${money(f.refundedElsewhereSinceMinor, f.currency)} was refunded on another payment since, perhaps in its place` : ''}.`).join('');
+    // The server asks for this figure back, so that nobody refunds this without knowing it (`already_has_money`).
+    const has = payment.alreadyHasMinor ?? 0, onTop = has > 0 ? ` This refund comes on top of the ${money(has, payment.currency)} that the traveller already has by bank transfer.` : '';
+    const asked = { paymentId: payment.paymentId, amountMinor: minor, currency: payment.currency, seenRemainingMinor: payment.remainingMinor, seenFailedRefundIds: failures.map((f) => f.refundId), alreadyHasMinor: payment.alreadyHasMinor, requestKey: newKey() };
+    Alert.alert('Refund this payment?', `${money(minor, payment.currency)} of the payment of ${money(payment.amountMinor, payment.currency)}. ${methodOf(payment)}. ${whenOf(payment)}.${warning}${onTop}`, [
       { text: 'Cancel', style: 'cancel' }, { text: 'Refund', style: 'destructive', onPress: () => { void send(asked, false); } },
     ]);
   };
@@ -107,8 +116,8 @@ export function BookingRefundPanel({ bookingId }: { bookingId: string }) {
             <Text style={s.amount}>{money(p.amountMinor, p.currency)} · {methodOf(p)}</Text>
             <Text style={s.small}>{whenOf(p)}</Text>
             <Text style={s.small}>Refunded {money(p.refundedMinor, p.currency)}{p.refundNotReportedMinor > 0 ? ` (${money(p.refundNotReportedMinor, p.currency)} of it not booked yet)` : ''}</Text>
-            {p.paidOutsideMinor > 0 && <Text style={s.small}>Repaid another way: {money(p.confirmedOutsideMinor ?? 0, p.currency)} confirmed, {money(p.paidOutsideMinor - (p.confirmedOutsideMinor ?? 0), p.currency)} entered but not confirmed</Text>}
-            {p.failedRefunds.map((f) => <Text key={f.refundId} style={s.error}>A refund of {money(f.amountMinor, p.currency)} failed and may still be owed.{f.refundedElsewhereSinceMinor > 0 ? ` ${money(f.refundedElsewhereSinceMinor, p.currency)} was refunded on another payment since.` : ''}</Text>)}
+            {p.paidOutsideMinor > 0 && <Text style={s.small}>Repaid another way: {outsideOf(p)}</Text>}
+            {p.failedRefunds.map((f) => <Text key={f.refundId} style={s.error}>A refund of {money(f.amountMinor, p.currency)} failed{openAfter(f, p.currency)}.{f.refundedElsewhereSinceMinor > 0 ? ` ${money(f.refundedElsewhereSinceMinor, p.currency)} was refunded on another payment since.` : ''}</Text>)}
             <Text style={s.small}>Can still be refunded: {money(p.remainingMinor, p.currency)}{p.refundUnderWay ? ` · A refund of ${money(p.underWayMinor, p.currency)} is under way` : ''}{p.inPayout ? ' · In a payout to the Buddy' : ''}</Text>
           </Pressable>
         );
@@ -146,7 +155,7 @@ const s = StyleSheet.create({
   amount: { ...t.bodyStrong, color: color.ink },
   small: { ...t.small, color: color.mute },
   error: { ...t.small, color: '#EF4444' },
-  input: { backgroundColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 8, ...t.body, color: color.ink },
+  input: { backgroundColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 8, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   button: { backgroundColor: color.ink, borderRadius: radius.md, padding: space.md, alignItems: 'center' },
   buttonText: { ...t.bodyStrong, color: color.onInk },
 });

@@ -79,13 +79,13 @@ jest.mock('../../../src/services/adminApi.ts', () => ({
   freshToken: jest.fn().mockResolvedValue(null),
 }));
 
-import { getBooking, getBuddyProfile, getBuddyBlockedDates, createBooking, checkoutAppointmentOptions, type BuddyPackage } from '../../../src/services/rentABuddy';
+import { appointmentCriteria, getBooking, getBuddyProfile, getBuddyBlockedDates, createBooking, checkoutAppointmentOptions, type BuddyPackage } from '../../../src/services/rentABuddy';
 import { color } from '../../../src/theme/tokens.ts';
 import RentABuddyCheckout from '../checkout';
 
 const BUDDY = {
   id: 'buddy-77', userId: 'user-77', displayName: 'Carlos', city: 'Mexico City', country: 'Mexico',
-  categories: ['city'], languages: ['English'], verified: true, averageRating: 4.8, reviewCount: 18,
+  categories: ['city', 'nightlife'], languages: ['English'], verified: true, averageRating: 4.8, reviewCount: 18,
   hourlyRateUsd: 22, status: 'active', tagline: null, bio: null, coverPhotoUrl: null, responseTimeH: 1,
   distanceKm: null, buddyLevel: null, meetupBaseLat: null, meetupBaseLng: null,
 };
@@ -367,9 +367,26 @@ it('layover checkout shows airport time, keeps its specialism, and sends the ses
  (useLocalSearchParams as jest.Mock).mockReturnValue({buddyId:'buddy-77',layoverSessionId:'session-123',bookingStartsAt:'2099-06-01T01:00:00Z',bookingEndsBy:'2099-06-01T06:00:00Z',timezone:'Asia/Singapore'});
  (createBooking as jest.Mock).mockImplementation(jest.requireActual('../../../src/services/rentABuddy').createBooking);
  const request=jest.spyOn(global,'fetch').mockResolvedValue({ok:false,status:409,json:async()=>({error:'layover_booking_crosses_deadline'})} as Response),alert=jest.spyOn(Alert,'alert').mockImplementation(()=>{});
- await fillForm();expect(screen.getByTestId('layover-booking-window')).toHaveTextContent(/Asia\/Singapore/);expect(screen.queryByText('Type of experience')).toBeNull();
+ await fillForm();expect(screen.getByTestId('layover-booking-window')).toHaveTextContent(/Singapore time/);expect(screen.queryByText('Type of experience')).toBeNull();
  await fireEvent.press(screen.getByText('Select (optional)'));await fireEvent.press(screen.getByTestId('pick-time'));await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
  await waitFor(()=>expect(request).toHaveBeenCalledTimes(1));const body=JSON.parse(String(request.mock.calls[0][1]?.body));expect(body).toMatchObject({category:'layover',layoverSessionId:'session-123',startTime:'09:00'});expect(body).not.toHaveProperty('bookingEndsBy');expect(body).not.toHaveProperty('packageId');await waitFor(()=>expect(alert).toHaveBeenCalledWith('Booking failed',expect.stringMatching(/outside your certified layover window/i)));expect(router.replace).not.toHaveBeenCalled();
+});
+
+describe('the kinds of service at the checkout',()=>{
+  const open=async(categories:string[])=>{
+    (useLocalSearchParams as jest.Mock).mockReturnValue({buddyId:BUDDY.id});
+    (getBuddyProfile as jest.Mock).mockResolvedValue({ok:true,data:{buddy:{...BUDDY,categories},packages:[],addons:[],availability:[],reviews:[],savedByMe:false}});
+    await render(<RentABuddyCheckout />);await screen.findByText('Type of experience');
+  };
+  it('are the ones this Buddy offers, and a wish of one\'s own',async()=>{
+    await open(['shopping','language']);
+    ['Language Bridge','Shopping Helper','Custom'].forEach(kind=>expect(screen.getByText(kind)).toBeTruthy());
+    ['City Explorer','Nightlife Guide','Airport Arrival'].forEach(kind=>expect(screen.queryByText(kind)).toBeNull());
+  });
+  it('stay open when the Buddy has named none',async()=>{
+    await open([]);
+    ['City Explorer','Nightlife Guide','Custom'].forEach(kind=>expect(screen.getByText(kind)).toBeTruthy());
+  });
 });
 
 describe('fixed appointment consent',()=>{
@@ -395,18 +412,22 @@ describe('fixed appointment consent',()=>{
     expect((createBooking as jest.Mock).mock.calls[0][0].settlementTerms).toEqual({buddyId:BUDDY.id,currency:'USD',serviceMinor:6600,tipMinor:0,
       milestones:[{id:'m1',label:'Arrival',amountMinor:1107},{id:'m2',label:'Walk',amountMinor:5493}]});
   });
-  it('shows the scoped offer before creating it and reuses the open key after a lost response',async()=>{
+  it.each([['2.25'],['2,25']])('shows the scoped offer before creating it and reuses the open key after a lost response, with a tip typed as %s',async(typedTip)=>{
     (useLocalSearchParams as jest.Mock).mockReturnValue({buddyId:BUDDY.id,exactTime:'10:00',timezone:'UTC'});
     const option={termsDigest:'a'.repeat(64),sourceVersion:7,placeId:'station',meetingPlace:'Zócalo, by the flagpole',
       required:{'transport:car':5},preferred:{},budgetMinor:null,radiusM:5000,requireEta:false};
     (checkoutAppointmentOptions as jest.Mock).mockResolvedValue({ok:true,data:{options:[option]}});
     (createBooking as jest.Mock).mockResolvedValue({ok:false,error:'network_error'});
     jest.spyOn(Alert,'alert').mockImplementation(()=>{});
+    jest.mocked(appointmentCriteria).mockResolvedValue({ok:true,data:{criteria:[{key:'transport:car',label:'Has a car'}]}});
     await fillForm();
-    await fireEvent.changeText(screen.getByLabelText('Designated tip in USD'), '2.25');
+    await fireEvent.changeText(screen.getByLabelText('Designated tip in USD'), typedTip);
     for(let attempt=0;attempt<2;attempt++){
       await fireEvent.press(screen.getByTestId('checkout-confirm-btn'));
       await waitFor(()=>expect(screen.getByText('Request this offer')).toBeTruthy());
+      // Said in words: no code, no meters, no "5/5" for something one has or has not.
+      expect(screen.getByText('Required: Has a car')).toBeTruthy();
+      expect(screen.getByText('Service radius 5 km')).toBeTruthy();
       expect(createBooking).toHaveBeenCalledTimes(attempt);
       await fireEvent.press(screen.getByText('Request this offer'));
       await waitFor(()=>expect(createBooking).toHaveBeenCalledTimes(attempt+1));

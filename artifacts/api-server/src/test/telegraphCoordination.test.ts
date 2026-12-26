@@ -1430,7 +1430,9 @@ describe("§8 CoordinationSession — an object with an id, a starter and an end
       payload: { sessionId: SESSION, to: "ACTIVE" },
     });
     assert.equal(r.status, 400);
-    assert.match(String(r.body.message), /CANCELLED/);
+    assert.equal(r.body.state, "CANCELLED");
+    assert.deepEqual(r.body.allowed, []);
+    assert.equal(r.body.message, "This meeting is already closed."); // read by a person: no state codes
   });
 
   it("a legal transition is accepted; legality is judged against what was DECLARED, not the clock", async () => {
@@ -1451,7 +1453,9 @@ describe("§8 CoordinationSession — an object with an id, a starter and an end
       payload: { sessionId: SESSION, to: "ACTIVE" },
     });
     assert.equal(skipped.status, 400);
-    assert.match(String(skipped.body.message), /PREPARING/);
+    assert.equal(skipped.body.state, "PREPARING");
+    assert.ok(skipped.body.allowed.includes("ASSEMBLING") && !skipped.body.allowed.includes("ACTIVE"));
+    assert.doesNotMatch(String(skipped.body.message), /[A-Z]{4,}|§/);
   });
 
   it("a transition naming a session that is not in this thread is refused", async () => {

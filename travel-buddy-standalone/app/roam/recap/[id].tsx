@@ -1,7 +1,7 @@
 import { InterruptedRoamActions } from "../../../src/features/roam/InterruptedRoamActions.tsx";
 import { GroupRecapMedia } from "../../../src/features/roam/GroupRecapMedia.tsx";
 import React, { useCallback, useRef, useState } from "react";
-import { Button, ScrollView, Text } from "react-native";
+import { ScrollView, Text } from "react-native";
 import {
   router,
   Stack,
@@ -16,6 +16,7 @@ import {
   readRoamRecap,
   type PublicationSource,
 } from "../../../src/services/roamOutings.ts";
+import { SmallButton } from "../../../src/components/ui/SmallButton.tsx";
 export default function Recap() {
   const { id } = useLocalSearchParams<{ id: string }>(),
     { userId } = useSession();
@@ -85,9 +86,9 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
         <GroupRecapMedia id={id} viewer={viewer} canAttach={view.canAttach} />
       )}
       {view?.items.map((x) => (
-        <Button
+        <SmallButton
           key={x.id}
-          title={`Open ${x.kind} · ${x.audience}`}
+          label={`Open ${x.kind} · ${x.audience}`}
           onPress={() =>
             void run(async () => {
               const fresh = await readRoamRecap(id);
@@ -105,8 +106,8 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
         />
       ))}
       {view?.canAttach && (
-        <Button
-          title="Choose my media to contribute"
+        <SmallButton
+          label="Choose my media to contribute"
           onPress={() =>
             void run(async () => {
               const r = await ownedRoamSources();
@@ -116,17 +117,17 @@ function Content({ id, viewer }: { id: string; viewer: string }) {
         />
       )}
       {view?.canAttach && view.publicAllowed && (
-        <Button
-          title={sharing ? "Audience: public" : "Audience: outing group"}
+        <SmallButton
+          label={sharing ? "Audience: public" : "Audience: outing group"}
           onPress={() => setSharing(!sharing)}
         />
       )}
       {view?.canAttach &&
         sources.flatMap((s) =>
           s.assets.map((a) => (
-            <Button
+            <SmallButton
               key={a.id}
-              title={`Attach ${a.kind} from ${s.title || s.place} to ${sharing ? "public recap" : "group recap"}`}
+              label={`Attach ${a.kind} from ${s.title || s.place} to ${sharing ? "public recap" : "group recap"}`}
               onPress={() =>
                 void run(async () => {
                   const signature = JSON.stringify([a.id, sharing]);

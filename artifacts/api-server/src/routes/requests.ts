@@ -21,6 +21,7 @@ import { isTripOwner, canInviteParticipant } from "../domain/trips/policies/trip
 import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import { Router } from "express";
 import { requireUser, sendError } from "../lib/http";
+import { notifyFriendAccepted, notifyTripInviteAccepted } from "../services/notifications/socialActivityNotifier.js";
 import { normalizedFriendshipPair, isUuid } from "../lib/friendDecisions";
 import { getServiceClient } from "../lib/supabase"; import { syncCircleChatSoon } from "../lib/chatSync.js";
 import {
@@ -337,6 +338,7 @@ router.post("/me/requests/friend_request/:id/accept", async (req, res) => {
     return;
   }
 
+  void notifyFriendAccepted(permSc, { actorId: user.id, requesterId: fr.requester_id, requestId: id });
   res.status(200).json({ status: "friends", requestId: id });
 });
 
@@ -584,6 +586,7 @@ router.post("/me/requests/trip_invite/:tripId/accept", async (req, res) => {
     const result = await respondLegacyInvitation(sc, res, "accept", tripId, user.id, user.id, review);
     if (!result) return;
   }
+  void notifyTripInviteAccepted(getServiceClient(), { actorId: user.id, hostId: host, tripId });
   res.status(200).json(answer);
 });
 

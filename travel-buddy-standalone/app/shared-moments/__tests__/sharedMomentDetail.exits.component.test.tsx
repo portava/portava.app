@@ -94,6 +94,13 @@ beforeEach(() => {
   alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 afterEach(() => alertSpy.mockRestore());
+/** Answers the question "Leave this Moment?" with Leave. Nothing was sent before that. */
+async function agreeToLeave() {
+  expect(leave).not.toHaveBeenCalled();
+  const [title, , choices] = alertSpy.mock.calls.pop()!;
+  expect(title).toBe('Leave this Moment?');
+  await act(async () => { choices[1].onPress(); });
+}
 
 const STATES: Record<string, { arrange: () => void; settled: () => Promise<unknown> }> = {
   'a pending read': {
@@ -137,6 +144,7 @@ describe.each(opened)('opened %s', (how) => {
     await render(<SharedMomentDetailScreen />);
     const button = await screen.findByRole('button', { name: 'Leave Moment' });
     await act(async () => { void fireEvent.press(button); });
+    await agreeToLeave();
     expect(leave).toHaveBeenCalledWith(SM);
     expect(mockNav.stack).toEqual(STACKS[how].before);
     await act(async () => { acknowledge(true); });
@@ -150,6 +158,7 @@ describe.each(opened)('opened %s', (how) => {
     leave.mockResolvedValue(false);
     await render(<SharedMomentDetailScreen />);
     await fireEvent.press(await screen.findByText('Leave Moment'));
+    await agreeToLeave();
     expect(mockNav.stack).toEqual(STACKS[how].before);
     expect(alertSpy).toHaveBeenCalledWith('Couldn’t leave Moment');
     expect(screen.getByTestId('moment-member-view')).toBeTruthy();
@@ -185,6 +194,7 @@ it('an acknowledgement after the person already left does not go back again', as
   const view = await render(<SharedMomentDetailScreen />);
   const button = await screen.findByText('Leave Moment');
   await act(async () => { void fireEvent.press(button); });
+  await agreeToLeave();
   await act(async () => { router.back(); });
   await view.unmount();
   await act(async () => { acknowledge(true); });
@@ -199,6 +209,7 @@ it('an acknowledgement under another screen exits only when the Moment is in fro
   await render(<SharedMomentDetailScreen />);
   const button = await screen.findByText('Leave Moment');
   await act(async () => { void fireEvent.press(button); });
+  await agreeToLeave();
   mockNav.stack.push('/roam/outing');
   await setFocused(false);
   await act(async () => { acknowledge(true); });
@@ -206,4 +217,16 @@ it('an acknowledgement under another screen exits only when the Moment is in fro
   mockNav.stack.pop();
   await setFocused(true);
   expect(mockNav.stack).toEqual(['/wall', '/place/p1/moments']);
+});
+
+it('Leave asks first, and staying sends nothing', async () => {
+  start('with history');
+  load.mockResolvedValue(member);
+  await render(<SharedMomentDetailScreen />);
+  await fireEvent.press(await screen.findByText('Leave Moment'));
+  const [, , choices] = alertSpy.mock.calls[0];
+  expect(choices.map((c: { text: string }) => c.text)).toEqual(['Stay', 'Leave']);
+  expect(choices[0].onPress).toBeUndefined();
+  expect(leave).not.toHaveBeenCalled();
+  expect(screen.getByTestId('moment-member-view')).toBeTruthy();
 });

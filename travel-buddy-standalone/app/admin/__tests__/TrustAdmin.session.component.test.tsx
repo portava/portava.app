@@ -228,7 +228,7 @@ it.each(['wrong key','wrong value','no row'])('requires the exact setting receip
   expect(Alert.alert).not.toHaveBeenCalledWith('Saved',expect.anything());
   expect(posted()).toHaveLength(1);
 });
-it('refuses a numeric prefix and waits for one acknowledged edit',async()=>{
+it.each([['0.2'],['0,2']])('refuses a numeric prefix and waits for one acknowledged edit, typed as %s',async typed=>{
   const deferred=hold<Reply>();
   responder=c=>c.init?.method==='PUT'?deferred.promise:read();
   await render(<Settings/>);
@@ -236,9 +236,10 @@ it('refuses a numeric prefix and waits for one acknowledged edit',async()=>{
   await fireEvent.changeText(field,'0.2 trailing');
   await fireEvent.press(screen.getByText('Save'));
   expect(posted()).toHaveLength(0);
-  await fireEvent.changeText(field,'0.2');
+  await fireEvent.changeText(field,typed);
   await fireEvent.press(screen.getByText('Save'));
   await waitFor(()=>expect(posted()).toHaveLength(1));
+  expect(JSON.parse(String(posted()[0]!.init!.body))).toMatchObject({value:0.2});
   expect(Alert.alert).not.toHaveBeenCalledWith('Saved',expect.anything());
   await act(async()=>deferred.resolve(ok({settings:{...settings,[key]:0.2},updated:{key,value:0.2}})));
   await waitFor(()=>expect(Alert.alert).toHaveBeenCalledWith('Saved',expect.anything()));

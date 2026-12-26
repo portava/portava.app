@@ -62,8 +62,8 @@
  * table that unsend and deletion do not reach, onto a lock screen anyone can
  * read, and — in an end-to-end encrypted conversation — it does not exist to
  * copy. No census row or spec clause allows a preview, and the stored
- * `notification_preferences.message_previews` is consulted nowhere, so it is
- * not read as one.
+ * `notification_preferences.message_previews` does not ask for one: switched
+ * off, it takes the sender's name out of the alert (NotificationRouter).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 

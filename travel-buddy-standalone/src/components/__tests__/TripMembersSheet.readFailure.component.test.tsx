@@ -25,6 +25,7 @@ afterEach(() => {
   setDiscoveryViewerFromSession(null);
 });
 import { render, act, screen, fireEvent } from '@testing-library/react-native';
+import { router } from 'expo-router';
 
 // NOTE: intentional stub — the signed-in owner is fixed; not under test here.
 jest.mock('../../context/SessionContext.tsx', () => ({
@@ -72,6 +73,22 @@ describe('TripMembersSheet — failed reads', () => {
     await open();
     expect(screen.getByText('Carl Crew')).toBeTruthy();
     expect(screen.getByText('2 members')).toBeTruthy();
+  });
+
+  it('a member opens their profile, once the sheet is gone', async () => {
+    jest.useFakeTimers();
+    const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+    const gone = jest.fn();
+    try {
+      mockGetTripMembers.mockResolvedValue({ ok: true, data: { members: [CARL], invited: [DORA] } });
+      await render(<TripMembersSheet type="trip" id="trip-1" onDismiss={gone} />);
+      await act(async () => {});
+      await fireEvent.press(screen.getByRole('button', { name: /Carl Crew/ }));
+      expect(gone).toHaveBeenCalledTimes(1);
+      expect(push).not.toHaveBeenCalled();
+      await act(async () => { jest.advanceTimersByTime(400); });
+      expect(push).toHaveBeenCalledWith('/u/carl');
+    } finally { push.mockRestore(); jest.useRealTimers(); }
   });
 
   it('a failed members read is "couldn\'t load", never "No members yet." or a count', async () => {

@@ -36,6 +36,7 @@ import {
   Images,
 } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
+import { countWord } from '../../lib/countWord.ts';
 import {
   usePassportWorld,
   type PassportWorld,
@@ -70,7 +71,7 @@ function StatTile({ value, label }: { value: number; label: string }) {
   return (
     <View style={s.statTile}>
       <Text style={s.statValue}>{value}</Text>
-      <Text style={s.statLabel}>{label}</Text>
+      <Text style={s.statLabel}>{countWord(value, label)}</Text>
     </View>
   );
 }

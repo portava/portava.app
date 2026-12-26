@@ -89,7 +89,7 @@ const MACHINE = [
   "Could not find the table 'public.x' in the schema cache", 'JSON object requested, multiple (or no) rows returned',
   'Cannot coerce the result to a single JSON object', 'JWT expired', 'Invalid Refresh Token: Refresh Token Not Found', 'Auth session missing!',
   'Service client not ready', 'service client unavailable', 'Invalid tripId', 'Invalid ID', 'Invalid trip id.', 'Missing token',
-  'At most 100 messageIds per request', 'Upload failed (HTTP 500)', 'Request failed with status code 500', 'updatePlanItem 500', 'city is required',
+  'At most 100 messageIds per request', 'Upload failed (HTTP 500)', 'Could not open your archive (404).', 'Request failed (503)', 'Request failed with status code 500', 'updatePlanItem 500', 'city is required',
   'title: String must contain at least 1 character(s)', 'Storage not configured', 'A secure API origin is required.', 'Unknown error',
   'An unexpected error', 'The operation couldn’t be completed. (NSURLErrorDomain error -1009.)',
   "Calling the 'start' function has failed\n→ Caused by: The network connection was lost.",

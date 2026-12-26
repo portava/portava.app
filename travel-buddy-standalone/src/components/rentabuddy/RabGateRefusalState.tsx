@@ -6,14 +6,18 @@
  * generic error. The sentence comes from `describeGateRefusal`
  * (src/services/rentABuddyGates.ts); this component only renders it.
  *
+ * A traveller cannot do anything with the name of a switch. So the plain words
+ * (`refusal.plain`) and what they can do themselves come first, and the gate
+ * and its cure lie one tap away for whoever runs the app.
+ *
  * `compact` renders an inline card (inside a screen that still has other
  * content, e.g. a booking whose Start was refused); the default fills the
  * screen (a list or a whole surface the gate closed).
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
-import { ShieldOff } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, ShieldOff } from 'lucide-react-native';
 import { color, space, radius, type as t, layout } from '../../theme/tokens.ts';
 import type { GateRefusal } from '../../services/rentABuddyGates.ts';
 
@@ -29,19 +33,14 @@ export function RabGateRefusalState({
   compact?: boolean;
   testID?: string;
 }) {
+  const [details, setDetails] = useState(false), Chevron = details ? ChevronUp : ChevronDown;
   return (
     <View style={compact ? s.card : s.full} testID={testID} accessibilityRole="summary">
       <View style={s.head}>
         <ShieldOff size={compact ? 16 : 26} color={color.signal} />
-        <Text style={compact ? s.titleCompact : s.title}>{refusal.title}</Text>
+        <Text style={compact ? s.titleCompact : s.title}>{refusal.plain.title}</Text>
       </View>
-      <Text style={s.body}>{refusal.body}</Text>
-      <View style={s.gateRow}>
-        <Text style={s.gateKicker}>REFUSED BY</Text>
-        <Text style={s.gateName} testID={`${testID}-gate`}>{refusal.gate}</Text>
-      </View>
-      <Text style={s.unblockKicker}>WHAT UNBLOCKS IT</Text>
-      <Text style={s.body} testID={`${testID}-unblock`}>{refusal.unblock}</Text>
+      <Text style={s.body}>{refusal.plain.body}</Text>
       <View style={s.actions}>
         {refusal.action ? (
           <Pressable
@@ -63,6 +62,21 @@ export function RabGateRefusalState({
           </Pressable>
         ) : null}
       </View>
+      <Pressable style={s.more} onPress={() => setDetails(d => !d)} hitSlop={8} accessibilityRole="button" accessibilityState={{ expanded: details }} testID={`${testID}-details`}>
+        <Text style={s.moreText}>Details for the Portava team</Text>
+        <Chevron size={14} color={color.mute} />
+      </Pressable>
+      {details ? (
+        <View style={{ gap: space.sm }}>
+          <Text style={s.body}>{refusal.title}. {refusal.body}</Text>
+          <View style={s.gateRow}>
+            <Text style={s.gateKicker}>REFUSED BY</Text>
+            <Text style={s.gateName} testID={`${testID}-gate`}>{refusal.gate}</Text>
+          </View>
+          <Text style={s.unblockKicker}>WHAT UNBLOCKS IT</Text>
+          <Text style={s.body} testID={`${testID}-unblock`}>{refusal.unblock}</Text>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -97,4 +111,6 @@ const s = StyleSheet.create({
   primaryText: { ...t.bodyStrong, color: color.onInk },
   secondary: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.sm },
   secondaryText: { ...t.bodyStrong, color: color.ink },
+  more: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 32 },
+  moreText: { ...t.small, color: color.mute },
 });

@@ -148,9 +148,9 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 ## 15. Somebody who was banned and comes back
 
-**Suggestion:** Decide later. Until then a ban ends with the account, as today.
+**Suggestion:** Decide later about limits in Rent a Buddy. Until then they end with the account, as today.
 
-**Why:** To recognise a banned person who signs up again, the app would have to keep something about them. That is not built, and a lawyer has to say whether it is allowed.
+**Why:** For people who were banned the owner decided on 25 December 2026: they are recognised for two years and begin with a lower trust score (docs/qualification/returning-after-ban/README.md). It is built and switched off until a lawyer has agreed. A limit in Rent a Buddy is not a ban, and nobody has decided about it.
 
 1 table: 1 waits for the owner. **Waits for an answer of the owner first.**
 

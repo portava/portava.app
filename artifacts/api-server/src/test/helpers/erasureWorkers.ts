@@ -12,6 +12,10 @@ export interface Run<Value = any> {
 }
 export interface Worker { name: string; run<Value = any>(command: string, args: unknown[], ...stops: Stop[]): Run<Value>; alive(): boolean }
 
+/** Why a run ended early, so that a test that waits for its pause fails with the reason: the steps of an attempt that failed, or the error. */
+const whyEarly = (value: any) => (Array.isArray(value?.steps) ? value.steps as Array<{ step: string; ok: boolean; error?: string }> : [])
+  .filter(({ ok }) => !ok).map(({ step, error }) => `${step} (${error ?? 'no reason'})`).join(', ');
+
 export function erasureWorkers(databaseUrl: string, providerUrl: string) {
   const children = new Set<ChildProcess>(); let started = 0;
   /** With `logs`, the worker logs everything it can, and the lines land there. */
@@ -45,7 +49,7 @@ export function erasureWorkers(databaseUrl: string, providerUrl: string) {
         child.on('message', listen);
         void ended.then(how => (how === 'SIGKILL' ? done(null) : failed(new Error(`Worker ${name} ended unexpectedly (${how})`))));
       });
-      result.catch(() => {}).finally(() => missed(new Error(`${command} ended without reaching the pause`)));
+      void result.then(whyEarly, (error: Error) => error.message).then(why => missed(new Error(`${command} ended without reaching the pause${why && `: ${why}`}`)));
       child.send({ run, command, args, stops });
       return { result, paused, resume: () => { child.send({ resume: true }); } };
     } };

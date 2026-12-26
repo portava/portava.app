@@ -126,7 +126,7 @@ after(async () => {
     DELETE FROM public.rent_buddy_city_rollouts WHERE city LIKE 'Testville %';
     DELETE FROM public.rent_buddy_admin_actions WHERE admin_id IN (${list(users)}); DELETE FROM public.trust_events WHERE user_id IN (${list(users)});
     DELETE FROM public.rent_buddy_policy_flags WHERE booking_id IN (${list(bookings)}); DELETE FROM public.buddy_booking_events WHERE booking_id IN (${list(bookings)});
-    DELETE FROM public.messages WHERE thread_id IN (${list(chats)}); DELETE FROM public.message_thread_members WHERE thread_id IN (${list(chats)});
+    DELETE FROM public.message_edits WHERE message_id IN (SELECT id FROM public.messages WHERE thread_id IN (${list(chats)})); DELETE FROM public.messages WHERE thread_id IN (${list(chats)}); DELETE FROM public.message_thread_members WHERE thread_id IN (${list(chats)});
     DELETE FROM public.rent_buddy_bookings WHERE id IN (${list(bookings)}); DELETE FROM public.message_threads WHERE id IN (${list(chats)});
     DELETE FROM public.rent_buddy_profiles WHERE id IN (${list(profiles)});
     SET LOCAL session_replication_role = origin; DELETE FROM auth.users WHERE id IN (${list(users)});`);

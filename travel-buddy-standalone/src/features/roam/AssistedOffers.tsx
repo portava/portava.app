@@ -5,6 +5,7 @@ import { VenueChoice } from "./PublicHosting.tsx"; import { errorCopy } from "..
 import React, { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { uuid } from "expo-modules-core";
+import { MinutesInput, WhenInput } from "../trips/shared/PlainInputs.tsx";
 import {
   DeadlineButton,
   Button,
@@ -18,6 +19,7 @@ import {
   type AssistanceGrant,
   type RoamOuting,
 } from "../../services/roamOutings.ts";
+import { dayTime } from "../../lib/dateTime/dayTime.ts";
 
 function useAction() {
   const lock = useRef(false),
@@ -161,8 +163,8 @@ function ViewerOffers() {
       {cards.map((c) => (
         <View key={c.token}>
           <Text>
-            {c.meeting} · party of {c.party} · revision {c.checkpoint} · expires{" "}
-            {new Date(c.expires).toLocaleString()}
+            {c.meeting} · party of {c.party} · offer ends{" "}
+            {dayTime(c.expires)}
           </Text>
           <DeadlineButton
             label={`Apply for ${c.party} places`}
@@ -209,10 +211,10 @@ const fields = {
   cutoff: "Check-in cutoff",
   publicClose: "Final public request cutoff",
   marginUntil: "Protect the walk-up seat until",
-  pendingSeconds: "Pending application lifetime (seconds)",
-  delaySeconds: "Minimum host delay (seconds)",
-  entrySeconds: "Minimum entry time (seconds)",
-  offerSeconds: "Offer lifetime (seconds)",
+  pendingSeconds: "Minutes an application may wait",
+  delaySeconds: "Minutes to wait before an application can be approved",
+  entrySeconds: "Minutes a guest needs to arrive",
+  offerSeconds: "Minutes an offer stays open",
 };
 export function HostAssistance({ row }: { row: RoamOuting }) {
   const { run, busy, message } = useAction(),
@@ -282,14 +284,18 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
             ))}
           {lane && (
             <>
-              <Text>Enter each date and time with its UTC offset.</Text>
               {(Object.keys(form) as (keyof typeof emptyWindow)[]).map((k) => (
-                <Input
+                k.endsWith("Seconds") ? <MinutesInput
                   key={k}
                   label={fields[k]}
                   value={form[k]}
                   set={(v) => setForm((old) => ({ ...old, [k]: v }))}
-                  number={k.endsWith("Seconds")}
+                /> : <WhenInput
+                  key={k}
+                  label={fields[k]}
+                  value={form[k]}
+                  set={(v) => setForm((old) => ({ ...old, [k]: v }))}
+                  testID={`window-${k}`}
                 />
               ))}
               <Button
@@ -303,8 +309,8 @@ export function HostAssistance({ row }: { row: RoamOuting }) {
             <View key={g.id}>
               <Text>
                 {label(g.lane)} · host release{" "}
-                {new Date(g.releaseAt).toLocaleString()} · cutoff{" "}
-                {new Date(g.cutoff).toLocaleString()}
+                {dayTime(g.releaseAt)} · cutoff{" "}
+                {dayTime(g.cutoff)}
               </Text>
               <Button
                 label={`Revoke ${label(g.lane)} window`}

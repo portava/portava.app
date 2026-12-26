@@ -201,7 +201,7 @@ describe('GemDetailScreen — freehand gem (no canonicalPlaceId)', () => {
     await waitFor(() =>
       expect(screen.getByText('Hidden Waterfall Trail')).toBeTruthy(),
     );
-    expect(screen.getByText('nature')).toBeTruthy();
+    expect(screen.getAllByText('Nature').length).toBeGreaterThan(0);
   });
 
   it('does not call getCanonicalPlace when canonicalPlaceId is absent', async () => {

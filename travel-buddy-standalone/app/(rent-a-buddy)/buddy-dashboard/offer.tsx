@@ -12,7 +12,7 @@ import { DatePickerField as TimePickerField } from '../../../src/components/Date
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyCategory } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, noReply } from '../../../src/services/rentABuddyBookingErrors';
+import { bookingErrorCopy, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { typedNumber } from '../../../src/lib/typedNumber.ts';
 import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck';
 
 const CATEGORIES: { value: BuddyCategory; label: string }[] = [
@@ -45,7 +45,7 @@ export default function BuddyOffer() {
   const insets = useSafeAreaInsets();
   const { requestId } = useLocalSearchParams<{ requestId?: string }>();
   const [category, setCategory] = useState<BuddyCategory | null>(null);
-  const [price, setPrice] = useState('');
+  const [price, setPrice] = useState(''), usd = typedNumber(price);
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
   const [location, setLocation] = useState('');
@@ -73,7 +73,7 @@ export default function BuddyOffer() {
   function validate(): boolean {
     const errs: Record<string, string> = {};
     if (!category) errs.category = 'Select a category';
-    if (!price.trim() || isNaN(parseFloat(price)) || parseFloat(price) <= 0) {
+    if (!usd) {
       errs.price = 'Enter a valid price';
     }
     if (!date.trim()) errs.date = 'Enter a proposed date';
@@ -82,11 +82,11 @@ export default function BuddyOffer() {
   }
 
   function canSend() {
-    return category != null && price.trim().length > 0 && parseFloat(price) > 0 && date.trim().length > 0;
+    return category != null && !!usd && date.trim().length > 0;
   }
 
   async function handleSend() {
-    if (!validate() || !category) return;
+    if (!validate() || !category || !usd) return;
     if (!requestId) {
       Alert.alert(
         'No request selected',
@@ -99,7 +99,7 @@ export default function BuddyOffer() {
     setSending(true); check.clear();
     try {
       const offer = {
-        priceUsd: parseFloat(price),
+        priceUsd: usd,
         proposedDate: date.trim(),
         proposedTime: time.trim() || undefined,
         meetupLocation: location.trim() || undefined,
@@ -317,7 +317,7 @@ const fi = StyleSheet.create({
   input: {
     borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md,
     paddingHorizontal: space.md, paddingVertical: space.md,
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
   },
   inputError: { borderColor: color.signal },
   multiline: { height: 100, textAlignVertical: 'top' },

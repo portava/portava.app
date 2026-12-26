@@ -273,7 +273,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
 
       const failures = results.length - newItems.length;
       if (failures > 0) {
-        Alert.alert('Upload issue', `${failures} photo(s) failed to upload. Please try again.`);
+        Alert.alert('Upload issue', `${failures === 1 ? 'One photo' : `${failures} photos`} could not be uploaded. Please try again.`);
       }
 
       setAddingMedia(false);

@@ -461,7 +461,7 @@ export function makeSchemaStrictClient(
         return b;
       },
       order: (col: string, o?: { ascending?: boolean }) => {
-        note([col], `order("${col}")`);
+        note([col.split("->")[0]!], `order("${col}")`);
         orderKeys.push({ key: col, asc: o?.ascending !== false }); return b;
       },
       limit: (n: number) => { limit = n; return b; },

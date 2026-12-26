@@ -158,6 +158,11 @@ afterEach(async () => {
   else process.env.EXPO_PUBLIC_API_BASE_URL = originalBase;
 });
 
+/** The draft had no place yet, so its form showed the phone's hour. That hour is meant at the place picked now. */
+function sameHourInDaNang(iso: string) {
+  const d = new Date(iso);
+  return new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() - 7, d.getMinutes())).toISOString();
+}
 async function mountLocation() {
   await render(<CreateEventScreen />);
   await screen.findByText('Search for a venue, landmark, or address…');
@@ -204,7 +209,7 @@ test('actual Event location uses the existing Input HTTP contract, not private d
   expect(writes()).toHaveLength(0);
   await saveNext();
   expect(draftPayload()).toEqual({
-    title: 'Existing event', description: 'Private event notes', startsAt: '2030-06-07T20:00:00.000Z',
+    title: 'Existing event', description: 'Private event notes', startsAt: sameHourInDaNang('2030-06-07T20:00:00.000Z'),
     locationName: 'Canonical Sky36, Da Nang', locationLat: 16.07, locationLng: 108.22,
     timezone: 'Asia/Ho_Chi_Minh', city: 'Da Nang', country: 'Vietnam',
     rsvpOptions: ['going', 'maybe', 'interested', 'cant_go'], // no joinMode: the server never had one (see create.joinModeHonesty)

@@ -152,7 +152,7 @@ it('SessionAgendaEditor: a proposal without an answer shows the current agenda a
   await fireEvent.changeText(screen.getByLabelText('Stop 1'), 'Museum');
   await press(screen.getByText('Propose agenda'));
   expect(on('sessionAgenda').mock.calls.map(([, c]) => c.action)).toEqual(['read', 'propose', 'read']);
-  expect(screen.getByText('Accepted agenda · revision 3')).toBeTruthy();
+  expect(screen.getByText('Agreed agenda')).toBeTruthy();
   expect(screen.getByText(/may or may not have been made. This is the current agenda/)).toBeTruthy();
   expect(screen.getByLabelText('Stop 1').props.value).toBe('Museum');
 });

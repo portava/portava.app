@@ -5,6 +5,7 @@ import {uuid} from 'expo-modules-core';
 import {router} from 'expo-router';
 import {z} from 'zod';
 import {Button} from '../../eventMenu/controls.tsx';
+import {space} from '../../../theme/tokens.ts';
 import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {captureMessagingOwnerRequest} from '../../../services/messagingOwnerRequest.ts';
 import {fetchOwnedApi} from '../../../services/ownedApiRequest.ts';
@@ -87,7 +88,7 @@ function Continuity({tripId,onChanged}:{tripId:string;onChanged:()=>void}) {
     } finally {running.current=false;if(owner.isCurrent())setBusy(false);}
   }
   const me=account.current?.ownerId;
-  return <View>
+  return <View style={{gap:space.sm}}>
     <Button label={view?'Refresh trip options':'Copy, export or hand over this trip'} disabled={busy} onPress={()=>void run('read')}/>
     {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
     {view && <>

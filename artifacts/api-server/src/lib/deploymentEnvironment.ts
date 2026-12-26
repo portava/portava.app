@@ -15,8 +15,8 @@
  * THE RULE
  * ========
  * PORTAVA_DEPLOYMENT_ENV names the deployment. It is a NEW variable on purpose:
- * the nearest existing one, APP_ENV, is read by exactly one seed script
- * (src/scripts/seed-test-media.ts, `=== "production"`) and its value in the
+ * the nearest existing one, APP_ENV, was read by exactly one seed script
+ * (src/scripts/seed-test-media.ts, until 2026-12-24) and its value in the
  * production Replit Secrets is unmeasurable from this repo. The rule below
  * refuses UNRECOGNISED values — a typo such as "Beta" or "beta " must not
  * silently switch the guard off — and imposing that on a variable whose

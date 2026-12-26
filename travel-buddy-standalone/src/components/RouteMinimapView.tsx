@@ -7,7 +7,7 @@
  * Metro picks RouteMinimapView.web.tsx on web.
  */
 import React, { useMemo, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, Pressable, StyleSheet, ActivityIndicator, useWindowDimensions } from 'react-native';
 // Safe-require pattern: a static import triggers TurboModuleRegistry at module
 // evaluation time, which crashes route registration ("Tried to register two
 // views with the same name MLRNCamera") on dev builds. See
@@ -44,7 +44,8 @@ export function RouteMinimapView({ routePlan, userLat, userLng, onExpand, height
   const { stops } = routePlan;
   const [mapStyle, setMapStyle] = useState(MAP_STYLE);
 
-  const viewport = useMemo(() => computeViewport(stops), [stops]);
+  const { width } = useWindowDimensions(); // the page leaves a margin on both sides
+  const viewport = useMemo(() => computeViewport(stops, { width: width - 2 * space.xl, height }), [stops, width, height]);
 
   const routeLineData = useMemo(() => {
     const coords = stops

@@ -25,6 +25,7 @@ import { Avatar } from './ui.tsx';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
 import { GenerateHeaderSheet } from './events/GenerateHeaderSheet.tsx'; import { EventAttendancePanel } from './events/EventAttendancePanel.tsx'; import { EventCohostsPanel } from './events/EventCohostsPanel.tsx'; import { EventCancelControl } from './events/EventCancelControl.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
+import { SmallButton } from './ui/SmallButton.tsx';
 
 interface Props {
   event: EventDetail;
@@ -316,7 +317,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
               ) : requestsFailed ? (
                 <View style={s.empty}>
                   <Text accessibilityRole="alert" style={s.emptyText}>Couldn't load join requests.</Text>
-                  <Pressable accessibilityRole="button" onPress={loadRequests}><Text>Retry join requests</Text></Pressable>
+                  <SmallButton centered label="Retry join requests" onPress={loadRequests} />
                 </View>
               ) : requests.length === 0 ? (
                 <View style={s.empty}>
@@ -325,7 +326,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
               ) : (
                 requests.map((r, index) => (
                   <View key={r.id} style={s.requestRow}>
-                    <Avatar uri={r.user?.avatarUrl ?? ''} size={40} />
+                    <Avatar uri={r.user?.avatarUrl ?? ''} user={r.user} size={40} />
                     <View style={{ flex: 1 }}>
                       <Text style={s.requestName}>{travelerLabel(r.user, index)}</Text>
                       {r.message ? <Text style={s.requestMsg} numberOfLines={2}>{r.message}</Text> : null}
@@ -357,7 +358,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 ) : (
                   event.goingAttendees.map((a, index) => (
                     <View key={a.id} style={s.attendeeRow}>
-                      <Avatar uri={a.avatarUrl ?? ''} size={36} />
+                      <Avatar uri={a.avatarUrl ?? ''} user={a} size={36} />
                       <Text style={s.attendeeName} numberOfLines={1}>
                         {travelerLabel(a, index)}
                       </Text>
@@ -397,7 +398,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
               ) : waitlistFailed ? (
                 <View style={s.empty}>
                   <Text accessibilityRole="alert" style={s.emptyText}>Couldn't load waitlist.</Text>
-                  <Pressable accessibilityRole="button" onPress={loadWaitlist}><Text>Retry waitlist</Text></Pressable>
+                  <SmallButton centered label="Retry waitlist" onPress={loadWaitlist} />
                 </View>
               ) : waitlist.length === 0 ? (
                 <View style={s.empty}><Text style={s.emptyText}>Waitlist is empty</Text></View>
@@ -414,7 +415,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                       <View style={s.waitlistPos}>
                         <Text style={s.waitlistPosText}>#{entry.position}</Text>
                       </View>
-                      <Avatar uri={entry.user?.avatarUrl ?? ''} size={36} />
+                      <Avatar uri={entry.user?.avatarUrl ?? ''} user={entry.user} size={36} />
                       <View style={{ flex: 1 }}>
                         <Text style={s.waitlistName} numberOfLines={1}>
                           {travelerLabel(entry.user, index)}
@@ -455,7 +456,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 )}
                 {inviteResults.map((u) => (
                   <View key={u.id} style={s.attendeeRow}>
-                    <Avatar uri={u.avatarUrl ?? ''} size={36} />
+                    <Avatar uri={u.avatarUrl ?? ''} user={u} size={36} />
                     <View style={{ flex: 1 }}>
                       <Text style={s.attendeeName} numberOfLines={1}>{u.displayName ?? u.username}</Text>
                       {u.username ? <Text style={s.requestMsg}>@{u.username}</Text> : null}
@@ -492,7 +493,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                   </Pressable>
                 )}
                 <Text style={s.controlsLabel}>Event state</Text>
-                <Text style={s.stateCurrent}>Current: <Text style={{ fontWeight: '700' }}>{event.state}</Text></Text>
+                <Text style={s.stateCurrent}>Current: <Text style={{ fontWeight: '700' }}>{event.state.charAt(0).toUpperCase() + event.state.slice(1)}</Text></Text>
 
                 <View style={s.stateButtons}>
                   {event.state === 'draft' && (
@@ -638,7 +639,7 @@ const s = StyleSheet.create({
   stateBtn:   { backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, alignItems: 'center', borderWidth: 1, borderColor: color.haze },
   stateBtnDanger:{ borderColor: '#FCA5A5', backgroundColor: '#FEF2F2' },
   stateBtnText:{ ...t.body, color: color.ink, fontWeight: '600' },
-  updateInput:{ backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, ...t.body, color: color.ink, height: 90 },
+  updateInput:{ backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, ...t.body, lineHeight: undefined, color: color.ink, height: 90 },
   postBtn:        { backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center' },
   postBtnText:    { ...t.body, color: color.onInk, fontWeight: '700' },
   stateBtnActive: { backgroundColor: '#DBEAFE', borderColor: '#93C5FD' },

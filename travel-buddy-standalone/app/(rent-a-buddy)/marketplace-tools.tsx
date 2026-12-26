@@ -7,6 +7,21 @@ import { cashRescueAlerts, type CashRescueAlert, rabProduct } from '../../src/se
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
 import { ProductTerms } from '../../src/components/rentabuddy/ProductTerms';
 import { color, space, radius } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy';
+import { clockTime, dayTime } from '../../src/lib/dateTime/dayTime.ts';
+import { DollarsInput, WhenInput } from '../../src/features/trips/shared/PlainInputs.tsx';
+import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts';
+import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
+import { zoneWords } from '../../src/lib/meetupTime.ts';
+import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader.tsx';
+import { countOf, lengthWords } from '../../src/features/trips/shared/tripWords.ts';
+
+/** Where an introduction stands. The server sends only its name for it. */
+const INTRO_STATE: Record<string, string> = {
+  suggested: 'Suggested', requested: 'Waiting for an answer', declined: 'Declined',
+  withdrawn: 'Withdrawn', introduced: 'Introduced',
+};
+const BLOCKS: Record<string, string> = { morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', latenight: 'Late night' };
 type Row = Record<string, any>;
 /** A change that got no answer: it may have been made. */
 class Unanswered extends Error {}
@@ -65,7 +80,7 @@ function ScopedRescueAlerts() {
   useEffect(()=>{void read();const timer=setInterval(()=>void read(),30000);return()=>{clearInterval(timer);seq.current++;};},[read]);
   return <View><Action label="Refresh replacement alerts" disabled={busy} onPress={()=>void read()}/>
     {!!error && <Text>{error}</Text>}
-    {rows.map(r=><View key={r.proof}><Text>{r.service} · {r.market} · {r.meeting} · Party of {r.party} · {new Date(r.start).toLocaleString()} – {new Date(r.end).toLocaleTimeString()} · Cash USD {(r.price/100).toFixed(2)} · Respond by {new Date(r.expires).toLocaleTimeString()}</Text>
+    {rows.map(r=><View key={r.proof}><Text>{r.service} · {r.market} · {r.meeting} · Party of {r.party} · {dayTime(r.start)} – {clockTime(r.end)} · Cash USD {(r.price/100).toFixed(2)} · Respond by {clockTime(r.expires)}</Text>
       <Action label={r.responded?'Withdraw availability':'Accept this replacement alert'} disabled={busy} onPress={()=>void read({offer:r.offer,proof:r.proof,accept:!r.responded})}/></View>)}</View>;
 }
 function Field({ label, value, onChange }: { label: string; value: string; onChange: (s: string) => void }) {
@@ -104,7 +119,7 @@ const titles: Record<string, string> = {
   insights: 'Private provider insights',
   staffing: 'Demand and staffing',
   moderation: 'Studio moderation',
-  gaps: 'Book a Buddy into a Trips gap',
+  gaps: 'A Buddy for free time on a trip',
   introductions: 'Next-city introductions',
   feedback: 'Outing feedback',
   trials: 'Pilot outcomes',
@@ -115,7 +130,7 @@ const studioFields = {
   market: 'Market city',
   service: 'Service category',
   hours: 'Duration (hours)',
-  feeMinor: 'Fixed fee (USD cents)',
+  feeMinor: 'Fixed fee (USD)',
   capacity: 'Maximum participants',
   itinerary: 'Itinerary, one stop per line',
   meeting: 'Public meeting options',
@@ -132,16 +147,25 @@ const gapFields = {
   startArea: 'Public start area',
   finishArea: 'Public return area',
   goal: 'What you want to do',
-  budgetMinor: 'Total budget (USD cents)',
+  budgetMinor: 'Total budget (USD)',
   language: 'Language',
   party: 'Participants',
   minutes: 'Outing duration (minutes)',
   transport: 'Transport needs',
   accessibility: 'Accessibility needs',
-  areaLat: 'Public area latitude (one decimal)',
-  areaLng: 'Public area longitude (one decimal)',
   zone: 'Local time zone',
 };
+/** The area comes with the chosen window; nobody types coordinates. */
+const gapValues = { ...gapFields, areaLat: '', areaLng: '' };
+const monthName = (month: string) => {
+  const d = new Date(month + 'T12:00:00Z');
+  return Number.isNaN(d.getTime()) ? month : d.toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+};
+const monthBy = (month: string, step: number) => {
+  const d = new Date(month + 'T12:00:00Z');
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + step, 1)).toISOString().slice(0, 10);
+};
+const ANSWERS: Record<string, string> = { yes: 'Yes', no: 'No', skipped: 'I would rather not say', unknown: 'I do not know' };
 const previousMonth = () => {
   const d = new Date();
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
@@ -171,7 +195,12 @@ function values(f: Row, keys: Record<string, string>, numbers: string[], arrays:
     ]),
   );
 }
+/** A link can change the part of the page that is shown: each starts with nothing of the one before. */
 export default function MarketplaceTools() {
+  const { mode, booking, trip, window, recovery } = useLocalSearchParams<Record<string, string>>();
+  return <Tools key={[mode, booking, trip, window, recovery].join('|')} />;
+}
+function Tools() {
   const {
     mode: raw,
     booking,
@@ -312,7 +341,9 @@ export default function MarketplaceTools() {
   );
   const fields = (labels: Record<string, string>) =>
     Object.entries(labels).map(([k, l]) => (
-      <Field key={k} label={l} value={String(f[k] ?? '')} onChange={(v) => put(k, v)} />
+      k.endsWith('Minor')
+        ? <DollarsInput key={k} label={l} value={String(f[k] ?? '')} set={(v) => put(k, v)} />
+        : <Field key={k} label={l} value={String(f[k] ?? '')} onChange={(v) => put(k, v)} />
     ));
   const studio = values(
     f,
@@ -320,7 +351,7 @@ export default function MarketplaceTools() {
     ['hours', 'feeMinor', 'capacity'],
     ['itinerary', 'includes', 'excludes', 'addons'],
   );
-  const brief = values(f, gapFields, ['budgetMinor', 'party', 'minutes', 'areaLat', 'areaLng']);
+  const brief = values(f, gapValues, ['budgetMinor', 'party', 'minutes', 'areaLat', 'areaLng']);
   const chooseEdition = (r: Row) => {
     setSelection(r);
     setPreview(null);
@@ -350,20 +381,17 @@ export default function MarketplaceTools() {
     await refresh();
   };
   return (
+    <View style={{ flex: 1, backgroundColor: color.paper }}>
+    <BuddyPageHeader title={titles[mode]} />
     <FormScrollView
       keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
       style={{ backgroundColor: color.paper }}
       contentContainerStyle={{
         padding: space.lg,
-        paddingTop: insets.top + space.md,
         paddingBottom: insets.bottom + space.xl,
         gap: space.md,
       }}
     >
-      <Action label="Back" onPress={() => router.back()} />
-      <Text accessibilityRole="header" style={{ fontSize: 25, fontWeight: '700', color: color.ink }}>
-        {titles[mode]}
-      </Text>
       {!!msg && <Text accessibilityLiveRegion="polite">{msg.replaceAll('_', ' ')}</Text>}
       {unread && action('Try again', async () => { await refresh(); setUnread(false); })}
       {mode === 'studio' && (
@@ -481,7 +509,7 @@ export default function MarketplaceTools() {
           {(data?.services ?? []).map((s: string) => (
             <Toggle
               key={s}
-              label={s}
+              label={buddyServiceName(s)}
               value={(f.services ?? []).includes(s)}
               onChange={(v) =>
                 put(
@@ -510,29 +538,36 @@ export default function MarketplaceTools() {
           />
         </>
       )}
-      {['insights', 'staffing'].includes(mode) && fields({ month: 'Reporting month (YYYY-MM-01)' })}
+      {['insights', 'staffing'].includes(mode) && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm }}>
+          <SmallButton label="Month before" disabled={busy} onPress={() => put('month', monthBy(f.month, -1))} />
+          <Text style={{ fontWeight: '700', color: color.ink }}>{monthName(f.month)}</Text>
+          <SmallButton label="Month after" disabled={busy || f.month >= monthBy(previousMonth(), 1)} onPress={() => put('month', monthBy(f.month, 1))} />
+        </View>
+      )}
       {mode === 'insights' && data && (
         <>
           <Text>Offers sent · {data.offers}</Text>
-          <Text>Average time to submit an offer · {data.responseMinutes==null?'Unknown':data.responseMinutes+' minutes'}</Text>
+          <Text>Average time to submit an offer · {data.responseMinutes==null?'No offer sent in this month':lengthWords(data.responseMinutes)}</Text>
           <Text>Offers accepted · {data.accepted}</Text>
           <Text>Offers expired · {data.expired}</Text>
-          <Text>Verified service minutes · {data.servedMinutes}</Text>
+          <Text>Verified service time · {lengthWords(Number(data.servedMinutes) || 0)}</Text>
           <Text>Unbooked blocks on your published schedule</Text>
           {(data.gaps ?? []).map((g: Row) => (
             <Text key={g.date + g.block}>
-              {g.date} · {g.block} · {g.zone}
+              {formatISODay(g.date, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · {BLOCKS[g.block] ?? g.block} · {g.zone ? zoneWords(String(g.zone)) : ''}
             </Text>
           ))}
+          {!data.gaps?.length && <Text>None in the next 30 days.</Text>}
           <Text>Local unmet demand</Text>
           {data.unmetDemand?.length ? (
             data.unmetDemand.map((d: Row) => (
               <Text key={d.service}>
-                {d.service} · {d.travelers} travelers
+                {buddyServiceName(d.service)} · {countOf(d.travelers, 'traveler')}
               </Text>
             ))
           ) : (
-            <Text>No publishable cohort for this month.</Text>
+            <Text>Too few travelers asked in this month to show numbers.</Text>
           )}
         </>
       )}
@@ -576,6 +611,7 @@ export default function MarketplaceTools() {
       )}
       {mode === 'gaps' && (
         <>
+          {!recovery && !trip && <Text>Choose a trip to see the free time between its plans.</Text>}
           {!recovery &&
             (data ?? []).map((t: Row) =>
               action(t.title, async () => {
@@ -586,16 +622,19 @@ export default function MarketplaceTools() {
                 setWindows((await request('gaps?trip=' + t.id)).windows);
               }),
             )}
+          {!recovery && data?.length === 0 && (
+            <Text>You have no trip yet that this can fill. Add a trip with dates and plans first.</Text>
+          )}
           {trip && (
             <Text>
               {windows.length
-                ? trip.title + ' · available windows before your next commitment'
-                : 'No eligible pilot window for this trip.'}
+                ? trip.title + ' · free time before your next plan'
+                : trip.title + ' has no free time that a Buddy can fill.'}
             </Text>
           )}
           {windows.map((w) =>
             action(
-              new Date(w.start).toLocaleString() + ' – ' + new Date(w.end).toLocaleString(),
+              dayTime(w.start) + ' – ' + dayTime(w.end),
               async () => {
                 chooseWindow(w);
               },
@@ -606,17 +645,16 @@ export default function MarketplaceTools() {
           )}
           {enroll?.arm === 'gap' && (
             <>
-              {fields({
-                startsAt: 'Start (ISO date and time with offset)',
-                returnBy: 'Firm return (ISO date and time with offset)',
-                ...gapFields,
-              })}
+              <WhenInput label="Start" value={String(f.startsAt ?? '')} set={(v) => put('startsAt', v)} testID="gap-start" />
+              <WhenInput label="Firm return" value={String(f.returnBy ?? '')} set={(v) => put('returnBy', v)} testID="gap-return" />
+              {fields(gapFields)}
               <Text>
                 Choose public areas. Everything in the shared brief goes to eligible Buddies. Keep private
                 addresses and ticket details out.
               </Text>
               <Action
                 label="Preview shared brief"
+                disabled={!(Number.isInteger(brief.budgetMinor) && Number(brief.budgetMinor) > 0)}
                 onPress={() => setPreview({ ...brief, returnBy: f.returnBy, opens_at: f.startsAt })}
               />
               {preview && (
@@ -690,7 +728,7 @@ export default function MarketplaceTools() {
           {booking && referral && !referral.isTraveler && referral.scope?.active && (
             <>
               <Text>
-                Traveler requested · {referral.scope.market} · {referral.scope.service}
+                Traveler requested · {referral.scope.market} · {buddyServiceName(referral.scope.service)}
               </Text>
               {action('Find qualified colleagues', async () => {
                 setColleagues(await request('colleagues?booking=' + booking));
@@ -711,10 +749,15 @@ export default function MarketplaceTools() {
               )}
             </>
           )}
+          {data?.length === 0 && (
+            <Text>
+              No introductions yet. After an outing you can ask your Buddy to recommend someone in your next city: open the booking and ask there.
+            </Text>
+          )}
           {(data ?? []).map((r: Row) => (
             <View key={r.id} style={{ gap: space.sm }}>
               <Text>
-                {[r.buddyName, r.market, r.service, r.state].filter(Boolean).join(' · ')}
+                {[r.buddyName, r.market, r.service && buddyServiceName(r.service), INTRO_STATE[r.state] ?? r.state].filter(Boolean).join(' · ')}
               </Text>
               {r.shared && <ProductTerms title="Approved introduction" value={r.shared} />}
               {r.role === 'traveler' && !!r.buddyName?.trim() && r.state === 'suggested' && (
@@ -812,20 +855,21 @@ export default function MarketplaceTools() {
             <View key={k}>
               <Text>{k === 'goals' ? 'Did you achieve your outing goals?' : 'Did you return on time?'}</Text>
               {['yes', 'no', 'skipped', 'unknown'].map((v) => (
-                <Toggle key={v} label={v} value={f[k] === v} onChange={() => put(k, v)} />
+                <Toggle key={v} label={ANSWERS[v]!} value={f[k] === v} onChange={() => put(k, v)} />
               ))}
             </View>
           ))}
           {action('Save optional feedback', async () => {
-            const r = await request('gap-feedback', {
+            await request('gap-feedback', {
               booking,
               goals: f.goals ?? 'skipped',
               onTime: f.onTime ?? 'skipped',
             });
-            setMsg('Recorded · goals ' + r.goals + ' · return ' + r.on_time);
+            setMsg('Thank you. Your answers are saved.');
           })}
         </>
       )}
     </FormScrollView>
+    </View>
   );
 }

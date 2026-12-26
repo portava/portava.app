@@ -181,11 +181,11 @@ export async function startPhoneVerification(
 
   // Retire any outstanding challenge so an abandoned code cannot be redeemed.
   try {
-    await db
+    const { error: refused } = await db
       .from("phone_verification_challenges")
       .update({ consumed_at: new Date(nowMs).toISOString() })
       .eq("user_id", userId)
-      .is("consumed_at", null);
+      .is("consumed_at", null); if (refused) throw refused;
   } catch (err) {
     logger.warn({ err, userId }, "retiring previous challenges failed (non-fatal)");
   }
@@ -220,11 +220,11 @@ export async function startPhoneVerification(
   } catch (err) {
     // Burn the challenge — a code that was never delivered must not stay live.
     try {
-      await db
+      const { error: refused } = await db
         .from("phone_verification_challenges")
         .update({ consumed_at: new Date(nowMs).toISOString() })
-        .eq("id", id);
-    } catch { /* non-fatal */ }
+        .eq("id", id); if (refused) throw refused;
+    } catch (burnErr) { logger.warn({ err: burnErr, userId }, "retiring the unsent code failed (non-fatal)"); }
     logger.error({ err, userId }, "SMS send failed");
     return { ok: false, failure: "send_failed" };
   }
@@ -279,10 +279,10 @@ export async function confirmPhoneVerification(
   if (!hashesEqual(hashCode(challenge.id, code), String(challenge.code_hash))) {
     const nextAttempts = attempts + 1;
     try {
-      await db
+      const { error: refused } = await db
         .from("phone_verification_challenges")
         .update({ attempts: nextAttempts })
-        .eq("id", challenge.id);
+        .eq("id", challenge.id); if (refused) throw refused;
     } catch (err) {
       logger.warn({ err, userId }, "attempt increment failed (non-fatal)");
     }
@@ -314,10 +314,10 @@ export async function confirmPhoneVerification(
   }
 
   try {
-    await db
+    const { error: refused } = await db
       .from("phone_verification_challenges")
       .update({ consumed_at: verifiedAt })
-      .eq("id", challenge.id);
+      .eq("id", challenge.id); if (refused) throw refused;
   } catch (err) {
     logger.warn({ err, userId }, "consuming challenge failed (non-fatal — phone is already verified)");
   }
