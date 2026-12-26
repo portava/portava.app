@@ -1225,8 +1225,8 @@ describe("D. The public postcard wall — a postcard's copied venue follows its 
     location_verified: true, stamp_eligible: false, visibility: "public", status: "active", pinned_at: null,
     note: null, created_at: minutesAgo(minutes),
   });
-  /** Its text is that of its card: a card is served with the words of its post (lib/postcardRelease). */
-  const post = (id: string, mode: string | null, post_status = "published") => ({ id, author_id: T, location_privacy_mode: mode, post_status, content: id === "p-orphan" ? "card pc-o" : `card ${id.replace("p-", "pc-")}` });
+  /** It says what its card says: a card is served with the words of its post, and to others with its place (lib/postcardRelease). */
+  const post = (id: string, mode: string | null, post_status = "published") => ({ id, author_id: T, location_privacy_mode: mode, post_status, location_name: "Hidden Courtyard", location_city: "Lisbon", location_country: "Portugal", content: id === "p-orphan" ? "card pc-o" : `card ${id.replace("p-", "pc-")}` });
   const world = (posts: any[]): Tables => ({
     profiles: [{ id: T, handle: "target", username: "target", display_name: "T", name: "T", avatar_url: null, passport_visibility: "public", is_private: false, account_status: "active" }],
     passport_postcards: [card("pc-n", "p-n", 1), card("pc-w", "p-w", 2), card("pc-u", "p-u", 3), card("pc-r", "p-r", 4), card("pc-o", "p-orphan", 5)],

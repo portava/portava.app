@@ -3554,7 +3554,7 @@
         "travel-buddy-standalone/src/features/media/services/viewRequest.ts": "1dbb73719d254292ee24c6c4689d12eb56de2b4e",
         "travel-buddy-standalone/src/features/media/types/viewRequest.ts": "4c5d9698c9ce2417cc5ab6af6646aa1897ec3e8b",
         "travel-buddy-standalone/src/components/media/__tests__/MediaMoreMenu.refusal.component.test.tsx": "920d6ed8980cedee3578bf3022f72fe6e9c7b0fc",
-        "artifacts/api-server/src/test/postcards.test.ts": "9e808a33963578f7e885cac3c94739c68091c4e4",
+        "artifacts/api-server/src/test/postcards.test.ts": "eed1e90349e1fc39651846fefe5bbb077376830f",
         "travel-buddy-standalone/src/components/media/__tests__/WatchRadialMenu.focus.component.test.tsx": "c06b9e0eb48b6dd3b37a0748b61886d20199fbd3",
         "travel-buddy-standalone/app/destinations/[city].tsx": "65dbe7b81d1437f2d1a238df3597b15014a16b11",
         "travel-buddy-standalone/src/services/media/__tests__/storyForeground.component.test.ts": "d2d3e8ec7b291ddd0d6d3db20e8475691f3dbb3e",
@@ -5911,14 +5911,14 @@
         "db/rollback/2026-12-25-4423-event-lists-lookup-rollback.sql": "87c4b1880bace1ac6cb0c0a1eff5f7de2dbe0331",
         "artifacts/api-server/src/migrations/4423_event_lists_lookup.sql": "7acdfe4ce8680aede3093e33bc49487cfc272357",
         "artifacts/api-server/src/lib/intelContracts.ts": "f7bb77241e3e7e3bc205eb7f0a5367ead5c223bc",
-        "artifacts/api-server/src/test/db/makePostPrivate.db.test.ts": "4694b3349ed1a4717224c0b3f6c26124180ab859",
+        "artifacts/api-server/src/test/db/makePostPrivate.db.test.ts": "6201ef1a31c783976d0451e447fa96e49285e0d1",
         "artifacts/api-server/src/test/db/proposals/account_table_rulings_suggested_place.rollback.sql": "aa0a9dfd3ffffd56d5537b6d65dda824e61a3ba4",
         "artifacts/api-server/src/test/db/proposals/account_table_rulings_suggested_place.sql": "6689e6edda740a5066575de4965760477805cfa8",
         "artifacts/api-server/src/test/db/suggestedPlaceRulingProposal.db.test.ts": "08bf652afeaa8cd7c9ba26641948c689608ef586",
         "artifacts/api-server/src/test/db/proposals/intel_pattern_min_contributors.rollback.sql": "acb5dde835197008f101ca2a35a11454dc944f2a",
         "artifacts/api-server/src/test/db/proposals/intel_pattern_min_contributors.sql": "3b0cf69a275cc9ec921feb3d144b70bed4bc6a99",
         "artifacts/api-server/src/test/db/rentBuddyCheckout.db.test.ts": "2ed023ce80e9263ed97f3fc2f5598e39e959da01",
-        "artifacts/api-server/src/test/db/waitingPostPassport.db.test.ts": "f8ddc50ba4f70565863273452bdc31a0628f37b0"
+        "artifacts/api-server/src/test/db/waitingPostPassport.db.test.ts": "dcd9919de2fd9f40c111ee51e5f3e7995d91cd41"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
@@ -6123,7 +6123,7 @@
       "review20261224SharedPlaces": "2026-12-24 shared place lists. Who may see a post now decides what it adds to `places`, the list everybody sees (lib/places/postPlace.ts): a post adds its place only while everybody may see the post with its place, and takes it along when that ends. Names three db suites and their helper (postPlacePrivacy, sharedPlacePrivacyCount, townListPrivacy, placeDependents), which this census counts by directory only: they seed their own posts, places and towns, use a synthetic trip as an audience, and run no Trips command or read route. delayedPostPublisher.ts asks that rule for a released post's place before it opens the place day, and releases a post only while it is still as the tick read it; it reads and writes no Trips table. No cited line moves. NO ROW MOVES; nothing re-measured.",
       "rc_round_20261226_d": "The rest of the finished branches was joined, and the corrections of the review were made. The joined files hold the changes of each side as its own entry describes them. New by the corrections: a word that only an unread Vietnamese or Arabic list has, and the name of a place, close no Buddy profile; an approved appeal shows a post again only when the record of a moderator's decision is there, and says of a trip that nothing was changed; the rule of 15 people behind a typical pattern is in the server, and its database file is kept as a proposal without a number. No verdict moves by the join.",
       "review20261226PassportCopies": "A new database test is in the Trips scope by its folder. It asks the pages of a passport for the copy of a post that waits, is hidden or was closed later, and for the stamps of such a post, and reads the copy through the database as the crew of a trip. The routes belong to the passport and to posts. No trip route, plan item, role or permission changed.",
-      "review20261226PassportTexts": "The same database test also edits a post and asks the pages of the passport for its text, and compares the place on the card with the place the post tells. No trip route, plan item, role or permission changed."
+      "review20261226PassportTexts": "The same database test also edits a post and asks the pages of the passport for its text, and compares the place on the card with the place the post tells. The one for \"Make private\" also asks that a post published without its location names neither venue, town nor country anywhere, and stands in no list of the town. No trip route, plan item, role or permission changed."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

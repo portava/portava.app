@@ -354,15 +354,16 @@ describe("what others learn from a post that waits", () => {
     once();
   });
 
-  for (const [how, method, path, body] of [
-    ["released now", "POST", "publish-now-without-location", {}], ["changed to city only", "PATCH", "location-privacy", { locationPrivacyMode: "city_only" }],
+  // Released without its location, it earns no stamp of the town: others see that stamp, and it names the town.
+  for (const [how, method, path, body, learned] of [
+    ["released now, but for the town", "POST", "publish-now-without-location", {}, [0, 1]], ["changed to city only", "PATCH", "location-privacy", { locationPrivacyMode: "city_only" }, [1, 1]],
   ] as const) it(`the same when it is ${how}`, async () => {
     const id = await publish(visit);
     nothing();
     assert.equal((await as("ana", method, `/posts/${id}/${path}`, body)).status, 200);
-    once();
+    assert.deepEqual([stamps(), notices()], learned);
     await as("ana", method, `/posts/${id}/${path}`, body);
-    once();
+    assert.deepEqual([stamps(), notices()], learned);
   });
 
   it("sending the same post again while it waits tells nobody either", async () => {

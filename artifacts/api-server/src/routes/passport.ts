@@ -60,7 +60,7 @@ const PUBLIC_PROFILE_COLUMNS_FALLBACK =
   "id, username, name, bio, avatar_url, home_city, home_country, travel_style, interests, verified, verification_status, verified_at, passport_visibility, created_at, show_profile_picture_publicly";
 
 const PUBLIC_POSTCARD_COLUMNS =
-  "id, post_id, user_id, media_url, location_name, location_city, location_country, location_verified, stamp_eligible, visibility, status, pinned_at, note, created_at"; // no caption: a card has the words its post has now (lib/postcardRelease)
+  "id, post_id, user_id, media_url, location_name, location_city, location_country, location_verified, stamp_eligible, visibility, status, pinned_at, note, created_at"; // no caption: a card says what its post says now (lib/postcardRelease)
 
 /** Fallback: select everything; mapPostcard handles missing fields with ?? null. */
 const PUBLIC_POSTCARD_COLUMNS_FALLBACK = "*";
@@ -539,10 +539,10 @@ router.get("/users/:username/passport/postcards", async (req, res) => {
       return;
     }
     const rows: any[] = page.data ?? []; const ids = rows.map((r) => r.post_id);
-    if (isMe) { const own = await postTexts(sc, ids); if (own.unread) { sendError(res, "db_error", POSTCARD_TEXTS_UNREAD); return; } postcards.push(...withPostText(rows, own.texts)); break; }
+    if (isMe) { const own = await postTexts(sc, ids); if (own.unread) { sendError(res, "db_error", POSTCARD_TEXTS_UNREAD); return; } postcards.push(...asPostSays(rows, own.says)); break; }
     const [placeWithheld, notOut] = await Promise.all([postcardPostIdsWithPlaceWithheld(sc, ids, viewerId), postsNotOut(sc, ids)]);
     for (const id of placeWithheld) placeWithheldPostIds.add(id);
-    postcards.push(...withPostText(rows.filter((r) => !notOut.ids.has(r.post_id)), notOut.texts)); more = rows.length === WALL && !notOut.unread;
+    postcards.push(...asPostSays(rows.filter((r) => !notOut.ids.has(r.post_id)), notOut.says)); more = rows.length === WALL && !notOut.unread;
   }
   postcards.length = Math.min(postcards.length, WALL);
 
@@ -633,7 +633,7 @@ router.get("/me/passport/postcards", async (req, res) => {
   }
 
   res.status(200).json({
-    postcards: withPostText(data ?? [], words.texts).map((r) => ({
+    postcards: asPostSays(data ?? [], words.says).map((r) => ({
       id: r.id,
       postId: r.post_id,
       mediaUrl: r.media_url ?? null,
@@ -733,7 +733,7 @@ router.patch("/passport/postcards/:id", async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-  res.status(200).json(data && withPostText([data], (await postTexts(client, [data.post_id])).texts)[0]);
+  res.status(200).json(data && asPostSays([data], (await postTexts(client, [data.post_id])).says)[0]);
 });
 
 /* ===========================================================================
@@ -2059,8 +2059,8 @@ export async function postcardPostIdsWithPlaceWithheld(
 /**
  * One mapped postcard as the viewer may receive it: the same object, or — when
  * its post's place is withheld from this viewer, or it names no post — a copy
- * whose `locationName` (the venue) is null. City and country stay, as
- * mapPublicPost keeps them for every mode.
+ * whose `locationName` (the venue) is null. City and country are those of the
+ * post (lib/postcardRelease) and stay, as mapPublicPost keeps them for every mode.
  */
 export function postcardForViewer(
   card: Record<string, unknown>,
@@ -2110,4 +2110,4 @@ async function signedOutContext(sc: SupabaseClient, ownerId: string, viewerId: s
 }
 import { isRestrictionRowInForce } from "../lib/accountStateGate.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { POSTCARD_TEXTS_UNREAD, postsNotOut, postTexts, withPostText } from "../lib/postcardRelease.js";
+import { asPostSays, POSTCARD_TEXTS_UNREAD, postsNotOut, postTexts } from "../lib/postcardRelease.js";

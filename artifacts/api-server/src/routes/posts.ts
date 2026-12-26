@@ -2139,7 +2139,7 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
     sendError(res, "forbidden", "Only the author can publish this post");
     return;
   } const heldAs = (existing as any).post_status ?? "published"; if (heldAs !== "published" && !isWaiting(heldAs)) { sendError(res, "forbidden", HELD_BY_MODERATION); return; }
-
+  const tag = await client.from("pulse_geo_tags").update({ location_visibility: "no_location", city: null, district: null, country: null, country_code: null, venue_name: null, display_label: null }).eq("post_id", postId); if (tag.error) { sendError(res, "db_error", tag.error.message); return; } // Pulse's copy of the place goes first, so that a failure leaves the post waiting and nothing shown
   const now = new Date(nowMs).toISOString();
   const { data: updated, error: updateErr } = await client
     .from("posts")
@@ -2151,7 +2151,7 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
       canonical_place_id: null, public_lat: null,
       public_lng: null,
       public_location_label: null,
-      venue_name: null,
+      venue_name: null, location_name: null, location_city: null, location_country: null, // the town too: the app promises "without showing your location". The author keeps the place on their own passport card
     })
     .eq("id", postId)
     .eq("author_id", user.id).eq("post_status", (existing as any).post_status) // the publisher may have been quicker

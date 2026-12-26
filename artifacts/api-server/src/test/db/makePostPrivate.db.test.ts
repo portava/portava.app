@@ -32,6 +32,7 @@ import pulseRouter from "../../routes/pulse.js";
 import wallRouter from "../../routes/wall.js";
 import discoverySearchRouter from "../../routes/discoverySearch.js";
 import locationRouter from "../../routes/location.js";
+import airportRouter from "../../routes/airport.js";
 import { runDelayedPostPublisher } from "../../lib/delayedPostPublisher.js";
 import { authorizeMediaAccess } from "../../lib/mediaAccess.js";
 
@@ -68,12 +69,12 @@ describe("\"Make private\" keeps a waiting post to its author", { skip: PRESSED_
        INSERT INTO public.trips(id, owner_id, title, destination_city, destination_country) VALUES (${lit(tripId)}, ${lit(author.id)}, 'Synthetic trip', ${lit(TOWN)}, 'Nowhere');
        INSERT INTO public.trip_members(trip_id, user_id, role, status) VALUES (${lit(tripId)}, ${lit(crew.id)}, 'member', 'accepted') ON CONFLICT DO NOTHING`,
     );
-    await db.setFlags({ wall_enabled: true, live_places_enabled: true, place_days_enabled: true });
+    await db.setFlags({ wall_enabled: true, live_places_enabled: true, place_days_enabled: true, airport_mode_enabled: true, airport_pulse_enabled: true });
     _setTestClient(db.client, true);
     const app = express();
     app.use((req, _res, next) => { (req as any).log = logger; next(); });
     app.use(express.json());
-    for (const router of [postsRouter, profileTabsRouter, passportRouter, mediaFeedRouter, hashtagsRouter, pulseRouter, wallRouter, discoverySearchRouter, locationRouter]) app.use(router);
+    for (const router of [postsRouter, profileTabsRouter, passportRouter, mediaFeedRouter, hashtagsRouter, pulseRouter, wallRouter, discoverySearchRouter, locationRouter, airportRouter]) app.use(router);
     server = createServer(app);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -358,6 +359,55 @@ describe("\"Make private\" keeps a waiting post to its author", { skip: PRESSED_
     await call(author, "POST", `/posts/${id}/publish-now-without-location`, undefined, 200);
     assert.deepEqual(await stored(id), { visibility: "public", post_status: "published", location_privacy_mode: "hidden", status: "active" });
     assert.ok((await shownAt(id)).includes("the post itself"));
+  });
+
+  /** Of the places that show this post, those that tell where it was made. */
+  async function namedAt(id: string, places = [...PLACES_THAT_SHOW_IT, ...LOOKED_UP_BY_TOWN]): Promise<string[]> {
+    const naming: string[] = [];
+    for (const [name, who, path] of places) {
+      const { text } = await ask(who(), "GET", path(id));
+      if ((text.includes(id) || text.includes("paper lantern drift")) && [TOWN, "Nowhere", "Lantern Kiosk"].some((word) => text.includes(word))) naming.push(name);
+    }
+    return naming;
+  }
+  /** Lists of a town: that a post is in one says where it was made. */
+  const LOOKED_UP_BY_TOWN: typeof PLACES_THAT_SHOW_IT = [
+    ["Pulse for its town", () => stranger, () => `/pulse?scope=destination&city=${TOWN}`],
+    ["Pulse for the town of an airport", () => stranger, () => `/pulse?tab=airport&airportCity=${TOWN}`],
+    ["what people post in a town with an airport", () => stranger, () => `/airport/pulse?city=${TOWN}`],
+    ["its hashtag in its town", () => stranger, () => `/hashtags/lanterndrift/feed?scope=city&city=${TOWN}`],
+  ];
+
+  it("\"Release now\" says nowhere where the post was made, and no list of the town has it", async () => {
+    const left = await waitingPost();
+    await release(left);
+    assert.deepEqual(await shownAt(left, LOOKED_UP_BY_TOWN), LOOKED_UP_BY_TOWN.map(([name]) => name), "the control: one that is released by leaving is in every one");
+    const naming = await namedAt(left);
+    for (const place of ["the feed for everybody", "the post itself", "the author's profile", "the author's passport, without a sign-in", "Pulse for its town"]) assert.ok(naming.includes(place), `${place} names the place of that one`);
+    await call(author, "DELETE", `/posts/${left}`, undefined, 204);
+    assert.deepEqual(await shownAt(left, [...PLACES_THAT_SHOW_IT, ...LOOKED_UP_BY_TOWN]), []);
+
+    const id = await waitingPost();
+    await call(author, "POST", `/posts/${id}/publish-now-without-location`, undefined, 200);
+    await quiet();
+    const shown = await shownAt(id);
+    for (const place of ["the feed for everybody", "the Wall of a follower", "the post itself", "the author's profile", "the author's passport, without a sign-in", "the photo itself", "the page of its hashtag"]) assert.ok(shown.includes(place), `${place} still shows the post`);
+    assert.deepEqual(await namedAt(id), []);
+    assert.deepEqual(await shownAt(id, LOOKED_UP_BY_TOWN), []);
+    // The author's own record of the place is on their passport card.
+    const [card] = (await call(author, "GET", "/me/passport/postcards", undefined, 200)).postcards;
+    assert.deepEqual([card.postId, card.locationName, card.locationCity, card.locationCountry], [id, "Lantern Kiosk", TOWN, "Nowhere"]);
+  });
+
+  it("when a copy of the place cannot be cleared, \"Release now\" says so, and the post still waits", async () => {
+    const id = await waitingPost();
+    await observing((method, asked) => (method === "PATCH" && asked === "pulse_geo_tags" ? "fail" : undefined), async () => {
+      assert.equal((await call(author, "POST", `/posts/${id}/publish-now-without-location`, undefined, 500)).error, "db_error");
+    });
+    assert.equal((await stored(id)).post_status, "pending_location_exit");
+    assert.deepEqual(await shownAt(id), [], "nobody else may meet the post anywhere");
+    await call(author, "POST", `/posts/${id}/publish-now-without-location`, undefined, 200);
+    assert.deepEqual(await namedAt(id), []);
   });
 
   /**

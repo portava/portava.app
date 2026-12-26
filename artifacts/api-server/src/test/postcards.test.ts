@@ -1414,7 +1414,7 @@ describe('GET /users/:username/passport/postcards — visibility gating', () => 
   }
 
   function seedPublicPostcard() {
-    posts[POST_ID].content = 'Hello world';
+    Object.assign(posts[POST_ID], { content: 'Hello world', location_name: 'Shibuya' });
     allPostcards.push({
       id: POSTCARD_ID, post_id: POST_ID, user_id: TARGET_ID,
       media_url: null, caption: 'Hello, before the post was edited', location_name: 'Shibuya',
