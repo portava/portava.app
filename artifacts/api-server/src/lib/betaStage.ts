@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { RequestListener } from "node:http";
-import { BETA_SUPABASE_URL, deploymentEnvironmentRefusal } from "./deploymentEnvironment.js";
+import { hasExactBetaTargets, deploymentEnvironmentRefusal } from "./deploymentEnvironment.js";
 import { accountDeletionEnabled } from "../services/accountDeletion/deletionSwitch.js";
 
 export const RELEASE_DIGEST = "457352597dec39b5e4b4289d3ed9ca7fb369c1fd2760109b4cff29892ab23c92";
@@ -10,8 +10,7 @@ type Receipt = {filename: string; checksum: string; applied_by: string};
 
 export function checkStage(env: Env): "maintenance" | "api" {
   if (env.RENDER_EXTERNAL_HOSTNAME !== "rumazi-staging.onrender.com" ||
-      env.PORTAVA_DEPLOYMENT_ENV !== "beta" || env.SUPABASE_URL !== BETA_SUPABASE_URL ||
-      env.EXPO_PUBLIC_SUPABASE_URL !== BETA_SUPABASE_URL ||
+      env.PORTAVA_DEPLOYMENT_ENV !== "beta" || !hasExactBetaTargets(env) ||
       deploymentEnvironmentRefusal(env) !== null || accountDeletionEnabled(env)) {
     throw new Error("Refusing unsafe staging environment");
   }

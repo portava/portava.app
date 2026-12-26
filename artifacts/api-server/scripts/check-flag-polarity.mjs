@@ -1319,6 +1319,7 @@ const UNRESOLVABLE = [
 // ─────────────────────────────────────────────────────────────────────────────
 const V = 'verified by hand at c89f09a77';
 const DIRECT_READS = [
+  { file: 'betaStage.ts', flag: 'rab_verified_booking_commission', reason: 'The staging API must refuse startup unless exactly one row explicitly disables the trial fee. The entry point rejects query errors, and validateRelease rejects missing, duplicate, null or enabled values before loading the app. Covered by betaStage.test.ts.' },
   { file: 'lib/rankingDebugSamplePurgeScheduler.ts', flag: 'ranking_debug_samples_purge_enabled', reason: 'census-discovery §133 (DV-52), verified by hand on this branch: readPurgeFlag returns the raw `enabled` value, and null on an error, a throw or an absent row. The tick calls purge_old_ranking_debug_samples only when that value is exactly TRUE; FALSE is `disabled`, null is `no_flag`, and neither issues a DELETE. Fail-closed: the read gates a DELETE, so every non-TRUE answer deletes nothing. Pinned by src/test/discoveryServeLogRetention.test.ts R1–R3.' },
   { file: 'lib/rankingDebugSamplePurgeScheduler.ts', flag: 'ranking_debug_incident_capture_enabled',
     reason: 'On 4054 the legacy switch is absent. A boolean incident control identifies mandatory expiry, including when capture is off. Missing or unreadable controls never authorize deletion. Verified in discoveryServeLogRetention.test.ts.' },

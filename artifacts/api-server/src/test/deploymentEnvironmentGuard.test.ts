@@ -33,9 +33,22 @@ import {
   deploymentEnvironmentRefusal,
 } from "../lib/deploymentEnvironment.js";
 
+import { checkStage, RELEASE_DIGEST } from "../lib/betaStage.js";
+
 const PKG_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const PROD_URL = `https://${PRODUCTION_SUPABASE_REF}.supabase.co`;
 const FAKE_URL = "https://zzzzzzzzzzzzzzzzzzzz.supabase.co";
+
+const env = { NODE_ENV: "production", RENDER_EXTERNAL_HOSTNAME: "rumazi-staging.onrender.com",
+  PORTAVA_DEPLOYMENT_ENV: "beta", SUPABASE_URL: BETA_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_URL: BETA_SUPABASE_URL };
+it("only the staging host on beta can enter maintenance or open the API", () => {
+  assert.equal(checkStage(env), "maintenance");
+  assert.equal(checkStage({...env, BETA_RELEASE_LEDGER_SHA256: RELEASE_DIGEST}), "api");
+  assert.throws(() => checkStage({...env, BETA_RELEASE_LEDGER_SHA256:"0".repeat(64)}));
+  for (const key of Object.keys(env)) assert.throws(() => checkStage({...env,[key]:"other"}));
+  for (const key of ["ACCOUNT_DELETION_ENABLED","PAYMENTS_ALLOW_LIVE","BETA_RELEASE_LEDGER_SHA256"])
+    assert.throws(() => checkStage({...env,[key]:"true"}));
+});
 
 describe("deploymentEnvironmentRefusal — the rule", () => {
   it("production as it is today (no label, production URL) starts", () => {

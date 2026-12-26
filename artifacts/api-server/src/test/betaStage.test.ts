@@ -1,19 +1,8 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import { createHash } from "node:crypto";
-import { checkStage, validateRelease, RELEASE_DIGEST } from "../lib/betaStage.js";
-import { BETA_SUPABASE_URL } from "../lib/deploymentEnvironment.js";
+import { validateRelease } from "../lib/betaStage.js";
 
-const env = { NODE_ENV: "production", RENDER_EXTERNAL_HOSTNAME: "rumazi-staging.onrender.com",
-  PORTAVA_DEPLOYMENT_ENV: "beta", SUPABASE_URL: BETA_SUPABASE_URL, EXPO_PUBLIC_SUPABASE_URL: BETA_SUPABASE_URL };
-test("only the staging host on beta can enter maintenance or open the API", () => {
-  assert.equal(checkStage(env), "maintenance");
-  assert.equal(checkStage({...env, BETA_RELEASE_LEDGER_SHA256: RELEASE_DIGEST}), "api");
-  assert.throws(() => checkStage({...env, BETA_RELEASE_LEDGER_SHA256:"0".repeat(64)}));
-  for (const key of Object.keys(env)) assert.throws(() => checkStage({...env,[key]:"other"}));
-  for (const key of ["ACCOUNT_DELETION_ENABLED","PAYMENTS_ALLOW_LIVE","BETA_RELEASE_LEDGER_SHA256"])
-    assert.throws(() => checkStage({...env,[key]:"true"}));
-});
 const rows = ["4387_notification_cutover.sql","4395_trail_payment_cancellation.sql","4423_event_lists_lookup.sql",
   ...Array.from({length:1167},(_,i)=>"test_"+i)].map(filename=>({filename,checksum:"1".repeat(64),applied_by:"manual"}));
 rows.push({filename:"4383_restore_service_grants.sql",checksum:"backfill",applied_by:"backfill"});

@@ -97,6 +97,13 @@ export const DEPLOYMENT_ENV_VAR = "PORTAVA_DEPLOYMENT_ENV";
 export const BETA_SUPABASE_REF = "emfpckykpzfturllshly";
 export const BETA_SUPABASE_URL = `https://${BETA_SUPABASE_REF}.supabase.co`;
 
+/** Staging requires both server and mobile URLs to match exactly, even during maintenance. */
+export function hasExactBetaTargets(env: NodeJS.ProcessEnv): boolean {
+  return env.SUPABASE_URL === BETA_SUPABASE_URL &&
+    env.EXPO_PUBLIC_SUPABASE_URL === BETA_SUPABASE_URL;
+}
+
+
 /** Production. A beta deployment must not carry this ref anywhere in its environment. */
 export const PRODUCTION_SUPABASE_REF = "ajrurzioarfkagpuxfnb";
 
