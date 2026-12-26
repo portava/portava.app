@@ -1,12 +1,13 @@
-/** Whoever is asked to organize a trip answers on the trip page, and nobody else sees the question. */
+/** Whoever is asked to organize a trip or to host an event answers on its page, and nobody else sees the question. */
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { TripTakeoverCard } from '../TripTakeoverCard.tsx';
-import { captureMessagingOwnerRequest } from '../../../../services/messagingOwnerRequest.ts';
-import { fetchOwnedApi } from '../../../../services/ownedApiRequest.ts';
-import { noteDiscoveryViewer } from '../../../../services/discoveryViewerScope.ts';
-jest.mock('../../../../services/messagingOwnerRequest', () => ({ ...jest.requireActual('../../../../services/messagingOwnerRequest'), captureMessagingOwnerRequest: jest.fn() }));
-jest.mock('../../../../services/ownedApiRequest', () => ({ ...jest.requireActual('../../../../services/ownedApiRequest'), fetchOwnedApi: jest.fn() }));
+import { TripTakeoverCard } from '../../features/trips/planning/TripTakeoverCard.tsx';
+import { EventTakeoverCard } from '../events/EventTakeoverCard.tsx';
+import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { fetchOwnedApi } from '../../services/ownedApiRequest.ts';
+import { noteDiscoveryViewer } from '../../services/discoveryViewerScope.ts';
+jest.mock('../../services/messagingOwnerRequest', () => ({ ...jest.requireActual('../../services/messagingOwnerRequest'), captureMessagingOwnerRequest: jest.fn() }));
+jest.mock('../../services/ownedApiRequest', () => ({ ...jest.requireActual('../../services/ownedApiRequest'), fetchOwnedApi: jest.fn() }));
 
 const uid = (n: number) => 'fa000000-0000-4000-8000-' + String(n).padStart(12, '0');
 const me = uid(1), trip = uid(2), offer = uid(3);
@@ -56,4 +57,13 @@ it('says when the question does not stand any more, and does not call that an an
   await render(<TripTakeoverCard tripId={trip} ownerless onChanged={changed} />); await asked(); await press('Take over this trip');
   await screen.findByText('This question does not stand any more. Nothing was changed.');
   expect(screen.queryByText('Would you organize this trip?')).toBeNull(); expect(changed).not.toHaveBeenCalled();
+});
+
+it('asks about an event in its own words, and sends what its address takes', async () => {
+  const changed = jest.fn();
+  api.mockResolvedValueOnce(answer({ offer })).mockResolvedValueOnce(answer({ organizer: true }));
+  await render(<EventTakeoverCard eventId={trip} ownerless onChanged={changed} />); await screen.findByText('Would you host this event?');
+  expect(api.mock.calls[0]![0]).toBe(`/api/events/${trip}/takeover`); expect(screen.getByText(/only the people who are already part of it can see it/)).toBeTruthy();
+  await press('Take over this event'); await screen.findByText(/^You host this event now\./);
+  expect(sent()).toEqual([{ offer, action: 'accept' }]); expect(changed).toHaveBeenCalledTimes(1);
 });

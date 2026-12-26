@@ -1,9 +1,11 @@
-/** The list of trips whose organizer deleted the account, over the real services and a mocked server. */
+/** The lists of trips and events whose organizer or host deleted the account, over the real services and a mocked server. */
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, seedObservedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
 import TripsWithoutOrganizerScreen from '../trips-without-organizer.tsx';
+import EventsWithoutHostScreen from '../events-without-host.tsx';
+import { dayTime } from '../../../src/lib/dateTime/dayTime.ts';
 
 let mockRole: string | null = 'admin';
 // NOTE: The screen is tested at the admin/session and transport boundaries; native auth is not constructed.
@@ -84,4 +86,24 @@ it('does not look like good news while it is not available, or did not load', as
   reply = () => ({ status: 200, body: list([], { available: false }) }); await render(<TripsWithoutOrganizerScreen />); await screen.findByTestId('takeover-not-available'); expect(screen.queryByText('No trip waits for a new organizer.')).toBeNull(); await cleanup();
   reply = () => ({ status: 500, body: { error: 'db_error', message: 'Synthetic' } }); await render(<TripsWithoutOrganizerScreen />); await screen.findByLabelText('Try again'); expect(screen.queryByText('No trip waits for a new organizer.')).toBeNull();
   reply = () => ({ status: 200, body: list([]) }); await fireEvent.press(screen.getByLabelText('Try again')); await screen.findByText('No trip waits for a new organizer.');
+});
+
+const START = '2031-01-02T18:00:00+00:00';
+const event = (over: Record<string, unknown> = {}) => ({ id: TRIP, title: 'Synthetic walk', city: 'Testhaven', starts_at: START, ends_at: null, state: 'open', others: 0, asked: null,
+  people: [{ id: CAM, name: 'Cam', handle: 'cam', role: 'moderator' }, { id: BEN, name: null, handle: 'ben', role: 'guest' }], ...over });
+const events = (rows: unknown[], over: Record<string, unknown> = {}) => ({ available: true, deserted: 0, events: rows, next: null, ...over });
+it('events: asks somebody who is part of it, and says who will see it after a yes', async () => {
+  reply = call => (call.method === 'POST' ? said(call) : { status: 200, body: events([event({ others: 2 })], { deserted: 1 }) });
+  await render(<EventsWithoutHostScreen />); await screen.findByText('Synthetic walk'); expect(calls[0]!.path).toBe('/api/admin/events/without-host');
+  for (const text of [`Testhaven · ${dayTime(START)}`, '2 more people are going.', 'One more event has nobody left who could take over.']) expect(screen.getByText(text)).toBeTruthy();
+  expect(screen.getByLabelText('Ask Cam (moderator)')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Ask @ben')); expect(screen.getByText('Ask @ben to host “Synthetic walk”?')).toBeTruthy(); expect(screen.getByText(/only the people who are part of it can see it, until the new host opens it/)).toBeTruthy();
+  await giveReason(); await screen.findByText('@ben is asked. Nothing changes until they say yes.');
+  expect(posts()[0]).toEqual({ method: 'POST', path: `/api/admin/events/${TRIP}/host-offer`, body: { successor: BEN, reason: 'Their crew wrote to us', command: expect.stringMatching(/^[0-9a-f-]{36}$/) } });
+});
+it('events: a question can be taken back also from somebody who is not among the first twenty', async () => {
+  reply = call => (call.method === 'POST' ? { status: 200, body: { withdrawn: true } } : { status: 200, body: events([event({ state: 'draft', asked: { offer: OFFER, successor: uid(8), name: 'Far Down', handle: null } })]) });
+  await render(<EventsWithoutHostScreen />); await screen.findByText('Far Down was asked and has not answered yet.'); expect(screen.getByText('Testhaven · Postponed')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Stop asking Far Down')); await giveReason(); await screen.findByText('Far Down is not asked any more.');
+  expect(posts()[0]).toEqual({ method: 'POST', path: `/api/admin/events/${TRIP}/host-offer/withdraw`, body: { offer: OFFER, successor: uid(8), reason: 'Their crew wrote to us' } });
 });

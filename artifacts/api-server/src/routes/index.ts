@@ -70,7 +70,7 @@ import placesRouter from "./places";
 import locationsRouter from "./locations";
 import pulseRouter from "./pulse";
 import adminRouter from "./admin";
-import trustAdminRouter from "./trust-admin"; import returningAccountsRouter from "./returningAccounts.js"; import { adminTripTakeover } from "./tripTakeover.js";
+import trustAdminRouter from "./trust-admin"; import returningAccountsRouter from "./returningAccounts.js"; import { adminTripTakeover } from "./tripTakeover.js"; import { adminEventTakeover, eventTakeover } from "./eventTakeover.js";
 import phoneVerificationRouter from "./phoneVerification";
 import passportStampsRouter from "./passportStamps";
 import hiddenGemsRouter from "./hiddenGems";
@@ -235,7 +235,7 @@ router.use(placesRouter);
 router.use(locationsRouter);
 router.use(pulseRouter);
 router.use(adminRouter);
-router.use(trustAdminRouter); router.use(returningAccountsRouter); router.use(adminTripTakeover);
+router.use(trustAdminRouter); router.use(returningAccountsRouter); router.use(adminTripTakeover); router.use(adminEventTakeover); router.use("/events/:eventId/takeover", eventTakeover);
 // Phone verification. Every rent_buddy_launch_controls row requires phone
 // verification, but the product had no way to perform one — the only phone
 // signal was rent_buddy_profiles.phone_verified, on the BUDDY table, written

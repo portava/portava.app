@@ -209,6 +209,12 @@ jest.mock('../../../src/components/privacy/PrivateEventCard',     () => ({ Priva
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/place/PlaceInfoSection',       () => ({ PlaceInfoSection:  () => null }));
 
+// NOTE: intentional stub — a marker that echoes what the page says about the host; the card has its own suite.
+jest.mock('../../../src/components/events/EventTakeoverCard.tsx', () => ({ EventTakeoverCard: (p: any) => {
+  const { Text } = jest.requireActual('react-native');
+  return <Text testID="takeover" {...{ onChanged: p.onChanged }}>{`${p.eventId} ${p.ownerless}`}</Text>;
+} }));
+
 import { Alert, Platform } from 'react-native';
 import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 import EventDetailScreen from '../[id].tsx';
@@ -414,6 +420,15 @@ describe('an event that is a draft again because it was postponed', () => {
     for (const name of ['Going', 'Maybe']) expect(view.queryByRole('button', { name })).toBeNull();
     await fireEvent.press(view.getByRole('button', { name: 'Remove RSVP' }));
     expect(mockLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('somebody on an event whose host is gone can be asked to take it over, and their yes reads the event again', async () => {
+    const view = await open({ hostId: null, myRole: 'co_host' }), said = () => view.getByTestId('takeover').props.children;
+    expect(said()).toBe('event-badge-test true'); const reads = mockGetEvent.mock.calls.length;
+    const now = makeEventPayload('2098-01-01T00:00:00Z', '2099-01-01T00:00:00Z');
+    mockGetEvent.mockResolvedValue({ ...now, data: { ...now.data, state: 'draft', hostId: 'u1', isHost: true } });
+    await act(async () => { view.getByTestId('takeover').props.onChanged(); });
+    expect(mockGetEvent).toHaveBeenCalledTimes(reads + 1); expect(said()).toBe('event-badge-test false'); expect(view.getByLabelText('Open host dashboard')).toBeTruthy();
   });
 
   it.each([['the host', { isHost: true, myRole: 'host', myRsvp: 'going' }], ['a co-host', { myRole: 'co_host', myRsvp: 'going' }], ['a moderator who is not going', { myRole: 'moderator' }]])('%s still reads that it is a draft', async (_who, more) => {

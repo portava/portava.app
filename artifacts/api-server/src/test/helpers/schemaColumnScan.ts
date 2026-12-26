@@ -1005,6 +1005,12 @@ export function provenance(): Provenance {
     if (!takeoverFunctions.has(fn)) throw new Error("Missing takeover declaration " + fn);
     note(out.functions, fn, takeover);
   }
+  // And so does the takeover of an event without a host.
+  const hostTakeover = "src/test/db/fixtures/eventTakeoverProposal.sql", hostFunctions = declarationsIn(fs.readFileSync(path.join(API_ROOT, hostTakeover), "utf8")).functions;
+  for (const fn of ["event_takeover_offer", "events_without_host", "event_offer_host", "event_take_over"]) {
+    if (!hostFunctions.has(fn)) throw new Error("Missing takeover declaration " + fn);
+    note(out.functions, fn, hostTakeover);
+  }
   // The opt-in departure worker is a separate proposal with its own undo.
   const notices = "src/test/db/fixtures/tripDepartureNoticesProposal.sql";
   const noticeFunctions = declarationsIn(fs.readFileSync(path.join(API_ROOT, notices), "utf8")).functions;

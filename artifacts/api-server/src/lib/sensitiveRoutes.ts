@@ -507,6 +507,10 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     // returningAccounts.ts
     "GET /admin/returning-accounts",
     "POST /admin/returning-accounts/:id/decide",
+    // eventTakeover.ts
+    "GET /admin/events/without-host",
+    "POST /admin/events/:eventId/host-offer",
+    "POST /admin/events/:eventId/host-offer/withdraw",
     // tripTakeover.ts
     "GET /admin/trips/without-organizer",
     "POST /admin/trips/:tripId/organizer-offer",

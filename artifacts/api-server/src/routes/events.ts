@@ -303,7 +303,7 @@ function emitHostCancelledTrustEvent(
 ): void {
   void (async () => {
     try {
-      const committed = await countCommittedAttendees(sc, ev.id, ev.hostId);
+      const took = await sc.from("event_activity_log").select("id").eq("event_id", ev.id).eq("actor_id", ev.hostId).eq("action", "host_taken_over").limit(1); if (took.error) { req.log?.warn({ err: took.error, eventId: ev.id }, "host-cancel trust event: whether they took the event over could not be read — not recorded"); return; } if (took.data?.length) return; /* they took it over from a host who left (routes/eventTakeover.ts): the promise was not theirs */ const committed = await countCommittedAttendees(sc, ev.id, ev.hostId);
       if (committed === null) {
         req.log?.warn({ eventId: ev.id }, "host-cancel trust event: committed-attendee read failed — not recorded");
         return;

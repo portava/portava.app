@@ -102,7 +102,7 @@ The yes works without these answers, and each says in its file what it assumes.
 - **Messages.** The ruling of August keeps them without the sender. The code and the public privacy page delete them. The proposals fit both.
 - **Reviews.** Do the stars of an event or a Buddy stay without the writer? The public page says that reviews are removed.
 - **The public privacy page** says that trips, answers to events and reviews are removed. If shared trips and events stay without the name, the page has to say so.
-- **An event without its organizer.** Nobody can invite, change or cancel it any more. Should somebody else take over, or should an event that is still to come be called off? For a trip this is decided (owner, 2026-12-26): somebody on it can take over. An administrator asks, and that person has to say yes (`artifacts/api-server/src/routes/tripTakeover.ts`). It works once its database change is installed, which is a proposal without a number.
+- **A trip or an event without its organizer.** Decided (owner, 2026-12-26): somebody who is part of it can take over. An administrator asks, and that person has to say yes (`artifacts/api-server/src/routes/tripTakeover.ts`, `artifacts/api-server/src/routes/eventTakeover.ts`). It works once its two database changes are installed, which are proposals without a number. Still open: should an event that is still to come be called off when nobody takes it over?
 - **A circle without its owner.** Only its name would stay, and nobody can open it. It could also go.
 - **Hidden places.** Hidden gems go with the account, places shared in Discovery stay. One rule for both would be clearer.
 - **A timer for a safe return that is still running.** Should the deletion wait until it is over?

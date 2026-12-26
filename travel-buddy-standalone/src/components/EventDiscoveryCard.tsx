@@ -235,7 +235,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
         {(event.hostName || event.hostAvatarUrl) && (
           <Pressable
             style={styles.hostRow}
-            onPress={onHostPress ? (e) => { e.stopPropagation?.(); onHostPress(event.hostId); } : onPress}
+            onPress={onHostPress && event.hostId ? (e) => { e.stopPropagation?.(); onHostPress(event.hostId!); } : onPress}
             accessibilityRole="button"
             accessibilityLabel={onHostPress ? `View ${event.hostName ?? 'host'}'s profile` : `Open ${event.title}`}
           >

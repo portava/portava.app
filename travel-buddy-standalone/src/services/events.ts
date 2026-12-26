@@ -61,7 +61,7 @@ export interface EventAttendeeState {
 export interface EventSummary {
   evidenceResponse?: string;
   id: string;
-  hostId: string;
+  hostId: string | null; // null: the host deleted the account
   hostName: string | null;
   hostHandle: string | null;
   hostAvatarUrl: string | null;

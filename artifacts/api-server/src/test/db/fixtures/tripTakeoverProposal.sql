@@ -6,7 +6,9 @@
 -- are on the trip, and that person says yes or no. Nobody becomes the organizer without their own yes.
 --
 -- Who can be asked is the rule of 4291: an accepted member or co-host with an active account and no restriction on
--- hosting. An administrator cannot ask themselves. The offer lies in the same table, with the administrator in
+-- hosting, and here also no block with somebody else on the trip: a block with the organizer closes the trip
+-- (domain/trips/policies/tripPolicy.ts), and that person would lose it without having done anything.
+-- An administrator cannot ask themselves. The offer lies in the same table, with the administrator in
 -- `organizer`. It does not end when somebody else changes the plan, because nobody would notice that. It ends with
 -- an answer, when it is withdrawn or replaced, when the person leaves the trip or may not host any more, when the
 -- trip ends, and when who asked is no administrator any more.
@@ -38,6 +40,8 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,public AS $$
    AND r.lifted_at IS NULL AND (r.expires_at IS NULL OR r.expires_at>statement_timestamp()))
  AND NOT EXISTS(SELECT FROM public.user_account_states s WHERE s.user_id=p_person AND s.state IN ('banned','suspended')
    AND (s.expires_at IS NULL OR s.expires_at>statement_timestamp()))
+ AND NOT EXISTS(SELECT FROM public.blocks b JOIN public.trip_members m ON m.trip_id=p_trip AND m.status IN ('accepted','invited')
+   AND m.user_id=CASE b.blocker_id WHEN p_person THEN b.blocked_id ELSE b.blocker_id END WHERE b.blocker_id=p_person OR b.blocked_id=p_person)
 $$;
 -- The offer that stands for this person. The place on the trip has to be the one they had when they were asked.
 CREATE FUNCTION public.trip_takeover_offer(p_trip uuid,p_person uuid) RETURNS uuid

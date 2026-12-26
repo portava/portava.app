@@ -230,6 +230,23 @@ describe("PROPOSED: a trip without an organizer is taken over", { skip: PRESSED_
       }
     });
 
+    it("a block with somebody else on the trip rules out both, because the other one would lose the trip", async () => {
+      const block = (from: string, to: string) => `INSERT INTO public.blocks(blocker_id, blocked_id) VALUES (${lit(from)}, ${lit(to)})`;
+      const suggested = async (trip: string) => (await listed()).trips.find((row: Json) => row.id === trip)?.people.map((p: Json) => p.id).sort();
+      for (const back of [false, true]) {
+        const t = await deserted(), dee = await db.seedUser("takeover-dee"), [from, to] = back ? [t.cam.id, t.ben.id] : [t.ben.id, t.cam.id];
+        await db.exec(`INSERT INTO public.trip_members(trip_id, user_id, role, status) VALUES (${lit(t.trip)}, ${lit(dee.id)}, 'member', 'accepted'); ${block(t.ben.id, stranger.id)} ON CONFLICT DO NOTHING`);
+        const offered = await askBen(t);
+        assert.deepEqual(await suggested(t.trip), [t.ben.id, t.cam.id, dee.id].sort(), "CONTROL: a block with somebody who is not on it does not count");
+        await db.exec(block(from, to));
+        const was = await world(t.trip);
+        assert.equal((await reply(t.trip, t.ben, offered, "accept")).body.reason, "TRIP_TAKEOVER_OFFER_GONE");
+        assert.equal((await offer(t.trip, t.cam.id)).body.reason, "TRIP_TAKEOVER_NOT_ELIGIBLE");
+        assert.equal(await world(t.trip), was);
+        assert.deepEqual(await suggested(t.trip), [dee.id]);
+      }
+    });
+
     it("a question also ends with a new place on the trip, with the end of the trip, and with the office of who asked", async () => {
       const ends: Array<[string, (t: Left) => string, string]> = [
         ["they were off the trip in between", (t) => `DELETE FROM public.trip_members WHERE trip_id = ${lit(t.trip)} AND user_id = ${lit(t.ben.id)}; INSERT INTO public.trip_members(trip_id, user_id, role, status, created_at) VALUES (${lit(t.trip)}, ${lit(t.ben.id)}, 'member', 'accepted', now() + interval '1 second')`, "TRIP_TAKEOVER_OFFER_GONE"],

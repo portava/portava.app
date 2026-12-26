@@ -1,0 +1,17 @@
+/** Events whose host deleted the account. The team can ask somebody who is part of the event to take it over. */
+import React from 'react';
+import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AdminHeader, AdminLoading, adminStyles as a } from '../../src/components/admin/AdminConsoleParts.tsx';
+import { LeftBehindList } from '../../src/components/admin/LeftBehindList.tsx';
+import { useSession } from '../../src/context/SessionContext.tsx';
+import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin.ts';
+
+export default function EventsWithoutHostScreen() {
+  const pending = useRequireAdmin(), { isAuthed, role } = useSession(), scope = usePrivateSurfaceKey(), insets = useSafeAreaInsets();
+  return <View style={[a.screen, { paddingTop: insets.top }]}>
+    <AdminHeader title="Events without a host" subtitle="Their host deleted the account" />
+    {pending ? <AdminLoading /> : isAuthed && role === 'admin' ? <LeftBehindList key={scope} kind="event" /> : null}
+  </View>;
+}

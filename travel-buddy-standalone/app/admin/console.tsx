@@ -32,6 +32,7 @@ const SCREENS: Array<{ path: string; title: string; detail: string; flow: string
   { path: '/admin/trail-payments', title: 'Trail payments', detail: 'Payments that somebody has to settle: ask to cancel one, or close its case', flow: 'TRIP-PAY' }, { path: '/admin/appeals', title: 'Appeals', detail: 'What people say against a decision: read it, decide it, and see what is still to be restored', flow: 'TRUST-APPEAL' },
   { path: '/admin/returning-accounts', title: 'Back after a ban', detail: 'Decide about new accounts of people who were banned before', flow: 'TRUST-RETURN' },
   { path: '/admin/trips-without-organizer', title: 'Trips without an organizer', detail: 'Ask somebody on the trip to take it over after its organizer deleted the account', flow: 'TRIP-TAKEOVER' },
+  { path: '/admin/events-without-host', title: 'Events without a host', detail: 'Ask somebody who is part of the event to take it over after its host deleted the account', flow: 'EVENT-TAKEOVER' },
 ];
 
 const API_ONLY = [

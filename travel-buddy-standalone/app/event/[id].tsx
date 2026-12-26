@@ -84,7 +84,7 @@ import { getVenueInfoByCoords, clearVenueInfoCache, getCanonicalPlace, type Venu
 import type { CanonicalPlace } from '../../src/types/canonicalPlace';
 import { shareEventLink } from '../../src/lib/shareEventLink.ts';
 import { readFeedSession } from '../../src/lib/feedAttribution.ts'; import { openableTicketLink } from '../../src/lib/ticketLink.ts'; import { errorCopy } from '../../src/lib/errorCopy.ts';
-import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
+import { dayTime } from '../../src/lib/dateTime/dayTime.ts'; import { EventTakeoverCard } from '../../src/components/events/EventTakeoverCard.tsx';
 
 /**
  * Composes the location subtitle line, avoiding a duplicated city when
@@ -938,7 +938,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             </View>
           )}
 
-          <View style={styles.body}>
+          <View style={styles.body}><EventTakeoverCard eventId={event.id} ownerless={event.hostId === null} onChanged={refreshLoad} />
             {/* State badge */}
             {stateBadge && (
               <View style={[styles.stateBadge, { backgroundColor: stateBadge.bg }]}>

@@ -76,6 +76,8 @@ const ASKS_ITSELF: readonly string[] = [
   "GET /compass/settings/event-menu/:surface/consent",
   "GET /compass/trips/:tripId/trail-reviews/:request",
   "GET /compass/why/:recommendationId",
+  "GET /events/:eventId/takeover",
+  "POST /events/:eventId/takeover",
   "POST /events/:id/menu-evidence",
   "POST /me/devices",
   "POST /media/caption-translations/:assetId",

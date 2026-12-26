@@ -270,7 +270,7 @@ export function toShareableEvent(event: EventSummary): ShareableEntity {
     subtitle: joinParts(' · ', event.locationName, where),
     description: firstText(event.description),
     imageUrl: event.coverUrl ?? null,
-    creator: {
+    creator: event.hostId === null ? null : {
       id: event.hostId,
       username: event.hostHandle,
       displayName: event.hostName,
