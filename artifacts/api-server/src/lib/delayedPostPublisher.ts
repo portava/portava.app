@@ -115,6 +115,7 @@ async function publishPost(db: any, post: any): Promise<boolean> {
     logger.warn({ err: error, postId: post.id }, "delayedPostPublisher: failed to publish post");
     return false;
   }
+
   // Append published event (non-fatal)
   {
     const { error: evtError } = await db.from("delayed_post_location_events").insert({
