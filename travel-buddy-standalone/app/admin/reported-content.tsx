@@ -78,7 +78,7 @@ export default function ReportedContentScreen() {
       {!intent && error && !busy ? <SettingsRow title="Reload context" onPress={() => setAttempt(value => value + 1)} /> : null}
     </SettingsSection>
     <ReasonPromptModal visible={prompt} title={listing ? 'Suspend this listing' : 'Remove this item'} destructive
-      message="Enter the reason for the linked moderation record." confirmLabel={listing ? 'Suspend listing' : 'Remove content'}
+      message={params.subjectType === 'post' ? 'The author of the post is shown this reason. Do not name who reported it.' : 'Enter the reason for the linked moderation record.'} confirmLabel={listing ? 'Suspend listing' : 'Remove content'}
       onCancel={() => setPrompt(false)} onSubmit={reason => {
         setPrompt(false);
         const current = request.current;

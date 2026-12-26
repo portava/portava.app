@@ -6,7 +6,7 @@ import { sendError } from '../lib/http.js';
 import { checkRateLimit } from '../lib/rateLimit.js';
 import { invalidate as invalidateCompassCache } from '../compass/CompassCacheEngine.js';
 import { syncPostcardAfterMediaChange } from './postcards.js';
-import { decideEventTransition } from '../lib/eventLifecycle.js';
+import { decideEventTransition } from '../lib/eventLifecycle.js'; import { tellAuthorPostTakenDown } from '../lib/postRejection.js';
 
 const router = Router();
 const id = z.string().uuid().transform(value => value.toLowerCase());
@@ -107,8 +107,8 @@ router.post(path, asyncHandler(async (req, res) => {
     if (input.type === 'post' || input.type === 'buddy_listing' || input.type === 'event' || input.type === 'media') {
       await invalidateCompassCache(admin.sc, ownerId, 'reported_content_removal');
     }
-    res.setHeader('Cache-Control', 'no-store');
-    res.json(receipt);
+    const notified = input.type === 'post' ? await tellAuthorPostTakenDown(admin.sc, { id: input.id, authorId: ownerId }, body.data.reason, req.log, receipt.auditId) : undefined; res.setHeader('Cache-Control', 'no-store');
+    res.json({ ...receipt, ...(notified === undefined ? {} : { notified }) });
   } catch { refusal(res); }
 }));
 

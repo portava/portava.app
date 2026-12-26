@@ -38,7 +38,7 @@ import { executeAccountDeletion, reconcileAccountDeletion } from "../services/ac
 import { runSchemaDriftCheck, getCachedSchemaDriftResult } from "../lib/schemaDriftCheck";
 import { logAdminAccess, accessReason } from "../lib/adminAudit.js";
 import { resolveStoragePath } from "../lib/storagePath.js";
-import { POST_REJECTED } from "../lib/postRejection.js"; import { logModerationAction, auditReportAction, checkActionReportLink, checkContentReportLink, reportLinkColumnId } from "../lib/moderationAudit.js"; import { applyAccountRestriction, revokeAccountRestrictions, parseRestrictionEnd, recordModerationNotApplied, notAppliedAuditNote } from "../lib/accountModeration.js"; import { countOpenReportsAgainst, exactListCount, LEGACY_REPORT_STATUSES, UNRESOLVED_REPORT_STATUSES } from "../lib/moderationCounts.js"; import { moveLegacyReport, moveLegacyReports, describeLegacyBulkFailure, LEGACY_REPORT_CLOSE_READ, type LegacyReportRow } from "../lib/legacyReportClose.js"; import { readReportedVenueQueue } from "../lib/reportedVenueQueue.js"; import { applyEventModeration, decideModeratedEventState, decideRestoredEventVisibility, stateKeptRecordOf, type ModeratedEventRow, type EventModerationStateIntent } from "../lib/eventModerationClaim.js"; // same line: admin.ts is cited by line
+import { POST_REJECTED, tellAuthorPostTakenDown } from "../lib/postRejection.js"; import { logModerationAction, auditReportAction, checkActionReportLink, checkContentReportLink, reportLinkColumnId } from "../lib/moderationAudit.js"; import { applyAccountRestriction, revokeAccountRestrictions, parseRestrictionEnd, recordModerationNotApplied, notAppliedAuditNote } from "../lib/accountModeration.js"; import { countOpenReportsAgainst, exactListCount, LEGACY_REPORT_STATUSES, UNRESOLVED_REPORT_STATUSES } from "../lib/moderationCounts.js"; import { moveLegacyReport, moveLegacyReports, describeLegacyBulkFailure, LEGACY_REPORT_CLOSE_READ, type LegacyReportRow } from "../lib/legacyReportClose.js"; import { readReportedVenueQueue } from "../lib/reportedVenueQueue.js"; import { applyEventModeration, decideModeratedEventState, decideRestoredEventVisibility, stateKeptRecordOf, type ModeratedEventRow, type EventModerationStateIntent } from "../lib/eventModerationClaim.js"; // same line: admin.ts is cited by line
 import { loadCapturedReportContent, loadModerationSubjectSnapshots, resolveContentOwnerDetailed, MODERATION_REPORT_CATEGORIES, MODERATION_REPORT_STATUSES, MODERATION_REPORT_TRANSITIONS, type ModerationReportStatus } from "../lib/moderationReportSnapshots.js"; import { reportedAccountIsGone } from "../lib/contentOwner.js";
 import { pickRestriction, isRestrictionRowInForce } from "../lib/accountStateGate.js";
 import { requireAdmin } from "../lib/requireAdmin.js"; import { computeAttemptsPerVerifiedUser } from "../services/identityVerification/attemptMetrics.js"; // same line on purpose: a new import line shifts every anchored citation into this file
@@ -2418,8 +2418,8 @@ router.post("/admin/reports/:id/hide-content", async (req, res) => {
   if (!auditR.ok) { sendError(res, "db_error", `Audit write failed: ${auditR.error}`, { exposeDetail: true }); return; }
 
   // Apply content mutation based on target type
-  let contentHidden = false;
-  if (target_type === "post") {
+  let contentHidden = false, wasDown = false; // wasDown: a post that a moderator had already taken down; its author knows
+  if (target_type === "post") { const { data: was } = await sc.from("posts").select("post_status").eq("id", target_id).maybeSingle(); wasDown = (was as any)?.post_status === POST_REJECTED;
     // `.select("id")` is load-bearing: a report can name content that has since
     // been hard-deleted, and an UPDATE matching zero rows resolves with no
     // error. `contentHidden = true` therefore told the admin the post had been
@@ -2528,7 +2528,7 @@ router.post("/admin/reports/:id/hide-content", async (req, res) => {
     .eq("id", req.params.id).in("status", UNRESOLVED_REPORT_STATUSES).select("id");
   const prevStatus = String((reportRow as any).status); const closed = !(UNRESOLVED_REPORT_STATUSES as readonly string[]).includes(prevStatus); const moved = !moveErr && Array.isArray(movedRows) && movedRows.length === 1;
   if (!moved && !closed) req.log.error({ err: moveErr ?? null, reportId: req.params.id, prevStatus }, "hide-content: the report was NOT moved to in_review — its status is unknown, not claimed");
-  res.json({ reportId: req.params.id, targetType: target_type, targetId: target_id, contentHidden, status: moved ? "in_review" : closed ? prevStatus : null });
+  const notified = target_type === "post" && contentHidden && !wasDown && auditR.ownerUserId ? await tellAuthorPostTakenDown(sc, { id: target_id, authorId: auditR.ownerUserId }, typeof req.body?.reason === "string" ? req.body.reason.slice(0, 500) : undefined, req.log) : undefined; res.json({ reportId: req.params.id, targetType: target_type, targetId: target_id, contentHidden, status: moved ? "in_review" : closed ? prevStatus : null, ...(notified === undefined ? {} : { notified }) });
 });
 
 // ── Admin deletion request queue ──────────────────────────────────────────────

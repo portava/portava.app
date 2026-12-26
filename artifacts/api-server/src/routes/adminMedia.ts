@@ -33,7 +33,7 @@ import { listMemoryMediaBindings, reconcileMemoryMediaBinding, MemoryMediaBindin
 import { resolveStoragePath } from "../lib/storagePath.js";
 import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js";
 import { logModerationAction, checkContentReportLink } from "../lib/moderationAudit.js"; import { UNRESOLVED_REPORT_STATUSES, exactListCount, listTotalRefusal, parseLegacyReportStatusFilter, parseListPage } from "../lib/moderationCounts.js"; import { moveLegacyReport, LEGACY_REPORT_CLOSE_READ } from "../lib/legacyReportClose.js";
-import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js"; import type { DelayedPostStatus } from "../lib/postSchemas.js"; import { POST_REJECTED, comesOutOnApproval, hiddenByModerator, tellAuthorPostRejected } from "../lib/postRejection.js";
+import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js"; import type { DelayedPostStatus } from "../lib/postSchemas.js"; import { POST_REJECTED, comesOutOnApproval, hiddenByModerator, tellAuthorPostTakenDown } from "../lib/postRejection.js";
 
 const router = Router();
 
@@ -766,7 +766,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
         { target: "post", target_type: "post", target_id: id, ...link.metadata },
       );
       if (!audit.ok) { sendError(res, "db_error", `Audit write failed: ${audit.error}`, { exposeDetail: true }); return; }
-      auditOutcome = "recorded"; if (action === "reject") authorTold = await tellAuthorPostRejected(sc, { id, authorId: ownerId }, reason, req.log);
+      auditOutcome = "recorded"; if (action === "reject") authorTold = await tellAuthorPostTakenDown(sc, { id, authorId: ownerId }, reason, req.log);
     }
 
   } else if (target === "post_media" && action === "delete") {

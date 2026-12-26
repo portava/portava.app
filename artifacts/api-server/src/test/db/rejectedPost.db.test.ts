@@ -41,7 +41,7 @@ describe("a post that a moderator rejects", { skip: PRESSED_SKIP_REASON }, () =>
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => { (req as any).log = { info() {}, warn() {}, debug() {}, error: (o: any, m: string) => { errors.push(`${m} ${o?.err?.message ?? ""}`); } }; next(); });
-    for (const name of ["adminMedia", "featured", "posts", "pulse", "mediaFeed", "wall", "discoverySearch", "profileTabs", "notifications", "contentStamps", "admin", "appeals", "placeLiving"]) {
+    for (const name of ["adminMedia", "featured", "posts", "pulse", "mediaFeed", "wall", "discoverySearch", "profileTabs", "notifications", "contentStamps", "admin", "reportedContentRemoval", "appeals", "placeLiving"]) {
       app.use("/api", (await import(`../../routes/${name}.js`)).default);
     }
     server = createServer(app);
@@ -54,10 +54,10 @@ describe("a post that a moderator rejects", { skip: PRESSED_SKIP_REASON }, () =>
     await db?.close();
   });
 
-  async function call(who: PressedUser | null, method: string, path: string, body?: unknown): Promise<Reply> {
+  async function call(who: PressedUser | null, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<Reply> {
     _resetRateLimit();
     const r = await fetch(origin + path, {
-      method, headers: { ...(who ? { authorization: `Bearer ${who.token}` } : {}), "content-type": "application/json" },
+      method, headers: { ...(who ? { authorization: `Bearer ${who.token}` } : {}), "content-type": "application/json", ...headers },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     return { status: r.status, body: await r.json().catch(() => null) };
@@ -198,16 +198,17 @@ describe("a post that a moderator rejects", { skip: PRESSED_SKIP_REASON }, () =>
     return report;
   }
   const hide = async (id: string) => call(moderator, "POST", `/admin/reports/${await reported(id)}/hide-content`, { reason: REASON });
-  /** The audited removal of a reported post: previewed, then confirmed. It leaves status 'deleted'. */
-  async function remove(id: string): Promise<void> {
+  /** The audited removal of a reported post, as the admin app does it: previewed, then confirmed. It leaves status 'deleted'. */
+  async function remove(id: string, reason = REASON, times = 1): Promise<Reply[]> {
     const report = randomUUID();
     await db.exec(`INSERT INTO moderation_reports(id,reporter_id,subject_type,subject_id,subject_user_id,category) VALUES ('${report}','${stranger.id}','post','${id}','${author.id}','spam')`);
-    const context = (await db.client.rpc("get_reported_content_removal_context", { p_admin_id: moderator.id, p_type: "post", p_id: id, p_report_id: report })) as any;
-    assert.equal(context.error, null, JSON.stringify(context.error));
-    const done = await db.client.rpc("remove_reported_content", { p_admin_id: moderator.id, p_type: "post", p_id: id, p_report_id: report, p_operation_id: randomUUID(),
-      p_reason: REASON, p_expected_content_token: context.data.contentToken, p_expected_report_token: context.data.reportToken });
-    assert.equal(done.error, null, JSON.stringify(done.error));
+    const path = `/admin/moderation/reports/${report}/content/post/${id}/removal`, preview = await call(moderator, "GET", path);
+    assert.equal(preview.status, 200, JSON.stringify(preview.body));
+    const confirm = { reason, expected_content_token: preview.body.contentToken, expected_report_token: preview.body.reportToken }, operation = randomUUID(), answers: Reply[] = [];
+    for (let n = 0; n < times; n++) answers.push(await call(moderator, "POST", path, confirm, { "idempotency-key": operation }));
+    for (const answer of answers) assert.equal(answer.status, 200, JSON.stringify(answer.body));
     assert.equal((await stored(id)).status, "deleted");
+    return answers;
   }
   /** hide-content as it was before it wrote post_status: the value of the author's own archive, and the audit entry. */
   async function hiddenTheOldWay(id: string): Promise<void> {
@@ -224,7 +225,7 @@ describe("a post that a moderator rejects", { skip: PRESSED_SKIP_REASON }, () =>
     "rejected": (id) => moderate(id, { action: "reject", target: "post", reason: REASON }),
     "hidden from a report": hide,
     "hidden from a report before this change": hiddenTheOldWay,
-    "removed from a report": remove,
+    "removed from a report": (id) => remove(id),
   };
 
   it("hidden from a report, leaves every list as well; the report moves to review and the audit is as before", async () => {
@@ -236,6 +237,50 @@ describe("a post that a moderator rejects", { skip: PRESSED_SKIP_REASON }, () =>
     assert.deepEqual((await audits(id)).map((a) => [a.action_type, a.target_user_id, a.reason]), [["content_removed", author.id, REASON]]);
     assert.equal((await moderate(id, { action: "approve", target: "post" })).status, 200);
     assert.deepEqual(await whereSeen(id), Object.keys(PLACES));
+  });
+
+  /** What the author finds in their inbox about this post. */
+  const inbox = async (id: string) => ((await call(author, "GET", "/me/notifications?limit=100")).body.notifications as any[]).filter((n) => n.metadata?.postId === id);
+
+  it("hidden from a report: its author is told why, once, and not who reported or hid it", async () => {
+    const [id, unexplained] = [await post(), await post()];
+    assert.equal((await hide(id)).body.notified, true);
+    const again = await hide(id); // a second report about the same post
+    assert.deepEqual([again.status, again.body.contentHidden, again.body.notified], [200, true, undefined]);
+    const told = await inbox(id);
+    assert.deepEqual(told.map((n) => [n.title, n.body, n.actionUrl]), [["Your post was removed", `A moderator removed your post. Reason: ${REASON}`, `/post/${id}`]]);
+    for (const somebody of [moderator, stranger]) assert.equal(JSON.stringify(told).includes(somebody.id), false);
+
+    // The audit's stand-in for a missing reason is not passed on as if somebody had written it.
+    assert.equal((await call(moderator, "POST", `/admin/reports/${await reported(unexplained)}/hide-content`, {})).status, 200);
+    assert.deepEqual((await inbox(unexplained)).map((n) => n.body), ["A moderator removed your post. No reason was given."]);
+  });
+
+  it("removed from a report: its author is told which post and why, once, and is led to the appeal", async () => {
+    const id = await post(), silent = await post(), LONG = "A long evening at the harbour, ".repeat(5);
+    await db.exec(`UPDATE posts SET content='${LONG}' WHERE id='${id}'; UPDATE posts SET content='', media_urls=ARRAY['https://example.test/a.jpg'], created_at='2026-12-03T10:00:00Z' WHERE id='${silent}'`);
+    const [first, repeated] = await remove(id, REASON, 2);
+    assert.deepEqual([first!.body.replayed, first!.body.notified, repeated!.body.replayed, repeated!.body.notified], [false, true, true, true]);
+    const told = await inbox(id);
+    assert.deepEqual(told.map((n) => n.body), [`A moderator removed your post “${Array.from(LONG).slice(0, 80).join("").trimEnd()}…”. Reason: ${REASON}`]);
+    assert.equal(told[0].actionUrl, `/appeals?targetType=post&targetId=${id}`);
+    for (const somebody of [moderator, stranger]) assert.equal(JSON.stringify(told).includes(somebody.id), false);
+    assert.equal((await call(author, "GET", `/posts/${id}`)).status, 404, "which is why the notice names it and does not lead there");
+
+    await remove(silent);
+    assert.match((await inbox(silent))[0].body, /^A moderator removed your post of 3 December 2026\. Reason: /);
+  });
+
+  it("a removal stands, and says that nobody was told, when the notice cannot be stored", async () => {
+    const [id, hidden] = [await post(), await post()];
+    await db.exec(`ALTER TABLE notifications ADD CONSTRAINT synthetic_no_notice CHECK (event_type <> 'admin.moderation_action') NOT VALID`);
+    try {
+      const [answer] = await remove(id);
+      assert.deepEqual([answer!.status, answer!.body.notified], [200, false]);
+      assert.deepEqual([(await hide(hidden)).body.notified, (await stored(hidden)).post_status], [false, "canceled"]);
+    } finally { await db.exec("ALTER TABLE notifications DROP CONSTRAINT synthetic_no_notice"); }
+    assert.ok(errors.some((e) => /its author was NOT told/.test(e)));
+    assert.deepEqual((await audits(id)).map((a) => a.action_type), ["content_removed"]);
   });
 
   for (const [how, takeDown] of Object.entries(TAKEN_DOWN)) {

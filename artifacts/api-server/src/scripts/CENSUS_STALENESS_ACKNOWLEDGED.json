@@ -5849,7 +5849,7 @@
         "travel-buddy-standalone/src/features/trips/today/__tests__/tripPhase.test.ts": "599e10b90c1a2f2047887f1b08ec3a7165213ccd",
         "travel-buddy-standalone/src/features/trips/today/tripPhase.ts": "b8d8cbce81dfff705df915acb142742a81a3ef9f",
         "travel-buddy-standalone/src/services/geofence.ts": "e5f8bf1dfeae0ab8aa833dc87fd5eec49aaefb87",
-        "artifacts/api-server/src/test/db/rejectedPost.db.test.ts": "966048e4d67c103068fc17867c1b425fd1918edf",
+        "artifacts/api-server/src/test/db/rejectedPost.db.test.ts": "87cc8d62258161d1f379d4c4929e3676fa6d9510",
         "artifacts/api-server/src/test/db/returningAfterBan.db.test.ts": "d53926a7aeb28131815f5e4870f7d8a62a1a381f",
         "artifacts/api-server/src/test/db/fixtures/trailCreditReturnProposal.sql": "0b410207ed0b266d85e8b9ec55aa5161cb4de36f",
         "artifacts/api-server/src/test/db/fixtures/trailCreditReturnRollbackOrderProposal.sql": "2e89de4460478cdd67abab19f5575eba656113b4",
@@ -7335,7 +7335,7 @@
       "review20261225CompassSettings": "Join of the Compass settings with the version before it. routes/events.ts: the lists read what is not over in the order the index gives and sort what is found by the same start and id as before; who may see an event is asked unchanged. From the other side stay the zone of the event's place and the failed deletions that are told now. No rating rests on the order of the read.",
       "review20261225CompassRepairs": "routes/compass.ts: saving a hidden kind or topic also answers which of them were hidden before, from the row that is read anyway. No other request, right or rating changes.",
       "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. The usernames rumazi and rumazi_official are reserved beside the two old ones, so nobody can pose as the official account. No verdict moves.",
-      "review20261226TakenDownPost": "routes/admin.ts, line-neutral: hiding a reported post writes post_status canceled, not the value its author archives with. The audit entry, the Trust charge and the report are as they were. services/appeals/resolveAppeal.ts: an approved appeal about a post undoes what moderators did to it and records that, and says when the author's own archive or deletion stands. No Trust rule, delta, ceiling or restriction changed. No verdict moves."
+      "review20261226TakenDownPost": "routes/admin.ts, line-neutral: hiding a reported post writes post_status canceled, not the value its author archives with. The audit entry, the Trust charge and the report are as they were. services/appeals/resolveAppeal.ts: an approved appeal about a post undoes what moderators did to it and records that, and says when the author's own archive or deletion stands. The author of a post that was hidden or removed from a report is told the reason in their inbox, without a name. No Trust rule, delta, ceiling or restriction changed. No verdict moves."
     },
     {
       "census": "census-wall.md",

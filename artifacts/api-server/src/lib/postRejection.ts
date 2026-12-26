@@ -28,28 +28,45 @@ export const POST_REJECTED = "canceled" satisfies DelayedPostStatus;
 export const comesOutOnApproval = (before: string | null | undefined): boolean =>
   before === POST_REJECTED || String(before ?? "").startsWith("pending_");
 
+/** The start of the post, or its date: an author who cannot open it any more has to know which one is meant. */
+async function whichPost(db: SupabaseClient, postId: string): Promise<string> {
+  const { data } = await db.from("posts").select("content, created_at").eq("id", postId).maybeSingle();
+  const text = Array.from(String(data?.content ?? "").replace(/\s+/g, " ").trim()), at = new Date(String(data?.created_at ?? ""));
+  if (text.length) return `your post “${text.slice(0, 80).join("").trimEnd()}${text.length > 80 ? "…" : ""}”`;
+  return Number.isNaN(at.getTime()) ? "your post" : `your post of ${at.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}`;
+}
+
 /**
- * Tells the author, in their inbox, that their post was removed, and the moderator's reason.
- * Not which moderator: the inbox answers the sender's id, so none is stored.
- * False: it was not stored. The rejection stands either way.
+ * Tells the author, in their inbox, that a moderator took their post down, and
+ * the reason as the moderator wrote it. Not which moderator, and not who
+ * reported it: the inbox answers the sender's id, so none is stored.
+ *
+ * `removal` is the audit entry of the audited removal. The author cannot open
+ * that post any more, so the notice says which one it was and leads to the
+ * appeal. The entry's id is also the notice's: a removal that is confirmed
+ * again after a lost answer is told once.
+ *
+ * False: it was not stored. What the moderator did stands either way. Never throws.
  */
-export async function tellAuthorPostRejected(
+export async function tellAuthorPostTakenDown(
   db: SupabaseClient, post: { id: string; authorId: string }, reason: string | undefined,
-  log: { error(o: object, m: string): void },
+  log: { error(o: object, m: string): void } | undefined, removal?: string,
 ): Promise<boolean> {
   const why = reason?.trim() || null;
   try {
+    if (removal && (await db.from("notifications").select("id").eq("id", removal).maybeSingle()).data) return true;
     const { refusal } = await new NotificationService(db).createDetailed({
+      ...(removal ? { idempotentId: removal } : {}),
       userId: post.authorId, eventType: "admin.moderation_action", sourceType: "post", sourceId: post.id,
       title: "Your post was removed",
-      body: why ? `A moderator removed your post. Reason: ${why}` : "A moderator removed your post. No reason was given.",
-      actionUrl: `/post/${post.id}`, metadata: { postId: post.id, reason: why },
+      body: `A moderator removed ${removal ? await whichPost(db, post.id) : "your post"}. ${why ? `Reason: ${why}` : "No reason was given."}`,
+      actionUrl: removal ? `/appeals?targetType=post&targetId=${post.id}` : `/post/${post.id}`, metadata: { postId: post.id, reason: why },
       dedupNotBefore: new Date().toISOString(), // each decision has its own reason: an earlier notice about this post is no duplicate
     });
-    if (refusal) log.error({ refusal, postId: post.id }, "post rejected, but its author was NOT told");
+    if (refusal) log?.error({ refusal, postId: post.id }, "post taken down, but its author was NOT told");
     return !refusal;
   } catch (err) {
-    log.error({ err, postId: post.id }, "post rejected, but its author was NOT told");
+    log?.error({ err, postId: post.id }, "post taken down, but its author was NOT told");
     return false;
   }
 }
