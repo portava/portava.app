@@ -23,7 +23,7 @@ import {
   type DestinationGroup,
 } from '../../src/utils/destinationGrouping.ts';
 import { StampBadge } from '../../src/components/PassportStamps.tsx';
-import { ErrorState } from '../../src/components/ui/ErrorState.tsx';
+import { ErrorState } from '../../src/components/ui/ErrorState.tsx'; import { MemoryCover } from '../../src/components/ui/MemoryCover.tsx';
 import { color, space, radius, type as t, dot} from '../../src/theme/tokens.ts'; import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
 
 // ── Section wrapper ───────────────────────────────────────────────────────────
@@ -43,7 +43,7 @@ function MemoryRow({ memory }: { memory: import('../../src/services/passportStam
   return (
     <View style={s.memoryRow}>
       {memory.photoUrl ? (
-        <CachedImage source={{ uri: memory.photoUrl }} style={s.memoryThumb} resizeMode="cover" fallbackLabel="" />
+        <MemoryCover uri={memory.photoUrl} mediaType={memory.mediaType} style={s.memoryThumb}><CachedImage source={{ uri: memory.photoUrl }} style={s.memoryThumb} resizeMode="cover" fallbackLabel="" /></MemoryCover>
       ) : (
         <View style={[s.memoryThumb, s.memoryThumbEmpty]} />
       )}
