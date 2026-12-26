@@ -9,6 +9,8 @@
  *   - An approval says that nothing is wrong with a post, and no more. When a
  *     post goes out, and whether it does, stays its author's choice: one that
  *     waited waits again, and one that they have cancelled stays cancelled.
+ *   - The answer names the state that the post is in now, so that the moderator
+ *     can be told why others do not see a post that was approved.
  *
  * EVERY ASSERTION READS THE RESULT (CONTRIBUTING.md, "verify the resulting
  * STATE"): the stored rows, and what other people are then shown. A case that
@@ -459,6 +461,35 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
     await assertOthersSee(id, []);
   });
 
+  // ── what the moderator is told ──────────────────────────────────────────────
+
+  it("the answer to an approval says whether the post is out, waits or stays cancelled, and nothing about where its author is", async () => {
+    const cancelled = async () => { const id = await waiting(); await cancels(id); await decided(id, "flag"); return id; };
+    const seen: string[] = [], unseen: string[] = [];
+    for (const [post, postStatus, those] of [
+      [posted, "published", seen], [waiting, "pending_location_exit", unseen], [waitingAfterLeaving, "pending_delay", unseen],
+      [waitingForATime, "pending_delay", unseen], [cancelled, "canceled", unseen],
+    ] as const) {
+      const id = await post();
+      const { status, body } = await decide(id, "approve");
+      assert.deepEqual([status, body], [200, { ok: true, id, action: "approve", target: "post", audit: "recorded", postStatus }]);
+      assert.equal(await state(id), postStatus);
+      those.push(id);
+    }
+    await assertOthersSee(seen, EVERYWHERE.alone);
+    await assertOthersSee(unseen, []);
+  });
+
+  it("an answer that is not about a post, and one to a decision that was not carried out, name no state", async () => {
+    const id = await waiting();
+    const file = await one<{ id: string }>(`INSERT INTO public.post_media(post_id, user_id, media_type, mime_type, storage_bucket, storage_path) VALUES (${lit(id)}, ${lit(author.id)}, 'image', 'image/jpeg', 'post-media', ${lit(`${author.id}/${randomUUID()}.jpg`)}) RETURNING id`);
+    const aboutTheFile = await ask(moderator, "POST", `/admin/media/${file.id}/moderate`, { target: "post_media", action: "approve" });
+    assert.deepEqual([aboutTheFile.status, aboutTheFile.body.target, "postStatus" in aboutTheFile.body], [200, "post_media", false], JSON.stringify(aboutTheFile.body));
+    await cancels(id);
+    const refused = await decide(id, "approve");
+    assert.deepEqual([refused.status, "postStatus" in refused.body], [409, false]);
+  });
+
   // ── every state ─────────────────────────────────────────────────────────────
 
   it("the database knows every state that a decision writes, from every state a post can be in", async () => {
@@ -468,7 +499,8 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
     const id = await posted(); // which waits for nothing
     const press = async (action: Action, from: string, becomes: string) => {
       const refused = action === "approve" && from === "canceled";
-      assert.equal((await decide(id, action)).status, refused ? 409 : 200, `${action} from ${from}`);
+      const answer = await decide(id, action);
+      assert.deepEqual([answer.status, answer.body.postStatus], refused ? [409, undefined] : [200, becomes], `${action} from ${from}`);
       assert.equal(await state(id), becomes, `${action} from ${from}`);
     };
     for (const from of labels) {

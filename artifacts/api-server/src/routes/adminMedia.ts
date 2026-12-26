@@ -700,7 +700,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
    */
   const link = await checkContentReportLink(sc, (req.body as any)?.report_id, target, id, admin.userId); if (!link.ok) { sendError(res, link.code, link.message); return; } // TV-4a: the moderation report this answers, checked against the content OWNER before anything is written
   type AuditOutcome = "recorded" | "skipped_no_owner" | "skipped_owner_lookup_failed" | "not_applicable";
-  let auditOutcome: AuditOutcome = "not_applicable"; let canonicalOutcome: CanonicalModerationOutcome | null = null; let postcardSync: PostcardModerationSync | null = null; // census-media §37.9
+  let auditOutcome: AuditOutcome = "not_applicable"; let canonicalOutcome: CanonicalModerationOutcome | null = null; let postcardSync: PostcardModerationSync | null = null; let postStatus: PostState | null = null; // census-media §37.9
 
   /**
    * Resolve the owner and say, out loud, which of the four outcomes happened.
@@ -746,7 +746,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
       sendError(res, decision.code, decision.message);
       return;
     }
-
+    postStatus = decision.is; // told below: after an approval the post may still wait, or stay cancelled
     // Its stamps and notices, when it is out now and was not. Also out of a review that began
     // before anybody saw it, or in which its author has mentioned somebody.
     if (decision.is === "published" && decision.was !== "published") {
@@ -937,7 +937,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
   // `audit` is additive and is the whole point of the change above: an operator
   // who moderates content is told whether the action left an accountable record,
   // instead of getting an unqualified `ok: true` for an action with no audit row.
-  res.json({ ok: true, id, action, target, audit: auditOutcome, ...(canonicalOutcome ? { canonical: canonicalOutcome } : {}), ...(postcardSync ? { postcard: postcardSync } : {}) }); // census-media §37.9: `postcard` says whether the decision re-ran the postcard step
+  res.json({ ok: true, id, action, target, audit: auditOutcome, ...(canonicalOutcome ? { canonical: canonicalOutcome } : {}), ...(postcardSync ? { postcard: postcardSync } : {}), ...(postStatus ? { postStatus } : {}) }); // census-media §37.9: `postcard` says whether the decision re-ran the postcard step
 }));
 
 export default router;

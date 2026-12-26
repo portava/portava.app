@@ -2,7 +2,7 @@
  * Admin Media service — typed fetch wrappers for the admin media review
  * and moderation endpoints.
  */
-import { adminGet, adminPost, type AdminApiResult } from './adminApi.ts';
+import { adminGet, adminPost, type AdminApiResult } from './adminApi.ts'; import type { DelayedPostStatus } from './posts.ts';
 
 export type { AdminApiResult };
 
@@ -168,7 +168,7 @@ export function moderateMediaItem(
     target?: 'post' | 'post_media' | 'hidden_gem' | 'report';
     reason?: string;
   } = {},
-): Promise<AdminApiResult<{ ok: boolean; id: string; action: string; target: string }>> {
+): Promise<AdminApiResult<{ ok: boolean; id: string; action: string; target: string; /** The state a post is in now. Only for the target `post`. */ postStatus?: DelayedPostStatus }>> {
   return adminPost(`/api/admin/media/${id}/moderate`, {
     action,
     ...(opts.target ? { target: opts.target } : {}),

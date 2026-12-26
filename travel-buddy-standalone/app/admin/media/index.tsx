@@ -56,7 +56,7 @@ import {
   type WrongPlaceReport,
   type GemPendingItem,
   type AiProvenanceItem,
-} from '../../../src/services/adminMedia';
+} from '../../../src/services/adminMedia'; import type { DelayedPostStatus } from '../../../src/services/posts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -134,8 +134,8 @@ function ModerateSheet({
         Alert.alert('Error', staffErrorCopy(res.error, 'The decision was not saved.'));
         return;
       }
-      onDone();
-      onClose();
+      const finish = () => { onDone(); onClose(); }, unseen = action === 'approve' ? whyOthersDoNotSeeIt(res.data.postStatus) : null;
+      if (unseen) Alert.alert('Approved', unseen, [{ text: 'OK', onPress: finish }]); else finish(); // the sheet stays until then: iOS drops a notice shown while one is closing
     } finally {
       setBusy(null);
     }
@@ -660,3 +660,22 @@ const sc = StyleSheet.create({
   actionOrange:{ backgroundColor: '#F59E0B' },
   actionBtnText: { ...t.bodyStrong, color: '#fff' },
 });
+
+// ── Approved, and still not seen ──────────────────────────────────────────────
+
+/**
+ * An approval says that nothing is wrong with a post. It does not send out one that waits, nor one that
+ * its author has cancelled. Both waits read the same on purpose: "until its author has left" would tell
+ * the moderator that the author is still there. Null: there is nothing to add to an ordinary approval.
+ */
+function whyOthersDoNotSeeIt(postStatus: DelayedPostStatus | undefined): string | null {
+  switch (postStatus) {
+    case 'pending_location_exit':
+    case 'pending_delay':
+      return 'This post is approved, but others do not see it yet, because its author chose to share it later.';
+    case 'canceled':
+      return 'This post is approved, but others do not see it, because its author has cancelled it.';
+    default:
+      return null;
+  }
+}
