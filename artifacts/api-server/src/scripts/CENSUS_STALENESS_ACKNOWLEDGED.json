@@ -5872,12 +5872,12 @@
         "artifacts/api-server/src/server/trips/readRoutes/tripLayoverMapLayer.ts": "3755bfabf159f1141876c9294726a090db459807",
         "artifacts/api-server/src/services/airport/LayoverJourney.ts": "f4c8e1be413eec9fda7ae7f3a25bf2766e568f06",
         "artifacts/api-server/src/test/db/layoverInPlan.db.test.ts": "ea9c49735739077751ed5b48dfc73f679df9e59a",
-        "artifacts/api-server/src/test/db/layoverJourney.db.test.ts": "b9b5383813b3aee0fb3632041c64b73eabd7c633",
+        "artifacts/api-server/src/test/db/layoverJourney.db.test.ts": "4a9a8ca4fd31d7de98a613e03909a0ff6a655294",
         "artifacts/api-server/src/test/db/layoverOnTripMap.db.test.ts": "9c56e3df9b871e6d7a5ec11a3b81c2091904afc7",
         "artifacts/api-server/src/test/db/layoverOtherReaders.db.test.ts": "474c4c986c385dbeb1c204eed8ff99160e95a724",
         "artifacts/api-server/src/test/db/layoverToday.db.test.ts": "c4e0685242b60a8caed12a8c3f9c4561c604b485",
         "artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts": "7dd676f1f1bf2fadf8857d7bc8577f069c5cd6f9",
-        "artifacts/api-server/src/test/db/layoverTripSync.db.test.ts": "594e77e598e6e48394d2679728f2300a60cade85",
+        "artifacts/api-server/src/test/db/layoverTripSync.db.test.ts": "70e19c8aa911ff34d6a5f29370b0870f55d9a918",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.runningLayover.component.test.tsx": "c4ec0313a2ac24d8ba0ddecc38238747b9ddd383",
         "travel-buddy-standalone/src/components/layover/LayoverFlightWarning.tsx": "de8a457c36a5688c187dfd5470f2ab04bdee494c",
         "travel-buddy-standalone/src/components/layover/LayoverJourneyCard.tsx": "3ec4dd14bf9c8e3c6be231e62a228485cd9fa898",
@@ -6181,7 +6181,8 @@
       "review20261226TripRecordCrewMap": "domain/trips/services/TripCrewSharingStanding.ts: a place that is only the restored record of an ended trip is no seat for sharing. Such a person is not chosen for a share, theirs is ended by the sweep, and they are taken off the shares of others, also as the organizer. The crew map, its readers, the list of live shares and the attendance at a meeting place follow the same rule; the section of 2026-12-26 at the end of the census names each place, and what stays possible. Who else may share, when a share ends and what a card shows are unchanged. No verdict moves.",
       "rc_round_20261226_f2": "Finished branches joined. A person with only the record of an ended trip counts as nobody's crew in posts, events, messages, calls, the circle, availability, Locate My Friends and the crew map. The number of new highlights follows the feed it stands above. A place at an event is owed only for what a host took before the approval. A typical pattern has one vote per person and a confidence in steps. The data export holds the person's emergency contacts. The two scheduled jobs ask only the API server. Places that only a deleted account's posts had added go with it. Each branch's own entry describes its files; the clashes were settled with the release's later version. No verdict of this census rests on what changed.",
       "review20261226TripsAsTheirPage": "One answer to who is on a trip, for the page and for lists: lib/http.ts gained readPlacesOnTrips and tripIdsThatStand at its foot, and requireTripMember reads `permissions` for every caller. The record of an ended trip is a place while the trip is over, and none while it has new dates. lib/privacy/absenceDisclosure.ts and routes/pulse.ts ask the same. Accepted, invited and ended places are answered as before. No verdict moves. domain/trips/policies/tripView.ts is new: canViewTrip for a list of trips, with one read per table; src/test/tripView.test.ts holds the two together.",
-      "review20261226RecordInvitedAgain": "The holder of the record of a trip that goes on again can be invited to it again: the invite and guest-list routes in routes/trips.ts, mayInviteAgain, the join-request, approval and link routes in routes/trips-expansion.ts and requireTripMember with `status: any` treat such a place as one that ended. The hourly reminder run also asks the database for the records of invitations nobody answered; without the proposed function it does nothing. The database part is an unnumbered proposal in src/test/db/fixtures. Everybody else is answered as before. No verdict moves."
+      "review20261226RecordInvitedAgain": "The holder of the record of a trip that goes on again can be invited to it again: the invite and guest-list routes in routes/trips.ts, mayInviteAgain, the join-request, approval and link routes in routes/trips-expansion.ts and requireTripMember with `status: any` treat such a place as one that ended. The hourly reminder run also asks the database for the records of invitations nobody answered; without the proposed function it does nothing. The database part is an unnumbered proposal in src/test/db/fixtures. Everybody else is answered as before. No verdict moves.",
+      "review20261226RecordTripOver": "Two layover cases about somebody who holds only the record of a trip stored a trip that still goes on. The trip is over now, as the cases mean it, and the case about its flights also asks for the answer while a trip goes on. No server code changed. No verdict moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -8838,9 +8839,9 @@
         "artifacts/api-server/src/services/airport/LayoverFlightLinkSync.ts": "a29d9cfae92f76f7ed76f83788a04621183a2931",
         "artifacts/api-server/src/services/airport/LayoverFlightNotice.ts": "283a9fbd7d8ab29add3d19154e6053b95eb739ac",
         "artifacts/api-server/src/services/airport/LayoverJourney.ts": "f4c8e1be413eec9fda7ae7f3a25bf2766e568f06",
-        "artifacts/api-server/src/test/db/layoverJourney.db.test.ts": "b9b5383813b3aee0fb3632041c64b73eabd7c633",
+        "artifacts/api-server/src/test/db/layoverJourney.db.test.ts": "4a9a8ca4fd31d7de98a613e03909a0ff6a655294",
         "artifacts/api-server/src/test/db/layoverTripJourneyScenarios.db.test.ts": "7dd676f1f1bf2fadf8857d7bc8577f069c5cd6f9",
-        "artifacts/api-server/src/test/db/layoverTripSync.db.test.ts": "594e77e598e6e48394d2679728f2300a60cade85",
+        "artifacts/api-server/src/test/db/layoverTripSync.db.test.ts": "70e19c8aa911ff34d6a5f29370b0870f55d9a918",
         "travel-buddy-standalone/app/layover/__tests__/layoverDashboard.flightWarning.component.test.tsx": "8eb27f2351f5646cd71155190b701da87d6eb34f",
         "travel-buddy-standalone/app/layover/__tests__/layoverDashboard.journey.component.test.tsx": "85685df8bbb533639b2b368e6d3eb74ecfdd64a7",
         "travel-buddy-standalone/src/components/layover/LayoverFlightWarning.tsx": "de8a457c36a5688c187dfd5470f2ab04bdee494c",
@@ -8903,7 +8904,8 @@
       "rc_round_20261226_d": "The rest of the finished branches was joined, and the corrections of the review were made. The joined files hold the changes of each side as its own entry describes them. New by the corrections: a word that only an unread Vietnamese or Arabic list has, and the name of a place, close no Buddy profile; an approved appeal shows a post again only when the record of a moderator's decision is there, and says of a trip that nothing was changed; the rule of 15 people behind a typical pattern is in the server, and its database file is kept as a proposal without a number. No verdict moves by the join.",
       "rc_round_20261226_e": "The branch with the map buttons was joined. The map that also draws the layover pins keeps to the person without a saved position too, and its first step after them can come closer. The layover pins, their times and their panels are unchanged. The branch that lets a public trip be found in Discovery was joined; its own entries describe it. The trip page passes one more value to its privacy card, beside the changes of the earlier rounds in the same file. The layover cards are unchanged. No verdict moves.",
       "review20261226TripShown": "The trip page passes one more value to the plan privacy card. The layover cards, their order and their reads are unchanged. No verdict moves.",
-      "review20261226MapRecenterGps": "Recenter on the full-screen map can start that map's live GPS. A layover's map has no such button and no live position, and asks nothing."
+      "review20261226MapRecenterGps": "Recenter on the full-screen map can start that map's live GPS. A layover's map has no such button and no live position, and asks nothing.",
+      "review20261226RecordTripOver": "Two layover cases about somebody who holds only the record of a trip stored a trip that still goes on. The trip is over now, as the cases mean it, and the case about its flights also asks for the answer while a trip goes on. No server code changed. No verdict moves."
     }
   ],
   "retired": [
