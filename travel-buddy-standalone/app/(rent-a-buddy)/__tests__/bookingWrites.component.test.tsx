@@ -169,6 +169,18 @@ describe('booking form', () => {
 });
 
 describe('booking page', () => {
+  it.each([
+    ['requested', 'Meeting place in the request'], ['declined', 'Meeting place in the request'],
+    ['scheduled', 'Agreed public meeting place'], ['in_progress', 'Agreed public meeting place'],
+  ])('names the meeting place of a booking without a start time, and calls it agreed only when the Buddy accepted (%s)', async (status, label) => {
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ id: 'bk-1' });
+    on('getBooking').mockResolvedValue(booking({ startTime: null, meetingPlace: 'Rossio, by the fountain', viewerIsTraveler: true, status }));
+    await render(<BookingDetail />);
+    expect(await screen.findByText('Rossio, by the fountain')).toBeTruthy();
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.queryByText(/Your Buddy will confirm the exact public meeting spot/)).toBeNull();
+  });
+
   const open = async (over: object = {}) => {
     (useLocalSearchParams as jest.Mock).mockReturnValue({ id: 'bk-1', bookingId: 'bk-1' });
     on('getBooking').mockResolvedValue(booking(over));
@@ -342,6 +354,18 @@ describe('booking page', () => {
     await twice(screen.getByText('Book'));
     await settle();
     expect(on('rebookBooking')).toHaveBeenCalledTimes(1);
+  });
+
+  it('a new booking refused for its private meeting place leads to a new request, where a place can be chosen', async () => {
+    on('rebookBooking').mockResolvedValue({ ok: false, error: 'invalid_location', httpStatus: 400 });
+    await bookAgain();
+    await fireEvent.press(screen.getByText('Book'));
+    await waitFor(() => expect(alerts()).toHaveLength(1));
+    expect(alerts()[0]).toMatch(/^Could not rebook: The meeting place of this booking isn't public/);
+    const buttons = (Alert.alert as unknown as jest.Mock).mock.calls[0]![2] as { text: string; onPress?: () => void }[];
+    expect(router.push).not.toHaveBeenCalled();
+    buttons.find((b) => b.text === 'New request')!.onPress!();
+    expect(router.push).toHaveBeenCalledWith({ pathname: '/(rent-a-buddy)/checkout', params: { buddyId: 'buddy-77' } });
   });
 
   it.each([['lost', lost], ['cut off by the gateway', { ok: false, error: 'HTTP 504', httpStatus: 504 }]])('a new booking whose reply was %s is not called a failure', async (_, reply) => {

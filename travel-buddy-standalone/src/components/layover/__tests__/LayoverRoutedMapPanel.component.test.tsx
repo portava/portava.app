@@ -39,3 +39,29 @@ test('offline expired routes remain readable and explicitly stale; a budget answ
   expect(screen.queryByTestId('layover-routed-outline')).toBeNull();
   expect(screen.getByText(/area.*not.*measured.*budget/i)).toBeTruthy();
 });
+
+describe('the minutes of each leg of the return are called what they are', () => {
+  type Legs = NonNullable<RoutedMapData['cards'][number]['routing']['returnContract']>['route']['conveyances'];
+  const leg = (mode: string, minutes: number): Legs[number] => ({ mode, minutes, interruptibility: 'interruptible', endsAt: null });
+  /** The line of a return that takes 33 min in traffic, made of these legs. */
+  async function routeLine(conveyances: Legs, mode = 'drive'): Promise<string> {
+    const card = data.cards[0]!, contract = card.routing.returnContract!;
+    const routed: RoutedMapData = { ...data, cards: [{ ...card, routing: { ...card.routing, returnContract: { ...contract, route: { ...contract.route, mode, minutes: 33, conservativeMinutes: 50, conveyances } } } }] };
+    await render(<LayoverRoutedMapPanel data={routed} currentSnapshotId={SNAP} selectedRecommendationIds={['a']} timezone="UTC" nowMs={NOW} />);
+    expect(screen.getByText('Allow 50 min for the return (33 min measured).')).toBeTruthy();
+    return [screen.getByText(/→ airport\.$/).props.children].flat(Infinity).join('').replace(/\s/g, ' ');
+  }
+
+  test('a drive says that its minutes are without traffic, and they are not called a forecast', async () => {
+    expect(await routeLine([leg('drive', 19)])).toBe('Route if you leave at 10:00 AM: Drive 19 min without traffic → airport.');
+  });
+
+  test('a walk and public transport have no such label', async () => {
+    expect(await routeLine([leg('walk', 5), leg('transit', 21), leg('walk', 7)], 'transit'))
+      .toBe('Route if you leave at 10:00 AM: Walk 5 min → Public transport 21 min → Walk 7 min → airport.');
+  });
+
+  test('without legs the line gives the whole route, whose minutes do count the traffic: no label', async () => {
+    expect(await routeLine([])).toBe('Route if you leave at 10:00 AM: Drive 33 min → airport.');
+  });
+});

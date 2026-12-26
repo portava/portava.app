@@ -51,6 +51,7 @@ const BOOKING = {
   id: 'bk-1', buddyId: 'bp', travelerId: 't', packageId: null, tripId: null, bookingDate: '2026-10-10', startTime: '10:00', durationH: 2,
   groupSize: 1, city: 'Testville', category: 'city', notes: null, totalUsd: 60, status: 'in_progress', cancelledAt: null, confirmedAt: null,
   completedAt: null, startedAt: '2026-10-10T10:00:00.000Z', travelerName: 'Tess', createdAt: '', updatedAt: '', routePlan: [], telegraphThreadId: null,
+  viewerIsTraveler: true, safeReturnCheckIn: false,
 };
 type Answer = [number, object];
 const LOST: Answer = [500, { error: 'report_not_stored', status: 'completed' }];
@@ -314,9 +315,9 @@ describe('the emergency phrase and "I feel unsafe" of the traveller', () => {
     expect(alerts().at(-1)![2].map((b) => b.text)).toContain('Call emergency services');
   });
 
-  it.each([[201, true], [500, false]])('Safe Return from the phrase is shown as on only when it was recorded (%i)', async (status, on) => {
+  it.each([[201, true], [500, false]])('Safe Return from the phrase is shown as on only when it was stored (%i)', async (status, on) => {
     await start('phrase', async () => reply(200, { prompt: 'Are you okay?', options: [{ id: 'safe_return', label: 'Start Safe Return' }] }));
-    global.fetch = (async () => reply(status, status === 201 ? { checkin: { id: 'c1' } } : { error: 'db_error' })) as never;
+    global.fetch = (async (_url: string, init?: RequestInit) => (/POST|PUT/.test(init?.method ?? '') ? reply(status, status === 201 ? { checkin: { id: 'c1' } } : { error: 'db_error' }) : reply(200, { booking: BOOKING }))) as never; // the page is read again after an error
     await act(async () => { fireEvent.press(screen.getByTestId('phrase-option-safe_return')); await jest.advanceTimersByTimeAsync(1); });
     expect(screen.getAllByRole('switch')[0]!.props.value).toBe(on);
   });
@@ -347,7 +348,7 @@ describe('an answer that comes after the login changed', () => {
         await render(<RentABuddyActive />);
         await pass(1);
         const answers: Array<(r: unknown) => void> = [];
-        global.fetch = ((url: string, init?: RequestInit) => (init?.method === 'POST' ? new Promise((resolve) => { answers.push(resolve); }) : (server as any)(url, init))) as never;
+        global.fetch = ((url: string, init?: RequestInit) => (['POST', 'PUT'].includes(init?.method ?? '') ? new Promise((resolve) => { answers.push(resolve); }) : (server as any)(url, init))) as never;
         await start();
         await pass(1);
         expect(answers).toHaveLength(1);

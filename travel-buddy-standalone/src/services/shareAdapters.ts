@@ -1,4 +1,4 @@
-import { memoryCoverStill } from '../lib/media/memoryCover.ts';
+import { memoryCoverStill } from '../lib/media/memoryCover.ts'; import { postcardStill } from '../lib/media/videoPosterRef.ts';
 /**
  * shareAdapters — normalize each shareable domain object into ShareableEntity.
  *
@@ -155,7 +155,7 @@ export function toShareablePostcard(
     title: firstText(card.caption, card.locationName, where) ?? 'Postcard',
     subtitle: joinParts(' · ', card.locationName, where),
     description: firstText(card.caption),
-    imageUrl: card.mediaUrl ?? null,
+    imageUrl: postcardStill(card).uri,
     creator,
     location: locationOf(card.locationCity, card.locationCountry, card.locationName),
     canonicalUrl: url,
