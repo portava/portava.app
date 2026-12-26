@@ -225,3 +225,13 @@ export function ownHighlightRefusal(action: HighlightEngagement): string {
       return "Cannot perform this action on your own highlight";
   }
 }
+
+/**
+ * Whether its owner still has this highlight: one that is shown, or one in their
+ * own archive. A deleted one is gone, and so is one that ended outside the
+ * archive. The file check and the clean-up of old stories ask this about a photo
+ * the highlight shares with a story. At the tail, so that no cited line moves.
+ */
+export function ownerStillHas(h: Pick<HighlightRecord, "expires_at" | "deleted_at" | "archived_at">, now: Date = new Date()): boolean {
+  return h.deleted_at == null && (h.archived_at != null || isHighlightActive(h as HighlightRecord, now));
+}

@@ -109,7 +109,7 @@ class FakeDb {
 
 function matches(row: Row, filters: Array<[string, string, any]>): boolean {
   return filters.every(([col, op, val]) => {
-    const v = row[col];
+    const v = col.split(".").reduce<any>((r, k) => r?.[k], row); // `memories.owner_id`: the row a list joins
     switch (op) {
       case "eq": return v === val;
       case "in": return (val as any[]).includes(v);
@@ -131,9 +131,12 @@ function matches(row: Row, filters: Array<[string, string, any]>): boolean {
           const c = term.slice(0, firstDot);
           const o = term.slice(firstDot + 1, secondDot);
           const raw = term.slice(secondDot + 1);
+          if (o === "is" && raw === "null") return matches(row, [[c, "isNull", null]]);
           return matches(row, [[c, o, raw]]);
         });
       }
+      case "overlaps": return Array.isArray(v) && v.some((one) => String(val).includes(`"${one}"`));
+      case "ilike": return typeof v === "string" && v.toLowerCase().includes(String(val).replace(/^%|%$/g, "").toLowerCase());
       default: throw new Error(`fake db: unsupported operator ${op}`);
     }
   });
@@ -245,6 +248,8 @@ function makeClient(db: FakeDb): any {
         else throw new Error(`fake db: unsupported not(${op})`);
         return builder;
       },
+      overlaps(c: string, v: string) { filters.push([c, "overlaps", v]); return builder; },
+      ilike(c: string, v: string) { filters.push([c, "ilike", v]); return builder; },
       or(expr: string) { filters.push(["", "or", expr]); return builder; },
       lt(c: string, v: any) { filters.push([c, "lt", v]); return builder; },
       lte(c: string, v: any) { filters.push([c, "lte", v]); return builder; },
@@ -305,6 +310,9 @@ function roleKey(role: string): string {
   return `header.${payload}.signature`;
 }
 function storyUrl(id: string) { return `post-media/${storyPath(id)}`; }
+
+/** Who still uses the file of story `id`. */
+const ask = (sc: any, id: string) => findSurvivingReferences(sc, OWNER, "post-media", [{ path: storyPath(id) }]);
 
 function seedStory(db: FakeDb, id: string, over: Row = {}): Row {
   const row: Row = {
@@ -578,8 +586,8 @@ describe("the reference guard", () => {
   it("keeps the bytes for a Memory item and for a passport memory too", async () => {
     seedStory(db, "m1");
     seedStory(db, "p1");
-    db.rows("memory_items").push({ id: "mi", media_url: storyUrl("m1") });
-    db.rows("passport_memories").push({ id: "pm", photo_url: storyUrl("p1") });
+    db.rows("memory_items").push({ id: "mi", media_url: storyUrl("m1"), memories: { owner_id: OWNER } });
+    db.rows("passport_memories").push({ id: "pm", user_id: OWNER, photo_url: storyUrl("p1") });
     await enqueueDueStories(sc, CFG as any, NOW, 100);
 
     const out = await processPurgeQueue(sc, NOW, 100);
@@ -634,7 +642,7 @@ describe("the reference guard", () => {
 
   it("a real reference is still the approved outcome: bytes kept, row purged, counted as retained", async () => {
     seedStory(db, "h1");
-    db.rows("highlights").push({ id: "h", media_url: storyUrl("h1") });
+    db.rows("highlights").push({ id: "h", owner_id: OWNER, media_url: storyUrl("h1") });
     await enqueueDueStories(sc, CFG as any, NOW, 100);
 
     const out = await processPurgeQueue(sc, NOW, 100);
@@ -734,6 +742,7 @@ describe("the reference guard", () => {
     // original that `stories.media_url` carries.
     db.rows("highlights").push({
       id: "h",
+      owner_id: OWNER,
       media_url: `post-media/stories/${OWNER}/d4.feed.jpg`,
       expires_at: null,
     });
@@ -752,7 +761,9 @@ describe("the reference guard", () => {
     assert.equal(out.completed, 1, "from one settled entry");
     assert.equal(db.rows("stories").length, 0, "the Story row is still purged — decision 6");
     assert.deepEqual(out.failures, [], "keeping a referenced file is the approved outcome, not a failure");
-    assert.equal(db.rows("story_purge_queue").length, 0, "and the ledger entry settles");
+    const [entry] = db.rows("story_purge_queue");
+    assert.equal(entry?.last_error, null, "and the ledger entry stays, to remove the kept copy when the Highlight is over");
+    assert.match(entry!.object_retained_reason, /d4\.feed\.jpg/);
   });
 
   /**
@@ -772,19 +783,19 @@ describe("the reference guard", () => {
     const user: any = makeClient(db);
     user.supabaseKey = roleKey("authenticated");
     await assert.rejects(
-      () => findSurvivingReferences(user, [storyUrl("r1")]),
+      () => ask(user, "r1"),
       /were handed a "authenticated" client/,
       "a user key must stop the pass, not quietly report an empty reference set",
     );
 
     const anon: any = makeClient(db);
     anon.supabaseKey = roleKey("anon");
-    await assert.rejects(() => findSurvivingReferences(anon, [storyUrl("r1")]), /"anon" client/);
+    await assert.rejects(() => ask(anon, "r1"), /"anon" client/);
 
     // CONTROL: the client the job actually runs on is not refused.
     const svc: any = makeClient(db);
     svc.supabaseKey = roleKey("service_role");
-    const out = await findSurvivingReferences(svc, [storyUrl("r1")]);
+    const out = await ask(svc, "r1");
     assert.equal(out.size, 0, "no references seeded, and service_role is allowed to say so");
   });
 
@@ -839,8 +850,8 @@ describe("the reference guard", () => {
 
   it("tags an outage as unverifiable, and names the table, rather than passing for a reference", async () => {
     db.readErrors.passport_memories = { code: "57014", message: "statement timeout" };
-    const refs = await findSurvivingReferences(makeClient(db), [storyUrl("x")]);
-    const verdict = refs.get(storyUrl("x"))!;
+    const refs = await ask(makeClient(db), "x");
+    const verdict = refs.get(storyPath("x"))!;
     // The tag is the whole point: a caller that only had the string could not
     // tell this apart from "referenced by highlights.media_url", and did not.
     assert.equal(verdict.kind, "unverifiable");
@@ -853,12 +864,12 @@ describe("the reference guard", () => {
     // because retaining for a named reference lets the row be purged while an
     // unverifiable verdict must not.
     db.readErrors.highlights = { code: "57014", message: "statement timeout" };
-    db.rows("memory_items").push({ id: "mi", media_url: storyUrl("x") });
+    db.rows("memory_items").push({ id: "mi", media_url: storyUrl("x"), memories: { owner_id: OWNER } });
 
-    const refs = await findSurvivingReferences(makeClient(db), [storyUrl("x")]);
+    const refs = await ask(makeClient(db), "x");
 
-    assert.equal(refs.get(storyUrl("x"))!.kind, "referenced");
-    assert.match(refs.get(storyUrl("x"))!.detail, /memory_items\.media_url/);
+    assert.equal(refs.get(storyPath("x"))!.kind, "referenced");
+    assert.match(refs.get(storyPath("x"))!.detail, /memory_items\.media_url/);
   });
 });
 
@@ -1082,7 +1093,7 @@ describe("one full pass", () => {
     const sc = makeClient(db);
     seedStory(db, "purgeMe");
     seedStory(db, "keepBytes");
-    db.rows("highlights").push({ id: "h", media_url: storyUrl("keepBytes") });
+    db.rows("highlights").push({ id: "h", owner_id: OWNER, media_url: storyUrl("keepBytes") });
     seedStory(db, "tooYoung", { expires_at: iso(NOW - 10 * DAY) });
     db.rows("story_views").push({ story_id: "purgeMe", viewer_id: "v" });
 

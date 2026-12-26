@@ -35,7 +35,7 @@ export interface OwnedFilesWorld {
 const PICTURE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 
 /** The parents a list may ask for beside its rows, `parent!inner(columns)`, with the column that names them. */
-const PARENT_KEY: Record<string, string> = { memories: "memory_id" };
+const PARENT_KEY: Record<string, string> = { memories: "memory_id", posts: "post_id" };
 
 const asText = (v: unknown): string => (typeof v === "boolean" ? String(v) : String(v ?? ""));
 
@@ -69,9 +69,10 @@ function test(col: string, expr: string): (r: Row) => boolean {
     case "gte": return (r) => has(r) && asText(get(r)) >= raw;
     case "lt": return (r) => has(r) && (typeof get(r) === "number" ? get(r) < Number(raw) : asText(get(r)) < raw);
     case "lte": return (r) => has(r) && asText(get(r)) <= raw;
-    case "ilike": {
-      if (/[%_*]/.test(raw)) throw new Error(`ownedFilesWorld: a pattern in ilike on ${col} is not modelled`);
-      return (r) => has(r) && asText(get(r)).toLowerCase() === raw.toLowerCase();
+    case "ilike": { // `%`, and `*` as PostgREST reads it, stand for any text, `_` for one character
+      if (raw.includes("\\")) throw new Error(`ownedFilesWorld: an escape in ilike on ${col} is not modelled`);
+      const like = new RegExp(`^${raw.replace(/[.+?^${}()|[\]]/g, "\\$&").replace(/[%*]/g, ".*").replace(/_/g, ".")}$`, "is");
+      return (r) => has(r) && like.test(asText(get(r)));
     }
     case "cs": { const vals = listOf(raw); return (r) => Array.isArray(get(r)) && vals.every((v) => get(r).includes(v)); }
     case "ov": { const vals = listOf(raw); return (r) => Array.isArray(get(r)) && vals.some((v) => get(r).includes(v)); }

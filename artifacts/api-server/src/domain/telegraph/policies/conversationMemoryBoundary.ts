@@ -1182,6 +1182,20 @@ export const REVIEWED_PREDICATE_READS: readonly ReviewedPredicateRead[] = [
       "the caption-translation draft) — none returns a messages row. The capture stamp, living-place projection, post-reference and share-preview endpoints recheck media access and serve only their requested source projection. Explicit post saves consume its canonical source id. The two POSTs it `clears` add a Memory item from the request's own mediaUrl / post and only ENQUEUE that photo's rendition ladder (enqueueMemoryItemRenditions), which uses createImageVariantsAccess's enabled() and row() and never its authorized(); the fixpoint is unit-granular, so the factory as a whole reaches this boolean.",
     pinnedBy: "src/test/telegraphConversationMemoryBoundary.test.ts",
   },
+  {
+    file: "src/services/stories/storyFileUses.ts",
+    unit: "async function messageShowsFile(",
+    reads: ["messages"],
+    selects: ["id"],
+    declassifies: ["/capture-stamps/X/X", "/places/X/living", "/post-references/X", "/posts/X/share-preview", "${base}/draft", "/me/saved-memories", "/media/captions/X", "/media/captions/X/draft", "/media/captions/source", "/media/file/X/X", "/memories", "/memories/X", "/users/X/memories"], clientMayClear: ["/capture-stamps/X/X", "/places/X/living", "/post-references/X", "/posts/X/share-preview", "/me/saved-memories", "/memories", "/memories/X", "/users/X/memories"], clears: ['src/routes/memories.ts :: router.post("/memories/:id/items", async (req, res) => {', 'src/routes/memories.ts :: router.post("/memories/:id/items/from-post", async (req, res) => {'],
+    why:
+      "Whether a live message of one person shows one file: as its media_url, its media_thumbnail_url, or inside an album. " +
+      "Only an id is asked for, at most one, and an album is looked into by the database, so no text of a message is fetched. " +
+      "It returns Promise<boolean>. decide asks it for the owner of a Story they deleted for good, whose file stays theirs while a " +
+      "message shows it, so it is reached by exactly the endpoints and POSTs that decide is, for the same reasons. The clean-up of " +
+      "old Stories (services/stories/storyRetention.ts) asks it before it removes a file.",
+    pinnedBy: "src/test/storyFileUses.test.ts",
+  },
 ];
 
 /** The return types a predicate read may declare: one bit. */

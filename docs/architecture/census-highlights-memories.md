@@ -10322,7 +10322,7 @@ An account that cannot be read closes what it decides, and is logged. When the a
 **The file.** A `friends_only`, `circle_only` or `custom` Story, and every shared Memory, opened for the right people while its photo or video was refused to them. Branch 3d now asks the rule of the Story's page (`artifacts/api-server/src/lib/mediaAccess.ts:1273#async function storyOpens(`). A new branch asks the rule of the Memory's page for the file owner's published Memories that hold the photo, and leaves out a photo its owner has hidden (`artifacts/api-server/src/lib/mediaAccess.ts:131#async function memoryOpens(`).
 
 - A Story that is over, or a post with a narrower audience, no longer refuses a photo that a Memory shows to this reader. A post that was taken down or deleted, and a Story a moderator removed, still close it.
-- The owner keeps the file of a Story deleted long ago while one of their Memories holds it.
+- The owner keeps the file of a Story deleted long ago while one of their Memories holds it. Since 2026-12-26 the same goes for every other use of theirs, such as a post, a message or a cover, and the clean-up of old Stories keeps the file for as long (`artifacts/api-server/src/services/stories/storyFileUses.ts`).
 - A person who was only given back the record of an ended trip is no crew for a Story, on its page as for its file; the page let them in before. A Memory and a Highlight now have the same rule, see below.
 - A Memory in the Passport (`passport_memories`, with one photo of its own) opens its photo or video too, by the Passport's own rule: the viewer's context, the owner's choice for all their Memories, and the audience of this one (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:2566#export async function passportShowsMemory(`). It is asked when no shared Memory opens the file (`artifacts/api-server/src/lib/mediaAccess.ts:1301#async function passportMemoryOpens(`). A profile that is not public opens the file for its friends or followers only, a suspended account for nobody.
 
@@ -10341,5 +10341,6 @@ Evidence: 22 tests of the account (`artifacts/api-server/src/test/storyMemoryOwn
 
 - NOT-GRADED: artifacts/api-server/src/test/storyMemoryOwnerAccount.test.ts — the evidence of this section; no row here rests on it alone
 - NOT-GRADED: artifacts/api-server/src/test/storyMemoryFileAudience.test.ts — the evidence of this section; no row here rests on it alone
+- NOT-GRADED: artifacts/api-server/src/services/stories/storyFileUses.ts — where a person still uses the file of a Story, for the clean-up and the file check; no row here grades the life of a Story
 - NOT-GRADED: artifacts/api-server/src/test/tripRecordIsNoCrew.test.ts — the evidence of this section; no row here rests on it alone
 - NOT-GRADED: artifacts/api-server/src/services/layover/LayoverPresenceStore.ts — a caller of the crew rule, graded by census-layover; no row here rests on it

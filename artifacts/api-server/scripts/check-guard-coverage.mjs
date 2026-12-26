@@ -1180,6 +1180,19 @@ const EXEMPT = [
       'the guard.',
   },
   {
+    file: 'src/test/db/storyFileUses.http.db.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered database test for the clean-up of old stories over PostgREST. It builds the REAL ' +
+      '@supabase/supabase-js client against a PostgREST binary it spawns ITSELF (TRIPS_LOCAL_POSTGREST), ' +
+      'bound to 127.0.0.1 on a port it probes, serving its own copy of LOCAL_DB_URL (tripInviteCopy.ts), ' +
+      'which pressedPostgresServer refuses unless the host is loopback. The origin is built in the file and ' +
+      'never read from the environment, the token is minted from a secret generated per run, and the file store ' +
+      'is a set of names in memory. It skips without a local database. ' +
+      'EXEMPTION MEANS UNGUARDED, NOT SAFE — if the origin or the token ever comes from the environment, the ' +
+      'exemption is void and this file must import the guard.',
+  },
+  {
     file: 'src/test/db/tripInviteAccess.http.db.test.ts',
     pinnedTestEnv: true,
     reason:
@@ -1525,6 +1538,15 @@ const EXEMPT = [
       'one child it starts (scripts/backfill-media-assets.ts) a loopback URL of its own in-memory server and the key ' +
       '"dummy", after spreading process.env, so the child cannot inherit a real target. EXEMPTION MEANS UNGUARDED, ' +
       'NOT SAFE: if this file ever passes ambient credentials through, the exemption is void.',
+  },
+  {
+    file: 'src/test/storyFileUses.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered unit test for services/stories/storyFileUses.ts. Its client is helpers/ownedFilesWorld.ts, whose ' +
+      'injected fetch answers in memory. It sets SUPABASE_URL to a made-up origin to build stored addresses, and ' +
+      'reads no key. EXEMPTION MEANS UNGUARDED, NOT SAFE: if this file ever passes ambient credentials through, the ' +
+      'exemption is void.',
   },
   {
     file: 'src/test/deploymentEnvironmentGuard.test.ts',

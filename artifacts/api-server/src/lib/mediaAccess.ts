@@ -285,22 +285,22 @@ async function ownerDeletedThisStory(
       .from("stories")
       .select("owner_id, state, expires_at, deleted_at, saved_to_highlight_id")
       .in("media_url", urlForms).eq("owner_id", viewerId) // another person's row is no match
-      .limit(1);
+      .limit(STORY_ROW_CAP); // more than one only from before a file could make one story (migration 4410)
     if (error) {
       noteLookupFailure("owner deleted-story", error, { bucket, path });
       return true; // cannot establish the state → deny, per the docblock
     }
-    const story = (data as any[])?.[0];
-    if (!story) return false; // not story media at all
     // Someone else's story row pointing at this object does not get to revoke
     // the object owner's access to their own bytes — the same attribution rule
     // branch 3d applies in the other direction.
-    if (story.owner_id !== viewerId) return false;
-    if (story.state !== "deleted") return false;
+    const stories = ((data as any[]) ?? []).filter((story) => story.owner_id === viewerId);
+    // No row: not story media at all. One story that is still theirs is enough, whichever of them comes first.
+    if (stories.length === 0) return false;
+    if (stories.some((story) => story.state !== "deleted" || retentionDatesFor(story, resolveStoryRetentionConfig()).recoverable)) return false;
     // Inside the disclosed recovery window the owner keeps their bytes: the
     // archive's Deleted tab shows them what they are about to restore. Once it closes they do not, whether or
-    // not the hourly job has reached the row — unless the photo is still theirs as a highlight or in a memory, which stays.
-    return !retentionDatesFor(story, resolveStoryRetentionConfig()).recoverable && !(await ownerKeepsHighlight(sc, viewerId, urlForms, { bucket, path })) && (await memoriesOfFile(sc, viewerId, urlForms, OWN_MEMORY_STATES, { bucket, path })).length === 0 && (await passportMemoriesOfFile(sc, viewerId, urlForms, { bucket, path })).length === 0;
+    // not the hourly job has reached the row — unless the photo is still theirs somewhere else (a highlight, a memory, a post, a message …), which stays.
+    return !(await ownerKeepsHighlight(sc, viewerId, urlForms, { bucket, path })) && (await memoriesOfFile(sc, viewerId, urlForms, OWN_MEMORY_STATES, { bucket, path })).length === 0 && (await passportMemoriesOfFile(sc, viewerId, urlForms, { bucket, path })).length === 0 && !(await ownerUsesElsewhere(sc, viewerId, bucket, path));
   } catch (err) {
     noteLookupFailure("owner deleted-story", err, { bucket, path });
     return true;
@@ -1233,7 +1233,7 @@ async function highlightsOfFile(sc: SupabaseClient, owner: string, urlForms: str
 
 /** Whether the owner still has this file as a highlight: one that is shown, or one in their own archive of highlights. */
 async function ownerKeepsHighlight(sc: SupabaseClient, owner: string, urlForms: string[], where: { bucket: string; path: string }): Promise<boolean> {
-  return (await highlightsOfFile(sc, owner, urlForms, where)).some((h) => h.archived_at != null || isHighlightActive(h));
+  return (await highlightsOfFile(sc, owner, urlForms, where)).some((h) => ownerStillHas(h));
 }
 
 /** The order `highlightsOfFile` asks for, for rows already read. No end is the latest end. */
@@ -1284,7 +1284,7 @@ const postStands = (post: any): boolean => postVisible({ ...post, visibility: "p
 /** The states in which a memory is its owner's to look at. */
 const OWN_MEMORY_STATES = ["draft", "published", "archived"];
 
-import { isHighlightActive, type HighlightRecord } from "./highlightPermissions.js";
+import { ownerStillHas, type HighlightRecord } from "./highlightPermissions.js";
 
 /** The file owner's memories in the passport (`passport_memories`, one photo each) that show this file. None when they cannot be read. */
 async function passportMemoriesOfFile(sc: SupabaseClient, owner: string, urlForms: string[], where: Record<string, unknown>) {
@@ -1316,4 +1316,13 @@ import type { MemoryRow } from "../services/passport/PassportPrivacyGuard.js";
 export async function authorizeReviewPhoto(sc: SupabaseClient, viewerId: string, bucket: string, path: string): Promise<boolean> {
   if (retainedObjectPath(path) || !isExactObjectPath(bucket, path)) return false;
   return await mediaAccountAllowsAccess(sc, viewerId) && await decide(sc, viewerId, bucket, path, true);
+}
+
+import { OWN_USES, usesOfFiles } from "../services/stories/storyFileUses.js";
+
+/** Whether the owner still uses this file in a post, a message, a cover or anywhere else the clean-up of old stories keeps it for. Not known is not kept. */
+async function ownerUsesElsewhere(sc: SupabaseClient, owner: string, bucket: string, path: string): Promise<boolean> {
+  const use = (await usesOfFiles(sc, OWN_USES, owner, bucket, [{ path }])).get(path);
+  if (use?.kind === "unverifiable") noteLookupFailure("other uses of a story's file", { message: use.detail }, { bucket, path });
+  return use?.kind === "referenced";
 }

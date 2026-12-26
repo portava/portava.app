@@ -1022,7 +1022,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "f674043cf636445866cbacfadacb1dcc08732c5b",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "1c5620a0f67b1e8032fce1682b9d7b496f8e2448",
-        "artifacts/api-server/package.json": "ec0adfd6f78d2b7564ae03361f20dee19c01538f",
+        "artifacts/api-server/package.json": "e68cd1ff8cf8bebf8e10a541b17290c96c9c6020",
         "travel-buddy-standalone/app/search.tsx": "87dcc306673170d2d6d5cf8277e7cbc660e36f83",
         "artifacts/api-server/src/routes/compass.ts": "ec61560b49a472effae857ed6297685a4866b5df",
         "artifacts/api-server/src/routes/discovery.ts": "b99aaad96bb6443b88c90e574ecba99ce7bc844a",
@@ -1170,6 +1170,7 @@
       "review20261225OwedEventCleared": "An administrator can clear an event that an approved appeal still owes: a restore takes back a moderator's recorded decision from before the appeal, or a record in the moderation log says that nothing can be restored. An approval leaves what a moderator decided about the event after the appeal. package.json only registers its test. No grade moves.",
       "review20261224SharedPlaces": "2026-12-24 shared place lists. Who may see a post now decides what it adds to `places`, the list everybody sees (lib/places/postPlace.ts): a post adds its place only while everybody may see the post with its place, and takes it along when that ends. Discovery reads the same list as before and finds fewer rows on it: none from a post that not everybody may see. package.json registers five new test suites. admin.ts and mediaFeed.ts call the rule after their existing write; airport.ts marks the airport dataset's town centre as curated, because lib/canonicalLocations.ts now stores a town's centre only from a search provider or a table we curate. In canonicalLocations.ts the search keys, the matching order and the identity rules are unchanged. Ranking and serving are unchanged. No cited line moves. NO ROW MOVES; nothing re-measured.",
       "review20261225TripRecordNoCrew": "package.json: only the server's list of test files gained one, tripRecordIsNoCrew.test.ts. No dependency and no script changes.",
+      "review20261226StoryFileUses": "The list of server tests in package.json gained src/test/storyFileUses.test.ts: the file of an old story stays while its owner uses it somewhere else. No dependency and no script changes.",
       "rc_round_20261226_d": "The rest of the finished branches was joined, and the corrections of the review were made. The joined files hold the changes of each side as its own entry describes them. New by the corrections: a word that only an unread Vietnamese or Arabic list has, and the name of a place, close no Buddy profile; an approved appeal shows a post again only when the record of a moderator's decision is there, and says of a trip that nothing was changed; the rule of 15 people behind a typical pattern is in the server, and its database file is kept as a proposal without a number. No verdict moves by the join."
     },
     {
@@ -3645,9 +3646,9 @@
         "travel-buddy-standalone/src/features/media/components/LensStateView.tsx": "61636d96fd90479c4a75a371855e3fd09fd1f74f",
         "travel-buddy-standalone/src/features/media/components/MediaTimeRail.tsx": "25f24b0baea3f9e162887a440464cba3915b168b",
         "travel-buddy-standalone/src/features/media/types/mediaTimeline.ts": "f0adad2acc22dc8daab426c8f88c4b72e10ffa98",
-        "artifacts/api-server/src/lib/mediaAccess.ts": "fa16cebda81cd386d8686375ccb67b262b8f563f",
+        "artifacts/api-server/src/lib/mediaAccess.ts": "c6b0aabd22988da7c7480cd79f48be7961faafa5",
         "artifacts/api-server/src/routes/highlights.ts": "054489b5bb79ed8e87364369f3ec1a762c698b09",
-        "artifacts/api-server/src/test/helpers/ownedFilesWorld.ts": "67545f56ca6d3948a2d09555fbe9eb2664987bcd",
+        "artifacts/api-server/src/test/helpers/ownedFilesWorld.ts": "c59b9036352120e85841e706d24c6140b0889a46",
         "artifacts/api-server/src/test/highlightFileAudience.test.ts": "0e30421626eb826446ac4fef82475eae762847fe",
         "artifacts/api-server/src/routes/stories.ts": "725088fd59b8662cb31494e0f7932167f9ad05ff",
         "artifacts/api-server/src/lib/intelContracts.ts": "f7bb77241e3e7e3bc205eb7f0a5367ead5c223bc",
@@ -3834,6 +3835,7 @@
       "review20261224SharedPlaces": "2026-12-24 shared place lists. Who may see a post now decides what it adds to `places`, the list everybody sees (lib/places/postPlace.ts): a post adds its place only while everybody may see the post with its place, and takes it along when that ends. posts.ts, mediaFeed.ts, adminMedia.ts and delayedPostPublisher.ts call it after their existing write. Publishing without the location also clears the post's canonical_place_id, and answers 503 while the place could not be taken off the list. delayedPostPublisher.ts now releases a post only while it is still as the tick read it, so an author who cancels it or takes its location off in the meantime wins; which posts are due, when, and what a released post shows are unchanged. A post that does not show its place opens no public place day. No file, delivery check, ranking or moderation verdict changes. No cited line moves. NO ROW MOVES; nothing re-measured.",
       "review20261225TripRecordNoCrew": "routes/highlights.ts: the holder of an ended trip's record is no longer crew for a trip_only highlight, so its file is closed to them too, as the file follows the page. The member's access is read with the row that is read anyway. No other object, order or count changes; no cited line moved and no verdict changes.",
       "review20261225PostcardVideos": "app/destinations/[city].tsx and utils/destinationGrouping.ts: a postcard whose file is a video shows its recorded poster, or the one stored beside it, with a play mark, and the picture across the top is never a video file; this follows review20261225MemoryVideoCovers, which had left the postcard list as it was. A postcard without a cover still reads as no picture, as the table of readers says. lib/media/videoPosterRef.ts: one small function added at the end, the cited one stands where it stood. The posts of a recap, a hashtag and a place and the archived highlights follow the same rule: a video is its poster with a play mark, a photo is drawn as before. Posters go through the same signing as every other picture. No verdict moves.",
+      "review20261226StoryFileUses": "lib/mediaAccess.ts: one answer changes, and only for the owner of a file. The file of a story they deleted for good stays theirs while they still use it in another story, a post, a message, a cover or another place the clean-up of old stories keeps it for (services/stories/storyFileUses.ts); a highlight, a memory and a memory in the passport did that before. Nobody else's answer changes, moderation is asked first as before, and a use that cannot be read keeps the file closed. ownedFilesWorld.ts models `ilike` with a pattern and the joined read of an attachment with its post. No cited line moved and no verdict changes. The clean-up itself (services/stories/storyRetention.ts) now asks every such use before it removes a file, and removes a kept file once the last use is over.",
       "rc_round_20261226_d": "The rest of the finished branches was joined, and the corrections of the review were made. The joined files hold the changes of each side as its own entry describes them. New by the corrections: a word that only an unread Vietnamese or Arabic list has, and the name of a place, close no Buddy profile; an approved appeal shows a post again only when the record of a moderator's decision is there, and says of a trip that nothing was changed; the rule of 15 people behind a typical pattern is in the server, and its database file is kept as a proposal without a number. No verdict moves by the join."
     },
     {
@@ -5142,6 +5144,7 @@
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.roamWithdrawals.component.test.tsx",
         "artifacts/api-server/src/domain/trips/policies/inviteLinkAuthority.ts",
         "artifacts/api-server/src/test/db/tripInviteAccess.db.test.ts",
+        "artifacts/api-server/src/test/db/storyFileUses.http.db.test.ts",
         "artifacts/api-server/src/test/db/tripInviteAccess.http.db.test.ts",
         "artifacts/api-server/src/test/db/tripInviteCopy.ts",
         "artifacts/api-server/src/domain/trips/policies/TripAttentionPolicy.ts",
@@ -5684,6 +5687,7 @@
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.roamWithdrawals.component.test.tsx": "823cf885d7bb52ca2ef2ae890a4f34e1280cadad",
         "artifacts/api-server/src/domain/trips/policies/inviteLinkAuthority.ts": "33101a28ecec6dc95aca2c6d0f0b1992727c8bdf",
         "artifacts/api-server/src/test/db/tripInviteAccess.db.test.ts": "a0c516affba75caa655454ec3df5a711f53f52f9",
+        "artifacts/api-server/src/test/db/storyFileUses.http.db.test.ts": "3993115869d547dd1531565d378836ab0f972960",
         "artifacts/api-server/src/test/db/tripInviteAccess.http.db.test.ts": "10539e3d0ef7a21dffe061904a15a25747a68da0",
         "artifacts/api-server/src/test/db/tripInviteCopy.ts": "124bb06bf2ba565f7aa1ba972387ec8aff86aae7",
         "artifacts/api-server/src/domain/trips/policies/TripAttentionPolicy.ts": "9bd803800220fc362a1f9de605a3ad192d29206e",
@@ -6115,6 +6119,7 @@
       "review20261225OwedEventCleared": "An administrator can clear an event that an approved appeal still owes: a restore takes back a moderator's recorded decision from before the appeal, or a record in the moderation log says that nothing can be restored. An approval leaves what a moderator decided about the event after the appeal. The restore of a place on a trip through the kernel, its checks and its retry are the same. No grade moves.",
       "review20261225EventPlaceAppeal": "An appeal about a place at an event can be approved while the person still has an RSVP: the RSVP stays as it is, the notice says so, and nothing is owed. The approval wrote a label that the database refuses, so it was never approved. An RSVP that is gone is owed as before. The restore of a trip member, its checks and the retry are the same. No grade moves.",
       "review20261224SharedPlaces": "2026-12-24 shared place lists. Who may see a post now decides what it adds to `places`, the list everybody sees (lib/places/postPlace.ts): a post adds its place only while everybody may see the post with its place, and takes it along when that ends. Names three db suites and their helper (postPlacePrivacy, sharedPlacePrivacyCount, townListPrivacy, placeDependents), which this census counts by directory only: they seed their own posts, places and towns, use a synthetic trip as an audience, and run no Trips command or read route. delayedPostPublisher.ts asks that rule for a released post's place before it opens the place day, and releases a post only while it is still as the tick read it; it reads and writes no Trips table. No cited line moves. NO ROW MOVES; nothing re-measured.",
+      "review20261226StoryFileUses": "Names one database suite, storyFileUses.http.db.test.ts: the clean-up of old stories asks its questions of the release schema over PostgREST. The cover of a trip is among them: it keeps the file for as long as the trip shows it. No trip rule changes.",
       "rc_round_20261226_d": "The rest of the finished branches was joined, and the corrections of the review were made. The joined files hold the changes of each side as its own entry describes them. New by the corrections: a word that only an unread Vietnamese or Arabic list has, and the name of a place, close no Buddy profile; an approved appeal shows a post again only when the record of a moderator's decision is there, and says of a trip that nothing was changed; the rule of 15 people behind a typical pattern is in the server, and its database file is kept as a proposal without a number. No verdict moves by the join."
     },
     {
@@ -7623,6 +7628,7 @@
         "artifacts/api-server/src/compass/CompassGroundingEnvelope.ts",
         "artifacts/api-server/src/index.ts",
         "artifacts/api-server/src/lib/locateFriendsSession.ts",
+        "artifacts/api-server/src/lib/highlightPermissions.ts",
         "artifacts/api-server/src/lib/mediaAccess.ts",
         "artifacts/api-server/src/lib/memoryProjectionScheduler.ts",
         "artifacts/api-server/src/migrations/3001_highlight_kernel_admits_unhide.sql",
@@ -8024,9 +8030,10 @@
         "artifacts/api-server/src/server/trips/projectionWorkers/tripReminderScheduler.ts": "8979b0f6a05bc383ce46594cc62554117a73f196",
         "travel-buddy-standalone/src/features/highlights/HighlightPrivacySheet.tsx": "ee83ecd6d9a61aa74f007ca7642a457245cd36d5",
         "travel-buddy-standalone/src/features/passport/MyWorldScreen.tsx": "e129ff3a87398b85c89c66044a4830f298418fa7",
-        "artifacts/api-server/src/lib/mediaAccess.ts": "fa16cebda81cd386d8686375ccb67b262b8f563f",
+        "artifacts/api-server/src/lib/highlightPermissions.ts": "8f9769e2740a16b61634d66be3671ca691e94e31",
+        "artifacts/api-server/src/lib/mediaAccess.ts": "c6b0aabd22988da7c7480cd79f48be7961faafa5",
         "artifacts/api-server/src/routes/highlights.ts": "054489b5bb79ed8e87364369f3ec1a762c698b09",
-        "artifacts/api-server/src/test/helpers/ownedFilesWorld.ts": "67545f56ca6d3948a2d09555fbe9eb2664987bcd",
+        "artifacts/api-server/src/test/helpers/ownedFilesWorld.ts": "c59b9036352120e85841e706d24c6140b0889a46",
         "artifacts/api-server/src/test/highlightFileAudience.test.ts": "0e30421626eb826446ac4fef82475eae762847fe",
         "artifacts/api-server/src/routes/stories.ts": "725088fd59b8662cb31494e0f7932167f9ad05ff",
         "artifacts/api-server/src/compass/ProjectedMemoryPrompt.ts": "0302ed00dc691d71d02789ee521635e52f3c03e1",
@@ -8135,6 +8142,7 @@
       "review20261226HighlightBadge": "routes/messaging.ts: the number of new highlights on the inbox badge leaves out archived highlights and those of an owner whose account closes them, as every list does. The accounts are read once, and only when there is something to count. Who else may see a highlight is unchanged. The closing section of the census says so and names what is not changed; no verdict and no total changes.",
       "review20261224SharedPlaces": "2026-12-24 shared place lists. Who may see a post now decides what it adds to `places`, the list everybody sees (lib/places/postPlace.ts): a post adds its place only while everybody may see the post with its place, and takes it along when that ends. posts.ts calls it after its existing writes; airport.ts marks the airport dataset's town centre as curated, because lib/canonicalLocations.ts now stores a town's centre only from a search provider or a table we curate. Neither file reads or writes a Memory or a Highlight differently. No cited line moves. NO ROW MOVES; nothing re-measured.",
       "review20261225TripRecordNoCrew": "routes/highlights.ts: the holder of an ended trip's record is no longer crew for a trip_only highlight, on either side; the three reads of trip_members ask for the member's access as well. services/memory/memoryAudienceRevocation.ts: the clearing of caches still counts them, so it clears for the same people as before. The section of December 25 names the same rule for memories, and the two callers that still count them. This only withholds; no cited line moved and no verdict changes.",
+      "review20261226StoryFileUses": "lib/mediaAccess.ts: one answer changes, and only for the owner of a file. The file of a story they deleted for good stays theirs while they still use it in another story, a post, a message, a cover or another place the clean-up of old stories keeps it for (services/stories/storyFileUses.ts); a highlight, a memory and a memory in the passport did that before. Nobody else's answer changes, moderation is asked first as before, and a use that cannot be read keeps the file closed. ownedFilesWorld.ts models `ilike` with a pattern and the joined read of an attachment with its post. highlightPermissions.ts gained ownerStillHas at its foot, the rule mediaAccess.ts had for a highlight that is shown or in its owner's archive, so that the clean-up asks the same. No cited line moved and no verdict changes.",
       "rc_round_20261226_d": "The rest of the finished branches was joined, and the corrections of the review were made. The joined files hold the changes of each side as its own entry describes them. New by the corrections: a word that only an unread Vietnamese or Arabic list has, and the name of a place, close no Buddy profile; an approved appeal shows a post again only when the record of a moderator's decision is there, and says of a trip that nothing was changed; the rule of 15 people behind a typical pattern is in the server, and its database file is kept as a proposal without a number. No verdict moves by the join."
     },
     {

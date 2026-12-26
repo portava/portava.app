@@ -5815,7 +5815,7 @@ evidences_presence` from 2970 which it deliberately refuses to list at all),
 and explains why the tripwire cannot catch that direction: "the tripwire only
 fires when this file is AHEAD of the snapshot, so a file that LAGS reality is
 invisible to it." The brief's own example is corroborated inside the tree:
-`artifacts/api-server/src/services/stories/storyRetention.ts:197` — production
+`artifacts/api-server/src/services/stories/storyRetention.ts:240` — production
 holds HLS/subtitle objects "written by code that exists in no branch of this
 repository (two migrations applied to production on 2026-09-25 whose files are
 not here)."

@@ -8,8 +8,9 @@
  *      Before that it is recoverable by its owner and by nobody else.
  *   3. Viewer lists, reactions and story-specific private replies are purged at
  *      `expires_at + 30 days`, or earlier when the parent Story goes.
- *   6. A Story's media is NOT deleted while another feature still references
- *      the same bytes (a saved Highlight, a Memory item, a passport memory).
+ *   6. A Story's media is NOT deleted while its owner still uses the same
+ *      bytes somewhere else (a saved Highlight, a Memory item, a post, a
+ *      message, another Story: referenceUses() has them all).
  *      The Story row is still purged; the bytes belong to the surviving
  *      reference. The reference does not restore audience access to the Story,
  *      because nothing here touches the expiry predicate that withholds it.
@@ -31,6 +32,15 @@
  * confirmed by reading the world back. A crash at any point leaves a durable
  * entry that the next pass retries. The ledger has no foreign key to `stories`
  * precisely so that it outlives the row.
+ *
+ * ── WHAT HAPPENS TO A FILE THAT IS KEPT ──────────────────────────────────────
+ * Its entry stays too, with `object_retained_reason` and `row_deleted_at` set.
+ * Nothing else in this product removes the file of a deleted message or post,
+ * so an entry that was cleared here would leave the bytes behind forever once
+ * that other use is over. The pass asks again a day later, and every day after
+ * that: while a use is left the file stays, and when the last one is gone the
+ * file goes like any other. Such an entry is finished work that waits, so it is
+ * neither in the backlog nor a failure.
  *
  * ── WHY EVERY SUCCESS IS A READ-BACK ─────────────────────────────────────────
  * CONTRIBUTING.md's rule, and it is not ceremony here. `storage.remove()`
@@ -57,9 +67,14 @@ import { logger } from "../../lib/logger.js";
 import { appStorageUrlInfo } from "../../lib/mediaUrl.js"; import { isOwnStoredFile } from "../../lib/mediaPathOwnership.js";
 import {
   resolveStoryRetentionConfig,
+  retentionDatesFor,
   describeDivergence,
   type StoryRetentionConfig,
 } from "./storyRetentionPolicy.js";
+import { OWN_USES, usesOfFiles, type FileUse, type OwnFile, type ReferenceVerdict } from "./storyFileUses.js";
+import { ownerStillHas } from "../../lib/highlightPermissions.js";
+import { STAYING_ROWS } from "../accountDeletion/ownFolders.js";
+import { textsIn } from "../accountDeletion/accountFiles.js";
 
 /** Rows enqueued, and ledger entries worked, in one pass. Keeps a tick bounded. */
 export const DEFAULT_BATCH_LIMIT = 200;
@@ -67,27 +82,56 @@ export const DEFAULT_BATCH_LIMIT = 200;
 /** Retry backoff for a ledger entry that could not be completed, by attempt count. */
 export const RETRY_BACKOFF_MINUTES = [5, 15, 60, 240, 720] as const;
 
+/** How long a kept file waits before the pass asks again whether anything still uses it. */
+export const KEPT_FILE_RECHECK_HOURS = 24;
+
+/** Whether the time of a Story is over, for a row that was read: the rule by which enqueueDueStories asks for them. */
+function isDue(story: any, cfg: StoryRetentionConfig, nowMs: number): boolean {
+  // A deleted Story ends with its recovery window, also when it was saved as a
+  // Highlight before. `purgeAt` has no date for that one.
+  const { purgeAt, recoverableUntil } = retentionDatesFor(story, cfg, nowMs), end = story.state === "deleted" ? recoverableUntil : purgeAt;
+  return end !== null && Date.parse(end) < nowMs;
+}
+
 /**
- * Tables that may hold a second reference to the same bytes, and the column
- * that holds it. Taken from AccountDeletionService's inventory of storage
- * references (AccountDeletionService.ts:80-100), restricted to the ones a
- * Story's media can plausibly reach:
+ * Every use that keeps the bytes of a Story. `OWN_USES` are the ones the file
+ * check asks as well; the ones here follow a rule of their own.
  *
- *   highlights.media_url        save-to-highlight copies the Story's media_url
- *                               verbatim (routes/stories.ts:909-920)
- *   memory_items.media_url      a Memory built from a Story
- *   passport_memories.photo_url the passport surface's own copy
+ *   highlights         for as long as its owner has it: shown, or in their
+ *                      archive. A deleted one never comes back, and one that
+ *                      ended opens the file to nobody (lib/mediaAccess.ts 3e).
+ *   memory_items       in a deleted memory too. Its photos are kept so that
+ *                      support can bring it back (routes/memories.ts, DELETE).
+ *   passport_memories  not a suggestion that was turned down.
+ *   stories            one whose own time is not over: running, in the archive,
+ *                      recoverable, saved, or removed by a moderator. One that is
+ *                      due itself holds nothing, or two of them would keep the
+ *                      file for each other.
+ *   the rest           rows that need the file whoever made them, and that the
+ *                      deletion of an account leaves alone for that reason: the
+ *                      evidence of a report and the cover of a circle
+ *                      (accountDeletion/ownFolders.ts).
  *
  * `memory_evidence` is deliberately absent: it has no migration in this tree
  * (services/memory/memoryDeletionLifecycle.ts:21) and does not exist in
  * production — verified 2026-09-22. It is not "checked and empty"; there is
  * nothing to check. If it is ever created, it belongs in this list.
  */
-export const REFERENCE_SOURCES: ReadonlyArray<{ table: string; column: string }> = [
-  { table: "highlights", column: "media_url" },
-  { table: "memory_items", column: "media_url" },
-  { table: "passport_memories", column: "photo_url" },
-];
+export function referenceUses(cfg: StoryRetentionConfig, nowMs: number): readonly FileUse[] {
+  return [
+    { table: "highlights", column: "media_url", live: (r) => ownerStillHas(r, new Date(nowMs)),
+      read: (sc, q) => sc.from("highlights").select("media_url, expires_at, deleted_at, archived_at").in("media_url", q.addresses).eq("owner_id", q.owner).is("deleted_at", null) },
+    { table: "memory_items", column: "media_url",
+      read: (sc, q) => sc.from("memory_items").select("media_url, memories!inner(owner_id)").in("media_url", q.addresses).eq("memories.owner_id", q.owner) },
+    { table: "passport_memories", column: "photo_url", live: (r) => r.status !== "dismissed",
+      read: (sc, q) => sc.from("passport_memories").select("photo_url, status").in("photo_url", q.addresses).eq("user_id", q.owner) },
+    { table: "stories", column: "media_url", live: (r) => !isDue(r, cfg, nowMs),
+      read: (sc, q) => sc.from("stories").select("media_url, state, expires_at, deleted_at, saved_to_highlight_id").in("media_url", q.addresses).eq("owner_id", q.owner) },
+    ...OWN_USES,
+    ...STAYING_ROWS.filter(({ table }) => !OWN_USES.some((use) => use.table === table)).map(({ table, column, read }): FileUse =>
+      ({ table, column, text: true, names: (r) => textsIn(r[column]), read: (sc, q) => read(sc, q.like, q.owner) })),
+  ];
+}
 
 export interface RetentionReport {
   /** ISO time the pass started. */
@@ -96,11 +140,12 @@ export interface RetentionReport {
   enqueuedArchive: number;
   enqueuedDeleted: number;
   /**
-   * Ledger entries fully settled and removed this pass.
+   * Stories settled this pass.
    *
-   * NOT A DELETION COUNT, and it never was. An entry settles when the Story row
+   * NOT A DELETION COUNT, and it never was. A Story is settled when its row
    * is gone and the bytes are accounted for, which includes the two cases where
-   * nothing was deleted at all. Read it WITH `objectsDeleted`, `retained` and
+   * nothing was deleted at all. A kept file that goes later is in
+   * `objectsDeleted` of that later pass, and its Story is not counted again. Read it WITH `objectsDeleted`, `retained` and
    * `external`: `completed: 10, objectsDeleted: 0` is a pass that removed no
    * bytes, and a surface that printed `completed` alone would call that a
    * successful cleanup.
@@ -120,8 +165,9 @@ export interface RetentionReport {
   objectsDeleted: number;
   /**
    * OBJECTS deliberately kept because a NAMED live reference points at THAT
-   * object — a Highlight, a Memory item, a passport memory — or because its path
-   * does not name the Story's owner. Counted per file, like `objectsDeleted`, so the two can be read
+   * object (`referenceUses`) or because its path does not name the Story's
+   * owner. Counted once, in the pass that settles the Story, and not again on
+   * each day the file is still in use. Counted per file, like `objectsDeleted`, so the two can be read
    * side by side: one upload can have its original deleted and its `.feed.jpg`
    * kept, and that pass reports `objectsDeleted: 2, retained: 1`.
    *
@@ -145,7 +191,7 @@ export interface RetentionReport {
   /** Stories whose engagement rows were purged. */
   engagementStoriesPurged: number;
   engagementRowsPurged: number;
-  /** Entries still outstanding in the ledger after this pass. */
+  /** Entries still outstanding in the ledger after this pass, without those that only wait for the last use of a kept file to end. */
   backlog: number;
   /** Human-readable reasons this pass was not a clean success. Empty on success. */
   failures: string[];
@@ -237,55 +283,41 @@ export function clientRoleClaim(sc: SupabaseClient): string | null {
 }
 
 /**
- * Which of these media URLs are still referenced by something other than the
- * Story being purged.
+ * Which files of one upload are still used by something other than the Story
+ * being purged, by their path.
  *
  * FAILS CLOSED, and this is the one place in this file where failing closed
  * means keeping bytes rather than deleting them. A read that errors returns the
- * URL as `unverifiable`, so the object is not deleted and the entry is retried
+ * file as `unverifiable`, so the object is not deleted and the entry is retried
  * later. Treating an unreadable table as "no reference" would delete a live
  * Highlight's media, which is unrecoverable; treating it as a reference costs
- * one more pass.
- *
- * WHY THE VERDICT IS A TAGGED OBJECT AND NOT A STRING. It used to be a string,
- * and the two answers it carried — "a Highlight references this" and "I could
- * not find out" — were indistinguishable to the caller. So the caller did the
- * one thing this docblock promises it would not: it read the outage sentinel as
- * a surviving reference, kept the bytes, DELETED the Story row, cleared the
- * ledger entry and counted the pass a success. The bytes then had nothing
- * pointing at them, which is precisely the unrecoverable state decision 7
- * names. One transient `statement timeout` on `highlights` was enough. The tag
- * is here so the two answers cannot be confused again by anything short of
- * ignoring a discriminant the compiler checks.
+ * one more pass. ReferenceVerdict says why the two answers are tagged.
  *
  * A table that does not exist is a different thing from a table that would not
  * answer. PostgREST answers a missing relation with code 42P01 / PGRST205, and
  * that IS an establishable result — there are no references in a table that
  * does not exist — so it is not treated as a failure.
+ *
+ * Asked for each entry just before its files are removed, not once for the whole
+ * pass: a photo posted while the pass runs is seen, and the addresses of a full
+ * batch would not fit into one request.
  */
-export type ReferenceVerdict =
-  /** A named live reference survives this media_url. Keeping the bytes is the approved outcome. */
-  | { kind: "referenced"; detail: string }
-  /** A source could not be read, so whether anything references it is UNKNOWN. Never a reason to delete. */
-  | { kind: "unverifiable"; detail: string };
-
 export async function findSurvivingReferences(
   sc: SupabaseClient,
-  mediaUrls: string[],
+  owner: string,
+  bucket: string,
+  files: readonly OwnFile[],
+  cfg: StoryRetentionConfig = resolveStoryRetentionConfig(),
+  nowMs: number = Date.now(),
 ): Promise<Map<string, ReferenceVerdict>> {
-  const referenced = new Map<string, ReferenceVerdict>();
-  if (mediaUrls.length === 0) return referenced;
-
   // ── WHOSE EYES THIS READ USES ────────────────────────────────────────────
   // The correctness of everything below rests on a fact nothing in this
   // function could otherwise see: it must run on a client whose reads are NOT
   // filtered by RLS.
   //
-  // A PERMANENT Highlight is protected today because the reads carry no
-  // visibility filter — no `expires_at`, no `deleted_at`, no `archived_at` — so
-  // a permanent Highlight's NULL expiry is a NULL in a column nobody looks at
-  // and the row still counts as a surviving reference. But RLS on `highlights`
-  // hides a private Highlight from everyone except its owner, and the SAME read
+  // A private Highlight is protected because the read shows it to the pass and
+  // says nothing about its audience. But RLS on `highlights` hides a private
+  // Highlight from everyone except its owner, and the SAME read
   // issued with a user key returns ZERO ROWS for a Highlight it cannot see.
   // Zero rows here does not mean "hidden", it means "nothing references these
   // bytes" — and that deletes them. The pass runs on the service-role client
@@ -309,65 +341,7 @@ export async function findSurvivingReferences(
     );
   }
 
-  // Each source is read through a literal `.from("…").select("…")` below rather
-  // than through `.from(table)` over REFERENCE_SOURCES. The loop read better,
-  // but check:write-path-columns could not resolve a dynamic table name, so
-  // these four reads were blind spots to the guard that compares every
-  // write/read site against the live schema — on the one code path whose whole
-  // job is deciding whether media is safe to destroy. The shared body stays in
-  // one place; only the builder is passed in.
-  const sources: ReadonlyArray<{ table: string; column: string; read: () => any }> = [
-    { table: "highlights", column: "media_url",
-      read: () => sc.from("highlights").select("media_url").in("media_url", mediaUrls) },
-    { table: "memory_items", column: "media_url",
-      read: () => sc.from("memory_items").select("media_url").in("media_url", mediaUrls) },
-    { table: "passport_memories", column: "photo_url",
-      read: () => sc.from("passport_memories").select("photo_url").in("photo_url", mediaUrls) },
-  ];
-
-  // The literal list above and REFERENCE_SOURCES must not drift: the const is
-  // what the docs and tests name, and a source dropped from one but not the
-  // other would silently stop protecting a feature's media. Cheap to assert,
-  // and an assertion is the only thing that makes "must not drift" true.
-  if (
-    sources.length !== REFERENCE_SOURCES.length ||
-    sources.some((s, i) => s.table !== REFERENCE_SOURCES[i].table || s.column !== REFERENCE_SOURCES[i].column)
-  ) {
-    throw new Error(
-      "storyRetention: the reference reads and REFERENCE_SOURCES disagree — refusing to decide what is safe to delete",
-    );
-  }
-
-  for (const { table, column, read } of sources) {
-    const { data, error } = await read();
-
-    if (error) {
-      const code = String((error as any)?.code ?? "");
-      const missingRelation = code === "42P01" || code === "PGRST205" || code === "PGRST106";
-      if (missingRelation) continue; // Establishable: no such table, so no references in it.
-      // Anything else: we do not know, so we do not delete.
-      for (const url of mediaUrls) {
-        // Only when nothing has answered yet: a real reference found in another
-        // source is a settled answer and outranks this one, which is why the
-        // real-reference branch below sets unconditionally and this one does
-        // not. Both orderings of the sources give the same verdict.
-        if (!referenced.has(url)) {
-          referenced.set(url, {
-            kind: "unverifiable",
-            detail: `${table}.${column} unreadable (${code || "unknown"})`,
-          });
-        }
-      }
-      continue;
-    }
-    for (const row of (data ?? []) as any[]) {
-      const url = row?.[column];
-      if (typeof url === "string" && url) {
-        referenced.set(url, { kind: "referenced", detail: `referenced by ${table}.${column}` });
-      }
-    }
-  }
-  return referenced;
+  return usesOfFiles(sc, referenceUses(cfg, nowMs), owner, bucket, files);
 }
 
 /**
@@ -540,7 +514,7 @@ async function confirmRowAbsent(sc: SupabaseClient, storyId: string): Promise<{ 
 /**
  * Work the ledger: for each due entry, delete the object (unless something else
  * still references it), delete the row, verify both, and only then drop the
- * entry.
+ * entry. An entry whose file was kept is not dropped but asked again a day later.
  *
  * THROWS on a failure to read the ledger. Per-entry failures do not throw —
  * they are recorded on the entry and retried — but they are counted and
@@ -551,6 +525,7 @@ export async function processPurgeQueue(
   sc: SupabaseClient,
   nowMs: number,
   limit: number,
+  cfg: StoryRetentionConfig = resolveStoryRetentionConfig(),
 ): Promise<{
   completed: number;
   objectsDeleted: number;
@@ -564,7 +539,7 @@ export async function processPurgeQueue(
     .from("story_purge_queue")
     .select("*")
     .lte("next_attempt_at", nowIso)
-    .order("enqueued_at", { ascending: true })
+    .order("next_attempt_at", { ascending: true }) // the longest wait first: kept files are old entries, and by age they would hold every place
     .limit(limit);
   if (dueErr) throw dueErr;
 
@@ -579,35 +554,6 @@ export async function processPurgeQueue(
       failures: [],
     };
   }
-
-  const pending = entries.filter((e) => !e.object_deleted_at && !e.object_retained_reason && e.storage_path);
-
-  // Every url this pass might delete bytes for, the story's own and each
-  // derived sibling's, asked about in ONE round of reads.
-  //
-  // WHY THE SIBLINGS NEED ASKING ABOUT SEPARATELY. Deleting the thumbnail and
-  // the feed copy with the original is only safe while nothing else points at
-  // THEM. A Highlight holds one url (`highlights.media_url`), and a Highlight
-  // made from a Story copies the Story's url verbatim — but nothing in the
-  // schema stops a Highlight, a Memory item or a passport memory from holding
-  // a derived path, and the owner's rule is that normal expiry preserves media
-  // a permanent Highlight still references. Asking only about the original
-  // would honour that rule for the original and quietly break it for the two
-  // files beside it.
-  //
-  // The match is exact-string, as it has always been for the original: a
-  // reference stored in some other form (a signed or absolute URL) is not
-  // found by it. That limitation is unchanged and not newly introduced here.
-  const urlsToCheck = new Set<string>();
-  for (const e of pending) {
-    urlsToCheck.add(String(e.media_url));
-    if (e.storage_bucket && e.storage_path) {
-      for (const sib of derivedStoragePaths(String(e.storage_path))) {
-        urlsToCheck.add(`${String(e.storage_bucket)}/${sib}`);
-      }
-    }
-  }
-  const surviving = await findSurvivingReferences(sc, [...urlsToCheck]);
 
   let completed = 0;
   let objectsDeleted = 0;
@@ -628,8 +574,8 @@ export async function processPurgeQueue(
      * is for a human; this is what the counters are built from, so a reworded
      * message cannot silently move an entry between categories.
      *
-     * Null for an entry resumed from a previous pass, whose byte outcome was
-     * decided and counted then — counting it again would double-count.
+     * Null for an entry resumed from a previous pass that had already removed
+     * its bytes.
      */
     let byteOutcome: "deleted" | "retained" | "external" | null = null;
     /** Objects this entry removed and read back, counted only once it settles. */
@@ -639,9 +585,28 @@ export async function processPurgeQueue(
      * object, counted only once the entry settles.
      */
     let objectsKept = 0;
+    /** The Story was settled and counted in an earlier pass, and only a kept file is left to ask about. */
+    const waited = objectRetainedReason !== null && rowDeletedAt !== null;
+    /** Something still uses a file of this entry, so the entry stays and the question comes back. */
+    let stillUsed = false;
+
+    // ── Step 0: is the Story still over? ─────────────────────────────────────
+    // An entry can wait for hours after a failure, and its owner can post an
+    // archived Story again in the meantime. Then the Story runs, and nothing of
+    // it is this job's any more.
+    if (!objectDeletedAt && !rowDeletedAt) {
+      const { data: story, error: storyErr } = await sc.from("stories")
+        .select("state, expires_at, deleted_at, saved_to_highlight_id").eq("id", storyId).maybeSingle();
+      if (storyErr) failure = `cannot establish whether story ${storyId} is still over: ${(storyErr as any)?.message ?? "unknown"}`;
+      else if (story && !isDue(story, cfg, nowMs)) {
+        const { error: dropErr } = await sc.from("story_purge_queue").delete().eq("story_id", storyId);
+        if (dropErr) { deferred += 1; failures.push(`could not clear ledger entry ${storyId}: ${(dropErr as any)?.message ?? "unknown"}`); }
+        continue;
+      }
+    }
 
     // ── Step 1: the bytes ────────────────────────────────────────────────────
-    if (!objectDeletedAt && !objectRetainedReason) {
+    if (!failure && !objectDeletedAt) {
       if (!entry.storage_path || !entry.storage_bucket) {
         // media_url never resolved to one of this app's buckets. There is no
         // object of ours to delete, and saying so is not the same as claiming
@@ -657,7 +622,21 @@ export async function processPurgeQueue(
         objectsKept = 1;
         logger.warn({ storyId, bucket: String(entry.storage_bucket) }, "storyRetention: kept a file whose path does not name the story owner");
       } else {
-        const verdict = surviving.get(String(entry.media_url));
+        const bucket = String(entry.storage_bucket);
+        const path = String(entry.storage_path);
+        // The Story's own file and each derived sibling, asked about in ONE
+        // round of reads.
+        //
+        // WHY THE SIBLINGS NEED ASKING ABOUT SEPARATELY. Deleting the thumbnail
+        // and the feed copy with the original is only safe while nothing else
+        // points at THEM. Most uses hold the address of the original, but nothing
+        // in the schema stops a Highlight, a Memory item or a message from holding
+        // a derived path. Asking only about the original would keep the promise
+        // for the original and quietly break it for the two files beside it.
+        const siblings = derivedStoragePaths(path);
+        const surviving = await findSurvivingReferences(sc, String(entry.owner_id), bucket,
+          [{ path, alsoAs: String(entry.media_url) }, ...siblings.map((sib) => ({ path: sib }))], cfg, nowMs);
+        const verdict = surviving.get(path);
         if (verdict?.kind === "unverifiable") {
           // The decisive branch. "I could not find out" is NOT "something
           // references it": retaining on an outage would be fine, but what used
@@ -671,22 +650,20 @@ export async function processPurgeQueue(
         } else if (verdict?.kind === "referenced") {
           objectRetainedReason = verdict.detail;
           byteOutcome = "retained";
+          stillUsed = true;
           // The Story's own object, saved by the reference named above.
           objectsKept = 1;
         } else {
-          const bucket = String(entry.storage_bucket);
-          const path = String(entry.storage_path);
           // The original AND the siblings made from it, minus any sibling
           // something else still references. A sibling that was never created
           // is absent, which settles the same way as one that was deleted — so
           // this is safe for an upload that produced no derivatives, and for a
           // bucket that never had them.
-          const siblings = derivedStoragePaths(path);
           const deletable: string[] = [];
           const keptForReference: string[] = [];
           let siblingBlocked: string | null = null;
           for (const sib of siblings) {
-            const v = surviving.get(`${bucket}/${sib}`);
+            const v = surviving.get(sib);
             if (v?.kind === "referenced") keptForReference.push(`${sib} (${v.detail})`);
             else if (v?.kind === "unverifiable") {
               // Same rule as the original's: not knowing is never a licence to
@@ -694,9 +671,9 @@ export async function processPurgeQueue(
               // original and leaving the question open on a file beside it.
               //
               // UNREACHABLE TODAY, and deliberately kept. The primary and its
-              // siblings are resolved in ONE round against the same three
+              // siblings are resolved in ONE round against the same
               // sources, so an outage marks every one of them unverifiable —
-              // including `entry.media_url`, which already failed this entry in
+              // including the original, which already failed this entry in
               // the branch above. There is therefore no test for this line:
               // the state it guards cannot be produced without faking the map,
               // and a test that fakes its own premise proves nothing. It stays
@@ -708,25 +685,24 @@ export async function processPurgeQueue(
             } else deletable.push(sib);
           }
           const paths = siblingBlocked ? [] : [path, ...deletable];
-          // Which deletable siblings were actually there before the delete. A
-          // derived name that never existed is absent afterwards too, so
+          // Which of these files were actually there before the delete. A
+          // derived name that never existed is absent afterwards too, and so is
+          // an original that went in an earlier pass, so
           // without this the pass would report having removed files nobody ever
           // created — which is the same class of lie as reporting a retention
           // as a deletion. An unreadable listing counts as neither: unknown is
           // not a number, and the read-back below still gates settling.
-          const siblingsPresentBefore = new Set<string>();
-          if (!siblingBlocked) {
-            for (const sib of deletable) {
-              const pre = await objectPresence(sc, bucket, sib);
-              if (pre.present === true) siblingsPresentBefore.add(sib);
-            }
+          const presentBefore = new Set<string>();
+          for (const p of paths) {
+            const pre = await objectPresence(sc, bucket, p);
+            if (pre.present === true) presentBefore.add(p);
           }
           objectsKept = keptForReference.length;
           if (keptForReference.length > 0) {
-            // The entry's own outcome is still "deleted" — the Story's own
-            // bytes went. The ledger cannot carry both a deletion time and a
-            // retention reason (story_purge_queue's outcome CHECK), so the kept
-            // siblings are logged rather than silently dropped.
+            // The outcome is still "deleted" — the Story's own bytes went. The
+            // ledger cannot carry both a deletion time and a retention reason
+            // (story_purge_queue's outcome CHECK), so below it carries the
+            // reason: that is what brings the entry back for the kept siblings.
             logger.info(
               { storyId, bucket, kept: keptForReference },
               "storyRetention: kept a derived object a surviving reference still points at",
@@ -744,18 +720,18 @@ export async function processPurgeQueue(
               // distinguishes them, and one unconfirmed sibling defers the
               // whole entry rather than settling it.
               const unsettled: string[] = [];
-              let siblingsGone = 0;
               for (const p of paths) {
                 const check = await confirmObjectAbsent(sc, bucket, p);
                 if (!check.absent) unsettled.push(check.detail);
-                else if (p !== path && siblingsPresentBefore.has(p)) siblingsGone += 1;
               }
               if (unsettled.length === 0) {
-                objectDeletedAt = nowIso;
+                stillUsed = keptForReference.length > 0;
+                objectDeletedAt = stillUsed ? null : nowIso;
+                objectRetainedReason = stillUsed ? `kept ${keptForReference.join(", ")}` : null;
                 byteOutcome = "deleted";
-                // The original plus whichever siblings were really there. The
-                // entry is counted separately, by `completed`.
-                objectsGone += 1 + siblingsGone;
+                // Whichever of them were really there. The entry is counted
+                // separately, by `completed`.
+                objectsGone = presentBefore.size;
               } else {
                 failure = unsettled.join("; ");
               }
@@ -790,25 +766,32 @@ export async function processPurgeQueue(
     }
 
     // ── Step 3: settle the entry ─────────────────────────────────────────────
-    if (!failure && rowDeletedAt && (objectDeletedAt || objectRetainedReason)) {
+    const settled = !failure && rowDeletedAt !== null && (objectDeletedAt !== null || objectRetainedReason !== null);
+    const count = () => {
+      if (!waited) completed += 1;
+      if (byteOutcome === "deleted") objectsDeleted += objectsGone;
+      else if (byteOutcome === "external") external += 1;
+      // Not an `else`: an entry whose own object was deleted can still have
+      // kept a derived copy something else references, and reporting that
+      // file as deleted is the exact confusion the owner asked us to avoid.
+      if (!waited) retained += objectsKept;
+    };
+    if (settled && !stillUsed) {
       const { error: clearErr } = await sc.from("story_purge_queue").delete().eq("story_id", storyId);
       if (clearErr) {
         failure = `could not clear ledger entry ${storyId}: ${(clearErr as any)?.message ?? "unknown"}`;
       } else {
-        completed += 1;
-        if (byteOutcome === "deleted") objectsDeleted += objectsGone;
-        else if (byteOutcome === "external") external += 1;
-        // Not an `else`: an entry whose own object was deleted can still have
-        // kept a derived copy something else references, and reporting that
-        // file as deleted is the exact confusion the owner asked us to avoid.
-        retained += objectsKept;
+        count();
         continue;
       }
     }
 
     // Progress is persisted even when the entry did not finish, so a partially
-    // completed purge never repeats the half it already did.
-    const attempts = Number(entry.attempts ?? 0) + 1;
+    // completed purge never repeats the half it already did. An entry that is
+    // settled but for a file somebody still needs starts its count of attempts
+    // again: nothing went wrong, it only comes back later.
+    const kept = settled && stillUsed;
+    const attempts = kept ? 0 : Number(entry.attempts ?? 0) + 1;
     const { error: updErr } = await sc
       .from("story_purge_queue")
       .update({
@@ -818,9 +801,10 @@ export async function processPurgeQueue(
         attempts,
         last_attempt_at: nowIso,
         last_error: failure,
-        next_attempt_at: new Date(nowMs + backoffMinutes(attempts) * 60_000).toISOString(),
+        next_attempt_at: new Date(nowMs + (kept ? KEPT_FILE_RECHECK_HOURS * 60 : backoffMinutes(attempts)) * 60_000).toISOString(),
       })
       .eq("story_id", storyId);
+    if (kept && !updErr) { count(); continue; }
     deferred += 1;
     if (failure) failures.push(failure);
     if (updErr) failures.push(`could not record retry state for ${storyId}: ${(updErr as any)?.message ?? "unknown"}`);
@@ -911,11 +895,12 @@ export async function purgeExpiredEngagement(
   return { stories: ids.length, rows: purged, failures };
 }
 
-/** Outstanding ledger entries, for the health surface. Null when unreadable. */
+/** Outstanding ledger entries, for the health surface: not those that only keep a file for its last use. Null when unreadable. */
 export async function readPurgeBacklog(sc: SupabaseClient): Promise<number | null> {
   const { count, error } = await sc
     .from("story_purge_queue")
-    .select("story_id", { count: "exact", head: true });
+    .select("story_id", { count: "exact", head: true })
+    .or("object_retained_reason.is.null,row_deleted_at.is.null");
   if (error) return null;
   return count ?? 0;
 }
@@ -938,7 +923,7 @@ export async function runStoryRetention(
   const failures: string[] = cfg.divergences.map(describeDivergence);
 
   const enq = await enqueueDueStories(sc, cfg, nowMs, limit);
-  const worked = await processPurgeQueue(sc, nowMs, limit);
+  const worked = await processPurgeQueue(sc, nowMs, limit, cfg);
   failures.push(...worked.failures);
 
   const engagement = await purgeExpiredEngagement(sc, cfg, nowMs, limit);
