@@ -190,6 +190,19 @@ describe("whoever sees a highlight in a list opens its picture, and nobody else"
     assert.deepEqual(await whoOpens(still), ["owner", "crew"], "its still picture");
   });
 
+  it("the owner's own place counts too: one that is only a restored record shares the highlight with nobody", async () => {
+    w.tables.highlights = [highlight({ visibility: "trip_only" })];
+    const mine = w.tables.trip_members!.find((seat) => seat.user_id === PEOPLE.owner)!;
+    // On somebody else's trip, and on a trip of their own, where the trip itself still names them.
+    for (const [tripOf, role] of [["crew", "member"], ["owner", "owner"]] as const) {
+      w.tables.trips![0]!.owner_id = PEOPLE[tripOf];
+      Object.assign(mine, { role, permissions: {} });
+      await exactly(["owner", "crew"], `control, as ${role}`);
+      mine.permissions = { access: "retained_record_only" };
+      await exactly(["owner"], `restored as a record, as ${role}`);
+    }
+  });
+
   it("a highlight of somebody else opens the file for nobody", async () => {
     for (const visibility of Object.keys(AUDIENCE)) {
       w.tables.highlights = [highlight({ visibility, owner_id: PEOPLE.follower })];
@@ -252,6 +265,24 @@ describe("a lookup that failed opens nothing", () => {
       assert.equal(await opens(who), true, "control: it opens while the table can be read");
       w.readErrors[table] = { code: "57014", message: "canceling statement due to statement timeout" };
       assert.equal(await opens(who), false);
+    });
+  }
+
+  // Who shares a trip takes four reads of two tables. Each one fails alone here, while the other three answer.
+  // Whose trip it is matters: without a place read, only that would still name a person as crew.
+  const TRIP_READS: ReadonlyArray<[what: string, table: string, only: string, tripOf: Person]> = [
+    ["the viewer's places", "trip_members", "user_id=eq.", "crew"],
+    ["the viewer's own trips", "trips", "owner_id=eq.", "owner"],
+    ["the owner's places", "trip_members", "user_id=in.", "owner"],
+    ["the owner's own trips", "trips", "owner_id=in.", "owner"],
+  ];
+  for (const [what, table, only, tripOf] of TRIP_READS) {
+    it(`only ${what}: a trip_only highlight is in nobody else's list, and closed to them`, async () => {
+      w.tables.highlights = [highlight({ visibility: "trip_only" })];
+      w.tables.trips![0]!.owner_id = PEOPLE[tripOf];
+      await exactly(["owner", "crew"], "control");
+      w.readErrors[table] = { code: "57014", message: "canceling statement due to statement timeout", only };
+      await exactly(["owner"]);
     });
   }
 });
@@ -429,5 +460,14 @@ describe("how long the address of the file may be kept", () => {
  * the tests are red.
  *
  * The person whose place on the trip is only a restored record was added after
- * that. Seven cases are red on the code that counted such a place.
+ * that. On 2026-12-26 the same place on the owner's side was added, and the four
+ * reads behind a shared trip, each failing alone. On the code that counted such a
+ * place 11 of the 61 are red.
+ *
+ * In sharesAcceptedTrip each of these seven breaks alone turns one of the five new
+ * cases red: the owner's record counted, `permissions` left out of the owner's
+ * read, the owner of a trip let back in past their own row, and each of the four
+ * failed reads passed over. Four of them had left this file and
+ * highlightsTripMembership.test.ts green before: the owner let back in, and every
+ * failed read except the one of the viewer's places.
  */

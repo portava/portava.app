@@ -22,8 +22,8 @@ export interface OwnedFilesWorld {
   downloads: string[];
   /** Bearer token to user id. */
   tokens: Record<string, string>;
-  /** Table name to the error its reads answer with. */
-  readErrors: Record<string, { code: string; message: string }>;
+  /** Table name to the error its reads answer with. With `only`, just the reads whose address holds that text. */
+  readErrors: Record<string, { code: string; message: string; only?: string }>;
   /** Called with a table name before each write to it, for a write that lands in between. */
   beforeWrite: (table: string) => void;
   listen(): Promise<{ url: string; close(): Promise<void> }>;
@@ -149,7 +149,7 @@ export function ownedFilesWorld(): OwnedFilesWorld {
     };
 
     if (method === "GET" || method === "HEAD") {
-      if (readErrors[table]) return reply(readErrors[table], 400);
+      if (readErrors[table] && url.search.includes(readErrors[table].only ?? "")) return reply(readErrors[table], 400);
       let out = hit();
       const order = url.searchParams.get("order")?.split(",")[0]?.split(".");
       if (order) out = [...out].sort((a, b) => asText(a[order[0]!]).localeCompare(asText(b[order[0]!])) * (order.includes("desc") ? -1 : 1));
