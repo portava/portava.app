@@ -343,6 +343,7 @@ it('a media_not_ready publication conflict keeps the verified job without discar
   assert.equal(publicationWait(400, {error:'media_not_ready'}), null);
   const message = publicationWait(409, {error:'media_not_ready'});
   assert.ok(message);
+  assert.equal(publicationWait(409, {error:'held_for_review'}), message); // a moderator holds the draft (routes/postcardDrafts.ts)
   let uploads=0, discarded=0, publications=0;
   const runtime=deps({
     putWhole: async()=>{uploads++;return {ok:true};},

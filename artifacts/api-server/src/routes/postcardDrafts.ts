@@ -76,7 +76,12 @@ export async function publishPostcardDraft(sc: Client, actor: string, postId: st
     if (held && !await holdPostcard(sc, actor, postId, held))
         return { ok: false, error: 'unavailable' };
     await syncPostPlace(sc, postId); // published: from now on it may add its place, or stands behind the one it was matched to. One that waits: when it is released
-    const { data: post } = await sc.from('posts').select('content, post_status').eq('id', postId).eq('author_id', actor).maybeSingle();
+    const { data: after } = await sc.from('posts').select('content, post_status, postcard_requested_visibility' as never).eq('id', postId).eq('author_id', actor).maybeSingle();
+    const post = after as unknown as { content: string | null; post_status: string | null; postcard_requested_visibility: string | null } | null;
+    // Publishing uses up whom a draft is for. If it still says so, a moderator holds it and it has not been published
+    // (decideAboutPost, routes/adminMedia). The app keeps the draft on this word, and deletes it on any other refusal.
+    if (post?.postcard_requested_visibility)
+        return { ok: false, error: 'held_for_review' };
     // One that waits: when it is published (lib/postReleaseEffects).
     if (post?.content && post.post_status === 'published')
         void processTagging({ content: post.content, sourceType: 'post', sourceId: postId, authorId: actor, db: sc }).catch(() => { });

@@ -11,6 +11,9 @@
  *     waited waits again, and one that they have cancelled stays cancelled.
  *   - The answer names the state that the post is in now, so that the moderator
  *     can be told why others do not see a post that was approved.
+ *   - A postcard whose photo has not arrived is a draft, and publishes itself or is
+ *     published when it has. One that is rejected or escalated does neither, and an
+ *     approval makes it the draft again that it was. PostgreSQL once refused both.
  *
  * EVERY ASSERTION READS THE RESULT (CONTRIBUTING.md, "verify the resulting
  * STATE"): the stored rows, and what other people are then shown. A case that
@@ -125,6 +128,25 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
   const waitingForATime = (over: Record<string, unknown> = {}) =>
     posted({ locationPrivacyMode: "delayed_until_time", showPlaceNow: undefined, publishAfterTime: new Date(Date.now() + 86_400_000).toISOString(), ...over });
 
+  /** A postcard that its author has posted, and whose photo is still on its way. The app of today publishes it itself, afterwards (`deferPublication`); without that, the server does when the photo is there. */
+  async function draft(over: Record<string, unknown> = {}): Promise<string> {
+    const made = await ask(author, "POST", "/postcards", {
+      caption: "paper lantern drift", visibility: "public", locationName: "Lantern Kiosk", locationCity: "Testhaven", locationCountry: "Nowhere", locationLat: POINT.lat, locationLng: POINT.lng, ...over,
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const file = randomUUID();
+    await db.exec(`INSERT INTO public.post_media(id, post_id, user_id, media_type, mime_type, storage_bucket, storage_path, public_url, processing_status, moderation_status)
+      VALUES (${lit(file)}, ${lit(made.body.id)}, ${lit(author.id)}, 'image', 'image/jpeg', 'post-media', ${lit(`${author.id}/${made.body.id}/${file}.jpg`)}, ${lit(`post-media/${author.id}/${made.body.id}/${file}.jpg`)}, 'pending', 'pending')`);
+    return made.body.id;
+  }
+  /** The photo is there, and the app says so. What the server does to the file itself has its own suites (postcardCaptureUpload). */
+  async function photoArrives(id: string): Promise<{ status: number; body: any }> {
+    await db.exec(`UPDATE public.post_media SET processing_status = 'ready', moderation_status = 'approved', width = 8, height = 8 WHERE post_id = ${lit(id)}`);
+    const { id: file } = await one<{ id: string }>(`SELECT id FROM public.post_media WHERE post_id = ${lit(id)}`);
+    return ask(author, "POST", `/postcards/${id}/media/${file}/complete`, { mimeType: "image/jpeg", fileSizeBytes: 1 });
+  }
+  const publishes = (id: string) => ask(author, "POST", `/postcards/${id}/publish`);
+
   /** Everything its author can press that ever sends a post out, and then the background job, long after everything was due. */
   async function authorTriesEverything(id: string): Promise<void> {
     const day = new Date(Date.now() + 86_400_000).toISOString();
@@ -149,7 +171,7 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
   async function between<T>(press: () => Promise<T>, meets: (table: string, method: string) => Promise<Response | void>): Promise<T> {
     const rest = (db.client as any).rest, real = rest.fetch;
     rest.fetch = async (input: any, init: any = {}) => {
-      const table = /\/rest\/v1\/(\w+)/.exec(String(input?.url ?? input))?.[1] ?? "";
+      const table = /\/rest\/v1\/((?:rpc\/)?\w+)/.exec(String(input?.url ?? input))?.[1] ?? "";
       return (await meets(table, String(init.method ?? "GET").toUpperCase())) ?? real(input, init);
     };
     try { return await press(); } finally { rest.fetch = real; }
@@ -170,6 +192,12 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
   const row = (id: string) => one<{ post_status: string; status: string; deleted: boolean }>(`SELECT post_status::text, status::text, deleted_at IS NOT NULL AS deleted FROM public.posts WHERE id = ${lit(id)}`);
   const state = async (id: string) => (await row(id)).post_status;
   const set = (id: string, change: string) => db.exec(`UPDATE public.posts SET ${change} WHERE id = ${lit(id)}`);
+  /** A postcard as it is stored: all that says whether, when and to whom it goes out. */
+  const postcard = (id: string) => one<Record<string, unknown>>(`SELECT post_status::text, visibility::text, postcard_draft_state AS lifecycle, postcard_requested_visibility::text AS "for", postcard_publish_on_complete AS "publishesItself",
+    postcard_cleanup_pending AS "beingRemoved", publish_after_exit AS "waitsForExit", published_at IS NOT NULL AS "wasOut", status::text, deleted_at IS NOT NULL AS deleted FROM public.posts WHERE id = ${lit(id)}`);
+  const DRAFT = { post_status: "draft", visibility: "private", lifecycle: "draft", for: "public", publishesItself: true, beingRemoved: false, waitsForExit: false, wasOut: false, status: "active", deleted: false };
+  /** What the passport shows of a post is a row of its own. */
+  const inPassport = async (id: string) => (await one<{ n: number }>(`SELECT count(*)::int AS n FROM public.passport_postcards WHERE post_id = ${lit(id)}`)).n;
   const records = async (id: string) =>
     (await db.query<{ action_type: string }>(`SELECT action_type FROM public.moderation_actions WHERE metadata->>'target_id' = ${lit(id)} AND target_user_id = ${lit(author.id)} AND performed_by = ${lit(moderator.id)} ORDER BY created_at`)).map((r) => r.action_type);
 
@@ -461,15 +489,192 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
     await assertOthersSee(id, []);
   });
 
+  // ── a postcard that is still a draft ────────────────────────────────────────
+
+  /** How a draft is stored while a moderator holds it. */
+  const HELD = { reject: "private", flag: "pending_safety_review" } as const;
+
+  it("\"reject\" and \"flag\" take a draft out of its author's hands: it does not go out by itself, nor by anything that its author presses", async () => {
+    const ids: string[] = [];
+    for (const action of ["reject", "flag"] as const) for (const deferPublication of [false, true]) {
+      const id = await draft({ deferPublication });
+      const answer = await decide(id, action);
+      assert.deepEqual([answer.status, answer.body], [200, { ok: true, id, action, target: "post", audit: "recorded", postStatus: HELD[action] }]);
+      const held = { ...DRAFT, publishesItself: !deferPublication, post_status: HELD[action], lifecycle: "published" };
+      assert.deepEqual(await postcard(id), held);
+      assert.deepEqual(await records(id), [action === "reject" ? "content_removed" : "content_flagged"]);
+
+      assert.equal((await photoArrives(id)).status, 200, "its photo is complete all the same");
+      assert.deepEqual(await postcard(id), held, "and it has not published itself");
+      await authorTriesEverything(id);
+      await photoArrives(id);
+      assert.deepEqual(await postcard(id), { ...held, visibility: "public" }, "the audience is one of the things that its author pressed");
+      assert.equal(await inPassport(id), 0);
+      const own = await ask(author, "GET", `/posts/${id}`);
+      assert.deepEqual([own.status, own.body.content], [200, "paper lantern tide"], "its author still reads it");
+      ids.push(id);
+    }
+    const byCancelling = ids.at(-1)!; // an escalated one is on the page of waiting posts, where its author can cancel it
+    await cancels(byCancelling);
+    await authorTriesEverything(byCancelling);
+    assert.equal(await state(byCancelling), "canceled");
+    await assertOthersSee(ids, []);
+  });
+
+  it("CONTROL: a draft that nobody decided about does go out, by itself or when its author publishes it", async () => {
+    const itself = await draft(), pressed = await draft({ deferPublication: true });
+    assert.deepEqual([await postcard(itself), await postcard(pressed)], [DRAFT, { ...DRAFT, publishesItself: false }]);
+    await assertOthersSee([itself, pressed], []);
+    for (const id of [itself, pressed]) assert.equal((await photoArrives(id)).status, 200);
+    assert.deepEqual([await state(itself), await state(pressed)], ["published", "draft"]);
+    assert.deepEqual([(await publishes(pressed)).status, await state(pressed)], [200, "published"]);
+    assert.deepEqual([await inPassport(itself), await inPassport(pressed)], [1, 1]);
+    await assertOthersSee([itself, pressed], EVERYWHERE.alone);
+  });
+
+  it("whoever publishes a draft that a moderator holds is told so, in the word on which the app keeps it", async () => {
+    // Any other refusal makes the app give up and delete the draft (publicationWait, postcardUploadPipeline.ts).
+    const id = await draft({ deferPublication: true });
+    await photoArrives(id);
+    for (const action of ["flag", "reject"] as const) {
+      await decided(id, action);
+      const { status, body } = await publishes(id);
+      assert.deepEqual([status, body], [409, { ok: false, error: "held_for_review" }], action);
+      assert.equal(await state(id), HELD[action]);
+    }
+  });
+
+  it("an approval makes it the draft again that it was, and then it goes out as its author wanted it to", async () => {
+    const cases: Array<[Record<string, unknown>, Action[], readonly string[]]> = [
+      [{}, ["reject"], EVERYWHERE.alone], [{ deferPublication: true }, ["flag"], EVERYWHERE.alone],
+      [{ tripId, visibility: "trip_only", deferPublication: true }, ["flag", "reject"], []], [{ visibility: "private" }, ["reject", "flag", "approve", "reject"], []],
+    ];
+    for (const [over, before, strangerSees] of cases) {
+      const id = await draft(over);
+      const was = await postcard(id);
+      for (const action of before) await decided(id, action);
+      await authorTriesEverything(id);
+      const answer = await decide(id, "approve");
+      assert.deepEqual([answer.status, answer.body.postStatus], [200, "draft"], before.join(", "));
+      assert.deepEqual(await postcard(id), was, before.join(", "));
+      assert.equal((await records(id)).at(-1), "content_approved");
+      assert.deepEqual(await seenBy(stranger, [id]), [[]], "the approval has not sent it out");
+
+      await photoArrives(id);
+      if (over.deferPublication) assert.equal((await publishes(id)).status, 200);
+      assert.deepEqual([await state(id), (await postcard(id)).visibility], ["published", over.visibility ?? "public"]);
+      assert.equal(await inPassport(id), 1);
+      assert.deepEqual(await seenBy(stranger, [id]), [strangerSees]);
+      if (over.tripId) assert.ok((await seenBy(crew, [id]))[0]!.includes("trip"), "the trip sees it");
+    }
+  });
+
+  it("a photo that arrives during the review does not send the draft out by the approval", async () => {
+    const id = await draft();
+    await decided(id, "flag");
+    await photoArrives(id);
+    await decided(id, "approve");
+    assert.deepEqual(await postcard(id), DRAFT);
+    await assertOthersSee(id, []);
+    assert.equal((await photoArrives(id)).status, 200); // the app may ask again, or its author publish it
+    await assertOthersSee(id, EVERYWHERE.alone);
+  });
+
+  it("a draft goes back to being one even if the decision that held it did not get on record", async () => {
+    const id = await draft();
+    const answer = await between(() => decide(id, "reject"), async (table, method) =>
+      table === "moderation_actions" && method === "POST" ? new Response(JSON.stringify({ code: "XX000", message: "synthetic failure" }), { status: 500, headers: { "content-type": "application/json" } }) : undefined);
+    assert.equal(answer.status, 500, "the moderator is told that nothing is on record");
+    assert.deepEqual([await state(id), await records(id)], ["private", []]);
+    await decided(id, "approve");
+    assert.deepEqual(await postcard(id), DRAFT);
+  });
+
+  it("nor does a draft go out that is rejected while it is being published", async () => {
+    for (const deferPublication of [true, false]) {
+      const id = await draft({ deferPublication });
+      if (deferPublication) await photoArrives(id);
+      let met = false;
+      const answer = await between(() => (deferPublication ? publishes : photoArrives)(id), async (table) => {
+        if (table === "rpc/publish_postcard_draft" && !met) { met = true; await decided(id, "reject"); }
+      });
+      assert.ok(met, "nothing came in between");
+      assert.deepEqual([answer.status, answer.body.error], deferPublication ? [409, "held_for_review"] : [200, undefined]);
+      assert.deepEqual(await postcard(id), { ...DRAFT, publishesItself: !deferPublication, post_status: "private", lifecycle: "published" });
+      assert.equal(await inPassport(id), 0);
+      await assertOthersSee(id, []);
+    }
+  });
+
+  it("nor one that was to wait until its author has left, and whose publication broke off", async () => {
+    for (const rejected of [false, true]) { // not rejected: the control
+      const id = await draft({ deferPublication: true });
+      await photoArrives(id);
+      await set(id, "postcard_requested_visibility = 'private', publish_after_exit = true"); // prepareHeldPostcard, up to where it broke off
+      await db.exec(`INSERT INTO public.delayed_post_location_events(post_id, user_id, event_type, metadata) VALUES (${lit(id)}, ${lit(author.id)}, 'created_pending', '{"visibility":"public"}')`);
+      const was = await postcard(id);
+      if (rejected) {
+        await decided(id, "reject");
+        assert.equal((await publishes(id)).status, 409);
+        await leaves(id);
+        await later();
+        assert.equal(await state(id), "private");
+        await assertOthersSee(id, []);
+        await decided(id, "approve");
+        assert.deepEqual(await postcard(id), was);
+      }
+      assert.equal((await publishes(id)).status, 200);
+      assert.equal(await state(id), "pending_location_exit");
+      await leaves(id);
+      await later();
+      await assertOthersSee(id, EVERYWHERE.alone);
+    }
+  });
+
+  it("a draft that goes out while the moderator presses is rejected as the post that it is by then", async () => {
+    const id = await draft({ deferPublication: true });
+    await photoArrives(id);
+    let met = false;
+    await between(() => decided(id, "reject"), async (table, method) => {
+      if (table === "posts" && method === "PATCH" && !met) { met = true; assert.equal((await publishes(id)).status, 200); }
+    });
+    assert.ok(met);
+    assert.equal(await state(id), "private");
+    await assertOthersSee(id, []);
+    await decided(id, "approve");
+    await assertOthersSee(id, EVERYWHERE.alone);
+  });
+
+  it("a draft that its author has discarded stays discarded, also when that happens while the moderator presses", async () => {
+    const discards = (id: string) => ask(author, "DELETE", `/postcards/${id}/draft`);
+    for (const action of ["reject", "flag"] as const) for (const meanwhile of [false, true]) {
+      const id = await draft();
+      let met = !meanwhile;
+      if (!meanwhile) assert.equal((await discards(id)).status, 200);
+      const answer = await between(() => decide(id, action), async (table, method) => {
+        if (table === "posts" && method === "PATCH" && !met) { met = true; assert.equal((await discards(id)).status, 200); }
+      });
+      assert.ok(met);
+      assert.deepEqual([answer.status, answer.body.error], [409, "conflict"], JSON.stringify(answer.body));
+      assert.match(answer.body.message, /author has discarded/);
+      assert.deepEqual(await postcard(id), { ...DRAFT, lifecycle: "cancelled", for: null, beingRemoved: true, status: "deleted", deleted: true });
+      assert.deepEqual(await records(id), [], "no decision is on record that was not carried out");
+    }
+  });
+
+  it("its author can still discard a draft that a moderator holds, and then an approval does not bring it back", async () => {
+    const id = await draft();
+    await decided(id, "flag");
+    assert.equal((await ask(author, "DELETE", `/postcards/${id}/draft`)).status, 200);
+    await decide(id, "approve");
+    assert.deepEqual(await postcard(id), { ...DRAFT, lifecycle: "cancelled", for: null, beingRemoved: true, status: "deleted", deleted: true });
+    await assertOthersSee(id, []);
+  });
+
   // ── what the moderator is told ──────────────────────────────────────────────
 
   it("the answer to an approval says whether the post is out, waits, is a draft or stays cancelled, and nothing about where its author is", async () => {
     const cancelled = async () => { const id = await waiting(); await cancels(id); await decided(id, "flag"); return id; };
-    const draft = async () => { // posted already, but its photo has not arrived
-      const made = await ask(author, "POST", "/postcards", { caption: "paper lantern drift", visibility: "public", locationName: "Lantern Kiosk", locationCity: "Testhaven", locationCountry: "Nowhere", locationLat: POINT.lat, locationLng: POINT.lng });
-      assert.equal(made.status, 201, JSON.stringify(made.body));
-      return made.body.id as string;
-    };
     const seen: string[] = [], unseen: string[] = [];
     for (const [post, postStatus, those] of [
       [posted, "published", seen], [waiting, "pending_location_exit", unseen], [waitingAfterLeaving, "pending_delay", unseen],

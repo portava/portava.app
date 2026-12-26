@@ -1036,28 +1036,44 @@ type PostDecision =
  * back that it had, and leaves every other post as it is.
  *
  * The write names the state that it replaces. The author may cancel, or the publisher
- * send the post out, while the moderator presses: then it is looked at again.
+ * send the post out, while the moderator presses: then it is looked at again. A postcard
+ * that is discarded keeps its `post_status`, so its lifecycle is named as well.
  */
 async function decideAboutPost(sc: any, id: string, action: "approve" | "reject" | "flag"): Promise<PostDecision> {
   for (let attempt = 0; attempt < POST_DECISION_ATTEMPTS; attempt++) {
     const { data: post, error: unread } = await sc.from("posts")
-      .select("post_status, author_id, published_at, publish_eligible_at, publish_after_exit").eq("id", id).maybeSingle();
+      .select("post_status, author_id, published_at, publish_eligible_at, publish_after_exit, postcard_draft_state, postcard_requested_visibility").eq("id", id).maybeSingle();
     if (unread) return { ok: false, code: "db_error", message: unread.message };
     if (!post) return { ok: false, code: "not_found", message: "Post not found" };
     const was = post.post_status as PostState;
     let is: PostState = was;
-    if (action !== "approve") is = UNDER_REVIEW[action];
-    else if (was === "canceled") return { ok: false, code: "conflict", message: "The author has cancelled this post, so it was not published. Nothing was changed." };
+    if (action !== "approve") {
+      if (post.postcard_draft_state === "cancelled") return { ok: false, code: "conflict", message: "The author has discarded this postcard, so there is nothing to decide. Nothing was changed." };
+      is = UNDER_REVIEW[action];
+    } else if (was === "canceled") return { ok: false, code: "conflict", message: "The author has cancelled this post, so it was not published. Nothing was changed." };
     else if (isUnderReview(was)) {
       const before = await stateBeforeReview(sc, id, post);
       if (!before.ok) return { ok: false, code: "db_error", message: before.message };
       is = before.state;
     }
-    const { data: written, error } = await sc.from("posts").update({ post_status: is }).eq("id", id).eq("post_status", was).select("id");
+    const asRead = sc.from("posts").update({ post_status: is, ...draftColumns(post, is) }).eq("id", id).eq("post_status", was);
+    const { data: written, error } = await (post.postcard_draft_state ? asRead.eq("postcard_draft_state", post.postcard_draft_state) : asRead).select("id");
     if (error) return { ok: false, code: "db_error", message: error.message };
     if (affectedRows(written) > 0) return { ok: true, was, is };
   }
   return { ok: false, code: "conflict", message: "This post kept changing while you decided. Reload it and decide again." };
+}
+
+/**
+ * A postcard that has never been out still names whom its author wants to show it to:
+ * publishing is what uses that up (`publish_postcard_draft`, migration 4028). It publishes
+ * a draft and nothing else, and the database keeps a draft in the state `draft`. So one
+ * under review is no draft, which nobody can publish, and the end of the review makes it
+ * the draft again that it was.
+ */
+function draftColumns(post: { postcard_requested_visibility: string | null }, is: PostState) {
+  if (!post.postcard_requested_visibility) return {};
+  return is === "draft" ? { postcard_draft_state: "draft", visibility: "private" } : { postcard_draft_state: "published" };
 }
 
 /**
@@ -1067,10 +1083,11 @@ async function decideAboutPost(sc: any, id: string, action: "approve" | "reject"
  * Not every review is on record: the limit for geotag credits begins one when the
  * post is created, and until 2026-12-26 a decision did not say what it replaced. Then
  * the post says it itself. A cancelled one has that among its events, and its author has
- * no way out of it. One that was never out still carries the wait that its author chose.
+ * no way out of it. One that was never out still carries the wait that its author chose,
+ * and a postcard that was a draft whom it is for.
  */
 async function stateBeforeReview(
-  sc: any, id: string, post: { author_id: string; published_at: string | null; publish_eligible_at: string | null; publish_after_exit: boolean },
+  sc: any, id: string, post: { author_id: string; published_at: string | null; publish_eligible_at: string | null; publish_after_exit: boolean; postcard_requested_visibility: string | null },
 ): Promise<{ ok: true; state: PostState } | { ok: false; message: string }> {
   const { data: decisions, error } = await sc.from("moderation_actions").select("action_type, metadata")
     .eq("target_user_id", post.author_id).eq("metadata->>target_id", id).in("action_type", ["content_approved", "content_flagged", "content_removed"])
@@ -1084,6 +1101,7 @@ async function stateBeforeReview(
   const { data: cancelled, error: unread } = await sc.from("delayed_post_location_events").select("id").eq("post_id", id).eq("event_type", "canceled").limit(1);
   if (unread) return { ok: false, message: unread.message };
   if (cancelled?.length) return { ok: true, state: "canceled" };
+  if (post.postcard_requested_visibility) return { ok: true, state: "draft" };
   if (post.published_at) return { ok: true, state: "published" };
   if (post.publish_eligible_at) return { ok: true, state: "pending_delay" };
   return { ok: true, state: post.publish_after_exit ? "pending_location_exit" : "published" };
