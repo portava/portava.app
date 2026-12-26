@@ -46,13 +46,13 @@ import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { color, radius, space, type as t } from '../../../src/theme/tokens'; import { staffErrorCopy } from '../../../src/lib/errorCopy';
 import {
   getMediaProcessingFailures,
-  getMediaReported,
+  getMediaReported, getPostsInReview,
   getMediaWrongPlace,
   getMediaGemsPending,
   getMediaAiProvenance,
   moderateMediaItem,
   type MediaProcessingFailure,
-  type MediaReport,
+  type MediaReport, type PostInReview,
   type WrongPlaceReport,
   type GemPendingItem,
   type AiProvenanceItem,
@@ -60,11 +60,11 @@ import {
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-type TabKey = 'failures' | 'reported' | 'wrong_place' | 'gems_pending' | 'ai_provenance' | 'memory_originals';
+type TabKey = 'failures' | 'in_review' | 'reported' | 'wrong_place' | 'gems_pending' | 'ai_provenance' | 'memory_originals';
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'memory_originals', label: 'Memory originals' },
-  { key: 'failures',     label: 'Processing' },
+  { key: 'failures',     label: 'Processing' }, { key: 'in_review', label: 'Under review' },
   { key: 'reported',     label: 'Reported' },
   { key: 'wrong_place',  label: 'Wrong Place' },
   { key: 'gems_pending', label: 'Gems' },
@@ -604,6 +604,7 @@ export default function AdminMediaScreen() {
       <View style={{ flex: 1 }}>
         {activeTab === 'memory_originals' && <MemoryMediaBindingsPanel />}
         {activeTab === 'failures'     && <FailuresTab />}
+        {activeTab === 'in_review'    && <InReviewTab />}
         {activeTab === 'reported'     && <ReportedTab />}
         {activeTab === 'wrong_place'  && <WrongPlaceTab />}
         {activeTab === 'gems_pending' && <GemsPendingTab />}
@@ -660,3 +661,67 @@ const sc = StyleSheet.create({
   actionOrange:{ backgroundColor: '#F59E0B' },
   actionBtnText: { ...t.bodyStrong, color: '#fff' },
 });
+
+// ── Under review tab ──────────────────────────────────────────────────────────
+// Declared at the end so that no cited line above moves.
+
+function InReviewTab() {
+  const [items, setItems] = useState<PostInReview[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [selected, setSelected] = useState<PostInReview | null>(null);
+
+  const load = useCallback(async (isRefresh = false) => {
+    if (!isRefresh) setLoading(true);
+    const res = await getPostsInReview({ limit: 50 });
+    if (res.ok) setItems(res.data.items);
+    setFailed(!res.ok);
+    setLoading(false);
+    setRefreshing(false);
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  if (loading) {
+    return <View style={sc.center}><ActivityIndicator color={color.ink} /></View>;
+  }
+
+  return (
+    <>
+      <FlatList
+        data={items}
+        keyExtractor={(i) => i.id}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); void load(true); }} />}
+        ListHeaderComponent={failed && items.length > 0 ? <ListNotRefreshed onRetry={() => { void load(true); }} /> : null}
+        ListEmptyComponent={failed ? <ErrorState message="The posts under review could not be loaded." onRetry={() => { void load(); }} /> : <Text style={sc.empty}>No posts under review</Text>}
+        renderItem={({ item }) => (
+          <Pressable style={sc.card} accessibilityRole="button" onPress={() => setSelected(item)}>
+            <View style={sc.thumbWrap}>
+              {item.primaryMedia?.thumbnail_url
+                ? <CachedImage source={{ uri: item.primaryMedia.thumbnail_url }} style={sc.thumb} resizeMode="cover" fallbackLabel="" />
+                : <View style={[sc.thumb, sc.thumbFallback]}><Flag size={20} color={color.mute} /></View>
+              }
+            </View>
+            <View style={sc.cardBody}>
+              <Text style={sc.cardTitle} numberOfLines={6}>{item.content?.trim() || 'No words, only photos or videos'}</Text>
+              <Text style={sc.cardMeta} numberOfLines={2}>
+                {item.heldBy === 'moderator' ? item.reason ?? 'Flagged by a moderator' : 'Held by the server: many posts at one place within a day'}
+              </Text>
+              <Text style={sc.cardDate}>{fmtDate(item.created_at)}</Text>
+            </View>
+            <ChevronRight size={16} color={color.mute} />
+          </Pressable>
+        )}
+      />
+      <ModerateSheet
+        visible={selected !== null}
+        title="Post under review"
+        itemId={selected?.id ?? null}
+        target="post"
+        onClose={() => setSelected(null)}
+        onDone={() => { void load(); }}
+      />
+    </>
+  );
+}

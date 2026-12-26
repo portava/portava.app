@@ -465,11 +465,11 @@ describe("only a post everybody may see puts a point on the shared places list",
     ["made private", (id) => call("PATCH", `/posts/${id}`, { visibility: "private" }, 200)],
     ["hidden by its author", (id) => call("PATCH", `/posts/${id}`, { status: "hidden" }, 200)],
     ["archived", (id) => call("POST", `/posts/${id}/archive`, {}, 200)],
-    ["cancelled", (id) => call("POST", `/posts/${id}/cancel-delayed-publish`, {}, 200)],
     ["deleted", (id) => call("DELETE", `/posts/${id}`, undefined, 204)],
     ["made private in Media", (id) => call("PATCH", `/media/${id}`, { visibility: "private" }, 200)],
     ["deleted in Media", (id) => call("DELETE", `/media/${id}`, undefined, 200)],
-    ["removed by a moderator", (id) => call("POST", `/admin/media/${id}/moderate`, { target: "post", action: "flag", reason: "synthetic" }, 200)],
+    ["put under review by a moderator", (id) => call("POST", `/admin/media/${id}/moderate`, { target: "post", action: "flag", reason: "synthetic" }, 200)],
+    ["rejected by a moderator", (id) => call("POST", `/admin/media/${id}/moderate`, { target: "post", action: "reject", reason: "synthetic" }, 200)],
     ["hidden by an admin", async (id) => {
       const report = randomUUID();
       await db.exec(`INSERT INTO public.reports(id, reporter_id, target_type, target_id, reason_code) VALUES (${lit(report)}, ${lit(stranger.id)}, 'post', ${lit(id)}, 'other')`);
@@ -490,6 +490,15 @@ describe("only a post everybody may see puts a point on the shared places list",
       await assertNothingAdded(post.id);
     });
   }
+
+  it("\"Cancel\" is for a post that waits: it has added nothing, and adds nothing; one that is out keeps its place", async () => {
+    const waits = await createPost({ locationPrivacyMode: "delayed_until_exit" });
+    await call("POST", `/posts/${waits.id}/cancel-delayed-publish`, {}, 200);
+    await assertNothingAdded(waits.id);
+    const out = await createPost();
+    await call("POST", `/posts/${out.id}/cancel-delayed-publish`, {}, 409);
+    assert.equal((await places()).length, 1);
+  });
 
   it("the official account's posts follow the same rule, also when an admin ends them from the panel", async () => {
     const official = await db.seedUser("place-official");

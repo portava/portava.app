@@ -25,6 +25,7 @@
     "GET /admin/media/ai-provenance",
     "GET /admin/media/gems-pending",
     "GET /admin/media/memory-bindings",
+    "GET /admin/media/posts-in-review",
     "GET /admin/media/processing-failures",
     "GET /admin/media/reported",
     "GET /admin/media/wrong-place",

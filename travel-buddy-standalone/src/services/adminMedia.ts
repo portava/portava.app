@@ -107,7 +107,32 @@ export interface AiProvenanceItem {
   created_at: string;
 }
 
+/** A post that nobody but its author sees until a moderator decides about it. */
+export interface PostInReview {
+  id: string;
+  author_id: string;
+  content: string | null;
+  visibility: string;
+  created_at: string;
+  /** Who holds it: a moderator who flagged it, or the server (many posts at one place within a day). */
+  heldBy: 'moderator' | 'server';
+  /** The moderator's words. */
+  reason: string | null;
+  primaryMedia: { media_type: string; public_url: string | null; thumbnail_url: string | null } | null;
+}
+
 // ── API helpers ───────────────────────────────────────────────────────────────
+
+/** The oldest first: whoever waits longest is decided about first. */
+export function getPostsInReview(
+  opts: { page?: number; limit?: number } = {},
+): Promise<AdminApiResult<MediaPaginatedResponse<PostInReview>>> {
+  const params = new URLSearchParams();
+  if (opts.page)  params.set('page',  String(opts.page));
+  if (opts.limit) params.set('limit', String(opts.limit));
+  const qs = params.toString();
+  return adminGet(`/api/admin/media/posts-in-review${qs ? `?${qs}` : ''}`);
+}
 
 export function getMediaProcessingFailures(
   opts: { page?: number; limit?: number } = {},

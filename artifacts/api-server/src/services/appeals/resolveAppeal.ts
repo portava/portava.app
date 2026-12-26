@@ -23,7 +23,7 @@ export interface ReversalApplied {
   ok: true;
   action: string;
   /** Absent means "the action name is the whole truth". */
-  restored?: true; /** This appeal's restoration had already happened (a replay): nothing new was written. */ replayed?: true; /** event: the hide was reversed but the event's STATE was KEPT (action `event_visibility_restored_state_kept`), and why — as its admin_restore row records it (wave 5). */ stateKept?: string; /** trust event: the limit that came with it still stood, and is gone now. */ limitLifted?: true;
+  restored?: true; /** This appeal's restoration had already happened (a replay): nothing new was written. */ replayed?: true; /** event: the hide was reversed but the event's STATE was KEPT (action `event_visibility_restored_state_kept`), and why — as its admin_restore row records it (wave 5). */ stateKept?: string; /** trust event: the limit that came with it still stood, and is gone now. */ limitLifted?: true; /** post: it went out by this. The caller does what follows from that (lib/postReleaseEffects). */ released?: true;
 }
 
 /**
@@ -784,7 +784,7 @@ import { classifyEventRestoration, laterDecisionOn, readEventRecords, thatStands
 async function restorePost(sc: any, appeal: Appeal): Promise<ReversalResult> {
   const { appellant_id, target_id } = appeal;
   // author_id, not user_id: `posts` has no user_id column (routes/posts.ts POST_COLUMNS).
-  const { data: post, error } = await sc.from("posts").select("status, deleted_at").eq("id", target_id).eq("author_id", appellant_id).maybeSingle();
+  const { data: post, error } = await sc.from("posts").select("status, deleted_at, post_status, published_at, publish_after_exit, exited_geofence_at, publish_eligible_at").eq("id", target_id).eq("author_id", appellant_id).maybeSingle();
   if (error) return { ok: false, action: "noop", reason: `post restore failed: ${error.message}` };
   if (!post) return matchedNothing(appeal, "post restore");
   const deleted = post.deleted_at != null;
@@ -793,22 +793,22 @@ async function restorePost(sc: any, appeal: Appeal): Promise<ReversalResult> {
   const { data: actions, error: unread } = await sc.from("moderation_actions").select("metadata, created_at")
     .eq("target_user_id", appellant_id).eq("action_type", "content_removed").order("created_at", { ascending: false }).limit(1000);
   if (unread) return { ok: false, action: "noop", reason: `post restore failed: ${unread.message}` };
-  const records = ((actions ?? []) as any[]).filter((r) => r.metadata?.target_type === "post" && r.metadata?.target_id === target_id && r.metadata.target !== "post"); // `target`: the media review's record
+  const records = ((actions ?? []) as any[]).filter((r) => r.metadata?.target_type === "post" && r.metadata?.target_id === target_id && tookPostDown(r.metadata)); // the media review's record counts when it hid the post
   const removal = records.find((r) => r.metadata.command === REMOVAL_COMMAND && Date.parse(r.created_at) === Date.parse(post.deleted_at));
-  const hidden = records.some((r) => r.metadata.command !== REMOVAL_COMMAND);
+  const hide = records.find((r) => r.metadata.command !== REMOVAL_COMMAND), hidden = hide !== undefined;
   if (deleted ? !removal : !hidden) return NOT_IN_FORCE;
 
   // Archived by its author before a moderator removed it: it goes back into the archive.
-  const status = removal?.metadata.previous_status === "hidden" && !hidden ? "hidden" : "active";
-  const asRead = sc.from("posts").update({ deleted_at: null, status, updated_at: new Date().toISOString() })
+  const now = new Date(), status = (hide ?? removal)?.metadata.previous_status === "hidden" ? "hidden" : "active", reviewOver = hide?.metadata.target === "post" && post.post_status === "pending_safety_review" ? afterReview(post, now.getTime()) : {}; // the review that took it down is what the appeal reversed
+  const asRead = sc.from("posts").update({ deleted_at: null, status, ...reviewOver, updated_at: now.toISOString() })
     .eq("id", target_id).eq("author_id", appellant_id).eq("status", post.status);
   const { data, error: unwritten } = await (deleted ? asRead.eq("deleted_at", post.deleted_at) : asRead.is("deleted_at", null)).select("id");
   if (unwritten) return { ok: false, action: "noop", reason: `post restore failed: ${unwritten.message}` };
   if (affectedRows(data) === 0) return matchedNothing(appeal, "post restore"); // a write that matched nothing is no error
   await syncPostPlace(sc, target_id); // the place only this post had added comes back with it
-  return { ok: true, action: "post_restored" };
+  return { ok: true, action: "post_restored", ...("published_at" in reviewOver && status === "active" ? { released: true as const } : {}) };
 }
 /** The audited removal of reported content (migration 4004). */
 const REMOVAL_COMMAND = "REMOVE_REPORTED_CONTENT_V1";
 
-import { syncPostPlace } from "../../lib/places/postPlace.js";
+import { syncPostPlace } from "../../lib/places/postPlace.js"; import { afterReview, tookPostDown } from "../../lib/moderatedPosts.js";

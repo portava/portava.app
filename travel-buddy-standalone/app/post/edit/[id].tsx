@@ -59,7 +59,7 @@ export default function EditPostScreen() {
   const handleSave = useCallback(async () => {
     if (!post || saving) return;
     const trimmed = content.trim();
-    if (!trimmed) {
+    if (!trimmed && !(post.media?.length || post.mediaUrls.length)) { // a photo or a video needs no words
       Alert.alert('Empty caption', 'Write something before saving, or go back to leave the post unchanged.');
       return;
     }

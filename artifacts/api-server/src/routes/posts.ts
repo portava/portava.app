@@ -2283,7 +2283,7 @@ router.patch("/posts/:postId", async (req, res) => {
   // Load the existing row (service role) to check ownership + cross-field rules.
   const { data: existing, error: loadErr } = await client
     .from("posts")
-    .select("id, author_id, trip_id, visibility, content")
+    .select("id, author_id, trip_id, visibility, content, status, deleted_at")
     .eq("id", postId)
     .maybeSingle();
   if (loadErr) {
@@ -2298,7 +2298,7 @@ router.patch("/posts/:postId", async (req, res) => {
   if (existing.author_id !== user.id) {
     sendError(res, "forbidden", "Only the author can edit this post");
     return;
-  }
+  } if (existing.status === "deleted" || existing.deleted_at) { sendError(res, "not_found", "Post not found"); return; } if (parsed.data.status === "active" && existing.status !== "active") { const held = await heldByModerator(client, existing); if (held !== false) { sendError(res, held ? "forbidden" : "degraded_unavailable", held ? TAKEN_DOWN_MESSAGE : "We could not check whether this post may be shown again. Please try again."); return; } }
 
   // If changing visibility to trip_only, the post must have a trip.
   const nextVisibility = parsed.data.visibility ?? existing.visibility;
@@ -3857,4 +3857,4 @@ import { choicesForRecommendations, keepRecommendations, liftLanguages, readUnti
 
 // What an author may do with a post that is not out: one that waits, or that they
 // canceled, goes out by their word; one under review does not.
-import { datePostedAgain, modeOfWaitingAgain, refusedWrite, returnPassportCopy, whyNotCancelled, whyNotOut, withdrawPassportCopy } from "../lib/authorRelease.js";
+import { heldByModerator } from "../lib/moderatedPosts.js"; import { TAKEN_DOWN_MESSAGE, datePostedAgain, modeOfWaitingAgain, refusedWrite, returnPassportCopy, whyNotCancelled, whyNotOut, withdrawPassportCopy } from "../lib/authorRelease.js";

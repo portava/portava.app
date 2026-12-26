@@ -17,7 +17,7 @@ import { z } from "zod";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isUuid } from "../lib/followDecisions.js"; import { isStoredMediaRef } from "../lib/storedMediaRef.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { evidenceOf, isWebLink, openAppealedPhotos, openAppealPhoto } from "../lib/appealEvidence.js"; import { readAppealSubjects } from "../lib/appealSubject.js"; import { accessReason, logAdminAccess } from "../lib/adminAudit.js";
-import { resolveAppeal, isDeferred, NOTHING_TAKEN_BACK } from "../services/appeals/resolveAppeal.js";
+import { resolveAppeal, isDeferred, NOTHING_TAKEN_BACK } from "../services/appeals/resolveAppeal.js"; import { afterRelease } from "../lib/postReleaseEffects.js";
 import { listPendingRestorations } from "../services/appeals/pendingRestorations.js";
 
 import { requireAdmin } from "../lib/requireAdmin.js"; import { refusedOwnGeneralReview, refusedOwnHostingRestriction } from "../lib/adminOwnCases.js";
@@ -310,7 +310,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
       resolution_note: resolutionNote ?? null, moderator_id: adminId, created_at: (appeal as any).created_at,
     });
 
-    req.log.info({ appealId: id, reversal }, "appeal reversal");
+    req.log.info({ appealId: id, reversal }, "appeal reversal"); if (reversal.ok && reversal.restored !== false && reversal.released) await afterRelease(sc, (appeal as any).target_id, req.log); // a post that goes out by it: those who are mentioned hear of it now
 
     // ── Restoration owed, appeal still resolves ───────────────────────────
     // A DEFERRED reversal is not a failure of the appeal: the appeal is upheld

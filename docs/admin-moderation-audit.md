@@ -125,7 +125,7 @@ this codebase accumulated thirteen assumed-done items.
 
 - `deleted_at` (timestamptz)
 - `status` (enum `post_status`) — user delete sets `'deleted'`
-- `post_status` (enum `delayed_post_status`) — admin removal sets `'removed'`
+- `post_status` (enum `delayed_post_status`) — a review holds a post with `'pending_safety_review'`; a rejected post is hidden through `status` (lib/moderatedPosts)
 
 To its credit `lib/mediaEligibility.ts` gates on **all** of `status`,
 `post_status`, `moderation_status` and creator account status, so admin removal
