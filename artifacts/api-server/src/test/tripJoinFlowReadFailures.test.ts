@@ -225,12 +225,15 @@ describe("GET /trips/:tripId/invitable-users: no picker out of a read that faile
     });
   });
 
-  it("does not offer somebody who keeps only the trip's record: a meetup invite would be refused (CB98)", async () => {
-    const s = baseState();
+  it("somebody who keeps only the trip's record is no crew: a meetup invite would be refused (CB98); while the trip goes on they can be invited to it", async () => {
+    const s = baseState(), lisbon = s.trips.find((t) => t.id === TRIP)!;
     Object.assign(s.trip_members.find((m) => m.user_id === CARL && m.trip_id === TRIP)!, { permissions: { access: "retained_record_only" } });
     await withServer(s, new Set(), async (port) => {
-      const r = await call(port, "GET", `/api/trips/${TRIP}/invitable-users`, "alice");
-      assert.deepEqual([r.body.groupMembers, r.body.otherFollowers.map((u: any) => u.id)], [[], [DORA]]);
+      for (const [status, offered] of [["active", [CARL, DORA]], ["completed", [DORA]]] as const) {
+        lisbon.status = status;
+        const r = await call(port, "GET", `/api/trips/${TRIP}/invitable-users`, "alice");
+        assert.deepEqual([r.body.groupMembers, r.body.otherFollowers.map((u: any) => u.id).sort()], [[], offered], status);
+      }
     });
   });
 

@@ -28,7 +28,7 @@ import {
 import { isFlagEnabled } from "../lib/featureFlags.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { absenceDisclosure } from "../lib/privacy/absenceDisclosure.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
-import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellTripEnded } from "../domain/trips/policies/trailPaymentNotice.js"; import { endLiveShares, endSharesIfOver } from "../domain/trips/services/TripCrewSharingStanding.js"; import { tripJoinRequestEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
+import { sendTripPush } from "../domain/trips/policies/tripPush.js"; import { tellIfEnded, tellTripEnded } from "../domain/trips/policies/trailPaymentNotice.js"; import { isOnlyTheRecord, endLiveShares, endSharesIfOver } from "../domain/trips/services/TripCrewSharingStanding.js"; import { tripJoinRequestEventId } from "../services/notifications/causalEvents.js"; // census-telegraph T397
 import { nameVisibilitySet, sanitizeIdentity, nameVisibleFor, presentedName, resolveHandle } from "../lib/publicIdentity.js"; import { resolveAccountRestriction } from "../lib/accountStateGate.js";
 import { truncateDisplayName } from "../lib/displayName.js";
 import {
@@ -1104,7 +1104,7 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
     const env = readCommandEnvelope(req);
     if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
     const { data: existingRow, error: existingErr } = await kernelApprove
-      .from("trip_members").select("role, status").eq("trip_id", tripId).eq("user_id", requestedUserId).maybeSingle();
+      .from("trip_members").select("role, status, permissions").eq("trip_id", tripId).eq("user_id", requestedUserId).maybeSingle();
     if (existingErr) { sendError(res, "db_error", existingErr.message); return; } if (refuseInactiveMembership(res, existingRow)) return;
     const r = await executeTripCommand(kernelApprove, {
       commandId: crypto.randomUUID(),
@@ -1122,7 +1122,7 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
     kernelApproved = true;
   }
 
-  if (!kernelApproved) { const { data: seat, error: seatErr } = await sc.from("trip_members").select("role, status").eq("trip_id", tripId).eq("user_id", requestedUserId).maybeSingle(); if (seatErr) throw readUnavailable("trip_members", seatErr); if (refuseInactiveMembership(res, seat)) return; } // the upsert below would restore an ended membership
+  if (!kernelApproved) { const { data: seat, error: seatErr } = await sc.from("trip_members").select("role, status, permissions").eq("trip_id", tripId).eq("user_id", requestedUserId).maybeSingle(); if (seatErr) throw readUnavailable("trip_members", seatErr); if (refuseInactiveMembership(res, seat)) return; } // the upsert below would restore an ended membership
   // trip-kernel:legacy-path — the flag-off twin of ADD_PARTICIPANT / SET_PARTICIPANT_ROLE above.
   const { error: memErr } = kernelApproved ? { error: null } : await sc
     .from("trip_members")
@@ -3438,9 +3438,9 @@ async function sessionsOfTrip(sc: any, tripId: string, ownerId: string | null, s
  * D18-3: an old join request is not consent to come back. A membership that ended — or a return still waiting for the
  * traveler's own answer — is never made active by approving one. Answers 409 and true when the approval must stop.
  */
-function refuseInactiveMembership(res: Response, seat: { role?: string; status?: string | null } | null | undefined): boolean {
-  if (!seat || isAcceptedStatus(seat)) return false;
-  const message = seat.status === "invited" ? "This person already has an invitation to this trip. They join when they accept it."
+function refuseInactiveMembership(res: Response, seat: { role?: string; status?: string | null; permissions?: unknown } | null | undefined): boolean {
+  const record = seat?.role !== "invited" && isOnlyTheRecord(seat); if (!seat || (isAcceptedStatus(seat) && !record)) return false;
+  const message = record ? "This person is not on this trip now. Send them a new invitation; they join when they accept it." : seat.status === "invited" ? "This person already has an invitation to this trip. They join when they accept it."
     : seat.status === "left" ? "This person left the trip. Send them a new invitation; they join when they accept it."
     : "This membership is no longer active. The request was not approved.";
   res.status(409).json({ error: "membership_inactive", message });
@@ -3453,9 +3453,9 @@ function refuseInactiveMembership(res: Response, seat: { role?: string; status?:
  * invites them again, and they decide. True when it has answered.
  */
 async function refuseEndedOwnMembership(res: Response, sc: any, tripId: string, userId: string): Promise<boolean> {
-  const { data, error } = await sc.from("trip_members").select("status").eq("trip_id", tripId).eq("user_id", userId).maybeSingle();
+  const { data, error } = await sc.from("trip_members").select("status, permissions").eq("trip_id", tripId).eq("user_id", userId).maybeSingle();
   if (error) throw readUnavailable("trip_members", error);
-  if (!isEndedMembership(data)) return false;
+  if (!isEndedMembership(data) && !isOnlyTheRecord(data)) return false; // the callers have seen that the trip is not over: its record is no place on it
   const left = (data as { status?: string }).status === "left";
   res.status(409).json({ error: "membership_inactive", message: left ? "You left this trip. Ask the organizer to invite you again." : "Ask the organizer to invite you again." });
   return true;

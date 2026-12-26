@@ -150,7 +150,7 @@ describe("the record of a trip that is over", () => {
       assert.deepEqual(await tripIdsThatStand(w.client, rows), stands ? [t.id, full.id] : [full.id], `${name}: the person's own list`);
       assert.equal(await isLiveTripMember(w.client, t.id, READER), false, `${name}: never a current place`);
       assert.equal(Boolean(await requireTripMember(w.client, full.id, READER)), true, `${name}: a full place stands`);
-      assert.equal(Boolean(await requireTripMember(w.client, t.id, READER, { status: "any" })), true, `${name}: the row is there`);
+      assert.equal(Boolean(await requireTripMember(w.client, t.id, READER, { status: "any" })), stands, `${name}: any place at all`);
     }
   });
 

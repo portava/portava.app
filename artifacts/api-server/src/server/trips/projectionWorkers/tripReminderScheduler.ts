@@ -27,7 +27,7 @@
  */
 import { logger as rootLogger } from "../../../lib/logger.js";
 import { getServiceClient } from "../../../lib/supabase.js";
-import { sendTripPush } from "../../../domain/trips/policies/tripPush.js"; import { runTripEndAwards } from "../../../services/passport/tripEndAwards.js";
+import { sendTripPush } from "../../../domain/trips/policies/tripPush.js"; import { runTripEndAwards } from "../../../services/passport/tripEndAwards.js"; import { returnUnansweredRecords } from "../../../domain/trips/commands/tripInviteResponse.js";
 
 const logger = rootLogger.child({ job: "TripReminderScheduler" });
 
@@ -390,10 +390,10 @@ export function clearReminderDedup(tripId: string): void {
   reminded.delete(tripId);
 }
 
-/** One poll: the reminders, then what a trip whose last day is over gives (stamps, credit, the question how it was). Either may fail without stopping the other. */
+/** One poll: the reminders, then what a trip whose last day is over gives (stamps, credit, the question how it was; the record to somebody who did not answer an invitation back). Each may fail without stopping the others. */
 export async function pollOnce(): Promise<void> {
   await runOnce().catch((err) => logger.warn({ err }, "TripReminderScheduler: reminder run error"));
-  await runTripEndAwards(getServiceClient(), new Date(getNow())).catch((err) => logger.warn({ err }, "TripReminderScheduler: trip end run error"));
+  await runTripEndAwards(getServiceClient(), new Date(getNow())).catch((err) => logger.warn({ err }, "TripReminderScheduler: trip end run error")); await returnUnansweredRecords(getServiceClient()).catch((err) => logger.warn({ err }, "TripReminderScheduler: record return error"));
 }
 
 export function startTripReminderScheduler(): void {

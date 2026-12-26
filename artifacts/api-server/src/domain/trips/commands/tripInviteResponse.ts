@@ -46,8 +46,8 @@ interface PriorMember {
 }
 
 export function mayInviteAgain(row: PriorMember) {
-  return row.status === "left" && ["member","co_host","viewer"].includes(row.role)
-    && row.permissions?.access !== "retained_record_only";
+  // Somebody who left, or who holds only the record of a trip that goes on again (the caller has seen that it is not over).
+  return row.status === (row.permissions?.access === "retained_record_only" ? "accepted" : "left") && ["member","co_host","viewer"].includes(row.role);
 }
 
 /** The organizer can request a new invitation, never restore a departed
@@ -179,4 +179,19 @@ export async function closeOwnJoinRequest(sc: SupabaseClient, tripId: string, tr
       .eq("trip_id",tripId).eq("user_id",traveler).eq("status","pending");
     if (error) logger.warn({err:error,tripId},"invitation accepted: the traveler's pending join request stayed open");
   } catch (err) { logger.warn({err,tripId},"invitation accepted: the traveler's pending join request stayed open"); }
+}
+
+/** Somebody who held only the record of a trip was invited to it again and had not answered when it was over: they have
+ * the record again. The database decides who (hourly, tripReminderScheduler). One that does not know the function keeps
+ * no record during an invitation, so there is none to give back. */
+export async function returnUnansweredRecords(sc: SupabaseClient | null): Promise<number> {
+  if (!sc) return 0;
+  const {data,error} = await sc.rpc("trip_return_unanswered_records");
+  if (error && ["PGRST202","42883"].includes(error.code)) return 0;
+  if (error || !Number.isSafeInteger(data)) {
+    logger.error({err:error ?? data},"unanswered invitations: the records could not be given back");
+    return 0;
+  }
+  if (data > 0) logger.info({records:data},"unanswered invitations: records given back, the trip is over");
+  return data;
 }
