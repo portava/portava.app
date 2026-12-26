@@ -540,3 +540,32 @@ describe('what earlier approvals still owe', () => {
     expect([screen.queryByText('No event, place on a trip or place at an event is owed.') !== null, screen.queryByText(/Other kinds are not listed here/) !== null]).toEqual([true, true]);
   });
 });
+
+// Owner, 2026-12-25: "Block own appeals". The server refuses every step; the page offers none.
+describe('an appeal that is not for this administrator', () => {
+  const said = () => screen.queryAllByText(/Another administrator has to/).map((line) => line.props.children);
+
+  it.each([
+    ['own_appeal', 'This is an appeal of your own. Another administrator has to decide it.'], ['own_booking', 'This is about a booking of your own. Another administrator has to decide it.'],
+    ['own_buddy_profile', 'This is about your own Buddy profile. Another administrator has to decide it.'], ['something_new', 'Another administrator has to decide this appeal.'],
+  ])('is neither taken nor decided (%s), and the page says who has to', async (closed, words) => {
+    await show({ closed });
+    expect([offered(), said()]).toEqual([[], [words]]);
+    await cleanup();
+    await show({ closed, state: 'under_review', moderatorId: 'admin-two' });
+    expect([offered(), said(), screen.queryAllByText('Another administrator has taken it.').length]).toEqual([[], [words], 0]);
+  });
+
+  it.each([['a restoration', { retry: RETRY, close: null }], ['a closing', { retry: null, close: CLOSE }]])('and what it still owes is left to a colleague too: %s', async (_what, way) => {
+    queue = () => page([appeal({ state: 'approved', targetType: 'event', closed: 'own_appeal' })]);
+    owed = () => ({ status: 200, body: { pending: [{ appealId: A1, reason: 'It is hidden.', laterDecision: null, ...way }], page: 1, limit: 200, scanned: 1 } });
+    await render(<AdminAppealsScreen />);
+    await press('button', 'Restoration owed');
+    expect([offered(), reads(), said()]).toEqual([[], ['Approved, but the event has not been restored.', 'The server says: It is hidden.'], ['This is an appeal of your own. Another administrator has to see to it.']]);
+  });
+
+  it('is only listed once nothing is left to do', async () => {
+    await show({ state: 'denied', closed: 'own_appeal' });
+    expect([offered(), said()]).toEqual([[], []]);
+  });
+});

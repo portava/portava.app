@@ -50,7 +50,7 @@ type Said = { lines: string[]; /** Somebody still has to do or to know something
 const told = (stored: boolean | undefined): string[] => (stored === undefined ? [] : [stored ? 'The person was told.'
   : 'The person was not told: the message to them could not be stored. They see only the decision and any note, in their own list of appeals.']);
 
-function said({ status, targetType, outcome }: Pick<QueuedAppeal, 'status' | 'targetType' | 'outcome'>): Said | null {
+function said({ status, targetType, outcome, closed }: Pick<QueuedAppeal, 'status' | 'targetType' | 'outcome' | 'closed'>): Said | null {
   const place = PLACE[targetType] ?? 'what was taken away';
   switch (outcome?.is) {
     case 'denied': return { lines: ['Denied. The decision stays as it was.', ...told(outcome.told)], open: !outcome.told };
@@ -61,7 +61,7 @@ function said({ status, targetType, outcome }: Pick<QueuedAppeal, 'status' | 'ta
     }
     case 'owed': return { open: true, detail: outcome.crewFull ? undefined : outcome.reason, lines: [
       `Approved, but ${place} has not been restored.`,
-      ...wayOut(outcome, targetType),
+      ...(closed ? [] : wayOut(outcome, targetType)), // an administrator whose own it is can do nothing about it (app/admin/appeals.tsx says so)
       ...told(outcome.told)] };
     case 'closed': return { open: !outcome.told, lines: [`Closed. Nothing was restored: ${place} is as it was. What you found is in the moderation log.`, ...told(outcome.told)] };
     case 'unread': return { open: true, lines: [`Whether ${place} has been restored could not be read. It may still be owed. Load the appeals again.`] };
@@ -74,7 +74,7 @@ function said({ status, targetType, outcome }: Pick<QueuedAppeal, 'status' | 'ta
   return targetType === 'account_warning' ? { open: true, lines: [WARNING_STAYS] } : null;
 }
 
-export function AppealOutcomeNote({ appeal }: { appeal: Pick<QueuedAppeal, 'id' | 'status' | 'targetType' | 'outcome'> }) {
+export function AppealOutcomeNote({ appeal }: { appeal: Pick<QueuedAppeal, 'id' | 'status' | 'targetType' | 'outcome' | 'closed'> }) {
   const say = said(appeal), { outcome } = appeal;
   if (!say) return null;
   const answered = outcome !== undefined && outcome.is !== 'unread' && !(outcome.is === 'owed' && outcome.listed); // to a press, so it is announced

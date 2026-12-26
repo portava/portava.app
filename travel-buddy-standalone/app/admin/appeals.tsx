@@ -48,11 +48,8 @@ const effectOf = (decision: 'approved' | 'denied', targetType: string) => (decis
 const NOTE_IS_SENT = { approved: 'A note is optional.', denied: 'Say why.' } as const;
 /** Why this administrator does not decide it (lib/appealSubject.ts on the server). */
 const CLOSED: Readonly<Record<string, string>> = {
-  own_appeal: 'This is an appeal of your own. Another administrator has to decide it.',
-  own_booking: 'This is about a booking of your own. Another administrator has to decide it.',
-  own_buddy_profile: 'This is about your own Buddy profile. Another administrator has to decide it.',
+  own_appeal: 'This is an appeal of your own.', own_booking: 'This is about a booking of your own.', own_buddy_profile: 'This is about your own Buddy profile.',
 };
-const closedBecause = (why: string) => CLOSED[why] ?? 'Another administrator has to decide this appeal.';
 const OWED = 'Approved appeals about an event, a place on a trip or a place at an event that has not been restored. An event also leaves this list when an administrator has recorded that nothing can be restored. Other kinds are not listed here.';
 /** What an administrator found, where nothing can be restored. It is no note to the person. */
 const CLOSING = {
@@ -66,7 +63,11 @@ const nextOf = ({ status, outcome, closed }: QueuedAppeal) => (closed || outcome
 const canRetry = ({ outcome, closed }: QueuedAppeal) => !closed && (outcome?.is === 'not_restored' || (outcome?.is === 'owed' && outcome.retry));
 const canClose = ({ outcome, closed }: QueuedAppeal) => !closed && outcome?.is === 'owed' && outcome.close;
 /** A decision is still to come, or something is still owed, and it is not for this administrator. */
-const closedWords = ({ status, outcome, closed }: QueuedAppeal) => (closed && outcome?.is !== 'own' && (NEXT[status].length > 0 || outcome?.is === 'owed') ? closedBecause(closed) : null);
+function closedWords({ status, outcome, closed }: QueuedAppeal): string | null {
+  if (!closed || outcome?.is === 'own' || (NEXT[status].length === 0 && outcome?.is !== 'owed')) return null;
+  const why = CLOSED[closed], step = `Another administrator has to ${outcome?.is === 'owed' ? 'see to' : 'decide'}`;
+  return why ? `${why} ${step} it.` : `${step} this appeal.`; // a newer server may close it for a reason this app does not know
+}
 /** How the thing stood was read before the decision. Once something is given back, that no longer holds. */
 const aboutNow = ({ about, outcome }: QueuedAppeal) => (about.state === 'ok' && outcome?.is === 'done' ? { ...about, status: null } : about);
 const inWords = (code: string) => { const words = code.replace(/_/g, ' '); return words.charAt(0).toUpperCase() + words.slice(1); };
