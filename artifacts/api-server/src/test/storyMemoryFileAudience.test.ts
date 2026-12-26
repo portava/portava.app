@@ -1,0 +1,362 @@
+/**
+ * Whoever opens a story or a memory can open its photo or video, and nobody
+ * else can.
+ *
+ * The lists, the page and the file check are asked the same question for every
+ * audience a story and a memory can have and every person who could ask, over
+ * the real routes. The file check used to answer with a rule of its own: a
+ * story for friends, the circle or chosen people opened with an empty picture,
+ * and so did every memory somebody shared.
+ *
+ * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
+ *      node --import tsx/esm --test src/test/storyMemoryFileAudience.test.ts
+ */
+import { describe, it, before, after, beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { randomUUID } from "node:crypto";
+import express from "express";
+import { _setTestClient, _clearTestClient } from "../lib/http.js";
+import { _markPostgrestBackedForTest } from "../lib/supabase.js";
+import { _resetRateLimit } from "../lib/rateLimit.js";
+import { authorizeMediaAccess, mediaAccessDeadline, publicUrlFor } from "../lib/mediaAccess.js";
+import { ownedFilesWorld, type OwnedFilesWorld } from "./helpers/ownedFilesWorld.js";
+
+const person = (n: number) => `a8000000-0000-4000-a000-${String(n).padStart(12, "0")}`;
+const OWNER = person(1);
+/** Everybody who could ask, by what they are to the owner. All but the stranger follow the owner. */
+const PEOPLE = {
+  owner: OWNER,
+  stranger: person(2),
+  follower: person(3),
+  friend: person(4), // the owner follows them back
+  closeFriend: person(5),
+  inCircle: person(6),
+  onTrip: person(7),
+  invitedToTrip: person(8),
+  leftTrip: person(9),
+  onlyTheTripsRecord: person(10), // given back the record of the ended trip, and no more
+  blockedByOwner: person(11),
+  blockedTheOwner: person(12),
+} as const;
+type Person = keyof typeof PEOPLE;
+type Row = Record<string, any>;
+const EVERYONE = Object.keys(PEOPLE) as Person[];
+const NOT_BLOCKED = EVERYONE.filter((p) => !p.startsWith("blocked"));
+
+const PATH = `${OWNER}/evening.jpg`;
+const FILE = `post-media/${PATH}`;
+const TRIP = "a8000000-0000-4000-b000-000000000001";
+const inHours = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString();
+
+let w: OwnedFilesWorld;
+let server: http.Server;
+let base = "";
+
+const story = (over: Row = {}): Row => ({
+  id: randomUUID(), owner_id: OWNER, media_url: FILE, media_type: "image/jpeg", caption: "Evening", state: "active", visibility: "public",
+  close_friends_only: false, allowed_user_ids: [], hidden_user_ids: [], trip_id: null, event_id: null, place_id: null, hide_viewer_list: false,
+  saved_to_highlight_id: null, created_at: inHours(-2), expires_at: inHours(22), deleted_at: null, ...over,
+});
+const memory = (over: Row = {}): Row => ({
+  id: randomUUID(), owner_id: OWNER, title: "Evening", caption: null, state: "published", visibility: "public", allowed_user_ids: [], hidden_user_ids: [],
+  trip_id: null, place_id: null, starts_at: null, ends_at: null, created_at: inHours(-2), updated_at: inHours(-2), published_at: inHours(-2), ...over,
+});
+const photoIn = (m: Row, over: Row = {}): Row =>
+  ({ id: randomUUID(), memory_id: m.id, media_url: FILE, media_type: "image/jpeg", caption: null, position: 0, visibility: null, created_at: inHours(-2), ...over });
+const highlight = (over: Row = {}): Row => ({
+  id: randomUUID(), owner_id: OWNER, media_url: FILE, media_type: "image/jpeg", visibility: "public", created_at: inHours(-1), expires_at: inHours(5),
+  deleted_at: null, archived_at: null, pinned_at: null, ...over,
+});
+const post = (over: Row = {}): Row => ({
+  id: randomUUID(), author_id: OWNER, visibility: "public", status: "active", post_status: "published", trip_id: null, deleted_at: null,
+  postcard_draft_state: null, media_urls: [FILE], created_at: inHours(-3), ...over,
+});
+/** The file attached to a post, checked and ready. */
+const attached = (p: Row): Row => ({
+  id: randomUUID(), post_id: p.id, user_id: OWNER, storage_bucket: "post-media", storage_path: PATH, public_url: FILE,
+  moderation_status: "approved", processing_status: "ready", deleted_at: null,
+});
+/** The memories there are, each with the one photo. */
+const remember = (...memories: Row[]) => {
+  w.tables.memories = memories;
+  w.tables.memory_items = memories.map((m) => photoIn(m));
+};
+
+beforeEach(() => {
+  w = ownedFilesWorld();
+  _markPostgrestBackedForTest(w.client);
+  for (const [name, id] of Object.entries(PEOPLE)) w.tokens[name] = id;
+  const ids = Object.values(PEOPLE);
+  w.tables.feature_flags = [{ flag: "stories_enabled", enabled: true }];
+  w.tables.profiles = ids.map((id) => ({
+    id, account_status: "active", role: "user", is_private: false, passport_visibility: "public", handle: id.slice(-4), name: "N",
+    avatar_url: null, cover_photo_url: null, user_account_states: [], created_at: "2026-01-01T00:00:00Z", verified: false,
+  }));
+  w.tables.user_follows = [
+    ...ids.filter((id) => id !== OWNER && id !== PEOPLE.stranger).map((id) => ({ follower_id: id, following_id: OWNER })),
+    { follower_id: OWNER, following_id: PEOPLE.friend },
+  ];
+  w.tables.close_friends = [{ owner_id: OWNER, friend_user_id: PEOPLE.closeFriend }];
+  w.tables.circle_memberships = [{ user_id: OWNER, other_id: PEOPLE.inCircle, status: "accepted", created_at: inHours(-9) }];
+  w.tables.trips = [{ id: TRIP, owner_id: OWNER, cover_url: null, created_at: inHours(-9) }];
+  const on = (who: Person, status: string, permissions: Row = {}) => ({ trip_id: TRIP, user_id: PEOPLE[who], role: "member", status, permissions });
+  w.tables.trip_members = [
+    { ...on("owner", "accepted"), role: "owner" }, on("onTrip", "accepted"), on("invitedToTrip", "invited"), on("leftTrip", "removed"),
+    on("onlyTheTripsRecord", "accepted", { access: "retained_record_only" }),
+  ];
+  w.tables.blocks = [
+    { blocker_id: OWNER, blocked_id: PEOPLE.blockedByOwner },
+    { blocker_id: PEOPLE.blockedTheOwner, blocked_id: OWNER },
+  ];
+  _setTestClient(w.client, true);
+});
+
+before(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use((req: any, _res, next) => { req.log = { info() {}, debug() {}, warn() {}, error() {} }; next(); });
+  for (const name of ["stories", "memories", "highlights", "mediaFile"]) app.use("/api", (await import(`../routes/${name}.js`)).default);
+  server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((done) => server.once("listening", () => done()));
+  base = `http://127.0.0.1:${(server.address() as any).port}/api`;
+});
+after(() => { server.closeAllConnections(); server.close(); _clearTestClient(); });
+
+async function call(who: Person, method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> {
+  const r = await fetch(base + path, {
+    method,
+    headers: { authorization: `Bearer ${who}`, "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: r.status, body: await r.json().catch(() => null) };
+}
+const filter = async (test: (who: Person) => Promise<boolean>): Promise<Person[]> => {
+  const out: Person[] = [];
+  for (const who of EVERYONE) if (await test(who)) out.push(who);
+  return out;
+};
+/** Who gets the file: by the check itself, and by the address the app asks for. */
+const whoOpens = async (path = PATH): Promise<Person[]> => {
+  _resetRateLimit(); // one person asks for more addresses here than the app lets them in a minute
+  const opens = await filter((who) => authorizeMediaAccess(w.client, PEOPLE[who], "post-media", path));
+  const signed = await filter(async (who) => Boolean((await call(who, "POST", "/media/sign", { urls: [`post-media/${path}`] })).body?.signed?.[`post-media/${path}`]));
+  assert.deepEqual(signed, opens, "an address is given to exactly those who may open the file");
+  return opens;
+};
+const pageOf = async (who: Person, path: string): Promise<any> => {
+  const r = await call(who, "GET", path);
+  assert.ok(r.status === 200 || r.status === 404, `${path} as ${who}: ${r.status} ${JSON.stringify(r.body)}`);
+  return r.status === 200 ? r.body : null;
+};
+const whoOpensStory = (s: Row) => filter(async (who) => (await pageOf(who, `/stories/${s.id}`))?.media_url === FILE);
+const whoHasStoryInFeed = (s: Row) => filter(async (who) => (await pageOf(who, "/stories/feed")).users.some((u: any) => u.stories.some((x: any) => x.id === s.id)));
+/** Who opens the memory, and finds this photo on it. */
+const whoOpensMemory = (m: Row) => filter(async (who) => JSON.stringify(await pageOf(who, `/memories/${m.id}`) ?? "").includes("evening.jpg"));
+
+/** What an audience adds to the row, and who is in it besides the owner. */
+const AUDIENCE: Record<string, { row: Row; people: Person[] }> = {
+  public: { row: {}, people: NOT_BLOCKED },
+  friends_only: { row: {}, people: ["owner", "friend"] },
+  circle_only: { row: {}, people: ["owner", "inCircle"] },
+  trip_crew: { row: { trip_id: TRIP }, people: ["owner", "onTrip"] },
+  custom: { row: { allowed_user_ids: [PEOPLE.follower, PEOPLE.stranger, PEOPLE.blockedByOwner] }, people: ["owner", "stranger", "follower"] },
+};
+const STORY_AUDIENCE = { ...AUDIENCE, close_friends: { row: { close_friends_only: true }, people: ["owner", "closeFriend"] as Person[] } };
+/** The page of a memory opens for the trip's record too, so its photo does. */
+const MEMORY_AUDIENCE = {
+  ...AUDIENCE,
+  trip_crew: { row: { trip_id: TRIP }, people: ["owner", "onTrip", "onlyTheTripsRecord"] as Person[] },
+  only_me: { row: { allowed_user_ids: [PEOPLE.friend] }, people: ["owner"] as Person[] },
+};
+
+describe("the file of a story has the audience of the story", () => {
+  for (const [visibility, { row, people }] of Object.entries(STORY_AUDIENCE)) {
+    it(`${visibility}: ${people.length === NOT_BLOCKED.length ? "everybody who is not blocked" : people.join(", ")}`, async () => {
+      const s = story({ visibility, ...row });
+      w.tables.stories = [s];
+      assert.deepEqual(await whoOpensStory(s), people, "the page");
+      assert.deepEqual(await whoOpens(), people, "the file");
+      // The feed is of the people one follows, and has nothing of one's own.
+      assert.deepEqual(await whoHasStoryInFeed(s), people.filter((p) => p !== "owner" && p !== "stranger"), "the feed");
+    });
+
+    it(`${visibility}: not the ones its owner has hidden it from`, async () => {
+      const hidden = people.find((p) => p !== "owner")!;
+      const s = story({ visibility, ...row, hidden_user_ids: [PEOPLE[hidden]] });
+      w.tables.stories = [s];
+      const rest = people.filter((p) => p !== hidden);
+      assert.deepEqual(await whoOpensStory(s), rest, "the page");
+      assert.deepEqual(await whoOpens(), rest, "the file");
+    });
+  }
+
+  it("a story that is over, deleted, removed or saved opens its file to its owner alone", async () => {
+    for (const over of [{ expires_at: inHours(-1) }, { state: "expired" }, { state: "deleted", deleted_at: inHours(-1) }, { state: "removed" }, { state: "saved" }]) {
+      const s = story({ visibility: "circle_only", ...over });
+      w.tables.stories = [s];
+      assert.deepEqual(await whoOpens(), ["owner"], JSON.stringify(over));
+      assert.deepEqual((await whoOpensStory(s)).filter((p) => p !== "owner"), [], JSON.stringify(over));
+    }
+  });
+
+  it("another person's story with this file opens nothing", async () => {
+    w.tables.stories = [story({ owner_id: PEOPLE.follower })];
+    assert.deepEqual(await whoOpens(), ["owner"]);
+  });
+});
+
+describe("the file of a memory has the audience of the memory", () => {
+  for (const [visibility, { row, people }] of Object.entries(MEMORY_AUDIENCE)) {
+    it(`${visibility}: ${people.length === NOT_BLOCKED.length ? "everybody who is not blocked" : people.join(", ")}`, async () => {
+      const m = memory({ visibility, ...row });
+      remember(m);
+      assert.deepEqual(await whoOpensMemory(m), people, "the page");
+      assert.deepEqual(await whoOpens(), people, "the file");
+    });
+
+    if (people.length > 1) it(`${visibility}: not the ones its owner has hidden it from`, async () => {
+      const hidden = people.find((p) => p !== "owner")!;
+      const m = memory({ visibility, ...row, hidden_user_ids: [PEOPLE[hidden]] });
+      remember(m);
+      const rest = people.filter((p) => p !== hidden);
+      assert.deepEqual(await whoOpensMemory(m), rest, "the page");
+      assert.deepEqual(await whoOpens(), rest, "the file");
+    });
+  }
+
+  it("a draft, an archived and a deleted memory open it to the owner alone", async () => {
+    for (const state of ["draft", "archived", "deleted"]) {
+      remember(memory({ state }));
+      assert.deepEqual(await whoOpens(), ["owner"], state);
+    }
+  });
+
+  it("a photo its owner has hidden is on nobody else's page, and its file is closed", async () => {
+    const m = memory();
+    remember(m);
+    w.tables.memory_items = [photoIn(m, { visibility: "only_me" }), photoIn(m, { media_url: `post-media/${OWNER}/morning.jpg`, position: 1 })];
+    assert.deepEqual(await whoOpensMemory(m), ["owner"]);
+    assert.deepEqual(await whoOpens(), ["owner"]);
+    assert.deepEqual(await whoOpens(`${OWNER}/morning.jpg`), NOT_BLOCKED, "the other photo of the same memory stays open");
+    // The same photo in a second memory, where it is not hidden.
+    const second = memory({ visibility: "circle_only" });
+    w.tables.memories!.push(second);
+    w.tables.memory_items!.push(photoIn(second));
+    assert.deepEqual(await whoOpens(), ["owner", "inCircle"]);
+  });
+
+  it("a photo that was taken out of the memory is closed again", async () => {
+    remember(memory());
+    assert.deepEqual(await whoOpens(), NOT_BLOCKED, "control");
+    w.tables.memory_items = [];
+    assert.deepEqual(await whoOpens(), ["owner"]);
+  });
+
+  it("another person's memory with this file opens nothing", async () => {
+    remember(memory({ owner_id: PEOPLE.follower }));
+    assert.deepEqual(await whoOpens(), ["owner"]);
+  });
+
+  it("every memory of the owner with this photo opens it for its own people", async () => {
+    remember(memory({ visibility: "only_me" }), memory({ visibility: "friends_only" }), memory({ visibility: "trip_crew", trip_id: TRIP }));
+    assert.deepEqual(await whoOpens(), ["owner", "friend", "onTrip", "onlyTheTripsRecord"]);
+  });
+
+  it("the full address of the file is the same photo", async () => {
+    const m = memory({ visibility: "circle_only" });
+    remember(m);
+    w.tables.memory_items![0]!.media_url = publicUrlFor("post-media", PATH);
+    assert.deepEqual(await whoOpens(), ["owner", "inCircle"]);
+  });
+});
+
+describe("one photo in more than one place", () => {
+  it("a story, a highlight and a memory each open it for their own people", async () => {
+    w.tables.stories = [story({ visibility: "custom", allowed_user_ids: [PEOPLE.stranger] })];
+    w.tables.highlights = [highlight({ visibility: "circle_only" })];
+    remember(memory({ visibility: "friends_only" }));
+    assert.deepEqual(await whoOpens(), ["owner", "stranger", "friend", "inCircle"]);
+  });
+
+  it("a story that is over leaves the photo to the memory, and sets no end to it", async () => {
+    for (const over of [{ expires_at: inHours(-1) }, { state: "expired", expires_at: inHours(-1) }, { state: "deleted", deleted_at: inHours(-2), expires_at: inHours(-1) }, { state: "saved" }]) {
+      w.tables.stories = [story(over)];
+      remember(memory({ visibility: "circle_only" }));
+      assert.deepEqual(await whoOpens(), ["owner", "inCircle"], JSON.stringify(over));
+      assert.equal(await mediaAccessDeadline(w.client, PEOPLE.inCircle, "post-media", PATH), null, "an address given now is not already over");
+      const forOthers = await mediaAccessDeadline(w.client, PEOPLE.follower, "post-media", PATH);
+      assert.ok(forOthers !== null, `${JSON.stringify(over)}: the memory changes nothing for somebody it is not shown to`);
+    }
+  });
+
+  it("a story a moderator removed closes the photo in the memory too", async () => {
+    w.tables.stories = [story({ state: "removed" })];
+    remember(memory());
+    assert.deepEqual(await whoOpens(), ["owner"]);
+  });
+
+  it("a memory made from a post for friends shows the photo to its own readers", async () => {
+    remember(memory({ visibility: "circle_only" }));
+    w.tables.posts = [post({ visibility: "private" })];
+    assert.deepEqual(await whoOpens(), ["owner", "inCircle"], "a post that lists the file");
+    w.tables.posts[0]!.media_urls = [];
+    w.tables.post_media = [attached(w.tables.posts[0]!)];
+    assert.deepEqual(await whoOpens(), ["owner", "inCircle"], "a post with the file attached");
+  });
+
+  it("a post that was taken down or deleted keeps the photo closed in the memory", async () => {
+    remember(memory());
+    for (const gone of [{ status: "removed" }, { deleted_at: inHours(-1) }, { post_status: "draft" }]) {
+      const p = post(gone);
+      w.tables.posts = [p];
+      w.tables.post_media = [];
+      assert.deepEqual(await whoOpens(), ["owner"], `listed: ${JSON.stringify(gone)}`);
+      p.media_urls = [];
+      w.tables.post_media = [attached(p)];
+      assert.deepEqual(await whoOpens(), ["owner"], `attached: ${JSON.stringify(gone)}`);
+    }
+  });
+
+  it("the owner keeps the photo of a story deleted long ago while it is in one of their memories", async () => {
+    w.tables.stories = [story({ state: "deleted", deleted_at: inHours(-24 * 400), expires_at: inHours(-24 * 401) })];
+    assert.deepEqual(await whoOpens(), [], "control: without a memory it is gone for the owner too");
+    for (const state of ["draft", "published", "archived"]) {
+      remember(memory({ state, visibility: "only_me" }));
+      assert.deepEqual(await whoOpens(), ["owner"], state);
+    }
+    remember(memory({ state: "deleted" }));
+    assert.deepEqual(await whoOpens(), [], "a deleted memory keeps nothing");
+  });
+});
+
+describe("a read that fails", () => {
+  const down = { code: "57014", message: "statement timeout" };
+
+  it("opens no story: neither its page nor its file", async () => {
+    const needs: Record<string, string> = { friends_only: "user_follows", circle_only: "circle_memberships", trip_crew: "trip_members", close_friends: "close_friends" };
+    for (const [visibility, table] of Object.entries(needs)) {
+      const s = story({ visibility, ...STORY_AUDIENCE[visibility as keyof typeof STORY_AUDIENCE].row });
+      w.tables.stories = [s];
+      w.readErrors[table] = down;
+      assert.deepEqual(await whoOpensStory(s), ["owner"], `${table}: the page`);
+      assert.deepEqual(await whoOpens(), ["owner"], `${table}: the file`);
+      delete w.readErrors[table];
+    }
+  });
+
+  it("opens no memory: neither its page nor its file", async () => {
+    const needs: Record<string, string> = { friends_only: "user_follows", circle_only: "circle_memberships", trip_crew: "trip_members" };
+    for (const [visibility, table] of Object.entries(needs)) {
+      const m = memory({ visibility, ...AUDIENCE[visibility]!.row });
+      remember(m);
+      w.readErrors[table] = down;
+      assert.deepEqual(await whoOpensMemory(m), ["owner"], `${table}: the page`);
+      assert.deepEqual(await whoOpens(), ["owner"], `${table}: the file`);
+      delete w.readErrors[table];
+    }
+    remember(memory());
+    w.readErrors.memory_items = down;
+    assert.deepEqual(await whoOpens(), ["owner"], "the photos themselves");
+  });
+});

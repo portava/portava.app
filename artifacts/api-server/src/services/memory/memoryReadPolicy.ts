@@ -85,7 +85,7 @@ export type MemoryReadSurface = "single" | "profile" | "trip" | "public_feed" | 
  * Spec v1 §23 `canReadMemory(userId, memoryId, surface)`.
  *
  * Determines whether `viewerId` can read a memory row given raw DB data, ON THE
- * NAMED SURFACE. Always returns true for the owner.
+ * NAMED SURFACE. Always returns true for the owner. For everybody else the owner's account decides too (lib/contentOwnerAccounts.ts); a list asks for all its owners at once and passes the answer as `owners`.
  */
 export async function canReadMemory(
   sc: any,
@@ -93,7 +93,7 @@ export async function canReadMemory(
   viewerId: string | null,
   surface: MemoryReadSurface,
   pageRelationships?: Map<string, Promise<boolean>>,
-  recapCrew?: { tripId: string; ids: ReadonlySet<string> },
+  recapCrew?: { tripId: string; ids: ReadonlySet<string> }, owners?: Pick<AskedOwners, "isOpen">,
 ): Promise<boolean> {
   if (viewerId === memory.owner_id) return true;
   if (memory.state !== "published") return false;
@@ -101,7 +101,7 @@ export async function canReadMemory(
   const vis: MemoryVisibility = memory.visibility ?? "only_me";
 
   if (vis === "only_me") return false;
-
+  if (owners ? !owners.isOpen(memory.owner_id) : (await refusedOwners(sc, viewerId, [memory.owner_id], undefined, `memory, ${surface}`)).size > 0) return false; // banned, suspended, deactivated, leaving, or unreadable
   // The public surface admits exactly one visibility class, before any
   // relationship is consulted. Everything below this line is the addressed-read
   // ladder and must not run for the feed.
@@ -324,13 +324,13 @@ export async function blockedAmong(
 export async function canCompassReadMemory(
   sc: any,
   memory: any,
-  viewerId: string,
+  viewerId: string, owners?: AskedOwners,
 ): Promise<boolean> {
   const ownerId = memory?.owner_id as string | null | undefined;
   if (typeof ownerId === "string" && ownerId !== viewerId) {
     if (await isBlocked(sc, viewerId, ownerId)) return false;
   }
-  return canReadMemory(sc, memory, viewerId, "compass");
+  return canReadMemory(sc, memory, viewerId, "compass", undefined, undefined, owners);
 }
 
 /* ============================================================================
@@ -442,3 +442,5 @@ export async function canPublishMemory(
 
   return { ok: true, audience: vis };
 }
+
+import { refusedOwners, type AskedOwners } from "../../lib/contentOwnerAccounts.js";

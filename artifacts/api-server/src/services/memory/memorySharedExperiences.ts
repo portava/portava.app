@@ -255,7 +255,7 @@ export async function readSharedExperienceForMemory(
     if (lm.error || !Array.isArray(lm.data)) return fail("unavailable", `memories: ${lm.error?.message ?? "no row array"}`);
     for (const m of lm.data as any[]) linkedRows.set(String(m.id), m);
   }
-  const readable = async (row: any): Promise<boolean> => (row ? canReadMemory(sc, row, input.viewerId, "single") : false);
+  const owners = await askOwners(sc, input.viewerId, [hostId, ...[...linkedRows.values()].map((m) => String(m.owner_id))], undefined, "shared experience"); const readable = async (row: any): Promise<boolean> => (row ? canReadMemory(sc, row, input.viewerId, "single", undefined, undefined, owners) : false);
 
   const pendingIds = viewerIsHost ? (invs.data as any[]).filter((i) => i.status === "pending").map((i) => String(i.invitee_id)) : [];
   let invitableIds: string[] = [];
@@ -322,11 +322,11 @@ export async function listMyInvitations(sc: any, viewerId: string): Promise<Shar
   const byId = new Map((mems.data as any[]).map((m) => [String(m.id), m]));
   const people = await readPeople(sc, [...new Set(kept.map((r) => String(r.host_id)))]);
   if (!people.ok) return people;
-  const out: InvitationView[] = [];
+  const out: InvitationView[] = []; const owners = await askOwners(sc, viewerId, (mems.data as any[]).map((m) => String(m.owner_id)), undefined, "shared experience invitations");
   for (const r of kept) {
     const m = byId.get(String(r.host_memory_id));
     if (!m || m.state === "deleted" || m.state === "removed") continue;
-    const canSee = await canReadMemory(sc, m, viewerId, "single");
+    const canSee = await canReadMemory(sc, m, viewerId, "single", undefined, undefined, owners);
     out.push({
       invitationId: String(r.id),
       host: people.value.get(String(r.host_id)) ?? { userId: String(r.host_id), name: null, handle: null, avatarUrl: null },
@@ -394,3 +394,5 @@ export async function listMyExits(sc: any, viewerId: string): Promise<SharedResu
   out.hosting = [...hosted].map((hostMemoryId) => ({ hostMemoryId }));
   return { ok: true, value: out };
 }
+
+import { askOwners } from "../../lib/contentOwnerAccounts.js";

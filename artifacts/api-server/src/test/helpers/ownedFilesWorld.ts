@@ -32,6 +32,9 @@ export interface OwnedFilesWorld {
 /** A one-pixel PNG. */
 const PICTURE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 
+/** The parents a list may ask for beside its rows, `parent!inner(columns)`, with the column that names them. */
+const PARENT_KEY: Record<string, string> = { memories: "memory_id" };
+
 const asText = (v: unknown): string => (typeof v === "boolean" ? String(v) : String(v ?? ""));
 
 function listOf(raw: string): string[] {
@@ -53,7 +56,7 @@ function test(col: string, expr: string): (r: Row) => boolean {
   if (expr.startsWith("not.")) { const inner = test(col, expr.slice(4)); return (r) => !inner(r); }
   const dot = expr.indexOf("."), op = expr.slice(0, dot);
   const raw = expr.slice(dot + 1);
-  const get = (r: Row) => col.split(/->>?/).reduce<any>((v, k) => v?.[k], r);
+  const get = (r: Row) => col.split(/->>?|\./).reduce<any>((v, k) => v?.[k], r);
   const has = (r: Row) => get(r) !== null && get(r) !== undefined;
   switch (op) {
     case "eq": return (r) => has(r) && asText(get(r)) === raw;
@@ -142,7 +145,14 @@ export function ownedFilesWorld(): OwnedFilesWorld {
       if (["select", "order", "limit", "offset", "on_conflict", "columns"].includes(k)) continue;
       filters.push(k === "or" ? anyOf(v) : test(k, v));
     }
-    const hit = () => rows.filter((r) => filters.every((f) => f(r)));
+    // An inner join, as PostgREST makes it: a row without its parent is not in the answer, and `parent.column` can be filtered on.
+    const asked = url.searchParams.get("select") ?? "*";
+    const parents = [...asked.matchAll(/(\w+)!inner\(([\w,]*)\)/g)].filter(([, name]) => name! in PARENT_KEY).map(([text, name, cols]) => ({ text: text!, name: name!, cols: cols!.split(",") }));
+    const joined = method === "GET" || method === "HEAD" ? parents.reduce((list, { name }) => list.flatMap((r) => {
+      const parent = (tables[name] ?? []).find((p) => p.id === r[PARENT_KEY[name]!]);
+      return parent ? [{ ...r, [name]: parent }] : [];
+    }), rows) : rows;
+    const hit = () => joined.filter((r) => filters.every((f) => f(r)));
     const answer = (out: Row[], status: number) => {
       if (!(headers["accept"] ?? "").includes("vnd.pgrst.object")) return reply(out, status);
       return out.length === 1 ? reply(out[0], status) : reply({ code: "PGRST116", message: "not one row", details: `The result contains ${out.length} rows` }, 406);
@@ -164,8 +174,9 @@ export function ownedFilesWorld(): OwnedFilesWorld {
       const limit = url.searchParams.get("limit");
       out = out.slice(offset, limit === null ? undefined : offset + Number(limit));
       // Only the columns that were asked for come back, so a query that forgets one does not get it here either. A list with an embed or a rename is left whole.
-      const asked = url.searchParams.get("select") ?? "*";
-      if (/^\w+(,\w+)*$/.test(asked)) out = out.map((r) => Object.fromEntries(asked.split(",").filter((c) => c in r).map((c) => [c, r[c]])));
+      const only = (r: Row, cols: string[]): Row => Object.fromEntries(cols.filter((c) => c in r).map((c) => [c, r[c]]));
+      const plainly = parents.reduce((text, p) => text.replace(p.text, p.name), asked);
+      if (/^\w+(,\w+)*$/.test(plainly)) out = out.map((r) => ({ ...only(r, plainly.split(",")), ...Object.fromEntries(parents.map((p) => [p.name, only(r[p.name], p.cols)])) }));
       const answered = answer(out, 200);
       if (prefer.includes("count=exact")) answered.headers.set("content-range", `${out.length ? `${offset}-${offset + out.length - 1}` : "*"}/${found}`);
       return method === "HEAD" ? new Response(null, answered) : answered;

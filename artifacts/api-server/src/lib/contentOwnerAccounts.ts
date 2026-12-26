@@ -1,24 +1,27 @@
 /**
- * Whose highlights are closed to other people because of the owner's account.
+ * Whose highlights, stories and memories are closed to other people because of
+ * the owner's account.
  *
  * What somebody published who is now banned, suspended, deactivated or on the
  * way out is shown to nobody else, at any door: the lists, the page, the
- * actions, the preview in a collection, the card in a chat. It is the state of
- * NOW, read each time and written nowhere, so a highlight is back by itself
- * when the restriction ends.
+ * actions, the picture, the preview in a collection, the card in a chat. It is
+ * the state of NOW, read each time and written nowhere, so everything is back
+ * by itself when the restriction ends.
  *
  * The rule is the one of `resolveAccountRestriction` (lib/accountStateGate.ts),
  * over the same select, for all owners of a page in one read. Posts ask the
  * same in lib/postAuthorAudience.ts and add the private-profile rule there;
- * highlights have an audience of their own and do not take that rule.
+ * highlights, stories and memories have an audience of their own and do not
+ * take that rule.
  *
- * AN ACCOUNT THAT CANNOT BE READ closes the highlights it decides, and only
- * those, and is logged: "not read" is never "no ban". On the real database that
- * includes an owner who is missing from the answer, which the foreign key of
- * `highlights.owner_id` makes impossible. Only an injected test double, which
+ * AN ACCOUNT THAT CANNOT BE READ closes what it decides, and only that, and is
+ * logged: "not read" is never "no ban". On the real database that includes an
+ * owner who is missing from the answer, which the foreign key of each
+ * `owner_id` makes impossible. Only an injected test double, which
  * lib/supabase.ts never records, may leave the profile or its restrictions out.
  *
- * The caller is never asked about: an owner keeps seeing their own.
+ * The caller is never asked about: an owner keeps seeing their own. `null` is a
+ * reader who is not signed in.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ACCOUNT_STATE_GATE_SELECT, pickRestriction } from "./accountStateGate.js";
@@ -26,7 +29,7 @@ import { BLOCK_AMONG_CHUNK } from "./exclusionSet.js";
 import { logger } from "./logger.js";
 import { isPostgrestBackedClient } from "./supabase.js";
 
-export type HighlightOwnerRefusal =
+export type OwnerRefusal =
   | "owner_unreadable" // the account could not be read — withheld
   | "owner_inactive";  // banned, suspended, deactivated, or being deleted
 
@@ -47,7 +50,7 @@ async function readAccounts(
   }
 }
 
-function refusalOf(account: AccountRow | undefined, realDatabase: boolean, nowMs: number): HighlightOwnerRefusal | null {
+function refusalOf(account: AccountRow | undefined, realDatabase: boolean, nowMs: number): OwnerRefusal | null {
   if (!account) return realDatabase ? "owner_unreadable" : null;
   if ((account.account_status ?? "active") !== "active") return "owner_inactive";
   const states = account.user_account_states;
@@ -57,16 +60,16 @@ function refusalOf(account: AccountRow | undefined, realDatabase: boolean, nowMs
 }
 
 /**
- * The owners among `ownerIds` whose highlights `viewerId` may not see, and why.
+ * The owners among `ownerIds` whose content `viewerId` may not see, and why.
  * An owner who is not in the answer is fine.
  *
  * One read for a page. Past BLOCK_AMONG_CHUNK owners it is one per that many, so
  * that no list outgrows a URL and no answer is cut at the server's row limit.
  */
-export async function refusedHighlightOwners(
-  sc: SupabaseClient | null, viewerId: string, ownerIds: readonly string[], log: Log | undefined, where: string,
-): Promise<ReadonlyMap<string, HighlightOwnerRefusal>> {
-  const refused = new Map<string, HighlightOwnerRefusal>();
+export async function refusedOwners(
+  sc: SupabaseClient | null, viewerId: string | null, ownerIds: readonly string[], log: Log | undefined, where: string,
+): Promise<ReadonlyMap<string, OwnerRefusal>> {
+  const refused = new Map<string, OwnerRefusal>();
   const owners = [...new Set(ownerIds)].filter((id) => id !== viewerId);
   const parts: string[][] = [];
   for (let i = 0; i < owners.length; i += BLOCK_AMONG_CHUNK) parts.push(owners.slice(i, i + BLOCK_AMONG_CHUNK));
@@ -85,7 +88,7 @@ export async function refusedHighlightOwners(
 
   const unreadable = [...refused.values()].filter((r) => r === "owner_unreadable").length;
   if (unreadable > 0) {
-    (log ?? logger).error({ err: reason, owners: unreadable, where }, "highlights: the account of an owner could not be read — their highlights are withheld");
+    (log ?? logger).error({ err: reason, owners: unreadable, where }, "the account of an owner could not be read — what they published is withheld");
   }
   return refused;
 }
@@ -94,6 +97,32 @@ export async function refusedHighlightOwners(
 export async function withoutRefusedOwners<T extends { owner_id: string }>(
   sc: SupabaseClient | null, viewerId: string, rows: T[], log: Log | undefined, where: string,
 ): Promise<T[]> {
-  const refused = await refusedHighlightOwners(sc, viewerId, rows.map((r) => r.owner_id), log, where);
+  const refused = await refusedOwners(sc, viewerId, rows.map((r) => r.owner_id), log, where);
   return refused.size === 0 ? rows : rows.filter((r) => !refused.has(r.owner_id));
+}
+
+/**
+ * One page's owners, asked together, for a rule that judges row by row.
+ *
+ * `isOpen` is true for the caller and for an owner who was asked about and is
+ * not refused. An owner nobody asked about is closed, so a page that forgets
+ * one shows too little and never too much.
+ */
+export interface AskedOwners {
+  readonly refused: ReadonlyMap<string, OwnerRefusal>;
+  /** At least one account could not be read: the page cannot say "there is nothing". */
+  readonly unreadable: boolean;
+  isOpen(ownerId: string): boolean;
+}
+
+export async function askOwners(
+  sc: SupabaseClient | null, viewerId: string | null, ownerIds: readonly string[], log: Log | undefined, where: string,
+): Promise<AskedOwners> {
+  const refused = await refusedOwners(sc, viewerId, ownerIds, log, where);
+  const asked = new Set(ownerIds);
+  return {
+    refused,
+    unreadable: [...refused.values()].includes("owner_unreadable"),
+    isOpen: (ownerId) => ownerId === viewerId || (asked.has(ownerId) && !refused.has(ownerId)),
+  };
 }
