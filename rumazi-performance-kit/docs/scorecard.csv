@@ -1,0 +1,11 @@
+journey,cohort,cache_state,metric,baseline_commit,candidate_commit,baseline_value,candidate_value,unit,sample_count,error_count,timeout_count,confidence_interval,budget,evidence_path,status
+cold_launch,TO_DEFINE,TO_DEFINE,useful_content_p95,,,,,ms,,,,,,,NOT_RUN
+warm_tab,TO_DEFINE,TO_DEFINE,useful_cached_content_p95,,,,,ms,,,,,,,NOT_RUN
+wall,TO_DEFINE,TO_DEFINE,first_page_p95,,,,,ms,,,,,,,NOT_RUN
+discovery,TO_DEFINE,TO_DEFINE,correct_results_p95,,,,,ms,,,,,,,NOT_RUN
+map,TO_DEFINE,TO_DEFINE,cold_entry_p95,,,,,ms,,,,,,,NOT_RUN
+map,TO_DEFINE,TO_DEFINE,slow_frame_rate,,,,,fraction,,,,,,,NOT_RUN
+trips,TO_DEFINE,TO_DEFINE,durable_save_p95,,,,,ms,,,,,,,NOT_RUN
+telegraph,TO_DEFINE,TO_DEFINE,durable_ack_p95,,,,,ms,,,,,,,NOT_RUN
+compass,TO_DEFINE,TO_DEFINE,complete_grounded_answer_p95,,,,,ms,,,,,,,NOT_RUN
+delivery_workflow,TO_DEFINE,TO_DEFINE,ready_to_accepted_change,,,,,minutes,,,,,,,NOT_RUN
