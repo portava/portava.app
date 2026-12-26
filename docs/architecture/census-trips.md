@@ -10518,9 +10518,9 @@ On 2026-10-12 the owner ruled on this PR (#691), verbatim:
 > * Restore the permissions removed by the appealed decision. Never restart location sharing automatically; ended trips
 >   restore retained-record access only.
 
-Now `artifacts/api-server/src/services/appeals/resolveAppeal.ts:410#return restoreTripMembershipOnAppeal(sc, appeal);`
+Now `artifacts/api-server/src/services/appeals/resolveAppeal.ts:412#return restoreTripMembershipOnAppeal(sc, appeal);`
 hands an absent member to
-`artifacts/api-server/src/services/appeals/resolveAppeal.ts:577#async function restoreTripMembershipOnAppeal(`, which:
+`artifacts/api-server/src/services/appeals/resolveAppeal.ts:579#async function restoreTripMembershipOnAppeal(`, which:
 checks that the approving moderator is an admin (fail closed); recovers the role at removal from the kernel's
 append-only ledger and reads the trip's status (`planAppealRestoration`: a live trip gets back its membership, an ended
 trip gets back its retained record only, live sharing is never restored); then sends ONE
@@ -10542,7 +10542,7 @@ and
 
 **Crew full (ruling bullet 3).** The kernel's insert meets 0115's cap and answers `TRIP_PARTICIPANT_CAPACITY_REACHED`
 inside its transaction: no row, no event, no receipt, nobody displaced. That is no longer a noop that calls the cap
-undecided. `artifacts/api-server/src/services/appeals/resolveAppeal.ts:632#if (r.reason === "TRIP_PARTICIPANT_CAPACITY_REACHED") {`
+undecided. `artifacts/api-server/src/services/appeals/resolveAppeal.ts:634#if (r.reason === "TRIP_PARTICIPANT_CAPACITY_REACHED") {`
 returns `crewFullPending`: the appeal is **upheld** (`approved`), the reversal is `restore_pending_crew_full` with
 `restored:false`, and `pending` carries the code `crew_full`, an operator message ("The trip's crew is full … An upheld
 appeal does not override the crew cap and no one was removed to make room"), an appellant sentence used in the approval
@@ -10568,7 +10568,7 @@ What happens on each other refusal:
   off, there is no command, the ledger can't be read, the actor is not an admin, or the kernel is unavailable (ruling
   bullet 1: "affected appeals remain pending until those prerequisites are ready"). If 3979 is unapplied, the
   installed kernel refuses the type
-  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:639#r.reason === "TRIP_COMMAND_UNKNOWN_TYPE"`)
+  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:641#r.reason === "TRIP_COMMAND_UNKNOWN_TYPE"`)
   before it touches any row, so nothing is written and the moderator is told that 3979 is missing.
 - **The appeal resolves with `restored:false` (deferred) and goes to the operator queue** when no retry can help: no
   removal is on the ledger, the role was never recorded, a later removal exists, or the trip status is unknown.
@@ -12013,12 +12013,13 @@ The rule is unchanged and has one home: `isLiveTripMember` for one person (`arti
 - **The meeting place itself** (`artifacts/api-server/src/routes/geofence.ts:336#/trips/:tripId/geofence`): it is part of the trip's plan, which is the record.
 - **The trip's map without its crew** (`artifacts/api-server/src/server/trips/readRoutes/tripMapProjection.ts:91#await requireTripMember(sc, tripId, user.id)`): plans, stays and routes are the record.
 
-**Not part of this change:** where the crew say they are (`artifacts/api-server/src/routes/tripPresence.ts:101#/trips/:tripId/presence`). It follows together with the question who may open a file that is used more than once.
+**Where the crew say they are** (`artifacts/api-server/src/routes/tripPresence.ts:101#/trips/:tripId/presence`) followed on the same day: with only the record somebody still reads what they reported themselves, sees nobody else, and is seen by nobody else (`artifacts/api-server/src/test/tripRetainedRecordAudience.test.ts`). The database's own rules count an accepted row still; the change is prepared, has no number and is applied nowhere (`docs/qualification/trip-record-audience-20261226.md`).
 
 **Found while testing, and still open.** The trip's safety page (`artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:872#/trips/:tripId/safety`) tells a restored record which of the crew is on the way home with a Safe Return, where somebody who left gets 403. It also decides whose call for help the crew hears of. That is a decision about safety and was not made here.
 
 **Proof.** `artifacts/api-server/src/test/tripRecordLiveViews.test.ts` asks each door as the organizer, as one of the crew, as somebody who left, as the restored person, as the restored person with a full place, as an organizer with only a record, and as one of the crew while the places cannot be read. For a write it reads the stored rows afterwards, for a notice the rows of the person who is or is not told, and for a call who is still in the room. On the code before this change 16 of the 22 cases about the four views fail; the other six say what stays possible, and what was refused already. Each changed place was then broken on its own (the rule dropped, the column not asked for, the old question put back, an act that must stay possible refused): 35 of 35 were caught there, and 32 of 32 on the crew map, the live shares and the attendance.
 
+- NOT-GRADED: artifacts/api-server/src/test/tripRetainedRecordAudience.test.ts — the suite of the same rule over the real routes; no row's verdict rests on it.
 - NOT-GRADED: artifacts/api-server/src/test/tripRecordLiveViews.test.ts — the suite of this section; no row's verdict rests on it.
 - NOT-GRADED: artifacts/api-server/src/lib/calls/callGatewayAdapter.ts — calls are graded by the Telegraph census; cited for the question about a trip.
 - NOT-GRADED: artifacts/api-server/src/lib/calls/callSignaling.ts — calls are graded by the Telegraph census; cited for who is told.

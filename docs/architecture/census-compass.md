@@ -5018,7 +5018,7 @@ Every row a tool matches, scores or returns now goes through
 - A withheld place is described as withheld, not as absent
   (`artifacts/api-server/src/compass/MemoryCompassTools.ts:297#const unplaced = row?.place_withheld === true`).
 
-Tests: `artifacts/api-server/src/test/memoryCompassTools.test.ts:775#describe("§10 — the owner's location-precision rung reaches the Compass Memory tools"`
+Tests: `artifacts/api-server/src/test/memoryCompassTools.test.ts:781#describe("§10 — the owner's location-precision rung reaches the Compass Memory tools"`
 (10 cases, 52/52). Six mutations, each red, then restored:
 
 | mutation | result |
@@ -5165,7 +5165,7 @@ These ids now follow the rung
 - **Unchanged:** the owner's own Memory is unchanged. `trip_id` is left as it was, because every trip read
   behind it is membership-gated.
 
-Tests: `artifacts/api-server/src/test/memoryCompassTools.test.ts:863#describe("venue ids`
+Tests: `artifacts/api-server/src/test/memoryCompassTools.test.ts:869#describe("venue ids`
 (5 cases, 57/57). Five mutations, each red, then restored:
 
 | mutation | result |
@@ -5195,7 +5195,7 @@ None.
   (`artifacts/api-server/src/compass/MemoryCompassTools.ts:201#const cityAllowed = rung !== "country" && rung !== "hidden";`).
   It is kept down to the `city` rung, and withheld at `country`, at `hidden` and whenever the gate is
   unreadable
-  (`artifacts/api-server/src/test/memoryCompassTools.test.ts:903#it("the trip id is a CITY fact`).
+  (`artifacts/api-server/src/test/memoryCompassTools.test.ts:909#it("the trip id is a CITY fact`).
 - **The timer guard reads what it can, and counts everything else as mocking all timers** (F2).
   Comments are stripped first. An `apis` value that is not a list of string or template literals, or an
   object containing a spread, counts as "all". `.enable` is found after a newline, through bracket access
@@ -5424,10 +5424,10 @@ during a store outage. That is the path L3-FC-2 accepted.
   kept another person's row whose rung withholds the trip (§49), so list membership answered what the id
   withheld. It now drops that row
   (`artifacts/api-server/src/compass/MemoryCompassTools.ts:667#if (shown?.owner_id !== viewerId && shown?.trip_id !== tripId) continue;`;
-  `artifacts/api-server/src/test/memoryCompassTools.test.ts:937#under an unreadable gate and on a failed rung read`).
+  `artifacts/api-server/src/test/memoryCompassTools.test.ts:943#under an unreadable gate and on a failed rung read`).
 - **F5 — the trip rule without a catalog place.** The new cases build on a Memory with a trip and no
   place, which kills the verifier's surviving mutant
-  (`artifacts/api-server/src/test/memoryCompassTools.test.ts:958#it("F5: with no catalog place`).
+  (`artifacts/api-server/src/test/memoryCompassTools.test.ts:964#it("F5: with no catalog place`).
 - **F4 — the timer guard parses instead of scanning.** §49's "reads what it can, and counts everything
   else as mocking all timers" was not true of regex literals or destructuring. The guard now walks
   TypeScript's syntax tree; anything it cannot read exactly — a use of a timers object it does not know,

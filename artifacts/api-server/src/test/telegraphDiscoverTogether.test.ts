@@ -49,6 +49,8 @@ interface State {
   bobLeftTrip?: boolean;
   /** The VIEWER's own crew row is removed, while they stay on the thread roster. */
   aliceLeftTrip?: boolean;
+  /** Whose place came back only as the record of an ended trip. */
+  recordOnly?: string;
   availabilityError?: boolean;
   tripMembersError?: boolean;
   planStartsAt?: string;
@@ -57,6 +59,7 @@ interface State {
 }
 
 function makeClient(state: State = {}) {
+  const permissionsOf = (who: string) => (state.recordOnly === who ? { access: "retained_record_only" } : {});
   const db: Record<string, any[]> = {
     feature_flags: [{ flag: "open_to_plans_windows_enabled", enabled: false }],
     message_threads: [
@@ -70,8 +73,8 @@ function makeClient(state: State = {}) {
       { thread_id: DM_THREAD, user_id: BOB, left_at: null },
     ],
     trip_members: [
-      ...(state.aliceLeftTrip ? [] : [{ trip_id: TRIP, user_id: ALICE, role: "member", status: "accepted" }]),
-      ...(state.bobLeftTrip ? [] : [{ trip_id: TRIP, user_id: BOB, role: "member", status: "accepted" }]),
+      ...(state.aliceLeftTrip ? [] : [{ trip_id: TRIP, user_id: ALICE, role: "member", status: "accepted", permissions: permissionsOf(ALICE) }]),
+      ...(state.bobLeftTrip ? [] : [{ trip_id: TRIP, user_id: BOB, role: "member", status: "accepted", permissions: permissionsOf(BOB) }]),
     ],
     trips: [{ id: TRIP, owner_id: "someone-else", title: "Lisbon", start_date: null, end_date: null }],
     quick_availability_status: [...(state.quick ?? [])],
@@ -276,6 +279,21 @@ describe("§20 Discover Together — a set from availability, time and context",
       false,
       "somebody who has left the trip must not be able to read the crew's availability through its thread",
     );
+  });
+
+  it("a place given back only as the RECORD of an ended trip counts for neither side", async () => {
+    const quick = [ALICE, BOB].map((user_id) => ({ user_id, status: "free_now", expires_at: hr(4) }));
+    const ask = async (recordOnly?: string) => {
+      _setTestClient(makeClient({ quick, recordOnly }), true);
+      const r = await get(`/threads/${TRIP_THREAD}/discover-together`, ALICE);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      return r.body.inputs.availability;
+    };
+    const own = await ask(ALICE);
+    assert.equal(own.entitled, false, "she holds only the record");
+    assert.deepEqual(own.availableParticipantIds, []);
+    assert.deepEqual((await ask(BOB)).availableParticipantIds, [ALICE], "he holds only the record");
+    assert.deepEqual((await ask()).availableParticipantIds, [ALICE, BOB], "control: both are on the trip");
   });
 
   it("an EXPIRED availability row is not somebody who is free", async () => {

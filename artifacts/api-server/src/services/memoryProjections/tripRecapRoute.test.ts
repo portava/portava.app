@@ -242,6 +242,17 @@ describe("GET /trips/:tripId/memories/recap — §18 TripMemoryProjection, consu
     } finally { await app.close(); }
   });
 
+  it("refuses somebody whose place on the trip is only a restored record", async () => {
+    const state = baseState();
+    const app = await startApp(state);
+    try {
+      assert.equal((await get(app.baseUrl, RECAP, "crew-tok")).status, 200, "control: a full place");
+      state.trip_members[1].permissions = { access: "retained_record_only" };
+      state.memories.push(mem("m-public", { visibility: "public" })); // so that there would be something to show
+      assert.equal((await get(app.baseUrl, RECAP, "crew-tok")).status, 404);
+    } finally { await app.close(); }
+  });
+
   it("refuses a crew member the trip owner has blocked", async () => {
     const state = baseState();
     state.blocks = [{ blocker_id: OWNER, blocked_id: CREW }];

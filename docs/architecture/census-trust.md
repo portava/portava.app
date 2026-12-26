@@ -1263,7 +1263,7 @@ not own; see §14.7).
 | TV-6b | W | **OWNER (TV-6a) → then this lane, one session.** The code is written for both vendors, so the choice no longer gates the code. Settled by: a sandbox transcript showing session→hosted flow→signed webhook→`verified` row→`profiles.verification_level` set, which also proves the payload mapping this pass could not; then adding the chosen name to `services/identityVerification/readiness.ts:67#const IMPLEMENTED_PROVIDERS = new Set<string>(["mock"]);`; then the staging flip. **What would turn it red:** a sandbox run in which any documented field this lane guessed — Stripe `verified_outputs.address.country` or `last_error.code`, Persona `attributes.status`, `birthdate`, `country-code`, or the `included[]` check names — is not where it was assumed. That is a likely outcome and is the honest reason this is `W`. |
 | TV-7c | NB | **CLIENT LANE.** Settled by a privacy-policy surface existing at all — re-searched at this tree, `travel-buddy-standalone/app` and `src` contain no privacy-policy screen, route or link, and `app/settings/index.tsx` mentions neither identity verification nor a government-ID check. The four matches a search returns are prose inside Passport QR comments. Content is available: invariants 1–5 plus §14.3's inventory. |
 | TRV2-08 | NB | **OWNER — D-RESTRICTION-REACH**, then four lanes. A product scope decision, not a wiring task: *which* Compass, Discovery, social and booking actions must refuse a restricted user? Re-confirmed at this tree — `getRestrictionState` still has exactly five non-Trust callers (messaging, calls, hosting, crew live-share, and a Passport PROJECTION that is display, not a gate); `src/compass/` and `routes/discovery*.ts` contain no call. A restricted user is still recommended, discovered and bookable. |
-| TRV2-10 | CV | **OWNER — D-REVERSAL.** Not verifiable, because correctness is defined by "the **defined** policy" and none is defined. The three mechanisms, each measured at this tree: (a) admin revocation clears `verification_level` and explicitly does NOT reverse the `identity_verified` +10, with `routes/admin.ts` naming D-REVERSAL as the reason; (b) an upheld appeal emits `appeal_approved` (+2 community_value) at `services/appeals/resolveAppeal.ts:288#eventType:  "appeal_approved",` — it ADDS a small positive and reverses nothing, which is a different mechanism from `revokeModerationTrustConsequences`; (c) account deletion destroys trust evidence by FK cascade while `AccountDeletionService` names no trust table. Settled by answering, for each of revocation / upheld appeal / deletion: does the derived effect reverse, decay, or persist — and if it reverses, by a counter-event or by deleting the original? Plus: how long does derived evidence about an erased subject survive, and is the plan's 90-day verification-record value the answer for Trust evidence too, or not? **The load-bearing half of (a) is now a MEASUREMENT, not a reading**: `test/trust-integration.test.ts`, `D-REVERSAL: revocation reverses moderation consequences and nothing else`, asserts that `revokeModerationTrustConsequences` dismisses the moderation-sourced finding and leaves an `identity_verified` award at `applied`, because it selects on `source_type = 'moderation'` and the award's source type is `identity_verification`. So the two halves of "verified" — the displayed level and the trust award — come apart on revocation, by construction rather than by oversight, and the assertion goes red if that scope silently changes. Mutations: V1 (drop the `source_type` filter) **65/2 RED**; V2 (lift caps by user instead of by source event) **66/1 RED**. |
+| TRV2-10 | CV | **OWNER — D-REVERSAL.** Not verifiable, because correctness is defined by "the **defined** policy" and none is defined. The three mechanisms, each measured at this tree: (a) admin revocation clears `verification_level` and explicitly does NOT reverse the `identity_verified` +10, with `routes/admin.ts` naming D-REVERSAL as the reason; (b) an upheld appeal emits `appeal_approved` (+2 community_value) at `services/appeals/resolveAppeal.ts:290#eventType:  "appeal_approved",` — it ADDS a small positive and reverses nothing, which is a different mechanism from `revokeModerationTrustConsequences`; (c) account deletion destroys trust evidence by FK cascade while `AccountDeletionService` names no trust table. Settled by answering, for each of revocation / upheld appeal / deletion: does the derived effect reverse, decay, or persist — and if it reverses, by a counter-event or by deleting the original? Plus: how long does derived evidence about an erased subject survive, and is the plan's 90-day verification-record value the answer for Trust evidence too, or not? **The load-bearing half of (a) is now a MEASUREMENT, not a reading**: `test/trust-integration.test.ts`, `D-REVERSAL: revocation reverses moderation consequences and nothing else`, asserts that `revokeModerationTrustConsequences` dismisses the moderation-sourced finding and leaves an `identity_verified` award at `applied`, because it selects on `source_type = 'moderation'` and the award's source type is `identity_verification`. So the two halves of "verified" — the displayed level and the trust award — come apart on revocation, by construction rather than by oversight, and the assertion goes red if that scope silently changes. Mutations: V1 (drop the `source_type` filter) **65/2 RED**; V2 (lift caps by user instead of by source event) **66/1 RED**. |
 
 ### 14.7 Cross-lane requests
 
@@ -4071,7 +4071,7 @@ read or written; migration 3932 is written and applied nowhere. Lead rulings are
    and the appeal path. The moderator's free text is never sent. An unreadable table answers 503, never an
    empty list. `POST /api/appeals` accepts the new target only for the caller's own active restriction.
    Approval lifts exactly that restriction
-   (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:519#case "trust_restriction": {`), the
+   (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:521#case "trust_restriction": {`), the
    owner's restoration ruling. The mobile Appeals screen (reached from Settings) lists them, with an
    "Appeal this restriction" action.
    Proof: `artifacts/api-server/src/test/appealTrustRestriction.test.ts:170#describe("GET /appeals/me/restrictions`
@@ -4127,7 +4127,7 @@ flag writers (F9) are not rows of this census. They are recorded in the lane rep
    and in the N-1 lists for all five doors. `&&` → `||` turns 7 red.
 3. **§37 item 5, "Approval lifts exactly that restriction": exact, but it was unattributed.** The lift now records
    the approving moderator
-   (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:521#liftedBy: appeal.moderator_id`),
+   (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:523#liftedBy: appeal.moderator_id`),
    and a lift with no moderator is refused (F6).
 4. **§37 item 4's door enumeration.** The five route doors refuse before their INSERT. The PostgREST door onto
    `rent_buddy_bookings` (a client inserting directly) is closed by migration 3820's REVOKE, and only where 3820 is
@@ -5280,9 +5280,9 @@ resolveAppeal.ts are line-neutral; new code is appended at the files' ends.
   (`artifacts/api-server/src/routes/admin.ts:3053#const decidedE = await decideModeratedEventState(sc, ev as ModeratedEventRow, stateIntent);`).
   The answer names the change (`artifacts/api-server/src/routes/admin.ts:3079#state: { from: decidedE.decision.from, to: decidedE.decision.to }`).
 - The appeal goes through the same reversal
-  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:425#const r = await reverseModeratedEventOnAppeal(sc,`).
+  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:427#const r = await reverseModeratedEventOnAppeal(sc,`).
   With no recorded moderation to reverse, the restoration is deferred to a person
-  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:432#return deferRestoration(appeal, r.message);`, and since 2026-12-25 only while something withholds the event).
+  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:434#return deferRestoration(appeal, r.message);`, and since 2026-12-25 only while something withholds the event).
   The reversal is recorded as `admin_restore` with `via: "appeal"`, and it is undone if that record cannot be written.
 - A change to `cancelled` pushes "Event cancelled" to the going and maybe attendees, as the host's does, only after
   the change and both audit rows stand (`artifacts/api-server/src/lib/eventModerationClaim.ts:174#if (changes.state === "cancelled") notifyAttendeesOfModeratedCancel(sc, req, ev);`).
@@ -5954,8 +5954,8 @@ Request decisions respect current trip expiry and authorization. Shared media ch
 action has been reversed" to the person whenever the reversal was not deferred. That was untrue of a warning, which no
 approval takes back, of a member who was never gone, and of a post, highlight, memory, review, trust event, no-show or
 trip whose decision was not in force: an UPDATE matches such a row as well. The row is read first now
-(`artifacts/api-server/src/services/appeals/resolveAppeal.ts:735#export async function resolveAppeal(`). These approvals answer `restored: false`, owe nothing, and have a
-sentence of their own (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:712#export const NOTHING_TAKEN_BACK`). What a reversal writes is unchanged.
+(`artifacts/api-server/src/services/appeals/resolveAppeal.ts:737#export async function resolveAppeal(`). These approvals answer `restored: false`, owe nothing, and have a
+sentence of their own (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:714#export const NOTHING_TAKEN_BACK`). What a reversal writes is unchanged.
 
 **An owed event was on no list.** The restoration of an event that is deferred to a person (above) is now in
 GET /api/appeals/restorations/pending. The approval and the list ask one judgement
@@ -6017,7 +6017,7 @@ An approval wrote `attending` to `event_rsvps.status`, whose labels are going, m
 refuses that, so PATCH /api/appeals/:id answered 422 every time the person had an RSVP. The write is gone. The owner decided
 on 2026-12-25 that an RSVP which still exists stays as it is, whatever it answers: "going" could overrule the person's own
 answer and the capacity of the event. The approval reads the row and answers `event_membership_already_present`
-(`artifacts/api-server/src/services/appeals/resolveAppeal.ts:343#return { ok: true, action: "event_membership_already_present" };`): nothing restored, nothing owed, and the person is told that their RSVP
+(`artifacts/api-server/src/services/appeals/resolveAppeal.ts:345#return { ok: true, action: "event_membership_already_present" };`): nothing restored, nothing owed, and the person is told that their RSVP
 stands. An RSVP that is gone is deferred to a person, as before.
 
 **The row alone does not say what is owed** (2026-12-26). A person who withdrew after the approval looked the same as one

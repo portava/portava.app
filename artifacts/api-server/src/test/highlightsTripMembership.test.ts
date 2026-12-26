@@ -52,6 +52,7 @@ const U = {
   OWNER_NOROW: "10000000-0000-4000-8000-00000000000a", // owns T2, holds NO trip_members row on it
   T3_MEMBER: "10000000-0000-4000-8000-00000000000b", // T3 member/accepted; T3 is OWNED by OWNER, who holds no row there
   OWNER_REMOVED_ROW: "10000000-0000-4000-8000-00000000000c", // owns T4 but its own T4 row says status=removed
+  RECORD: "10000000-0000-4000-8000-00000000000d", // T1 member/accepted, restored after the trip ended: the record only
 } as const;
 const T1 = "20000000-0000-4000-8000-000000000001";
 const T2 = "20000000-0000-4000-8000-000000000002";
@@ -60,6 +61,8 @@ const T4 = "20000000-0000-4000-8000-000000000004";
 const H_TRIP = "30000000-0000-4000-8000-000000000001";
 const H_PUBLIC = "30000000-0000-4000-8000-000000000002";
 const H_PEND_PUBLIC = "30000000-0000-4000-8000-000000000003";
+const H_RECORD_TRIP = "30000000-0000-4000-8000-000000000004"; // RECORD's own, for people on a trip
+const H_RECORD_PUBLIC = "30000000-0000-4000-8000-000000000005";
 const FUTURE = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
 
 const highlight = (id: string, owner_id: string, visibility: string) => ({
@@ -92,12 +95,14 @@ function fixtureTables(): Record<string, any[]> {
       { trip_id: T1, user_id: U.PENDCH, role: "co_host", status: "invited" },
       { trip_id: T1, user_id: U.LEGACY, role: "invited", status: "accepted" },
       { trip_id: T1, user_id: U.REMOVED, role: "member", status: "removed" },
+      { trip_id: T1, user_id: U.RECORD, role: "member", status: "accepted", permissions: { access: "retained_record_only" } },
       { trip_id: T2, user_id: U.OWNER, role: "member", status: "accepted" },
       { trip_id: T3, user_id: U.T3_MEMBER, role: "member", status: "accepted" },
       { trip_id: T4, user_id: U.OWNER_REMOVED_ROW, role: "owner", status: "removed" },
       { trip_id: T4, user_id: U.OWNER, role: "member", status: "accepted" },
     ],
-    highlights: [highlight(H_TRIP, U.OWNER, "trip_only"), highlight(H_PUBLIC, U.OWNER, "public"), highlight(H_PEND_PUBLIC, U.PEND, "public")],
+    highlights: [highlight(H_TRIP, U.OWNER, "trip_only"), highlight(H_PUBLIC, U.OWNER, "public"), highlight(H_PEND_PUBLIC, U.PEND, "public"),
+      highlight(H_RECORD_TRIP, U.RECORD, "trip_only"), highlight(H_RECORD_PUBLIC, U.RECORD, "public")],
     user_follows: Object.values(U).filter((id) => id !== U.OWNER).map((id) => ({ follower_id: id, following_id: U.OWNER })),
     blocks: [], circle_memberships: [], feature_flags: [], highlight_views: [], highlight_likes: [],
   };
@@ -113,8 +118,13 @@ function makeFakeClient(tables: Record<string, any[]>, failTables: Set<string> =
     const filters: Array<(r: any) => boolean> = [];
     let single = false;
     let head = false;
+    let asked: string[] | null = null;
     const obj: any = {
-      select(_c?: string, o?: any) { if (o?.head) head = true; return obj; },
+      select(c?: string, o?: any) {
+        if (o?.head) head = true;
+        if (table === "trip_members" && c) asked = c.split(",").map((x) => x.trim()); // only the columns the query names
+        return obj;
+      },
       insert() { return obj; }, update() { return obj; }, upsert() { return obj; }, delete() { return obj; },
       eq(c: string, v: any) { filters.push((r) => r[c] === v); return obj; },
       neq(c: string, v: any) { filters.push((r) => r[c] !== v); return obj; },
@@ -130,7 +140,8 @@ function makeFakeClient(tables: Record<string, any[]>, failTables: Set<string> =
     };
     async function resolve(): Promise<{ data: any; error: any; count: number | null }> {
       if (failTables.has(table)) return { data: null, error: { message: `${table} unavailable` }, count: null };
-      const rows = (tables[table] ?? []).filter((r) => filters.every((f) => f(r)));
+      const rows = (tables[table] ?? []).filter((r) => filters.every((f) => f(r)))
+        .map((r) => (asked ? Object.fromEntries(asked.map((c) => [c, r[c]])) : r));
       if (single) return { data: rows[0] ?? null, error: null, count: null };
       return { data: rows, error: null, count: head ? rows.length : null };
     }
@@ -191,6 +202,7 @@ const EXPECTED: Array<[keyof typeof U, boolean, string]> = [
   ["PENDCH", false, "pending co-host, status=invited (was ADMITTED by RLS)"],
   ["LEGACY", false, "legacy pending, role=invited status=accepted"],
   ["REMOVED", false, "removed member, status=removed (was ADMITTED)"],
+  ["RECORD", false, "accepted, but restored only as a record after the trip ended (was ADMITTED)"],
   ["STRANGER", false, "no relationship"],
 ];
 
@@ -231,6 +243,14 @@ describe("highlights: trip_only is decided by requireTripMember's rule, on both 
     });
   }
 
+  it("somebody whose place is only a restored record shares no trip as the OWNER of a highlight either", async () => {
+    const page = await call(app, "GET", `/api/users/${U.RECORD}/highlights`, U.ACC);
+    assert.deepEqual([...idsOf(page.body.highlights)], [H_RECORD_PUBLIC], "the public one is still there");
+    assert.ok(!idsOf((await call(app, "GET", "/api/highlights/active", U.ACC)).body.highlights).has(H_RECORD_TRIP));
+    assert.equal((await call(app, "POST", `/api/highlights/${H_RECORD_TRIP}/view`, U.ACC)).status, 404);
+    assert.ok(idsOf((await call(app, "GET", `/api/users/${U.RECORD}/highlights`, U.RECORD)).body.highlights).has(H_RECORD_TRIP), "their own stays theirs");
+  });
+
   it("the owner always sees their own trip_only highlight", async () => {
     const r = await call(app, "GET", `/api/users/${U.OWNER}/highlights`, U.OWNER);
     assert.ok(idsOf(r.body.highlights).has(H_TRIP));
@@ -246,6 +266,7 @@ describe("highlights: trip_only is decided by requireTripMember's rule, on both 
     const ids = idsOf(r.body.highlights);
     assert.ok(ids.has(H_PUBLIC), "the trip owner's public highlight is in the trip page");
     assert.ok(!ids.has(H_PEND_PUBLIC), "a pending invitee's highlight is NOT in the trip page");
+    assert.ok(!ids.has(H_RECORD_PUBLIC), "nor is one of somebody whose place is only a restored record");
 
     // T2's owner holds no row; the fallback puts them in the crew. Nothing of
     // theirs exists, but the page must not be the UNFILTERED page it used to be.

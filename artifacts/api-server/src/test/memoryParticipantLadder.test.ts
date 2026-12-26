@@ -316,6 +316,14 @@ describe("§23 canSeeParticipant(userId, memoryId, participantId)", () => {
     }
   });
 
+  it("a place that is only a restored record does not show the people of a crew-scoped Memory", async () => {
+    const state = baseState();
+    const memoryRow = { owner_id: OWNER, visibility: "trip_crew", trip_id: TRIP_ID };
+    assert.equal((await loadParticipantVisibility(makeClient(state), memoryRow, CREW, [TAGGED])).viewerIsCrew, true, "control");
+    state.trip_members![1]!.permissions = { access: "retained_record_only" };
+    assert.equal((await loadParticipantVisibility(makeClient(state), memoryRow, CREW, [TAGGED])).viewerIsCrew, false);
+  });
+
   it("an unreadable trip_members makes a crew-scoped Memory disclose nobody", async () => {
     const state = baseState();
     state.memories = [{ id: MEM_ID, owner_id: OWNER, visibility: "trip_crew", trip_id: TRIP_ID, state: "published" }];
