@@ -331,8 +331,9 @@ describe("privacy guard reachability — producers that bypass the service", () 
     const files = walk(SRC);
     assert.ok(files.length > 100, `only ${files.length} source files scanned — the walk is broken`);
 
-    // `.from("notifications")` … `.insert(` within the same statement.
-    const PATTERN = /\.from\(\s*["'`]notifications["'`]\s*\)\s*(?:\r?\n\s*)*\.insert\(/g;
+    // Existing in-app-only producers still skip NotificationService.
+    const PATTERN = /\binsertInAppNotice\s*\(/;
+    const DIRECT = /\.from\(\s*["'`]notifications["'`]\s*\)\s*\.(?:insert|upsert)\(/;
     const offenders: string[] = [];
     let scanned = 0;
     for (const abs of files) {
@@ -340,7 +341,7 @@ describe("privacy guard reachability — producers that bypass the service", () 
       if (rel.startsWith("src/services/notifications/")) continue;
       scanned += 1;
       const src = readFileSync(abs, "utf8");
-      PATTERN.lastIndex = 0;
+      assert.ok(!DIRECT.test(src), rel + " must not write to notifications directly");
       if (PATTERN.test(src)) offenders.push(rel);
     }
     assert.ok(scanned > 100, `only ${scanned} files were actually examined`);
@@ -348,14 +349,14 @@ describe("privacy guard reachability — producers that bypass the service", () 
     const unexpected = offenders.filter((f) => !KNOWN_DIRECT_INSERT_FILES.has(f));
     assert.deepEqual(
       unexpected, [],
-      "these files write the notifications table directly, skipping the privacy guard, " +
+      "these files call the in-app writer directly, skipping the privacy guard, " +
       "the dedupe ledger and the delivery-attempt trail. Route them through " +
       "NotificationService.create, or add them to KNOWN_DIRECT_INSERT_FILES with a reason.",
     );
   });
 
   it("the detector actually finds the known bypasses — otherwise the case above is vacuous", () => {
-    const PATTERN = /\.from\(\s*["'`]notifications["'`]\s*\)\s*(?:\r?\n\s*)*\.insert\(/;
+    const PATTERN = /\binsertInAppNotice\s*\(/;
     let found = 0;
     for (const rel of KNOWN_DIRECT_INSERT_FILES) {
       const abs = join(SRC, "..", rel);

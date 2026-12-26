@@ -1,3 +1,4 @@
+import { insertInAppNotice } from "../services/notifications/notificationWriter.js";
 /**
  * Events routes
  *
@@ -2674,7 +2675,7 @@ router.patch("/events/:id", async (req, res) => {
           // Insert in-app notifications (fire and forget each)
           await Promise.allSettled(
             (confirmed as any[]).map((r: any) =>
-              sc.from("notifications").insert({
+              insertInAppNotice(sc, {
                 user_id:    r.user_id,
                 actor_id:   user.id,
                 event_type: "event.review_prompt",

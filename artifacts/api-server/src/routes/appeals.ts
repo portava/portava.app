@@ -1,3 +1,4 @@
+import { insertInAppNotice } from "../services/notifications/notificationWriter.js";
 /**
  * Appeals router — moderation appeal queue
  *
@@ -386,7 +387,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
 
   if (state === "approved") {
     // Notify appellant
-    const { error: notifyErr } = await sc.from("notifications").insert({
+    const { error: notifyErr } = await insertInAppNotice(sc, {
       user_id:           (appeal as any).appellant_id,
       actor_id:          adminId,
       event_type:        "appeal.approved",
@@ -428,7 +429,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
 
   if (state === "denied") {
     // Notify appellant of denial
-    const { error: notifyErr } = await sc.from("notifications").insert({
+    const { error: notifyErr } = await insertInAppNotice(sc, {
       user_id:           (appeal as any).appellant_id,
       actor_id:          adminId,
       event_type:        "appeal.denied",
@@ -621,7 +622,7 @@ router.post("/appeals/:id/restoration/retry", asyncHandler(async (req, res) => {
   // appellant once, the same way the approval notice was written.
   let notified: boolean | undefined = undefined;
   if (reversal.restored === true && reversal.replayed !== true) {
-    const { error: notifyErr } = await sc.from("notifications").insert({
+    const { error: notifyErr } = await insertInAppNotice(sc, {
       user_id:    a.appellant_id,
       actor_id:   adminId,
       event_type: "appeal.approved",

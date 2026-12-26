@@ -1,3 +1,4 @@
+import { writeNotification } from "./notificationWriter.js";
 /**
  * NotificationService
  *
@@ -230,13 +231,9 @@ export class NotificationService {
       expires_at:    input.expiresAt ?? null,
     };
 
-    const { data, error } = await this.db
-      .from('notifications')
-      .insert(row)
-      .select('*')
-      .single();
-
-    if (error) {
+    const { data, error, duplicate } = await writeNotification(this.db, row, dedupResult.fence);
+    if (duplicate) return { row: null, refusal: 'duplicate' };
+    if (error || !data) {
       logger.error({ err: error }, 'NotificationService.create: DB insert failed');
       return { row: null, refusal: 'insert_failed' };
     }
