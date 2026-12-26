@@ -64,6 +64,9 @@ for (const m of readFileSync(BASELINE_PATH, "utf8").matchAll(/^CREATE TABLE publ
   tables.set(m[1], new Set([...m[2].matchAll(/^\s+([a-z_][a-z0-9_]*)\s+/gm)].map((c) => c[1])));
 }
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../migrations");
+/** Every migration without its comments (a rollback note in one drops nothing), read once: several tests look through them all. */
+const migrations = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql"))
+  .map((f) => ({ f, sql: readFileSync(join(migrationsDir, f), "utf8").replace(/--.*$/gm, "") }));
 /** Tables created after the baseline, each by the migration that creates it. */
 const MIGRATED: Readonly<Record<string, string>> = {
   telegraph_outcome_feedback: "4017_telegraph_outcome_feedback.sql",
@@ -184,6 +187,9 @@ before(async () => {
   for (const router of ["trails", "rentABuddy", "rentABuddySpec", "safeReturn", "emergencyContacts"] as const) app.use("/api", (await import(`../routes/${router}.js`)).default);
   app.use("/api/rent-a-buddy/products", (await import("../routes/rentBuddyProducts.js")).default);
   server = createServer(app);
+  // The scans below can hold this process for longer than the 5 s after which the server closes an idle connection,
+  // and the next request would then meet it closing (ECONNRESET).
+  server.keepAliveTimeout = 0;
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   port = (server.address() as any).port;
 });
@@ -573,7 +579,7 @@ describe("X11 — a safety report is in the export of the person who filed it", 
     const kept = readFileSync(join(migrationsDir, "../routes/rentABuddySpec.ts"), "utf8").match(/^const ADMIN_ONLY_SAFETY_EVENT = "([a-z_]+)";$/m)![1];
     assert.ok(types.length > 10 && types.includes(kept), `${kept} is one of ${types}`);
     assert.deepEqual([...EXPORT_SECTIONS.find((s) => s.key === "buddySafetyAlerts")!.only!.values].sort(), types.filter((t) => t !== kept).sort());
-    for (const m of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql"))) assert.doesNotMatch(readFileSync(join(migrationsDir, m), "utf8"), /ALTER TYPE (?:public\.)?rent_buddy_safety_event_type ADD VALUE/i, `${m} adds a type: decide whether its person may read it`);
+    for (const { f, sql } of migrations) assert.doesNotMatch(sql, /ALTER TYPE (?:public\.)?rent_buddy_safety_event_type ADD VALUE/i, `${f} adds a type: decide whether its person may read it`);
   });
 
   it("the cash amounts a person reported are there, every version, and not the other person's", async () => {
@@ -621,9 +627,6 @@ describe("X11 — a safety report is in the export of the person who filed it", 
 });
 
 describe("X9 — the registry names only baseline or explicitly migrated tables", () => {
-  const migrations = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql"))
-    .map((f) => ({ f, sql: readFileSync(join(migrationsDir, f), "utf8").replace(/--.*$/gm, "") })); // a rollback note in a comment drops nothing
-
   it("parses the baseline (the check has a subject)", () => {
     assert.ok(tables.size > 300, `parsed ${tables.size} tables`);
   });
@@ -689,8 +692,8 @@ describe("X12 — no report a person filed is missing without a word", () => {
   function reporterTables(): string[] {
     const found = new Set<string>();
     for (const [table, cols] of tables) if ([...cols].some((c) => REPORTER.test(c))) found.add(table);
-    for (const f of readdirSync(migrationsDir).filter((n) => n.endsWith(".sql"))) {
-      for (const m of readFileSync(join(migrationsDir, f), "utf8").matchAll(/^\s*CREATE TABLE(?: IF NOT EXISTS)?\s+(?:public\.)?([a-z0-9_]+)\s*\(([\s\S]*?)^\s*\);/gim)) {
+    for (const { sql } of migrations) {
+      for (const m of sql.matchAll(/^\s*CREATE TABLE(?: IF NOT EXISTS)?\s+(?:public\.)?([a-z0-9_]+)\s*\(([\s\S]*?)^\s*\);/gim)) {
         if (/(?:^|,)\s*(?:reporter|reported_by|reporter_id|reporter_user_id|raised_by)\s+uuid/im.test(m[2])) found.add(m[1]);
       }
     }
@@ -848,8 +851,8 @@ describe("X13 — a table that production does not have yet does not cost a pers
       const values = baseline.match(new RegExp(`CREATE TYPE public\\.${type} AS ENUM \\(([\\s\\S]*?)\\);`))![1].match(/[a-z_]+/g)!;
       assert.ok(enums.includes(type), `production has ${type}`);
       for (const v of s.only!.values) assert.ok(values.includes(v), `${type} has no '${v}'`);
-      for (const f of readdirSync(migrationsDir).filter((n) => n.endsWith(".sql"))) {
-        assert.doesNotMatch(readFileSync(join(migrationsDir, f), "utf8").replace(/--.*$/gm, ""), new RegExp(`(?:ALTER TYPE\\s+(?:public\\.)?${type}\\s+RENAME|DROP TYPE(?: IF EXISTS)?\\s+(?:public\\.)?${type}\\b)`, "i"), `${f} renames or drops ${type} or a value of it`);
+      for (const { f, sql } of migrations) {
+        assert.doesNotMatch(sql, new RegExp(`(?:ALTER TYPE\\s+(?:public\\.)?${type}\\s+RENAME|DROP TYPE(?: IF EXISTS)?\\s+(?:public\\.)?${type}\\b)`, "i"), `${f} renames or drops ${type} or a value of it`);
       }
     }
   });
