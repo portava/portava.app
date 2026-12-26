@@ -225,7 +225,7 @@ describe("the account-deletion cascade requests provider erasure", () => {
 
     assert.ok(
       c._ops.some((o: Op) => o.table === "identity_verifications" && o.op === "delete"),
-      "the user's right to have Portava's copy erased must not depend on a third party being up",
+      "the user's right to have Rumazi's copy erased must not depend on a third party being up",
     );
     assert.ok(out.steps.some((s: any) => s.step === "delete_identity_verifications"));
   });

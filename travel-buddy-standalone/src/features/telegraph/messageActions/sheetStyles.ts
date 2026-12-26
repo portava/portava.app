@@ -42,7 +42,7 @@ export const makeSheet = (p: TelegraphPalette) => StyleSheet.create({
   error: { ...t.small, color: DANGER, marginTop: space.sm },
   center: { paddingVertical: space.xl, alignItems: 'center', justifyContent: 'center' },
   input: {
-    ...t.body,
+    ...t.body, lineHeight: undefined,
     color: p.recvText,
     borderWidth: 1,
     borderColor: p.haze,

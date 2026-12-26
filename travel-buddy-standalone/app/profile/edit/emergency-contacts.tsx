@@ -476,7 +476,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.paperRaised,
     borderWidth: 1, borderColor: color.haze,
     borderRadius: radius.md, padding: space.md,
-    ...t.body, color: color.ink, fontSize: 15,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, fontSize: 15,
   },
   methodRow: { flexDirection: 'row', gap: space.sm },
   methodChip: {

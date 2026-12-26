@@ -552,7 +552,7 @@ export function LivePlaceSheet({
                       onPress={() => onWhyPress(object)}
                       hitSlop={6}
                       accessibilityRole="button"
-                      accessibilityLabel="Why Portava says this"
+                      accessibilityLabel="Why Rumazi says this"
                     >
                       <HelpCircle size={12} color={dark.textMute} />
                       <Text style={s.whyText}>Why?</Text>

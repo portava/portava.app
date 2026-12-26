@@ -19,7 +19,7 @@ import { settleBookingChanges, settleChangedBookings } from "../services/payment
 import { stopCancelledBooking } from "../services/payments/bookingPayments/cancelledBookingStop.js";
 import { confirmBookingPayment, startBookingCheckout } from "../services/payments/bookingPayments/checkout.js";
 import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
-import { confirmedMinor, type ConfirmedTransfer } from "../services/payments/bookingPayments/confirmedTransfers.js";
+import { confirmedMinor, withTransfers, type ConfirmedTransfer } from "../services/payments/bookingPayments/confirmedTransfers.js";
 import type { DuplicateDecision } from "../services/payments/bookingPayments/duplicateDecisions.js";
 import type { BookingForPayment, BookingPaymentRecord, RefundRecord } from "../services/payments/bookingPayments/model.js";
 import { executePlannedPayouts, planMonthlyPayouts } from "../services/payments/bookingPayments/payouts.js";
@@ -236,7 +236,7 @@ describe("a lower price goes back by itself", () => {
     }
   });
 
-  it("nobody can ask for one: not a person, and not Portava without a record of it", async () => {
+  it("nobody can ask for one: not a person, and not Rumazi without a record of it", async () => {
     const p = await paid(), req: RefundRequest = { bookingId: BOOKING, paymentId: p.id, trigger: "price_reduced", amountMinor: 1100, requestKey: "change/c1", actorIsAdmin: true, actorUserId: "system", worker: true };
     assert.ok(!REFUND_TRIGGERS.includes("price_reduced"), "the route takes only these");
     const { worker: _, ...person } = req;
@@ -413,7 +413,7 @@ describe("a change that the traveller declined, or that expired", () => {
     assert.deepEqual([moved(), books().buddy], [[[4900, 800]], 0]);
   });
 
-  it("the service had begun: nothing goes back by itself until Finance decided what was delivered. Then the traveller gets everything, and Portava owes the Buddy that part", async () => {
+  it("the service had begun: nothing goes back by itself until Finance decided what was delivered. Then the traveller gets everything, and Rumazi owes the Buddy that part", async () => {
     await paid();
     const i = decline(4000, { delivery: "started" }), waits = await settle();
     assert.deepEqual([waits.state === "held" && waits.reason, sent, changes.adjustments], ["delivery_review_required", [], []]);
@@ -925,7 +925,7 @@ describe("money that went back for something else", () => {
         continue;
       }
       assert.deepEqual([await why(), await money()], ["settled", [4400, 1100, 0, 0, 0]], "11.00 went back, once");
-      assert.deepEqual([await plan(), sent], [{ planned: [2700 + 200], waits: [] }, []], "27.00, and the 2.00 of Portava's fee that had gone back with support's refund and stayed when that failed");
+      assert.deepEqual([await plan(), sent], [{ planned: [2700 + 200], waits: [] }, []], "27.00, and the 2.00 of Rumazi's fee that had gone back with support's refund and stayed when that failed");
     }
   });
 
@@ -1105,7 +1105,7 @@ describe("money that went back for something else", () => {
 });
 
 describe("a dispute on a booking whose price was lowered", () => {
-  it("lost: the Buddy bears what the lower price earned and Portava its own share, as for a booking at that price", async () => {
+  it("lost: the Buddy bears what the lower price earned and Rumazi its own share, as for a booking at that price", async () => {
     // A booking at 30.00 from the start, and one that came down to it.
     const after = async () => {
       const d = fake.control.openDispute(first().intentRef!, "fraudulent"); await deliver();
@@ -1257,6 +1257,13 @@ it("a reviewed settlement while Ana already has the money of a refund that faile
 it("of the rows that the database names for a booking, only confirmed transfers are money that Finance confirmed: not what the traveller has twice, and not what a refund lacks", () => {
   const of = { paymentId: "p", refundId: "r" }, rows: ConfirmedTransfer[] = [{ ...of, amountMinor: 300 }, { ...of, amountMinor: 1100, twice: true }, { ...of, amountMinor: 700, short: true }, { paymentId: "p", refundId: "other", amountMinor: 50 }];
   assert.deepEqual([confirmedMinor(rows, { refundId: "r" }), confirmedMinor(rows, { paymentId: "p" })], [300, 350]);
+});
+
+it("each refund carries what these rows say of it, and saying it to the same refunds once more changes nothing", () => {
+  const of = { paymentId: "p", refundId: "r" }, rows: ConfirmedTransfer[] = [{ ...of, amountMinor: 300 }, { ...of, amountMinor: 1100, twice: true }, { ...of, amountMinor: 200, short: true }, { ...of, amountMinor: 400 }, { paymentId: "p", refundId: "other", amountMinor: 50 }];
+  const once = withTransfers([{ id: "r" }, { id: "none" }] as RefundRecord[], rows);
+  assert.deepEqual(once, [{ id: "r", confirmedOutsideMinor: 700, hadTwiceMinor: 1100, shortMinor: 200 }, { id: "none" }]);
+  assert.deepEqual(withTransfers(once, rows), once);
 });
 
 it("what a changed booking owes cannot be worked out right before its payout is sent: that passes, so the plan is kept and leaves with the next run", async () => {

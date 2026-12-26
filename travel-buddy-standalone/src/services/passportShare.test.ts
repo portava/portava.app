@@ -139,7 +139,7 @@ interface ShareOutcome {
 async function runSharePipeline(deps: ShareDeps): Promise<ShareOutcome> {
   const outcome: ShareOutcome = { imageShared: false, textFallback: false, errorSet: false };
   const message = 'Check out @alice!';
-  const title = "@alice's Travel Buddy Passport";
+  const title = "@alice's Rumazi Passport";
 
   try {
     let imageUri: string | null = null;

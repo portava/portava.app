@@ -236,7 +236,7 @@ const REGISTRY: readonly ReadSite[] = [
     file: "compass/PassportRemembersService.ts",
     select: /^"id, stamp_definition_id, earned_at, visibility, is_revoked, display_on_passport"$/,
     verdict: "no_place",
-    why: "'What Portava Remembers' origin items: 'Stamp <id>', no place, no name",
+    why: "'What Rumazi Remembers' origin items: 'Stamp <id>', no place, no name",
   },
   // ── Trips ────────────────────────────────────────────────────────────────
   {

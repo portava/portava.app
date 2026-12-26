@@ -419,7 +419,7 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
     jest.spyOn(globalThis, 'fetch').mockImplementation(broken as any);
     const input = { label: 'Gate B12', precision: 'area' as const, expiresAt: ENDS };
     for (const out of [await shareCrewLocation('sess-1', input), await stopCrewLocation('sess-1')])
-      expect(out).toEqual({ ok: false, reason: 'unreachable', message: 'Portava did not answer, so this may or may not have been saved. Please try again.' });
+      expect(out).toEqual({ ok: false, reason: 'unreachable', message: 'Rumazi did not answer, so this may or may not have been saved. Please try again.' });
   });
 
   // the phone's clock is wrong; the server's answers are right.
@@ -654,7 +654,7 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
     await press('layover-crew-location-send');
   };
   const running = (over: Record<string, unknown> = {}) => ({ ...mine(), secondsRemaining: 3_600, ...over });
-  const UNSURE = 'Portava could not confirm this, so it may or may not have been saved. Check it before you try again.';
+  const UNSURE = 'Rumazi could not confirm this, so it may or may not have been saved. Check it before you try again.';
   const unconfirmed = () => jsonResponse(503, { error: 'degraded_unavailable', reason: 'write_unconfirmed', message: UNSURE });
 
   it('15v. the server could not confirm a share: Stop is there at once, the card reads again, and only the limit makes it a no', async () => {
@@ -945,7 +945,7 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
       expect(notice()).toMatch(STOPPED);
       expect(stopShown()).toBe(false);
       await later(LATE_MS + CREW_LOCATION_LATE_READ_MS);
-      expect(notice()).toMatch(/may have arrived after that\. Portava could not check it yet\. Please press Stop again\.$/);
+      expect(notice()).toMatch(/may have arrived after that\. Rumazi could not check it yet\. Please press Stop again\.$/);
       expect(may()).toBeTruthy();
       expect(stopShown()).toBe(true);
       await press('layover-crew-location-stop'); // nothing can arrive after this one
@@ -1241,8 +1241,8 @@ describe('LayoverCrewLocationCard — a share leaves the card and the map when i
     const stored = async (id: string) => JSON.parse(await AsyncStorage.getItem(`layover.mayShare.v1:${id}`) ?? 'null');
     /** The system closes the app: nothing in memory is left, and no request goes on. */
     const closeApp = async (view: { unmount: () => void }) => { await later(0); await act(async () => { view.unmount(); }); _forgetShareMemoryForTests(); };
-    const BEFORE = /^If you asked to share just before Portava was closed, that request may still arrive/;
-    const STOPPED_BEFORE = /^Sharing was stopped\. If you asked to share just before Portava was closed, that request may still arrive/;
+    const BEFORE = /^If you asked to share just before Rumazi was closed, that request may still arrive/;
+    const STOPPED_BEFORE = /^Sharing was stopped\. If you asked to share just before Rumazi was closed, that request may still arrive/;
     const failing = (state: State) => says(state, async () => jsonResponse(200, { ok: true }));
 
     it.each(['nothing', 'off', '404'] as const)('15ga. a running share has its Stop after a start when reads say "%s"; answered, it is over for good', async (kind) => {

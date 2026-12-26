@@ -51,6 +51,7 @@ it('an unreadable intent stays disabled and offers a genuine reload', async () =
 });
 it('budget conversion respects currency minor units and rejects unsupported precision', () => {
   expect(budgetAmount('SGD', '12.34')).toEqual({ currency: 'SGD', amountMinor: 1234 });
+  expect(budgetAmount('SGD', '12,34')).toEqual({ currency: 'SGD', amountMinor: 1234 });
   expect(budgetAmount('JPY', '1200')).toEqual({ currency: 'JPY', amountMinor: 1200 });
   expect(budgetAmount('JPY', '12.34')).toBeNull(); expect(budgetAmount('USD', '1e6')).toBeNull();
 });

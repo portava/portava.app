@@ -65,8 +65,8 @@ export function MediaTimelineScreen({ placeId = null, label = null, onOpenMedia 
         <Text style={styles.title}>{label ? `${label} · over time` : 'Right now, and what’s likely next'}</Text>
         <MediaTimeRail bands={timeline.bands} stale={stale} />
         <Text style={styles.note}>
-          Earlier and Now are observed. Typical is a historical pattern; Likely next is a forecast —
-          shown as “Likely” with its confidence, never presented as fact (§17).
+          Earlier and Now show what people saw. Typical is how it usually is. Likely next is a
+          forecast, so it is not certain.
         </Text>
         {earlier.length > 0 ? (
           <>
@@ -83,7 +83,7 @@ export function MediaTimelineScreen({ placeId = null, label = null, onOpenMedia 
       title={state.status === 'error' ? undefined : 'No timeline yet'}
       message={
         state.status === 'error' ? undefined : scopedPlace
-          ? 'Earlier, Now, Typical and Likely-Next fill in as this place gathers perspectives and intelligence.'
+          ? 'Earlier, Now, Typical and Likely-Next fill in as people share perspectives from this place.'
           : 'As perspectives are shared around you, the Earlier / Now rail fills in here.'
       }
       onRetry={reload}

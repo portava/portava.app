@@ -689,6 +689,12 @@ describe('POST /admin/hashtags/merge', () => {
     assert.equal((usage as any)?.hashtag_id, TGT_ID, 'usage row re-pointed to target');
   });
 
+  it('sent again, it does not count the source twice', async () => {
+    const { status } = await request(server, 'POST', '/api/admin/hashtags/merge', { token: 'tok', body: { sourceSlug: 'travelling', targetSlug: 'travel' } });
+    assert.equal(status, 404);
+    assert.equal((store.hashtags.find((h: any) => h.slug === 'travel') as any).usage_count, 60);
+  });
+
   it('returns 400 if sourceSlug and targetSlug are the same', async () => {
     const { status } = await request(server, 'POST', '/api/admin/hashtags/merge', {
       token: 'tok',

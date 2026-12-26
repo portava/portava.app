@@ -240,7 +240,7 @@ async function serveProfileSharePage(req, res, username, appName, stampId) {
 </head>
 <body>
 <div class="card">
-  <div class="kicker">TRAVEL BUDDY · PASSPORT</div>
+  <div class="kicker">RUMAZI · PASSPORT</div>
   <h1>${safeTitle}</h1>
   <p>${safeDesc}</p>
   <a class="btn" href="${escapeHtml(deepLink)}">Open in ${escapeHtml(appName)}</a>
@@ -485,10 +485,10 @@ module.exports = {
 
 const LANDING_SCRIPT_PATH = path.resolve(__dirname, "templates", "landing-page.js");
 const INSTALL_LINKS = {
-  ios: { env: "PORTAVA_IOS_INSTALL_URL", hosts: { "testflight.apple.com": "Open the Portava invite in TestFlight", "apps.apple.com": "Get Portava on the App Store", "expo.dev": "Install the Portava iPhone build" },
+  ios: { env: "PORTAVA_IOS_INSTALL_URL", hosts: { "testflight.apple.com": "Open the Rumazi invite in TestFlight", "apps.apple.com": "Get Rumazi on the App Store", "expo.dev": "Install the Rumazi iPhone build" },
     pending: "The iPhone invite link isn't open yet. If you've been invited, the email from TestFlight has your link." },
-  android: { env: "PORTAVA_ANDROID_INSTALL_URL", hosts: { "play.google.com": "Get Portava on Google Play", "expo.dev": "Install the Portava Android build" },
-    pending: "Portava for Android isn't available to install yet." },
+  android: { env: "PORTAVA_ANDROID_INSTALL_URL", hosts: { "play.google.com": "Get Rumazi on Google Play", "expo.dev": "Install the Rumazi Android build" },
+    pending: "Rumazi for Android isn't available to install yet." },
 };
 
 /** The configured install link for `os`, or null when it is unset or not an https link on an allowed host. */

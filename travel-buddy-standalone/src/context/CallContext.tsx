@@ -199,6 +199,8 @@ export function CallProvider({
   // The request object also identifies one attempt, even on same-room reentry.
   const attempt = useRef<MessagingOwnerRequest | null>(null);
   const incoming = useRef<IncomingCallInfo | null>(null);
+  /** The call that this phone has tried to answer. */
+  const answering = useRef<IncomingCallInfo | null>(null);
   const mounted = useRef(true);
   const restoreRevision = useRef(0);
   const rosterRevision = useRef(0);
@@ -546,6 +548,8 @@ export function CallProvider({
     },
 
     noteAccepted(callId) {
+      // Answered on another phone of this person: this one stops ringing. Its own answer comes here too, and must not end the call.
+      if (incoming.current?.callId === callId && answering.current !== incoming.current) { teardown(); return; }
       if (sessionRef.current?.id !== callId || !holdRinging.current) return;
       holdRinging.current = false;
       clearRing();
@@ -565,12 +569,14 @@ export function CallProvider({
       const inc = state.incoming;
       const owner = attempt.current;
       if (!inc || incoming.current !== inc || !owner || sessionRef.current || !ringTimer.current) return false;
+      answering.current = inc;
       clearRing();
       patch({ error: null });
       const res = await apiAccept(inc.callId, { asVideo });
       if (attempt.current !== owner || incoming.current !== inc) return false;
       const rest = ringUntil.current - Date.now();
       if (!res.ok && res.error === 'degraded_unavailable' && rest > 0) { // only not checked: the call still rings, for the time that is left
+        answering.current = null; // the server has accepted nothing, so an acceptance from now on is one on another phone
         ringOn(owner, inc, rest);
         patch({ error: 'We could not connect you right now. Tap to try again.' });
         return false;

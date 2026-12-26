@@ -1078,7 +1078,7 @@ const UNSEEDED_DISPOSITIONS = new Set([
 //
 // The entry has outlived its subject, which is the second of the two outcomes
 // check-flag-polarity offers when a migration seeds an UNSEEDED_READS flag.
-const UNSEEDED_READS = [
+const UNSEEDED_READS = [{ flag: 'voice_upload_cleanup_enabled', file: 'services/telegraph/voiceUploadNotes.ts', disposition: 'deliberate', reason: 'Its row comes with the table it is about, in the proposal src/test/db/proposals/voice_upload_notes.sql, which has no migration number yet. An absent row means that no upload is noted, so nothing is removed and the send door has no reason to refuse an old recording. Seeding it without the table would make that false.' },
   {
     flag: 'place_provenance_stamping_enabled',
     file: 'lib/placeProvenance.ts',

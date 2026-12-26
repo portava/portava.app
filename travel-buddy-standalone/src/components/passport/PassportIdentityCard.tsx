@@ -34,6 +34,7 @@ import type { AvailabilityChipState } from '../../lib/availabilityChip.ts';
 import { TravelerStateChip } from './TravelerStateChip.tsx';
 import type { TravelerStateView } from '../../services/passportProjection.ts';
 import { avatar } from '../../theme/tokens.ts';
+import { countWord } from '../../lib/countWord.ts';
 
 type AnyProfile = OwnProfile | PublicProfile;
 
@@ -123,7 +124,7 @@ function PortavaBrandStamp() {
     <Svg width={56} height={34} viewBox="0 0 110 72">
       <Rect x={2} y={2} width={106} height={68} rx={6} stroke={GOLD} strokeWidth={2} strokeDasharray="3 2" fill="none" />
       <Rect x={6} y={6} width={98} height={60} rx={4} stroke={GOLD} strokeWidth={1} fill="none" opacity={0.4} />
-      <SvgText x="55" y="19" textAnchor="middle" fill={GOLD} fontSize="6.5" fontWeight="700">PORTAVA PASSPORT</SvgText>
+      <SvgText x="55" y="19" textAnchor="middle" fill={GOLD} fontSize="6.5" fontWeight="700">RUMAZI PASSPORT</SvgText>
       <Path d="M40 44 L50 34 L53 37 L47 43 L58 46 L55 49 L44 46 L46 52 L43 54 Z" fill={GOLD} opacity={0.65} />
       <SvgText x="55" y="61" textAnchor="middle" fill={GOLD} fontSize="6" fontWeight="700">★  EXPLORE MORE  ★</SvgText>
     </Svg>
@@ -232,7 +233,7 @@ export function StatTicket({ n, label, onPress, iconOnly, loading }: StatItem & 
         <Text style={[st.statN, { color }]} testID={`passport-stat-n-${label}`}>{n}</Text>
       )}
       {!iconOnly ? (
-        <Text style={st.statL}>{label}</Text>
+        <Text style={st.statL}>{loading ? label : countWord(n, label)}</Text>
       ) : null}
       <View style={[st.statUnderline, { backgroundColor: color }]} />
     </Pressable>
@@ -358,7 +359,7 @@ export function PassportIdentityCard({
         {/* ── Left spine ──────────────────────────────────────── */}
         <View style={s.spine}>
           <View style={s.spineTextWrap}>
-            <Text style={s.spineText}>PORTAVA PASSPORT</Text>
+            <Text style={s.spineText}>RUMAZI PASSPORT</Text>
           </View>
           <View style={s.spineIcon}>
             <Svg width={14} height={14} viewBox="0 0 24 24">

@@ -5,6 +5,9 @@ import { Stack, router, useFocusEffect } from "expo-router";
 import { useFeatureFlags } from "../../src/context/FeatureFlagsContext";
 import { useSession } from "../../src/context/SessionContext";
 import { fetchOwnedApi } from "../../src/services/ownedApiRequest"; import { errorCopy } from "../../src/lib/errorCopy.ts";
+import { dayTime } from "../../src/lib/dateTime/dayTime.ts";
+import { SmallButton } from "../../src/components/ui/SmallButton.tsx";
+import { color, radius } from "../../src/theme/tokens.ts";
 
 const labels = {
   meeting_point: "Meeting updated",
@@ -118,9 +121,7 @@ function Inbox() {
   return (
     <ScrollView contentContainerStyle={{ padding: 18, gap: 14 }}>
       <Stack.Screen options={mediaReturnHeader("Roam activity")} />
-      <Pressable accessibilityRole="button" onPress={() => router.push("/roam/calendar" as never)}>
-        <Text>Open Roam calendar</Text>
-      </Pressable>
+      <SmallButton label="Open Roam calendar" onPress={() => router.push("/roam/calendar" as never)} />
       {busy && <Text>Checking activity…</Text>}
       {message && <Text accessibilityRole="alert">{message}</Text>}
       {!busy && !message && items.length === 0 && (
@@ -131,10 +132,7 @@ function Inbox() {
       {detail && (
         <View>
           <Text>{detail.meeting}</Text>
-          <Text>
-            Meeting revision {detail.checkpoint}
-            {detail.state ? " · " + detail.state.replaceAll("_", " ") : ""}
-          </Text>
+          {!!detail.state && <Text>Your request: {detail.state.replaceAll("_", " ")}</Text>}
         </View>
       )}
       {items.map((item) => (
@@ -143,28 +141,17 @@ function Inbox() {
           key={item.id}
           disabled={busy}
           onPress={() => void read(null, item.id)}
+          style={{ gap: 4, padding: 12, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md }}
         >
-          <Text>{labels[item.topic] ?? "Roam activity"}</Text>
+          <Text style={{ fontWeight: "600" }}>{labels[item.topic] ?? "Roam activity"}</Text>
           {explanations[item.topic] ? <Text>{explanations[item.topic]}</Text> : null}
-          <Text>{new Date(item.sent).toLocaleString()}</Text>
+          <Text>{dayTime(item.sent)}</Text>
         </Pressable>
       ))}
       {cursor && (
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={() => void read(cursor)}
-        >
-          <Text>Next activity</Text>
-        </Pressable>
+        <SmallButton label="Next activity" disabled={busy} onPress={() => void read(cursor)} />
       )}
-      <Pressable
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={() => void read()}
-      >
-        <Text>Refresh</Text>
-      </Pressable>
+      <SmallButton label="Refresh" disabled={busy} onPress={() => void read()} />
     </ScrollView>
   );
 }

@@ -64,7 +64,7 @@ function makeEvent(myRsvp: EventRsvpStatus | null): EventListItem {
     goingCount: 4,
     waitlistCount: 0,
     category: 'Hiking',
-    city: 'Portava',
+    city: 'Rumazi',
     country: 'PT',
     rsvpClosed: false,
     showExactLocation: true,
@@ -86,6 +86,16 @@ describe('EventDiscoveryCard — RSVP status label', () => {
 
     expect(screen.getByText(label)).toBeTruthy();
   });
+});
+it.each([null, 'going'] as const)('the host is told so and is not asked to answer their own event (%p)', async (status) => {
+  await render(<EventDiscoveryCard event={{ ...makeEvent(status), isHost: true }} onPress={jest.fn()} onRsvp={jest.fn()} />);
+  expect(screen.getByText('You host this')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'RSVP to event' })).toBeNull();
+  expect(screen.queryByText('Going ✅')).toBeNull();
+});
+it('leaves room for the words of another time zone', async () => {
+  await render(<EventDiscoveryCard event={{ ...makeEvent(null), timezone: 'Asia/Tokyo' }} onPress={jest.fn()} />);
+  expect(screen.getByText(/\(Tokyo time\)$/).props.numberOfLines).toBe(2);
 });
 it('keeps opening the event, RSVP, save and the host as separate actions', async () => {
   const open = jest.fn(), save = jest.fn(), host = jest.fn(), reply = jest.fn();

@@ -471,12 +471,12 @@ export function summariseDecision(
   }
   if (state.live && state.vibe && VIBE_WORDS[state.vibe]) parts.push(`Vibe reported as ${VIBE_WORDS[state.vibe]}.`);
   if (reasons.includes("window_may_decay_before_arrival") && interception.marginMinutes !== null) {
-    parts.push(`The reading may have changed before you arrive (${Math.abs(interception.marginMinutes)} min past its horizon).`);
+    parts.push(`The reading may have changed before you arrive (it is good for ${Math.abs(interception.marginMinutes)} min less than that).`);
   }
-  if (reasons.includes("safety_outranks_opportunity")) parts.push("A safety reading outranks any opportunity here.");
+  if (reasons.includes("safety_outranks_opportunity")) parts.push("Safety comes first here.");
   if (reasons.includes("switching_cost_not_exceeded")) parts.push("Where you are is not clearly worse.");
-  if (reasons.includes("current_value_unknown")) parts.push("Nothing says where you are is worse.");
-  if (reasons.includes("building_not_yet_live")) parts.push("It is building, below the live floor.");
-  if (reasons.includes("evidence_not_observational")) parts.push("What is served here is not an observation.");
+  if (reasons.includes("current_value_unknown")) parts.push("Nothing says that where you are is worse.");
+  if (reasons.includes("building_not_yet_live")) parts.push("It seems to be getting busier, but not enough people have reported it yet.");
+  if (reasons.includes("evidence_not_observational")) parts.push("This is an estimate. Nobody has reported it.");
   return parts.join(" ");
 }

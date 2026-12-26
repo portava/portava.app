@@ -98,7 +98,7 @@ export const adminStyles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.xs },
   sectionTitle: { ...t.heading, color: color.ink, marginTop: space.sm },
   input: {
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
     backgroundColor: color.paperRaised,
     borderWidth: 1,

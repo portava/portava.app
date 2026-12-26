@@ -199,7 +199,14 @@ export function claimTypeLabel(claimType: string): string {
     case 'inventory.status': return 'Availability';
     case 'service.wait': return 'Service';
     case 'transit.condition': return 'Route';
-    default: return claimType;
+    case 'access.reservation': return 'Booking';
+    case 'access.dress': return 'Dress code';
+    case 'experience.next_move': return 'Next stop';
+    case 'crowd.direction': return 'People are';
+    case 'vibe.state': return 'Mood';
+    case 'event.status': return 'Event';
+    case 'closure.state': return 'Open or closed';
+    default: return capitalize(claimType.replace(/[._]+/g, ' '));
   }
 }
 
@@ -277,7 +284,7 @@ export function whyExplanation(claim: LiveIntelClaim): string {
     case 'historical_pattern':
       return 'A typical pattern for this time, not a live observation.';
     case 'portava_prediction':
-      return 'A Portava estimate, not something anyone reported right now.';
+      return 'A Rumazi estimate, not something anyone reported right now.';
     default:
       return `Based on ${reports}.`;
   }

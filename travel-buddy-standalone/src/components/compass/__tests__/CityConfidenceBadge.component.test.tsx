@@ -29,7 +29,7 @@ describe('CityConfidenceBadge', () => {
         city: 'Dumaguete',
         depthScore: 12,
         tier: 'thin',
-        note: "We're still building local depth for Dumaguete — recommendations may lean on broader signals.",
+        note: 'Limited local data for Dumaguete — be upfront that suggestions there are less certain.',
         computedAt: null,
       },
     });
@@ -37,7 +37,8 @@ describe('CityConfidenceBadge', () => {
     await render(<CityConfidenceBadge city="Dumaguete" />);
     await waitFor(() => expect(screen.getByText('Still learning this city')).toBeTruthy());
     expect(mockFetchCityConfidence).toHaveBeenCalledWith('Dumaguete');
-    expect(screen.getByText(/still building local depth for Dumaguete/)).toBeTruthy();
+    expect(screen.getByText('We know little about Dumaguete yet, so suggestions here are less certain.')).toBeTruthy();
+    expect(screen.queryByText(/be upfront/)).toBeNull();
   });
 
   it('renders the deep-tier pill without a note line', async () => {

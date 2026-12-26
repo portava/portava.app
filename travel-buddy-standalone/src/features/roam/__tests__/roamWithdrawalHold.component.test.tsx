@@ -9,6 +9,7 @@ import Calendar from "../../../../app/roam/calendar.tsx";
 import LivePlans from "../../../../app/roam/live-plans.tsx";
 import Detail from "../../../../app/roam/outing/[id].tsx";
 import { fetchOwnedApi } from "../../../services/ownedApiRequest.ts";
+import { dayTime } from "../../../lib/dateTime/dayTime.ts";
 
 let mockUser: string | null = "pat";
 let mockFlags: string[] = [];
@@ -54,8 +55,8 @@ const ACT = "/api/roam/outings/lake/actions withdraw";
 const HIDDEN = "/api/roam/my-withdrawals";
 const now = Date.parse("2040-01-02T08:00:00Z");
 const until = "2040-01-02T08:00:30.000Z"; // before the calendar's own refresh after 60 seconds
-const startsAt = "2040-01-02T10:00:00Z", when = new Date(startsAt).toLocaleString();
-const held = `Someone withdrew. Places are held until ${new Date(until).toLocaleString()}. Everyone in the group has to approve again before then, or the places are released.`;
+const startsAt = "2040-01-02T10:00:00Z", when = dayTime(startsAt);
+const held = `Someone withdrew. Places are held until ${dayTime(until)}. Everyone in the group has to approve again before then, or the places are released.`;
 const passed = "Someone withdrew and the time to approve again has passed. Refresh to check these places.";
 const incomplete = "Not confirmed. Your group's approval is not complete or no longer counts. See your trip, or withdraw.";
 const released = "Someone withdrew and these places were released.";
@@ -122,7 +123,8 @@ describe("Roam calendar", () => {
     expect(screen.getByText("Saved · No booking")).toBeTruthy();
     expect(screen.getByText("checked in")).toBeTruthy();
     expect(screen.getByText("Ended")).toBeTruthy();
-    expect(screen.getByText("Meeting revision 2 · Accepted 1 · Party of 2")).toBeTruthy();
+    expect(screen.getAllByText("The meeting details changed after you agreed.")).toHaveLength(1);
+    expect(screen.getAllByText("Party of 2")).toHaveLength(4);
     expect(screen.queryByText(/withdrew|approve again|someone else|could not be read/)).toBeNull();
   });
   it.each([true, false])("shows held places with the limit, never Confirmed (server says confirmed: %s)", async confirmed => {
@@ -350,7 +352,7 @@ describe("Outing page", () => {
       const resolve = `/api/roam/outings/lake/receipts/${key}/resolve`;
       server[resolve] = [ok({ receipt: { outcome: "withdrawn" }, current: { ...outing, mine: { ...mine, state: "withdrawn" } } })];
       server[DETAIL] = [ok({ ...outing, mine: { ...mine, state: "withdrawn" } })];
-      const check = screen.getByRole("button", { name: "Check interrupted request · lake" });
+      const check = screen.getByRole("button", { name: "Check interrupted request" });
       await act(async () => { fireEvent.press(check); fireEvent.press(check); });
       expect(count(resolve)).toBe(1);
       expect(screen.getByText("Lake. The withdrawal was recorded. Your party of 2 is withdrawn.")).toBeTruthy();
@@ -365,7 +367,7 @@ describe("Outing page", () => {
     expect(screen.getByText(lost)).toBeTruthy();
     const resolve = `/api/roam/outings/lake/receipts/${sent.find(call => call.body?.action === "withdraw")!.body!.key}/resolve`;
     server[resolve] = [new Promise(done => { finish = done; })];
-    const check = screen.getByRole("button", { name: "Check interrupted request · lake" });
+    const check = screen.getByRole("button", { name: "Check interrupted request" });
     await act(async () => { fireEvent.press(check); fireEvent.press(check); });
     expect(screen.queryByText(/still unavailable/)).toBeNull();
     expect(count(resolve)).toBe(1);

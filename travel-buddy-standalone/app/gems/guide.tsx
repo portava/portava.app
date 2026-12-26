@@ -113,7 +113,7 @@ function GuideForViewer({ userId }: { userId: string }) {
   if (error || !guide) {
     return (
       <GuideState>
-        <Ionicons name="alert-circle-outline" size={48} color="#FF6B6B" />
+        <Ionicons accessible={false} name="alert-circle-outline" size={48} color="#FF6B6B" />
         <Text style={styles.errorText}>{error ?? 'Guide not found'}</Text>
         {error ? (
           <TouchableOpacity onPress={() => { void load(); }} style={styles.backBtn} accessibilityRole="button">

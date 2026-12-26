@@ -131,7 +131,7 @@ interface Gap {
  * not from a regex over migration text, which picks up prose inside comments and
  * legacy-root renames.
  */
-export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = {
+export const KNOWN_PRODUCTION_GAPS: Record<string, Gap> = { ban_return_signs: { classification: "unapplied", note: "4422 keeps keyed codes of banned people. The server asks for it only while ban_return_enabled is on, and the same migration seeds that switch off." }, ban_return_matches: { classification: "unapplied", note: "4422 records new accounts that were recognised after a ban. Behind the same switch, which is off." }, ban_return_checks: { classification: "unapplied", note: "4422 records which accounts were looked at. Behind the same switch, which is off." },
   discovery_admin_audit_holds: { classification: "unapplied", note: "4048 protects Trail governance rows during retention. The cleanup operation requires this hold registry before deleting records." },
   discovery_admin_replay_receipts: { classification: "unapplied", note: "4053 stores keyed Trail moderation replay evidence. The restricted moderation writer requires a matching audit operation." },
   discovery_daily_trend_counts: { classification: "unapplied", note: "4048 restricts 30-day, thresholded daily aggregates to the service. The optional refresh scheduler only runs with its beta flag." },

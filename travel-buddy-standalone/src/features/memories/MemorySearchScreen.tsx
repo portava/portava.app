@@ -213,7 +213,7 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
     paddingHorizontal: space.lg, paddingVertical: space.md,
   },
-  input: { flex: 1, ...t.body, color: color.ink, paddingVertical: space.xs },
+  input: { flex: 1, ...t.body, lineHeight: undefined, minHeight: 30, color: color.ink, paddingVertical: space.xs },
   go: { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, backgroundColor: color.signal },
   goText: { ...t.bodyStrong, color: color.paper, fontSize: 13 },
   pad: { padding: space.xl, alignItems: 'center' },

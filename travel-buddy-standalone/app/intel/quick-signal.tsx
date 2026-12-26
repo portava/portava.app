@@ -225,8 +225,8 @@ export default function QuickSignalScreen() {
         </Text>
         <Text style={styles.emptyBody}>
           {consentRead.reason === 'not_configured'
-            ? 'This build isn’t connected to Portava, so signals can’t be sent.'
-            : 'We couldn’t reach Portava to see whether you’ve turned on Intelligence Contributions. Nothing has been sent.'}
+            ? 'This build isn’t connected to Rumazi, so signals can’t be sent.'
+            : 'We couldn’t reach Rumazi to see whether you’ve turned on Intelligence Contributions. Nothing has been sent.'}
         </Text>
         {consentRead.reason === 'not_configured' ? null : (
           <TravelButton label="Try again" variant="secondary" onPress={() => setConsentAttempt((n) => n + 1)} />

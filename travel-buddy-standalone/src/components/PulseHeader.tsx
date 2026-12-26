@@ -108,7 +108,7 @@ export function PulseHeader({
         </Pressable>
 
         <View pointerEvents="none" style={styles.wordmarkWrap}>
-          <Text style={styles.wordmark}>PORTAVA</Text>
+          <Text style={styles.wordmark}>RUMAZI</Text>
         </View>
 
         <View style={{ flex: 1 }} />

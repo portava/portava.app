@@ -5,10 +5,10 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { ServicePlanPanel } from '../ServicePlanPanel.tsx';
-import { bookingServicePlans, decideServicePlan, type BuddyBooking, type ServiceOccurrence, type ServicePlan } from '../../../services/rentABuddy.ts';
+import { bookingServicePlans, createServicePlan, decideServicePlan, listMyBookings, type BuddyBooking, type ServiceOccurrence, type ServicePlan } from '../../../services/rentABuddy.ts';
 
 jest.mock('../../../services/rentABuddy.ts', () => ({
-  ...jest.requireActual('../../../services/rentABuddy.ts'), bookingServicePlans: jest.fn(), decideServicePlan: jest.fn(),
+  ...jest.requireActual('../../../services/rentABuddy.ts'), bookingServicePlans: jest.fn(), decideServicePlan: jest.fn(), createServicePlan: jest.fn(), listMyBookings: jest.fn(),
 }));
 
 const booking = { id: 'booked', viewerIsTraveler: true, status: 'scheduled', timeZone: 'UTC' } as BuddyBooking;
@@ -51,4 +51,19 @@ it.each([
   await show(plan(changes));
   expect(screen.queryByText('Confirm selected dates and total')).toBeNull();
   expect(screen.queryAllByText(/Accepted plan/)).toHaveLength(changes.history.length > 0 ? 1 : 0);
+});
+
+it.each([['12.50'], ['12,50']])('a handover keeps what the outgoing Buddy gets, typed as %s, to the cent', async (typed) => {
+  const soon = new Date(Date.now() + 3600000).toISOString();
+  const running = { ...booking, status: 'in_progress', buddyId: 'out', travelerId: 't', tripId: null, city: 'Hanoi', groupSize: 1, category: 'city', startsAt: new Date(Date.now() - 3600000).toISOString(), durationH: 5, totalUsd: 60 };
+  const incoming = { ...running, id: 'next', buddyId: 'in', status: 'requested', buddyAccepted: false, quoteVersion: 1, bookingDate: soon.slice(0, 10), startTime: null, startsAt: soon, durationH: 1 };
+  jest.mocked(bookingServicePlans).mockResolvedValue({ ok: true, data: [] });
+  jest.mocked(listMyBookings).mockResolvedValue({ ok: true, data: { bookings: [incoming] } } as never);
+  jest.mocked(createServicePlan).mockReset().mockResolvedValue({ ok: true, data: {} } as never);
+  await render(<ServicePlanPanel booking={running as unknown as BuddyBooking} reload={jest.fn()} />);
+  await fireEvent.press(await screen.findByText('Arrange a Buddy handoff'));
+  await fireEvent.press(await screen.findByText(/^Select ·/));
+  await fireEvent.changeText(screen.getByLabelText('Amount for outgoing service in USD'), typed);
+  await fireEvent.press(screen.getByText('Prepare plan for review'));
+  expect(jest.mocked(createServicePlan).mock.calls).toEqual([['handoff', 'booked', ['next'], 1250, undefined]]);
 });

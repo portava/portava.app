@@ -170,7 +170,7 @@ test('assembleGeoZeroState: orders current → recent → trips → popular and 
   assert.equal(rows[0].reason, 'Current location');
   assert.equal(rows[1].reason, 'Recent');
   assert.equal(rows[2].reason, 'Current Trip'); // custom trip label honored
-  assert.equal(rows[3].reason, 'Popular on Portava');
+  assert.equal(rows[3].reason, 'Popular on Rumazi');
 });
 
 test('assembleGeoZeroState: empty inputs → empty list; respects the limit', () => {

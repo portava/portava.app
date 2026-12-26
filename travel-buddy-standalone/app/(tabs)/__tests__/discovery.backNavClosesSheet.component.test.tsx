@@ -365,14 +365,13 @@ describe('DiscoveryHub — back-nav closes place detail sheet (web guard)', () =
     expect(view.getByText('Discover')).toBeTruthy();
     expect(typeof capturedOnSelectPlace).toBe('function');
     // Layover FAB visible ⇒ sheet not open yet.
-    expect(view.queryByText('Layover Mode')).not.toBeNull();
+    expect(capturedSheetVisible).toBe(false);
 
     await act(async () => { capturedOnSelectPlace!(FAKE_PLACE); });
 
     expect(view.queryByTestId('place-detail-sheet')).not.toBeNull();
     expect(capturedSheetVisible).toBe(true);
     // Hidden while the sheet is open ({!detailVisible && ...}).
-    expect(view.queryByText('Layover Mode')).toBeNull();
     return view;
   }
 
@@ -390,7 +389,6 @@ describe('DiscoveryHub — back-nav closes place detail sheet (web guard)', () =
     expect(capturedSheetVisible).toBe(false);
     // Back on the results, not navigated away.
     expect(view.getByText('Discover')).toBeTruthy();
-    expect(view.queryByText('Layover Mode')).not.toBeNull();
     const { router } = require('expo-router') as { router: { push: jest.Mock } };
     expect(router.push).not.toHaveBeenCalled();
 

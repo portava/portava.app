@@ -24,10 +24,10 @@ import { AlertTriangle, CloudOff, Compass, Navigation, Plane } from 'lucide-reac
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import {
-  fetchTripToday, todayHeadline, todayAnswers, attentionBanner, sensingLine, unreadPlansLine, type TodayCurrentPlan, type TodayRead,
+  fetchTripToday, todayHeadline, todayWhy, todayAnswers, attentionBanner, openThings, unreadPlansLine, type TodayCurrentPlan, type TodayRead,
 } from './tripToday.ts';
 import { startNavigation, resolveNavigationReturn } from '../crew/tripNavigationHandoff.ts';
-import { phaseView } from './tripPhase.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
+import { phaseView } from './tripPhase.ts'; import { tripZoneNote } from '../shared/tripWords.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 interface Props {
   tripId: string;
@@ -74,7 +74,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
         const r = await resolveNav(tripId);
         if (!live) return;
         if (r.state === 'arrived') setNavNote('Marked you as arrived, from the navigation you started here.');
-        else if (r.state === 'still_transiting') setNavNote('Still on the way — nothing claimed about arriving.');
+        else if (r.state === 'still_transiting') setNavNote('You are still on the way.');
       } catch { /* the callback is a courtesy; a failure must not take Today down */ }
     })();
     return () => { live = false; };
@@ -118,7 +118,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
   const today = read.today;
   const banner = attentionBanner(today);
   const answers = todayAnswers(today);
-  const alarm = banner !== null || today.health === 'CRITICAL' || today.health === 'AT_RISK';
+  const alarm = banner !== null || today.health === 'DISRUPTED' || today.health === 'AT_RISK';
 
   return (
     <View style={[s.wrap, alarm && s.wrapAlarm]} testID="trip-today-card">
@@ -135,7 +135,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
         <Compass size={16} color={alarm ? color.signal : color.deep} />
         <View style={{ flex: 1 }}>
           <Text style={s.title} testID="trip-today-headline">{todayHeadline(today)}</Text>
-          <Text style={s.detail}>{today.nowState.reason}</Text>
+          {todayWhy(today) ? <Text style={s.detail} testID="trip-today-why">{todayWhy(today)}</Text> : null}
         </View>
       </View>
       {(() => {
@@ -143,11 +143,9 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
         // what it withholds. The five answers below are unchanged and still in
         // §11.2's order — a phase reorders the lead, it does not replace them.
         const pv = phaseView(today);
-        if (!pv.phase) return null;
+        if (!pv.phase || (pv.sections.length === 0 && pv.withheld.length === 0)) return null;
         return (
           <View style={s.phase} testID="trip-today-phase">
-            <Text style={s.phaseTitle} testID="trip-today-phase-name">{pv.phase.replace(/_/g, ' ')}</Text>
-            {pv.focus ? <Text style={s.detail} testID="trip-today-phase-focus">{pv.focus}</Text> : null}
             {pv.sections.map((sec) => (
               <View key={sec.key} style={s.answerRow} testID={`trip-today-phase-${sec.key}`}>
                 <Text style={s.question}>{sec.label}</Text>
@@ -155,14 +153,12 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
               </View>
             ))}
             {pv.withheld.map((w) => (
-              <Text key={w.key} style={s.detail} testID={`trip-today-phase-withheld-${w.key}`}>
-                {w.key} withheld — {w.reason}
-              </Text>
+              <Text key={w.key} style={s.detail} testID={`trip-today-phase-withheld-${w.key}`}>{w.reason}</Text>
             ))}
           </View>
         );
       })()}
-      {unreadPlansLine(today) ? <Text style={[s.detail, s.sensing]} testID="trip-today-unread-plans">{unreadPlansLine(today)}</Text> : null}<View style={s.answers}>
+      {unreadPlansLine(today) ? <Text style={[s.detail, s.zone]} testID="trip-today-unread-plans">{unreadPlansLine(today)}</Text> : null}<View style={s.answers}>
         {answers.map((a, i) => (
           <View key={a.key} style={s.answerRow} testID={`trip-today-answer-${i}-${a.key}`}>
             <Text style={s.question}>{a.question}</Text>
@@ -172,9 +168,9 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
       </View>
       {today.unresolvedActions.length > 0 ? (
         <View style={s.actions} testID="trip-today-actions">
-          {today.unresolvedActions.map((u, i) => (
-            <Text key={`${u.kind}-${i}`} style={[s.detail, u.severity === 'critical' && { color: color.signalStrong }]}>
-              • {u.detail}
+          {openThings(today).map((u) => (
+            <Text key={u.text} style={[s.detail, u.urgent && { color: color.signalStrong }]}>
+              • {u.text}
             </Text>
           ))}
         </View>
@@ -186,16 +182,15 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
           <Text style={s.navText}>Navigate to {today.currentPlan.locationName}</Text>
         </Pressable>
       ) : null}
-      {navNote ? <Text style={s.detail} testID="trip-today-nav-note">{navNote}</Text> : null}
-      <Text style={s.sensing} testID="trip-today-sensing">{sensingLine(today)}</Text>
+      {navNote ? <Text style={[s.detail, s.zone]} testID="trip-today-nav-note">{navNote}</Text> : null}
+      {tripZoneNote(today.timezone) ? <Text style={s.zone} testID="trip-today-zone">{tripZoneNote(today.timezone)}</Text> : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  phase: { marginTop: space.sm, paddingTop: space.sm, paddingHorizontal: space.lg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },
-  phaseTitle: { ...t.stamp, color: color.signalStrong, fontWeight: '700', letterSpacing: 0.5 },
-  navButton: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.sm },
+  phase: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },
+  navButton: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.lg, paddingBottom: space.md },
   navText: { ...t.stamp, color: color.signalStrong, fontWeight: '600' },
   wrap: {
     marginHorizontal: space.lg,
@@ -213,11 +208,11 @@ const s = StyleSheet.create({
   title: { ...t.small, fontWeight: '600', color: color.ink },
   detail: { ...t.stamp, color: color.mute, marginTop: 2 },
   answers: { paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.xs },
-  answerRow: { flexDirection: 'column' }, touch: { minHeight: 44, alignSelf: 'flex-start' },
+  answerRow: { flexDirection: 'column' }, touch: { minHeight: 44, alignSelf: 'flex-start' }, inAnswers: { paddingHorizontal: 0, paddingBottom: 0 },
   question: { ...t.stamp, color: color.mute },
   answer: { ...t.small, color: color.ink },
   actions: { paddingHorizontal: space.lg, paddingBottom: space.sm },
-  sensing: { ...t.stamp, color: color.mute, paddingHorizontal: space.lg, paddingBottom: space.md },
+  zone: { ...t.stamp, color: color.mute, paddingHorizontal: space.lg, paddingBottom: space.md },
 });
 
 /**
@@ -253,7 +248,7 @@ function RunningLayover({ plan, again }: { plan: TodayCurrentPlan; again: (quiet
   return (
     <View style={s.answers} testID="trip-today-layover">
       <Text style={s.answer}>You are in this layover now</Text>
-      <Pressable onPress={open} style={[s.navButton, s.touch]} testID="trip-today-open-layover" accessibilityRole="button"
+      <Pressable onPress={open} style={[s.navButton, s.touch, s.inAnswers]} testID="trip-today-open-layover" accessibilityRole="button"
         accessibilityLabel={plan.title ? `Open layover: ${plan.title}` : 'Open layover'}>
         <Plane size={14} color={color.signal} />
         <Text style={s.navText}>Open layover</Text>

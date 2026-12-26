@@ -17,7 +17,7 @@ import { ds } from '../shared/discoveryStyles.ts';
 import { TrailLayoutEditor } from './TrailLayoutEditor.tsx';
 import { WholeTrailSelection } from './WholeTrailSelection.tsx';
 import { writeFailureText, type ApiRead } from '../shared/discoveryApi.ts';
-import { usePlaceName, placeLabel, fetchPlaceName } from '../shared/placeNames.ts';
+import { usePlaceName, placeLabel, fetchPlaceName, useItemTitle, fetchItemTitle } from '../shared/placeNames.ts';
 import {
   getTrail, getTrailModules, getRelatedTrails, getTrailFollow, setTrailFollow, followAfter, reportTrail, getMoreTrailContent,
   TRAIL_REPORT_REASONS, type TrailDetail, type TrailModule, type RelatedTrail, type TrailModuleItem, type TrailReportReason,
@@ -35,6 +35,7 @@ export interface TrailDetailDeps {
   follow?: typeof setTrailFollow;
   report?: typeof reportTrail;
   loadPlaceName?: typeof fetchPlaceName;
+  loadItemTitle?: typeof fetchItemTitle;
   loadMore?: typeof getMoreTrailContent;
 }
 
@@ -51,7 +52,7 @@ export function TrailDetailView(props: Props) {
 function TrailDetailContent({
   trailId, onNavigate, visible = false,
   loadTrail = getTrail, loadModules = getTrailModules, loadRelated = getRelatedTrails,
-  loadFollow = getTrailFollow, follow = setTrailFollow, report = reportTrail, loadPlaceName = fetchPlaceName,
+  loadFollow = getTrailFollow, follow = setTrailFollow, report = reportTrail, loadPlaceName = fetchPlaceName, loadItemTitle = fetchItemTitle,
   loadMore = getMoreTrailContent,
 }: Props) {
   const [detail, setDetail] = useState<ApiRead<TrailDetail> | undefined>(undefined);
@@ -235,7 +236,7 @@ function TrailDetailContent({
           <View key={m.key} style={ds.card} testID={`trail-module-${m.key}`}>
             <Text style={ds.heading}>{moduleLabel(m.key)}</Text>
             {m.items.map((item, i) => (
-              <TrailItemRow key={item.id} item={item} first={i === 0} onNavigate={onNavigate} loadPlaceName={loadPlaceName} />
+              <TrailItemRow key={item.id} item={item} first={i === 0} onNavigate={onNavigate} loadPlaceName={loadPlaceName} loadItemTitle={loadItemTitle} />
             ))}
           </View>
         ))
@@ -243,7 +244,7 @@ function TrailDetailContent({
 
       {moreItems.length > 0 ? <View style={ds.card} testID="trail-more-content">
         <Text style={ds.heading}>More from this Trail</Text>
-        {moreItems.map((item, i) => <TrailItemRow key={item.id} item={item} first={i === 0} onNavigate={onNavigate} loadPlaceName={loadPlaceName} />)}
+        {moreItems.map((item, i) => <TrailItemRow key={item.id} item={item} first={i === 0} onNavigate={onNavigate} loadPlaceName={loadPlaceName} loadItemTitle={loadItemTitle} />)}
       </View> : null}
       {moreError ? <Text style={ds.warn} testID="trail-more-error">{moreError}</Text> : null}
       {modules?.state === 'ok' && moreCursor !== null ? <Pressable style={ds.ghost} accessibilityRole="button" disabled={moreBusy}
@@ -270,12 +271,12 @@ function TrailDetailContent({
   );
 }
 
-function TrailItemRow({ item, first, onNavigate, loadPlaceName }: {
-  item: TrailModuleItem; first: boolean; onNavigate: (href: string) => void; loadPlaceName: typeof fetchPlaceName;
+function TrailItemRow({ item, first, onNavigate, loadPlaceName, loadItemTitle }: {
+  item: TrailModuleItem; first: boolean; onNavigate: (href: string) => void; loadPlaceName: typeof fetchPlaceName; loadItemTitle: typeof fetchItemTitle;
 }) {
   const href = hrefForItem(item);
   const Icon = item.sourceType === 'place' ? MapPin : item.sourceType === 'event' ? Calendar : item.sourceType === 'route' ? RouteIcon : FileText;
-  const label = item.sourceType === 'place' ? <PlaceLabel id={item.sourceId} load={loadPlaceName} /> : <Text style={ds.title}>{SOURCE_LABEL[item.sourceType] ?? 'Item'}</Text>;
+  const label = item.sourceType === 'place' ? <PlaceLabel id={item.sourceId} load={loadPlaceName} /> : <ItemLabel item={item} load={loadItemTitle} />;
   return (
     <Pressable
       style={[ds.row, !first && ds.rowDivider]} onPress={href ? () => onNavigate(href) : undefined} disabled={!href}
@@ -286,6 +287,11 @@ function TrailItemRow({ item, first, onNavigate, loadPlaceName }: {
       {!href ? <Text style={ds.detail}>Not viewable in the app</Text> : null}
     </Pressable>
   );
+}
+
+function ItemLabel({ item, load }: { item: TrailModuleItem; load: typeof fetchItemTitle }) {
+  const title = useItemTitle(item.sourceType, item.sourceId, load), kind = SOURCE_LABEL[item.sourceType] ?? 'Item';
+  return <><Text style={ds.title} numberOfLines={2}>{title ?? kind}</Text>{title ? <Text style={ds.detail}>{kind}</Text> : null}</>;
 }
 
 function PlaceLabel({ id, load }: { id: string; load: typeof fetchPlaceName }) {

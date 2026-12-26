@@ -17,11 +17,14 @@ import { useHydratedMedia } from '../../services/mediaUrl.ts';
 import { usePlaceImage } from '../../hooks/usePlaceImage.ts';
 import { ImageSourceBadge } from '../visuals/ImageSourceBadge.tsx';
 import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
+import { eventWhen } from '../../lib/eventDateTime.ts';
 
 export interface EventCardProps {
   id: string;
   title: string;
   startsAt: string | null;
+  /** The zone of the event's place. */
+  timezone?: string | null;
   locationName?: string | null;
   city?: string | null;
   coverUrl?: string | null;
@@ -31,6 +34,8 @@ export interface EventCardProps {
   state?: string;
   myRsvp?: string | null;
   isSaved?: boolean;
+  /** The viewer hosts it: nobody answers their own invitation. */
+  hosting?: boolean;
   /** Whether the cover image requires a provenance disclaimer (AI/illustrative) */
   coverDisclaimerRequired?: boolean | null;
   /** Disclaimer copy to show when coverDisclaimerRequired is true */
@@ -40,16 +45,6 @@ export interface EventCardProps {
   onToggleSave?: () => void;
   /** For a suggested event: its ⋯ menu hides the category or mutes a topic. */
   hideable?: HideableCard;
-}
-
-function formatDate(iso: string | null): string {
-  if (!iso) return 'Date TBD';
-  const d = new Date(iso);
-  return (
-    d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) +
-    ' · ' +
-    d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  );
 }
 
 const STATE_COLOR: Record<string, string> = {
@@ -62,8 +57,8 @@ const STATE_COLOR: Record<string, string> = {
 };
 
 export function EventCard({
-  title, startsAt, locationName, city, coverUrl, goingCount, maxAttendees,
-  category, state, myRsvp, isSaved, coverDisclaimerRequired, coverDisclaimerText,
+  title, startsAt, timezone, locationName, city, coverUrl, goingCount, maxAttendees,
+  category, state, myRsvp, isSaved, hosting, coverDisclaimerRequired, coverDisclaimerText,
   onPress, onRsvp, onToggleSave, hideable,
 }: EventCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
@@ -133,7 +128,7 @@ export function EventCard({
 
           <View style={styles.metaRow}>
             <CalendarClock size={11} color={color.mute} />
-            <Text style={styles.meta} numberOfLines={1}>{formatDate(startsAt)}</Text>
+            <Text style={styles.meta} numberOfLines={2}>{eventWhen(startsAt, timezone)}</Text>
           </View>
 
           {location ? (
@@ -142,15 +137,14 @@ export function EventCard({
               <Text style={styles.meta} numberOfLines={1}>{location}</Text>
             </View>
           ) : null}
+
+          {/* Its own line: beside the buttons of a narrow card there is no room for it. */}
+          <View style={styles.metaRow}>
+            <Users size={11} color={color.mute} />
+            <Text style={styles.meta} numberOfLines={1}>{maxAttendees ? `${goingCount}/${maxAttendees}` : goingCount} going</Text>
+          </View>
         </Pressable>
         <View style={styles.footer}>
-          <View style={styles.footMeta}>
-            <Users size={11} color={color.mute} />
-            <Text style={styles.footMetaText}>
-              {goingCount} going{maxAttendees ? `/${maxAttendees}` : ''}
-            </Text>
-          </View>
-          <View style={{ flex: 1 }} />
           {hideable ? <HideCardMenu card={hideable} label={`Hide or mute from ${title}`} /> : null}
           {onToggleSave ? (
             <Pressable
@@ -167,7 +161,9 @@ export function EventCard({
               />
             </Pressable>
           ) : null}
-          {isOpen && !myRsvp && onRsvp ? (
+          {hosting ? (
+            <Text style={[styles.footMetaText, { fontWeight: '700' }]}>You host this</Text>
+          ) : isOpen && !myRsvp && onRsvp ? (
             <Pressable
               style={({ pressed }) => [styles.rsvpBtn, pressed && { opacity: 0.7 }]}
               onPress={() => { onRsvp(); }}
@@ -206,8 +202,8 @@ const styles = StyleSheet.create({
   category: { ...typography.metadata, color: color.mute, textTransform: 'uppercase' },
   title: { ...typography.cardTitle, color: color.ink },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  meta: { ...typography.caption, color: color.mute, flex: 1 }, footMeta: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }, footMetaText: { ...typography.caption, color: color.mute, flexShrink: 1 },
-  footer: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 2 },
+  meta: { ...typography.caption, color: color.mute, flex: 1 }, footMetaText: { ...typography.caption, color: color.mute, flexShrink: 1 },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: space.sm, marginTop: 2 },
   saveBtn: {
     padding: 2,
     marginRight: 4,

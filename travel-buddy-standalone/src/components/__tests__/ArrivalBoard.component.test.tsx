@@ -115,7 +115,7 @@ describe('ArrivalBoard', () => {
       { userId: 'u-1', arrival: { time: '2020-05-10T18:05:00', label: 'Alice' } }, { userId: 'u-2', arrival: { time: '2020-05-11', label: 'Bob' } }, { userId: 'u-3', arrival: { time: '2020-05-12T18:05:00.000Z', label: 'Cem' } },
     ] });
     const { getByText, queryByText } = await render(<ArrivalBoard tripId={TRIP_ID} />);
-    await waitFor(() => expect(getByText('10 May at 18:05, as booked')).toBeTruthy());
+    await waitFor(() => expect(getByText('10 May at 6:05 PM, as booked')).toBeTruthy());
     expect(getByText('11 May, as booked')).toBeTruthy();
     expect(getByText(/^Was due on 1[23] May$/)).toBeTruthy(); // the one whose moment is known: booked, not seen
     expect(queryByText(/Arrived/)).toBeNull();

@@ -8,7 +8,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft, Search, MapPin, Users, Shield, ChevronRight,
   ChevronDown, ChevronUp, Star, Plane, ShoppingBag,
-  Globe, Camera, Music, BookOpen, HelpCircle, AlertCircle, Bell,
+  Globe, Camera, Music, BookOpen, HelpCircle, AlertCircle, Bell, Calendar,
 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import {
@@ -329,7 +329,7 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
           Verified locals who help you navigate, explore, and experience your destination — safely.
         </Text>
 
-        <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=gaps' as any)}><Text>Book into a Trips gap</Text></Pressable>
+        <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=gaps' as any)}><Text>A Buddy for free time on a trip</Text></Pressable>
         <Pressable accessibilityRole="button" style={{paddingVertical:space.sm}} onPress={()=>router.push('/(rent-a-buddy)/marketplace-tools?mode=introductions' as any)}><Text>Review next-city introductions</Text></Pressable>
         <View style={styles.searchBox}>
           <Search size={16} color={color.mute} />
@@ -463,6 +463,12 @@ export default function RentABuddyLanding({ tabBottomInset }: { tabBottomInset?:
           <Text style={styles.matchBtnText}>Match Me</Text>
         </Pressable>
       </View>
+
+      <Pressable accessibilityRole="button" style={styles.savedRow} onPress={() => router.push('/(rent-a-buddy)/my-bookings' as any)}>
+        <Calendar size={16} color={color.signal} />
+        <Text style={styles.savedRowText}>My bookings</Text>
+        <ChevronRight size={16} color={color.mute} />
+      </Pressable>
 
       {/* Saved Buddies */}
       <Pressable

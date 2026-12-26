@@ -149,7 +149,7 @@ function CityBoard() {
         ]);
       } else {
         if (noReply(r)) { if (reason) unanswered.current.set(id, reason); await load(); } // a second press would move the city one status further
-        Alert.alert(...changeNotice(r, 'Error', undefined, 'Portava did not answer, so the city may or may not have moved to its next status. Look at its status before you advance it.'));
+        Alert.alert(...changeNotice(r, 'Error', undefined, 'Rumazi did not answer, so the city may or may not have moved to its next status. Look at its status before you advance it.'));
       }
     } else {
       await load();
@@ -353,7 +353,7 @@ function CityBoard() {
 
 const bStyles = StyleSheet.create({
   addRow: { flexDirection: 'row', gap: space.sm, marginBottom: space.md },
-  addInput: { flex: 1, height: 40, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, ...t.body, color: color.ink },
+  addInput: { flex: 1, height: 40, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, ...t.body, lineHeight: undefined, color: color.ink },
   addBtn: { backgroundColor: color.signal, borderRadius: radius.md, paddingHorizontal: space.lg, justifyContent: 'center' },
   addBtnText: { ...t.small, fontWeight: '700', color: color.onInk },
   card: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, marginBottom: space.sm, overflow: 'hidden' },
@@ -469,7 +469,7 @@ function BetaManager() {
 const betaStyles = StyleSheet.create({
   form: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, marginBottom: space.md, gap: space.sm },
   formTitle: { ...t.bodyStrong, color: color.ink },
-  input: { height: 40, backgroundColor: color.paper, borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, ...t.body, color: color.ink },
+  input: { height: 40, backgroundColor: color.paper, borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, ...t.body, lineHeight: undefined, color: color.ink },
   grantBtn: { backgroundColor: color.signal, borderRadius: radius.md, padding: space.sm, alignItems: 'center' },
   grantBtnText: { ...t.bodyStrong, color: color.onInk },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, backgroundColor: color.paperRaised, borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze, marginBottom: space.sm },
@@ -538,7 +538,6 @@ function GlobalControlsPanel() {
     { field: 'nightlife_paused',      label: 'Pause nightlife category',  desc: 'Blocks nightlife bookings globally.' },
     { field: 'force_full_in_app',     label: 'Force full in-app payment', desc: 'All bookings must use full in-app payment.' },
     { field: 'force_public_meetup',   label: 'Force public meetup',       desc: 'All meetups must be at public locations.' },
-    { field: 'force_delayed_posting', label: 'Force delayed posting',     desc: 'All location-tagged posts during bookings are delayed.' },
   ] as const;
 
   return (

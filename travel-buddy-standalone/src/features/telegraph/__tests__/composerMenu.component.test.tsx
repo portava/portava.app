@@ -112,7 +112,7 @@ describe('§6.1 — the menu is §6.1s eight, with honest availability', () => {
     expect(onSelect).toHaveBeenCalledWith('LOCATION');
   });
 
-  it('dispatches Portava only through an explicitly enabled trip handler', async () => {
+  it('dispatches Rumazi only through an explicitly enabled trip handler', async () => {
     const onSelect = jest.fn();
     const onTrip = jest.fn();
     await render(<ComposerPlusMenu visible onClose={() => {}} onSelect={onSelect}
@@ -121,7 +121,7 @@ describe('§6.1 — the menu is §6.1s eight, with honest availability', () => {
     expect(onTrip).toHaveBeenCalledTimes(1);
     expect(onSelect).not.toHaveBeenCalled();
     expect(screen.queryByTestId('telegraph-composer-reason-PORTAVA')).toBeNull();
-    expect(screen.getByText('Portava (Trips)')).toBeTruthy();
+    expect(screen.getByText('Rumazi (Trips)')).toBeTruthy();
   });
 
   it('keeps a wired but ineligible host unavailable', async () => {
@@ -135,7 +135,7 @@ describe('§6.1 — the menu is §6.1s eight, with honest availability', () => {
     expect(screen.getByTestId('telegraph-composer-reason-PORTAVA')).toBeTruthy();
   });
 
-  it('cannot enable Portava with a boolean but no handler', async () => {
+  it('cannot enable Rumazi with a boolean but no handler', async () => {
     const onSelect = jest.fn();
     const unwired = { available: true } as NonNullable<React.ComponentProps<typeof ComposerPlusMenu>['portavaTrips']>;
     await render(<ComposerPlusMenu visible onClose={() => {}} onSelect={onSelect} portavaTrips={unwired} />);

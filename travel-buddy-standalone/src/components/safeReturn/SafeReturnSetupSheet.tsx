@@ -31,6 +31,7 @@ import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { runContactLoad } from './SafeReturnSetupSheet.contactLoad';
 import { showAlert } from '../../lib/showAlert.ts';
 import { NEED_HELP_EMERGENCY } from '../circle/needHelpCopy.ts';
+import { clockTime } from '../../lib/dateTime/dayTime.ts';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -401,7 +402,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
 
           {/* Timer picker */}
           <Text style={styles.sectionLabel}>Check-in timer</Text>
-          {layoverSessionId ? <Text testID="layover-certified-timer">Airport return deadline: {certifiedDeadline ? new Date(certifiedDeadline).toLocaleTimeString() : 'Checked by the server when you start'}. This timer cannot be extended.</Text> : <View style={styles.optionRow}>
+          {layoverSessionId ? <Text testID="layover-certified-timer">Airport return deadline: {certifiedDeadline ? clockTime(certifiedDeadline) : 'Checked by the server when you start'}. This timer cannot be extended.</Text> : <View style={styles.optionRow}>
             {TIMER_OPTIONS.map((opt) => (
               <Pressable
                 key={opt.label}

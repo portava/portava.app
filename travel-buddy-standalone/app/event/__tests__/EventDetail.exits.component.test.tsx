@@ -7,6 +7,7 @@
  */
 import React from 'react';
 import { router } from 'expo-router';
+import { ActionSheetIOS } from 'react-native';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 // NOTE: intentional stub — the hide receipt is not under test here.
@@ -259,6 +260,25 @@ describe.each([['no history', false], ['history', true]] as const)('Event detail
       await fireEvent.press(controls()[i]!);
       expectLeft(warm);
     }
+  });
+
+  it('its reminder names the start; one that has rung makes room for a new one', async () => {
+    const { getEventReminders, createEventReminder } = jest.requireMock('../../../src/services/events');
+    const { scheduleLocalNotificationAt } = jest.requireMock('../../../src/lib/safeNotifications');
+    getEventReminders.mockResolvedValueOnce({ ok: true, data: { reminders: [{ id: 'old', remindAt: '2020-01-01T00:00:00Z', sent: false }] } });
+    createEventReminder.mockResolvedValue({ ok: true, data: { id: 'new', remindAt: '2099-01-01T17:00:00Z', sent: false } });
+    scheduleLocalNotificationAt.mockResolvedValue('alert');
+    const choose = jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation((_options, done) => done(1));
+    mockGetEvent.mockImplementation(async () => loaded({ locationName: 'Sky Bar', timezone: 'Asia/Tokyo' }));
+    await render(<EventDetailScreen />);
+    await fireEvent.press(await screen.findByText('Reminders'));
+    expect(choose).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(scheduleLocalNotificationAt).toHaveBeenCalledTimes(1));
+    const [at, { title, body }] = scheduleLocalNotificationAt.mock.calls[0];
+    expect([at.toISOString(), title]).toEqual(['2099-01-01T17:00:00.000Z', 'Harbour walk']);
+    expect(body).toMatch(/^Starts Fri, Jan 2 · 3:00\sAM.* — Sky Bar$/);
+    expect(await screen.findByText('Reminder set')).toBeTruthy();
+    choose.mockRestore();
   });
 
   it('after hiding a suggestion', async () => {

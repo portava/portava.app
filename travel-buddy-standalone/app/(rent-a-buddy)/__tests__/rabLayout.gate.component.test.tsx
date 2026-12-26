@@ -60,7 +60,7 @@ import RentABuddyTab from '../../(tabs)/rab';
 it('only opens the RAB tab marketplace when its existing gate allows it', async () => {
   mockState = 'off';
   const view = await render(<RentABuddyTab />);
-  expect(screen.getByTestId('rab-layout-gate-gate')).toBeTruthy();
+  expect(screen.getByTestId('rab-layout-gate')).toBeTruthy();
   expect(screen.queryByText('Buddy marketplace')).toBeNull();
   mockState = 'on';
   await view.rerender(<RentABuddyTab />);
@@ -68,11 +68,16 @@ it('only opens the RAB tab marketplace when its existing gate allows it', async 
 });
 
 describe('(rent-a-buddy) layout gate', () => {
-  it('off: names the gate and the unblock', async () => {
+  it('off: plain words first; the gate and the unblock are one tap away', async () => {
     mockState = 'off';
-    const { getByTestId } = await render(<RentABuddyLayout />);
+    const { getByTestId, queryByTestId, getByText, queryByText } = await render(<RentABuddyLayout />);
+    getByText('Rent a Buddy is not available right now');
+    expect(queryByText(/rent_buddy_enabled|Admin →|feature flag/)).toBeNull();
+    await fireEvent.press(getByTestId('rab-layout-gate-details'));
     expect(getByTestId('rab-layout-gate-gate').props.children).toBe('rent_buddy_enabled');
     expect(getByTestId('rab-layout-gate-unblock').props.children).toMatch(/Admin → Feature flags/);
+    await fireEvent.press(getByTestId('rab-layout-gate-details'));
+    expect(queryByTestId('rab-layout-gate-gate')).toBeNull();
   });
 
   it('unknown: an error with retry, not the off state', async () => {

@@ -16,7 +16,7 @@ import { color, space, radius, type as t, icon, aspect, avatar } from '../../../
 import { useMediaComposer } from '../../../src/hooks/useMediaComposer';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyCategory, TrainingItem, ChecklistItem, ProfileSubmitResult } from '../../../src/services/rentABuddy';
-import { bookingErrorCopy, bookingRefusalAction, changeNotice, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { describeGateRefusal } from '../../../src/services/rentABuddyGates'; import { answerWithin, UPLOAD_ANSWER_MS } from '../../../src/lib/answerWithin'; import { TravelErrorState } from '../../../src/components/primitives';
+import { bookingErrorCopy, bookingRefusalAction, changeNotice, REPEAT_IS_SAFE } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { typedNumber } from '../../../src/lib/typedNumber.ts'; import { describeGateRefusal } from '../../../src/services/rentABuddyGates'; import { answerWithin, UPLOAD_ANSWER_MS } from '../../../src/lib/answerWithin'; import { TravelErrorState } from '../../../src/components/primitives';
 
 // census-trust TV-2a. Both verification refusals below told the applicant to
 // verify — one of them to "contact support to begin the verification process" —
@@ -301,6 +301,7 @@ export default function ApplyToBeBuddy() {
     if (step === 1) return displayName.trim().length > 0 && city.trim().length > 0 && languages.some((l) => l.lang.trim().length > 0);
     if (step === 2) return categories.length > 0;
     if (step === 3) return bio.trim().length >= 30;
+    if (step === 4) return !hourlyRate.trim() || typedNumber(hourlyRate) !== null;
     if (step === 7) return agreedSafety && agreedPolicy;
     return true;
   }
@@ -382,7 +383,7 @@ export default function ApplyToBeBuddy() {
         motivation: motivation || undefined,
         displayName: displayName.trim() || undefined,
         bio: bio.trim() || undefined,
-        hourlyRateUsd: hourlyRate ? parseFloat(hourlyRate) : undefined,
+        hourlyRateUsd: typedNumber(hourlyRate) ?? undefined,
         availability: availabilityBlocks.length ? availabilityBlocks : undefined,
         zones: zones.filter((z) => z.trim()).map((z) => z.trim()).length
           ? zones.filter((z) => z.trim()).map((z) => z.trim())
@@ -1014,6 +1015,9 @@ export default function ApplyToBeBuddy() {
         {!canAdvance() && step === 3 && (
           <Text style={nav.hint}>Bio must be at least 30 characters.</Text>
         )}
+        {!canAdvance() && step === 4 && (
+          <Text style={nav.hint}>Enter your rate as an amount, for example 35 or 35.50.</Text>
+        )}
         {!canAdvance() && step === 7 && (
           <Text style={nav.hint}>Accept both policies to submit.</Text>
         )}
@@ -1056,7 +1060,7 @@ const fi = StyleSheet.create({
   input: {
     borderWidth: 1.5, borderColor: color.haze, borderRadius: radius.md,
     paddingHorizontal: space.md, paddingVertical: space.md,
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
   },
   multiline: { height: 120, textAlignVertical: 'top' },
 });

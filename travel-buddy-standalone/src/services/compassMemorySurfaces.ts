@@ -293,7 +293,7 @@ export function fetchOnThisDay(now: Date, access: MemoryDetailAccess): Promise<M
 
 /** Owner-facing names for the sources a surface may report unavailable. */
 export const SOURCE_LABELS: Record<string, string> = {
-  derived_memory: 'What Portava figured out',
+  derived_memory: 'What Rumazi figured out',
   profile: 'About you',
   preferences: 'Your interests',
   saved_content: 'Saved & created',

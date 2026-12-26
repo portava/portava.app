@@ -21,10 +21,10 @@ describe('deriveConnectionState', () => {
     expect(connectionCopy(v)).toBeNull();
   });
 
-  it(`OFFLINE after ${OFFLINE_AFTER} unanswered requests in a row — "can't reach Portava", not "you are offline"`, () => {
+  it(`OFFLINE after ${OFFLINE_AFTER} unanswered requests in a row — "can't reach Rumazi", not "you are offline"`, () => {
     const v = deriveConnectionState({ ...base, outcomes: ['ok', 'network', 'network'] });
     expect(v.state).toBe('OFFLINE');
-    expect(connectionCopy(v)).toMatch(/Can't reach Portava/);
+    expect(connectionCopy(v)).toMatch(/Can't reach Rumazi/);
     expect(connectionCopy(v)).not.toMatch(/you are offline/i);
   });
 
@@ -35,7 +35,7 @@ describe('deriveConnectionState', () => {
   it('a run of server errors is the SERVER failing — never "offline"', () => {
     const v = deriveConnectionState({ ...base, outcomes: ['server', 'server', 'server'] });
     expect(v).toEqual({ state: 'POOR_CONNECTION', cause: 'server' });
-    expect(connectionCopy(v)).toMatch(/Portava is having trouble/);
+    expect(connectionCopy(v)).toMatch(/Rumazi is having trouble/);
   });
 
   it('a REFUSAL is an answer: recorded as ok, it is not a connection problem', () => {

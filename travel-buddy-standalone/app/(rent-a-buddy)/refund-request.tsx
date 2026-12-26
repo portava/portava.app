@@ -19,6 +19,7 @@ import { bookingErrorCopy, getRefundRequest, submitRefundRequest, type RefundRea
 import { noReply } from '../../src/services/rentABuddyBookingErrors';
 import { describeGateRefusal, type GateRefusal } from '../../src/services/rentABuddyGates';
 import { color, layout, radius, space, type as t } from '../../src/theme/tokens';
+import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
 
 const REASONS: readonly { value: RefundReason; label: string }[] = [
   { value: 'cancelled', label: 'The booking was cancelled' },
@@ -117,7 +118,7 @@ function RefundRequestFor({ bookingId }: { bookingId: string }) {
 
         {request && <View style={s.card}>
           <Text accessibilityRole="header" style={s.heading}>{request.progress === 'finished' ? 'Your last request' : 'Your request'}</Text>
-          <Text style={s.small}>Sent {new Date(request.createdAt).toLocaleString()}</Text>
+          <Text style={s.small}>Sent {dayTime(request.createdAt)}</Text>
           {!!request.details && <Text style={s.text}>{request.details}</Text>}
           <Text accessibilityLiveRegion="polite" style={s.text}>{request.progress in PROGRESS && request.progress !== 'support' ? PROGRESS[request.progress] : buddyPaymentSettled(view.payment) ? SUPPORT_SETTLED : PROGRESS['support']}</Text>
         </View>}

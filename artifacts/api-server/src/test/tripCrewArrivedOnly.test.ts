@@ -327,12 +327,31 @@ describe("somebody who is only invited", () => {
     const invited = (store: CrewStore) => { Object.assign(store.tables.trip_members!.find((row) => row.user_id === BOB)!, { role: "invited", status: "invited" }); return store; };
     for (const over of [rows, { ...rows, safe_return_sessions: [{ user_id: ALICE, trip_id: TRIP, status: "active" }] }]) {
       const said = (card: any) => [card.statusLabel, card.planCheckInStatus, card.safeReturnActive];
-      const nothing = said(await cardOf(world([], rows)));
-      assert.notDeepEqual(said(await cardOf(world([checkIn()], over))), nothing, "control: a member is told");
+      const nothing = ["location_hidden", null, false];
+      assert.notDeepEqual(said(await cardOf(world([checkIn()], over))), said(await cardOf(world([], rows))), "control: a member is told");
       assert.deepEqual(said(await cardOf(invited(world([checkIn()], over)))), nothing);
     }
     const unread = invited(world([checkIn()], rows)); unread.fails = (q) => q.table === "plan_checkins";
     assert.equal((await getCrewMap(unread.client, TRIP, BOB, NOW)).checkInsUnreadable, false, "and not of one that could not be read");
+  });
+  it("sees who is coming, and of nobody where they are, until they accept", async () => {
+    const share = { id: "s", trip_id: TRIP, user_id: ALICE, status: "active", visibility_level: "neighborhood", allowed_member_ids: [BOB], expires_at: at(HOUR), purpose: "live_session_sharing" };
+    for (const default_visibility of ["city_only", "neighborhood", "nearby", "arrived_only", "hidden"]) for (const ghost_mode_enabled of [false, true]) {
+      const rows = { trip_crew_location_preferences: [{ trip_id: TRIP, user_id: ALICE, default_visibility, ghost_mode_enabled, share_arrival_status: true, share_safe_return_status: true }], trip_crew_location_sessions: [share] };
+      for (const seat of [{ role: "invited", status: "invited" }, { role: "member", status: "invited" }]) {
+        const store = world([checkIn()], rows), bob = store.tables.trip_members!.find((row) => row.user_id === BOB)!;
+        if (!ghost_mode_enabled) assert.equal((await cardOf(store)).areaLabel, "IT Park, Cebu City", "control: a member sees the share");
+        Object.assign(bob, seat);
+        const card = await cardOf(store);
+        // The same card whatever this person chose, so that it says nothing about them; and not "Not sharing", which would.
+        assert.deepEqual([card.statusLabel, card.liveShareActive, card.liveShareExpiresAt, card.safeReturnActive, card.planCheckInStatus, card.ghostMode],
+          ["location_hidden", false, null, false, null, false], `${default_visibility}, ghost ${ghost_mode_enabled}, ${seat.role}`);
+        saysNothingOfThePosition(card);
+        assert.equal(card.userId, ALICE, "but who is coming is told");
+        Object.assign(bob, { role: "member", status: "accepted" });
+        if (!ghost_mode_enabled) assert.equal((await cardOf(store)).areaLabel, "IT Park, Cebu City", "and once they have accepted, they see it");
+      }
+    }
   });
   it("a Safe Return does not bring the area back for them after the trip", async () => {
     const store = world([], { trip_crew_location_preferences: [{ trip_id: TRIP, user_id: ALICE, default_visibility: "neighborhood", share_safe_return_status: true }],
@@ -384,6 +403,26 @@ describe("the owner moves the meeting point", () => {
     const wide = lunch({ plan_geofences: [{ ...POINT, check_in_radius_m: 5000 }] });
     await save(wide, { lat: POINT.lat + 0.0027 }); // three hundred meters, and the new circle is small again
     assert.deepEqual(points(wide), [null, null, "point-1"]);
+  });
+  it("a save without a place, and the 0, 0 of older apps, leave the place and the arrivals", async () => {
+    for (const none of [{ lat: undefined, lng: undefined }, { lat: 0, lng: 0 }]) {
+      const store = lunch();
+      assert.equal((await save(store, { ...none, checkInRadiusM: 250 })).status, 201);
+      const [kept] = store.tables.plan_geofences!;
+      assert.deepEqual([kept!.lat, kept!.lng, kept!.check_in_radius_m, points(store)], [POINT.lat, POINT.lng, 250, ["point-1", "point-1", "point-1"]]);
+    }
+    for (const over of [{ plan_geofences: [] }, { plan_geofences: [{ ...POINT, lat: 0, lng: 0 }] }]) {
+      const { status, body } = await save(lunch(over), { lat: undefined, lng: undefined });
+      assert.deepEqual([status, body.message], [400, "Choose the meeting place first."]);
+    }
+  });
+  it("the host sees the name of their own place before it is revealed, and hears when the place itself is lost", async () => {
+    const mine = async (over: object) => { const store = lunch({ plan_geofences: [{ ...POINT, exact_visibility: "exact_private_host_reveal", host_revealed: false, location_name: "Noodle bar", ...over }] });
+      _setTestClient(store.client, true); _setTestServiceClient(store.client);
+      return (await (await fetch(`${base}/trips/${TRIP}/geofence`, { headers: { authorization: "Bearer owner" } })).json() as any).geofence; };
+    const whole = await mine({});
+    assert.deepEqual([whole.locationName, whole.locationLabel, whole.exactLocationRevealed, whole.placeMissing], ["Noodle bar", "Noodle bar", false, undefined]);
+    assert.equal((await mine({ lat: 0, lng: 0 })).placeMissing, true);
   });
   it("when the arrivals cannot be taken off it, the point stays where it is", async () => {
     const store = lunch(); store.fails = (q) => q.table === "plan_checkins" && q.op === "update";

@@ -250,7 +250,7 @@ export function ContentDrawerSheet({
 }
 
 function TabChip({
-  label,
+  label: name,
   active,
   count,
   onPress,
@@ -262,6 +262,8 @@ function TabChip({
   onPress: () => void;
   styles: ReturnType<typeof makeStyles>;
 }) {
+  // PORTAVA is the section's name in the API; people read the name of the app.
+  const label = name === 'PORTAVA' ? 'RUMAZI' : name;
   return (
     <Pressable
       accessibilityRole="button"
@@ -269,7 +271,7 @@ function TabChip({
       accessibilityLabel={count === null ? label : `${label}, ${count}`}
       onPress={onPress}
       style={[styles.chip, active ? styles.chipActive : null]}
-      testID={`telegraph-drawer-tab-${label}`}
+      testID={`telegraph-drawer-tab-${name}`}
     >
       <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>
         {count === null ? label : `${label} ${count}`}

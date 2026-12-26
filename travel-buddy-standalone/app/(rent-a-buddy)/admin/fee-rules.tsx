@@ -8,7 +8,7 @@ import { ArrowLeft, Save, DollarSign, Percent } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { TravelButton, TravelLoadingState, TravelErrorState } from '../../../src/components/primitives';
 import { supabase } from '../../../src/lib/supabase';
-import { adminPatch } from '../../../src/services/adminApi'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
+import { adminPatch } from '../../../src/services/adminApi'; import { typedNumber } from '../../../src/lib/typedNumber.ts'; import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
 
 
 /**
@@ -48,7 +48,7 @@ const LEVEL_LABELS: Record<string, string> = {
 
 // Both requests end when no answer comes. Saving writes the rates below as
 // they are, so the same save again changes nothing more.
-const NO_READ = { data: null, error: new Error('Portava did not answer. Please try again.') };
+const NO_READ = { data: null, error: new Error('Rumazi did not answer. Please try again.') };
 
 
 async function loadFeeRules(): Promise<FeeRule[]> {
@@ -82,6 +82,7 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
   // The text the operator is typing, kept separately from the stored rate so a
   // partially-typed "10." is not round-tripped through a number.
   const [percentText, setPercentText] = useState(String(rule.platform_fee_basis_points / 100));
+  const [feeText, setFeeText] = useState(String(rule.traveler_service_fee_usd));
   const offFlat = rule.platform_fee_basis_points !== FLAT_COMMISSION_BASIS_POINTS;
   return (
     <View style={ed.wrap}>
@@ -97,11 +98,11 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
               value={percentText}
               onChangeText={(v) => {
                 setPercentText(v);
-                const n = Number(v);
+                const n = typedNumber(v);
                 // An unparseable entry leaves the stored rate alone. Coercing
                 // it to 0 — which `Number(v) || 0` did — turns a half-typed
                 // keystroke into a 0 % commission the operator never chose.
-                if (v.trim() === '' || !Number.isFinite(n) || n < 0 || n > 100) return;
+                if (n === null || n > 100) return;
                 onChange({ ...rule, platform_fee_basis_points: Math.round(n * 100) });
               }}
             />
@@ -116,8 +117,12 @@ function RuleEditor({ rule, onChange }: { rule: FeeRule; onChange: (r: FeeRule) 
             <TextInput
               style={ed.input}
               keyboardType="decimal-pad"
-              value={String(rule.traveler_service_fee_usd)}
-              onChangeText={(v) => onChange({ ...rule, traveler_service_fee_usd: Number(v) || 0 })}
+              value={feeText}
+              onChangeText={(v) => {
+                setFeeText(v);
+                const usd = typedNumber(v); // as beside it: what is no amount leaves the stored fee alone
+                if (usd !== null) onChange({ ...rule, traveler_service_fee_usd: usd });
+              }}
             />
           </View>
         </View>
@@ -173,8 +178,8 @@ export default function FeeRulesEditor() {
       'platform_fee_basis_points', 'traveler_service_fee_usd', 'traveler_service_fee_pct',
     ] as const).every((k) => Number(n[k]) === Number(r[k]))));
     Alert.alert(...changeNotice(res, 'Error', undefined, !now ? REPEAT_IS_SAFE : saved
-      ? 'Portava did not answer. The rules were read again and show what is saved now.'
-      : 'Portava did not answer, and your changes are not saved yet. What you entered is still here, so you can save it again.'));
+      ? 'Rumazi did not answer. The rules were read again and show what is saved now.'
+      : 'Rumazi did not answer, and your changes are not saved yet. What you entered is still here, so you can save it again.'));
   }, [rules]);
 
   if (loading) return <TravelLoadingState label="Loading fee rules…" />;
@@ -240,6 +245,6 @@ const ed = StyleSheet.create({
   field: { flex: 1 },
   fieldLabel: { ...t.small, color: color.mute, marginBottom: space.sm },
   inputRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: color.haze, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, gap: space.sm },
-  input: { ...t.body, color: color.ink, flex: 1, paddingVertical: space.md },
+  input: { ...t.body, lineHeight: undefined, minHeight: 46, color: color.ink, flex: 1, paddingVertical: space.md },
   example: { ...t.small, color: color.mute, fontStyle: 'italic', marginTop: space.sm },
 });

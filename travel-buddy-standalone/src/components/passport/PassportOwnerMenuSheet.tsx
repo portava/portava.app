@@ -385,7 +385,7 @@ const SECTIONS: Section[] = [
       },
       {
         key: 'explore-portava',
-        label: 'Explore Portava',
+        label: 'Explore Rumazi',
         Icon: Compass,
         iconColor: '#3B7DED',
         live: true,

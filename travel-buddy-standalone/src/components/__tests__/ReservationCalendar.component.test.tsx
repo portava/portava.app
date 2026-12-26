@@ -34,6 +34,6 @@ it('says why the times of a reservation cannot be used', async () => {
 
 it('never shows a bare code of the server', async () => {
   await pressUseTimes(answer(400, { error: 'invalid_payload', message: 'invalid_payload' }));
-  await waitFor(() => screen.getByText('Read the current reservation before reviewing it again.'));
+  await waitFor(() => screen.getByText('This review may not be saved. Open it again to see what is stored.'));
   expect(screen.queryByText('invalid_payload')).toBeNull();
 });

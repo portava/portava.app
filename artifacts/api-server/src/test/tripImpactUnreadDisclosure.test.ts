@@ -169,7 +169,7 @@ describe("whose Safe Return a preview may name: the rule of GET /trips/:tripId/s
   it("a session shared with the crew, by the standing choice or for this one, is told", async () => {
     for (const out of [await told({ user_id: BO }, [{ user_id: BO, share_safe_return_status: true }]), await told({ user_id: BO, notify_trip_crew_enabled: true })]) {
       assert.deepEqual([out.preview.safetyImplications, out.simulation.safetyImplications], [named(BO), named(BO)]);
-      assert.match(out.preview.summary, /1 safety implication/);
+      assert.match(out.preview.summary, /1 person on it has an open Safe Return/);
     }
   });
 
@@ -194,10 +194,10 @@ describe("whose Safe Return a preview may name: the rule of GET /trips/:tripId/s
     const own = await told({ user_id: OWNER_ID }), nobody = await told(null);
     for (const out of [own.preview, own.simulation]) {
       assert.deepEqual(out.safetyImplications, named(OWNER_ID));
-      assert.match(out.summary, /1 safety implication/);
+      assert.match(out.summary, /1 person on it has an open Safe Return/);
       assert.equal(out.crewSummary, nobody.preview.crewSummary);
     }
     assert.doesNotMatch(nobody.preview.crewSummary, /safety/);
-    assert.match((await told({ user_id: OWNER_ID, notify_trip_crew_enabled: true })).preview.crewSummary, /1 safety implication/);
+    assert.match((await told({ user_id: OWNER_ID, notify_trip_crew_enabled: true })).preview.crewSummary, /1 person on it has an open Safe Return/);
   });
 });

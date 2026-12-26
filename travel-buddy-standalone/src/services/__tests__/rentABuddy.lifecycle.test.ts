@@ -20,11 +20,13 @@
  *
  * Run: pnpm --dir travel-buddy-standalone test
  */
+import { showClock } from '../../lib/meetupTime.ts';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   bookingParty,
   bookingStatusLabel,
+  bookingTimeCame,
   lifecycleActions,
   describeChangeRequest,
 } from '../rentABuddyLifecycle.ts';
@@ -118,13 +120,13 @@ describe('describeChangeRequest', () => {
   it('a time change reads as from → to', () => {
     assert.equal(
       describeChangeRequest({ changeField: 'start_time', currentValue: { start_time: '10:00' }, proposedValue: { start_time: '14:00' } }),
-      'Start time: 10:00 → 14:00',
+      `Start time: ${showClock('10:00', 'numeric')} → ${showClock('14:00', 'numeric')}`,
     );
   });
   it('a date change reads as from → to', () => {
     assert.equal(
       describeChangeRequest({ changeField: 'date', currentValue: { date: '2026-10-10' }, proposedValue: { date: '2026-10-11' } }),
-      'Date: 2026-10-10 → 2026-10-11',
+      'Date: Sat, Oct 10 → Sun, Oct 11',
     );
   });
   it('a duration change reads in hours', () => {
@@ -136,7 +138,27 @@ describe('describeChangeRequest', () => {
   it('a missing current value says so instead of printing undefined', () => {
     assert.equal(
       describeChangeRequest({ changeField: 'date', currentValue: {}, proposedValue: { date: '2026-10-11' } }),
-      'Date: (not set) → 2026-10-11',
+      'Date: (not set) → Sun, Oct 11',
     );
+  });
+});
+
+describe('a no-show can be reported', () => {
+  it('by either side of an accepted booking, not before it is accepted nor once it started', () => {
+    for (const party of ['traveler', 'buddy'] as const) {
+      for (const s of ['confirmed', 'scheduled']) assert.equal(lifecycleActions(s, party).reportNoShow, true, s);
+      for (const s of ['pending', 'requested', 'in_progress', 'completed', 'no_show_pending', 'disputed', 'cancelled_by_buddy']) assert.equal(lifecycleActions(s, party).reportNoShow, false, s);
+    }
+  });
+
+  it('once the agreed time has come', () => {
+    const now = new Date(2099, 2, 1, 10, 0).getTime(), day = { bookingDate: '2099-03-01', startTime: '10:00' };
+    assert.equal(bookingTimeCame(day, now), true);
+    assert.equal(bookingTimeCame(day, now - 1), false);
+    assert.equal(bookingTimeCame({ ...day, startTime: '10:00:00' }, now), true); // as the database writes an hour
+    assert.equal(bookingTimeCame({ ...day, startsAt: new Date(now + 60_000).toISOString() }, now), false); // the server's instant goes first
+    assert.equal(bookingTimeCame({ ...day, startTime: null }, now), false); // no hour agreed: the whole day
+    assert.equal(bookingTimeCame({ ...day, startTime: null }, new Date(2099, 2, 2).getTime()), true);
+    assert.equal(bookingTimeCame({ bookingDate: '', startTime: null }, now), false);
   });
 });

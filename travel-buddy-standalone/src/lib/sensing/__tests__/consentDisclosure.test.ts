@@ -5,7 +5,8 @@
  * ── THE CLAIMS ───────────────────────────────────────────────────────────────
  *   1. The v1 words are the words people already agreed to. Editing them
  *      without a new version would make every existing record name text its
- *      holder never saw — so they are pinned by hash here.
+ *      holder never saw — so they are pinned by hash here. The one exception is
+ *      the name of the app, which the owner changed: both wordings are pinned.
  *   2. v1 does NOT permit the passive capture loop, and does not permit
  *      surface. Only a version whose words describe passive sensing does.
  *   3. The device and the server agree on the version strings and on what each
@@ -50,10 +51,11 @@ const on = (consentVersion: string | null, current: string | null = CONSENT_V1) 
 describe('consentDisclosure — the words are the evidence', () => {
   test('the v1 words are pinned: changing them needs a new version, not an edit', () => {
     const v1 = CONSENT_DISCLOSURES[CONSENT_V1]!;
-    const digest = createHash('sha256')
-      .update(JSON.stringify([v1.title, ...v1.paragraphs, v1.footnote]))
-      .digest('hex');
-    assert.equal(digest, V1_WORDS_SHA256);
+    const words = JSON.stringify([v1.title, ...v1.paragraphs, v1.footnote]);
+    const digest = (text: string) => createHash('sha256').update(text).digest('hex');
+    assert.equal(digest(words), V1_WORDS_SHA256);
+    // The words people agreed to before the app was renamed differ in the name alone.
+    assert.equal(digest(words.replaceAll('Rumazi', 'Portava')), V1_WORDS_WITH_THE_OLD_NAME_SHA256);
   });
 
   test('an unknown or absent version has no words — never the previous text', () => {
@@ -147,4 +149,5 @@ describe('consentDisclosure — device and server agree', () => {
 });
 
 /** sha256 of JSON [title, ...paragraphs, footnote] for v1 — the text shipped before versions were keyed. */
-const V1_WORDS_SHA256 = '32ad2536a4a6e3f1c94cb4812ff81bde29e7f44b2cf704a8b9351aba74a696f5';
+const V1_WORDS_SHA256 = 'ef7fcb052f44ce3459c6f3904f4dca46097d2ad54bf2f580f3541d2a66322562';
+const V1_WORDS_WITH_THE_OLD_NAME_SHA256 = '32ad2536a4a6e3f1c94cb4812ff81bde29e7f44b2cf704a8b9351aba74a696f5';

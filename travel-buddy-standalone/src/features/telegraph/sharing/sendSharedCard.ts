@@ -27,7 +27,7 @@ function waitingCard(result: MsgResult<unknown>, chatOpen: boolean): SharedCardS
   const seconds = result.retryAfterSeconds ?? 0;
   const [cause, when] = result.errorKind === 'network_unreachable' ? ['The connection was interrupted.', 'once you are connected']
     : result.errorKind === 'rate_limited' ? ['You are sending too fast.', seconds > 60 ? `in about ${Math.ceil(seconds / 60)} min` : 'in a minute']
-    : ['Portava could not send it right now.', 'in a little while'];
+    : ['Rumazi could not send it right now.', 'in a little while'];
   const next = chatOpen ? `Keep this chat open and it will try again ${when}.` : `Open the chat ${when} and it will try again.`;
   return { state: 'waiting', title: 'Not sent yet', message: `${cause} It is saved on this device. ${next} You don't need to share it again.`, ...(chatOpen ? { chatOpen: true as const } : {}) };
 }

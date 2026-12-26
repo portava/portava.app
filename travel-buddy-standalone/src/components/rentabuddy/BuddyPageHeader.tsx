@@ -7,12 +7,12 @@ import { color, space, type as t } from '../../theme/tokens.ts';
 
 /** The light header of a Buddy page. It belongs to every state of the page: a person can leave while the page loads, and
  * when it could not be loaded. */
-export function BuddyPageHeader({ title, children }: React.PropsWithChildren<{ title: string }>) {
+export function BuddyPageHeader({ title, onBack, children }: React.PropsWithChildren<{ title: string; /** A step back inside the page. */ onBack?: () => void }>) {
   const insets = useSafeAreaInsets();
   return (
     <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
       <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.back}
-        onPress={() => router.canGoBack() ? router.back() : router.replace('/(rent-a-buddy)/' as any)}>
+        onPress={onBack ?? (() => router.canGoBack() ? router.back() : router.replace('/(rent-a-buddy)/' as any))}>
         <ArrowLeft size={20} color={color.ink} />
       </Pressable>
       <Text accessibilityRole="header" style={s.title}>{title}</Text>

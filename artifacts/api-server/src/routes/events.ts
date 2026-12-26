@@ -191,7 +191,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireTripMember, requireUser, sendError, type ApiErrorCode } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
-import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, whoIsPartOf, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { HOURS_WITHOUT_AN_END, pagedEventWindow, afterPlace, byStart, eventWindow, openPlace, sealPlace } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
+import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, whoIsPartOf, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { HOURS_WITHOUT_AN_END, pagedEventWindow, afterPlace, byStart, eventWindow, openPlace, sealPlace, SORT_WHAT_IS_FOUND, eastOf } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js"; import { readFlagState } from "../lib/capability/schemaCapability.js";  // census-trust §30: eventTrustGatesRun
@@ -204,6 +204,7 @@ import {
   type EventState,
 } from "../lib/eventLifecycle.js";
 import { affectedRows } from "../lib/affectedRows.js";
+import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
 import {
   resolveGateAge,
   gateAgeFrom,
@@ -1263,9 +1264,9 @@ router.get("/events", async (req, res) => {
     )
     .in("state", state === "all" ? BROWSE_STATES : [state])
     .in("visibility", ["public", "friends_only"])
-    .order("starts_at", { ascending: state !== "completed", nullsFirst: false })
-    .limit(RANK_POOL_SIZE); if (!dateFrom && state !== "completed" && !(Date.parse(dateTo ?? "") < Date.now())) query = query.or(pagedEventWindow(page)); // no date asked for: what is over is left out, or it fills the pool. Whoever wants it asks for state=completed, or for a date
+    .limit(RANK_POOL_SIZE); if (!dateFrom && state !== "completed" && !(Date.parse(dateTo ?? "") < Date.now())) query = query.or(pagedEventWindow(page)).order(SORT_WHAT_IS_FOUND); // no date asked for: what is over is left out, or it fills the pool. Whoever wants it asks for state=completed, or for a date
 
+  query = query.order("starts_at", { ascending: state !== "completed", nullsFirst: false }).order("id");
   if (city)     query = query.ilike("city", `%${city}%`);
   if (countryScope.code) query = query.or(`country.ilike.${countryPatterns(countryScope.code).join(",country.ilike.")}`);
   if (category) query = query.eq("category", category);
@@ -1461,7 +1462,7 @@ router.get("/events/city/:city", async (req, res) => {
     .not("state", "in", '("draft","cancelled","archived")')
     .in("visibility", ["public","friends_only"])
     .ilike("city", `%${city}%`).or(inWindow) // what is over is left out: it came first and pushed tonight's out of the pages the app reads
-    .order("starts_at", { ascending: true, nullsFirst: false }).order("id", { ascending: true });
+    .order(SORT_WHAT_IS_FOUND).order("starts_at", { ascending: true, nullsFirst: false }).order("id", { ascending: true });
 
   if (category) query = query.eq("category", category);
   return query; };
@@ -1565,9 +1566,9 @@ router.get("/events/nearby", async (req, res) => {
     .in("visibility", ["public","friends_only"])
     .gte("location_lat", lat - latDelta)
     .lte("location_lat", lat + latDelta)
-    .gte("location_lng", lng - lngDelta)
+    .or(eastOf(lng - lngDelta))
     .lte("location_lng", lng + lngDelta).or(inWindow) // as in the city list
-    .order("starts_at", { ascending: true, nullsFirst: false }).order("id", { ascending: true });
+    .order(SORT_WHAT_IS_FOUND).order("starts_at", { ascending: true, nullsFirst: false }).order("id", { ascending: true });
   const own = await viewableEventPage(req, res, sc, user, browse, offset, limit); if (own === "answered") return;
   const { data: events, error } = own;
   if (error) { req.log.error({ err: error }, "nearby events"); sendError(res, "db_error", error.message); return; }
@@ -2335,7 +2336,7 @@ router.post("/events/drafts/:draftId/publish", async (req, res) => {
   }
 
   // Delete the draft now that it's published
-  await sc.from("event_drafts").delete().eq("id", draftId);
+  { const { error: refused } = await sc.from("event_drafts").delete().eq("id", draftId); if (refused) req.log?.error({ err: refused }, "published draft could not be removed"); }
 
   // Language detection — fire-and-forget; sets events.original_language for translation.
   if (b.title?.trim()) {
@@ -2428,11 +2429,11 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
     .not("state", "in", '("draft","cancelled","archived")')
     .in("visibility", ["public", "friends_only"])
     .ilike("city", `%${city}%`)
-    .order("starts_at", { ascending: true, nullsFirst: false })
     .limit(limit);
 
   if (startDate) query = query.gte("starts_at", startDate);
-  if (endDate)   query = query.lte("starts_at", endDate + "T23:59:59Z"); if (!(Date.parse(endDate + "T23:59:59Z") < Date.now())) query = query.or(eventWindow(false)); // on a trip that is not over, not what is over
+  if (endDate)   query = query.lte("starts_at", endDate + "T23:59:59Z"); if (!(Date.parse(endDate + "T23:59:59Z") < Date.now())) query = query.or(eventWindow(false)).order(SORT_WHAT_IS_FOUND); // on a trip that is not over, not what is over
+  query = query.order("starts_at", { ascending: true, nullsFirst: false }).order("id");
 
   const { data: events, error } = await query;
   if (error) { req.log.error({ err: error }, "near-trip events"); sendError(res, "db_error", error.message); return; }
@@ -3327,7 +3328,7 @@ router.post("/events/:id/leave", async (req, res) => {
     await settleReleasedSeat(sc, id);
     res.json({ ok: true }); return;
   }
-  await sc.from("event_attendees").delete().eq("event_id", id).eq("user_id", user.id);
+  { const { error: refused } = await sc.from("event_attendees").delete().eq("event_id", id).eq("user_id", user.id); if (refused) req.log?.error({ err: refused }, "attendee row left behind after leaving"); }
 
   const going = await getGoingCount(sc, id);
   if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
@@ -3544,7 +3545,7 @@ router.post("/events/:id/waitlist/accept", async (req, res) => {
   const acceptVis = await checkEventJoinVisibility(sc, evCapCheck, id, user.id);
   if (!acceptVis.ok) {
     // Remove them from the queue so the seat can go to an eligible member.
-    await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id);
+    { const { error: refused } = await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id); if (refused) req.log?.error({ err: refused }, "waitlist row left behind (no longer allowed in)"); }
     await syncEventState(sc, id); // wave 5 follow-up B3: the seat their offer reserved goes through the capacity cycle, flag-aware (was promoteNextWaitlisted, which read no flag)
     sendError(res, "forbidden", acceptVis.message); return;
   }
@@ -3566,7 +3567,7 @@ router.post("/events/:id/waitlist/accept", async (req, res) => {
   );
   if (rsvpErr) { req.log.error({ err: rsvpErr }, "waitlist accept rsvp"); sendAdmissionFailure(res, rsvpErr); return; }
 
-  if (lockedAccept !== "seated") await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id); // wave 5 follow-up B4: the locked accept deleted the queue row together with the RSVP
+  if (lockedAccept !== "seated") { const { error: refused } = await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id); if (refused) req.log?.error({ err: refused }, "waitlist row left behind after accepting"); } // wave 5 follow-up B4: the locked accept deleted the queue row together with the RSVP
   await syncEventState(sc, id);
   const goingNow = await getGoingCount(sc, id);
   const { data: wlAfterAccept, error: wlAfterAcceptErr } = await sc.from("event_waitlist").select("user_id").eq("event_id", id); if (wlAfterAcceptErr) req.log?.warn({ err: wlAfterAcceptErr, eventId: id }, "waitlist accept: queue recount unreadable — waitlist_count left as it was");
@@ -3968,7 +3969,7 @@ router.delete("/events/:id/roles/:userId", async (req, res) => {
   if (myRole !== "host") { sendError(res, "forbidden", "Only the host can remove roles"); return; }
   if (userId === user.id) { sendError(res, "forbidden", "Cannot remove your own host role"); return; }
 
-  await sc.from("event_roles").delete().eq("event_id", id).eq("user_id", userId);
+  { const { error: refused } = await sc.from("event_roles").delete().eq("event_id", id).eq("user_id", userId); if (refused) { sendError(res, "db_error", refused.message); return; } }
   res.json({ ok: true });
 });
 
@@ -4458,6 +4459,8 @@ function formatEvent(ev: any, viewerId: string, opts?: { goingRsvp?: boolean; ho
     locationLng:         showCoords ? (ev.location_lng ?? null) : null,
     startsAt:            ev.starts_at ?? null,
     endsAt:              ev.ends_at ?? null,
+    // An event happens on the clock of its place. Only the zone: it tells no more than the city does, also where the point itself is withheld.
+    timezone:            timezoneForCoords(ev.location_lat, ev.location_lng),
     coverUrl:            ev.cover_url ?? null,
     coverMediaType:      ev.cover_media_type ?? null,
     coverSource:         ev.cover_source ?? null,
@@ -4868,7 +4871,7 @@ router.delete("/events/:id/reviews", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  await sc.from("event_reviews").delete().eq("event_id", id).eq("reviewer_id", user.id);
+  { const { error: refused } = await sc.from("event_reviews").delete().eq("event_id", id).eq("reviewer_id", user.id); if (refused) { sendError(res, "db_error", refused.message); return; } }
   res.json({ ok: true });
 });
 
@@ -6052,7 +6055,7 @@ router.delete("/events/:id/share-link/:linkId", async (req, res) => {
     sendError(res, "forbidden", "Only host or co-host can revoke share links"); return;
   }
 
-  await sc.from("event_share_links").delete().eq("id", linkId).eq("event_id", id);
+  { const { error: refused } = await sc.from("event_share_links").delete().eq("id", linkId).eq("event_id", id); if (refused) { sendError(res, "db_error", refused.message); return; } }
   res.json({ ok: true });
 });
 
@@ -6673,7 +6676,7 @@ router.delete("/events/:id/reminders/:reminderId", async (req, res) => {
   if (!existing) { sendError(res, "not_found", "Reminder not found"); return; }
   if ((existing as any).user_id !== user.id) { sendError(res, "forbidden", "Not your reminder"); return; }
 
-  await sc.from("event_reminders").delete().eq("id", reminderId);
+  { const { error: refused } = await sc.from("event_reminders").delete().eq("id", reminderId); if (refused) { sendError(res, "db_error", refused.message); return; } }
   res.json({ ok: true });
 });
 

@@ -24,6 +24,7 @@ import { Modal, Pressable, Text, TextInput, View, ActivityIndicator, ScrollView 
 import { askConversation, type TelegraphSearchError } from '../services/telegraphSearch.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts';
 import type { SearchHit } from '../types/index.ts';
 import { useMessageActionSheet } from '../messageActions/sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 export interface AskConversationSheetProps {
   visible: boolean;
@@ -47,7 +48,7 @@ export function askErrorCopy(e: TelegraphSearchError | undefined): string {
 
 function when(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? '' : dayTime(d);
 }
 
 export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage }: AskConversationSheetProps) { const { palette, sheet } = useMessageActionSheet();

@@ -743,7 +743,7 @@ async function _awardStampCore(
           }
           const milestoneLabel =
             level >= 10000 ? "10,000" : level >= 1000 ? "1,000" : "100";
-          const { sendPushNotification } = await import("../../lib/push.js"); const stampPush = { title: `${milestoneLabel} Stamps! ✨`, body: `You've earned ${milestoneLabel} Stamps on Portava. Keep exploring!`, data: { type: "stamp_milestone", level: String(level) } };
+          const { sendPushNotification } = await import("../../lib/push.js"); const stampPush = { title: `${milestoneLabel} Stamps! ✨`, body: `You've earned ${milestoneLabel} Stamps on Rumazi. Keep exploring!`, data: { type: "stamp_milestone", level: String(level) } };
           // Notification review of 2026-12-19, repair 5: the person's own push switch and quiet hours, as every other push asks them. Unreadable preferences are not consent.
           if (!(await pushWantedNow(sc, userId, stampPush).catch(() => false))) break; if ((await (await import("../../lib/pushSessionGate.js")).endedSessionAddressesOf(sc, userId)).has(token)) break; // D38-1: not to a phone whose sign-in has ended
           await sendPushNotification([token], { ...stampPush, ttl: PUSH_USEFUL_FOR_MS.unbacked! / 1_000 }).catch(() => {});

@@ -93,7 +93,7 @@ function SummaryCard({ summary }: { summary: EarningsSummary }) {
 
 function LedgerRow({ entry }: { entry: LedgerEntry }) {
   return (
-    <View style={row.wrap}>
+    <Pressable style={row.wrap} accessibilityRole="button" accessibilityHint="Opens the booking" onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: entry.bookingId } })}>
       <View style={row.header}>
         <Text style={row.type}>{entry.pricingType ?? 'Booking'}</Text>
         <Text style={row.net}>{entry.buddyNetEstimatedAmount < 0 ? '' : '+'}{signedUsd(entry.buddyNetEstimatedAmount)}</Text>
@@ -130,7 +130,7 @@ function LedgerRow({ entry }: { entry: LedgerEntry }) {
           : entry.warning ? <Text style={row.detail}>{entry.warning}</Text> : null}
       </View>
       <Text style={row.date}>{new Date(entry.createdAt).toLocaleDateString()}</Text>
-    </View>
+    </Pressable>
   );
 }
 

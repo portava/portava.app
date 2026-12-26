@@ -14,8 +14,8 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
-import { View } from 'react-native';
-import { render, screen } from '@testing-library/react-native';
+import { Share, View } from 'react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 
 // NOTE: intentional exhaustive stub — navigation is not under test.
 jest.mock('expo-router', () => ({
@@ -109,4 +109,13 @@ describe('WatchItemOverlay — an unread count is never drawn as zero', () => {
     expect(screen.queryByText('0')).toBeNull();
     expect(screen.queryByLabelText('Comment, count unavailable')).toBeNull();
   });
+});
+
+it('sharing a video sends the link of its post, not the address of a picture file', async () => {
+  const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: Share.dismissedAction } as any);
+  await renderOverlay(makeItem({ posterUrl: 'https://media.example.test/frame.jpg' }), 1);
+  await fireEvent.press(screen.getByLabelText('Share'));
+  const sent = JSON.stringify(share.mock.calls[0]![0]);
+  expect(sent).toContain('/posts/item-1'); expect(sent).toContain('Hello'); expect(sent).not.toContain('frame.jpg');
+  share.mockRestore();
 });

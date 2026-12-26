@@ -38,11 +38,11 @@ export function SentCheckNotice({ check, what, onOpen }: { check: SentCheck; wha
   const { state } = check;
   if (!state) return null;
   const said = {
-    checking: `Portava did not answer. Checking whether your ${what} was sent. This can take a moment…`,
+    checking: `Rumazi did not answer. Checking whether your ${what} was sent. This can take a moment…`,
     unread: `Your ${what} may or may not have been sent, and that could not be checked. Check again before you send another.`,
-    absent: `Portava does not have your ${what}. You can send it again.`,
+    absent: `Rumazi does not have your ${what}. You can send it again.`,
     sent: `Your ${what} was sent. You do not need to send it again.`,
-    like: `It is not known whether your ${what} was sent. Portava has one that looks like it, but that may be an earlier one. Open it and look before you send another.`,
+    like: `It is not known whether your ${what} was sent. Rumazi has one that looks like it, but that may be an earlier one. Open it and look before you send another.`,
   }[state.is];
   return (
     <View style={s.wrap} testID="sent-check">

@@ -152,7 +152,7 @@ export default function NewMemoryScreen() {
         setFailedOnce(true);
         setError(
           !result.ok && result.kind === 'network_unreachable'
-            ? "Couldn't reach Portava. Check your connection and try again."
+            ? "Couldn't reach Rumazi. Check your connection and try again."
             : !result.ok
               ? errorCopy(result.message, 'The Memory was not saved. Try again.')
               : 'The Memory could not be confirmed. Try again.',
@@ -421,7 +421,7 @@ const s = StyleSheet.create({
     borderColor: color.haze,
     borderRadius: radius.md,
     padding: space.md,
-    ...(t.body as object),
+    ...(t.body as object), lineHeight: undefined, minHeight: 44,
     color: color.ink,
     backgroundColor: color.paperRaised,
   },

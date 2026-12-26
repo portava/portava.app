@@ -1966,6 +1966,6 @@ const OF_A_LAYOVER = {
 const OF_A_TRIP: Record<string, string> = {
   plan: "category createdAt creatorId dayDate effectiveDay endInstant endsAt id lat lng locationIsPrivate locationName lockType notes privacyScope sortOrder sourceId sourceType startsAt status timeKind timeZone title tripId updatedAt visibility warnings",
   timeline: "atRiskPlanIds atRiskReading canEdit conflicts days freshness generatedAt itemCount projectionSchemaVersion sourceTripVersion stageZoneReading stages tripDayCount tripEndDate tripId tripStartDate tripTimezone undated",
-  today: "answers attention crewSummary currentPlan decisionId derivedFrom freeWindows freshness generatedAt health healthReasons nextCommitment nowState opportunities projectionSchemaVersion pulseSignals riskTriggers risks routine routineSource sensing sourceTripVersion stageId stageReading tripId unreadSources unresolvedActions",
+  today: "answers attention crewSummary currentPlan decisionId derivedFrom freeWindows freshness generatedAt health healthReasons nextCommitment nowState opportunities projectionSchemaVersion pulseSignals riskTriggers risks routine routineSource sensing sourceTripVersion stageId stageReading timezone tripId unreadSources unresolvedActions",
   map: "activePlanReading activePlans census confirmedCommitments crewPresenceReading crewPresenceSummaries freshness generatedAt liveOpportunities meetupPoints privateAnchors projectionSchemaVersion routeChains safetyLogisticsReading safetyPoints savedIdeas sourceTripVersion stage stageReading stagesNotDrawn tripId",
 };

@@ -191,7 +191,7 @@ export async function applyAccountRestriction(
     reason: string | null;
     /** NULL = until lifted. A ban is always NULL. */
     expiresAt: string | null;
-    actorId: string;
+    actorId: string | null;
     now?: Date;
   },
 ): Promise<ApplyRestrictionResult> {

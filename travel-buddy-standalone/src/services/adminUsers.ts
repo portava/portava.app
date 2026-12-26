@@ -163,8 +163,8 @@ export const restrictUser = (userId: string, reason: string, reportId?: string, 
 export const suspendUser = (userId: string, reason: string, expiresAt?: string | null, reportId?: string, current?: Current) =>
   action<{ ok: true; suspended: true; sessionLock?: string }>(userId, 'suspend', reason, { ...(expiresAt ? { expires_at: expiresAt } : {}), ...reportLinkFields(reportId) }, current);
 
-export const banUser = (userId: string, reason: string, reportId?: string, current?: Current) =>
-  action<{ ok: true; banned: true; sessionLock?: string }>(userId, 'ban', reason, reportLinkFields(reportId), current);
+export const banUser = (userId: string, reason: string, reportId?: string, current?: Current, offence?: string) =>
+  action<{ ok: true; banned: true; sessionLock?: string }>(userId, 'ban', reason, { ...reportLinkFields(reportId), ...(offence ? { offence } : {}) }, current); // what the ban is for (adminReturningAccounts.ts): it decides how somebody begins who comes back
 
 /** The admin may restore a personally or administratively deactivated profile.
  * Bound to the initiating admin like every other action; `action` confirms the receipt. */

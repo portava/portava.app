@@ -372,7 +372,7 @@ export default function TravelProfileScreen() {
 
       <SettingsSection
         title="AI Trip Preferences"
-        subtitle="Portava uses these to tailor its trip suggestions."
+        subtitle="Rumazi uses these to tailor its trip suggestions."
       >
         <View style={styles.group}>
           <FieldLabel>Interests</FieldLabel>

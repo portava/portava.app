@@ -12,7 +12,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { BookImage } from 'lucide-react-native';
-import { CachedImage } from '../../components/CachedImage.tsx';
+import { CachedImage } from '../../components/CachedImage.tsx'; import { MemoryCover } from '../../components/ui/MemoryCover.tsx';
 import { getTripMemory, createTripMemory, type Memory } from '../../services/memories.ts';
 import { color, space, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
@@ -105,7 +105,7 @@ function TripMemoryCard({ tripId, isOwner, ownerId, tripStatus, access }: TripMe
       {memory ? (
         <Pressable style={tm.card} onPress={() => { if (access.isCurrent()) router.push(`/memory/${memory.id}` as any); }}>
           {memory.cover?.mediaType === POST_REFERENCE_MEDIA_TYPE ? <View style={tm.cover}><PostReferenceCover uri={memory.cover?.mediaUrl} /></View> : memory.cover?.mediaUrl && !memoryCoverFailed ? (
-            <CachedImage source={{ uri: memory.cover.mediaUrl }} style={tm.cover} onError={() => setMemoryCoverFailed(true)} />
+            <MemoryCover uri={memory.cover.mediaUrl} mediaType={memory.cover.mediaType} style={tm.cover}><CachedImage source={{ uri: memory.cover.mediaUrl }} style={tm.cover} onError={() => setMemoryCoverFailed(true)} /></MemoryCover>
           ) : (
             <View style={[tm.cover, tm.coverEmpty]}>
               <BookImage size={28} color={color.onInk} />

@@ -2557,3 +2557,28 @@ export function windowAudienceBeyondPublic(context: PassportViewerContext, follo
 function explicitWindowOnlyAvailability(w: ActiveAvailabilityWindow): AvailabilityProjection {
   return { openToPlans: true, socialAvailability: w.socialAvailability ?? "open", currentWindow: null, explicitWindow: w, weekly: {}, expiresAt: w.expiresAt };
 }
+
+/**
+ * Whether the file of one of these memories in the passport of `ownerId` opens for `viewerId`: by the viewer's context, the
+ * owner's choice for all memories and the audience of each one. A profile that is not public opens it for its friends or
+ * followers only, a suspended account for nobody. A failed read opens nothing.
+ */
+export async function passportShowsMemory(
+  sc: SupabaseClient,
+  ownerId: string,
+  viewerId: string,
+  memories: Array<Pick<MemoryRow, "status" | "visibility">>,
+): Promise<boolean> {
+  const { data: profile, error } = await sc.from("profiles").select("is_private, passport_visibility, account_status").eq("id", ownerId).maybeSingle();
+  if (error || !profile) return false;
+  const { visibility } = await resolveProfileVisibility(sc, viewerId, ownerId, profile as any);
+  if (visibility !== "full" && visibility !== "followers_only") return false;
+  const { context, permissions } = await resolvePassportViewerContext(sc, ownerId, viewerId);
+  if (permissions.isBlocked || permissions.isUnavailable) return false;
+  const caller = toCallerContext(context, permissions);
+  if (filterMemories(memories as MemoryRow[], caller).length === 0) return false;
+  return (await loadCollectionVisibility(sc, ownerId, caller)).memories;
+}
+
+import { resolveProfileVisibility } from "../../lib/profileVisibility.js"; // at the tail, so that no line above moves
+import type { MemoryRow } from "./PassportPrivacyGuard.js";

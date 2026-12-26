@@ -141,7 +141,7 @@ describe('Store previewDetent drives sheet', () => {
     await render(
       <MapStoreProvider>
         <StoreCapture ref={storeRef} />
-        <MapCarousel entities={[gemFixture]} activeIndex={0} onIndexChange={jest.fn()} />
+        <MapCarousel entities={[buddyFixture]} activeIndex={0} onIndexChange={jest.fn()} />
       </MapStoreProvider>,
     );
     await act(async () => { storeRef.current!.store.setPreviewDetent('full'); });
@@ -153,7 +153,7 @@ describe('Store previewDetent drives sheet', () => {
     await render(
       <MapStoreProvider>
         <StoreCapture ref={storeRef} />
-        <MapCarousel entities={[gemFixture]} activeIndex={0} onIndexChange={jest.fn()} />
+        <MapCarousel entities={[buddyFixture]} activeIndex={0} onIndexChange={jest.fn()} />
       </MapStoreProvider>,
     );
     await act(async () => { storeRef.current!.store.setPreviewDetent('full'); });
@@ -204,7 +204,7 @@ describe('Selection sync survives a detent change', () => {
       <MapStoreProvider>
         <StoreCapture ref={storeRef} />
         <MapCarousel
-          entities={[gemFixture, buddyFixture]}
+          entities={[buddyFixture, gemFixture]}
           activeIndex={0}
           onIndexChange={onIndexChange}
         />
@@ -250,6 +250,28 @@ describe('Full-detent EntityFullDetail', () => {
     );
     await act(async () => { storeRef.current!.store.setPreviewDetent('full'); });
     expect(screen.getByText(/hidden spots around Shibuya/i)).toBeTruthy();
+  });
+
+  it('only a card with more to say opens fully; the button closes the others', async () => {
+    const storeRef = React.createRef<StoreHandle>();
+    const show = (entity: typeof gemFixture) => (
+      <MapStoreProvider>
+        <StoreCapture ref={storeRef} />
+        <MapCarousel entities={[entity]} activeIndex={0} onIndexChange={jest.fn()} />
+      </MapStoreProvider>
+    );
+    const buddy = await render(show(buddyFixture));
+    await fireEvent.press(screen.getByLabelText('Expand card'));
+    expect(screen.getByTestId('detent').props.children).toBe('full');
+    await buddy.unmount();
+
+    await render(show(gemFixture));
+    await act(async () => { storeRef.current!.store.setPreviewDetent('full'); });
+    expect(screen.getByTestId('detent').props.children).toBe('medium');
+    expect(screen.queryByTestId('carousel-full-detail')).toBeNull();
+    await fireEvent.press(screen.getByLabelText('Collapse card'));
+    expect(screen.getByTestId('detent').props.children).toBe('collapsed');
+    expect(screen.getByLabelText('Expand card')).toBeTruthy();
   });
 
   it('buddy bio NOT visible at medium (default)', async () => {

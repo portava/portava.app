@@ -47,6 +47,7 @@ import { writeFileSync, rmSync, existsSync, mkdtempSync, mkdirSync, copyFileSync
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { LOCAL_TARGET_SCRIPTS } from "./helpers/localTargetScripts.js";
 import { acquireTreeLock } from "./helpers/treeMutationLock.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -250,5 +251,45 @@ describe("the trip invitation API process chooses its own target", () => {
   it("CONTROL — serves the gateway its parent named", async () => {
     const r = await start(LOCAL, LOCAL);
     assert.ok(r.port, r.err.slice(-2000));
+  });
+});
+
+/**
+ * The local-only guard (src/lib/localTargetGuard.mjs) covers the scripts that write test data.
+ * What it refuses is proved in localTargetGuard.test.ts; here only that the count knows it.
+ */
+describe("check:guard-coverage — the local-only guard", () => {
+  const READS_A_KEY = 'export const k = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";\n';
+  const localOnly = (out: string) => out.split("Local-only scripts (")[1]?.split("\n\n")[0] ?? "";
+
+  it("covers a file that imports it first", () => {
+    const r = runWith(`import "./localTargetGuard.mjs";\n${READS_A_KEY}`);
+    assert.equal(r.code, 0, r.out.slice(-3000));
+    assert.equal(r.reach, baseline + 1);
+    assert.match(localOnly(r.out), /src\/lib\/__guardCoverageProbe\.ts/);
+  });
+
+  it("refuses it as the second import, and beside a front door", () => {
+    const second = runWith(`import "node:fs";\nimport "./localTargetGuard.mjs";\n${READS_A_KEY}`);
+    assert.equal(second.code, 1);
+    assert.match(second.out, /__guardCoverageProbe\.ts imports a Supabase guard, but it is not the FIRST import/);
+    const both = runWith(`import "./localTargetGuard.mjs";\nimport "./ciSupabaseGuard.mjs";\n${READS_A_KEY}`);
+    assert.equal(both.code, 1);
+    assert.match(both.out, /beside a front door/);
+  });
+
+  it("catches a script that drops it", () => {
+    const now = runWith(null).out;
+    const scripts = LOCAL_TARGET_SCRIPTS.map((s) => s.file).filter((f) => f.startsWith("artifacts/api-server/src/")).map((f) => f.slice("artifacts/api-server/".length));
+    for (const script of scripts) assert.ok(localOnly(now).includes(`  ${script}`), `${script} is not counted as local-only`);
+    assert.doesNotMatch(now, /::error::/, "each of them is also counted as a file that can reach a database");
+
+    const text = readFileSync(join(API_ROOT, scripts[0]!), "utf8");
+    const dropped = text.replace(/^import ".*localTargetGuard\.mjs";\n/m, "");
+    assert.notEqual(dropped, text);
+    const r = runWith(dropped);
+    runWith(null);
+    assert.equal(r.flagged, true, "a guarded script without the import is reported");
+    assert.equal(r.code, 1);
   });
 });

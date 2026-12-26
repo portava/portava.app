@@ -187,9 +187,10 @@ jest.mock('../../../src/services/ownedApiRequest', () => ({
 }));
 
 import TripDetail from '../[id].tsx';
+import { dayTime } from '../../../src/lib/dateTime/dayTime.ts';
 
 const startsAt = '2040-01-02T10:00:00Z';
-const withdraw = `Withdraw my approval · ${new Date(startsAt).toLocaleString()}`;
+const withdraw = `Withdraw my approval · ${dayTime(startsAt)}`;
 const PANEL = 'Review Roam outings for this trip';
 let items: unknown[] = [];
 const revoked = () => jest.mocked(fetchOwnedApi).mock.calls.filter(([path]) => path === '/api/roam/trip-links/link');

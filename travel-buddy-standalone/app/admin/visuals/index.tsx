@@ -1068,7 +1068,7 @@ const sc = StyleSheet.create({
   chipText:   { ...t.small, color: color.mute ?? '#6B7280', fontSize: 12 },
   chipTextActive: { color: '#fff' },
   searchRow:  { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.xs ?? 4 },
-  searchInput:{ flex: 1, ...t.body, color: color.ink, fontSize: 13, padding: 0 },
+  searchInput:{ flex: 1, ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink, fontSize: 13, padding: 0 },
   totalText:  { ...t.small, color: color.mute ?? '#6B7280', padding: space.md, paddingBottom: 0 },
 
   // Sheet

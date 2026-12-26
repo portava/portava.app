@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
-import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey';
+import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey'; import { useUnderShareSheet } from '../../src/hooks/useUnderShareSheet';
 import { readCompassPlace } from '../../src/services/compass';
 import {
   Compass, Sparkles, MapPin, Coffee, Moon, Activity,
@@ -52,6 +52,7 @@ import {
   getCachedSortForCategory,
   hasCachedSortForCategory,
 } from '../../src/components/discovery/discoveryFilterStorage';
+import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
 
 /** Returns the value only when it is a real, finite number — otherwise null. */
 function finiteOrNull(v: number | null | undefined): number | null {
@@ -856,9 +857,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
           {compassStatus === 'loading' ? 'Checking place…' : 'Place unavailable'}
         </Text>
         {compassStatus === 'unavailable' && compassRequest &&
-          <Pressable accessibilityRole="button" onPress={() => setCompassRequest({ ...compassRequest })}>
-            <Text>Try again</Text>
-          </Pressable>}
+          <SmallButton label="Try again" onPress={() => setCompassRequest({ ...compassRequest })} />}
         <Pressable accessibilityRole="button" accessibilityLabel="Dismiss place" onPress={closePlace} hitSlop={10}>
           <X size={20} color={color.ink} />
         </Pressable>
@@ -1114,19 +1113,20 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
 
           {/* Map view is the map: the banner and the strips below float over it (nothing pads a map the way
               listTopInset pads the list), so on a signed-in phone ~290pt of opaque cards covered the map and
-              its controls. They stay in list view. */}
-          {viewMode !== 'map' && (<>
+              its controls. They stay in list view, while the filters are closed: open filters and these together left
+              the list a strip of 70pt. */}
+          {viewMode !== 'map' && !filtersExpanded && (<>
           {/* ── Featured by Portava entry point ── */}
           <Pressable
             style={styles.featuredBanner}
             onPress={() => router.push('/featured' as any)}
             accessibilityRole="button"
-            accessibilityLabel="Featured by Portava — see this week's top picks"
+            accessibilityLabel="Featured by Rumazi — see this week's top picks"
           >
             <View style={styles.featuredBannerLeft}>
               <Trophy size={16} color="#D97706" strokeWidth={2.5} />
               <View>
-                <Text style={styles.featuredBannerTitle}>Featured by Portava 🏆</Text>
+                <Text style={styles.featuredBannerTitle}>Featured by Rumazi 🏆</Text>
                 <Text style={styles.featuredBannerSub}>
                   {featuredCount != null ? `${featuredCount} pick${featuredCount === 1 ? '' : 's'} this week` : 'This week\'s top picks'}
                 </Text>
@@ -1148,7 +1148,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
             </View>
           )}
 
-          <DiscoveryExploreLinks city={currentCity} onNavigate={(href) => router.push(href as never)} />{/* Trending hashtags; Trails + Trending entry above (owner decision 2026-10-04) */}
+          <DiscoveryExploreLinks city={currentCity} onNavigate={(href) => router.push(href as never)} onLayover={() => setLayoverOpen(true)} />{/* Trending hashtags; Trails + Trending entry above (owner decision 2026-10-04) */}
           {trendingHashtags.length > 0 && (
             <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.trendingBar} contentContainerStyle={styles.trendingBarContent} pointerEvents="auto">
               {trendingHashtags.map((ht) => (
@@ -1187,9 +1187,9 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
         onSelect={handlePickDestination}
       />
 
-      {/* Layover Mode floating entry — hidden while the place detail sheet is open */}
-      {!detailVisible && (
-        <Pressable testID="discovery-layover-entry" style={[styles.layoverFab, { bottom: bottomInset }]}
+      {/* Layover Mode floats on the map only, and not while the place detail sheet is open. In the list it is one of the DiscoveryExploreLinks. */}
+      {viewMode === 'map' && !detailVisible && (
+        <Pressable testID="discovery-layover-entry" accessibilityRole="button" style={[styles.layoverFab, { bottom: bottomInset }]}
           onLayout={(event) => setLayoverEntryHeight(event.nativeEvent.layout.height)}
           onPress={() => setLayoverOpen(true)}>
           <Plane size={16} color="#fff" />
@@ -1357,7 +1357,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 3,
     paddingHorizontal: space.sm,
-    paddingVertical: 5,
+    paddingVertical: 5, minHeight: 44,
     borderRadius: radius.pill,
   },
   toggleBtnActive: {
@@ -1442,7 +1442,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: space.sm,
-    paddingVertical: 4,
+    paddingVertical: 4, minHeight: 44,
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: 'transparent',
@@ -1476,7 +1476,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 3,
     paddingHorizontal: space.sm,
-    paddingVertical: 4,
+    paddingVertical: 4, minHeight: 44,
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: 'transparent',
@@ -1590,7 +1590,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: space.sm,
-    paddingVertical: 5,
+    paddingVertical: 5, minHeight: 44,
     borderRadius: radius.pill,
     backgroundColor: color.deep + '12',
     borderWidth: 1,
@@ -1608,7 +1608,7 @@ const styles = StyleSheet.create({
   resetFiltersBtn: {
     alignSelf: 'flex-end',
     paddingHorizontal: space.md,
-    paddingVertical: space.xs,
+    paddingVertical: space.xs, minHeight: 44, justifyContent: 'center',
   },
   resetFiltersText: {
     ...t.small,
@@ -1636,7 +1636,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: space.sm,
-    paddingVertical: 5,
+    paddingVertical: 5, minHeight: 44,
     borderRadius: radius.pill,
     backgroundColor: color.signal + '14',
     borderWidth: 1,
@@ -1676,10 +1676,10 @@ const styles = StyleSheet.create({
 });
 
 export default function DiscoveryHub() {
-  'use no memo'; const audienceEpoch = useInputAccountEpoch();
+  'use no memo'; const audienceEpoch = useInputAccountEpoch(), viewer = useUnderShareSheet(currentDiscoveryScope().viewer);
   return (
     <ScreenErrorBoundary>
-      <DiscoveryHubScreen key={currentDiscoveryScope().viewer} audienceEpoch={audienceEpoch} />
+      <DiscoveryHubScreen key={viewer} audienceEpoch={audienceEpoch} />
     </ScreenErrorBoundary>
   );
 }

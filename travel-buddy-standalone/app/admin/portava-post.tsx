@@ -185,7 +185,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
         <Pressable onPress={() => router.back()} style={s.backBtn}>
           <Text style={s.backText}>← Back</Text>
         </Pressable>
-        <Text style={s.title}>New @Portava Post</Text>
+        <Text style={s.title}>New Rumazi Post</Text>
       </View>
 
       <FormScrollView ref={scrollRef} style={s.scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">

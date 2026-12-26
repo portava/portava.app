@@ -30,7 +30,7 @@ import {
 import { RichText } from '../../src/components/RichText';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy'; import { eventDay } from '../../src/lib/eventDateTime';
 
 // ── Tab config ─────────────────────────────────────────────────────────────────
 
@@ -134,11 +134,9 @@ function UserRow({ item }: { item: FeedUserItem }) {
 }
 
 function EventRow({ item }: { item: FeedEventItem }) {
-  const dateStr = item.startAt
-    ? new Date(item.startAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-    : null;
+  const dateStr = eventDay(item.startAt, item.timezone, { month: 'short', day: 'numeric' }) || null;
   return (
-    <View style={fr.row}>
+    <Pressable style={fr.row} accessibilityRole="button" onPress={() => router.push(`/event/${item.id}` as any)}>
       <View style={[fr.typeIcon, { backgroundColor: '#8B5CF6' + '18' }]}>
         <Calendar size={18} color="#8B5CF6" />
       </View>
@@ -150,13 +148,14 @@ function EventRow({ item }: { item: FeedEventItem }) {
           </Text>
         )}
       </View>
-    </View>
+    </Pressable>
   );
 }
 
 function PlaceRow({ item }: { item: FeedPlaceItem }) {
   return (
-    <View style={fr.row}>
+    // The id is Discovery's own, as in a mention of a place: see mentionNavigationRoute.
+    <Pressable style={fr.row} accessibilityRole="button" onPress={() => router.push(`/place/${item.id}?mention=1` as any)}>
       {item.imageUrl ? (
         <CachedImage source={{ uri: item.imageUrl }} style={fr.placeThumb} fallbackLabel="" />
       ) : (
@@ -172,7 +171,7 @@ function PlaceRow({ item }: { item: FeedPlaceItem }) {
           </Text>
         )}
       </View>
-    </View>
+    </Pressable>
   );
 }
 
