@@ -31,6 +31,7 @@ const SCREENS: Array<{ path: string; title: string; detail: string; flow: string
   { path: '/admin/deletion-requests', title: 'Account deletions', detail: 'Run a pending deletion by hand and see every step', flow: 'PRIV-DEL' },
   { path: '/admin/trail-payments', title: 'Trail payments', detail: 'Payments that somebody has to settle: ask to cancel one, or close its case', flow: 'TRIP-PAY' }, { path: '/admin/appeals', title: 'Appeals', detail: 'What people say against a decision: read it, decide it, and see what is still to be restored', flow: 'TRUST-APPEAL' },
   { path: '/admin/returning-accounts', title: 'Back after a ban', detail: 'Decide about new accounts of people who were banned before', flow: 'TRUST-RETURN' },
+  { path: '/admin/trips-without-organizer', title: 'Trips without an organizer', detail: 'Ask somebody on the trip to take it over after its organizer deleted the account', flow: 'TRIP-TAKEOVER' },
 ];
 
 const API_ONLY = [

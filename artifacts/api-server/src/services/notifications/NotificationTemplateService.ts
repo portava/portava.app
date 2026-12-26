@@ -1409,3 +1409,7 @@ for (const notice of [
     body: ({ interest }) => `It matches your interest in ${interest}. Take a look at the details.`,
     actionUrl: ({ id }) => `/event/${id}` }),
 ]) { TEMPLATES.push(notice); TEMPLATE_MAP.set(notice.eventType, notice); }
+
+// A trip whose organizer deleted the account: one of the people on it is asked to organize it (routes/tripTakeover.ts). Names neither the trip nor who asks. Appended to preserve all existing template indexes.
+const takeoverTemplate = tpl({ eventType: 'trip.takeover_offered', category: 'trips', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'], title: () => 'Would you organize this trip?', body: () => 'The organizer of a trip you are on has left the app. You can take it over, or say no.', actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/notifications' });
+TEMPLATES.push(takeoverTemplate); TEMPLATE_MAP.set(takeoverTemplate.eventType, takeoverTemplate);

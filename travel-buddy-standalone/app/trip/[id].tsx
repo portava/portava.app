@@ -25,7 +25,7 @@ import { SafeReturnCheckingSign } from '../../src/components/safeReturn/SafeRetu
 import { endSafeReturnCheck, useSafeReturnSetup } from '../../src/components/safeReturn/useSafeReturnSetup';
 import { useTimerReadOnReturn, useTripSafeReturn } from '../../src/features/trips/planning/useTripSafeReturn';
 import { useTripPlanFocus } from '../../src/features/trips/planning/useTripPlanFocus';
-import {TripContinuity} from '../../src/features/trips/planning/TripContinuity.tsx';
+import {TripContinuity} from '../../src/features/trips/planning/TripContinuity.tsx'; import {TripTakeoverCard} from '../../src/features/trips/planning/TripTakeoverCard.tsx';
 import { WholeTrailReviews } from '../../src/features/trips/planning/WholeTrailReviews';
 import { TripPlanSection, type PlanAdd } from '../../src/features/trips/planning/TripPlanSection'; import { planCategoryOf } from '../../src/features/trips/planning/planCategory.ts';
 import { NeighborhoodMatchSection } from '../../src/components/trip/NeighborhoodMatchSection';
@@ -688,7 +688,7 @@ function TripDetailScreen() {
             with the plans in it and the kind; a measured, clean timeline
             shows nothing here. TR130: a conflict is not silently rendered as
             a normal itinerary. */}
-        {live && trip.id ? <TripTimelineConflictsCard tripId={trip.id} /> : null}
+        {live && isAuthed && trip.id && realTrip ? <TripTakeoverCard tripId={trip.id} ownerless={!realTrip.ownerId} onChanged={() => { setCrewRefreshKey(k => k + 1); void reloadTrip(); }} /> : null}{live && trip.id ? <TripTimelineConflictsCard tripId={trip.id} /> : null}
 
         {/* ── §20.3 the closeout's questions ──────────────────────────────
             Asked once the trip is over or completed: "Did you make it to X?"

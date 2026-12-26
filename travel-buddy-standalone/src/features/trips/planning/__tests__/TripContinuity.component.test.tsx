@@ -32,6 +32,12 @@ it('previews a scoped dated export privately and discards it on account switch',
   expect(screen.queryByText(/Created 2026-12-12/)).toBeNull();
   share.mockRestore();
 });
+it('opens for the people on a trip whose organizer deleted the account',async()=>{
+  write.mockResolvedValueOnce(ok({...view,organizer:null}));
+  await render(<TripContinuity tripId={trip} onChanged={()=>{}}/>);
+  await tap('Copy, export or hand over this trip');await screen.findByRole('button',{name:'Museum'});
+  expect(screen.queryByText('Read the current trip before trying again.')).toBeNull();
+});
 it('sends acceptance for just the named successor and offer',async()=>{
   const offer=uid(5),changed=jest.fn();
   write.mockResolvedValueOnce(ok({...view,pending:{offer,successor:me}})).mockResolvedValueOnce(ok({version:3}));

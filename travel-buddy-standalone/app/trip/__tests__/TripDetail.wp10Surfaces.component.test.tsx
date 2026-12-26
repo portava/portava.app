@@ -85,7 +85,7 @@ jest.mock('../../../src/components/stamps/StampEarnedToast', () => ({
 }));
 
 // ── Backend hooks ─────────────────────────────────────────────────────────────
-let mockTripOwner = 'u1';
+let mockTripOwner: string | null = 'u1';
 let mockTripRead: 'visible' | 'pending' | 'private' = 'visible';
 const mockReloadTrip = jest.fn().mockResolvedValue(undefined);
 // The real useTrip delivers a new read as hook state. The compiled screen skips a
@@ -236,6 +236,11 @@ jest.mock('../../../src/features/trips/crew/TripGeofenceCard.tsx', () => ({ Trip
 jest.mock('../../../src/features/trips/layover/TripLayoverConnectionsCard.tsx', () => ({ TripLayoverConnectionsCard: mockMarker('wp10-layovers') }));
 // NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
 jest.mock('../../../src/features/trips/closeout/TripPostTripCard.tsx', () => ({ TripPostTripCard: mockMarker('wp10-posttrip') }));
+// NOTE: intentional stub — a marker component echoing its props; the card has its own suite.
+jest.mock('../../../src/features/trips/planning/TripTakeoverCard.tsx', () => ({ TripTakeoverCard: (p: any) => {
+  const { Text } = jest.requireActual('react-native');
+  return <Text testID="takeover" {...{ onChanged: p.onChanged }}>{JSON.stringify({ tripId: p.tripId, ownerless: p.ownerless })}</Text>;
+} }));
 const mockRunLifecycleAction = jest.fn(), mockReadTripPlace = jest.fn(), mockForgetTripCopy = jest.fn();
 jest.mock('../../../src/features/trips/offline/tripOffline.ts', () => ({
   ...jest.requireActual('../../../src/features/trips/offline/tripOffline.ts'),
@@ -377,6 +382,19 @@ describe('Trip Detail — WP-10 surfaces', () => {
     expect(props('wp10-geofence')).toMatchObject({ isOwner: true, isMember: true });
     // The fixture trip ended 2026-09-10, so the post-trip card mounts beside the closeout.
     expect(props('wp10-posttrip')).toEqual({ tripId: 'trip-abc' });
+  });
+
+  it('somebody on a trip whose organizer is gone can be asked to take it over, and their yes reads the trip again', async () => {
+    mockSessionValue = { isAuthed: true, configured: true, userId: 'someone-else' };
+    await render(<TripDetail />); await act(async () => {});
+    expect(props('takeover')).toEqual({ tripId: 'trip-abc', ownerless: false });
+    mockTripOwner = null; await deliverTripRead();
+    expect(props('takeover')).toEqual({ tripId: 'trip-abc', ownerless: true });
+    expect(props('wp10-ballots').isOwner).toBe(false); expect(screen.queryByTestId('wp10-join')).toBeNull();
+    mockReloadTrip.mockClear(); await act(async () => { screen.getByTestId('takeover').props.onChanged(); });
+    expect(mockReloadTrip).toHaveBeenCalledTimes(1);
+    mockTripOwner = 'someone-else'; await deliverTripRead();
+    expect(props('takeover').ownerless).toBe(false); expect(props('wp10-ballots').isOwner).toBe(true); expect(props('wp10-join').tripId).toBe('trip-abc');
   });
 
   it('a crew member gets no owner review queue', async () => {

@@ -75,8 +75,11 @@ reference stays as well, and every round asks again.
 
 - **A plan on a trip that outlived its owner.** For an account that an earlier server deleted, nobody can tell any
   more whose such a plan was. It keeps its place, like the plan of somebody else, and only the reference goes.
-  Accepted (owner, 2026-12-26): if that happens, somebody can take the trip over by hand. The app has no way to do
-  that yet, because only the organizer can offer a handover (`artifacts/api-server/src/routes/tripContinuity.ts`).
+  Accepted (owner, 2026-12-26): if that happens, somebody can take the trip over by hand. An administrator can
+  ask somebody who is on the trip, and that person has to say yes (`artifacts/api-server/src/routes/tripTakeover.ts`).
+  This works once its database change is installed. It is a proposal without a number:
+  `artifacts/api-server/src/test/db/fixtures/tripTakeoverProposal.sql`. A trip that nobody is left on cannot be taken
+  over.
 - **An account that is made private, suspended or deactivated later.** Its posts keep the places they had added
   while it was open, until the next change to the post, or the next clean-up.
 - **A place that something else stands on.** Taking the location off a post removes the post's trace, but the

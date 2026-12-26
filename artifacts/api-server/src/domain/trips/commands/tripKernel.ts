@@ -268,7 +268,7 @@ export type TripTripCommandType =
  * the JOINER holding a claimed slot on an invite link of this trip.
  */
 export type TripParticipantCommandType =
-  | "ORGANIZER_HANDOVER" | "LEAVE_TRIP"
+  | "ORGANIZER_HANDOVER" | "LEAVE_TRIP" | "TAKE_OVER_TRIP"
   | "INVITE_PARTICIPANT"
   | "ADD_PARTICIPANT"
   | "SET_PARTICIPANT_ROLE"
@@ -278,7 +278,7 @@ export type TripParticipantCommandType =
   | "JOIN_VIA_LINK";
 
 /** Admin family (contract v2). Capability: actor_role 'admin' + profiles.role = 'admin'. ADMIN_RESTORE_PARTICIPANT: 3974 (census-trips §83). */
-export type TripAdminCommandType = "ADMIN_HIDE_TRIP" | "ADMIN_RESTORE_PARTICIPANT";
+export type TripAdminCommandType = "ADMIN_HIDE_TRIP" | "ADMIN_RESTORE_PARTICIPANT" | "ADMIN_OFFER_ORGANIZER";
 
 /** System family (contract v2). Capability: actor_role 'system', no user. */
 export type TripSystemCommandType = "SET_TRIP_COVER";
@@ -302,10 +302,10 @@ export function tripCommandFamily(type: TripCommandType): TripCommandFamily {
   switch (type) {
     case "CREATE_TRIP": case "UPDATE_TRIP": case "CANCEL_TRIP": case "COMPLETE_TRIP": case "ARCHIVE_TRIP":
       return "trip";
-    case "ORGANIZER_HANDOVER": case "LEAVE_TRIP": case "INVITE_PARTICIPANT": case "ADD_PARTICIPANT": case "SET_PARTICIPANT_ROLE":
+    case "ORGANIZER_HANDOVER": case "LEAVE_TRIP": case "TAKE_OVER_TRIP": case "INVITE_PARTICIPANT": case "ADD_PARTICIPANT": case "SET_PARTICIPANT_ROLE":
     case "REMOVE_PARTICIPANT": case "ACCEPT_INVITE": case "DECLINE_INVITE": case "JOIN_VIA_LINK":
       return "participant";
-    case "ADMIN_HIDE_TRIP": case "ADMIN_RESTORE_PARTICIPANT":
+    case "ADMIN_HIDE_TRIP": case "ADMIN_RESTORE_PARTICIPANT": case "ADMIN_OFFER_ORGANIZER":
       return "admin";
     case "SET_TRIP_COVER":
       return "system";
@@ -367,7 +367,7 @@ export type TripKernelReason =
   | "TRIP_AUTH_NOT_LINK_HOLDER"
   | "TRIP_AUTH_NOT_ADMIN"
   | "TRIP_AUTH_ROLE_NOT_PERMITTED"
-  | "TRIP_INVITATION_CHANGED" | "TRIP_EVENT_LIST_STALE" // the latter: event_menu_kernel_add refused the served list, not the member
+  | "TRIP_HAS_ORGANIZER" | "TRIP_TAKEOVER_OWN_CASE" | "TRIP_TAKEOVER_NOT_ELIGIBLE" | "TRIP_TAKEOVER_OFFER_GONE" | "TRIP_INVITATION_CHANGED" | "TRIP_EVENT_LIST_STALE" // the latter: event_menu_kernel_add refused the served list, not the member
   | "TRIP_AUTH_IDEMPOTENCY_KEY_FOREIGN"
   | "TRIP_VERSION_CONFLICT"
   // §5.1 stage family (2764).
@@ -502,7 +502,7 @@ export const TRIP_EVENT_TYPES = [
   // participant family (v2). JOIN_VIA_LINK (2500) emits the spec-named
   // trip.participant_joined with payload.via = 'invite_link' — no new type.
   "trip.participant_invited", "trip.participant_added", "trip.participant_role_set",
-  "trip.participant_removed", "trip.participant_left", "trip.participant_joined", "trip.participant_declined",
+  "trip.participant_removed", "trip.participant_left", "trip.participant_joined", "trip.participant_declined", "trip.takeover_offered", "trip.takeover_withdrawn", "trip.takeover_declined", "trip.taken_over",
   // stage family (2764). A stage order that can collide is not an order, so the
   // sequence is unique per trip and a clash is its own typed rejection rather
   // than a 23505 reaching the client as a 500.

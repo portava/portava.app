@@ -12,7 +12,7 @@ import {fetchOwnedApi} from '../../../services/ownedApiRequest.ts';
 
 const id=z.string().uuid();
 const place=z.object({item:id,name:z.string()});
-const page=z.object({version:z.number().int(),organizer:id,status:z.string(),next:id.nullable(),
+const page=z.object({version:z.number().int(),organizer:id.nullable()/* null: the account is gone, see TripTakeoverCard */,status:z.string(),next:id.nullable(),
   successors:z.array(z.object({id,name:z.string().nullable()})),places:z.array(place),
   pending:z.object({offer:id,successor:id}).nullable()});
 const snapshot=z.object({created_at:z.string(),timezone:z.string(),scope:z.enum(['selected_public_places','selected_public_activities']),source_state:z.literal('visible_at_export'),

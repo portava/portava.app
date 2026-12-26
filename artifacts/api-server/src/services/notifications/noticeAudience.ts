@@ -20,8 +20,8 @@ export interface AudienceNotice {
 }
 /** The trip a notice's source names. Undefined: it names none. Null: it should, and does not. */
 export function noticeTripId(sourceType?: string | null, sourceId?: string | null): string | null | undefined {
-  // "trip_departure" is `<trip>:<person>:<time>`: one source for each departure (routes/tripLeave.ts).
-  return sourceType === "trips" ? sourceId || null : sourceType === "trip_departure" ? sourceId?.split(":")[0] || null : undefined;
+  // "trip_departure" is `<trip>:<person>:<time>`: one source for each departure (routes/tripLeave.ts). "trip_takeover" is `<trip>:<offer>` (routes/tripTakeover.ts).
+  return sourceType === "trips" ? sourceId || null : sourceType === "trip_departure" || sourceType === "trip_takeover" ? sourceId?.split(":")[0] || null : undefined;
 }
 
 /** What the producer said at send time. A retry no longer has it and passes {}. */

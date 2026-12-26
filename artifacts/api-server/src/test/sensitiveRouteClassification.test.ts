@@ -115,6 +115,8 @@ const ASKS_ITSELF: readonly string[] = [
   "GET /telegraph/stream",
   "GET /trips/:tripId/leave",
   "POST /trips/:tripId/leave",
+  "GET /trips/:tripId/takeover",
+  "POST /trips/:tripId/takeover",
   "GET /trips/:tripId/plan/event-menu/group-reviews",
   "POST /trips/:tripId/plan/event-menu/group-reviews",
   "GET /trips/:tripId/plan/event-menu/group-reviews/:reviewId",
