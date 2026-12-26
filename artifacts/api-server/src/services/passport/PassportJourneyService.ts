@@ -264,7 +264,7 @@ async function loadUserTrips(sc: SupabaseClient, userId: string): Promise<any[]>
     const { data } = await sc
       .from("trips")
       .select(
-        "id, owner_id, title, destination_city, destination_country, start_date, end_date, timezone, status, visibility, show_on_profile, show_exact_dates, travel_style, trip_type",
+        "id, owner_id, title, destination_city, destination_country, start_date, end_date, timezone, status, visibility, show_on_profile, show_exact_dates, show_destination_city, travel_style, trip_type",
       )
       .in("id", Array.from(tripIds))
       .not("status", "is", null);
@@ -389,7 +389,7 @@ function attachmentsFor(a: JourneyAttachments, tripId: string) {
 /** Project a trip with its bundled attachments — the ONE way a trip is projected. */
 function projectWith(trip: any, a: JourneyAttachments, perms: JourneyPermissions): JourneyProjection {
   const at = attachmentsFor(a, trip.id);
-  return projectTrip(trip, at.memories, at.stamps, at.people, trip.dates_withheld ? [] : at.events, at.recommendations, perms);
+  if (trip.city_withheld) return projectTrip(trip, withoutCity(at.memories), withoutCity(at.stamps), at.people, [], [], perms); return projectTrip(trip, at.memories, at.stamps, at.people, trip.dates_withheld ? [] : at.events, at.recommendations, perms);
 }
 
 /**
@@ -918,13 +918,13 @@ function groupJourneys(journeys: JourneyProjection[]): JourneysProjection["years
   return years;
 }
 
-/** The trips this viewer may see. One whose dates they are not told is marked, and its events, which have dates, stay out. One they are not on is marked too: its people stay out. */
+/** The trips this viewer may see. One whose dates they are not told is marked, and its events, which have dates, stay out. One they are not on is marked too: its people stay out, and its city when the page keeps that back. */
 async function visibleTrips(sc: SupabaseClient, trips: any[], perms: JourneyPermissions): Promise<any[]> {
   if (perms.isSelf) return trips;
   const open = await openTrips(sc, perms.viewerId, trips);
   const visible = trips.filter((t) => tripVisibleToViewer(t, perms, open));
   const undated = await tripsWithoutDates(sc, perms.viewerId, visible);
-  return visible.map((t) => ({ ...t, dates_withheld: undated.has(t.id), crew_withheld: open.get(t.id) === "visitor" }));
+  return visible.map((t) => { const visitor = open.get(t.id) === "visitor", hidden = visitor && t.show_destination_city === false; return { ...t, destination_city: hidden ? null : t.destination_city, city_withheld: hidden, dates_withheld: undated.has(t.id), crew_withheld: visitor }; });
 }
 
 /** How many events are asked about at once: their ids travel in the address of the request. */
@@ -948,4 +948,12 @@ async function eventsOnJourney(sc: SupabaseClient, trips: any[], rooted: any[], 
     for (const e of open) told.add(e.id);
   }
   return told;
+}
+
+/**
+ * What hangs on a trip whose page keeps its city back, for this journey: a memory and a stamp stay without the city.
+ * Events and recommendations, which are chosen by place or lead to one, stay out (projectWith).
+ */
+function withoutCity<T extends { city: string | null }>(items: T[]): T[] {
+  return items.map((item) => ({ ...item, city: null }));
 }
