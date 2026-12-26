@@ -999,3 +999,58 @@ describe("L: a post that not everybody may read is not shown", () => {
     assert.deepEqual(idsOf(body), [SEEDED_ROWS[1].post_id]);
   });
 });
+
+// ── M: the account behind the post ────────────────────────────────────────────
+//
+// The rule is lib/postAuthorAudience's, which the post's own page asks as well.
+// The database suite named above takes accounts through every route that closes
+// and opens them; here is what each list does with the answer of that rule.
+
+describe("M: a post is shown only while its author's account stands", () => {
+  const idsOf = (body: any): string[] => (body.groups ?? []).flatMap((g: any) => g.posts.map((p: any) => p.postId));
+  /** The fake with this answer to a read of the authors' accounts. The lookup of @portava by handle stays as it is. */
+  function withAccounts(sc: any, answer: { data: any[] | null; error: any }): any {
+    const from = (table: string) => {
+      const real = sc.from(table);
+      if (table !== "profiles") return real;
+      return { ...real, select: (columns: string) => (columns.includes("account_status") ? { in: async () => answer } : real.select(columns)) };
+    };
+    return { ...sc, from };
+  }
+  const account = (id: string, over: Record<string, unknown> = {}) => ({ id, is_private: false, account_status: "active", user_account_states: [], ...over });
+  const [FIRST, OTHER] = SEEDED_ROWS;
+  const elsewhere = { ...OTHER, posts: { ...OTHER.posts, author_id: CREATOR_PRIV_ID, profiles: { ...BASE_PROFILE, id: CREATOR_PRIV_ID } } };
+
+  for (const [what, over] of [
+    ["deactivated", { account_status: "deactivated" }],
+    ["banned", { user_account_states: [{ state: "banned", expires_at: null }] }],
+    ["suspended", { user_account_states: [{ state: "suspended", expires_at: "2999-01-01T00:00:00.000Z" }] }],
+  ] as const) {
+    it(`${what}: gone from the featured posts, another author's stays`, async () => {
+      const answer = { data: [account(PORTAVA_USER_ID, over), account(CREATOR_PRIV_ID)], error: null };
+      _setTestServiceClient(withAccounts(makeFakeSc([FIRST, elsewhere]), answer));
+      const { body } = await getReq("/api/featured");
+      assert.deepEqual([body.isFallback, idsOf(body)], [false, [elsewhere.post_id]]);
+    });
+
+    it(`${what}: @Portava's own posts are not shown either`, async () => {
+      _setTestServiceClient(withAccounts(makeFakeSc([], PORTAVA_POST_ROWS), { data: [account(PORTAVA_UUID, over)], error: null }));
+      const { body } = await getReq("/api/featured");
+      assert.deepEqual([body.isFallback, body.total, body.groups], [true, 0, []]);
+    });
+  }
+
+  it("a suspension that is over does not count", async () => {
+    const over = { user_account_states: [{ state: "suspended", expires_at: "2020-01-01T00:00:00.000Z" }] };
+    _setTestServiceClient(withAccounts(makeFakeSc([FIRST]), { data: [account(PORTAVA_USER_ID, over)], error: null }));
+    assert.deepEqual(idsOf((await getReq("/api/featured")).body), [FIRST.post_id]);
+  });
+
+  for (const [what, rows, own] of [["the featured posts", [FIRST], []], ["@Portava's own posts", [], PORTAVA_POST_ROWS]] as Array<[string, any[], any[]]>) {
+    it(`accounts that cannot be read: ${what} are unavailable, not shown and not said to be none`, async () => {
+      _setTestServiceClient(withAccounts(makeFakeSc(rows, own), { data: null, error: { message: "synthetic outage" } }));
+      const { status, body } = await getReq("/api/featured");
+      assert.deepEqual([status, body.error, body.retryable, body.groups], [503, "degraded_unavailable", true, undefined]);
+    });
+  }
+});

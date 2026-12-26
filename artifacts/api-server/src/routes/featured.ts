@@ -13,8 +13,7 @@
  *     groups:           FeaturedGroup[]   — per-category arrays
  *     thisWeeksWinners: FeaturedPost[]    — posts featured in the last 7 days
  *     total:            number
- *     isFallback:       boolean           — true when no featured post can be
- *                                           shown; @Portava's own come instead
+ *     isFallback:       boolean           — true: none to show, @Portava's own come
  *   }
  */
 
@@ -24,6 +23,7 @@ import { sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js";
 import { canReadPost, isPostPublished } from "../lib/postVisibility.js";
+import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 
 const router = Router();
 
@@ -136,11 +136,15 @@ router.get("/featured", asyncHandler(async (req, res) => {
     ? allRows.filter((r: any) => (r.posts as any)?.profiles?.id === creatorId || (r.posts as any)?.author_id === creatorId)
     : allRows;
 
-  // A featured row outlives what its author does to the post afterwards: made
-  // private, limited to followers or a trip, archived, deleted. The row stays,
-  // and the post is shown only while everybody may read it — so one that is
-  // opened again comes back.
-  const visible = filtered.filter((r: any) => everybodyMayRead(r.posts));
+  // A featured row outlives what happens to the post afterwards: made private,
+  // limited to followers or a trip, archived, deleted, its author's account
+  // deactivated or suspended. The row stays, and the post is shown only while
+  // everybody may read it — so one that is opened again comes back.
+  const visible = await thoseEverybodyMayRead(sc, req, filtered, (r) => r.posts);
+  if (!visible) {
+    sendError(res, "degraded_unavailable", UNAVAILABLE);
+    return;
+  }
 
   // ── Fallback: synthesise from @Portava's own posts when the table is empty ──
   //
@@ -269,7 +273,11 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
     return;
   }
 
-  const rawPosts = ((portavaPosts ?? []) as any[]).filter(everybodyMayRead);
+  const rawPosts = await thoseEverybodyMayRead(sc, req, (portavaPosts ?? []) as any[], (post) => post);
+  if (!rawPosts) {
+    sendError(res, "degraded_unavailable", UNAVAILABLE);
+    return;
+  }
 
   if (rawPosts.length === 0) {
     // @Portava itself has no post that everybody may read — a clean empty state.
@@ -345,18 +353,39 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
 
 // ── Who may read it ───────────────────────────────────────────────────────────
 
-/** Whoever opens Featured, signed in or not. Not a uuid, so never the author of a post. */
-const NOBODY_IN_PARTICULAR = "featured:no-viewer";
+/** Whoever opens Featured, signed in or not: an id that no account has. */
+const ANYBODY = "00000000-0000-0000-0000-000000000000";
+
+const UNAVAILABLE = "Featured content is temporarily unavailable. Please try again later.";
 
 /**
- * May everybody read this post? The rule of lib/postVisibility, asked for a
- * stranger: it refuses every audience but `public`, also one added later. A post
- * of a private account is out too: who follows it cannot be checked here.
+ * May everybody read this post, as far as the post itself says? The rule of
+ * lib/postVisibility, asked for a stranger: it refuses every audience but
+ * `public`, also one added later. A post of a private account is out too.
  */
-function everybodyMayRead(post: any): boolean {
+function openToEverybody(post: any): boolean {
   return post?.status === "active" && post.deleted_at == null && isPostPublished(post)
-    && canReadPost(post, NOBODY_IN_PARTICULAR, false, false)
+    && canReadPost(post, ANYBODY, false, false)
     && post.profiles?.is_private !== true;
+}
+
+/**
+ * Those rows whose post everybody may read now. Its author has to stand as well,
+ * by the rule the post's own page asks (lib/postAuthorAudience): not
+ * deactivated, on the way to deletion, suspended or banned.
+ *
+ * Null when the authors could not be read. That is no answer: showing the posts
+ * could show one that is withheld, and an empty page would say nothing is featured.
+ */
+async function thoseEverybodyMayRead(sc: any, req: any, rows: any[], postOf: (row: any) => any): Promise<any[] | null> {
+  const open = rows.filter((row) => openToEverybody(postOf(row)));
+  try {
+    const standing = new Set(await filterCurrentPostAuthors(sc, ANYBODY, open.map(postOf), { throwOnUnavailable: true }));
+    return open.filter((row) => standing.has(postOf(row)));
+  } catch (err) {
+    req.log.error({ err }, "Featured: the authors of the posts could not be read");
+    return null;
+  }
 }
 
 export default router;

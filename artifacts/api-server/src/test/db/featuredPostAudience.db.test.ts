@@ -5,10 +5,11 @@
  *
  * The page used to look only at the author's account. A post that its author
  * made private, limited to followers or to a trip, archived or deleted after it
- * was featured stayed on it, with its caption and photo.
+ * was featured stayed on it, with its caption and photo, and so did the posts
+ * of an account that was deactivated, on its way to deletion, suspended or banned.
  *
  * EVERY ASSERTION READS WHAT A STRANGER IS TOLD (CONTRIBUTING.md, "verify the
- * resulting STATE"): the author acts on the post, then `/featured` is
+ * resulting STATE"): the author or an admin acts, then `/featured` is
  * asked without a sign-in and the whole answer is searched for the post, its
  * caption and its photo. Each case first finds all three there, so that an
  * answer that never could name the post does not pass for one that withholds it.
@@ -25,8 +26,10 @@ import { _setTestClient } from "../../lib/http.js";
 import { _resetRateLimit } from "../../lib/rateLimit.js";
 import { openPressedLayoverDb, PRESSED_SKIP_REASON, watchRequests, type PressedDb, type PressedUser } from "./pressedLayoverDb.js";
 import { lit } from "./postgrestSqlBridge.js";
+import adminRouter from "../../routes/admin.js";
 import featuredRouter from "../../routes/featured.js";
 import postsRouter from "../../routes/posts.js";
+import profileRouter from "../../routes/profile.js";
 
 interface Post { id: string; caption: string; photo: string }
 type Told = "the post" | "its caption" | "its photo";
@@ -34,24 +37,25 @@ const ALL_OF_IT: Told[] = ["the post", "its caption", "its photo"];
 
 describe("Featured shows a post only while everybody may read it", { skip: PRESSED_SKIP_REASON }, () => {
   let db: PressedDb, quiet: ReturnType<typeof watchRequests>, server: Server, base: string;
-  let author: PressedUser, house: PressedUser, tripOf: Map<string, string>;
+  let author: PressedUser, house: PressedUser, admin: PressedUser, tripOf: Map<string, string>;
 
   before(async () => {
     db = await openPressedLayoverDb();
-    [author, house] = [await db.seedUser("featured-author"), await db.seedUser("featured-house")];
+    [author, house, admin] = [await db.seedUser("featured-author"), await db.seedUser("featured-house"), await db.seedUser("featured-admin")];
     tripOf = new Map([author, house].map((one) => [one.id, randomUUID()]));
     await db.exec(
       `UPDATE public.profiles SET username = handle, account_status = 'active' WHERE id IN (${lit(author.id)}, ${lit(house.id)});
        UPDATE public.profiles SET handle = 'portava', username = 'portava' WHERE id = ${lit(house.id)};
+       UPDATE public.profiles SET role = 'admin' WHERE id = ${lit(admin.id)};
        INSERT INTO public.trips(id, owner_id, title, destination_city, destination_country)
          VALUES ${[...tripOf].map(([owner, id]) => `(${lit(id)}, ${lit(owner)}, 'Synthetic trip', 'Elsewhere', 'Nowhere')`).join(", ")}`,
     );
+    db.client.auth.admin.updateUserById = async () => ({ data: {}, error: null }); // the sign-in service, which a ban also locks, is not part of this database
     _setTestClient(db.client, true);
     const app = express();
     app.use((req, _res, next) => { (req as any).log = logger; next(); });
     app.use(express.json());
-    app.use(postsRouter);
-    app.use(featuredRouter);
+    for (const router of [postsRouter, featuredRouter, profileRouter, adminRouter]) app.use(router);
     server = createServer(app);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -187,5 +191,72 @@ describe("Featured shows a post only while everybody may read it", { skip: PRESS
     await db.exec(`INSERT INTO public.posts(author_id, content, visibility, status, post_status, like_count)
       SELECT ${lit(house.id)}, 'closed ' || n, 'private', 'active', 'published', 100 + n FROM generate_series(1, 18) n`);
     assert.deepEqual((await featured()).ids, [open.id]);
+  });
+
+  // ── the account behind the post ────────────────────────────────────────────
+
+  const TOMORROW = () => new Date(Date.now() + 86_400_000).toISOString();
+  const byAdmin = (who: PressedUser, what: string, body: Record<string, unknown> = {}) => call(admin, "POST", `/admin/users/${who.id}/${what}`, { reason: "Synthetic", ...body }, 200);
+  const itself = (who: PressedUser, path: string) => call(who, "POST", path, undefined, 200);
+  /** What takes an account out of public view, and what brings it back, each through the route of the app. */
+  const ACCOUNTS: Array<[what: string, out: (who: PressedUser) => Promise<unknown>, back: (who: PressedUser) => Promise<unknown>]> = [
+    ["was deactivated", (who) => itself(who, "/me/deactivate"), (who) => itself(who, "/me/reactivate")],
+    ["asked to be deleted", (who) => itself(who, "/me/delete-request"), (who) => itself(who, "/me/reactivate")],
+    ["was suspended for a time", (who) => byAdmin(who, "suspend", { expires_at: TOMORROW() }), (who) => byAdmin(who, "restore")],
+    ["was banned", (who) => byAdmin(who, "ban"), (who) => byAdmin(who, "restore")],
+  ];
+
+  for (const [what, out, back] of ACCOUNTS) {
+    it(`a featured post whose author's account ${what} is gone until the account is back; another author's stays`, async () => {
+      const someone = await db.seedUser("featured-someone"), gone = await post(someone), stays = await post(author);
+      await feature(gone);
+      await feature(stays);
+      assert.deepEqual(await told(gone, someone), ALL_OF_IT, "CONTROL: it was on the page");
+      await out(someone);
+      assert.deepEqual(await told(gone, someone), []);
+      const page = await featured();
+      assert.deepEqual([page.isFallback, page.total, page.ids], [false, 1, [stays.id]]);
+      await back(someone);
+      assert.deepEqual(await told(gone, someone), ALL_OF_IT, "the account is back, and so is its post");
+    });
+
+    it(`the house account's posts are not shown instead once that account ${what}`, async () => {
+      const own = await post(house);
+      assert.deepEqual((await featured()).ids, [own.id], "CONTROL: it was on the page");
+      await out(house);
+      const without = await featured();
+      await back(house);
+      assert.deepEqual([without.isFallback, without.total, without.ids], [true, 0, []]);
+      assert.deepEqual((await featured()).ids, [own.id], "the account is back, and so is its post");
+    });
+  }
+
+  it("a suspension that is over no longer keeps the post away", async () => {
+    const someone = await db.seedUser("featured-someone"), one = await post(someone);
+    await feature(one);
+    await byAdmin(someone, "suspend", { expires_at: TOMORROW() });
+    assert.deepEqual(await told(one, someone), []);
+    await db.exec(`UPDATE public.user_account_states SET expires_at = now() - interval '1 minute' WHERE user_id = ${lit(someone.id)}`);
+    assert.deepEqual(await told(one, someone), ALL_OF_IT);
+  });
+
+  it("when the authors cannot be read, the page says it is unavailable: it shows no post and does not say there is none", async () => {
+    const unread = async () => {
+      db.bridge.faults.push(({ method, target, params }) => (method === "GET" && target === "profiles" && params.get("select")?.includes("user_account_states")
+        ? { status: 500, body: { message: "synthetic outage", code: "57P01", details: null, hint: null } } : null));
+      try {
+        const res = await fetch(`${base}/featured`);
+        return { status: res.status, body: await res.json() as Record<string, unknown> };
+      } finally { db.bridge.faults.length = 0; }
+    };
+    const refusal = { status: 503, body: { error: "degraded_unavailable", message: "Featured content is temporarily unavailable. Please try again later.", retryable: true } };
+    const own = await post(house);
+    assert.deepEqual(await unread(), refusal, "the house account's posts");
+    const one = await post(author);
+    await feature(one);
+    assert.deepEqual(await unread(), refusal, "the featured posts");
+    assert.deepEqual((await featured()).ids, [one.id], "CONTROL: read again, it is there");
+    await db.exec("DELETE FROM public.portava_featured");
+    assert.deepEqual((await featured()).ids, [own.id]);
   });
 });

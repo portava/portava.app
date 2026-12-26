@@ -76,7 +76,7 @@ not just add the column to the select.
    author's avatar is joined and returned unconditionally to any authenticated viewer.
    The flag has never been wired into this join.
 
-5. **`routes/featured.ts:40,115,195,258,322`** (curated "Featured"/Portava's-picks feed).
+5. **`routes/featured.ts:40,115,199,262,330`** (curated "Featured"/Portava's-picks feed).
    Same shape as pulse.ts — no existing gate, unconditional `avatarUrl:
    profile.avatar_url`, viewer is any authenticated user browsing Featured (not
    necessarily a follower of the featured creator).

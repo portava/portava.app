@@ -5933,7 +5933,7 @@
         "db/rollback/2026-12-26-4424-trip-shown-in-discovery-rollback.sql": "c492bb1c79a890cb67cb8f6856ac9c31bebe86b8",
         "artifacts/api-server/src/migrations/4424_trip_shown_in_discovery.sql": "657d2baeadbc1acd5e3ec89186f27450dcc055c0",
         "artifacts/api-server/src/test/db/tripShownInDiscovery.db.test.ts": "ed8a2f521a86c97fe55e0271d83cdde05b926066",
-        "artifacts/api-server/src/test/db/featuredPostAudience.db.test.ts": "40cd27b2a3f96a2b5815f9269c37905c6a6118da"
+        "artifacts/api-server/src/test/db/featuredPostAudience.db.test.ts": "abb40c2ae5a1f6b533098edd516bee8849051d12"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
@@ -6142,7 +6142,7 @@
       "rc_round_20261226_e": "The branch that lets a public trip be found in Discovery was joined; its own entries describe it. The trip page holds the changes of both sides, which touch different lines. The scopes, the reads and the writes of the privacy card are unchanged. No verdict moves.",
       "number_4424": "The change of the default for a new trip has its number, 4424, and stands with the migrations; its rollback stands in db/rollback. Its statement is unchanged and it is applied nowhere yet. No verdict moves.",
       "number_4415": "The rule that a typical pattern is stored only with 15 people behind it has its number, 4415, and stands with the migrations; its rollback stands in db/rollback. The rule is unchanged and applied nowhere yet; the server with its nightly job comes first. No verdict moves.",
-      "review20261226FeaturedAudience": "Featured, which is open without a sign-in, shows a post only while everybody may read it (routes/featured.ts, a file this census does not count). Names its db suite, which this census counts by directory only: it seeds its own posts, uses a synthetic trip as the audience of a post, and runs no Trips command or read route. No cited line of this census moves. NO ROW MOVES; nothing re-measured."
+      "review20261226FeaturedAudience": "Featured, which is open without a sign-in, shows a post only while everybody may read it and its author's account stands (routes/featured.ts, a file this census does not count). Names its db suite, which this census counts by directory only: it seeds its own posts and accounts, uses a synthetic trip as the audience of a post, and runs no Trips command or read route. No cited line of this census moves. NO ROW MOVES; nothing re-measured."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
