@@ -27,7 +27,7 @@ export interface CallStore {
   getParticipants?(callId: string): Promise<CallParticipant[]>;
   getParticipant?(callId: string, userId: string): Promise<CallParticipant | null>;
   /** Everybody a moderator removed from these calls (for sweeps). */ listRemovedParticipants?(callIds: string[]): Promise<Array<{ callId: string; userId: string }>>;
-  /** Which of these people have an accepted place on the trip. Throws when that could not be read: unread is not "not on it". */
+  /** Which of these people are on the trip now, and not only in its record. Throws when that could not be read: unread is not "not on it". */
   readTripPlaces?(tripId: string, userIds: string[]): Promise<Set<string>>;
   listOpenSessions(): Promise<Array<CallSession & { roomName: string }>>;
   /** Write the contextual system message for a terminal outcome (spec §17). */

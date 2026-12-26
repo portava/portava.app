@@ -247,7 +247,7 @@ describe("census-map M93 — the group is re-checked on every read and publish",
     assert.equal(out.ok, false);
     assert.equal(db._tables[POSITIONS_TABLE].length, 1, "only the seeded row; nothing written");
     const owner = await readSessionForViewer(db as any, SESSION, ALICE, NOW, LOCATE_READ_DEPS);
-    assert.equal(owner.status, "ok", "the trip OWNER is vouched for by the trips row alone");
+    assert.equal(owner.status, "not_member", "owning the trip does not vouch for the OWNER either while their own row cannot be read: it may be only the record of an ended trip");
     assert.deepEqual(owner.members, [], "no member who cannot be vouched for is served");
   });
 

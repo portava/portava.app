@@ -13,6 +13,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { publishToUsers } from "../telegraphEvents";
 import { logger } from "../logger";
 import { nameVisibleFor, presentedName } from "../publicIdentity";
+import { retainedAccessOf } from "../tripRetainedRecordGuard";
 import { getFullCallPreferences } from "./callGatewayAdapter";
 import { makeCallStore, type StoredCallSession } from "./callStoreAdapter";
 import { applyEvent, type RoomAdminPort } from "./callReconciler";
@@ -163,16 +164,16 @@ export function sendIncomingCallPush(
 
 // ── Crew (trip_crew group room) signaling ────────────────────────────────────
 
-/** Accepted crew member ids for a trip (owner/co_host/member/viewer, accepted). */
+/** Who is on the trip now (owner/co_host/member/viewer, accepted). A place given back as the record of an ended trip is not. */
 export async function getCrewMemberIds(sc: SupabaseClient, tripId: string): Promise<string[]> {
   try {
     const { data } = await sc
       .from("trip_members")
-      .select("user_id, role, status")
+      .select("user_id, role, status, permissions")
       .eq("trip_id", tripId);
     const acceptedRoles = new Set(["owner", "co_host", "member", "viewer"]);
     return ((data as any[]) ?? [])
-      .filter((r) => acceptedRoles.has(r.role) && (r.status == null || r.status === "accepted"))
+      .filter((r) => acceptedRoles.has(r.role) && (r.status == null || r.status === "accepted") && retainedAccessOf(r) !== "retained_record_only")
       .map((r) => r.user_id as string);
   } catch {
     return [];

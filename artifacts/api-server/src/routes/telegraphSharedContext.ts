@@ -30,7 +30,7 @@
  */
 import { Router } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js"; import { planTimesById } from "../server/trips/planItemTimes.js"; import { nextShown, storedMs, type ItemTime } from "../domain/trips/services/PlanItemTime.js";
-import { isAcceptedTripMember, requireUser, sendError } from "../lib/http.js";
+import { isLiveTripMember, requireUser, sendError } from "../lib/http.js"; import { confirmedOnTripNow } from "../services/telegraph/onTripNow.js";
 import { asyncHandler } from "../lib/asyncHandler.js"; import { availabilityWithheldOwners } from "../services/telegraph/availabilityInvisibility.js"; // §4.3: invisible mode withholds the header's availability
 import { logger as rootLogger } from "../lib/logger.js"; import { readBlockExclusions } from "../lib/exclusionSet.js"; import { seatErrorCode, withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
@@ -284,7 +284,7 @@ router.get(
     // ── availability (§4, the AVAILABLE axis) ──────────────────────────────────
     const windowsEnabled = await isFlagEnabled(client, OPEN_TO_PLANS_FLAG); const invisibleOwners = windowsEnabled ? await availabilityWithheldOwners(others) : new Set<string>(); // §4.3 invisible mode; null = unreadable, and every window is withheld
 
-    const participants: HeaderParticipant[] = [];
+    const participants: HeaderParticipant[] = []; const viewerOnTrip = windowsEnabled && ctx.threadType === "trip" && await confirmedOnTripNow(client, ctx.tripId, user.id);
     for (const other of others) {
       let state: string | null = null;
       let intents: string[] = [];
@@ -295,7 +295,7 @@ router.get(
         // Discovery and Compass" — expiry is re-evaluated HERE, on the read, by
         // the same predicate Passport uses. A stalled sweep cannot leave a stale
         // window rendering as current on this surface.
-        const relationship = await windowRelationshipFor(client, ctx.threadType, user.id, other);
+        const relationship = await windowRelationshipFor(client, ctx.threadType === "circle" || (viewerOnTrip && await confirmedOnTripNow(client, ctx.tripId, other)), user.id, other);
         const windows = await projectPublicWindows(client, other, relationship);
         const active = windows[0] ?? null;
         if (active) {
@@ -416,7 +416,7 @@ router.get(
  * counterpart, so a followers-only window reached someone who does not follow
  * its owner.
  *
- *   trip / circle  `crew` — the roster is the source domain's decision.
+ *   trip / circle  `crew`: in a trip's chat only while both are on the trip now.
  *   direct         `follower` only when the viewer FOLLOWS the window's owner:
  *                  the edge `canMessage` reads for a recipient's own "followers"
  *                  setting (`senderFollowsRecipient` — "a follower of the
@@ -431,11 +431,11 @@ router.get(
  */
 async function windowRelationshipFor(
   client: SupabaseClient,
-  threadType: string,
+  sameCrew: boolean,
   viewerId: string,
   ownerId: string,
 ): Promise<ViewerRelationship> {
-  if (threadType === "trip" || threadType === "circle") return "crew";
+  if (sameCrew) return "crew";
   const verdict = await canMessage(client, viewerId, ownerId);
   if (verdict.degraded === true || verdict.reason === "unavailable") {
     log.warn({ ownerId, reason: verdict.reason ?? null }, "follow edge not established; availability read as public only");
@@ -490,7 +490,7 @@ interface Opportunity {
  * ── AVAILABILITY IS READ ONLY WHERE SOMETHING ALREADY ENTITLES IT ──────────
  * A person's availability is theirs. This route invents no new entitlement: it
  * reads other members' quick availability only on a TRIP thread, and only after
- * re-verifying ACCEPTED trip membership for the viewer AND for each other
+ * re-verifying a CURRENT place on the trip for the viewer AND for each other
  * member — which is exactly the gate `GET /api/trips/:tripId/availability`
  * already runs for the same data. The double check is the point, and it is
  * T262's: the thread roster and the trip roster are not written in one
@@ -562,13 +562,13 @@ router.get(
 
     if (ctx.tripId && others.length > 0 && others.length <= MAX_RAIL_PARTICIPANTS) {
       try {
-      const viewerIsCrew = await isAcceptedTripMember(client, ctx.tripId, user.id);
+      const viewerIsCrew = await isLiveTripMember(client, ctx.tripId, user.id);
       if (viewerIsCrew) {
         const crew: string[] = [];
         for (const other of others) {
           // Re-verified per member. See the header: the thread roster is not
           // the trip roster, and the difference is somebody who has left.
-          if (await isAcceptedTripMember(client, ctx.tripId, other)) crew.push(other);
+          if (await isLiveTripMember(client, ctx.tripId, other)) crew.push(other);
         }
         availabilityEntitled = true;
         const subjects = [user.id, ...crew];

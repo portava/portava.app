@@ -99,6 +99,8 @@ function makeClient(o: Opts) {
     const b: any = new Proxy({}, {
       get(_t, prop) {
         if (typeof prop === "symbol") return undefined;
+        // The places on a trip are also read as a list, which the database answers with a list.
+        if (prop === "then" && table === "trip_members") return (res: any, rej: any) => Promise.resolve(settle()).then((r: any) => ({ ...r, data: r.data && [r.data] })).then(res, rej);
         if (prop === "then") return (res: any, rej: any) => Promise.resolve(settle()).then(res, rej);
         if (prop === "maybeSingle" || prop === "single") return () => Promise.resolve(settle());
         if (prop === "select") return (cols?: string) => { if (op === "select") projection = cols ?? ""; return b; };

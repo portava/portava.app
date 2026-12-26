@@ -64,7 +64,7 @@ import {
   visibleFromOf,
   withinWindow,
 } from "../services/groupChatHistoryBound.js";
-import { projectPublicWindows, windowRelationshipFromEdges, type ViewerRelationship } from "../services/passport/OpenToPlansService.js"; import { canMessage } from "../lib/messagingPermissions.js"; import { openMeetupsInPages } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
+import { projectPublicWindows, windowRelationshipFromEdges, type ViewerRelationship } from "../services/passport/OpenToPlansService.js"; import { canMessage } from "../lib/messagingPermissions.js"; import { openMeetupsInPages } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js"; import { confirmedOnTripNow } from "../services/telegraph/onTripNow.js";
 
 const log = rootLogger.child({ mod: "telegraphCompassTools" });
 
@@ -337,11 +337,11 @@ export async function telegraphGetParticipantAvailability(
   if (gate.authorized !== true) return gate;
 
   // The viewer relationship handed to the projection is the MOST RESTRICTIVE
-  // one this conversation justifies. A trip or circle thread with confirmed
-  // membership is 'crew'; anything else is 'public'. It never widens: the
+  // one this conversation justifies. A circle thread with confirmed membership
+  // is 'crew', a trip thread while both are on the trip now; else 'public'. The
   // window's own visibility policy decides, and this only tells it who is
   // asking.
-  const crewContext = gate.verdict.canUseTripContext || gate.verdict.canUseCircleContext;
+  const viewerOnTrip = gate.verdict.canUseTripContext && await confirmedOnTripNow(sc, gate.verdict.tripId, userId);
 
   const others = gate.memberIds.filter((id) => id !== userId).slice(0, 25);
   const out: Array<{ userId: string; windows: Array<Record<string, unknown>> }> = [];
@@ -351,7 +351,7 @@ export async function telegraphGetParticipantAvailability(
       // Lead ruling D-103: outside a crew context, a followers window is the
       // MUTUAL follows' — read per member from canMessage's two edges; an
       // unread edge is no edge, so it falls back to public windows only.
-      const relationship: ViewerRelationship = crewContext ? "crew" : await mutualOrPublic(sc, userId, other);
+      const relationship: ViewerRelationship = gate.verdict.canUseCircleContext || (viewerOnTrip && await confirmedOnTripNow(sc, gate.verdict.tripId, other)) ? "crew" : await mutualOrPublic(sc, userId, other);
       const windows = await projectPublicWindows(sc, other, relationship);
       out.push({
         userId: other,
