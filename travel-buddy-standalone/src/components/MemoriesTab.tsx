@@ -864,6 +864,7 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
   const [localMemories, setLocalMemories] = useState<PassportMemory[]>(memories);
   const [createOpen, setCreateOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [showAll, setShowAll] = useState(false); // the collapsible section starts with the first five
   const [editMemory, setEditMemory] = useState<PassportMemory | null>(null);
   const [viewVideoMemory, setViewVideoMemory] = useState<PassportMemory | null>(null);
   // People never infers participants from a trip or a matching UUID. Its own
@@ -964,11 +965,11 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
               </View>
             ) : (
               <View style={mt.list}>
-                {localMemories.slice(0, 5).map((m) => (
+                {(showAll ? localMemories : localMemories.slice(0, 5)).map((m) => (
                   <MemoryCard key={m.id} memory={m} onVisibilityChange={handleVisibilityChange} onEdit={handleEdit} onViewVideo={handleViewVideo} />
                 ))}
-                {localMemories.length > 5 && (
-                  <Pressable style={mt.addBtnLarge} onPress={() => setCreateOpen(true)}>
+                {!showAll && localMemories.length > 5 && (
+                  <Pressable accessibilityRole="button" style={mt.addBtnLarge} onPress={() => setShowAll(true)}>
                     <Text style={mt.addBtnLargeText}>+{localMemories.length - 5} more memories</Text>
                   </Pressable>
                 )}
