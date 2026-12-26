@@ -525,7 +525,7 @@ router.get("/users/:username/passport/postcards", async (req, res) => {
     .eq("visibility", "public")
     .order("pinned_at", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false })
-    .limit(50);
+    .limit(POSTCARDS_READ);
 
   if (postcardErr && (postcardErr as any).code === "42703") {
     const fb = await sc
@@ -535,7 +535,7 @@ router.get("/users/:username/passport/postcards", async (req, res) => {
       .eq("status", "active")
       .eq("visibility", "public")
       .order("created_at", { ascending: false })
-      .limit(50);
+      .limit(POSTCARDS_READ);
     postcards = fb.data as any;
     postcardErr = fb.error;
   }
@@ -546,8 +546,8 @@ router.get("/users/:username/passport/postcards", async (req, res) => {
     return;
   }
 
-  // Batch-fetch structured media for all returned postcards (fail-open)
-  const postIds = (postcards ?? []).map((r: any) => r.post_id).filter(Boolean) as string[];
+  const cards = postcards ?? []; const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, cards.map((r) => r.post_id), viewerId);
+  const shown = (isMe ? cards : await postcardsAsTheirPostsAre(sc, cards, false)).slice(0, POSTCARDS_SHOWN); const postIds = shown.map((r: any) => r.post_id).filter(Boolean) as string[];
   let publicMediaByPostId: Record<string, any[]> = {};
   if (postIds.length > 0) {
     try {
@@ -563,8 +563,8 @@ router.get("/users/:username/passport/postcards", async (req, res) => {
     } catch { /* fail-open: missing media is better than a 500 */ }
   }
 
-  const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, postIds, viewerId); const notOut = isMe ? new Set<string>() : await postcardPostIdsNotOut(sc, postIds); res.status(200).json({ // census-media §43: the postcard's venue is a copy made at create; whether a non-owner may see it is decided NOW, from its post's current mode
-    postcards: (postcards ?? []).filter((r: any) => !notOut.has(r.post_id)).map((r) => ({
+  res.status(200).json({ // census-media §43: the postcard's venue is a copy made at create; whether a non-owner may see it is decided NOW, from its post's current mode
+    postcards: shown.map((r) => ({
       ...(isMe ? mapPostcard(r, false) : postcardForViewer(mapPostcard(r, false), placeWithheldPostIds)),
       media: buildMediaArray(publicMediaByPostId[r.post_id] ?? []),
     })),
@@ -632,8 +632,8 @@ router.get("/me/passport/postcards", async (req, res) => {
     }
   }
 
-  res.status(200).json({
-    postcards: (data ?? []).map((r) => ({
+  const wordsFrom = getServiceClient(); res.status(200).json({
+    postcards: (wordsFrom ? await postcardsAsTheirPostsAre(wordsFrom, data ?? [], true) : data ?? []).map((r) => ({
       id: r.id,
       postId: r.post_id,
       mediaUrl: r.media_url ?? null,
@@ -2112,13 +2112,28 @@ import { isRestrictionRowInForce } from "../lib/accountStateGate.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
- * The postcards that nobody but the owner may see yet: the copy is written when
- * the post is made, also when that post still waits until its author has left,
- * or was made private while it waited. Unreadable: all of them.
+ * Postcards with the words their posts have now, and for others only those whose
+ * post everybody may read now.
+ *
+ * A postcard is a copy, written when its post is made. Nothing that happens to
+ * the post afterwards reaches the copy: the wait until its author has left, a
+ * smaller audience, a new caption, the archive, deletion, a moderator. So the
+ * post is asked each time. Unreadable: the owner gets the copies, others none.
+ * (A postcard without a post cannot be stored: post_id is required and cascades.)
  */
-async function postcardPostIdsNotOut(sc: any, postIds: readonly string[]): Promise<Set<string>> {
-  if (postIds.length === 0) return new Set();
-  const { data, error } = await sc.from("posts").select("id, post_status, visibility").in("id", [...new Set(postIds)]);
-  if (error) return new Set(postIds);
-  return new Set(((data as any[]) ?? []).filter((post) => (post.post_status ?? "published") !== "published" || post.visibility === "private").map((post) => String(post.id)));
+async function postcardsAsTheirPostsAre<Card extends { post_id: string; caption?: unknown }>(sc: any, cards: Card[], forOwner: boolean): Promise<Card[]> {
+  if (cards.length === 0) return cards;
+  const { data, error } = await sc.from("posts").select("id, author_id, status, deleted_at, post_status, visibility, content").in("id", cards.map((card) => card.post_id));
+  if (error) return forOwner ? cards : [];
+  const posts = new Map<string, any>(((data as any[]) ?? []).map((post) => [String(post.id), post]));
+  const everybodyMayRead = (post: any) => (post.status ?? "active") === "active" && !post.deleted_at && isPostPublished(post) && canReadPost(post, "", false);
+  return cards.flatMap((card) => {
+    const post = posts.get(String(card.post_id));
+    if (!post) return [card];
+    return forOwner || everybodyMayRead(post) ? [{ ...card, caption: post.content ?? card.caption }] : [];
+  });
 }
+import { canReadPost, isPostPublished } from "../lib/postVisibility.js";
+const POSTCARDS_SHOWN = 50;
+/** More than are shown, so that archived and deleted posts do not push older postcards out. */
+const POSTCARDS_READ = 200;

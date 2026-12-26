@@ -15256,7 +15256,7 @@ kept everywhere, as mapPublicPost keeps them.
     later restricts the mode hides the venue on every postcard already
     written, and one who sets it to `none` shows it again.
 - **Stripped at the wall** for any viewer but the owner
-  (`artifacts/api-server/src/routes/passport.ts:566#const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, postIds, viewerId);`,
+  (`artifacts/api-server/src/routes/passport.ts:549#const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, cards.map((r) => r.post_id), viewerId);`,
   `artifacts/api-server/src/routes/passport.ts:568#...(isMe ? mapPostcard(r, false) : postcardForViewer(mapPostcard(r, false), placeWithheldPostIds)),`),
   through `artifacts/api-server/src/routes/passport.ts:2036#export async function postcardPostIdsWithPlaceWithheld(`
   and `artifacts/api-server/src/routes/passport.ts:2065#export function postcardForViewer(`.

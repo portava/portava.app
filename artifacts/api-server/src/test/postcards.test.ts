@@ -1413,7 +1413,7 @@ describe('GET /users/:username/passport/postcards — visibility gating', () => 
     });
   }
 
-  function seedPublicPostcard() {
+  function seedPublicPostcard() { posts[POST_ID].content = 'Hello world'; // a postcard says what its post says
     allPostcards.push({
       id: POSTCARD_ID, post_id: POST_ID, user_id: TARGET_ID,
       media_url: null, caption: 'Hello world', location_name: 'Shibuya',
