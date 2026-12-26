@@ -16,9 +16,10 @@ export function ReasonPromptModal({
   placeholder = 'Reason',
   confirmLabel = 'Confirm',
   requireValue = true,
-  destructive = false, maxLength,
+  destructive = false,
   choices,
   choicesLabel,
+  maxLength,
   onCancel,
   onSubmit,
 }: {
@@ -29,10 +30,12 @@ export function ReasonPromptModal({
   confirmLabel?: string;
   /** When true (default) the confirm button is disabled until text is entered. */
   requireValue?: boolean;
-  destructive?: boolean; /** What the server takes at most. A longer text would be refused after the prompt has closed, and lost. */ maxLength?: number;
+  destructive?: boolean;
   /** When given, one of them has to be picked as well. */
   choices?: ReadonlyArray<{ value: string; label: string }>;
   choicesLabel?: string;
+  /** What the server takes at most. A longer text would be refused after the prompt has closed, and lost. */
+  maxLength?: number;
   onCancel: () => void;
   onSubmit: (value: string, choice?: string) => void;
 }) {

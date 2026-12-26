@@ -42,7 +42,7 @@ import AdminAppealsScreen from '../appeals';
 const A1 = '11111111-1111-4111-8111-111111111111', LINK = 'https://example.com/album?id=1', PHOTO = 'https://storage.test/1.jpg?token=t';
 const appeal = (over: object = {}) => ({
   id: A1, appellantId: 'u-1', appellant: { handle: 'bob', displayName: 'Bob', avatarUrl: null }, targetType: 'account_warning', targetId: 'w-1',
-  reason: 'It was not me.', evidence: { kind: 'none' }, state: 'submitted', moderatorId: null, resolutionNote: null, createdAt: '2026-12-24T10:00:00Z', updatedAt: '2026-12-24T10:00:00Z', ...over,
+  reason: 'It was not me.', evidence: { kind: 'none' }, about: { state: 'unsupported' }, closed: null, state: 'submitted', moderatorId: null, resolutionNote: null, createdAt: '2026-12-24T10:00:00Z', updatedAt: '2026-12-24T10:00:00Z', ...over,
 });
 type Reply = { status: number; body: unknown };
 let calls: string[] = [];
@@ -105,7 +105,7 @@ describe('a photo', () => {
     expect([looks(), pictures()]).toEqual([0, []]);
     await press('button', 'Show photo of this appeal');
     expect([looks(), pictures()]).toEqual([1, [['Photo of this appeal', PHOTO, 'none']]]);
-    await press('button', 'Hide photo');
+    await press('button', 'Hide photo of this appeal');
     expect(pictures()).toEqual([]);
   });
 
@@ -150,7 +150,7 @@ describe('a web link', () => {
   ])('that %s is not offered, and the appeal is still listed', async (_what, given) => {
     await show({ evidence: given });
     expect(screen.getByText(/neither a photo nor a web link/)).toBeTruthy();
-    expect([screen.queryAllByRole('link').length, screen.queryAllByRole('button', { name: /photo/ }).length]).toEqual([0, 0]);
+    expect([screen.queryAllByRole('link', { name: /Open the link/ }).length, screen.queryAllByRole('button', { name: /photo/ }).length]).toEqual([0, 0]);
   });
 });
 
@@ -187,7 +187,7 @@ it('nobody but an administrator sees or loads it', async () => {
 // ── The answer to an appeal ──
 
 const HERE = `https://api.test/api/appeals/${A1}`, A2 = '22222222-2222-4222-8222-222222222222';
-const DECISIONS = ['Take under review', 'Approve', 'Deny', 'Try the restoration again'];
+const DECISIONS = ['Take under review', 'Approve', 'Deny', 'Try the restoration again', 'Restore the event', 'Close without restoring'];
 const offered = () => DECISIONS.filter((name) => screen.queryByRole('button', { name }) !== null);
 /** The state on the row, as the administrator reads it. */
 const stateOf = (id = A1) => String(within(screen.getByTestId(`appeal-${id}`)).getByText(/ · .* · /).props.children.join('')).split(' · ').at(-1);
@@ -214,7 +214,7 @@ async function answer(name: 'Approve' | 'Deny', note?: string) {
 async function answered(reply: Reply, over: object = {}, name: 'Approve' | 'Deny' = 'Approve') {
   decide = () => reply;
   await show({ state: 'under_review', targetType: 'post', ...over });
-  await answer(name);
+  await answer(name, name === 'Deny' ? 'The log shows it.' : undefined);
 }
 const TOLD = 'The person was told.', NOT_TOLD = /^The person was not told/;
 
@@ -243,9 +243,14 @@ describe('a decision', () => {
     expect(screen.getByText('Moderator note: You were right.')).toBeTruthy();
   });
 
-  it('can be a denial, without a note', async () => {
-    await answered(stored('denied', { notified: true }), {}, 'Deny');
-    expect(writes).toEqual([['PATCH', HERE, { state: 'denied' }]]);
+  it('can be a denial, but not without a reason', async () => {
+    decide = () => stored('denied', { notified: true });
+    await show({ state: 'under_review', targetType: 'post' });
+    await answer('Deny');
+    expect([writes, stateOf(), there('reason-modal')]).toEqual([[], 'Under review', [true]]);
+    await inPrompt('cancel');
+    await answer('Deny', 'The log shows it.');
+    expect(writes).toEqual([['PATCH', HERE, { state: 'denied', resolutionNote: 'The log shows it.' }]]);
     expect([stateOf(), offered(), reads()]).toEqual(['Denied', [], ['Denied. The decision stays as it was.', TOLD]]);
   });
 
@@ -267,7 +272,6 @@ describe('a decision', () => {
 
   it.each([
     ['the server fails', refusal(500, 'db_error')],
-    ['the administrator is none any more', refusal(403, 'forbidden')],
     ['the answer is about another appeal', stored('approved', { id: A2, notified: true, reversalAction: 'post_restored', restored: true })],
     ['the appeal still stands where it was', approved({ state: 'under_review' })],
     ['the answer does not say whether the person was told', approved({ notified: undefined })],
@@ -277,6 +281,15 @@ describe('a decision', () => {
     expect(screen.getByText(/^Unable to verify this decision/)).toBeTruthy();
     expect([there(`appeal-${A1}`), screen.queryAllByText(/^Approved\./).length]).toEqual([[false], 0]);
   });
+});
+
+it.each([
+  ['a colleague was faster', refusal(409, 'conflict', 'Another administrator changed this appeal at the same moment. Nothing of yours was saved. Reload the list.'), /^Another administrator changed this appeal/],
+  ['the administrator is none any more', refusal(403, 'forbidden', 'Admin role required'), /^Your account may not decide appeals/],
+])('when %s, the administrator reads it, and the appeal stays as it was', async (_what, reply, words) => {
+  await answered(reply);
+  expect(jest.mocked(Alert.alert).mock.calls.map(([title, said]) => [title, said])).toEqual([['Decision declined', expect.stringMatching(words)]]);
+  expect([stateOf(), offered(), reads()]).toEqual(['Under review', ['Approve', 'Deny'], []]);
 });
 
 it('a reversal that failed leaves the appeal under review, and says so', async () => {
@@ -289,6 +302,7 @@ it('a reversal that failed leaves the appeal under review, and says so', async (
 
 it.each([
   ['own_booking', 'This is about a booking of your own. Another administrator has to decide it. Nothing was changed.'],
+  ['own_appeal', 'This is an appeal of your own. Another administrator has to decide it. Nothing was changed.'],
   ['own_buddy_profile', 'This is about your own Buddy profile or account. Another administrator has to decide it. Nothing was changed.'],
 ])('an administrator reads that an appeal is their own (%s), and is offered no decision about it', async (code, words) => {
   await answered(refusal(403, code, words));
@@ -320,7 +334,7 @@ describe('an approval that restored nothing', () => {
   });
 
   it.each([
-    ['trip_membership', 'the place on the trip'], ['event_membership', 'the place at the event'], ['event', 'the event'],
+    ['trip_membership', 'the place on the trip'], ['event_membership', 'the place at the event'], ['event', 'the event'], // an event: from a server that has no way to close one yet
   ])('and that nobody can try again here (%s) is left to a person', async (targetType, place) => {
     await answered(deferred('restore_requires_policy', 'Nothing restorable is recorded.', { notified: false }), { targetType });
     expect([stateOf(), offered(), reads()]).toEqual(['Approved', [], [`Approved, but ${place} has not been restored.`,
@@ -333,6 +347,7 @@ describe('an approval that restored nothing', () => {
     ['trip_membership', 'trip_membership_already_present', false, 'Approved. The person is on the trip, so there was nothing to restore.'],
     ['event_membership', 'event_membership_already_present', false, 'Approved. The person still has their RSVP for the event. Their answer was not changed.'],
     ['post', 'decision_not_in_force', false, 'Approved. The decision is not in force, so nothing more had to be undone.'],
+    ['trip', 'trip_not_changed', false, 'Approved. Nothing on the trip was changed. If a moderator hid it, its organizer can choose again who sees it.'],
     ['event', 'event_not_withheld', false, 'Approved. No decision of a moderator is holding the event back, so there was nothing to restore.'],
     ['event', 'event_visibility_restored_state_kept', true, 'Approved. The event is visible again. Its status was not changed.'],
     ['post', 'something_new', true, 'Approved. What this restored is not known here. Check it before you call it done.'],
@@ -343,8 +358,110 @@ describe('an approval that restored nothing', () => {
   });
 });
 
+const CLOSE = { method: 'POST', path: `/api/appeals/${A1}/restoration/close` };
+const NOTHING_HERE = 'Nothing can be restored here. Look at the event, then record what you found to close this.';
+
+describe('an event that is owed', () => {
+  const FOUND = 'The organizer cancelled it.', CLOSED = 'Closed. Nothing was restored: the event is as it was. What you found is in the moderation log.';
+  const closed = (over: object = {}): Reply => ({ status: 200, body: { id: A1, state: 'approved', restored: false, closed: true, notified: true, ...over } });
+  /** The list of the server: the event stands on it until something is recorded. */
+  let entry: object | null;
+  const EVENT = { targetType: 'event', state: 'approved' };
+  async function openOwed(over: object) {
+    entry = { appealId: A1, targetType: 'event', reason: 'It is cancelled.', retry: null, close: null, laterDecision: null, ...over };
+    owed = () => ({ status: 200, body: { pending: entry ? [entry] : [], page: 1, limit: 200, scanned: 1 } });
+    queue = (address) => (address.searchParams.get('state') === 'approved' ? page([appeal(EVENT)]) : page([]));
+    await render(<AdminAppealsScreen />);
+    await press('button', 'Restoration owed');
+    writes = [];
+  }
+  async function close(words: string) {
+    await press('button', 'Close without restoring');
+    await act(async () => { fireEvent.changeText(screen.getByTestId('reason-input'), words); });
+    await inPrompt('confirm');
+  }
+
+  it('that nothing can restore is closed with what was found, is not called restored, and has left the list', async () => {
+    await openOwed({ close: { ...CLOSE, because: 'Nothing on record put it there' }, reason: 'It is cancelled' });
+    expect([offered(), reads()]).toEqual([['Close without restoring'], ['Approved, but the event has not been restored.', NOTHING_HERE, 'The server says: It is cancelled. Nothing on record put it there.']]);
+    decide = () => { entry = null; return closed(); };
+    await close(` ${FOUND} `);
+    expect(writes).toEqual([['POST', `${HERE}/restoration/close`, { found: FOUND }]]);
+    expect([stateOf(), offered(), reads(), outcome()!.props.accessibilityRole]).toEqual(['Approved', [], [CLOSED, TOLD], 'alert']);
+    await press('button', 'Restoration owed');
+    expect(there(`appeal-${A1}`, 'appeals-empty')).toEqual([false, true]);
+  });
+
+  it('is not closed without words, and the page says who reads them', async () => {
+    await openOwed({ close: CLOSE });
+    await press('button', 'Close without restoring');
+    const modal = within(screen.getByTestId('reason-modal'));
+    expect([modal.queryByText(/kept in the moderation log with your account and the time, and stays with the staff\./) !== null, modal.queryByText(/The event is not changed\./) !== null, modal.queryByText(/sent to the person/) !== null])
+      .toEqual([true, true, false]);
+    expect(screen.getByPlaceholderText('What you found').props.maxLength).toBe(2000);
+    await inPrompt('confirm');
+    expect([writes, there('reason-modal')]).toEqual([[], [true]]);
+    await inPrompt('cancel');
+    expect([writes, offered(), there('reason-modal')]).toEqual([[], ['Close without restoring'], [false]]);
+  });
+
+  it('with a decision from before the appeal is restored from the row, and only then said to be back', async () => {
+    await openOwed({ retry: RETRY });
+    expect([offered(), reads()]).toEqual([['Restore the event'], ['Approved, but the event has not been restored.',
+      'You can restore it: the decision that the appeal is about can be taken back.', 'The server says: It is cancelled.']]);
+    decide = () => refusal(422, 'reversal_failed', 'The event was not restored (x). It is still owed.');
+    await press('button', 'Restore the event');
+    expect([writes, offered(), reads()]).toEqual([[['POST', `${HERE}/restoration/retry`, undefined]], ['Restore the event'],
+      ['The new attempt failed: the event has still not been restored.', 'The server says: The event was not restored (x). It is still owed.']]);
+    decide = () => { entry = null; return approved({ reversalAction: 'event_restored' }); };
+    await press('button', 'Restore the event');
+    expect([offered(), reads()]).toEqual([[], ['Approved. The event is back as it was.', TOLD]]);
+    await press('button', 'Restoration owed');
+    expect(there(`appeal-${A1}`, 'appeals-empty')).toEqual([false, true]);
+  });
+
+  it.each([['admin_hide', 'hid'], ['admin_cancel', 'cancelled'], ['admin_remove', 'removed'], ['admin_new', 'decided about']])(
+    'on which a moderator decided again (%s) is not offered to be restored, and the page says that this stands', async (action, words) => {
+      await openOwed({ close: CLOSE, laterDecision: { action, at: '2026-12-25T10:00:00Z' } });
+      expect([offered(), reads()[1]]).toEqual([['Close without restoring'],
+        `A moderator ${words} the event on ${new Date('2026-12-25T10:00:00Z').toLocaleDateString()}, after this appeal was made. That decision stands.`]);
+      expect(reads()[2]).toBe(NOTHING_HERE);
+    });
+
+  it('on which a moderator decided while the page was open is not restored: the page learns it from the answer', async () => {
+    await openOwed({ retry: RETRY });
+    decide = () => deferred('restore_requires_policy', 'It stands', { notified: undefined, restorationClose: { ...CLOSE, because: 'It was hidden again' }, laterDecision: { action: 'admin_hide', at: '2026-12-25T10:00:00Z' } });
+    await press('button', 'Restore the event');
+    expect([offered(), reads()]).toEqual([['Close without restoring'], ['Approved, but the event has not been restored.', expect.stringMatching(/^A moderator hid the event on /), NOTHING_HERE, 'The server says: It stands. It was hidden again.']]);
+  });
+
+  it('that a moderator decided about after the appeal is left as it is by the approval, and the page says so', async () => {
+    await answered(deferred('restore_requires_policy', 'It stands', { restorationClose: CLOSE, laterDecision: { action: 'admin_cancel', at: '2026-12-25T10:00:00Z' } }), { targetType: 'event' });
+    expect([offered(), reads()]).toEqual([['Close without restoring'], ['Approved, but the event has not been restored.', expect.stringMatching(/^A moderator cancelled the event on .*, after this appeal was made\. That decision stands\.$/),
+      NOTHING_HERE, TOLD, 'The server says: It stands']]);
+  });
+
+  it('can be closed right after the approval that could restore nothing', async () => {
+    await answered(deferred('restore_requires_policy', 'Its organizer cancelled it.', { restorationClose: CLOSE }), { targetType: 'event' });
+    expect([offered(), reads()]).toEqual([['Close without restoring'], ['Approved, but the event has not been restored.', NOTHING_HERE, TOLD, 'The server says: Its organizer cancelled it.']]);
+    decide = () => closed({ notified: false });
+    await close(FOUND);
+    expect([offered(), reads()]).toEqual([[], [CLOSED, expect.stringMatching(NOT_TOLD)]]);
+  });
+
+  it.each([
+    ['somebody else cleared it first', refusal(409, 'conflict'), [true, false]], ['the record was not written', refusal(500, 'db_error'), [false, true]],
+    ['the answer does not say that it is closed', closed({ closed: undefined }), [false, true]], ['the answer is about another appeal', closed({ id: A2 }), [false, true]],
+  ])('is not called closed when %s', async (_what, reply, [stays, unclear]) => {
+    await openOwed({ close: CLOSE });
+    decide = () => reply;
+    await close(FOUND);
+    expect([there(`appeal-${A1}`, 'appeals-error'), screen.queryAllByText(/^Closed\./).length, jest.mocked(Alert.alert).mock.calls.length]).toEqual([[stays, unclear], 0, stays ? 1 : 0]);
+  });
+});
+
 describe('what earlier approvals still owe', () => {
-  const waiting = (appealId: string, over: object = {}) => ({ appealId, targetType: 'trip_membership', reason: 'trip_members row absent', retry: RETRY, ...over });
+  const waiting = (appealId: string, over: object = {}) => ({ appealId, targetType: 'trip_membership', reason: 'trip_members row absent', retry: RETRY, close: null, laterDecision: null, ...over });
   const list = (pending: object[], { scanned = pending.length, page: at = 1 } = {}): Reply => ({ status: 200, body: { pending, page: at, limit: 200, scanned } });
   const place = (over: object = {}) => appeal({ state: 'approved', targetType: 'trip_membership', ...over });
   async function open(filter: string) {
@@ -365,10 +482,9 @@ describe('what earlier approvals still owe', () => {
 
   it('can be an event, which is found again after a reload and leaves the row once it is not listed', async () => {
     queue = () => page([place({ targetType: 'event' }), place({ id: A2, targetType: 'event' })]);
-    owed = () => list([waiting(A1, { targetType: 'event', reason: 'no restore of this event is recorded', retry: null })], { scanned: 2 });
+    owed = () => list([waiting(A1, { targetType: 'event', reason: 'no restore of this event is recorded', retry: null, close: CLOSE })], { scanned: 2 });
     await open('Approved');
-    expect([reads(), reads(A2), offered()]).toEqual([['Approved, but the event has not been restored.', 'This page cannot restore it. Somebody has to see to it.',
-      'The server says: no restore of this event is recorded'], [], []]);
+    expect([reads(), reads(A2), offered()]).toEqual([['Approved, but the event has not been restored.', NOTHING_HERE, 'The server says: no restore of this event is recorded'], [], ['Close without restoring']]);
     await press('button', 'Restoration owed');
     expect([there(`appeal-${A1}`, `appeal-${A2}`), reads()[0]]).toEqual([[true, false], 'Approved, but the event has not been restored.']);
     owed = () => list([], { scanned: 2 });

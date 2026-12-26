@@ -13,7 +13,7 @@
  * unit-tested without a database.
  */
 import type { SupabaseClient } from "@supabase/supabase-js"; import { isTableAbsentError } from "./tableAbsence"; // one line: census docs cite this file by line
-import { logger as rootLogger } from "./logger"; import { LATIN_LETTER_FOLD, LATIN_MARKS_RE } from "./latinLetterFold"; // §73: the stroke/hook/bar table; §77: the four Latin mark blocks
+import { logger as rootLogger } from "./logger"; import { isPhonePosition, namesNoPlace, roundToTownPrecision } from "./phonePosition"; import { LATIN_LETTER_FOLD, LATIN_MARKS_RE } from "./latinLetterFold"; // §73: the stroke/hook/bar table; §77: the four Latin mark blocks
 
 const logger = rootLogger.child({ lib: "canonicalLocations" });
 
@@ -32,7 +32,7 @@ export interface PlaceInput {
   countryCode?: string | null;
   postalCode?: string | null;
   lat?: number | null;
-  lng?: number | null;
+  lng?: number | null; source?: string | null; // "gps": the position is the phone's own (lib/phonePosition)
 }
 
 export interface CanonicalRow {
@@ -345,8 +345,8 @@ function rowToCanonicalFields(row: CanonicalRow): ResolveResult["canonical"] {
     country: row.country,
     countryCode: row.country_code,
     postalCode: row.postal_code,
-    lat: row.lat,
-    lng: row.lng,
+    lat: servedCentre(row, row.lat),
+    lng: servedCentre(row, row.lng),
   };
 }
 
@@ -465,7 +465,7 @@ export function isPlausibleAlias(row: CanonicalRow, norm: string): boolean {
 }
 
 /** Prefer non-null incoming values to backfill canonical rows over time. */
-function buildRowPatch(row: CanonicalRow, place: PlaceInput, norm: string): Partial<CanonicalRow> | null {
+function buildRowPatch(row: CanonicalRow, place: PlaceInput, norm: string, at: StoredPosition | null): Partial<CanonicalRow> | null {
   const patch: any = {};
   const pk = providerKeyOf(place.id);
   if (pk && row.provider_ids?.[pk.provider] !== pk.providerId) {
@@ -485,8 +485,8 @@ function buildRowPatch(row: CanonicalRow, place: PlaceInput, norm: string): Part
       );
     }
   }
-  if (row.lat == null && place.lat != null) { patch.lat = place.lat; patch.lng = place.lng; }
-  if (row.postal_code == null && place.postalCode) patch.postal_code = place.postalCode;
+  if (row.lat == null && at) { patch.lat = at.lat; patch.lng = at.lng; }
+  if (row.postal_code == null && place.postalCode && !isPhonePosition(place)) patch.postal_code = place.postalCode;
   if (row.country == null && place.country) patch.country = place.country;
   if (row.country_code == null && place.countryCode) patch.country_code = place.countryCode.toUpperCase();
   if (row.region == null && place.region) patch.region = place.region;
@@ -501,9 +501,9 @@ function buildRowPatch(row: CanonicalRow, place: PlaceInput, norm: string): Part
  */
 export async function resolveCanonicalLocation(
   db: SupabaseClient,
-  place: PlaceInput,
+  place: PlaceInput, opts: ResolveOptions = {},
 ): Promise<ResolveResult> {
-  if (!place?.name || typeof place.name !== "string") return NULL_RESULT;
+  if (!place?.name || typeof place.name !== "string" || namesNoPlace(place.name)) return NULL_RESULT; // "Current Location" is not a place: never listed, and one listed before is somebody's position, so never matched
 
   const cacheKey = `${place.id}|${normalizeLocationName(place.name)}`;
   const hit = resolveCache.get(cacheKey);
@@ -512,13 +512,13 @@ export async function resolveCanonicalLocation(
   const existing = inFlight.get(cacheKey);
   if (existing) return existing;
 
-  const promise = doResolve(db, place)
+  const promise = doResolve(db, place, storablePosition(place, opts))
     .then((result) => {
       if (result.canonicalId) resolveCache.set(cacheKey, { result, ts: Date.now() });
       return result;
     })
     .catch((err) => {
-      logger.warn({ err, placeId: place.id }, "canonical resolve failed");
+      logger.warn({ err, placeId: isPhonePosition(place) ? "phone" : place.id }, "canonical resolve failed"); // a phone's id spells out its position
       return NULL_RESULT;
     })
     .finally(() => inFlight.delete(cacheKey));
@@ -527,7 +527,7 @@ export async function resolveCanonicalLocation(
   return promise;
 }
 
-async function doResolve(db: SupabaseClient, place: PlaceInput, retried = false): Promise<ResolveResult> {
+async function doResolve(db: SupabaseClient, place: PlaceInput, at: StoredPosition | null, retried = false): Promise<ResolveResult> {
   const norm = normalizeLocationName(place.name);
   if (!norm) return NULL_RESULT;
 
@@ -574,7 +574,7 @@ async function doResolve(db: SupabaseClient, place: PlaceInput, retried = false)
   const match = matchCanonical(candidates, place);
 
   if (match) {
-    const patch = buildRowPatch(match, place, norm);
+    const patch = buildRowPatch(match, place, norm, at);
     if (patch) {
       // Best-effort enrichment; a race here only loses an alias/backfill.
       const { error } = await db.from(TABLE).update(patch).eq("id", match.id);
@@ -594,9 +594,9 @@ async function doResolve(db: SupabaseClient, place: PlaceInput, retried = false)
     region: place.region ?? null,
     country: place.country ?? null,
     country_code: place.countryCode?.toUpperCase() ?? null,
-    postal_code: place.postalCode ?? null,
-    lat: place.lat ?? null,
-    lng: place.lng ?? null,
+    postal_code: isPhonePosition(place) ? null : place.postalCode ?? null, // the phone's street, not the town
+    lat: at?.lat ?? null,
+    lng: at?.lng ?? null,
     provider_ids: pk ? { [pk.provider]: pk.providerId } : {},
     aliases: [] as string[],
   };
@@ -608,7 +608,7 @@ async function doResolve(db: SupabaseClient, place: PlaceInput, retried = false)
     // identity (unique index from migration 0126). Re-run the match once; the
     // winner's row is now in the candidate set.
     if ((error as { code?: string }).code === "23505" && !retried) {
-      return doResolve(db, place, true);
+      return doResolve(db, place, at, true);
     }
     throw error;
   }
@@ -784,4 +784,39 @@ export class CanonicalRegistryUnreadable extends Error {
     super("canonical_locations unreadable");
     this.name = "CanonicalRegistryUnreadable";
   }
+}
+
+// ── Whose position a listed place may carry ───────────────────────────────────
+// Appended at the tail so no cited line above moves; declarations hoist.
+//
+// This list is served to everybody. "Use my current location" sends the TOWN'S NAME
+// with the PHONE'S POSITION, and until this rule the first person to do so in a town
+// became its centre. The popular-cities job did the same with the exact point of
+// somebody's trip or event. So a town's position is taken only from somebody who
+// knows where the town is: the search provider the row's id names, or the caller's
+// own curated table. Everything else lists the town without one; the first
+// provider pick fills it in, and every reader of `lat`/`lng` here already takes
+// null as "not placed yet".
+interface StoredPosition { lat: number; lng: number }
+
+export interface ResolveOptions {
+  /** The caller's position comes from a table we curate (the launch cities, the airport dataset). Never set it for anything a user, a trip or an event supplied. */
+  curatedPosition?: boolean;
+}
+
+function storablePosition(place: PlaceInput, opts: ResolveOptions): StoredPosition | null {
+  if (place.lat == null || place.lng == null || isPhonePosition(place)) return null;
+  const known = opts.curatedPosition === true || providerKeyOf(place.id) !== null;
+  // A venue's position is the venue's: it came with the search result that was picked.
+  return known || kindClass(place.type) === "venue" ? { lat: place.lat, lng: place.lng } : null;
+}
+
+/**
+ * A stored centre on its way out. Rows from before this rule may still carry the
+ * exact point of a phone, a trip or an event; what tells them apart is that no
+ * provider stands behind them. Those leave rounded, which places a town just as well.
+ */
+function servedCentre(row: CanonicalRow, degrees: number | null): number | null {
+  if (degrees == null || kindClass(row.kind) === "venue" || Object.keys(row.provider_ids ?? {}).length > 0) return degrees;
+  return roundToTownPrecision(degrees);
 }

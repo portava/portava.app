@@ -67,7 +67,7 @@ interface Booking {
 }
 
 /** A fixed id in the shape of a (version 8) uuid: the same row gives the same message and the same notice. */
-function idOf(row: Pick<Due, "id">, what: string): string {
+export function idOf(row: Pick<Due, "id">, what: string): string {
   const h = createHash("sha256").update(`rab_ending|${row.id}|${what}`).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
@@ -79,14 +79,14 @@ async function read<T>(what: string, query: PromiseLike<{ data: unknown; error: 
 }
 
 /** May this person be told anything? Throws when that cannot be read, so that the row is tried again. */
-async function reachable(db: SupabaseClient, userId: string | null): Promise<string | null> {
+export async function reachable(db: SupabaseClient, userId: string | null): Promise<string | null> {
   if (!userId) return null;
   const account = await resolveGateAccountRestriction(db, userId, new Date(), "current");
   if (account.state !== "ok") throw new Error("the account state could not be read");
   return account.restriction.kind === "none" && account.accountStatus === "active" ? userId : null;
 }
 
-async function stored(db: SupabaseClient, table: "messages" | "notifications", id: string): Promise<boolean> {
+export async function stored(db: SupabaseClient, table: "messages" | "notifications", id: string): Promise<boolean> {
   const found = table === "messages"
     ? await read<unknown[]>("a message", db.from("messages").select("id").eq("id", id))
     : await read<unknown[]>("a notice", db.from("notifications").select("id").eq("id", id));

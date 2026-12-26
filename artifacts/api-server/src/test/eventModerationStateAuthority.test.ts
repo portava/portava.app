@@ -636,7 +636,7 @@ describe("C. PATCH /admin/events/:eventId/moderate — state through the authori
 // ══════════════════════════════════════════════════════════════════════════════
 
 describe("D. an approved event appeal reverses the recorded moderation, through the same authority", () => {
-  const appeal = { id: APPEAL, appellant_id: HOST, target_type: "event", target_id: EVENT, resolution_note: "upheld", moderator_id: ADMIN };
+  const appeal = { id: APPEAL, appellant_id: HOST, target_type: "event", target_id: EVENT, resolution_note: "upheld", moderator_id: ADMIN, created_at: "2026-10-07T00:00:00.000Z" };
 
   it("RED before: a moderator-cancelled draft goes back to draft, and the reversal is recorded `via: appeal` — it was published as `open`", async () => {
     const s = world("cancelled");
@@ -678,7 +678,7 @@ describe("D. an approved event appeal reverses the recorded moderation, through 
     const r: any = await resolveAppeal(client, appeal);
     assert.equal(r.ok, false);
     assert.equal(r.action, "noop");
-    assert.match(r.reason, /event restore failed: The event's moderation record could not be read/);
+    assert.match(r.reason, /event restore failed: .*event_activity_log\) could not be read/);
     assert.equal(ev(s).state, "cancelled");
   });
 
@@ -769,7 +769,7 @@ describe("E. two events in one log — a restore reverses only its own event's s
   it("RED under MB3: an approved appeal of B reverses B's own remove — never A's newer restore", async () => {
     const s = twoEvents();
     const { client } = install(s);
-    const r = await resolveAppeal(client, { id: APPEAL, appellant_id: HOST, target_type: "event", target_id: EVENT, resolution_note: "upheld", moderator_id: ADMIN });
+    const r = await resolveAppeal(client, { id: APPEAL, appellant_id: HOST, target_type: "event", target_id: EVENT, resolution_note: "upheld", moderator_id: ADMIN, created_at: "2026-10-07T00:00:00.000Z" });
     assert.deepEqual(r, { ok: true, action: "event_restored" });
     assert.equal(ev(s).state, "open");
     assert.deepEqual(s.event_activity_log!.at(-1)!.metadata, { via: "appeal", appeal_id: APPEAL, reason: "upheld", from_state: "archived", to_state: "open", from_visibility: "invite_only", to_visibility: "friends_only" });

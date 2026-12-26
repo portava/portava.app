@@ -1334,6 +1334,15 @@ describe("reading: the photos of a review", () => {
     assert.deepEqual([await load(at(0)), await load(at(1)), read], [403, 200, [SECOND]]);
   });
 
+  it("they stay closed while the file is still being prepared: it may hold what the camera wrote into it", async () => {
+    const postcard = (processing_status: string) => [{ id: randomUUID(), post_id: randomUUID(), storage_path: PHOTO.slice("post-media/".length), moderation_status: "approved", processing_status, deleted_at: null }];
+    for (const [status, answer] of [["processing", 403], ["failed", 403], ["ready", 200]] as const) {
+      review();
+      w.tables.post_media = postcard(status);
+      assert.deepEqual([await load(at(0)), read], [answer, answer === 200 ? [PHOTO] : []], status);
+    }
+  });
+
   it("what cannot be read closes them too, and is said to be temporary", async () => {
     for (const table of ["reviews", `profiles ${OTHER}`]) {
       review();

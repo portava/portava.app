@@ -337,6 +337,33 @@ describe("I3 presence — flag ON, rung P2 (geofence + dwell/interaction)", () =
     assert.equal((await capture(bad)).presence_level, "P1");
   });
 
+  it("dwell via a PRIOR observation finds the account's own reports under the ids the table holds, and nobody else's", async () => {
+    // Since migration 3002 a report is stored under an id that changes every week,
+    // never under the account; 3310's lookup answers which ids are the caller's.
+    const OWN = ["e1111111-1111-4111-8111-111111111111", "e2222222-2222-4222-8222-222222222222"]; // last week, this week
+    const world = (storedUnder: string, lookup = { data: OWN as string[] | null, error: null as any }) => {
+      const prior = { actor_id: storedUnder, subject_id: PLACE, observed_at: at(15 * MIN), idempotency_key: "old-3", presence_attestation: { verifier: { geofence: "inside" } } };
+      return Object.assign(makeDb(ON, { location_snapshots: [positionNow()], intel_observations: [prior] }), {
+        async rpc(fn: string, args: Row) {
+          if (fn === "intel_consented_contributor_tokens") return { data: [], error: null }; // "is the lookup there?"
+          assert.deepEqual([fn, args], ["intel_contributor_tokens_for_actor", { p_actor_id: ACTOR }]);
+          return lookup;
+        },
+      });
+    };
+    for (const own of OWN) {
+      const obs = await capture(world(own));
+      assert.equal(obs.presence_level, "P2", own);
+      assert.equal(obs.presence_attestation.verifier.dwell.source, "prior_observation");
+    }
+    assert.equal((await capture(world("e9999999-9999-4999-8999-999999999999"))).presence_level, "P1");
+
+    // Ids that cannot be read clamp the capture like any other failed read; the capture itself is kept.
+    const unreadable = await capture(world(OWN[1]!, { data: null, error: { code: "57014", message: "timeout" } }));
+    assert.equal(unreadable.presence_level, "P1");
+    assert.equal(unreadable.presence_attestation.verifier.error, "contributor ids unreadable: bridge_failed");
+  });
+
   it("a claimed P2 is never RAISED: full P4 evidence stores P2 and does not spend the nonce", async () => {
     const minted = mintMissionNonce(MISSION, ACTOR);
     const db = makeDb(ON, {

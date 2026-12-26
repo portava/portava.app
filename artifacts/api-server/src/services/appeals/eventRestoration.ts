@@ -28,7 +28,7 @@ import type { RestorationOwed } from "./resolveAppeal.js";
 /** One row of event_activity_log. */
 export interface EventActivityRow { id?: unknown; action?: unknown; metadata?: unknown; created_at?: unknown }
 /** An event as it stands, with its activity NEWEST FIRST. `event` is null when it no longer exists. */
-export interface EventRecord { event: { state?: unknown; visibility?: unknown } | null; activity: readonly EventActivityRow[] }
+export interface EventRecord { event: { state?: unknown; visibility?: unknown; host_id?: string | null; title?: unknown; featured?: unknown } | null; activity: readonly EventActivityRow[] }
 
 export type EventRestorationVerdict =
   | RestorationOwed
@@ -61,7 +61,7 @@ const STATE: Column = {
  */
 function heldBy(column: Column, now: unknown, activity: readonly EventActivityRow[], approvedAt?: unknown): string | null {
   const later = (row: EventActivityRow) => approvedAt !== undefined && Date.parse(String(row.created_at)) > Date.parse(String(approvedAt));
-  const decisions = activity.filter((row) => column.moderator.includes(String(row.action)));
+  const nothingLeft = (row: EventActivityRow, i: number) => column === STATE && row.action !== "admin_restore" && typeof metadataOf(row)[column.found] !== "string" && activity.slice(i + 1).some((r) => column.host.includes(String(r.action))); const decisions = activity.filter((row, i) => column.moderator.includes(String(row.action)) && !nothingLeft(row, i)); // a cancel of an event that its host had ended changed nothing, so it holds nothing (eventModerationClaim.ts, THE RULE)
   const newest = decisions.find((row) => row.action === "admin_restore" || !later(row));
   if (newest) return newest.action === "admin_restore" ? null : String(newest.action);
   if (activity.some((row) => column.host.includes(String(row.action)))) return null;
@@ -91,6 +91,24 @@ export function classifyEventRestoration({ event, activity }: EventRecord, appea
   return held.length ? owed(`the event has not been restored for this appeal: ${held.join("; ")}`) : { owed: false, by: "nobody_holds_it" };
 }
 
+/** The decisions of a moderator that hold an event until a restore. */
+const HOLDING: readonly unknown[] = ["admin_hide", "admin_cancel", "admin_remove"];
+
+/** A moderator's decision about the event from after the appeal was made. */
+export interface LaterDecision { action: string; at: string }
+
+/**
+ * What a moderator decided about an owed event after the appeal was made, or null. The appeal was not about it, so it stands,
+ * and nothing is restored beside it: neither by the approval nor afterwards (rulings of the owner, 2026-12-25). A time that
+ * cannot be compared counts as later, so that nothing is taken back on it.
+ */
+export function laterDecisionOn(activity: readonly EventActivityRow[], appealedAt: unknown): LaterDecision | null {
+  const later = activity.find((row) => HOLDING.includes(row.action) && !(Date.parse(String(row.created_at)) <= Date.parse(String(appealedAt))));
+  return later ? { action: String(later.action), at: String(later.created_at) } : null;
+}
+/** The same for the staff. */
+export const thatStands = ({ action, at }: LaterDecision) => `A moderator's decision from after the appeal stands (${action}, ${at})`;
+
 export type EventRecordsRead = { ok: true; records: Map<string, EventRecord> } | { ok: false; reason: string };
 
 /** The database writes every time in one form, so their order as text is their order in time, to the microsecond. */
@@ -101,7 +119,7 @@ export async function readEventRecords(sc: any, eventIds: readonly unknown[]): P
   const ids = unique([...eventIds]), actions = [...EVENT_MODERATION_HOLD_ACTIVITY, ...VISIBILITY.host, ...STATE.host];
   try {
     const [events, rows] = await Promise.all([
-      inChunks("events", ids, (chunk) => sc.from("events").select("id, state, visibility").in("id", chunk)),
+      inChunks("events", ids, (chunk) => sc.from("events").select("id, host_id, title, state, visibility, featured").in("id", chunk)),
       inChunks("the moderation of the events (event_activity_log)", ids, (chunk) => sc.from("event_activity_log").select("id, event_id, action, metadata, created_at").in("event_id", chunk).in("action", actions)),
     ]);
     const newestFirst = rows.sort((a, b) => descending(a.created_at, b.created_at) || descending(a.id, b.id));

@@ -3879,8 +3879,8 @@ comment, message, event, review or listing **arrives as a bare UUID**, and that 
   **No admin screen reads `/admin/moderation/reports` or calls the new review route yet.**
 
 Proof: `adminModerationReportReview.test.ts`, 17 / 17, over a fake whose writes persist
-(`artifacts/api-server/src/test/adminModerationReportReview.test.ts:273#it("a CONCURRENT close (the claim matches no row) is a 409 and writes NO audit row"`,
-`artifacts/api-server/src/test/adminModerationReportReview.test.ts:247#it("actioned: the audit row names the accountable author, the moderator and the note; the report row carries neither"`).
+(`artifacts/api-server/src/test/adminModerationReportReview.test.ts:276#it("a CONCURRENT close (the claim matches no row) is a 409 and writes NO audit row"`,
+`artifacts/api-server/src/test/adminModerationReportReview.test.ts:250#it("actioned: the audit row names the accountable author, the moderator and the note; the report row carries neither"`).
 Mutations, each red then restored: category filter dropped; failed snapshot read as empty; deleted
 message text shown; one-row claim check dropped; owner-lookup failure ignored; no compensation;
 moderator id/note on the report row; unowned subject closed unattributed.
@@ -4190,7 +4190,7 @@ for lane B, who owns the Trust rows; it answers §35.2 items 1 and 3.*
   No `expires_at`, by the ruling: a suspension's expiry stays on `user_account_states.expires_at`.
 
 Tests: `artifacts/api-server/src/test/moderationReportCapture.test.ts:135#it("the capture survives the author editing and then deleting the post (the reason it exists)"`
-and `artifacts/api-server/src/test/moderationReportCapture.test.ts:277#it("3705 not applied: the old row shape`
+and `artifacts/api-server/src/test/moderationReportCapture.test.ts:289#it("3705 not applied: the old row shape`
 (17 / 17, store-backed fake; 12 mutations, each red then restored). The SQL was rehearsed on PGlite
 over the baseline's two moderation tables plus 3700; its live-DB proof is
 `artifacts/api-server/src/test/db/moderationReportCapture.db.test.ts:2#moderationReportCapture — migration 3705`, not run
@@ -5946,14 +5946,6 @@ No row, total, scope-coverage floor or citation threshold is promoted by this re
 
 Request decisions respect current trip expiry and authorization. Shared media checks the author’s restrictions and original permissions. A recording receipt binds the exact stored upload to one publication and is separate from identity verification, proof of presence, or reputation scoring. Native replay/role checks provide engineering evidence for that limited boundary.
 
-### 2026-12-24 a lower start after a ban, and an objection that also lifts the limit
-
-The owner decided that somebody who was banned and signs up again begins with a lower trust score (`docs/qualification/returning-after-ban/README.md`). It is switched off with `ban_return_enabled`, and its migration 4422 is installed nowhere. While it is off, no score, event or limit comes from it.
-
-One part works at once. TRV2-10 (b) above says that an upheld objection adds a small positive and reverses nothing. Since this change it also lifts the limit that the dismissed event had brought, by its source event, and the score is worked out again (`undoDismissedEvent` in `services/trust/returningStart.ts`). The rest of the question stays with the owner: what a revoked verification does to its award, and how long evidence about an erased person is kept. So TRV2-10 stays CV.
-
-Rows: none move. Headline unchanged: 90 / 15 / 1 / 2 of 108.
-
 ### Correction (2026-12-25) — an approval says what it took back, and an owed event is listed
 
 *No migration and no switch. **NO ROW MOVES.***
@@ -5978,6 +5970,44 @@ Tests: `artifacts/api-server/src/test/appealRestoreDeferredNotice.test.ts` (what
 - NOT-GRADED: artifacts/api-server/src/test/appealRestoreDeferredNotice.test.ts — this correction's own test; no Trust row rests on it.
 - NOT-GRADED: artifacts/api-server/src/test/appealEventRestorationOwed.test.ts — this correction's own test; no Trust row rests on it.
 - NOT-GRADED: artifacts/api-server/src/services/appeals/eventRestoration.ts — what an approved event appeal still owes; no Trust row rests on it.
+
+### Correction (2026-12-25) — an administrator can clear an event that is still owed
+
+*No migration and no switch. **NO ROW MOVES.** Rulings of the owner of the same day.*
+
+**An owed event stayed on the list for good.** Only a restore of the event cleared it. No page could make one, and nothing
+could for an event that is deleted, or that was cancelled without a record. An administrator clears it from the appeals page now
+(`artifacts/api-server/src/services/appeals/owedEvents.ts`), in one of two ways, and the list offers exactly one of them:
+
+- **Restore**, where a moderator's recorded decision from before the appeal can be taken back. The deciders are those of the
+  approval, and the `admin_restore` row clears the entry.
+- **Close**, where nothing can be restored. What the administrator found is a row in `moderation_actions`
+  (`appeal_restoration_closed`), and that row clears the entry. The event is not touched, so a cancelled one stays cancelled.
+
+Whether an event is owed stays the judgement of the correction above. Closing is refused while a restore is possible. The person is told what came of it; what the administrator wrote stays with
+the staff. The list is still derived: nothing is written when a restoration is deferred, and a record that cannot be
+written leaves the event owed.
+
+**An approval undid what the appeal was not about.** It reversed the newest decision on record, also one that a moderator
+made after the appeal. Such a decision stands now, for the approval and for the restore above alike
+(`artifacts/api-server/src/services/appeals/eventRestoration.ts`, `laterDecisionOn`). Nothing is taken back beside it, the
+person and the administrator are told, and the entry is closed as above.
+
+Tests: `artifacts/api-server/src/test/appealOwedEventClearing.test.ts` (every kind of owed event) and
+`travel-buddy-standalone/app/admin/__tests__/AdminAppeals.component.test.tsx` (what the page offers and says). Every
+defect put back turned one red.
+
+- NOT-GRADED: artifacts/api-server/src/test/appealOwedEventClearing.test.ts — this correction's own test; no Trust row rests on it.
+- NOT-GRADED: artifacts/api-server/src/services/appeals/owedEvents.ts — how an owed event is cleared; no Trust row rests on it.
+- NOT-GRADED: travel-buddy-standalone/app/admin/__tests__/AdminAppeals.component.test.tsx — this correction's own test; no Trust row rests on it.
+
+### 2026-12-24 a lower start after a ban, and an objection that also lifts the limit
+
+The owner decided that somebody who was banned and signs up again begins with a lower trust score (`docs/qualification/returning-after-ban/README.md`). It is switched off with `ban_return_enabled`, and its migration 4422 is installed nowhere. While it is off, no score, event or limit comes from it.
+
+One part works at once. TRV2-10 (b) above says that an upheld objection adds a small positive and reverses nothing. Since this change it also lifts the limit that the dismissed event had brought, by its source event, and the score is worked out again (`undoDismissedEvent` in `services/trust/returningStart.ts`). The rest of the question stays with the owner: what a revoked verification does to its award, and how long evidence about an erased person is kept. So TRV2-10 stays CV.
+
+Rows: none move. Headline unchanged: 90 / 15 / 1 / 2 of 108.
 
 ### Correction (2026-12-25) — an appeal about a place at an event can be approved while the RSVP exists
 

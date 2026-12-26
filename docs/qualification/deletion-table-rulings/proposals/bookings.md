@@ -4,9 +4,9 @@
 
 **Why:** The other person keeps the history, and the books have to be complete. Today bookings and tips vanish from the account of the Buddy, or one old booking keeps a Buddy from ever leaving.
 
-67 tables: 3 go already, 21 would go, 41 would stay without the person, 2 would stay as they are. **Approved on 2026-12-24.**
+67 tables: 3 go already, 21 would go, 41 would stay without the person, 2 would stay as they are. **Approved on 2026-12-25.**
 
-[All groups](../proposals.md). Digest `cb849e689f26ff10f785d91362761c93cf01c962c54724d76500cc2303d92df3`.
+[All groups](../proposals.md). Digest `9d64386a905949ef50ba0511ac72765b07b74f1f7e135b4b8e7855c872255805`.
 
 Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposals <folder>` from `src/lib/deletion/proposals/`. Change it there, not here.
 
@@ -14,13 +14,16 @@ Written by `node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposa
 
 Would stay without the person. One of the 312 undecided tables.
 
-- **Holds:** Requests to change the date, time, length or price of a booking, with notes.
-- **Why:** What was asked and agreed stays for the other person. Your name and what you wrote go.
+- **Holds:** Requests to change the date, time, length, price or meeting place of a booking, with notes.
+- **Why:** What was asked and agreed stays for the other person. Your name and what you wrote go. A suggested meeting place goes when you were the traveller of that booking or suggested it yourself.
 - **What is done:**
-  1. `requested_by` is emptied, and `reason` is emptied there.
-  2. `responded_by` is emptied, and `response_note` is emptied there.
+  1. The rows go where `booking_id` leads to a row of `rent_buddy_bookings` whose `traveler_id` is the person, only where `change_field` is `meeting_place`.
+  2. The rows go where `requested_by` is the person, only where `change_field` is `meeting_place`.
+  3. `requested_by` is emptied, and `reason` is emptied there.
+  4. `responded_by` is emptied, and `response_note` is emptied there.
 - **Who else notices:** The other person of the booking. Today the Buddy loses these requests when the traveller leaves.
-- **Shown by:** measured: both names are emptied by the database, the reason and the answer stay. Written at src/routes/rentABuddy.ts:9112 and src/migrations/4372_rab_answer_write_deadline.sql:156, answered at src/routes/rentABuddy.ts:9221. The old and the new value are a date, a time, hours, a package or a price. The server stores the new value as the app sends it and checks only a date (src/routes/rentABuddy.ts:9069 and 9118). The row goes today with the traveller's booking. See MON-10. With booking_records_without_person.sql the booking stays without its traveller, so this row stays with it.
+- **Not certain:** A place that the traveller accepted stands on the booking as well, and there it goes with the traveller and not with the Buddy who suggested it (rent_buddy_bookings). The history of a booking does not name the place any more. A line from before December 2026 can hold one, and that goes with whoever wrote it (buddy_booking_events).
+- **Shown by:** measured: both names are emptied by the database, the reason and the answer stay. Written at src/routes/rentABuddy.ts:9112 and src/migrations/4372_rab_answer_write_deadline.sql:156, answered at src/routes/rentABuddy.ts:9221. The old and the new value are a date, a time, hours, a package or a price. The new value can also be a meeting place that one person suggests to the other (src/lib/rentBuddyMeetingPlace.ts); the place of now is not copied into the row. For the other fields the server stores the new value as the app sends it and checks only a date (src/routes/rentABuddy.ts:9069 and 9118). The row goes today with the traveller's booking. See MON-10. With booking_records_without_person.sql the booking stays without its traveller, so this row stays with it. A suggested meeting place is somebody's own words, and the owner decided on 25 December 2026 that it goes with the traveller, as the meeting place on the booking does, and with whoever suggested it.
 
 ## `buddy_booking_events`
 

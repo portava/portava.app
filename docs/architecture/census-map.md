@@ -1194,7 +1194,7 @@ the discrepancy hid inside an unreconciled-prose number. The tokeniser reads it
 now
 (`` `artifacts/api-server/src/scripts/checkCensusIntegrity.ts:212#function verdictOf(cell: string)` ``,
 executed by
-`` `artifacts/api-server/src/test/censusIntegrityQualifiedVerdicts.test.ts:66#describe("the tool reads census-map's qualified verdicts"` ``).
+`` `artifacts/api-server/src/test/censusIntegrityQualifiedVerdicts.test.ts:67#describe("the tool reads census-map's qualified verdicts"` ``).
 
 **This built nothing and closed no gap.** It moved the *recount* from
 95.2 % / 78.8 % to 96.6 % / 80.2 % — to the numbers this document had always

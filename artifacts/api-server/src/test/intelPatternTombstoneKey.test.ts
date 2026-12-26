@@ -89,14 +89,15 @@ const RETRACTED_CLAIM = {
 function makeDb(tables: Record<string, any[]>, flags: Record<string, boolean> = { intel_pattern_learning: true }) {
   let seq = 0;
   function from(name: string) {
-    const st: any = { op: "select", payload: null, filters: [] as [string, string, any][], single: false };
+    const st: any = { op: "select", payload: null, filters: [] as [string, string, any][], order: "computed_at", single: false };
     const b: any = {
       select() { if (st.op === "insert") st.op = "insert_select"; return b; },
       insert(rows: any) { st.op = "insert"; st.payload = rows; return b; },
       eq(k: string, v: any) { st.filters.push(["eq", k, v]); return b; },
       in(k: string, v: any) { st.filters.push(["in", k, v]); return b; },
       gte(k: string, v: any) { st.filters.push(["gte", k, v]); return b; },
-      order() { return b; },
+      gt(k: string, v: any) { st.filters.push(["gt", k, v]); return b; },
+      order(k: string) { st.order = k; return b; },
       limit() { return b; },
       maybeSingle() { st.single = true; return Promise.resolve(run()); },
       single() { st.single = true; return Promise.resolve(run()); },
@@ -116,11 +117,13 @@ function makeDb(tables: Record<string, any[]>, flags: Record<string, boolean> = 
       let rows = (tables[name] ?? []).slice();
       for (const [op, col, val] of st.filters as [string, string, any][]) {
         if (op === "in") rows = rows.filter((r: any) => (val as any[]).includes(r[col]));
+        else if (op === "gt") rows = rows.filter((r: any) => String(r[col]) > String(val));
         else if (op === "gte") rows = rows.filter((r: any) => String(r[col]) >= String(val));
         else rows = rows.filter((r: any) => (r[col] ?? null) === val);
       }
-      // The reader asks for computed_at DESC; sort newest-first the way PostgREST would.
-      rows = rows.sort((a: any, b: any) => String(b.computed_at ?? "").localeCompare(String(a.computed_at ?? "")));
+      // The reader asks for computed_at DESC; sort newest-first the way PostgREST would. The pass pages by id, ASC.
+      if (st.order === "id") rows = rows.sort((a: any, b: any) => (String(a.id) < String(b.id) ? -1 : 1));
+      else rows = rows.sort((a: any, b: any) => String(b.computed_at ?? "").localeCompare(String(a.computed_at ?? "")));
       if (st.single) return { data: rows[0] ?? null, error: null };
       return { data: rows, error: null };
     }
@@ -165,6 +168,8 @@ describe("§12 tombstones are written with the key their READER matches on", () 
     assert.equal(tomb.time_band, BAND);
     assert.equal(tomb.dow, DOW, "the tombstone carries dow — without it the reader can never match it");
     assert.equal(tomb.supersedes_id, "pat-1");
+    // By the retraction, and not because this pass derived nothing (deriveLapsed).
+    assert.equal(tomb.invalidation_reason, "source_provenance_invalidated");
 
     // The REAL reader must now serve nothing for this scope.
     const after = await readTypicalPatterns(readerFor(tables), SUBJECT, { now: NOW });
@@ -224,6 +229,7 @@ describe("§12 tombstones are written with the key their READER matches on", () 
 
     const tombs = tables.intel_historical_patterns.filter((row) => row.is_invalidation === true);
     assert.equal(tombs.length, 1, "exactly one tombstone survives three nightly passes");
+    assert.equal(tombs[0].invalidation_reason, "source_provenance_invalidated");
   });
 
   it("a superseded older row is not tombstoned — only what the reader would serve", async () => {
@@ -239,6 +245,7 @@ describe("§12 tombstones are written with the key their READER matches on", () 
     assert.equal(r.invalidationsWritten, 1, "one tombstone for the one row actually served");
     const tomb = tables.intel_historical_patterns.find((row) => row.is_invalidation === true);
     assert.equal(tomb.supersedes_id, "pat-new");
+    assert.equal(tomb.invalidation_reason, "source_provenance_invalidated");
   });
 });
 

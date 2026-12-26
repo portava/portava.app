@@ -221,7 +221,7 @@ describe('User reports — the moderation_reports queue reaches a client', () =>
       comment: /the reported comment text/,
       message: /the reported message text/,
       event: /Night market crawl · Da Nang/,
-      review: /1★ · the reported review text/,
+      review: /^1★ · the reported review text · 2 photos$/,
       buddy_listing: /Nadia — Local food guide/,
       media: /the reported caption/,
       place: /Han Market — 119 Tran Phu, Da Nang/,
@@ -582,7 +582,7 @@ describe('the photos of a report', () => {
     expect([photoCalls().length, pictures()]).toEqual([1, ['Photo 1 of 2 of this report', 'Photo 2 of 2 of this report']]);
     expect(screen.getByTestId('report-photo-0').props.source).toBe(URL(1));
     expect(screen.getByTestId('report-photo-0').props.cachePolicy).toBe('none'); // a private photo does not stay on the device
-    await press('Hide 2 photos');
+    await press('Hide 2 photos of this report');
     expect(pictures()).toEqual([]);
   });
 
@@ -628,5 +628,61 @@ describe('the photos of a report', () => {
   it.each([['has none', 0], ['comes from an older server', undefined]])('a report that %s shows no button', async (_what, count) => {
     await show(count, () => ({ status: 200, body: { photos: [] } }));
     expect(screen.queryByTestId(`report-photos-${R1}`)).toBeNull();
+  });
+});
+
+describe('the photos of a reported review', () => {
+  const URL = (n: number) => `https://storage.test/review-${n}.jpg?token=t`;
+  const asked = (door: string) => calls.filter((c) => c.url.endsWith(`/api/admin/moderation/reports/${R1}/${door}`)).length;
+  const opened = (...photos: object[]) => ({ status: 200, body: { photos } });
+  async function show(review: Record<string, unknown>, over: Record<string, unknown> = {}, answer = (_door: string): Reply => opened({ state: 'ok', url: URL(1) }, { state: 'ok', url: URL(2) })) {
+    const reported = row(R1, { subject_type: 'review', subject_snapshot: { ...CONTRACT.review.subject_snapshot, ...review }, ...over });
+    responder = (c) => (/photos$/.test(c.url) ? answer(c.url.split('/').pop()!) : list(reported));
+    await render(<ModerationReportsScreen />);
+    await screen.findByTestId(`modq-row-${R1}`);
+  }
+  const line = () => screen.getByTestId(`modq-snapshot-${R1}`).props.children;
+  const press = (name: string) => act(async () => { fireEvent.press(screen.getByRole('button', { name })); });
+  const pictures = () => screen.queryAllByRole('image').map((p) => [p.props.accessibilityLabel, p.props.source]);
+
+  it.each(['published', 'hidden', 'removed'])('%s: the row says that there are photos, and they open when the moderator asks', async (reviewState) => {
+    await show({ reviewState });
+    expect([line(), screen.getByTestId(`modq-subject-state-${R1}`).props.children]).toEqual(['1★ · the reported review text · 2 photos', `Review: ${reviewState}`]);
+    expect([asked('review-photos'), pictures()]).toEqual([0, []]);
+    await press('Show 2 photos of this review');
+    expect(pictures()).toEqual([['Photo 1 of 2 of this review', URL(1)], ['Photo 2 of 2 of this review', URL(2)]]);
+    expect([asked('review-photos'), asked('photos')]).toEqual([1, 0]);
+    expect(screen.getByTestId('review-photo-0').props.cachePolicy).toBe('none');
+    await press('Hide 2 photos of this review');
+    expect(pictures()).toEqual([]);
+  });
+
+  it('a row with a photo of the reporter too tells the two apart, in what is seen and in what opens', async () => {
+    await show({ photoCount: 1 }, { photos: 1 }, (door) => opened({ state: 'ok', url: URL(door === 'photos' ? 1 : 2) }));
+    expect([screen.getByText('Show photo of this report'), screen.getByText('Show photo of this review')].every(Boolean)).toBe(true);
+    await press('Show photo of this review');
+    expect(pictures()).toEqual([['Photo of this review', URL(2)]]);
+    await press('Show photo of this report');
+    expect(pictures()).toEqual([['Photo of this report', URL(1)], ['Photo of this review', URL(2)]]);
+  });
+
+  it('a file that the author did not upload is said to be closed', async () => {
+    await show({ photoCount: 1 }, {}, () => opened({ state: 'not_opened' }));
+    await press('Show photo of this review');
+    expect(screen.getByText('This is not a photo the author uploaded, so it is not opened here.')).toBeTruthy();
+    expect(pictures()).toEqual([]);
+  });
+
+  it.each([['has none', 0], ['comes from an older server', undefined]])('a review that %s shows no button and no number', async (_what, photoCount) => {
+    await show({ photoCount });
+    expect(line()).toBe('1★ · the reported review text');
+    expect(screen.queryByTestId(`review-photos-${R1}`)).toBeNull();
+  });
+
+  it('a review with nothing but a photo says so, and the copy from the time of the report has its own number', async () => {
+    const { state: _state, ...then } = CONTRACT.review.subject_snapshot;
+    await show({ excerpt: null, rating: null, photoCount: 1 }, { captured_content: { state: 'captured', capture: { capture_state: 'ok', snapshot: then, captured_at: '2026-10-05T10:00:00.000Z' } } });
+    expect(line()).toBe('1 photo');
+    expect(screen.getByTestId(`modq-captured-${R1}`).props.children).toBe('When reported: 1★ · the reported review text · 2 photos');
   });
 });
