@@ -152,10 +152,27 @@ describe("the chat of a Buddy booking", { skip }, () => {
     _setTestServiceClient(null as any);
     globalThis.fetch = realFetch;
     https.request = realHttps;
-    // Only this file's own rows; the people stay, as in the other suites on a disposable database.
-    const own = `SELECT id FROM public.message_threads WHERE created_by IN ('${w.traveler}','${w.buddy}')`;
-    exec(`DELETE FROM public.messages WHERE thread_id IN (${own}); DELETE FROM public.message_threads WHERE created_by IN ('${w.traveler}','${w.buddy}');`);
     await pool!.end();
+    // Everything this file made, and nothing else. The people go too: a suite that replays the migrations refuses a
+    // database in which anybody is left, or a row whose parent is gone (pressedSnapshot.ts), so the cascades stay on.
+    const idsOf = (from: string) => rows<Row>(`SELECT id FROM public.${from}`).map(({ id }) => `'${id}'`).join() || "NULL";
+    const people = `'${w.traveler}','${w.buddy}','${w.stranger}'`, bookings = idsOf(`rent_buddy_bookings WHERE buddy_id='${w.profile}'`);
+    const chats = idsOf(`message_threads WHERE created_by IN (${people}) OR id IN (SELECT thread_id FROM public.message_thread_members WHERE user_id IN (${people}))`);
+    exec(`
+      DELETE FROM public.message_threads WHERE id IN (${chats});
+      DELETE FROM public.rab_late_rescues WHERE offer_id IN (${bookings});
+      DELETE FROM public.rent_buddy_safety_events WHERE booking_id IN (${bookings});
+      DELETE FROM public.rent_buddy_bookings WHERE id IN (${bookings});
+      SET LOCAL session_replication_role = replica; -- the ledger refuses this otherwise, and nothing cascades from here
+      DELETE FROM public.rent_buddy_payment_recipients WHERE party_id IN (SELECT id FROM public.payment_parties WHERE profile_id='${w.buddy}');
+      DELETE FROM public.payment_parties WHERE profile_id='${w.buddy}';
+      SET LOCAL session_replication_role = origin;
+      DELETE FROM public.rent_buddy_profiles WHERE id='${w.profile}';
+      DELETE FROM auth.users WHERE id IN (${people});`, { single: true });
+    // A table that is added later must not bring the leftovers back.
+    assert.deepEqual(rows<Row>(`WITH ids AS MATERIALIZED (SELECT c.table_name t, c.column_name c FROM information_schema.columns c JOIN information_schema.tables USING (table_schema,table_name)
+        WHERE table_schema='public' AND data_type='uuid' AND table_type='BASE TABLE')
+      SELECT t||'.'||c AS left FROM ids WHERE (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM public.%I WHERE %I IN (%s)', t, c, ${lit([people, bookings, chats].join())}), false, true, '')))[1]::text::int > 0`), [], "rows of this file are left");
   });
 
   it("from accept to a message the other person reads in the inbox", async () => {

@@ -145,6 +145,13 @@ describe('another meeting place in "Suggest changes"', () => {
     expect(place()).toEqual([undefined]);
   });
 
+  it('that the Buddy did not touch stays out of it too when other hours are suggested, typed with a comma', async () => {
+    await form();
+    await fireEvent.changeText(screen.getByPlaceholderText('e.g. 3'), '2,5');
+    await send();
+    expect(jest.mocked(suggestChanges).mock.calls.map(([, payload]) => [payload.proposedDurationH, payload.proposedLocation])).toEqual([[2.5, undefined]]);
+  });
+
   it('goes with the suggestion when the Buddy chose one', async () => {
     await form();
     await fireEvent.press(field());
