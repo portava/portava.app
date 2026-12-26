@@ -255,7 +255,7 @@ router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res)
     seen.add(scope);
     if (row.is_invalidation === true) continue; // suppressed by superseding tombstone
     // k-anonymity floor — the one lib/liveClaimRead.readTypicalPatterns applies
-    // to these same rows, for the reason given there: a row from before migration
+    // to these same rows, for the reason given there: a row from before
     // the rule can stand on ONE person's eight visits, and stored rows never change. The
     // scope is already in `seen`, so an older row is not returned in its place. A
     // row without a contributor count reads as 0 and is withheld.

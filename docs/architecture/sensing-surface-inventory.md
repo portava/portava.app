@@ -179,7 +179,7 @@ No `sensing_*` table is created anywhere in this tree.
 | ❔ `intel_presence_verifications` | `migrations/2276_intel_presence_verification.sql` | `services/intel/IntelCaptureService.ts:304` | **none found — write-only** |
 | ❔ `intel_attributions` | `migrations/2277_intel_outcomes_attribution.sql` | `lib/intelAttributionScheduler.ts:196`; SQL delete in `2278:205` | 2 (`routes/intelObservability.ts:100`, `lib/intelScopedTrustApply.ts:156`) |
 | ❔ `intel_scoped_trust` | `migrations/2278_intel_scoped_trust.sql` | `lib/intelScopedTrustApply.ts:181,188`; SQL delete in `2278:201` | 1 — `lib/intelScopedTrustApply.ts:135` |
-| ❔ `intel_historical_patterns` | `migrations/2279_intel_historical_patterns.sql` | `lib/intelPatternScheduler.ts:196,221` | 3 (`routes/intelReadModels.ts:229`, `lib/liveClaimRead.ts:519`, `lib/intelPatternScheduler.ts:162`) |
+| ❔ `intel_historical_patterns` | `migrations/2279_intel_historical_patterns.sql` | `lib/intelPatternScheduler.ts:196,221` | 3 (`routes/intelReadModels.ts:239`, `lib/liveClaimRead.ts:519`, `lib/intelPatternScheduler.ts:162`) |
 
 Two entries need their caveat stated in place rather than as a footnote:
 
