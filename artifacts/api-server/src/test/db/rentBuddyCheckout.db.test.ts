@@ -501,11 +501,14 @@ describe("another meeting place that the Buddy suggests", { skip }, () => {
     assert.deepEqual(filed(id), []);
   });
 
-  it("gets the policy scan of a booked place, against the person who wrote it, and the history does not repeat it", async () => {
+  it("is scanned: the staff see whose words it were, the account stays as it was, and the history does not repeat it", async () => {
     const id = await asked(), flags = () => rows<Row>(`SELECT flagged_user_id, booking_id, source_type, category FROM public.rent_buddy_policy_flags WHERE flagged_user_id IN ('${traveler}','${buddy}')`);
     const refused = await suggest(id, { proposedLocation: "Rossio, and pay outside" });
     assert.deepEqual([refused.status, refused.body.error, filed(id)], [400, "policy_violation", []]);
     assert.deepEqual(flags(), [{ flagged_user_id: buddy, booking_id: id, source_type: "booking_note", category: "off_app_payment" }]);
+    // The name of a real place can hold such a word: it is refused and shown to the staff, and does nothing to anybody.
+    assert.deepEqual(await suggest(id, { proposedLocation: "Escort Coffee" }).then((r) => [r.status, r.body.error]), [400, "policy_violation"]);
+    assert.deepEqual(rows<Row>(`SELECT (SELECT count(*)::int FROM public.rent_buddy_user_limits WHERE user_id IN ('${traveler}','${buddy}')) AS limits, admin_status, risk_hold FROM public.rent_buddy_profiles WHERE user_id='${buddy}'`), [{ limits: 0, admin_status: "active", risk_hold: false }]);
     assert.equal((await suggest(id, { proposedLocation: OTHER })).status, 201);
     for (let i = 0; i < 40 && rows<Row>(`SELECT id FROM public.buddy_booking_events WHERE booking_id='${id}' AND event='changes_suggested'`).length === 0; i += 1) await new Promise((ok) => setTimeout(ok, 50));
     const [event] = rows<Row>(`SELECT metadata FROM public.buddy_booking_events WHERE booking_id='${id}' AND event='changes_suggested'`);

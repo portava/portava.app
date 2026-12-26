@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  consequenceOf,
   scanText,
   worstSeverity,
   isPrivateLocation,
@@ -198,6 +199,30 @@ describe("getCategoryRiskLevel", () => {
   it("unknown category defaults to low", () => {
     assert.equal(getCategoryRiskLevel("unknown_category"), "low");
   });
+});
+
+// ── What a text does to the account before anybody has looked ─────────────────
+
+describe("consequenceOf", () => {
+  const does = (text: string) => consequenceOf(scanText(text));
+
+  it("a critical English word closes the profile, and so it does beside a Vietnamese one, in either order", () => {
+    for (const text of ["I offer escort services", "gái gọi, escort", "escort, gái gọi"]) assert.equal(does(text), "disable", text);
+  });
+
+  it("a critical word that only an unread list has limits the account, and the match keeps its full severity", () => {
+    for (const text of ["gái gọi", "nhận đi khách đoàn"]) {
+      assert.equal(does(text), "limit", text);
+      assert.deepEqual(scanText(text).map((m) => [m.severity, m.unread]), [["critical", true]], text);
+    }
+  });
+
+  it("an English word stands in for the unread one of the same kind", () => {
+    const unread = scanText("gái gọi")[0]!.category;
+    assert.deepEqual(scanText("gái gọi, escort").filter((m) => m.category === unread).map((m) => m.unread), [undefined]);
+  });
+
+  it("nothing found does nothing", () => { assert.equal(does("A walk through the old town"), null); });
 });
 
 // ── The meeting place of a booking (lib/rentBuddyPublicPlace.ts) ──────────────
