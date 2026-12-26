@@ -70,7 +70,7 @@ export async function loadOwnerFieldVisibility(
 export type CallerContext =
   | "owner"         // viewing own passport
   | "circle"        // in owner's trusted circle
-  | "trip_crew"     // on a trip together with owner
+  | "trip_crew" | "circle_and_trip_crew" // on a trip together with owner; the second is in the circle as well
   | "public";       // no special relationship
 
 /**
@@ -83,8 +83,8 @@ export function isVisible(
 ): boolean {
   if (callerCtx === "owner") return true;
   if (visibility === "public") return true;
-  if (visibility === "circle_only") return callerCtx === "circle";
-  if (visibility === "trip_crew") return callerCtx === "trip_crew";
+  if (visibility === "circle_only") return isInCircle(callerCtx);
+  if (visibility === "trip_crew") return isOnTripTogether(callerCtx);
   return false; // private
 }
 
@@ -247,7 +247,7 @@ export function isVisibleV2(
 ): boolean {
   if (callerCtx === "owner") return true;
   if (visibility === "public") return true;
-  if (visibility === "friends_only") return callerCtx === "circle" || callerCtx === "trip_crew";
+  if (visibility === "friends_only") return isInCircle(callerCtx) || isOnTripTogether(callerCtx);
   return false; // private
 }
 
@@ -292,4 +292,17 @@ export async function mayShowCollectedStamps(sc: { from: (table: string) => any 
   if (typeof ownerId !== "string" || !ownerId) return false;
   const hidden = await readStampsHiddenOwners(sc, [ownerId]);
   return hidden !== null && !hidden.has(ownerId);
+}
+
+/**
+ * A caller can be in the owner's circle, on a trip together with them, or both.
+ * An item for the one or the other asks these two and never compares the
+ * context itself, so that being both takes nothing away.
+ */
+export function isInCircle(callerCtx: CallerContext): boolean {
+  return callerCtx === "circle" || callerCtx === "circle_and_trip_crew";
+}
+
+export function isOnTripTogether(callerCtx: CallerContext): boolean {
+  return callerCtx === "trip_crew" || callerCtx === "circle_and_trip_crew";
 }

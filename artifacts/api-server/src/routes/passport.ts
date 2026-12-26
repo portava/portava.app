@@ -23,7 +23,7 @@ import {
   toCallerContext,
 } from "../services/passport/PassportProjectionService.js";
 import { PASSPORT_STATIC_MAX_AGE } from "../services/passport/PassportProjectionService.js";
-import { buildSharedContext } from "../services/passport/SharedContextService.js";
+import { buildSharedContext } from "../services/passport/SharedContextService.js"; import { passportAudience } from "../services/passport/PassportAudience.js";
 import { buildJourneys } from "../services/passport/PassportJourneyService.js";
 import { buildYearbook } from "../services/passport/PassportYearbookService.js";
 import { writeTravelDnaPref } from "../services/passport/PassportTravelIdentityService.js"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility.js"; // lead ruling P-T1a
@@ -1525,7 +1525,7 @@ router.get("/passport/:userId/projection", async (req, res) => {
     const targetId = await resolveProjectionUserId(sc, req.params.userId);
     if (!targetId) { sendError(res, "not_found", "User not found"); return; }
     const viewerId = await currentViewerId(sc, req); // D32-1: it says where somebody is now
-    const projection = withoutUnavailableIdentity(await buildPassportProjection(sc, targetId, viewerId, viewerId ? {} : { resolveViewerContext: signedOutContext }));
+    const projection = withoutUnavailableIdentity(await buildPassportProjection(sc, targetId, viewerId, { audience: await passportAudience(sc, targetId, viewerId), ...(viewerId ? {} : { resolveViewerContext: signedOutContext }) }));
     if (!projection) { sendError(res, "not_found", "User not found"); return; }
 
     const cache = buildProjectionCachePolicy(projection);
@@ -1564,7 +1564,7 @@ router.get("/passport/:userId/shared-context", async (req, res) => {
     // Blocked / unavailable relationships get no overlap facts — mirror the sibling
     // /journeys and /contributions endpoints (a blocked viewer must not receive
     // both-in-city / shared-cities / intent-overlap / compass-city context).
-    if (resolution.permissions.isBlocked || resolution.permissions.isUnavailable) {
+    if (resolution.permissions.isBlocked || resolution.permissions.isUnavailable || (await passportAudience(sc, targetId, viewerId)) !== "open") {
       res.status(200).json({ sharedContext: null, restricted: true });
       return;
     }
@@ -1590,7 +1590,7 @@ router.get("/passport/:userId/journeys", async (req, res) => {
     if (!targetId) { sendError(res, "not_found", "User not found"); return; }
     const viewerId = await getOptionalViewerId(sc, req);
     const resolution = await resolvePassportViewerContext(sc, targetId, viewerId);
-    if (resolution.permissions.isBlocked || resolution.permissions.isUnavailable) {
+    if (resolution.permissions.isBlocked || resolution.permissions.isUnavailable || (await passportAudience(sc, targetId, viewerId)) !== "open") {
       res.status(200).json({ journeys: { userId: targetId, years: [], featured: null, totalJourneys: 0 }, restricted: true });
       return;
     }
@@ -1733,7 +1733,7 @@ router.get("/passport/:userId/contributions", async (req, res) => {
     if (!targetId) { sendError(res, "not_found", "User not found"); return; }
     const viewerId = await getOptionalViewerId(sc, req);
     const resolution = await resolvePassportViewerContext(sc, targetId, viewerId);
-    if (resolution.permissions.isBlocked || resolution.permissions.isUnavailable) {
+    if (resolution.permissions.isBlocked || resolution.permissions.isUnavailable || (await passportAudience(sc, targetId, viewerId)) !== "open") {
       res.status(200).json({ contributions: null, restricted: true });
       return;
     }

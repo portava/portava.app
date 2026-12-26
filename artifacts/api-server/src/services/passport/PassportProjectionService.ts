@@ -26,7 +26,7 @@ import {
   type InteractionPermissions,
 } from "../interactionPermissions.js";
 import {
-  loadOwnerFieldVisibility,
+  loadOwnerFieldVisibility, isInCircle, isOnTripTogether,
   type CallerContext,
   type OwnerFieldVisibility,
 } from "./PassportPrivacyGuard.js";
@@ -827,7 +827,7 @@ function norm(s: unknown): string {
  */
 export function toCallerContext(context: PassportViewerContext, permissions: ViewerPermissions): CallerContext {
   if (context === "self") return "owner";
-  if (context === "trip_crew" || context === "trip_host") return "trip_crew";
+  if (context === "trip_crew" || context === "trip_host") return permissions.canSeeFriendOnlyPosts ? "circle_and_trip_crew" : "trip_crew"; // a trip together takes no friendship away
   if (permissions.canSeeFriendOnlyPosts) return "circle";
   return "public";
 }
@@ -1685,7 +1685,7 @@ function tierPermits(tier: string | null | undefined, caller: CallerContext): bo
   if (!t || t === "public") return true;
   if (t === "private") return false;
   // friends_only / circle_only / followers → circle or trip_crew only.
-  return caller === "circle" || caller === "trip_crew";
+  return isInCircle(caller) || isOnTripTogether(caller);
 }
 
 async function buildUpcomingPlans(
@@ -2074,7 +2074,7 @@ export interface BuildProjectionOptions {
     viewerId: string | null,
   ) => Promise<ViewerResolution>;
   /** Pre-loaded profile row (avoids a round trip when the caller has it). */
-  profileRow?: Record<string, any> | null;
+  profileRow?: Record<string, any> | null; /** Whether the passport is open to this viewer (PassportAudience.ts): anything but "open" gets the short card. For the passport itself; a surface that shows less of a person has a gate of its own and leaves this out. */ audience?: PassportAudience;
   /**
    * Whether this projection may take its §5 `with_crew` signal from Locate My
    * Friends storage at all. Defaults to `"capability"` (read it, behind the
@@ -2125,9 +2125,9 @@ export async function buildPassportProjection(
   // restricted/blocked card below is built from the same `identity`.
   const nameAllowed = await nameVisibilitySet(sc, [userId]);
   const identity = buildIdentity(profile, permissions, ownerVisibility, nameAllowed, viewerId);
-
-  // 3. Blocked / unavailable → minimal restricted card (§4/§22/§30).
-  if (permissions.isBlocked || permissions.isUnavailable) { const pair = permissions.isUnavailable ? await readPairDirections(sc, viewerId ?? "", userId) : null; const nameless = pair ? !pair.ok || pair.aBlockedB || pair.bBlockedA : ["blocks_you", "mutual_block"].includes(permissions.relationshipLabel); // the engine answers "unavailable" before it asks about blocks, so they are read here; unread is not "no block"
+  // 3. Blocked / unavailable / not open to this viewer → minimal restricted card (§4/§22/§30).
+  const closed = closedReason(permissions, opts.audience);
+  if (closed) { const pair = permissions.isUnavailable ? await readPairDirections(sc, viewerId ?? "", userId) : null; const nameless = pair ? !pair.ok || pair.aBlockedB || pair.bBlockedA : ["blocks_you", "mutual_block"].includes(permissions.relationshipLabel); // the engine answers "unavailable" before it asks about blocks, so they are read here; unread is not "no block"
     const ownerCaps = buildOwnerCapabilities({
       publicLevel: "new_traveler",
       verified: identity.verified,
@@ -2136,15 +2136,15 @@ export async function buildPassportProjection(
     });
     return {
       userId,
-      identity: { ...identity, homeBase: null, homeCountry: null, ...(nameless ? { name: null, handle: null, avatarUrl: null, coverUrl: null } : {}) }, // whoever was blocked is not told by whom; the one who blocked still sees the name (GET /me/blocks, which unblocking uses, names them in every case)
+      identity: { ...identity, homeBase: null, homeCountry: null, ...(closed === "private" ? { avatarUrl: null, coverUrl: null } : {}), ...(nameless ? { name: null, handle: null, avatarUrl: null, coverUrl: null } : {}) }, // a private person is shown as in the preview of their profile (toPrivateProfilePreview): no picture; whoever was blocked is not told by whom; the one who blocked still sees the name (GET /me/blocks, which unblocking uses, names them in every case)
       credentials: [],
       stats: { countries: 0, cities: 0, stamps: 0, trips: 0 },
       stamps: [],
       upcomingPlans: [],
       memories: [],
-      capabilities: { owner: ownerCaps, actions: buildViewerActions(permissions, ownerCaps) },
+      capabilities: { owner: ownerCaps, actions: buildViewerActions({ ...permissions, isUnavailable: true }, ownerCaps) }, // a closed card offers nothing
       viewerContext: context,
-      restricted: { reason: permissions.isUnavailable ? "account_unavailable" : "blocked" },
+      restricted: { reason: closed },
     };
   }
 
@@ -2269,7 +2269,7 @@ export async function buildPassportProjection(
   const journeyPerms: JourneyPermissions = {
     isSelf,
     canSeeTrips: permissions.canSeeTrips,
-    canSeeRestricted: callerCtx === "circle" || callerCtx === "trip_crew",
+    canSeeRestricted: isInCircle(callerCtx) || isOnTripTogether(callerCtx),
     // Per-memory gate for the featured journey's memories (same context the
     // standalone `memories` array uses in step 9).
     callerCtx,
@@ -2560,8 +2560,8 @@ function explicitWindowOnlyAvailability(w: ActiveAvailabilityWindow): Availabili
 
 /**
  * Whether the file of one of these memories in the passport of `ownerId` opens for `viewerId`: by the viewer's context, the
- * owner's choice for all memories and the audience of each one. A profile that is not public opens it for its friends or
- * followers only, a suspended account for nobody. A failed read opens nothing.
+ * owner's choice for all memories and the audience of each one, and only while the passport itself is open to them
+ * (PassportAudience.ts). A failed read opens nothing: it is an error or a no.
  */
 export async function passportShowsMemory(
   sc: SupabaseClient,
@@ -2569,10 +2569,7 @@ export async function passportShowsMemory(
   viewerId: string,
   memories: Array<Pick<MemoryRow, "status" | "visibility">>,
 ): Promise<boolean> {
-  const { data: profile, error } = await sc.from("profiles").select("is_private, passport_visibility, account_status").eq("id", ownerId).maybeSingle();
-  if (error || !profile) return false;
-  const { visibility } = await resolveProfileVisibility(sc, viewerId, ownerId, profile as any);
-  if (visibility !== "full" && visibility !== "followers_only") return false;
+  if ((await passportAudience(sc, ownerId, viewerId)) !== "open") return false;
   const { context, permissions } = await resolvePassportViewerContext(sc, ownerId, viewerId);
   if (permissions.isBlocked || permissions.isUnavailable) return false;
   const caller = toCallerContext(context, permissions);
@@ -2580,7 +2577,14 @@ export async function passportShowsMemory(
   return (await loadCollectionVisibility(sc, ownerId, caller)).memories;
 }
 
-import { resolveProfileVisibility } from "../../lib/profileVisibility.js"; // at the tail, so that no line above moves
+/** Why this viewer gets the short card instead of the passport, or null: an account that is not in use comes before a block, and a block before a passport that is kept to friends or followers. */
+function closedReason(permissions: ViewerPermissions, audience: PassportAudience = "open"): "account_unavailable" | "blocked" | "private" | null {
+  if (permissions.isUnavailable || audience === "unavailable") return "account_unavailable";
+  if (permissions.isBlocked || audience === "blocked") return "blocked";
+  return audience === "private" ? "private" : null;
+}
+
+import { passportAudience, type PassportAudience } from "./PassportAudience.js"; // at the tail, so that no line above moves
 import type { MemoryRow } from "./PassportPrivacyGuard.js"; import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";
 
 /** Who reads what somebody is doing now: the person themselves, or somebody else, who may be unknown. */

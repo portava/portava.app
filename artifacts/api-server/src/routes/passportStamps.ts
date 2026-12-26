@@ -22,7 +22,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { requireUser, sendError, optionalUserFromToken } from "../lib/http.js";
-import { normalizedFriendshipPair } from "../lib/friendDecisions.js";
+import { passportAudience } from "../services/passport/PassportAudience.js"; import { resolvePassportViewerContext, toCallerContext } from "../services/passport/PassportProjectionService.js";
 import { getServiceClient } from "../lib/supabase.js";
 import {
   createStamp,
@@ -706,30 +706,30 @@ router.get("/users/:username/passport/memories", async (req, res) => {
     return;
   }
 
-  // Determine caller context
-  let callerCtx: import("../services/passport/PassportPrivacyGuard.js").CallerContext = "public";
-
   // Attempt to identify caller from Authorization header
   const authHeader = req.headers.authorization ?? "";
   const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : null;
-  if (token) {
-    // optionalUserFromToken, not a bare auth.getUser, which skipped the ban gate: a banned token kept its circle context.
-    const callerId = (await optionalUserFromToken(sc, token, { log: req.log }))?.id;
-    if (callerId && callerId !== (profile as any).id) {
-      // Check friendship (grants "circle" visibility context).
-      // TODO: friends system not in spec (follow-only) — repointed from the
-      // non-existent friend_connections table to the live user_friendships
-      // table; remove if the friends system is dropped.
-      const [ua, ub] = normalizedFriendshipPair(callerId, (profile as any).id);
-      const { data: circleRow } = await sc
-        .from("user_friendships")
-        .select("user_a")
-        .eq("user_a", ua)
-        .eq("user_b", ub)
-        .maybeSingle();
-      if (circleRow) callerCtx = "circle";
-    }
+  // optionalUserFromToken, not a bare auth.getUser, which skipped the ban gate: a banned token kept its circle context.
+  const callerId = token ? (await optionalUserFromToken(sc, token, { log: req.log }))?.id ?? null : null;
+
+  // Whether the passport is open to this caller at all, by the one rule for all
+  // of its pages (PassportAudience): a private one is open to its friends, a
+  // followers-only one to its followers as well. Nobody else gets past a block or
+  // to an account that is not in use.
+  if ((await passportAudience(sc, (profile as any).id, callerId)) !== "open") {
+    res.json({ memories: [] });
+    return;
   }
+
+  // What the caller is to the owner decides which memories they see: a friend, on
+  // a trip together, both, or neither.
+  const { context, permissions } = await resolvePassportViewerContext(sc, (profile as any).id, callerId);
+  if (permissions.isBlocked || permissions.isUnavailable) {
+    res.json({ memories: [] });
+    return;
+  }
+
+  const callerCtx = toCallerContext(context, permissions);
 
   const rows = await import("../services/passport/PassportMemoryService.js").then(
     (m) => m.loadMemories(sc, (profile as any).id),
@@ -757,7 +757,7 @@ router.get("/users/:username/passport/memories", async (req, res) => {
 
 /**
  * GET /users/:username/passport/stamps
- * Returns public stamps for a user's passport (no auth required, service-role).
+ * Returns public stamps for a user's passport (no auth required, service-role), and circle/trip-crew callers theirs.
  */
 router.get("/users/:username/passport/stamps", async (req, res) => {
   if (!await isFlagEnabled("passport_stamps_enabled")) {
@@ -784,30 +784,30 @@ router.get("/users/:username/passport/stamps", async (req, res) => {
     return;
   }
 
-  // Determine caller context for visibility filtering
-  let callerCtx: import("../services/passport/PassportPrivacyGuard.js").CallerContext = "public";
+  // Attempt to identify caller from Authorization header
   const authHeader2 = req.headers.authorization ?? "";
   const token2 = authHeader2.startsWith("Bearer ") ? authHeader2.slice(7) : null;
-  if (token2) {
-    // optionalUserFromToken, not a bare auth.getUser, which skipped the ban gate: a banned token kept owner/circle context.
-    const callerId2 = (await optionalUserFromToken(sc, token2, { log: req.log }))?.id;
-    if (callerId2 === (profile as any).id) {
-      callerCtx = "owner";
-    } else if (callerId2) {
-      // TODO: friends system not in spec (follow-only) — repointed from the
-      // non-existent friend_connections table to the live user_friendships
-      // table; remove if the friends system is dropped.
-      const [ua2, ub2] = normalizedFriendshipPair(callerId2, (profile as any).id);
-      const { data: circleRow2 } = await sc
-        .from("user_friendships")
-        .select("user_a")
-        .eq("user_a", ua2)
-        .eq("user_b", ub2)
-        .maybeSingle();
-      if (circleRow2) callerCtx = "circle";
-    }
+  // optionalUserFromToken, not a bare auth.getUser, which skipped the ban gate: a banned token kept owner/circle context.
+  const callerId2 = token2 ? (await optionalUserFromToken(sc, token2, { log: req.log }))?.id ?? null : null;
+
+  // As at the memories above: first whether the passport is open to this caller,
+  // by the one rule for all of its pages (PassportAudience) ...
+  if ((await passportAudience(sc, (profile as any).id, callerId2)) !== "open") {
+    res.json({ stamps: [] });
+    return;
   }
 
+  // ... then what the caller is to the owner, for visibility filtering: a friend,
+  // on a trip together, both, or neither.
+  const { context, permissions } = await resolvePassportViewerContext(sc, (profile as any).id, callerId2);
+  if (permissions.isBlocked || permissions.isUnavailable) {
+    res.json({ stamps: [] });
+    return;
+  }
+
+  const callerCtx = toCallerContext(context, permissions);
+
+  // The owner sees their own collection whatever they chose for others.
   if (callerCtx !== "owner" && !await mayShowCollectedStamps(sc, (profile as any).id)) {
     res.json({ stamps: [] });
     return;
