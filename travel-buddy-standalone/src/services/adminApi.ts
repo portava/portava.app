@@ -30,7 +30,7 @@ export interface AdminRequestOptions {
 }
 
 /** A change that got no answer: the server may have made it. `uncertain` says the same to code. */
-export const CHANGE_UNANSWERED = 'Portava did not answer, so this may or may not have been saved. Check it here before you try again.';
+export const CHANGE_UNANSWERED = 'Rumazi did not answer, so this may or may not have been saved. Check it here before you try again.';
 
 export function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -72,7 +72,7 @@ async function request<T>(
   }
   const change = !!init?.method;
   const unanswered: AdminApiResult<T> = change
-    ? { ok: false, error: CHANGE_UNANSWERED, uncertain: true } : { ok: false, error: 'Portava did not answer. Please try again.', temporary: true };
+    ? { ok: false, error: CHANGE_UNANSWERED, uncertain: true } : { ok: false, error: 'Rumazi did not answer. Please try again.', temporary: true };
   return answerWithin(opts?.limitMs ?? (change ? CHANGE_ANSWER_MS : READ_ANSWER_MS), signal => send<T>(path, init, opts, signal, unanswered), unanswered);
 }
 

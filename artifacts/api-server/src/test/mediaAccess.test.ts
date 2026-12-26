@@ -226,7 +226,7 @@ function makeClient(state: FakeState = {}) {
         if (unknownColumn) return Promise.resolve(undefinedColumn(table, unknownColumn)).then(onF, onR);
         const injected = state.tableErrors?.[table] ?? columnError;
         if (injected) return Promise.resolve({ data: null, error: injected }).then(onF, onR);
-        return Promise.resolve({ data: rows(), error: null }).then(onF, onR);
+        return Promise.resolve({ data: rows(), count: rows().length, error: null }).then(onF, onR); // the count a trip roster is checked against
       },
     };
     return b;
@@ -309,7 +309,7 @@ describe("authorizeMediaAccess — bare-key column values (post-2081)", () => {
 
   it("3d stories.media_url — bare key authorizes a public story", async () => {
     const sc = makeClient({
-      stories: [{ owner_id: OWNER, state: "active", visibility: "public", close_friends_only: false, expires_at: null, media_url: bare }],
+      stories: [{ owner_id: OWNER, state: "active", visibility: "public", close_friends_only: false, expires_at: new Date(Date.now() + 60_000).toISOString(), media_url: bare }],
     });
     assert.equal(await authorizeMediaAccess(sc, VIEWER, "post-media", path), true);
   });

@@ -745,6 +745,7 @@ describe("D32-1 — the list is complete", () => {
       "POST /trips/:tripId/invite-link",
       "GET /trips/:tripId/invite-links",
       "PATCH /appeals/:id",
+      "POST /appeals/:id/restoration/close",
       "POST /appeals/:id/restoration/retry",
       "POST /events/:id/cohosts",
     ]) assert.ok(strict.includes(key), key);

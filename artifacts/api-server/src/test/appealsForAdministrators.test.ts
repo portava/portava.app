@@ -140,16 +140,6 @@ describe("the queue says what an appeal is about", () => {
     assert.ok(!raw.includes("Private") && !raw.includes("Only for me"));
     assert.deepEqual([(await photos()).body, signed], [{ photos: [] }, []]);
   });
-
-  it("the restorations that are still owed name the person and the trip", async () => {
-    tables.appeals = [appeal(1, { target_type: "trip_membership", state: "approved" })];
-    tables.trips = [{ id: TARGET, owner_id: BOB, title: "Vietnam", status: "planning" }];
-    tables.trip_members = [];
-    install();
-    const { status, body } = await call("GET", "/appeals/restorations/pending");
-    assert.deepEqual([status, strict.deadColumnErrors], [200, []]);
-    assert.deepEqual(body.pending.map((p: any) => [p.appealId, p.appellant, p.about.title]), [[appealId(1), { handle: "alice", displayName: "ALICE" }, "Vietnam"]]);
-  });
 });
 
 describe("the pictures of what an appeal is about", () => {
@@ -256,7 +246,7 @@ describe("what is not for this administrator", () => {
     tables.trips = [{ id: TARGET, owner_id: BOB, title: "Vietnam", status: "planning" }];
     tables.trip_members = [];
     install();
-    const closed = async (as: string) => (await call("GET", "/appeals/restorations/pending", as)).body.pending.map((p: any) => p.closed);
+    const closed = async (as: string) => (await queue(as)).body.appeals.map((a: any) => a.closed);
     assert.deepEqual([await closed(ADMIN), await closed(COLLEAGUE)], [["own_appeal"], [null]]);
     const retry = (as: string) => call("POST", `/appeals/${appealId(1)}/restoration/retry`, as);
     assert.equal((await retry(ADMIN)).body.error, "own_appeal");

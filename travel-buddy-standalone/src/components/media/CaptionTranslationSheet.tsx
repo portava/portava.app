@@ -82,7 +82,7 @@ export function CaptionTranslationSheet({ source, onClose, onPublished, onRevoke
   return <Modal visible animationType="slide" onRequestClose={onClose}>
     <FormScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <Text accessibilityRole="header" style={styles.title}>Translate caption drafts</Text>
-      <Text style={styles.copy}>Portava's self-hosted worker translates existing captions. No managed provider receives them. Original video and captions stay unchanged until an explicit publish action.</Text>
+      <Text style={styles.copy}>Rumazi's self-hosted worker translates existing captions. No managed provider receives them. Original video and captions stay unchanged until an explicit publish action.</Text>
       <Text style={styles.copy}>Translation needs separate permission. Transcription or dubbing permission does not authorize translation. No draft publishes automatically.</Text>
       <Text accessibilityRole="alert" style={styles.copy}>{stale ? 'The video or captions changed. Close and reopen before requesting or publishing translation.' : message}</Text>
       {status?.cleanupPending ? <Text style={styles.copy}>Draft storage cleanup needs retry; withdrawal still prevents access.</Text> : null}

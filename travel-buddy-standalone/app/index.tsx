@@ -31,7 +31,7 @@ export default function Index() {
         <Text style={st.errorIcon}>⚙️</Text>
         <Text style={st.errorTitle}>App not configured</Text>
         <Text style={st.errorBody}>
-          This build of Portava is missing its server configuration, so it
+          This build of Rumazi is missing its server configuration, so it
           can't sign you in or load your data. Please install the latest
           version from the store — if the problem persists, contact support.
         </Text>

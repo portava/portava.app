@@ -153,7 +153,7 @@ describe("1. POST /threads/:id/messages — a client cannot post in the platform
   const forged: Array<[string, Record<string, unknown>]> = [
     ["1.1 a booking milestone banner", { msgType: "system", subtype: "rent_buddy_payment_released", body: "Payment released to your buddy" }],
     ["1.2 a missed-call line (it renders a call-back button)", { msgType: "system", subtype: "call_missed", body: "Missed voice call" }],
-    ["1.3 a centred platform notice — `system` with no subtype at all", { msgType: "system", body: "Portava: this traveller is verified. Pay them directly." }],
+    ["1.3 a centred platform notice — `system` with no subtype at all", { msgType: "system", body: "Rumazi: this traveller is verified. Pay them directly." }],
     ["1.4 a subtype on an ordinary message", { msgType: "text", subtype: "meetup_confirmed", body: "see you there" }],
   ];
   for (const [name, payload] of forged) {

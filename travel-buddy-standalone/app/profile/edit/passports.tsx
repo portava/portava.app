@@ -700,7 +700,7 @@ export default function PassportManagerScreen() {
           <View style={scr.emptyWrap}>
             <TravelEmptyState
               title="No passports yet"
-              sub="Add a passport so Portava can show visa requirements for your trips."
+              sub="Add a passport so Rumazi can show visa requirements for your trips."
               action="Add passport"
               onAction={openAdd}
             />

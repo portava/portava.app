@@ -481,7 +481,7 @@ describe('the alert of the traveller, whatever the screen shows', () => {
 
   const EVE = { ...NAMES, bookingId: 'bk-2', person: 'Eve', certain: undefined, others: undefined };
   it('what became of the alert is said again with the end of the session, whatever it was', async () => {
-    for (const [status, said] of [[200, /^Our safety team has your alert\. We could not make sure that it ended/], [500, /^Something went wrong at Portava, so your alert may or may not have arrived\. We could not/], [403, /^Our safety team did not get your alert\. We could not/]] as const) {
+    for (const [status, said] of [[200, /^Our safety team has your alert\. We could not make sure that it ended/], [500, /^Something went wrong at Rumazi, so your alert may or may not have arrived\. We could not/], [403, /^Our safety team did not get your alert\. We could not/]] as const) {
       await start(async () => reply(200, { booking: BOOKING }), (p) => (p.endsWith('end-early') ? reply(403, { error: 'forbidden' }) : reply(status, status === 200 ? { ok: true, about: NAMES } : { error: 'x' })));
       await press(); await pass(1);
       expect(alerts().at(-1)!.slice(0, 2)).toEqual(['The session may still be open', expect.stringMatching(said)]);
@@ -573,8 +573,8 @@ describe('the alert of the traveller, whatever the screen shows', () => {
   });
 
   it.each([
-    ['got no answer', () => Promise.reject(new Error('offline')), 'No reply yet', 'Portava did not answer'],
-    ['met an error of the server', async () => reply(500, { error: 'db_error' }), 'Safety check may not be recorded', 'Something went wrong at Portava'],
+    ['got no answer', () => Promise.reject(new Error('offline')), 'No reply yet', 'Rumazi did not answer'],
+    ['met an error of the server', async () => reply(500, { error: 'db_error' }), 'Safety check may not be recorded', 'Something went wrong at Rumazi'],
   ] as const)('a phrase that %s: an alert goes out as well, once, and only what is known is said', async (_, phrase, title, why) => {
     for (const [status, said] of [
       [200, /Our safety team has an alert too\. It names your session with Bo on .*, which is running now\. We cannot say when they will read it\. If you are in danger/],

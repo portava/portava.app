@@ -101,9 +101,9 @@ it('a broken connection and a gateway that stopped waiting are no answer to a ch
   assert.deepEqual([!refused.ok && refused.error, noReply(refused as never)], ['invalid_transition', false]);
 });
 
-const mayBeSaved = { ok: false, error: 'Portava did not answer, so this may or may not have been saved. Check it here before you try again.', uncertain: true };
+const mayBeSaved = { ok: false, error: 'Rumazi did not answer, so this may or may not have been saved. Check it here before you try again.', uncertain: true };
 it('an admin read ends after 15 seconds and a change after 30, a refund after 60', async () => {
-  assert.deepEqual(await endsAt(15_000, () => admin.adminGet('/x')), { ok: false, error: 'Portava did not answer. Please try again.', temporary: true });
+  assert.deepEqual(await endsAt(15_000, () => admin.adminGet('/x')), { ok: false, error: 'Rumazi did not answer. Please try again.', temporary: true });
   sent = [];
   assert.deepEqual(await endsAt(30_000, () => admin.adminPost('/x', {})), mayBeSaved);
   sent = [];

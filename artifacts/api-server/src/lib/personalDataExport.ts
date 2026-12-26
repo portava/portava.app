@@ -52,7 +52,7 @@ export interface ExportSection {
   readonly people?: readonly string[];
 }
 
-const STAFF = "who on the Portava team reviewed or changed it is not your data to take";
+const STAFF = "who on the Rumazi team reviewed or changed it is not your data to take";
 
 const SECTIONS: ExportSection[] = [
   // ── You ─────────────────────────────────────────────────────────────────
@@ -133,7 +133,7 @@ export const NOT_INCLUDED: readonly string[] = Object.freeze([
   "What Compass has learned about you. Download that from Compass memory in the app; it is a separate export.",
   "Location history, safety check-ins, Rent-a-Buddy bookings and payments, reports you filed about a Rent-a-Buddy booking or introduction or about a Trail, Trail requests, offers and fares, Roam plans and applications, trip invites, your notifications, and any other record not listed in `sections`. Ask for them through the privacy contact in the privacy policy.",
   "Technical receipts that stop a story from being shared twice. They hold an upload's name, a fingerprint of the request and the story's id, and are deleted with your account.",
-  "Other people's data, staff notes, and who on the Portava team handled a report or appeal.",
+  "Other people's data, staff notes, and who on the Rumazi team handled a report or appeal.",
 ]);
 
 export const EXPORT_FORMAT = "portava.personal-data-export";

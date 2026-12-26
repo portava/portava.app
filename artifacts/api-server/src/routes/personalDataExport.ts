@@ -37,7 +37,7 @@ router.get("/me/export", asyncHandler(async (req: Request, res: Response) => {
     const file = await buildPersonalDataExport(sc, auth.user.id);
     const day = file.generatedAt.slice(0, 10);
     res.setHeader("Cache-Control", "private, no-store");
-    res.setHeader("Content-Disposition", `attachment; filename="portava-data-${day}.json"`);
+    res.setHeader("Content-Disposition", `attachment; filename="rumazi-data-${day}.json"`);
     res.json(file);
   } catch (err) {
     const section = err instanceof ExportReadError ? err.section : "unknown";

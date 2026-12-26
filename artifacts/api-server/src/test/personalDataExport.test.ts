@@ -191,7 +191,7 @@ describe("GET /api/me/export", () => {
     assert.deepEqual(f.sections.map((s: { key: string }) => s.key), EXPORT_SECTIONS.map((s) => s.key));
     assert.deepEqual(f.notIncluded, [...NOT_INCLUDED]);
     assert.match(res.headers.get("cache-control") ?? "", /no-store/);
-    assert.match(res.headers.get("content-disposition") ?? "", /^attachment; filename="portava-data-\d{4}-\d{2}-\d{2}\.json"$/);
+    assert.match(res.headers.get("content-disposition") ?? "", /^attachment; filename="rumazi-data-\d{4}-\d{2}-\d{2}\.json"$/);
 
     const ownCollectionIds = ["c-a"];
     for (const r of exportReads()) {

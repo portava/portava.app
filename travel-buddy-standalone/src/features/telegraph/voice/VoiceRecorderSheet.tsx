@@ -308,7 +308,7 @@ export function VoiceRecorderSheet({
     if (!started.ok) {
       setError(
         started.reason === 'permission'
-          ? 'Portava needs microphone access to record a voice message. You can turn it on in your device settings.'
+          ? 'Rumazi needs microphone access to record a voice message. You can turn it on in your device settings.'
           : 'The microphone could not be started.',
       );
       setPhase('idle');

@@ -259,7 +259,7 @@ export function shouldPulse(
 // ── §9 · Provenance ("WHY PORTAVA SAYS THIS") ──────────────────────────────────
 
 /** The §9 panel heading, in the spec's own words. */
-export const WHY_PANEL_TITLE = 'WHY PORTAVA SAYS THIS';
+export const WHY_PANEL_TITLE = 'WHY RUMAZI SAYS THIS';
 
 /** Shown when an object carries nothing that could justify a live claim. */
 export const NO_EVIDENCE_LINE = 'No supporting evidence has been recorded yet';
@@ -783,4 +783,4 @@ export const CONTRIBUTION_FRAMING =
  * making a claim more true.
  */
 export const CONTRIBUTION_REWARD_NOTICE =
-  'Contributing earns recognition. It never raises how confident Portava is in a claim.';
+  'Contributing earns recognition. It never raises how confident Rumazi is in a claim.';

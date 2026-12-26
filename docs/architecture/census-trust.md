@@ -5282,7 +5282,7 @@ resolveAppeal.ts are line-neutral; new code is appended at the files' ends.
 - The appeal goes through the same reversal
   (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:425#const r = await reverseModeratedEventOnAppeal(sc,`).
   With no recorded moderation to reverse, the restoration is deferred to a person
-  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:432#return deferRestoration(appeal, r.message);`).
+  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:432#return deferRestoration(appeal, r.message);`, and since 2026-12-25 only while something withholds the event).
   The reversal is recorded as `admin_restore` with `via: "appeal"`, and it is undone if that record cannot be written.
 - A change to `cancelled` pushes "Event cancelled" to the going and maybe attendees, as the host's does, only after
   the change and both audit rows stand (`artifacts/api-server/src/lib/eventModerationClaim.ts:174#if (changes.state === "cancelled") notifyAttendeesOfModeratedCancel(sc, req, ev);`).
@@ -5953,3 +5953,58 @@ The owner decided that somebody who was banned and signs up again begins with a 
 One part works at once. TRV2-10 (b) above says that an upheld objection adds a small positive and reverses nothing. Since this change it also lifts the limit that the dismissed event had brought, by its source event, and the score is worked out again (`undoDismissedEvent` in `services/trust/returningStart.ts`). The rest of the question stays with the owner: what a revoked verification does to its award, and how long evidence about an erased person is kept. So TRV2-10 stays CV.
 
 Rows: none move. Headline unchanged: 90 / 15 / 1 / 2 of 108.
+
+### Correction (2026-12-25) — an approval says what it took back, and an owed event is listed
+
+*No migration and no switch. **NO ROW MOVES.***
+
+**An approval claimed a reversal that did not happen.** PATCH /api/appeals/:id answered `restored: true` and wrote "the
+action has been reversed" to the person whenever the reversal was not deferred. That was untrue of a warning, which no
+approval takes back, of a member who was never gone, and of a post, highlight, memory, review, trust event, no-show or
+trip whose decision was not in force: an UPDATE matches such a row as well. The row is read first now
+(`artifacts/api-server/src/services/appeals/resolveAppeal.ts:735#export async function resolveAppeal(`). These approvals answer `restored: false`, owe nothing, and have a
+sentence of their own (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:712#export const NOTHING_TAKEN_BACK`). What a reversal writes is unchanged.
+
+**An owed event was on no list.** The restoration of an event that is deferred to a person (above) is now in
+GET /api/appeals/restorations/pending. The approval and the list ask one judgement
+(`artifacts/api-server/src/services/appeals/eventRestoration.ts:77#export function classifyEventRestoration(`), which reads the event as the approval left it. It is owed while a
+hide, cancel or remove from before the approval stands without a later restore, or while nothing on record explains why
+the event is hidden, cancelled or archived. A restore settles it whenever it is made. An event that no moderator holds
+back is no longer deferred: the approval answers `event_not_withheld` and tells the person that there was nothing to restore.
+
+Tests: `artifacts/api-server/src/test/appealRestoreDeferredNotice.test.ts` (what is told) and
+`artifacts/api-server/src/test/appealEventRestorationOwed.test.ts` (what is owed). Every defect put back turned one red.
+
+- NOT-GRADED: artifacts/api-server/src/test/appealRestoreDeferredNotice.test.ts — this correction's own test; no Trust row rests on it.
+- NOT-GRADED: artifacts/api-server/src/test/appealEventRestorationOwed.test.ts — this correction's own test; no Trust row rests on it.
+- NOT-GRADED: artifacts/api-server/src/services/appeals/eventRestoration.ts — what an approved event appeal still owes; no Trust row rests on it.
+
+### Correction (2026-12-25) — an administrator can clear an event that is still owed
+
+*No migration and no switch. **NO ROW MOVES.** Rulings of the owner of the same day.*
+
+**An owed event stayed on the list for good.** Only a restore of the event cleared it. No page could make one, and nothing
+could for an event that is deleted, or that was cancelled without a record. An administrator clears it from the appeals page now
+(`artifacts/api-server/src/services/appeals/owedEvents.ts`), in one of two ways, and the list offers exactly one of them:
+
+- **Restore**, where a moderator's recorded decision from before the appeal can be taken back. The deciders are those of the
+  approval, and the `admin_restore` row clears the entry.
+- **Close**, where nothing can be restored. What the administrator found is a row in `moderation_actions`
+  (`appeal_restoration_closed`), and that row clears the entry. The event is not touched, so a cancelled one stays cancelled.
+
+Whether an event is owed stays the judgement of the correction above. Closing is refused while a restore is possible. The person is told what came of it; what the administrator wrote stays with
+the staff. The list is still derived: nothing is written when a restoration is deferred, and a record that cannot be
+written leaves the event owed.
+
+**An approval undid what the appeal was not about.** It reversed the newest decision on record, also one that a moderator
+made after the appeal. Such a decision stands now, for the approval and for the restore above alike
+(`artifacts/api-server/src/services/appeals/eventRestoration.ts`, `laterDecisionOn`). Nothing is taken back beside it, the
+person and the administrator are told, and the entry is closed as above.
+
+Tests: `artifacts/api-server/src/test/appealOwedEventClearing.test.ts` (every kind of owed event) and
+`travel-buddy-standalone/app/admin/__tests__/AdminAppeals.component.test.tsx` (what the page offers and says). Every
+defect put back turned one red.
+
+- NOT-GRADED: artifacts/api-server/src/test/appealOwedEventClearing.test.ts — this correction's own test; no Trust row rests on it.
+- NOT-GRADED: artifacts/api-server/src/services/appeals/owedEvents.ts — how an owed event is cleared; no Trust row rests on it.
+- NOT-GRADED: travel-buddy-standalone/app/admin/__tests__/AdminAppeals.component.test.tsx — this correction's own test; no Trust row rests on it.

@@ -277,7 +277,7 @@ function AppointmentSearch() {
             const r=await changeSlotAlert('cancel',w.buddy_id,w.digest);
             if(seq!==alertSeq.current)return;
             if(r.ok) await loadAlerts();
-            else if(noReply(r)) {if(await loadAlerts())setAlertNotice('Portava did not answer. The alerts below were read again just now.');else setAlertNotice(REPEAT_IS_SAFE);}
+            else if(noReply(r)) {if(await loadAlerts())setAlertNotice('Rumazi did not answer. The alerts below were read again just now.');else setAlertNotice(REPEAT_IS_SAFE);}
             else setAlertNotice('Cancellation could not be confirmed.');
           }}/>
         </View>)}

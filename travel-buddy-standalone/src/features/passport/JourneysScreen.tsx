@@ -314,7 +314,7 @@ function FeaturedJourney({ journey, selected }: { journey: JourneyProjection; se
           </View>
         ) : (
           <Text style={s.peopleEmpty}>
-            Travel companions appear here when they are on Portava and you both
+            Travel companions appear here when they are on Rumazi and you both
             have rights to the shared Trip.
           </Text>
         )}

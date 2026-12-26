@@ -148,7 +148,7 @@ export const HOME_FILTER_META: Record<HomeFilterId, HomeFilterMeta> = {
     id: 'for_you',
     label: 'For You',
     role: 'ranking',
-    description: 'Everything nearby, ordered by what Portava thinks matters to you now',
+    description: 'Everything nearby, ordered by what Rumazi thinks matters to you now',
     emptyMessage: 'Nothing to show around here yet',
     kinds: null,
   },

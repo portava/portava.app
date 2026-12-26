@@ -62,7 +62,7 @@ function AreaLocationRow() {
     return () => { mounted.current = false; subscription.remove(); };
   }, []);
   if (Platform.OS === 'web' || !access || access === 'granted') return null;
-  if (access === 'unavailable') return <FieldHint inRow>Location is unavailable on this device. Portava can’t determine your area.</FieldHint>;
+  if (access === 'unavailable') return <FieldHint inRow>Location is unavailable on this device. Rumazi can’t determine your area.</FieldHint>;
   const press = async () => {
     setSettingsError(false);
     if (access === 'settings') {
@@ -73,10 +73,10 @@ function AreaLocationRow() {
     }
   };
   return <>
-    <SettingsRow title={access === 'settings' ? 'Open location settings' : 'Allow location while using Portava'}
+    <SettingsRow title={access === 'settings' ? 'Open location settings' : 'Allow location while using Rumazi'}
       subtitle="Area sensing needs foreground location to identify your approximate area."
       onPress={() => { void press(); }} testID="sensing-location-access" />
-    {settingsError && <FieldHint inRow tone="error">Open your device settings to change Portava’s location access.</FieldHint>}
+    {settingsError && <FieldHint inRow tone="error">Open your device settings to change Rumazi’s location access.</FieldHint>}
   </>;
 }
 

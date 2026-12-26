@@ -29,7 +29,7 @@ it.each(['ios', 'android'] as const)('an event is shared with its link once on %
   jest.mocked(shareEvent).mockResolvedValue({ ok: true, data: { token: 'tok' } } as never);
   const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
   await shareEventLink('ev-1', 'Night market', () => true);
-  expect(sent(os, share.mock.calls[0][0])).toMatch(/^Check out this event on Portava: Night market\nhttps:\/\/[^\s]+\/event\/ev-1\?share=tok$/);
+  expect(sent(os, share.mock.calls[0][0])).toMatch(/^Check out this event on Rumazi: Night market\nhttps:\/\/[^\s]+\/event\/ev-1\?share=tok$/);
 });
 
 it('an iPhone still sends the message and the link as two things', () => {

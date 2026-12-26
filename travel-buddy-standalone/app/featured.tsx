@@ -175,7 +175,7 @@ function FallbackNotice() {
   return (
     <View style={styles.fallbackNotice}>
       <Text style={styles.fallbackNoticeText}>
-        ✨ Showcasing @Portava's top posts while new featured selections are being curated.
+        ✨ Showcasing Rumazi's top posts while new featured selections are being curated.
       </Text>
     </View>
   );
@@ -189,7 +189,7 @@ function EmptyState() {
       <Text style={styles.emptyIcon}>🏆</Text>
       <Text style={styles.emptyTitle}>Nothing featured yet</Text>
       <Text style={styles.emptyBody}>
-        Check back soon — Portava features the best travel content every week.
+        Check back soon — Rumazi features the best travel content every week.
       </Text>
     </View>
   );
@@ -250,7 +250,7 @@ export default function FeaturedHubScreen() {
         </Pressable>
         <View style={styles.headerCenter}>
           <Trophy size={18} color="#D97706" />
-          <Text style={styles.headerTitle}>Featured by Portava</Text>
+          <Text style={styles.headerTitle}>Featured by Rumazi</Text>
         </View>
         <View style={{ width: 38 }} />
       </View>

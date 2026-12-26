@@ -1062,7 +1062,7 @@ function PublicPassportScreenNative() {
                 </Text>
                 <Text style={styles.milestoneBannerSub}>
                   {activeMilestone >= 10000
-                    ? "You're a Portava legend!"
+                    ? "You're a Rumazi legend!"
                     : activeMilestone >= 1000
                     ? 'An incredible milestone!'
                     : 'Keep exploring!'}
@@ -1080,7 +1080,7 @@ function PublicPassportScreenNative() {
           <View style={styles.trophyRow}>
             <Trophy size={13} color="#D97706" />
             <Text style={styles.trophyText}>
-              Featured by Portava · {(profile as any).featuredCount} {(profile as any).featuredCount === 1 ? 'time' : 'times'}
+              Featured by Rumazi · {(profile as any).featuredCount} {(profile as any).featuredCount === 1 ? 'time' : 'times'}
             </Text>
             <Pressable
               onPress={() => router.push('/featured' as any)}

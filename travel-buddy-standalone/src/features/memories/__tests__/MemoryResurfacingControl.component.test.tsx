@@ -75,7 +75,7 @@ test('explicit set and clear each wait for 204 and confirmed readback', async ()
   await fireEvent.press(screen.getByRole('switch')); await screen.findByText('Last checked: Off.');
   expect(writes().map(entry => entry[1].method)).toEqual(['PUT', 'DELETE']);
   expect(fetchMock.mock.calls.map(entry => entry[1].method)).toEqual(['GET', 'PUT', 'GET', 'DELETE', 'GET']);
-  expect(screen.getByText('It stays in your library, but Portava no longer shows it to you by itself. Sharing and recaps stay as they are.')).toBeTruthy();
+  expect(screen.getByText('It stays in your library, but Rumazi no longer shows it to you by itself. Sharing and recaps stay as they are.')).toBeTruthy();
 });
 
 test.each([

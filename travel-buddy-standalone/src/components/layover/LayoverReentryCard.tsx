@@ -34,12 +34,12 @@ export function reentryFlightLines(flight: LayoverDepartureFlightRead, timezone:
     case 'not_observed':
       return { lines: ['No gate or status has been recorded for your flight yet. Check the departure board.'], staleLine: null };
     case 'not_linked':
-      return { lines: ['This layover is not linked to a flight on your trip, so Portava has no gate for it. Check the departure board.'], staleLine: null };
+      return { lines: ['This layover is not linked to a flight on your trip, so Rumazi has no gate for it. Check the departure board.'], staleLine: null };
     case 'unreadable':
-      return { lines: ['Portava could not read your flight just now. Check the departure board.'], staleLine: null };
+      return { lines: ['Rumazi could not read your flight just now. Check the departure board.'], staleLine: null };
     case 'off':
     default:
-      return { lines: ['Portava does not have your gate. Check the departure board.'], staleLine: null };
+      return { lines: ['Rumazi does not have your gate. Check the departure board.'], staleLine: null };
   }
 }
 
@@ -62,7 +62,7 @@ export function LayoverReentryCard({ reentry, timezone, nowMs }: {
   if (reentry.state !== 'reentered') {
     return (
       <View style={styles.card} testID="layover-reentry-unknown">
-        <Text style={styles.mute}>Portava could not check whether you are back at the airport, so it is still showing your plan.</Text>
+        <Text style={styles.mute}>Rumazi could not check whether you are back at the airport, so it is still showing your plan.</Text>
       </View>
     );
   }

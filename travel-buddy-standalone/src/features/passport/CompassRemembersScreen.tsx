@@ -94,7 +94,7 @@ function RememberedVisit({ access }: { access: MemoryDetailAccess }) {
   const forget = (item: RememberedItem) => {
     if (!current() || !item.canForget) return;
     Alert.alert('Forget this?', item.group === 'derived_memory'
-      ? 'Portava will stop showing this and will not work it out again.'
+      ? 'Rumazi will stop showing this and will not work it out again.'
       : 'This hides it from this view. The original you created is not deleted.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Forget', style: 'destructive', onPress: () => submit(item) },
@@ -108,11 +108,11 @@ function RememberedVisit({ access }: { access: MemoryDetailAccess }) {
 
   let body: React.ReactNode;
   if (load.state === 'loading') {
-    body = <MemoryLoading label="Loading what Portava remembers" />;
+    body = <MemoryLoading label="Loading what Rumazi remembers" />;
   } else if (load.state === 'error') {
-    body = <MemoryError testID="remembers-error" title="Couldn't load what Portava remembers" message={errorCopy(load.error, load.message)} onRetry={reload} />;
+    body = <MemoryError testID="remembers-error" title="Couldn't load what Rumazi remembers" message={errorCopy(load.error, load.message)} onRetry={reload} />;
   } else if (load.surface.groups.length > 0 && load.surface.groups.every((g) => g.availability === 'unavailable')) {
-    body = <MemoryError testID="remembers-error" title="Couldn't load what Portava remembers" message="None of it could be read right now. Nothing has been deleted." onRetry={reload} />;
+    body = <MemoryError testID="remembers-error" title="Couldn't load what Rumazi remembers" message="None of it could be read right now. Nothing has been deleted." onRetry={reload} />;
   } else {
     const { surface } = load;
     body = (
@@ -134,7 +134,7 @@ function RememberedVisit({ access }: { access: MemoryDetailAccess }) {
               <View key={item.id} style={s.item} testID={`remembers-item-${item.id}`}>
                 <Text style={s.itemTitle}>{item.title}</Text>
                 {item.detail ? <Text style={ms.sectionText}>{item.detail}</Text> : null}
-                {item.isInferred ? <Text style={s.inferred}>{item.inferredNote ?? 'Inferred — Portava worked this out; you did not tell it.'}</Text> : null}
+                {item.isInferred ? <Text style={s.inferred}>{item.inferredNote ?? 'Inferred — Rumazi worked this out; you did not tell it.'}</Text> : null}
                 {editing === item.id ? (
                   <View style={s.editor}>
                     <TextInput
@@ -186,7 +186,7 @@ function RememberedVisit({ access }: { access: MemoryDetailAccess }) {
     <View style={[ms.root, { paddingTop: insets.top }]}>
       <MemoryHeader title="Compass remembers" Icon={Brain} />
       <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[ms.scrollContent, { paddingBottom: insets.bottom + space.xxl }]}>
-        <Text style={ms.subtitle}>What Portava remembers about you. Private to you — never on your public Passport.</Text>
+        <Text style={ms.subtitle}>What Rumazi remembers about you. Private to you — never on your public Passport.</Text>
         {body}
       </FormScrollView>
     </View>

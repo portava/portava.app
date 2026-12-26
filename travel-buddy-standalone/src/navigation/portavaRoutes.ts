@@ -318,7 +318,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   {
     key: 'featured',
     path: 'featured',
-    title: 'Featured by Portava',
+    title: 'Featured by Rumazi',
     parent: null,
     icon: 'Trophy',
     requiresAuth: false,
@@ -396,7 +396,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   {
     key: 'explore-portava',
     path: 'explore-portava',
-    title: 'Explore Portava',
+    title: 'Explore Rumazi',
     parent: null,
     icon: null,
     requiresAuth: false,
@@ -1054,7 +1054,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   {
     key: 'gems-share-icon-preview',
     path: 'gems/share-icon-preview',
-    title: 'Portava Share Icon Preview',
+    title: 'Rumazi Share Icon Preview',
     parent: 'gems-directory',
     icon: null,
     requiresAuth: false,
@@ -1750,7 +1750,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   {
     key: 'admin-portava-posts',
     path: 'admin/portava-posts',
-    title: '@Portava Posts',
+    title: 'Rumazi Posts',
     parent: null,
     icon: null,
     requiresAuth: true,
@@ -1759,7 +1759,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   {
     key: 'admin-featured',
     path: 'admin/featured',
-    title: 'Featured by @Portava',
+    title: 'Featured by Rumazi',
     parent: 'admin-portava-posts',
     icon: null,
     requiresAuth: true,
@@ -1768,7 +1768,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   {
     key: 'admin-portava-post-new',
     path: 'admin/portava-post',
-    title: 'New @Portava Post',
+    title: 'New Rumazi Post',
     parent: 'admin-portava-posts',
     icon: null,
     requiresAuth: true,
@@ -1777,7 +1777,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   {
     key: 'admin-portava-post-edit',
     path: 'admin/portava-post-edit',
-    title: 'Edit @Portava Post',
+    title: 'Edit Rumazi Post',
     parent: 'admin-portava-posts',
     icon: null,
     requiresAuth: true,
@@ -2168,7 +2168,7 @@ export const PORTAVA_ROUTES: PortavaRouteDefinition[] = [
   // ── Settings ──────────────────────────────────────────────────────────────
   { key: 'settings-community-guidelines', path: 'settings/community-guidelines', title: 'Community guidelines', parent: 'settings-index', icon: null, requiresAuth: false },
   { key: 'admin-reported-content', path: 'admin/reported-content', title: 'Reported content', parent: 'admin-moderation-reports', icon: null, requiresAuth: true, adminOnly: true },
-  { key: 'admin-trail-reviews', path: 'admin/trail-reviews', title: 'Trail review', parent: 'admin-console', icon: null, requiresAuth: true, adminOnly: true }, { key: 'admin-trail-payments', path: 'admin/trail-payments', title: 'Trail payments', parent: 'admin-console', icon: null, requiresAuth: true, adminOnly: true }, { key: 'admin-appeals', path: 'admin/appeals', title: 'Appeals', parent: 'admin-console', icon: null, requiresAuth: true, adminOnly: true }, { key: 'admin-returning-accounts', path: 'admin/returning-accounts', title: 'Back after a ban', parent: 'admin-console', icon: null, requiresAuth: true, adminOnly: true },
+  { key: 'admin-trail-reviews', path: 'admin/trail-reviews', title: 'Trail review', parent: 'admin-console', icon: null, requiresAuth: true, adminOnly: true }, { key: 'admin-trail-payments', path: 'admin/trail-payments', title: 'Trail payments', parent: 'admin-console', icon: null, requiresAuth: true, adminOnly: true }, { key: 'admin-returning-accounts', path: 'admin/returning-accounts', title: 'Back after a ban', parent: 'admin-console', icon: null, requiresAuth: true, adminOnly: true }, { key: 'admin-appeals', path: 'admin/appeals', title: 'Appeals', parent: 'admin-console', icon: null, requiresAuth: true, adminOnly: true },
   { key: 'settings-privacy-policy', path: 'settings/privacy-policy', title: 'Privacy information', parent: 'settings-index', icon: null, requiresAuth: false, deepLink: '/settings/privacy-policy' },
   {
     key: 'settings-index',

@@ -73,7 +73,7 @@ const SAYS: Readonly<Record<Notice, string>> = {
   started: 'We recognised that an earlier account of yours was banned. This account begins with a lower trust score. It rises when things go well. If this is a mistake, you can object.',
   // The number may have been somebody else's. Their ban is not this person's business.
   limited: 'Our team is checking your new account. Until then you cannot host, send messages, or join private or nearby plans. If this takes too long, you can object.',
-  cleared: 'Our team has checked your account, and everything is fine. You can use all of Portava.',
+  cleared: 'Our team has checked your account, and everything is fine. You can use all of Rumazi.',
 };
 /** Tells them. A notice that is not stored takes nothing back: the score and the objection are there without it. */
 async function tell(sc: any, userId: string, matchId: string, notice: Notice, eventId?: string): Promise<void> {

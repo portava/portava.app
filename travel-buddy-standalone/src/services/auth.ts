@@ -127,7 +127,7 @@ export async function signUp(email: string, password: string, meta?: { name?: st
     return { userId: null, error: 'New sign-ups are temporarily closed. Please check back soon.' };
   }
   if (status.inviteOnly) {
-    return { userId: null, error: 'Portava is invite-only right now. You need an invite to create an account.' };
+    return { userId: null, error: 'Rumazi is invite-only right now. You need an invite to create an account.' };
   }
 
   let data: any, error: any;

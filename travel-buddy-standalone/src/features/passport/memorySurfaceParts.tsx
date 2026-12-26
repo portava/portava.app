@@ -39,8 +39,8 @@ export function errorCopy(error: MemorySurfaceError, message?: string): string {
   switch (error) {
     case 'network': return 'Check your connection and try again.';
     case 'unauthenticated': return 'Sign in again to see this.';
-    case 'not_configured': return 'This build is not connected to the Portava server.';
-    default: return message ?? 'Portava could not load this right now. Please try again.';
+    case 'not_configured': return 'This build is not connected to the Rumazi server.';
+    default: return message ?? 'Rumazi could not load this right now. Please try again.';
   }
 }
 

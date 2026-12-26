@@ -373,7 +373,7 @@ describe('§34 G222 — provider federation runs on the server, behind the datas
     const p = prov[0];
     assert.equal(p.type, 'entity');
     assert.equal(p.entityType, 'place');
-    assert.equal(p.entityId, undefined, 'a provider record is not a Portava entity — it carries no canonical id');
+    assert.equal(p.entityId, undefined, 'a provider record is not a Rumazi entity — it carries no canonical id');
     assert.equal(p.attribution, 'Powered by Foursquare');
     assert.equal(p.action?.type, 'set_structured_value');
     const place = p.structuredValue as any;
@@ -464,7 +464,7 @@ describe('§23 G153 — provider disagreement: the canonical record or a choice,
     });
     const a = (await serve(canonOnly.client, 'Sky36')).filter((s) => s.entityId === 'p-1');
     const b = await serve(both.client, 'Sky36');
-    assert.equal(providerRows(b).length, 0, 'the provider copy of a venue Portava has is not offered');
+    assert.equal(providerRows(b).length, 0, 'the provider copy of a venue Rumazi has is not offered');
     assert.deepEqual(b.filter((s) => s.entityId === 'p-1'), a, 'no provider value reached the canonical row');
   });
 
@@ -479,7 +479,7 @@ describe('§23 G153 — provider disagreement: the canonical record or a choice,
     const prov = providerRows(rows);
     assert.ok(canon, 'the canonical record is kept');
     assert.equal(prov.length, 1, 'and the uncertain provider record is a CHOICE, not dropped and not merged');
-    assert.match(prov[0].reason ?? '', /Portava/, 'the choice says why it is listed separately');
+    assert.match(prov[0].reason ?? '', /Rumazi/, 'the choice says why it is listed separately');
     assert.notEqual((prov[0].structuredValue as any).id, canon!.entityId);
   });
 

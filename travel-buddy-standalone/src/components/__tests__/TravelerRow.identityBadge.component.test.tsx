@@ -74,7 +74,7 @@ it('routes an own traveler row to Passport, without offering Follow', async () =
 });
 
 it.each([
-  { isOfficial: true, label: 'Portava Official' },
+  { isOfficial: true, label: 'Rumazi Official' },
   { isOfficial: false, label: 'Verified traveler' },
 ])('does not relabel the existing $label indicator as identity verification', async ({ isOfficial, label }) => {
   const ui = await render(<TravelerRow user={{ ...traveler, verified: true, isOfficial }} />);

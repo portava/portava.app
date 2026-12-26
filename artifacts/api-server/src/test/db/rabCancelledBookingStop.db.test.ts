@@ -206,7 +206,7 @@ describe("cancelling a Buddy booking ends its payment", { skip: !HAVE_DB }, () =
     clock(); await b.confirm(worker); await inDatabase(b, "cancelled_by_buddy"); await w.deliver(worker);
     for (const by of [worker, other, worker]) await sweep(by);
     const queue = await w.all<Json>("SELECT reporter_id=$2 AS theirs, category, status, details, admin_notes AS notes FROM public.rent_buddy_support_reports WHERE booking_id=$1", [b.booking, b.as.actorUserId]);
-    assert.deepEqual(queue.map((q) => [q["theirs"], q["category"], q["status"], q["details"]]), [[true, "refund_request", "open", "Added by Portava: this booking was cancelled, and money was taken for it."]]);
+    assert.deepEqual(queue.map((q) => [q["theirs"], q["category"], q["status"], q["details"]]), [[true, "refund_request", "open", "Added by Rumazi: this booking was cancelled, and money was taken for it."]]);
     assert.match(queue[0]!["notes"], /^Needs a decision: the time of the start of the booking is not known\. The Buddy cancelled it\./);
     assert.deepEqual([await said(b), await refunds(b), (await page())["request"]["progress"]], ["captured", [], "support"]);
   });

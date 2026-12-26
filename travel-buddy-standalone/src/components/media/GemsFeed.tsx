@@ -131,7 +131,7 @@ function GemsFeedForViewer({
         // Permission denied or GPS failed — revert to "All"
         setAreaMode('all');
         setGemsModeState({ areaMode: 'all' });
-        showAlert('Your location is not known', gps.granted ? 'Try "Near Me" again in a moment.' : 'Allow location for Portava in the settings of your phone to see gems near you.');
+        showAlert('Your location is not known', gps.granted ? 'Try "Near Me" again in a moment.' : 'Allow location for Rumazi in the settings of your phone to see gems near you.');
         return;
       }
       setUserLat(gps.lat);
