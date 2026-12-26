@@ -497,6 +497,190 @@ describe("reading: a generated image belongs to what it was made for", () => {
   });
 });
 
+/**
+ * One file can be used more than once: in two posts, sent to two chats, in an old
+ * story and a new one. Each use opens it for its own people, in whatever order the
+ * rows come. No two are combined, and what is wrong with the file closes it.
+ */
+describe("reading: every use of a file counts, and each for its own people", () => {
+  const path = `${OTHER}/photo.jpg`, file = `post-media/${path}`;
+  const TRIP = randomUUID();
+  let n = 0;
+  const later = () => new Date(Date.now() - hour + ++n * 1000).toISOString();
+  const post = (over = {}) => ({ id: randomUUID(), author_id: OTHER, visibility: "public", status: "active", post_status: "published", trip_id: null, deleted_at: null, media_urls: [file], created_at: later(), ...over });
+  const row = (post_id: string, over = {}) => ({ id: randomUUID(), post_id, storage_path: path, moderation_status: "approved", processing_status: "ready", deleted_at: null, ...over });
+  const message = (thread_id: string, over = {}) => ({ id: randomUUID(), thread_id, sender_id: OTHER, media_url: file, media_thumbnail_url: null, deleted_at: null, created_at: later(), ...over });
+  const seat = (thread_id: string, user_id: string, over = {}) => ({ thread_id, user_id, left_at: null, visible_from_at: null, ...over });
+  const story = (over = {}) => ({ id: randomUUID(), owner_id: OTHER, media_url: file, state: "active", visibility: "public", close_friends_only: false, expires_at: soon(), deleted_at: null, ...over });
+  const highlight = (over = {}) => ({ id: randomUUID(), owner_id: OTHER, media_url: file, visibility: "public", expires_at: soon(), deleted_at: null, archived_at: null, ...over });
+  const crew = (user: string) => ({ trip_id: TRIP, user_id: user, role: "member", status: "accepted" });
+  /** The same answer whichever of the rows comes first, also for a database that would give them in no order. */
+  const eitherWay = async (table: string, rows: any[], who: string, expected: boolean, what: string) => {
+    for (const order of [rows, [...rows].reverse()]) {
+      const stamps = order.map((r) => r.created_at).sort();
+      w.tables[table] = order.map((r, i) => (r.created_at ? { ...r, created_at: stamps[i] } : r));
+      assert.equal(await opens(who, file), expected, what);
+    }
+  };
+
+  it("posts: a private one, a deleted one or one of somebody else does not hide a public one", async () => {
+    await eitherWay("posts", [post({ visibility: "private" }), post()], VIEWER, true, "private and public");
+    await eitherWay("posts", [post({ deleted_at: past() }), post()], VIEWER, true, "deleted and public");
+    await eitherWay("posts", [post({ author_id: ME, visibility: "private" }), post()], VIEWER, true, "somebody else's and public");
+  });
+
+  it("posts: two that are not for this person open nothing together", async () => {
+    await eitherWay("posts", [post({ visibility: "private" }), post({ deleted_at: past() })], VIEWER, false, "a private one and a deleted public one");
+    await eitherWay("posts", [post({ visibility: "private" }), post({ author_id: ME })], VIEWER, false, "a private one and somebody else's public one");
+    w.tables.trip_members = [crew(VIEWER)];
+    await eitherWay("posts", [post({ visibility: "private" }), post({ visibility: "trip_only", trip_id: TRIP })], VIEWER, true, "control: the crew of the trip");
+    assert.equal(await opens(ADMIN, file), false);
+  });
+
+  it("posts: one that has a media row is judged by it alone, and does not close another post", async () => {
+    const shown = post(), other = post();
+    w.tables.media_assets = [{ id: "a", storage_bucket: "post-media", storage_path: path, owner_user_id: OTHER, moderation_status: "active", deleted_at: null }];
+    w.tables.media_attachments = [{ id: "x", media_asset_id: "a", entity_type: "post", entity_id: shown.id, visibility_override: "private" }];
+    w.tables.post_media = [row(shown.id)];
+    w.tables.posts = [shown];
+    assert.equal(await opens(VIEWER, file), false, "its photo is set to private");
+    await eitherWay("posts", [shown, other], VIEWER, true, "another post shows the same file");
+  });
+
+  it("posts: a photo that was taken out of a post does not come back through the post's old list", async () => {
+    const edited = post();
+    w.tables.posts = [edited];
+    assert.equal(await opens(VIEWER, file), true, "control");
+    const other = post({ visibility: "private" });
+    w.tables.post_media = [row(edited.id, { deleted_at: past() }), row(other.id)];
+    await eitherWay("posts", [edited, other], VIEWER, false, "the other post that still has it is private");
+    await eitherWay("posts", [edited, { ...other, visibility: "public" }], VIEWER, true, "and shows it when it is not");
+  });
+
+  it("chats: the one this person is in counts, wherever else the file was sent", async () => {
+    w.tables.message_thread_members = [seat("a", ADMIN), seat("b", VIEWER)];
+    await eitherWay("messages", [message("a"), message("b")], VIEWER, true, "in b");
+    await eitherWay("messages", [message("a"), message("b")], ME, false, "in neither");
+    await eitherWay("messages", [message("b", { sender_id: ME }), message("a")], VIEWER, false, "their chat has it only from somebody whose file it is not");
+    await eitherWay("messages", [message("a"), message("b", { deleted_at: past() })], VIEWER, false, "deleted in their chat");
+    w.tables.message_thread_members = [seat("a", ADMIN), seat("b", VIEWER, { left_at: past() })];
+    await eitherWay("messages", [message("a"), message("b")], VIEWER, false, "left b");
+  });
+
+  it("chats: each message keeps the time from which its own chat may be read", async () => {
+    flag("telegraph_history_bound_enabled");
+    const early = "2026-01-01T00:00:00Z", joined = "2026-02-01T00:00:00Z", after = "2026-03-01T00:00:00Z";
+    const at = (thread: string, created_at: string) => ({ ...message(thread), created_at });
+    w.tables.message_thread_members = [seat("a", ADMIN), seat("b", VIEWER, { visible_from_at: joined })];
+    for (const [rows, expected] of [[[at("a", after), at("b", early)], false], [[at("b", early), at("b", after)], true], [[at("a", early), at("b", after)], true]] as const) {
+      for (const order of [rows, [...rows].reverse()]) {
+        w.tables.messages = [...order];
+        assert.equal(await opens(VIEWER, file), expected, JSON.stringify(order.map((m) => [m.thread_id, m.created_at])));
+      }
+    }
+  });
+
+  it("chats: a place in a circle's chat across a block opens nothing, and an ordinary chat still does", async () => {
+    w.tables.message_threads = [{ id: "circle", thread_type: "circle", circle_owner_id: ME }, { id: "b", thread_type: "group", circle_owner_id: null }];
+    w.tables.blocks = [{ id: "1", blocker_id: ME, blocked_id: VIEWER }];
+    w.tables.message_thread_members = [seat("circle", VIEWER)];
+    await eitherWay("messages", [message("circle"), message("a")], VIEWER, false, "across the block");
+    w.tables.message_thread_members = [seat("circle", VIEWER), seat("b", VIEWER)];
+    await eitherWay("messages", [message("circle"), message("b")], VIEWER, true, "and in an ordinary chat");
+  });
+
+  it("stories: an old one does not hide the one that runs, and lends it nobody", async () => {
+    const over = [{ state: "expired", expires_at: past() }, { expires_at: past() }, { state: "deleted" }, { state: "saved", expires_at: past() }];
+    for (const old of over) {
+      await eitherWay("stories", [story(old), story()], VIEWER, true, `${JSON.stringify(old)} and a running one`);
+      await eitherWay("stories", [story(old), story({ visibility: "close_friends" })], VIEWER, false, `${JSON.stringify(old)}, public, and a running one for close friends`);
+    }
+  });
+
+  it("stories: of two that run, the one for this person opens it", async () => {
+    await eitherWay("stories", [story({ visibility: "close_friends" }), story()], VIEWER, true, "close friends and public");
+    await eitherWay("stories", [story({ hidden_user_ids: [VIEWER] }), story()], VIEWER, true, "hidden from this person and public");
+    await eitherWay("stories", [story({ hidden_user_ids: [VIEWER] }), story({ visibility: "close_friends" })], VIEWER, false, "neither");
+    w.tables.close_friends = [{ owner_id: OTHER, friend_user_id: VIEWER }];
+    await eitherWay("stories", [story({ hidden_user_ids: [VIEWER] }), story({ visibility: "close_friends" })], VIEWER, true, "a close friend");
+  });
+
+  it("stories: one that a moderator took down closes the file for every story and highlight", async () => {
+    await eitherWay("stories", [story({ state: "removed" }), story()], VIEWER, false, "with a running one");
+    w.tables.highlights = [highlight()];
+    w.tables.posts = [post({ visibility: "private" })];
+    assert.equal(await opens(VIEWER, file), false, "a private post in front of it does not open the way to the highlight");
+    w.tables.stories = [];
+    assert.equal(await opens(VIEWER, file), true, "control");
+  });
+
+  it("different uses: one that is not for this person does not close what another shows", async () => {
+    const shows: Record<string, () => void> = {
+      "a post": () => { w.tables.posts = [...(w.tables.posts ?? []), post()]; },
+      "a chat": () => { w.tables.messages = [...(w.tables.messages ?? []), message("b")]; w.tables.message_thread_members = [seat("a", ADMIN), seat("b", VIEWER)]; },
+      "a story": () => { w.tables.stories = [...(w.tables.stories ?? []), story()]; },
+      "a highlight": () => { w.tables.highlights = [highlight()]; },
+      "a trip's cover": () => { w.tables.trips = [{ id: TRIP, owner_id: OTHER, cover_url: file, created_at: "2026-01-01" }]; w.tables.trip_members = [crew(VIEWER)]; },
+    };
+    const refuses: Record<string, () => void> = {
+      "a private post": () => { w.tables.posts = [post({ visibility: "private" })]; },
+      "a private post with a media row": () => { const own = post({ visibility: "private" }); w.tables.posts = [own]; w.tables.post_media = [row(own.id)]; },
+      "a chat with others": () => { w.tables.messages = [message("a")]; w.tables.message_thread_members = [seat("a", ADMIN)]; },
+      "a story for close friends": () => { w.tables.stories = [story({ visibility: "close_friends" })]; },
+    };
+    for (const [no, close] of Object.entries(refuses)) for (const [yes, show] of Object.entries(shows)) {
+      for (const t of ["posts", "post_media", "messages", "message_thread_members", "stories", "highlights", "trips", "trip_members"]) w.tables[t] = [];
+      close();
+      assert.equal(await opens(VIEWER, file), false, `control: ${no}`);
+      show();
+      // A story leaves its file to a highlight or a memory only, and not to a cover (decide(), 3d).
+      assert.equal(await opens(VIEWER, file), !(no === "a story for close friends" && yes === "a trip's cover"), `${no}, and ${yes}`);
+      assert.equal(await opens(ME, file), ["a post", "a story", "a highlight"].includes(yes), `${no}, and ${yes}: somebody in neither the chat nor the trip`);
+    }
+  });
+
+  it("a post that was deleted or taken down closes the file, unless another post shows it", async () => {
+    const gone: Record<string, any> = { deleted: { deleted_at: past() }, "taken down": { status: "removed" } };
+    for (const [what, over] of Object.entries(gone)) for (const withRow of [false, true]) {
+      const old = post(over), up = post(), kept = post({ visibility: "private" });
+      const rows = (...posts: any[]) => { w.tables.post_media = withRow ? posts.map((x) => row(x.id)) : []; };
+      Object.assign(w.tables, { messages: [message("b")], message_thread_members: [seat("b", VIEWER)], stories: [story()], highlights: [highlight()] });
+      rows(old, kept);
+      await eitherWay("posts", [old, kept], VIEWER, false, `${what}, ${withRow}: neither a chat, a story nor a highlight brings it back`);
+      rows(kept);
+      w.tables.posts = [kept];
+      assert.equal(await opens(VIEWER, file), true, "control: without that post they show it");
+      Object.assign(w.tables, { messages: [], stories: [], highlights: [] });
+      rows(old, up);
+      await eitherWay("posts", [old, up], VIEWER, true, `${what}, ${withRow}: another post shows it`);
+    }
+  });
+
+  it("the owner keeps a file that one live thing of theirs still uses", async () => {
+    const gone = { state: "deleted", deleted_at: "2020-01-01T00:00:00Z", expires_at: "2020-01-01T00:00:00Z" };
+    w.tables.stories = [story(gone)];
+    assert.equal(await opens(OTHER, file), false, "control: deleted for good");
+    w.tables.posts = [post({ visibility: "private" })];
+    assert.equal(await opens(OTHER, file), true, "their own private post");
+    w.tables.posts = [];
+    await eitherWay("stories", [story(gone), story({ state: "expired", expires_at: past() })], OTHER, true, "a story in their archive");
+  });
+
+  it("a lookup that failed opens nothing, and does not close what another lookup shows", async () => {
+    const failed = { code: "57014", message: "timeout" };
+    w.tables.posts = [post()];
+    w.readErrors.posts = failed;
+    assert.equal(await opens(VIEWER, file), false, "posts");
+    w.tables.stories = [story()];
+    assert.equal(await opens(VIEWER, file), true, "a story that can be read");
+    delete w.readErrors.posts;
+    Object.assign(w.tables, { posts: [], stories: [], messages: [message("b")], message_thread_members: [seat("b", VIEWER)] });
+    assert.equal(await opens(VIEWER, file), true, "control");
+    w.readErrors.message_thread_members = failed;
+    assert.equal(await opens(VIEWER, file), false, "who is in the chat");
+  });
+});
+
 describe("how long a link may live", () => {
   const file = `post-media/${OTHER}/photo.jpg`;
   const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
