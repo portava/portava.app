@@ -1,4 +1,4 @@
-/** What the page of waiting posts says about each post, and what it offers. "Make private" itself: pendingPosts.makePrivate.component.test.tsx. */
+/** What the page of waiting posts says about each of them, and what its author can do. */
 import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 import PendingPosts from '../pending-posts.tsx';

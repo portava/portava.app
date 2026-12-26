@@ -206,7 +206,7 @@ router.post(
 
     if (decision.provenance === "COPIED_ATTACHMENT") {
       try {
-        const result = await copyForwardAttachments(getServiceClient(boundedServiceFetch()) ?? sc, { source, targetThreadId: threadId, actorId: user.id, requestId: parsed.data.requestId });
+        const result = await copyForwardAttachments(getServiceClient(boundedServiceFetch(300_000, 30_000, fetch, 120_000)), { source, targetThreadId: threadId, actorId: user.id, requestId: parsed.data.requestId, cleanupClient: () => getServiceClient(boundedServiceFetch(60_000)) }); // 120 s for one file: 100 MB, at 1 MB a second
         res.status(result.replay ? 200 : 201).json({ id: result.messageId, threadId, senderId: user.id,
           createdAt: result.createdAt, msgType: decision.msgType, subtype: null,
           forwarded: { provenance: "COPIED_ATTACHMENT" }, contentCapability: result.capability });

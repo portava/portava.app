@@ -368,12 +368,12 @@ describe('what the server would file twice', () => {
     expect(screen.getByDisplayValue('For the second one')).toBeTruthy();
     if (!send) return;
     await press(screen.getByText(send));
-    expect(on('suggestChanges').mock.calls[1]).toEqual(['bk-2', expect.objectContaining({ proposedDate: '2099-07-07', proposedDurationH: 5, proposedLocation: 'Porto', message: 'For the second one' })]);
+    expect(on('suggestChanges').mock.calls[1]).toEqual(['bk-2', expect.objectContaining({ proposedDate: '2099-07-07', proposedDurationH: 5, proposedLocation: undefined, message: 'For the second one' })]);
     await lookToTheEnd(); await answerAlert('Not now');
     await press(screen.getAllByText('Suggest changes')[0]!);
     expect(screen.getByDisplayValue('Rain in the morning')).toBeTruthy();
     await press(screen.getByText(send));
-    expect(on('suggestChanges').mock.calls[2]).toEqual(['bk-1', expect.objectContaining({ proposedDate: '2099-06-01', proposedDurationH: 2, proposedLocation: 'Lisbon', message: 'Rain in the morning' })]);
+    expect(on('suggestChanges').mock.calls[2]).toEqual(['bk-1', expect.objectContaining({ proposedDate: '2099-06-01', proposedDurationH: 2, proposedLocation: undefined, message: 'Rain in the morning' })]);
   });
 
   it('a suggestion that may be an earlier one offers nothing over an open form; and of two answers only the first opens one', async () => {

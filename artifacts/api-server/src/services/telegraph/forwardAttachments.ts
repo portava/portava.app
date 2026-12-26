@@ -12,7 +12,7 @@ import { logger } from '../../lib/logger.js';
 /** Every source read is authorized before downloading; no external URL fetches.
  * Paths are journaled before upload and the SQL commit rechecks the source and
  * audience after processing. An uncertain commit leaves its journal intact. */
-export async function copyForwardAttachments(sc: any, input: { source: ForwardSource; targetThreadId: string; actorId: string; requestId?: string }) {
+export async function copyForwardAttachments(sc: any, input: { source: ForwardSource; targetThreadId: string; actorId: string; requestId?: string; /** For tidying up after a copy that failed. Its time limit starts then: the one of `sc` may be what ended the copy. */ cleanupClient?: () => any }) {
   const attachments = forwardAttachmentsOf(input.source);
   if (!attachments?.length) throw new Error('attachment_unavailable');
   const gate=await guardUploadRequest(sc,input.actorId);
@@ -88,10 +88,11 @@ export async function copyForwardAttachments(sc: any, input: { source: ForwardSo
     // Retain its inaccessible paths until the delayed sweep; never orphan them.
     if(!commitStarted&&!uploadUncertain){
       try {
-        const removed=await bucket.remove(prep.data.paths);
+        const own=input.cleanupClient?.()??sc;
+        const removed=await own.storage.from('post-media').remove(prep.data.paths);
         if(removed.error)logger.warn({err:removed.error,jobId:id},'Forward media cleanup deferred; journal retained');
         else {
-          const deleted=await sc.from('telegraph_forward_media_jobs').delete().eq('id',id).eq('state','preparing');
+          const deleted=await own.from('telegraph_forward_media_jobs').delete().eq('id',id).eq('state','preparing');
           if(deleted.error)logger.warn({err:deleted.error,jobId:id},'Forward media cleanup journal deletion failed; retry remains scheduled');
         }
       } catch(cleanupError) { logger.warn({err:cleanupError,jobId:id},'Forward media cleanup failed; journal retained'); }

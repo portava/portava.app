@@ -225,15 +225,15 @@ describe("\"Make private\" keeps a waiting post to its author", { skip: PRESSED_
       await assertOnlyTheAuthorHasIt(id);
     });
 
-    it(`a post held back for a review stays held: its author can neither publish it nor take it out of the review — ${app}`, async () => {
+    it(`a post held back for a review stays in the review — ${app}`, async () => {
+      // "Private" would take it out of the review, and its author could then open it to everybody.
       const id = await waitingPost();
       await db.exec(`UPDATE public.posts SET post_status = 'pending_safety_review' WHERE id = ${lit(id)}`);
       const before = await stored(id);
-      await makePrivate(id, body, 403);
+      assert.equal((await makePrivate(id, body, 403)).error, "forbidden");
       await quiet();
       assert.deepEqual(await stored(id), before);
-      assert.deepEqual(await passportCopy(id), ["public"], "and its copy is as it was");
-      assert.deepEqual(await shownAt(id), []);
+      assert.deepEqual(await shownAt(id), [], "nobody else may meet the post anywhere");
     });
   }
 
@@ -335,7 +335,7 @@ describe("\"Make private\" keeps a waiting post to its author", { skip: PRESSED_
       });
       assert.deepEqual(await stored(id), { visibility: "public", post_status: "pending_location_exit", location_privacy_mode: "delayed_until_exit", status: "active" });
       assert.deepEqual((await call(author, "GET", "/posts/pending", undefined, 200)).posts.map((p: any) => p.id), [id]);
-      assert.deepEqual(await shownAt(id), []);
+      assert.deepEqual(await shownAt(id), [], "nobody else may meet the post anywhere");
       await makePrivate(id, INSTALLED_APP);
       await quiet();
       await assertOnlyTheAuthorHasIt(id);

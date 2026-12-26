@@ -118,6 +118,13 @@ describe('My sessions', () => {
     expect(await findByText("You're not a buddy yet", {}, { timeout: 5000 })).toBeTruthy();
   });
 
+  it('names the meeting place, and the city only while there is none', async () => {
+    mockList.mockResolvedValue({ ok: true, data: [{ ...session('bk-1', 'scheduled'), meetingPlace: 'Rossio, by the fountain' }, session('bk-2', 'scheduled')] });
+    const { findByText, getByText } = await render(<BuddySessions />);
+    expect(await findByText(/Rossio, by the fountain · 2h/)).toBeTruthy();
+    expect(getByText(/Lisbon · 2h/)).toBeTruthy();
+  });
+
   it('a true empty says so', async () => {
     mockList.mockResolvedValue({ ok: true, data: [] });
     const { findByText } = await render(<BuddySessions />);

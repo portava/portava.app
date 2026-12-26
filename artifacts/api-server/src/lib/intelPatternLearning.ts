@@ -36,16 +36,21 @@ export type PatternKind = (typeof PATTERN_KINDS)[number];
  * kind's minimum applies to (and which count becomes the row's cohort_size the DB
  * CHECK re-verifies): "independent qualifying visits" (distinct actor×date) vs raw
  * report count.
+ *
+ * `minContributors` is the readers' k-anonymity floor for every kind (the proposed
+ * intel_pattern_min_contributors.sql holds the table to it): below it nothing would be shown, and a stored row
+ * outlives the accounts behind it.
  */
+const MIN_CONTRIBUTORS = PRIVACY_THRESHOLD_V1.minUniqueActors;
 export const PATTERN_MINIMUMS: Record<
   PatternKind,
   { cohortMetric: "independent_visits" | "reports"; minCohort: number; minDates: number; minContributors: number; windowDays: number }
 > = {
-  typical_crowd_by_weekday_hour: { cohortMetric: "independent_visits", minCohort: 8,  minDates: 4, minContributors: 0, windowDays: 120 },
-  peak_arrival_time:             { cohortMetric: "independent_visits", minCohort: 12, minDates: 6, minContributors: 0, windowDays: 180 },
-  typical_crowd_mix:             { cohortMetric: "reports",            minCohort: 15, minDates: 0, minContributors: 5, windowDays: 120 },
-  recurring_queue:               { cohortMetric: "independent_visits", minCohort: 10, minDates: 5, minContributors: 0, windowDays: 90 },
-  venue_to_venue_movement:       { cohortMetric: "independent_visits", minCohort: PRIVACY_THRESHOLD_V1.minUniqueActors, minDates: 4, minContributors: PRIVACY_THRESHOLD_V1.minUniqueActors, windowDays: 120 },
+  typical_crowd_by_weekday_hour: { cohortMetric: "independent_visits", minCohort: 8,  minDates: 4, minContributors: MIN_CONTRIBUTORS, windowDays: 120 },
+  peak_arrival_time:             { cohortMetric: "independent_visits", minCohort: 12, minDates: 6, minContributors: MIN_CONTRIBUTORS, windowDays: 180 },
+  typical_crowd_mix:             { cohortMetric: "reports",            minCohort: 15, minDates: 0, minContributors: MIN_CONTRIBUTORS, windowDays: 120 },
+  recurring_queue:               { cohortMetric: "independent_visits", minCohort: 10, minDates: 5, minContributors: MIN_CONTRIBUTORS, windowDays: 90 },
+  venue_to_venue_movement:       { cohortMetric: "independent_visits", minCohort: MIN_CONTRIBUTORS, minDates: 4, minContributors: MIN_CONTRIBUTORS, windowDays: 120 },
 };
 
 /** Which observation claim_type feeds which OBSERVATION-derived pattern kind. */
@@ -61,6 +66,7 @@ export interface FinalizedObservation {
   claimType: string;
   value: unknown;
   observedAt: string; // ISO
+  /** The PERSON — never the stored contributor id, which changes every 7 days (lib/intelConsent.readContributorPersons). */
   actorId?: string | null;
   groupKey?: string | null;
 }
@@ -366,6 +372,17 @@ function ts(iso: string): number {
  * direction (do not re-serve, do not re-write).
  */
 export function currentlyServedPatterns(rows: readonly StoredPatternRow[]): ExistingPattern[] {
+  const out: ExistingPattern[] = [];
+  for (const r of newestPerScope(rows)) {
+    if (r.isInvalidation) continue; // already retired — nothing to retire again
+    const { isInvalidation: _drop, ...pattern } = r;
+    out.push(pattern);
+  }
+  return out;
+}
+
+/** The newest row of every scope, tombstones included: all that the rows before it can still decide. */
+export function newestPerScope(rows: readonly StoredPatternRow[]): StoredPatternRow[] {
   const latest = new Map<string, StoredPatternRow>();
   for (const r of rows) {
     const key = servedKey(r);
@@ -374,13 +391,53 @@ export function currentlyServedPatterns(rows: readonly StoredPatternRow[]): Exis
     const dt = ts(r.computedAt) - ts(prev.computedAt);
     if (dt > 0 || (dt === 0 && r.isInvalidation && !prev.isInvalidation)) latest.set(key, r);
   }
-  const out: ExistingPattern[] = [];
-  for (const r of latest.values()) {
-    if (r.isInvalidation) continue; // already retired — nothing to retire again
-    const { isInvalidation: _drop, ...pattern } = r;
-    out.push(pattern);
-  }
-  return out;
+  return [...latest.values()];
+}
+
+/** The kinds this core derives, and so the only ones whose absence from a pass means anything. */
+const DERIVED_KINDS: ReadonlySet<string> = new Set(Object.values(CLAIM_TYPE_PATTERN_KIND));
+
+/**
+ * Tombstones for the served patterns that no longer qualify.
+ *
+ * A pass derives every pattern anew from the whole window. A served pattern it
+ * did not derive again has lost its evidence: visits left the window, or people
+ * withdrew their consent or deleted their account. A bucket below its minimum
+ * yields nothing, so without a tombstone the old row stays the newest one of its
+ * scope and keeps being served.
+ *
+ * ONLY FOR A PASS THAT READ EVERYTHING. On a partial read "not derived" means
+ * "not seen", and this would withdraw patterns that are fine.
+ */
+export function deriveLapsed(
+  current: readonly ExistingPattern[],
+  derived: readonly DerivedPattern[],
+): InvalidationTombstone[] {
+  const stillQualifies = new Set(derived.map(servedKey));
+  return current
+    .filter((p) => DERIVED_KINDS.has(p.patternKind) && !stillQualifies.has(servedKey(p)))
+    .map((p) => ({
+      subjectId: p.subjectId,
+      zoneId: p.zoneId,
+      claimFamily: p.claimFamily,
+      patternKind: p.patternKind,
+      timeBand: p.timeBand,
+      dow: p.dow,
+      supersedesId: p.id,
+      reason: "no_longer_qualifies",
+    }));
+}
+
+/**
+ * Has this stored row's rolling window passed? It then describes nothing that
+ * can still be inside the window, whatever the job did or did not write since.
+ * Both readers leave such a row out. A row without a usable date or window
+ * counts as passed.
+ */
+export function patternWindowPassed(row: { computed_at?: unknown; window_days?: unknown }, nowMs: number): boolean {
+  const computedMs = Date.parse(String(row.computed_at));
+  const windowDays = typeof row.window_days === "number" ? row.window_days : 0;
+  return !(computedMs + windowDays * 24 * 60 * 60 * 1000 > nowMs);
 }
 
 /** Scope keys (subject|zone|family) of derived patterns — for `deriveInvalidations`. */

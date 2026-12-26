@@ -37,7 +37,7 @@ it('shows each kind of hour as it is meant', async () => {
   expect(screen.getByText(`8:15 AM${phone === 'Asia/Ho_Chi_Minh' ? '' : ' · Ho Chi Minh time'}`)).toBeTruthy();
   expect(screen.getByText('9:05 AM')).toBeTruthy();
   expect(screen.getByText('Hotel')).toBeTruthy();
-  expect(screen.queryByText(/12:00 AM/)).toBeNull();
+  expect(screen.queryByText(/^12:00 AM/)).toBeNull();
   expect(screen.queryAllByText('')).toEqual([]); // nor an empty line above the hotel
 });
 

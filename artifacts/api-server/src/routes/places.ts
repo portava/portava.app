@@ -21,7 +21,7 @@ import {
   makeConfidence,
   CANT_VERIFY_NOTE,
 } from "../lib/liveIntelligence";
-import { normalizeLocationName } from "../lib/canonicalLocations";
+import { normalizeLocationName } from "../lib/canonicalLocations"; import { roundToTownPrecision } from "../lib/phonePosition";
 import { logger as rootLogger } from "../lib/logger";
 import { classifyApiKey, apiKeyFailureReason, apiKeyFailureMessage } from "../lib/apiKeyState";
 import { newApiErrorReason } from "../lib/googlePlacesReason";
@@ -1423,7 +1423,7 @@ router.get("/places/reverse", async (req, res) => {
       return;
     }
     const place = {
-      id: `reverse-${lat.toFixed(4)}-${lng.toFixed(4)}`,
+      id: `reverse-${roundToTownPrecision(lat).toFixed(2)}-${roundToTownPrecision(lng).toFixed(2)}`, // the id spells out the position too
       type: "city" as const,
       name: result.city ?? result.country ?? "Unknown",
       displayName: [result.city, result.country].filter(Boolean).join(", "),
@@ -1432,8 +1432,8 @@ router.get("/places/reverse", async (req, res) => {
       region: null,
       city: result.city ?? null,
       district: result.district ?? null,
-      lat,
-      lng,
+      lat: roundToTownPrecision(lat), // the caller's own position: about 1 km is enough to say which town, and the app
+      lng: roundToTownPrecision(lng), // passes this place on to POST /locations/resolve, whose list is served to everybody
       timezone: timezoneForCoords(lat, lng),
       source: "nominatim" as const,
     };

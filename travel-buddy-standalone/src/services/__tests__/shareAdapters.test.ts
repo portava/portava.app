@@ -252,6 +252,10 @@ describe('C: postcard resolves to its post', () => {
     assert.deepEqual(e.location, { city: 'Banaue', country: 'Philippines', name: 'Batad Rice Terraces' });
   });
 
+  it('hands over the poster of a video postcard, never the video file', () => {
+    assert.equal(toShareablePostcard({ ...postcard, mediaUrl: 'post-media/u-1/clip.mov' }).imageUrl, 'post-media/u-1/clip.mov.poster.jpg');
+  });
+
   it('carries a creator only when one is supplied', () => {
     assert.equal(toShareablePostcard(postcard).creator, null);
     const withCreator = toShareablePostcard(postcard, {

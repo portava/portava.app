@@ -6,7 +6,8 @@
  * ====================
  * When an appeal is upheld but the restoration has not happened — the row was
  * DELETED and the INSERT is refused for now (trip: a full crew, ruled 2026-10-12;
- * or nothing restorable on the ledger) or undecided (event RSVPs) — the appeal
+ * or nothing restorable on the ledger) or undecided (event RSVPs), or the event
+ * could not be put back (eventRestoration.ts) — the appeal
  * still reaches `approved` and `resolveAppeal` answers `restore_requires_policy`
  * with `restored: false`. Routes/appeals.ts logs that loudly.
  *
@@ -35,8 +36,16 @@
  *
  * So this reads ground truth, and it reaches the same verdict through the SAME
  * pure classifiers `resolveAppeal` uses (`classifyTripMembershipRestoration`,
- * `classifyEventMembershipRestoration`) — one judgement, two callers, no drift.
- * An entry leaves this queue only when the row it is about actually exists.
+ * `classifyEventMembershipRestoration`, `classifyEventRestoration`) — one judgement,
+ * two callers, no drift. An entry leaves this queue only when the row it is about
+ * actually exists, or, for an event, when a restore of it is on record.
+ *
+ * An event that nothing can restore (it is deleted, or nothing on record explains
+ * how it was cancelled) would stay for good. It leaves when an administrator has
+ * recorded in the moderation log what they found (owedEvents.ts; ruling of the
+ * owner, 2026-12-25). That is no ledger either. Nothing writes it when a restoration
+ * is deferred, so a missing row never hides a debt. It says only that somebody
+ * looked, about this one appeal, which no later change of the event makes untrue.
  *
  * FAIL-CLOSED
  * ===========
@@ -51,18 +60,20 @@
  */
 
 import {
-  MEMBERSHIP_RESTORE_TARGET_TYPES,
+  RESTORATION_OWED_TARGET_TYPES,
   classifyTripMembershipRestoration,
   classifyEventMembershipRestoration,
   restorationRetryPath,
   type RestorationOwed,
 } from "./resolveAppeal.js";
+import type { LaterDecision } from "./eventRestoration.js";
+import { readOwedEvents, type OwedEvent, type WayToClose } from "./owedEvents.js"; // classifyEventRestoration, and how an owed event is cleared
 
 /** One restoration that was promised by an approved appeal and never performed. */
 export interface PendingRestoration {
   appealId: string;
   appellantId: string;
-  /** 'trip_membership' | 'event_membership'. */
+  /** 'trip_membership' | 'event_membership' | 'event'. */
   targetType: string;
   /** trip id or event id, per targetType. */
   targetId: string;
@@ -81,17 +92,22 @@ export interface PendingRestoration {
    * The operator's re-drive (owner ruling 2026-10-12), where one exists: an
    * upheld trip_membership appeal whose restore is pending (a full crew, or one
    * deferred before ADMIN_RESTORE_PARTICIPANT was wired) is re-attempted by
-   * POST /api/appeals/:id/restoration/retry, which re-runs every check. null for
-   * event_membership: no command restores an RSVP.
+   * POST /api/appeals/:id/restoration/retry, which re-runs every check. For an
+   * event it takes back a moderator's recorded decision from before the appeal, and
+   * is null where there is none. null for event_membership: no command restores an RSVP.
    */
   retry: { method: "POST"; path: string } | null;
+  /** event only, where nothing can be restored: an administrator records what they found, and that clears the entry. */
+  close: WayToClose | null;
+  /** event only: a moderator's decision from after the appeal. It stands, so there is no `retry`. */
+  laterDecision: LaterDecision | null;
 }
 
 export interface PendingRestorationsPage {
   ok: true;
   pending: PendingRestoration[];
   /**
-   * How many approved membership appeals this page examined. `pending.length`
+   * How many approved appeals of these types this page examined. `pending.length`
    * smaller than `scanned` means the rest were genuinely restored or never
    * needed restoring — not that they were skipped.
    */
@@ -128,8 +144,8 @@ function pairKey(a: string, b: string): string {
 /**
  * List the restorations an approved appeal owes and the database does not show.
  *
- * Three reads, never one per appeal: the approved membership appeals, then one
- * membership lookup per table using `.in()` over the ids in the page. The
+ * Never one read per appeal: the approved appeals that can owe something, then one
+ * lookup per table using `.in()` over the ids in the page. For the memberships the
  * `.in()` pair is a superset (every trip in the page × every user in the page),
  * so matches are re-checked as exact (trip_id, user_id) pairs in memory before
  * a row is allowed to remove an appeal from the queue. Loosening that to "some
@@ -146,7 +162,7 @@ export async function listPendingRestorations(
     .from("appeals")
     .select(APPEAL_COLUMNS)
     .eq("state", "approved")
-    .in("target_type", [...MEMBERSHIP_RESTORE_TARGET_TYPES])
+    .in("target_type", [...RESTORATION_OWED_TARGET_TYPES])
     .order("updated_at", { ascending: true })
     .range(offset, offset + limit - 1);
 
@@ -197,11 +213,21 @@ export async function listPendingRestorations(
     }
   }
 
+  // ── events and their moderation ──────────────────────────────────────────
+  const moderated = appeals.filter((a) => a.target_type === "event");
+  let events = new Map<string, OwedEvent>();
+  if (moderated.length > 0) {
+    const read = await readOwedEvents(sc, moderated);
+    if (!read.ok) return read;
+    events = read.byAppeal;
+  }
+
   const pending: PendingRestoration[] = [];
   for (const a of appeals) {
     const key = pairKey(a.target_id, a.appellant_id);
-    const classified =
-      a.target_type === "trip_membership"
+    const event = events.get(a.id);
+    const classified = event ? event.verdict
+      : a.target_type === "trip_membership"
         ? classifyTripMembershipRestoration(tripMembers.get(key) ?? null, a.id)
         : classifyEventMembershipRestoration(eventRsvps.get(key) ?? null);
 
@@ -218,7 +244,9 @@ export async function listPendingRestorations(
       reason:          owed.reason,
       requiredCommand: owed.requiredCommand,
       blockedOn:       owed.blockedOn,
-      retry:           a.target_type === "trip_membership" && owed.requiredCommand ? { method: "POST", path: restorationRetryPath(a.id) } : null,
+      retry:           event?.restore || (a.target_type === "trip_membership" && owed.requiredCommand) ? { method: "POST", path: restorationRetryPath(a.id) } : null,
+      close:           event?.close ?? null,
+      laterDecision:   event?.laterDecision ?? null,
     });
   }
 
