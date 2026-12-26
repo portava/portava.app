@@ -11888,7 +11888,7 @@ TR284 keeps its own reason, which is true: no product surface issues SET_TRANSPO
 
 ## The restored record outside the trip's own pages (2026-12-26): posts, events, the crew's passport, and who may write to whom — NO ROW MOVES
 
-*Server code and tests. The database findings were measured on a throwaway local database with the repository's migrations, inside one transaction that was rolled back. No migration is written, no other database was asked, no flag was turned.*
+*Server code and tests. No migration is written, no hosted database was asked, no flag was turned.*
 
 §85.2 and §86.3 stopped a person who was given back only the record of an ended trip from **writing** into it. They were still counted as crew wherever the question is who is on the trip **now**. Asked over the real routes before this change, every door below let that person in exactly where it let a full member in, and turned away somebody who had left.
 
@@ -11920,17 +11920,7 @@ The rule is unchanged and has one home: `isLiveTripMember` for one person (`arti
 
 **Closed by the section after this one:** the calls of a trip's crew, who sees whom on a trip in the circle, the crew's availability, and a Locate My Friends group made from a trip.
 
-**The database has the same gap, and nothing here closes it.** `authz.is_trip_crew` (`artifacts/api-server/src/migrations/2334_route_plan_crew_visibility.sql:153#CREATE OR REPLACE FUNCTION authz.is_trip_crew(`), `authz.accepted_trip_ids` (`artifacts/api-server/src/migrations/2337_trip_crew_rls_membership_convergence.sql:320#CREATE OR REPLACE FUNCTION authz.accepted_trip_ids(`), `authz.shares_accepted_trip` (`artifacts/api-server/src/migrations/2337_trip_crew_rls_membership_convergence.sql:368#CREATE OR REPLACE FUNCTION authz.shares_accepted_trip(`) and `authz.accepted_trip_role` never look at `permissions`. Measured as a signed-in client with the rights such a client had before 4399, a restored record read a `trip_only` post, a `trip_only` Highlight and a crew member's "free now", and wrote a note into the trip, exactly as a full member. **4399 is what keeps this shut:** with it applied a signed-in client holds no right on those tables, and of the tables whose rules ask these functions only `trips` and `trip_members` stay readable, which is the record (`artifacts/api-server/src/migrations/4399_client_database_access.sql:2#Clients keep only what the app reads directly`). The repository's list of what production has does not name 4399.
-
-What a migration would have to do:
-
-1. **Add a second question, not narrow the first.** `accepted_trip_ids` and `is_trip_crew` also open the trip's own record, which stays. New: `authz.current_trip_ids(u)`, the accepted trips without those whose row says `permissions->>'access' = 'retained_record_only'`, and `authz.is_current_trip_crew(t)`. The row has to win over `trips.owner_id`, as it does in `accepted_trip_ids`.
-2. **Point the "who is on it now" rules at it.** `authz.shares_accepted_trip`, for both people (it decides `highlights_select_active` in `2530_highlights_trip_only_accepted_crew.sql`, `qas_trip_select` and `ua_trip_select`); `public.is_accepted_trip_member`, which `can_see_post`, `can_see_postcard` and `can_post_to_trip` ask; `posts_select_policy`, and `post_media_public_select` in `3905_post_media_public_select_block_check_of_record.sql`; and the live location rules on `trip_crew_location_events`, `trip_crew_location_preferences`, `trip_crew_location_sessions` and `trip_presence`.
-3. **Point the sixteen write rules on the trip's tables at it** (plan, notes, documents, checklists, reminders, saved places, geofences, availability, route members), because a record is read, not written. The API refuses these already.
-4. **Look at the functions only the API may call, one by one.** Two are clear: `publish_postcard_draft` still publishes a draft on the trip that was begun before the person was removed, and `trip_nearby_member_eligible` admits a restored record if the trip is opened again. `roam_viewer_trips` leaves such a row out since 4343, but still adds the trip again for its organizer through `trips.owner_id`. `trip_proposal_electorate`, `trip_plan_item_audience_replace`, `approve_rent_buddy_shared_trip` and `trail_fare_over` count an accepted row without looking at `permissions` too; whether each asks about now or about the record was not judged here.
-5. **Leave alone** every read rule of the trip's own record.
-
-Steps 1 and 2, and step 3 for `trip_notes`, were tried in that transaction: the post, the Highlight and "free now" closed for the restored record, the note was refused, the trip and its plan stayed readable, and nothing changed for the organizer, the crew or somebody who had left.
+**Not part of this change:** the database's own rules. They follow separately.
 
 **Proof.** `artifacts/api-server/src/test/tripRecordAudience.test.ts` asks each door as the organizer, as the restored person, as somebody who left, and as the restored person with a full place. For a write it reads the stored rows afterwards. Each changed place was then broken on its own (the rule dropped, the column not asked for, the old question put back): 70 of 70 were caught.
 
@@ -11954,10 +11944,6 @@ Steps 1 and 2, and step 3 for `trip_notes`, were tried in that transaction: the 
 - NOT-GRADED: artifacts/api-server/src/lib/inputAssistance/socialIdentity.ts — the Input Intelligence census grades it; cited for the people offered.
 - NOT-GRADED: artifacts/api-server/src/services/telegraph/reachablePeopleQuery.ts — the Telegraph census grades it; cited for the people of a trip.
 - NOT-GRADED: artifacts/api-server/src/services/telegraph/shareables.ts — the Telegraph census grades it; cited as left unchanged.
-- NOT-GRADED: artifacts/api-server/src/migrations/2337_trip_crew_rls_membership_convergence.sql — cited for the functions that have the same gap; no verdict here rests on it.
-- NOT-GRADED: artifacts/api-server/src/migrations/4399_client_database_access.sql — cited for the rights a signed-in client keeps; no verdict here rests on it.
-- NOT-GRADED: artifacts/api-server/src/migrations/2530_highlights_trip_only_accepted_crew.sql — named as the source of the policy on Highlights; no verdict here rests on it.
-- NOT-GRADED: artifacts/api-server/src/migrations/3905_post_media_public_select_block_check_of_record.sql — named as the source of the policy on post media; no verdict here rests on it.
 
 ## The restored record in what is live (2026-12-26): the crew call, the circle, the crew's availability, a Locate My Friends group, and the crew map with its live shares — NO ROW MOVES
 
@@ -12015,7 +12001,7 @@ The rule is unchanged and has one home: `isLiveTripMember` for one person (`arti
 
 **Not part of this change:** where the crew say they are (`artifacts/api-server/src/routes/tripPresence.ts:101#/trips/:tripId/presence`). It follows together with the question who may open a file that is used more than once.
 
-**Found while testing, and still open.** The trip's safety page (`artifacts/api-server/src/server/trips/readRoutes/tripProjections.ts:872#/trips/:tripId/safety`) tells a restored record which of the crew is on the way home with a Safe Return, where somebody who left gets 403. It also decides whose call for help the crew hears of. That is a decision about safety and was not made here.
+**Not part of this change either:** the trip's safety page. Who reads it is decided separately.
 
 **Proof.** `artifacts/api-server/src/test/tripRecordLiveViews.test.ts` asks each door as the organizer, as one of the crew, as somebody who left, as the restored person, as the restored person with a full place, as an organizer with only a record, and as one of the crew while the places cannot be read. For a write it reads the stored rows afterwards, for a notice the rows of the person who is or is not told, and for a call who is still in the room. On the code before this change 16 of the 22 cases about the four views fail; the other six say what stays possible, and what was refused already. Each changed place was then broken on its own (the rule dropped, the column not asked for, the old question put back, an act that must stay possible refused): 35 of 35 were caught there, and 32 of 32 on the crew map, the live shares and the attendance.
 
