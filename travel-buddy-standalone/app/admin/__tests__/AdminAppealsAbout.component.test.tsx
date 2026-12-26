@@ -115,8 +115,29 @@ describe('what an appeal is about', () => {
   it('a memory does not say beforehand how many it has, and one without any says so', async () => {
     others = () => ({ status: 200, body: { photos: [] } });
     await show({ targetType: 'memory', about: about({ title: 'Hoi An', photos: null }) });
-    await press('button', 'Show photos of this memory');
-    expect(screen.getByText('There is no photo to show.')).toBeTruthy();
+    await press('button', 'Show photos and videos of this memory');
+    expect(screen.getByText('There is no photo or video to show.')).toBeTruthy();
+  });
+
+  it('a story that was taken down opens with its video and what stands beside it', async () => {
+    others = () => ({ status: 200, body: { photos: [{ state: 'hidden', words: null }], videos: [{ state: 'ok', url: 'https://storage.test/story.mp4?token=t', words: 'by the river' }], more: true } });
+    await show({ targetType: 'story', about: about({ status: 'removed', photos: null }) });
+    expect([screen.queryByText('It has no words.') !== null, screen.queryByText('Now: removed') !== null]).toEqual([true, true]);
+    await press('button', 'Show photos and videos of this story');
+    expect(calls.at(-1)).toBe(`https://api.test/api/appeals/${A1}/photos`);
+    for (const words of ['This photo is not shown to others, so it stays closed here too.', '“by the river”', 'There are more. Only 2 are shown here.']) expect(screen.getByText(words)).toBeTruthy();
+    expect(screen.queryAllByRole('button', { name: 'Play video of this story' }).length).toBe(1);
+  });
+
+  it.each([
+    ['story', 'story_restored', 'Approved. The story is back as it was. If its time is over, nobody else sees it.'],
+    ['shared_moment', 'shared_moment_restored', 'Approved. The shared moment is back for its members.'],
+  ])('a %s that is given back is said to be back', async (targetType, reversalAction, words) => {
+    others = () => ({ status: 200, body: { id: A1, state: 'approved', resolutionNote: null, notified: true, reversalAction, restored: true } });
+    await show({ targetType, state: 'under_review', about: about({ status: 'removed', photos: null }) });
+    await press('button', 'Approve');
+    await act(async () => { fireEvent.press(screen.getByTestId('reason-confirm-btn')); });
+    expect(screen.getByText(words)).toBeTruthy();
   });
 
   it.each([

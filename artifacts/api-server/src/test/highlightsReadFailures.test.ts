@@ -80,7 +80,7 @@ function fixtureTables(): Record<string, any[]> {
     user_follows: [{ follower_id: VIEWER, following_id: OWNER }],
     blocks: [], circle_memberships: [], trip_members: [], trips: [],
     feature_flags: [], highlight_views: [], highlight_likes: [],
-    highlight_reports: [], highlight_replies: [],
+    moderation_reports: [], highlight_replies: [],
     message_threads: [], message_thread_members: [], messages: [],
   };
 }
@@ -343,24 +343,24 @@ describe("highlight engagement writes: a discarded write result is a lie to the 
     } finally { await app.close(); }
   });
 
-  it("PAIRED CONTROL — report succeeds: 204 and the report row exists", async () => {
+  it("PAIRED CONTROL — report succeeds: 204 and the report stands where the moderators look", async () => {
     const app = await startApp();
     try {
       const r = await call(app, "POST", `/api/highlights/${H_PUB}/report`, VIEWER, { reason: "spam" });
       assert.equal(r.status, 204, JSON.stringify(r.body));
-      assert.equal(app.tables.highlight_reports.length, 1);
+      assert.deepEqual(app.tables.moderation_reports.map((r) => [r.reporter_id, r.subject_type, r.subject_id, r.subject_user_id, r.category, r.status]), [[VIEWER, "highlight", H_PUB, OWNER, "spam", "open"]]);
     } finally { await app.close(); }
   });
 
   it("a failed report write must NOT answer 204 — a report nobody receives is the worst silence here", async () => {
-    const app = await startApp({ failWrites: new Set(["highlight_reports"]) });
+    const app = await startApp({ failWrites: new Set(["moderation_reports"]) });
     try {
       const r = await call(app, "POST", `/api/highlights/${H_PUB}/report`, VIEWER, { reason: "spam" });
       assert.notEqual(r.status, 204);
       assert.equal(r.status, 500, JSON.stringify(r.body));
       assert.equal(r.body?.error, "db_error");
-      assert.equal(app.tables.highlight_reports.length, 0);
-      assert.ok(app.errors.some((e) => /report was NOT filed/.test(e.msg)));
+      assert.equal(app.tables.moderation_reports.length, 0);
+      assert.ok(app.errors.some((e) => /moderation_reports insert failed/.test(e.msg)));
     } finally { await app.close(); }
   });
 });

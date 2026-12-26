@@ -73,7 +73,7 @@ export type ContentEntityType =
   | "message" | "thread"
   | "trip" | "event"
   | "review" | "media" | "buddy_listing"
-  | "hidden_gem" | "place"
+  | "hidden_gem" | "place" | "story" | "highlight" | "memory" | "shared_moment"
   | (string & {});
 
 /**
@@ -111,7 +111,7 @@ export const SIMPLE_OWNER_COLUMNS: Readonly<Record<string, [table: string, colum
   event:       ["events",          "host_id"],
   review:      ["reviews",         "reviewer_id"],
   media:       ["media_assets",    "owner_user_id"],
-  hidden_gem:  ["hidden_gems",     "submitted_by"],
+  hidden_gem:  ["hidden_gems",     "submitted_by"], story: ["stories", "owner_id"], highlight: ["highlights", "owner_id"], memory: ["memories", "owner_id"], shared_moment: ["shared_moments", "owner_id"],
 };
 
 /**

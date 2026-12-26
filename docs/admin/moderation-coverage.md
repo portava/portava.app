@@ -248,6 +248,27 @@ const TARGET_TYPES = ["user", "profile", "message", "thread", "trip", "post", "p
 const SUBJECT_TYPES = ["user", "post", "comment", "message", "event", "review", "buddy_listing", "media", "place"] as const;
 ```
 
+> **ADDED 2026-12-26.** Stories, highlights, memories and shared moments are reported
+> through system 2 as well, from their own pages (`src/routes/moderation.ts:28`), and
+> stand in its queue with their words, photos and videos. `POST /highlights/:id/report`
+> stays for the apps already installed and files the same report. The audited removal
+> and an approved appeal know the four kinds too. The database takes them once
+> `artifacts/api-server/src/test/db/proposals/reported_personal_content.sql` is applied;
+> until then such a report is answered with an error, never with thanks.
+>
+> What a new kind needs, so that a report of it reaches somebody who can act on it:
+>
+> 1. its name in `src/routes/moderation.ts:28` and in the CHECK on `moderation_reports.subject_type`;
+> 2. whose it is: `src/lib/contentOwner.ts` and `src/lib/reportedPeople.ts`;
+> 3. who may report it, by the rule of its own page: `src/lib/reportTargetAccess.ts`;
+> 4. what the moderator reads and sees: `src/lib/moderationReportSnapshots.ts` and `src/lib/reportedContentMedia.ts`;
+> 5. the way down: `src/routes/reportedContentRemoval.ts` and the functions of 4004;
+> 6. the way back: `src/services/appeals/takenDownContent.ts`, `src/lib/appealSubject.ts` and `appeal_target_type`;
+> 7. its name in the app: `src/services/moderation.ts` and `src/services/reportsAdmin.ts` there.
+>
+> It needs no table of its own. A new table of reports needs a route for administrators that
+> reads it: `src/test/reportTablesAreRead.test.ts` is red until there is one.
+
 Plus specialised intakes with their own tables: hidden gems
 (`hiddenGems.ts:981` → `hidden_gem_reports`), highlights
 (`highlights.ts:804`), place images, place mismatches, airport reports.
@@ -261,7 +282,7 @@ Against the entities the requirement implies:
 | Media item | yes | system 2 only (`media`) |
 | Buddy | yes | system 2 only (`buddy_listing`) |
 | Hidden gem | yes | separate table, neither system |
-| Highlight | yes | separate path |
+| Story / highlight / memory / shared moment | yes | system 2 only |
 | Comment / review | yes | system 2 only |
 | Trip / thread | yes | system 1 only |
 

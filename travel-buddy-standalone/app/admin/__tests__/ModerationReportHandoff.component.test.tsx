@@ -230,6 +230,7 @@ describe('TV-4a report handoff — queue, real wrappers and mocked HTTP', () => 
     { subject_type: 'user', subject_id: USER_ONE, subject_user_id: null },
     { status: 'reviewing', subject_snapshot: { state: 'unavailable' } },
     { subject_snapshot: { state: 'ok', deleted: true, authorId: USER_TWO } },
+    { subject_type: 'story' }, { subject_type: 'highlight' }, { subject_type: 'memory' }, { subject_type: 'shared_moment' },
   ])('uses only the direct user or recorded accountable user for %j', async (overrides) => {
     reports = [report(overrides)];
     await render(<ModerationReportsScreen />);

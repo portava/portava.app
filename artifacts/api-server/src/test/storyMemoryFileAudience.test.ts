@@ -225,8 +225,8 @@ describe("the file of a memory has the audience of the memory", () => {
     });
   }
 
-  it("a draft, an archived and a deleted memory open it to the owner alone", async () => {
-    for (const state of ["draft", "archived", "deleted"]) {
+  it("a draft, an archived, a deleted and a removed memory open it to the owner alone", async () => {
+    for (const state of ["draft", "archived", "deleted", "removed"]) {
       remember(memory({ state }));
       assert.deepEqual(await whoOpens(), ["owner"], state);
     }
@@ -451,6 +451,25 @@ describe("a read that fails", () => {
     remember(memory());
     w.readErrors.memory_items = down;
     assert.deepEqual(await whoOpens(), ["owner"], "the photos themselves");
+  });
+
+  it("opens no photo of a story that was taken down, not through a highlight, a memory or a cover either", async () => {
+    const places: Record<string, () => void> = {
+      "a highlight": () => { w.tables.highlights = [highlight()]; },
+      "a memory": () => remember(memory()),
+      "the cover of a trip": () => { w.tables.trips![0]!.cover_url = FILE; },
+    };
+    for (const [place, shows] of Object.entries(places)) {
+      shows();
+      assert.ok((await whoOpens()).length > 1, `${place}: control, it opens while there is no such story`);
+      w.tables.stories = [story({ state: "removed" })];
+      assert.deepEqual(await whoOpens(), ["owner"], `${place}: control, the story is read`);
+      w.readErrors.stories = down;
+      assert.deepEqual(await whoOpens(), [], `${place}: the story is not read, and nobody can tell whether it was deleted or taken down`);
+      delete w.readErrors.stories;
+      w.tables.stories = []; w.tables.highlights = []; w.tables.trips![0]!.cover_url = null;
+      remember();
+    }
   });
 });
 

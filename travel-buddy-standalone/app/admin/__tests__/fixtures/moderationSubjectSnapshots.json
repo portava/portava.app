@@ -104,6 +104,88 @@
       "accountableUserId": null
     }
   },
+  "story": {
+    "subject_type": "story",
+    "subject_snapshot": {
+      "state": "ok",
+      "excerpt": "the reported story text",
+      "mediaType": "photo",
+      "storyState": "expired",
+      "createdAt": "2026-10-05T10:00:00.000Z",
+      "deleted": false,
+      "accountableUserId": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  "story_without_words": {
+    "subject_type": "story",
+    "subject_snapshot": {
+      "state": "ok",
+      "excerpt": null,
+      "mediaType": "video",
+      "storyState": "active",
+      "createdAt": "2026-10-05T10:00:00.000Z",
+      "deleted": false,
+      "accountableUserId": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  "highlight": {
+    "subject_type": "highlight",
+    "subject_snapshot": {
+      "state": "ok",
+      "excerpt": "the reported highlight text",
+      "mediaType": "image/jpeg",
+      "createdAt": "2026-10-05T10:00:00.000Z",
+      "deleted": false,
+      "accountableUserId": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  "highlight_of_a_post": {
+    "subject_type": "highlight",
+    "subject_snapshot": {
+      "state": "ok",
+      "excerpt": null,
+      "mediaType": "application/vnd.portava.post-reference+json",
+      "createdAt": "2026-10-05T10:00:00.000Z",
+      "deleted": false,
+      "accountableUserId": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  "memory": {
+    "subject_type": "memory",
+    "subject_snapshot": {
+      "state": "ok",
+      "title": "Hoi An at night",
+      "excerpt": "the reported memory text",
+      "memoryState": "published",
+      "createdAt": "2026-10-05T10:00:00.000Z",
+      "deleted": false,
+      "accountableUserId": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  "memory_removed": {
+    "subject_type": "memory",
+    "subject_snapshot": {
+      "state": "ok",
+      "title": null,
+      "excerpt": null,
+      "memoryState": "removed",
+      "createdAt": "2026-10-05T10:00:00.000Z",
+      "deleted": true,
+      "accountableUserId": "00000000-0000-4000-8000-000000000001"
+    }
+  },
+  "shared_moment": {
+    "subject_type": "shared_moment",
+    "subject_snapshot": {
+      "state": "ok",
+      "title": "Lantern festival",
+      "excerpt": "the reported moment text",
+      "momentStatus": "active",
+      "createdAt": "2026-10-05T10:00:00.000Z",
+      "deleted": false,
+      "accountableUserId": "00000000-0000-4000-8000-000000000001"
+    }
+  },
   "not_found": {
     "subject_type": "post",
     "subject_snapshot": {

@@ -4,7 +4,7 @@ import { freshToken as freshApiToken } from './apiToken.ts';
 export type AppealTargetType =
   | 'post'
   | 'memory'
-  | 'highlight'
+  | 'highlight' | 'story' | 'shared_moment'
   | 'account_warning'
   | 'trust_score_event'
   | 'no_show'

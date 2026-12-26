@@ -121,7 +121,7 @@ const CONTENT_CASES: Array<{
   },
   {
     targetType: "highlight", table: "highlights", ownerCol: "owner_id",
-    row: { id: TARGET, deleted_at: "2026-01-01T00:00:00Z" },
+    row: { id: TARGET, deleted_at: "2026-01-01T00:00:00Z" }, extra: { moderation_actions: [{ target_user_id: OWNER, action_type: "content_removed", created_at: "2026-01-01T00:00:00Z", metadata: { command: "REMOVE_REPORTED_CONTENT_V1", target_type: "highlight", target_id: TARGET, previous_status: "visible" } }] },
     restoredAction: "highlight_restored",
     assertRestored: (r) => assert.equal(r.deleted_at, null),
   },
@@ -136,7 +136,7 @@ const CONTENT_CASES: Array<{
     row: { id: TARGET, state: "removed" },
     restoredAction: "review_restored",
     assertRestored: (r) => assert.equal(r.state, "published"),
-  },
+  }, { targetType: "story", table: "stories", ownerCol: "owner_id", row: { id: TARGET, state: "removed" }, restoredAction: "story_restored", assertRestored: (r) => assert.equal(r.state, "expired") }, { targetType: "shared_moment", table: "shared_moments", ownerCol: "owner_id", row: { id: TARGET, status: "removed" }, restoredAction: "shared_moment_restored", assertRestored: (r) => assert.equal(r.status, "active") },
 ];
 
 describe("resolveAppeal — the ownership filter must not fail silently", () => {

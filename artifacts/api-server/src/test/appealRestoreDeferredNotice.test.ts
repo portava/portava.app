@@ -273,6 +273,8 @@ const TAKEN_BACK: Array<{ kind: string; table: string; row: (value: unknown) => 
   { kind: "trust_score_event", table: "trust_events", column: "status", inForce: "applied", not: "dismissed", action: "trust_event_dismissed", row: (v) => mine("id", "user_id", "status", v) },
   { kind: "no_show", table: "event_attendee_states", column: "no_show_at", inForce: GONE, not: null, action: "no_show_cleared", row: (v) => mine("event_id", "user_id", "no_show_at", v) },
   { kind: "trip", table: "trips", column: "status", inForce: "completed", not: "planning", action: "trip_restored", row: (v) => mine("id", "owner_id", "status", v) },
+  { kind: "story", table: "stories", column: "state", inForce: "removed", not: "expired", action: "story_restored", row: (v) => mine("id", "owner_id", "state", v) },
+  { kind: "shared_moment", table: "shared_moments", column: "status", inForce: "removed", not: "active", action: "shared_moment_restored", row: (v) => mine("id", "owner_id", "status", v) },
 ];
 const MEMBER = { trip_id: TRIP, user_id: APPELLANT, role: "member", status: "accepted" };
 const TRIP_NOT_CHANGED = "Nothing on the trip was changed. If it was hidden, you can choose who sees it when you edit the trip.";
@@ -314,7 +316,8 @@ describe("an approval says that something was reversed only when it was", () => 
 
   for (const { kind, table, row, column, inForce, not, action } of TAKEN_BACK) for (const note of [undefined, NOTE]) {
     it(`${kind}, taken back, ${note ? "with" : "without"} a note (CONTROL): it is back, and only then is it said to be`, async () => {
-      const s = spec([], { target_type: kind }, { [table]: [row(inForce)], moderation_actions: [decided()] });
+      const removal = decided({ command: "REMOVE_REPORTED_CONTENT_V1", target_type: kind }); // a highlight comes back only with this record
+      const s = spec([], { target_type: kind }, { [table]: [row(inForce)], moderation_actions: kind === "post" ? [decided()] : [removal] });
       server = await startServer(makeClient(s));
       const { status, body } = await approve(server.url, note);
 
@@ -398,4 +401,72 @@ describe("an approval says that something was reversed only when it was", () => 
     assert.deepEqual([status, body.error], [422, "reversal_failed"]);
     assert.deepEqual([s.tables.appeals[0].state, s.tables.posts[0].status, s.tables.notifications], ["under_review", "hidden", []]);
   });
+});
+
+// ── What a moderator took off a page of its own: a story, a highlight, a memory, a shared moment ─────────────────────
+
+describe("what a moderator took down comes back as it was, and what its owner deleted does not", () => {
+  let server: { url: string; close: () => Promise<void> } | undefined;
+  afterEach(async () => { await server?.close(); server = undefined; });
+
+  const EARLIER = "2025-12-01T00:00:00Z", LATER = "2025-12-31T00:00:00Z";
+  const TABLE: Record<string, [table: string, column: string]> = { story: ["stories", "state"], highlight: ["highlights", "deleted_at"], memory: ["memories", "state"], shared_moment: ["shared_moments", "status"] };
+  const removal = (kind: string, previous_status?: string, over: Row = {}, more: Row = {}) => decided({ command: "REMOVE_REPORTED_CONTENT_V1", target_type: kind, previous_status, ...more }, over);
+  /** `was`: what stands in the row. `then`: what stands there after the approval. */
+  const CASES: Array<{ what: string; kind: string; was: unknown; records: Row[]; then: unknown }> = [
+    ...([["story", "active"], ["story", "saved"], ["story", "expired"], ["memory", "published"], ["memory", "archived"], ["memory", "draft"], ["shared_moment", "active"], ["shared_moment", "archived"]] as const)
+      .map(([kind, before]) => ({ what: `it was ${before}`, kind, was: "removed", records: [removal(kind, before)], then: before })),
+    // Taken away by hand, or the record is from something else: the state that shows it to the fewest people it was meant for.
+    { what: "no record says what it was", kind: "story", was: "removed", records: [], then: "expired" },
+    { what: "no record says what it was", kind: "memory", was: "removed", records: [], then: "published" },
+    { what: "no record says what it was", kind: "shared_moment", was: "removed", records: [], then: "active" },
+    { what: "the record names a state that a removal cannot find", kind: "story", was: "removed", records: [removal("story", "deleted")], then: "expired" },
+    { what: "the record is of something else with the same id", kind: "memory", was: "removed", records: [removal("story", "draft"), removal("memory", "draft", {}, { target_id: APPEAL })], then: "published" },
+    { what: "a moderator took it down", kind: "highlight", was: GONE, records: [removal("highlight", "visible")], then: null },
+    { what: "the database writes the same moment in another way", kind: "highlight", was: "2025-12-30T07:00:00.000+07:00", records: [removal("highlight", "visible")], then: null },
+    // The owner's own deletion writes the same column of a highlight, and no approval undoes it.
+    { what: "its owner deleted it", kind: "highlight", was: GONE, records: [], then: GONE },
+    { what: "it came back from a removal, and its owner deleted it later", kind: "highlight", was: LATER, records: [removal("highlight", "visible")], then: LATER },
+    { what: "a moderator took down another one, or a post, at that moment", kind: "highlight", was: GONE, records: [removal("highlight", "visible", {}, { target_id: APPEAL }), removal("post", "active")], then: GONE },
+    { what: "a moderator only decided a report about it", kind: "highlight", was: GONE, records: [decided({ target_type: "highlight" })], then: GONE },
+    { what: "its owner deleted it", kind: "story", was: "deleted", records: [removal("story", "active", { created_at: EARLIER })], then: "deleted" },
+    { what: "its owner deleted it", kind: "memory", was: "deleted", records: [removal("memory", "published", { created_at: EARLIER })], then: "deleted" },
+  ];
+  for (const { what, kind, was, records, then } of CASES) {
+    const [table, column] = TABLE[kind]!, back = was !== then;
+    it(`a ${kind.replace("_", " ")}, ${what}: ${back ? `it is ${then ?? "visible"} again` : "it stays as it is"}`, async () => {
+      const s = spec([], { target_type: kind }, { [table]: [mine("id", "owner_id", column, was)], moderation_actions: records });
+      server = await startServer(makeClient(s));
+      const { status, body } = await approve(server.url);
+      assert.deepEqual([status, body.restored, body.reversalAction], [200, back, back ? `${kind}_restored` : "decision_not_in_force"], JSON.stringify(body));
+      assert.deepEqual([s.tables[table]![0]![column], s.tables.appeals[0].state], [then, "approved"]);
+      const given = s.tables.moderation_actions.filter((r) => r.action_type === "content_approved").map((r) => [r.target_user_id, r.performed_by, r.metadata.target_type, r.metadata.target_id, r.metadata.appeal_id, r.metadata.restored_status]);
+      assert.deepEqual(given, back ? [[APPELLANT, ADMIN, kind, TRIP, APPEAL, then ?? "visible"]] : [], "what came back is on record, and nothing else");
+    });
+  }
+
+  for (const kind of Object.keys(TABLE)) {
+    const [table, column] = TABLE[kind]!, inForce = kind === "highlight" ? GONE : "removed";
+    const open = () => { const s = spec([], { target_type: kind }, { [table]: [mine("id", "owner_id", column, inForce)], moderation_actions: [removal(kind, kind === "story" || kind === "shared_moment" ? "active" : "published")] }); return { s, client: makeClient(s) }; };
+
+    it(`a ${kind.replace("_", " ")} that its owner deletes while the appeal is approved stays deleted, and the appeal stays open`, async () => {
+      const { s, client } = open(), { from } = client, meanwhile = kind === "highlight" ? LATER : "deleted";
+      // Another row in its place: the one that was read already must not change along with it.
+      client.from = (name: string) => { if (name === "moderation_actions") s.tables[table] = [{ ...s.tables[table]![0], [column]: meanwhile }]; return from(name); };
+      server = await startServer(client);
+      const { status, body } = await approve(server.url);
+      assert.deepEqual([status, body.error, s.tables[table]![0]![column], s.tables.appeals[0].state, s.tables.notifications], [422, "reversal_failed", meanwhile, "under_review", []]);
+    });
+
+    it(`a ${kind.replace("_", " ")}: when it or the records cannot be read, nothing is written and nobody is told anything`, async () => {
+      for (const unread of [table, "moderation_actions"]) {
+        const { s, client } = open(), { from } = client, failed = { data: null, error: { message: "connection terminated" } };
+        client.from = (name: string) => { const chain = from(name); if (name === unread) { chain.maybeSingle = async () => failed; chain.then = (ok: any, no: any) => Promise.resolve(failed).then(ok, no); } return chain; };
+        server = await startServer(client);
+        const { status, body } = await approve(server.url);
+        await server.close(); server = undefined;
+        assert.deepEqual([status, body.error, s.tables[table]![0]![column], s.tables.appeals[0].state, s.tables.notifications], [422, "reversal_failed", inForce, "under_review", []], unread);
+      }
+    });
+  }
 });

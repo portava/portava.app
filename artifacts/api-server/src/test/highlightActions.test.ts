@@ -100,7 +100,7 @@ function seed(): Record<string, any[]> {
     user_follows: [],
     circle_memberships: [],
     trip_members: [],
-    highlight_views: [], highlight_likes: [], highlight_replies: [], highlight_reports: [],
+    highlight_views: [], highlight_likes: [], highlight_replies: [], moderation_reports: [],
     [RESURFACING_TABLE]: [],
     [PROJECTION_POLICY_TABLE]: [],
   };

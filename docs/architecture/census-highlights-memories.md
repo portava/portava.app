@@ -6516,7 +6516,7 @@ faked network), not production.
    - `getTripMemory` and `createTripMemory` now carry `kind`. The create sends the §19 key, and a blind retry reuses it (`travel-buddy-standalone/src/services/memories.ts:532#CREATE_MEMORY_FROM_TRIP`). These edits are line-neutral, because census-media cites `travel-buddy-standalone/src/services/memories.ts:627#export async function addMemoryItemFromUrl(`.
 3. **A refused report was thanked as sent** (view and react).
    - `reportHighlight` resolves `{ok:false}` and never rejects. The viewer chained `.then(() => 'Reported')`.
-   - It now says so (`travel-buddy-standalone/src/components/HighlightViewer.tsx:476#Could not send report`).
+   - It now says so. Since 2026-12-26 the viewer opens the report sheet of the app, which thanks only for a confirmed report (`travel-buddy-standalone/src/components/ReportSheet.tsx:149#Could not submit report`).
    - In the same file, a like that landed with an unreadable count (`likeCount: null`, as the server reports it) no longer erases the number (`travel-buddy-standalone/src/components/HighlightViewer.tsx:440#typeof serverCount === 'number'`).
 4. **"0 viewers / No views yet." from a failed read** (view and react).
    - The owner's viewers sheet now shows an error with Try again (`travel-buddy-standalone/src/components/HighlightViewersSheet.tsx:45#else setFailed(true)`).
@@ -10071,7 +10071,7 @@ batch 4's first item.
   (`artifacts/api-server/src/services/memory/memoryItemVisibility.ts:75#.update({ visibility: input.visibility })`), with
   no event (H80's surface).
 - A moderation restore updates `memories` directly from the appeals service
-  (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:245#.update({ state: "published", updated_at: new Date().toISOString() })`).
+  (`artifacts/api-server/src/services/appeals/takenDownContent.ts:37#.update({ state: before, updated_at: now })`).
 
 Account erasure (`AccountDeletionService`) is the third direct writer, and it is outside the command set by design.
 
@@ -10095,7 +10095,7 @@ Account erasure (`AccountDeletionService`) is the third direct writer, and it is
 
 **16 moves, all W → C.** 266 = 109 C / 152 W / 3 N / 2 X. CONSTRUCTED% is unchanged at (109 + 152) / 266 = 98.1 %.
 CORRECT% is 109 / 266 = 41.0 %.
-- NOT-GRADED: artifacts/api-server/src/services/appeals/resolveAppeal.ts — §CB.5 names its moderation restore as a canonical write outside the kernel, a finding for a later batch; no row rests on it.
+- NOT-GRADED: artifacts/api-server/src/services/appeals/takenDownContent.ts — §CB.5 names its moderation restore as a canonical write outside the kernel, a finding for a later batch; no row rests on it.
 
 ### 2026-11-05 release evidence reconciliation
 

@@ -26,7 +26,7 @@
  * The minimum a moderator needs to judge the report: the text (truncated to
  * SNAPSHOT_EXCERPT_CHARS), who is accountable for it, and whether it has since
  * been deleted. Never a coordinate, never an email or phone, never media URLs:
- * of the photos of a review only how many. A DELETED message or comment shows no
+ * of the photos of a review only how many, of a story or highlight only its kind. What is DELETED or taken down shows no
  * text: its author removed it, and the report still has the reporter's `details`.
  *
  * Columns are the schema's (baseline 20260819 + migrations), not the generated
@@ -35,7 +35,7 @@
  * starts_at/city/state, reviews.body/rating/reviewer_id/entity_type/state/photos,
  * rent_buddy_profiles.display_name/tagline/user_id/status, media_assets.
  * media_type/caption/owner_user_id/moderation_status, profiles.name/handle/
- * account_status, places.name/address.
+ * account_status, places.name/address, stories.caption/media_type/state, highlights.caption/media_type/deleted_at, memories.title/caption/state, shared_moments.title/description/status; the last four with owner_id.
  */
 
 /**
@@ -128,7 +128,7 @@ const READERS: Readonly<Record<string, Reader>> = {
   place: {
     table: "places", select: "id, name, address", key: "id",
     shape: (r) => ({ name: r.name ?? null, address: r.address ?? null, accountableUserId: null }),
-  },
+  }, ...readersOfOwnPages(),
 };
 
 export const SNAPSHOT_SUBJECT_TYPES: readonly string[] = Object.freeze(Object.keys(READERS));
@@ -340,4 +340,32 @@ export async function loadCapturedReportContent(
 /** D-MODACTION-SHAPE: may moderation_actions.report_id be written on this database (3705 applied)? Never throws. */
 export async function moderationActionReportLinkReady(sc: any): Promise<boolean> {
   try { return (await probeSchemaReadiness(sc, MODERATION_REPORT_CAPTURE)).state === "ready"; } catch { return false; }
+}
+
+/**
+ * What has a page of its own: a story, a highlight, a memory, a shared moment. `deleted` is true when its owner deleted
+ * it and when a moderator took it down; then its words are not shown, like those of a post. A story whose time is over
+ * keeps them: only its audience has ended, and the report may be read a day later. Its photo or video is opened on its
+ * own, by GET /admin/moderation/reports/:id/content-photos.
+ */
+function readersOfOwnPages(): Record<string, Reader> {
+  const gone = (state: unknown) => state === "deleted" || state === "removed";
+  return {
+    story: {
+      table: "stories", select: "id, owner_id, media_type, caption, state, created_at", key: "id",
+      shape: (r) => ({ excerpt: gone(r.state) ? null : excerpt(r.caption), mediaType: r.media_type ?? null, storyState: r.state ?? null, createdAt: r.created_at ?? null, deleted: gone(r.state), accountableUserId: r.owner_id ?? null }),
+    },
+    highlight: {
+      table: "highlights", select: "id, owner_id, media_type, caption, created_at, deleted_at", key: "id",
+      shape: (r) => ({ excerpt: r.deleted_at ? null : excerpt(r.caption), mediaType: r.media_type ?? null, createdAt: r.created_at ?? null, deleted: !!r.deleted_at, accountableUserId: r.owner_id ?? null }),
+    },
+    memory: {
+      table: "memories", select: "id, owner_id, title, caption, state, created_at", key: "id",
+      shape: (r) => ({ title: gone(r.state) ? null : excerpt(r.title), excerpt: gone(r.state) ? null : excerpt(r.caption), memoryState: r.state ?? null, createdAt: r.created_at ?? null, deleted: gone(r.state), accountableUserId: r.owner_id ?? null }),
+    },
+    shared_moment: {
+      table: "shared_moments", select: "id, owner_id, title, description, status, created_at", key: "id",
+      shape: (r) => ({ title: gone(r.status) ? null : excerpt(r.title), excerpt: gone(r.status) ? null : excerpt(r.description), momentStatus: r.status ?? null, createdAt: r.created_at ?? null, deleted: gone(r.status), accountableUserId: r.owner_id ?? null }),
+    },
+  };
 }

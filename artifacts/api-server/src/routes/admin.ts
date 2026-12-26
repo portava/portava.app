@@ -3897,3 +3897,26 @@ router.get("/admin/moderation/reports/:id/review-photos", async (req, res) => {
   res.json({ photos });
 });
 import { openReportPhotos, photosOfReport } from "../lib/reportPhotos.js"; import { openReportedReviewPhotos } from "../lib/reviewPhotos.js";
+
+/**
+ * GET /admin/moderation/reports/:id/content-photos — the photos and videos of the story, highlight, memory or shared
+ * moment that was reported, as its page shows them (lib/reportedContentMedia.ts). A photo opens for a minute, a video
+ * for ten. Every look is noted.
+ */
+router.get("/admin/moderation/reports/:id/content-photos", async (req, res) => {
+  const admin = await requireAdmin(req, res, { withDisplayName: true });
+  if (!admin) return;
+  const report = await reportToOpen(req, res, admin);
+  if (!report) return;
+  const found = await openReportedContentMedia(admin.sc, report.subject_type, report.subject_id);
+  if (!found.ok) {
+    if (found.reason === "unreadable") {
+      req.log.error({ err: found.error, table: found.table, reportId: report.id }, "the reported content could not be read for a moderator");
+      sendError(res, "degraded_unavailable", "What was reported could not be read right now. Please try again.");
+    } else sendError(res, "not_found", found.reason === "gone" ? "What was reported is no longer there" : "The photos of this kind of report are not opened here");
+    return;
+  }
+  if (found.photos.length + found.videos.length > 0) await logAdminAccess(admin.sc, admin.userId, "profile", report.id, "expand", [accessReason(req), `photos of the ${report.subject_type} in moderation report ${report.id}`].filter(Boolean).join(" | "));
+  res.json({ photos: found.photos, videos: found.videos, more: found.more });
+});
+import { openReportedContentMedia } from "../lib/reportedContentMedia.js";

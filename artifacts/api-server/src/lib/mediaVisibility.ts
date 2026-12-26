@@ -23,7 +23,7 @@
  * by a resolved PGRST116 "multiple rows" the way an unconstrained table's can.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isLiveTripMember } from "./http.js";
+import { isLiveTripMember } from "./http.js"; import { isRemovedMoment } from "./places/sharedMoments.js";
 
 export type MediaContext = {
   contextType: "trip" | "event";
@@ -196,12 +196,12 @@ async function isSharedMomentAudience(
   if (momentIds.length === 0) return false;
   const { data: m, error: mErr } = await sc
     .from("shared_moment_memberships")
-    .select("moment_id")
+    .select("moment_id, shared_moments(status)")
     .eq("user_id", viewerId)
     .eq("status", "accepted")
     .in("moment_id", momentIds)
-    .limit(1);
-  return !mErr && Array.isArray(m) && m.length > 0;
+    .limit(SHARED_MOMENT_LOOKUP_CAP);
+  return !mErr && Array.isArray(m) && m.some((row: any) => !isRemovedMoment(row.shared_moments)); // one that a moderator took down opens nothing
 }
 
 /**

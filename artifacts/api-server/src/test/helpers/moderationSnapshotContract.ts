@@ -35,6 +35,19 @@ const ROWS: Record<string, Record<string, unknown>[]> = {
   rent_buddy_profiles: [{ id: ID(8), user_id: ID(1), display_name: "Nadia", tagline: "Local food guide", status: "active" }],
   media_assets: [{ id: ID(10), owner_user_id: ID(1), media_type: "photo", caption: "the reported caption", moderation_status: "approved" }],
   places: [{ id: ID(11), name: "Han Market", address: "119 Tran Phu, Da Nang" }],
+  stories: [
+    { id: ID(13), owner_id: ID(1), media_type: "photo", caption: "the reported story text", state: "expired", created_at: "2026-10-05T10:00:00.000Z" },
+    { id: ID(14), owner_id: ID(1), media_type: "video", caption: null, state: "active", created_at: "2026-10-05T10:00:00.000Z" },
+  ],
+  highlights: [
+    { id: ID(15), owner_id: ID(1), media_type: "image/jpeg", caption: "the reported highlight text", created_at: "2026-10-05T10:00:00.000Z", deleted_at: null },
+    { id: ID(16), owner_id: ID(1), media_type: "application/vnd.portava.post-reference+json", caption: null, created_at: "2026-10-05T10:00:00.000Z", deleted_at: null },
+  ],
+  memories: [
+    { id: ID(17), owner_id: ID(1), title: "Hoi An at night", caption: "the reported memory text", state: "published", created_at: "2026-10-05T10:00:00.000Z" },
+    { id: ID(18), owner_id: ID(1), title: "gone", caption: "gone too", state: "removed", created_at: "2026-10-05T10:00:00.000Z" },
+  ],
+  shared_moments: [{ id: ID(19), owner_id: ID(1), title: "Lantern festival", description: "the reported moment text", status: "active", created_at: "2026-10-05T10:00:00.000Z" }],
 };
 
 /** subject_type → the subject id each fixture report names. */
@@ -49,6 +62,13 @@ const REPORTS: Array<{ key: string; subject_type: string; subject_id: string | n
   { key: "buddy_listing", subject_type: "buddy_listing", subject_id: ID(8) },
   { key: "media", subject_type: "media", subject_id: ID(10) },
   { key: "place", subject_type: "place", subject_id: ID(11) },
+  { key: "story", subject_type: "story", subject_id: ID(13) },
+  { key: "story_without_words", subject_type: "story", subject_id: ID(14) },
+  { key: "highlight", subject_type: "highlight", subject_id: ID(15) },
+  { key: "highlight_of_a_post", subject_type: "highlight", subject_id: ID(16) },
+  { key: "memory", subject_type: "memory", subject_id: ID(17) },
+  { key: "memory_removed", subject_type: "memory", subject_id: ID(18) },
+  { key: "shared_moment", subject_type: "shared_moment", subject_id: ID(19) },
   { key: "not_found", subject_type: "post", subject_id: ID(99) },
   { key: "unsupported", subject_type: "trip", subject_id: ID(12) },
 ];

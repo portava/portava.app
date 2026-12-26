@@ -290,6 +290,23 @@ describe("POST /api/appeals", () => {
     assert.equal(body.error, "appeal_already_active");
   });
 
+  it("a removed story and a removed shared moment can be appealed, once the database knows them", async () => {
+    for (const [targetType, name] of [["story", "a removed story"], ["shared_moment", "a removed shared moment"]] as const) {
+      const appeal = { targetType, targetId: TARGET_ID, reason: "There is nothing in it that breaks a rule." };
+      server = await startServer();
+      const taken = await post(server.url, "/api/appeals", "appellant-token", appeal);
+      assert.deepEqual([taken.status, taken.body.targetType, taken.body.state], [201, targetType, "submitted"]);
+      await server.close();
+      server = await startServer({ appeals: { rows: [], nextInsertError: { code: "22P02", message: `invalid input value for enum appeal_target_type: "${targetType}"` } } });
+      const early = await post(server.url, "/api/appeals", "appellant-token", appeal);
+      assert.deepEqual([early.status, early.body.error, early.body.message], [503, "appeal_target_unavailable", `Appealing ${name} isn't available yet. Please try again later.`]);
+      await server.close();
+    }
+    server = await startServer({ appeals: { rows: [], nextInsertError: { code: "22P02", message: "invalid input value for enum" } } });
+    const other = await post(server.url, "/api/appeals", "appellant-token", { targetType: "memory", targetId: TARGET_ID, reason: "There is nothing in it that breaks a rule." });
+    assert.deepEqual([other.status, other.body.error], [500, "db_error"], "a kind that every database knows");
+  });
+
   it("400 invalid_payload when reason is too short", async () => {
     server = await startServer();
     const { status, body } = await post(server.url, "/api/appeals", "appellant-token", {

@@ -49,7 +49,7 @@ const CreateAppealSchema = z.object({
     "event_membership",
     "trip",
     "trip_membership",
-    "review", "trust_restriction", // 3933 (lane B wave 3): the person's own ACTIVE Trust restriction; checked below
+    "review", "story", "shared_moment", "trust_restriction", // 3933 (lane B wave 3): the person's own ACTIVE Trust restriction; checked below
   ]),
   targetId:    z.string().uuid(),
   reason:      z.string().min(10).max(3000),
@@ -87,7 +87,7 @@ router.post("/appeals", asyncHandler(async (req, res) => {
   if (error) {
     if (error.code === "23505") {
       sendError(res, "appeal_already_active", "An active appeal already exists for this target");
-    } else if (error.code === "22P02" && targetType === "trust_restriction") { res.status(503).json({ error: "appeal_target_unavailable", message: "Appealing a restriction isn't available yet. Please try again later." }); /* 3933 not applied: never db_error, never filed as another target */ } else {
+    } else if (error.code === "22P02" && LATER_KINDS[targetType]) { res.status(503).json({ error: "appeal_target_unavailable", message: `Appealing ${LATER_KINDS[targetType]} isn't available yet. Please try again later.` }); /* 3933 not applied: never db_error, never filed as another target */ } else {
       req.log.error({ err: error }, "create appeal");
       sendError(res, "db_error", error.message);
     }
@@ -763,10 +763,10 @@ router.get("/appeals/:id/photos", asyncHandler(async (req, res) => {
   if (error) { req.log.error({ err: error }, "admin get appealed photos"); sendError(res, "degraded_unavailable", "This appeal could not be read right now. Please try again."); return; }
   if (!appeal) { sendError(res, "not_found", "Appeal not found"); return; }
   if (await refusedOwnAppeal(req, res, sc, adminId, appeal)) return;
-  const photos = await openAppealedPhotos(sc, appeal);
-  if (!photos) { sendError(res, "degraded_unavailable", "The photos could not be read right now. Please try again."); return; }
-  if (photos.length > 0) await logAdminAccess(sc, adminId, "profile", appeal.appellant_id, "expand", [accessReason(req), `photos of what appeal ${appeal.id} is about`].filter(Boolean).join(" | "));
-  res.json({ photos });
+  const opened = await openAppealedPhotos(sc, appeal);
+  if (!opened) { sendError(res, "degraded_unavailable", "The photos could not be read right now. Please try again."); return; }
+  if (opened.photos.length + opened.videos.length > 0) await logAdminAccess(sc, adminId, "profile", appeal.appellant_id, "expand", [accessReason(req), `photos of what appeal ${appeal.id} is about`].filter(Boolean).join(" | "));
+  res.json(opened);
 }));
 
 /** Another administrator was faster. After an approval, what it gives back may be back already, whatever they decided. */
@@ -867,3 +867,6 @@ router.post("/appeals/:id/restoration/close", asyncHandler(async (req, res) => {
 }));
 
 import { closeOwedEvent, readOwedEvents, restoreOwedEvent, wayToClose } from "../services/appeals/owedEvents.js";
+
+/** Kinds that an older database does not know yet. It refuses them (22P02), and the person is told that it is not possible yet. */
+const LATER_KINDS: Readonly<Partial<Record<string, string>>> = { trust_restriction: "a restriction", story: "a removed story", shared_moment: "a removed shared moment" };

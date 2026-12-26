@@ -42,7 +42,7 @@ import {
 import { useSession } from '../../src/context/SessionContext';
 import { ReportQueueGate, useReportQueue, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
 import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey.ts';
-import { ReasonPromptModal } from '../../src/components/ReasonPromptModal'; import { ReportedReviewPhotos, ReportPhotos } from '../../src/components/admin/ReportPhotos';
+import { ReasonPromptModal } from '../../src/components/ReasonPromptModal'; import { ReportedContentMedia, ReportedReviewPhotos, ReportPhotos } from '../../src/components/admin/ReportPhotos';
 import { reportModerationHandoff } from '../../src/services/adminUsers';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
 import { onDiscoveryScopeChange } from '../../src/services/discoveryViewerScope';
@@ -78,7 +78,7 @@ function str(s: Record<string, unknown>, k: string): string | null {
  * moderationReportSnapshots.ts READERS): `excerpt` for a post, comment, message
  * or review (with its `photoCount`); `displayName`/`tagline` for a buddy listing;
  * `title` for an event; `caption` for media; `name`/`address` for a place;
- * `name`/`handle` for a person. The test renders every entry of a fixture GENERATED from those
+ * `name`/`handle` for a person; a story, highlight, memory or shared moment: ownPageLine. The test renders every entry of a fixture GENERATED from those
  * readers (fixtures/moderationSubjectSnapshots.json), so this cannot drift from
  * the server again without a test going red. A failed read is never "deleted".
  */
@@ -113,7 +113,7 @@ export function snapshotLine(subjectType: string, s: ModerationSubjectSnapshot |
       return [name, handle ? `@${handle}` : null].filter(Boolean).join(' ') || 'Reported person (no name to show).';
     }
     default:
-      return 'Reported content is present (no preview for this kind).';
+      return ownPageLine(subjectType, o) ?? 'Reported content is present (no preview for this kind).';
   }
 }
 
@@ -132,7 +132,7 @@ const SUBJECT_STATE_KEYS: Readonly<Record<string, { key: string; label: string }
   media: { key: 'moderationStatus', label: 'Media moderation' },
   review: { key: 'reviewState', label: 'Review' },
   event: { key: 'eventState', label: 'Event' },
-  buddy_listing: { key: 'listingStatus', label: 'Listing' },
+  buddy_listing: { key: 'listingStatus', label: 'Listing' }, story: { key: 'storyState', label: 'Story' }, memory: { key: 'memoryState', label: 'Memory' }, shared_moment: { key: 'momentStatus', label: 'Shared Moment' },
 };
 
 /**
@@ -421,7 +421,7 @@ function ModerationQueue({ operator }: ReportQueueProps) {
             <View style={s.row} testID={`modq-row-${r.id}`}>
               <View style={s.rowTop}>
                 <Text style={s.reason}>{r.category.replace(/_/g, ' ')}</Text>
-                <Text style={s.meta}>{r.subject_type}</Text>
+                <Text style={s.meta} testID={`modq-kind-${r.id}`}>{kindInWords(r.subject_type)}</Text>
                 <Text style={s.status} testID={`modq-status-${r.id}`}>{r.status}</Text>
               </View>
               {r.details ? <Text style={s.details}>Reporter: “{r.details}”</Text> : null}
@@ -433,6 +433,7 @@ function ModerationQueue({ operator }: ReportQueueProps) {
                 {snapshotLine(r.subject_type, r.subject_snapshot)}
               </Text>
               {r.subject_type === 'review' ? <ReportedReviewPhotos reportId={r.id} count={reviewPhotoCount(r.subject_snapshot)} /> : null}
+              {hasOwnMedia(r) ? <ReportedContentMedia reportId={r.id} noun={kindInWords(r.subject_type).toLowerCase()} /> : null}
               {capturedLine(r.subject_type, r.captured_content) ? (
                 <Text
                   style={[s.snapshot, r.captured_content?.state === 'unavailable' && s.snapshotBad]}
@@ -458,8 +459,7 @@ function ModerationQueue({ operator }: ReportQueueProps) {
                   <Text style={s.actionText}>Inspect canonical place action…</Text>
                 </Pressable>
               ) : null}
-              {['post', 'comment', 'message', 'buddy_listing', 'media', 'event'].includes(r.subject_type)
-                && ['open', 'reviewing'].includes(r.status) && r.subject_snapshot?.state === 'ok' ? (
+              {canTakeDown(r) ? (
                 <Pressable style={s.actionBtn} accessibilityRole="button" testID={`modq-content-removal-${r.id}`}
                   onPress={() => {
                     if (!isCurrentRow(r)) return;
@@ -592,3 +592,32 @@ function reviewPhotoCount(s: ModerationSubjectSnapshot | undefined): number {
   return s?.state === 'ok' && typeof s.photoCount === 'number' ? s.photoCount : 0;
 }
 const photosInWords = (count: number): string | null => (count > 0 ? `${count} ${count === 1 ? 'photo' : 'photos'}` : null);
+
+import { MODERATION_SUBJECT_LABELS } from '../../src/services/moderation.ts';
+import { isRemovable } from '../../src/services/reportedContentRemoval.ts';
+import { POST_REFERENCE_MEDIA_TYPE } from '../../src/constants/postReference.ts';
+
+const kindInWords = (kind: string): string => (MODERATION_SUBJECT_LABELS as Record<string, string | undefined>)[kind] ?? kind.replace(/_/g, ' ');
+
+/** What has a page of its own, with words, photos and videos on it. */
+const isOwnPage = (kind: string): boolean => ['story', 'highlight', 'memory', 'shared_moment'].includes(kind);
+
+/** Its words, or what it is when it has none. `deleted` is also true for what a moderator took down; its state says which. */
+function ownPageLine(kind: string, o: Record<string, unknown>): string | null {
+  if (!isOwnPage(kind)) return null;
+  if (o.deleted === true) return 'It was deleted or taken down, so its words are no longer available here.';
+  const words = [str(o, 'title'), str(o, 'excerpt')].filter(Boolean).join(' · ');
+  if (o.mediaType === POST_REFERENCE_MEDIA_TYPE) return [words, 'It leads to a post, which can be reported by itself.'].filter(Boolean).join(' · ');
+  const type = str(o, 'mediaType');
+  return words || (type ? `A ${/^video(\/|$)/i.test(type) ? 'video' : 'photo'} without words.` : `The reported ${kindInWords(kind).toLowerCase()} is present (no words to preview).`);
+}
+
+/** Still there to be taken down. The button of the other kinds is as it was: there the server says that it is gone. */
+function canTakeDown({ subject_type, subject_snapshot: s, status }: ModerationReport): boolean {
+  return isRemovable(subject_type) && ['open', 'reviewing'].includes(status) && s?.state === 'ok' && !(isOwnPage(subject_type) && s.deleted === true);
+}
+
+/** Something to open by a button (ReportedContentMedia). What was deleted or taken down stays closed, and a highlight that leads to a post has nothing of its own. */
+function hasOwnMedia({ subject_type, subject_snapshot: s }: ModerationReport): boolean {
+  return isOwnPage(subject_type) && s?.state === 'ok' && s.deleted !== true && s.mediaType !== POST_REFERENCE_MEDIA_TYPE;
+}

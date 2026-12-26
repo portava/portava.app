@@ -583,6 +583,9 @@ const SIGNING_SITES: ReadonlySet<string> = new Set([
   // GET /admin/moderation/reports/:id/review-photos asks the same questions as the
   // door above. It opens them whatever state the review is in, because a hidden or
   // removed one is still judged. A review without an author opens nothing.
+  // GET /admin/moderation/reports/:id/content-photos does the same for a story, highlight, memory or shared moment
+  // (lib/reportedContentMedia.ts, also behind an appeal): only what the person who shows it uploaded, and a photo that
+  // its page does not show to others stays closed. reportedContentMedia.test.ts asks for each of these.
   "lib/reportPhotos.ts",
 ]);
 
@@ -641,7 +644,7 @@ describe("no un-guarded signing site has appeared", () => {
   it("what signs or streams on another question than authorizeMediaAccess is called only from where that question is asked", () => {
     const read = (file: string) => fs.readFileSync(path.join(SRC, file), "utf8");
     const using = (word: RegExp, except: string) => walk(SRC).map((file) => path.relative(SRC, file).split(path.sep).join("/")).filter((file) => file !== except && word.test(read(file))).sort();
-    assert.deepEqual(using(/\bopenReportPhotos\(/, "lib/reportPhotos.ts"), ["lib/appealEvidence.ts", "lib/reviewPhotos.ts", "routes/admin.ts"]);
+    assert.deepEqual(using(/\bopenReportPhotos\(/, "lib/reportPhotos.ts"), ["lib/appealEvidence.ts", "lib/reportedContentMedia.ts", "lib/reviewPhotos.ts", "routes/admin.ts"]);
     const appeals = read("routes/appeals.ts");
     for (const [path, opens] of [["evidence", "openAppealPhoto"], ["photos", "openAppealedPhotos"]] as const) {
       assert.deepEqual(using(new RegExp(`\\b${opens}\\(`), "lib/appealEvidence.ts"), ["routes/appeals.ts"]);
@@ -653,9 +656,10 @@ describe("no un-guarded signing site has appeared", () => {
     // The photos of a report, and those of the review it is about. The author's address stands in what is signed, also for
     // an anonymous review, so only the door that knows whom the report concerns may ask.
     assert.deepEqual(using(/\bopenReportedReviewPhotos\(/, "lib/reviewPhotos.ts"), ["routes/admin.ts"]);
+    assert.deepEqual(using(/\bopenReportedContentMedia\(/, "lib/reportedContentMedia.ts"), ["lib/appealEvidence.ts", "routes/admin.ts"]);
     const admin = read("routes/admin.ts"), gate = admin.slice(admin.indexOf("async function reportToOpen("));
     assert.ok(gate.indexOf("await keptReports(") > 0 && gate.indexOf("await keptReports(") < gate.indexOf('sc.from("moderation_reports")'));
-    for (const [path, opens] of [["photos", "openReportPhotos("], ["review-photos", "openReportedReviewPhotos("]] as const) {
+    for (const [path, opens] of [["photos", "openReportPhotos("], ["review-photos", "openReportedReviewPhotos("], ["content-photos", "openReportedContentMedia("]] as const) {
       const start = admin.indexOf(`router.get("/admin/moderation/reports/:id/${path}"`), handler = admin.slice(start, admin.indexOf("\n});", start));
       const steps = ["await requireAdmin(req, res", "await reportToOpen(req, res, admin)", "if (!report) return;", `await ${opens}`, "await logAdminAccess("].map((step) => handler.indexOf(step));
       assert.ok(start > 0 && steps.every((at, i) => at > (steps[i - 1] ?? 0)), `${path} asked in this order: ${steps}`);

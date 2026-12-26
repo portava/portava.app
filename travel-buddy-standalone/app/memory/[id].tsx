@@ -21,7 +21,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, Trash2, Globe, Users, Lock, Eye,
-  MoreHorizontal, Plus, CalendarDays, MapPin, Search,
+  MoreHorizontal, Plus, CalendarDays, MapPin, Search, Flag,
 } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import {
@@ -73,18 +73,18 @@ export default function MemoryDetailScreen() {
   // suggestion belongs only to the original visit and runs at most once.
   const visit = useRef({ id, action, scope, used: false });
   if (visit.current.id !== id || visit.current.action !== action) visit.current = { id, action, scope, used: false };
-  const social = useSocialVersion();
-  return <MemoryDetail key={JSON.stringify([id, userId, scope, social])}
+  const social = useSocialVersion(), { report, sheet } = usePageReport('memory', JSON.stringify([id, userId, scope]));
+  return <><MemoryDetail key={JSON.stringify([id, userId, scope, social])}
     id={typeof id === 'string' ? id : ''} userId={userId ?? null} social={social} requestedAction={action}
     claimAction={() => {
       if (visit.current.used || visit.current.scope !== scope || visit.current.id !== id) return false;
       visit.current.used = true;
       return true;
-    }} />;
+    }} onReport={report} />{sheet}</>;
 }
 
-function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
-  id: string; userId: string | null; social: number; requestedAction?: string; claimAction: () => boolean;
+function MemoryDetail({ id, userId, social, requestedAction, claimAction, onReport }: {
+  id: string; userId: string | null; social: number; requestedAction?: string; claimAction: () => boolean; onReport: ReturnType<typeof usePageReport>['report'];
 }) {
   const { pickMedia } = useMediaPicker();
   const insets = useSafeAreaInsets();
@@ -342,7 +342,7 @@ function MemoryDetail({ id, userId, social, requestedAction, claimAction }: {
             <MoreHorizontal size={22} color={color.ink} />
           </Pressable>
         ) : (
-          <View style={{ width: 22 }} />
+          <Pressable onPress={() => onReport({ subjectId: memory.id, subjectUserId: memory.ownerId, subjectName: memory.owner ? primaryIdentityText(memory.owner) : null })} hitSlop={8} style={{ marginLeft: space.lg }} testID="memory-report" accessibilityRole="button" accessibilityLabel="Report this memory"><Flag size={20} color={color.ink} /></Pressable>
         )}
       </View>
 
@@ -584,7 +584,7 @@ import { MemoryBrowseLinks } from '../../src/features/memories/social/MemoryBrow
 import type { MemoryWithParticipants } from '../../src/services/memorySocial.ts';
 import { MemoryActionBar, isAutoAction } from '../../src/features/memories/actions/MemoryActionBar.tsx';
 import { MemoryResurfacingControl } from '../../src/features/memories/MemoryResurfacingControl.tsx';
-import { RememberTogetherPanel } from '../../src/features/memories/RememberTogetherPanel.tsx'; // §5 (census H53): appended so no cited line moves
+import { RememberTogetherPanel } from '../../src/features/memories/RememberTogetherPanel.tsx'; import { usePageReport } from '../../src/hooks/usePageReport.tsx'; import { primaryIdentityText } from '../../src/lib/displayIdentity.ts'; // §5 (census H53): appended so no cited line moves
 
 /** A Memory opened from a shared link is the only screen in the stack. */
 function returnFromMemory() {

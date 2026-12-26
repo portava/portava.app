@@ -2790,7 +2790,7 @@ router.post("/highlights/:id/reply", async (req, res) => {
 });
 
 /* ============================================================================
- * POST /highlights/:id/report
+ * POST /highlights/:id/report, for the apps that ask only "Inappropriate or spam?"
  * ============================================================================ */
 router.post("/highlights/:id/report", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -2811,23 +2811,23 @@ router.post("/highlights/:id/report", async (req, res) => {
 
   if (!gateEngagement(user.id, access.h, "report", res)) return;
 
-  // The report write was discarded. A 204 told the reporter their report was
-  // filed; on a failure nothing was filed, and a report nobody receives is the
-  // one kind of silence a safety surface must never produce. The compass
-  // signals below are deliberately best-effort and stay that way — they follow
-  // the report, they are not the report.
-  const { error: reportErr } = await sc
-    .from("highlight_reports")
-    .upsert({ highlight_id: id, reporter_id: user.id, reason }, { onConflict: "highlight_id,reporter_id" });
-  if (reportErr) {
-    req.log.error({ err: reportErr, highlightId: id, reporterId: user.id }, "highlights: report write failed — the report was NOT filed");
-    sendError(res, "db_error", "Could not submit the report. Please try again.", { exposeDetail: true });
-    return;
+  // The same report as POST /moderation/report: in the queue the moderators read
+  // and under the same daily limit. A 204 says that it is there. Whatever was not
+  // filed is answered as an error, never with thanks.
+  const limit = moderationReportRateLimit(user.id);
+  if (!limit.allowed) {
+    res.setHeader("Retry-After", String(Math.ceil(limit.retryAfterMs / 1000)));
+    sendError(res, "rate_limited", "Too many reports. Please try again later."); return;
   }
+  const filed = await fileModerationReport(sc, req.log, user.id, { subjectType: "highlight", subjectId: id, ...oldReasonAsReport(reason) });
+  if (!filed.ok) { sendError(res, filed.code, filed.code === "db_error" ? "Could not submit the report. Please try again." : filed.message, { exposeDetail: true }); return; }
+  res.status(204).send();
+});
 
+/** What follows a report of a highlight, by either route: best effort, after the report was filed. */
+export async function followHighlightReport(sc: SupabaseClient, reporterId: string, authorId: string): Promise<void> {
   // Compass: record negative signal + immediately end fair exposure for the reported author.
   // Import lazily to keep highlights.ts independent of the compass subsystem.
-  const authorId: string = access.h.owner_id;
   import("../compass/CompassActiveUserRewardEngine.js").then(({ recordActivityEvent }) => {
     recordActivityEvent(sc, authorId, "report_received");
   }, () => {});
@@ -2837,13 +2837,13 @@ router.post("/highlights/:id/report", async (req, res) => {
 
   // Invalidate compass cache for the reporter (their feed should not continue to
   // surface content they reported) and the reported author (exposure adjusted).
+  // allSettled: a cache that could not be cleared runs out by itself, and the
+  // report stands either way.
   await Promise.allSettled([
-    invalidateCompassCache(sc, user.id,   "highlight_report_submitted"),
+    invalidateCompassCache(sc, reporterId, "highlight_report_submitted"),
     invalidateCompassCache(sc, authorId,  "highlight_report_received"),
   ]);
-
-  res.status(204).send();
-});
+}
 
 /* ============================================================================
  * GET /highlights/following-feed
@@ -3321,3 +3321,12 @@ export async function decideHighlightOpens(
 ): Promise<HighlightViewVerdict> {
   return decideHighlightRecordAccess(sc, viewerId, record, log, strictReads);
 }
+
+/** The older request carries one word. "inappropriate" and "spam" are what the app offered; whatever else was sent stays readable. */
+function oldReasonAsReport(reason: string): { category: "inappropriate_content" | "spam" | "other"; details: string | null } {
+  if (reason === "" || reason === "inappropriate") return { category: "inappropriate_content", details: null };
+  if (reason === "spam") return { category: "spam", details: null };
+  return { category: "other", details: reason.slice(0, 500) };
+}
+
+import { fileModerationReport } from "./moderation.js"; import { moderationReportRateLimit } from "../lib/rateLimit.js";

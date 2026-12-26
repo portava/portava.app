@@ -215,7 +215,7 @@ export function reportModerationHandoff(report: ModerationReport): ModerationRep
     if (!directUser || (recordedUser && recordedUser !== directUser)) return null;
     return readModerationReportHandoff(directUser, report.id);
   }
-  if (!['post', 'comment', 'message', 'event', 'review', 'buddy_listing', 'media'].includes(report.subject_type)) return null;
+  if (!['post', 'comment', 'message', 'event', 'review', 'buddy_listing', 'media', 'story', 'highlight', 'memory', 'shared_moment'].includes(report.subject_type)) return null;
   return readModerationReportHandoff(recordedUser, report.id);
 }
 

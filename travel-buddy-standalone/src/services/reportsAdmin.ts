@@ -329,14 +329,29 @@ export const openedPhoto = z.discriminatedUnion('state', [
 const reportPhotos = z.object({ photos: z.array(openedPhoto) });
 export type ReportPhoto = z.infer<typeof openedPhoto>;
 
+/** lib/reportedContentMedia.ts on the server. `hidden`: the page keeps it from others. `words`: what stands beside it there. */
+const ofPage = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('ok'), url: z.string().regex(/^https:\/\//i), words: z.string().nullish() }),
+  z.object({ state: z.enum(['gone', 'unavailable', 'not_opened', 'hidden']), words: z.string().nullish() }),
+]);
+/** What the page of a story, highlight, memory or shared moment shows: the photos, then the videos. An older server sends photos only. */
+export const openedPage = z.object({ photos: z.array(ofPage), videos: z.array(ofPage).default([]), more: z.boolean().default(false) })
+  .transform(({ photos, videos, more }) => ({
+    media: [...photos.map((one) => ({ ...one, video: false })), ...videos.map((one) => ({ ...one, video: true }))], more,
+  }));
+export type OpenedPage = z.infer<typeof openedPage>;
+
 /** GET /api/admin/moderation/reports/:id/photos — each address lives for a minute, and every call is noted. */
-export const fetchReportPhotos = (id: string, context: OwnedApiContext = {}) => openPhotos(id, 'photos', context);
+export const fetchReportPhotos = async (id: string, context: OwnedApiContext = {}) => reportPhotos.parse(await open(id, 'photos', context)).photos;
 
 /** GET /api/admin/moderation/reports/:id/review-photos — the same for the photos of the review that was reported. */
-export const fetchReportedReviewPhotos = (id: string, context: OwnedApiContext = {}) => openPhotos(id, 'review-photos', context);
+export const fetchReportedReviewPhotos = async (id: string, context: OwnedApiContext = {}) => reportPhotos.parse(await open(id, 'review-photos', context)).photos;
 
-async function openPhotos(id: string, which: 'photos' | 'review-photos', context: OwnedApiContext): Promise<ReportPhoto[]> {
+/** GET /api/admin/moderation/reports/:id/content-photos — the same for what has a page of its own. A video stays open for ten minutes. */
+export const fetchReportedContentMedia = async (id: string, context: OwnedApiContext = {}) => openedPage.parse(await open(id, 'content-photos', context));
+
+async function open(id: string, which: 'photos' | 'review-photos' | 'content-photos', context: OwnedApiContext): Promise<unknown> {
   const response = await fetchOwnedApi(`/api/admin/moderation/reports/${encodeURIComponent(id)}/${which}`, context);
   if (!response.ok) throw new Error('Unable to load the photos of this report.');
-  return reportPhotos.parse(await response.json()).photos;
+  return response.json();
 }

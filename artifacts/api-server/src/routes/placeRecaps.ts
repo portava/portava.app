@@ -5,7 +5,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { areRecapsEnabled, recapSourceHash, proposeRecapChapters, type RecapSource } from "../lib/places/recaps.js";
-import { fetchBlockedSet } from "../lib/blocks.js";
+import { fetchBlockedSet } from "../lib/blocks.js"; import { isRemovedMoment } from "../lib/places/sharedMoments.js";
 import { excludePrivateAuthorPosts } from "../lib/privacyFilter.js";
 import { isEligiblePlaceDayPost, utcRangeForLocalDate } from "../lib/places/placeDays.js";
 
@@ -129,7 +129,7 @@ router.post("/place-recaps/:id/regenerate", asyncHandler(async (req, res) => {
   const table = ctx.recap.place_day_id ? "place_days" : "shared_moments";
   const parentId = ctx.recap.place_day_id ?? ctx.recap.moment_id;
   const { data: parent } = await ctx.sc.from(table).select("*").eq("id", parentId).maybeSingle();
-  if (!prior || !parent) { sendError(res, "not_found", "Recap parent or version no longer exists"); return; }
+  if (!prior || !parent || (ctx.recap.moment_id && isRemovedMoment(parent))) { sendError(res, "not_found", "Recap parent or version no longer exists"); return; }
   const collected = await collectSources(ctx.sc, parent, ctx.recap.moment_id ? "moment" : "place", ctx.userId);
   if (collected.error) { sendError(res, "db_error", "Eligible recap sources could not be verified", { exposeDetail: true }); return; }
   const chapters = proposeRecapChapters(collected.sources);

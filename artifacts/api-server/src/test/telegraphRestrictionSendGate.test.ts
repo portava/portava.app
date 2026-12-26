@@ -796,7 +796,7 @@ describe("6. POST /highlights/:id/reply runs the six gates on the DM it resolves
     created_at: "2026-09-10T00:00:00.000Z", updated_at: "2026-09-10T00:00:00.000Z", expires_at: "2099-01-01T00:00:00.000Z",
     deleted_at: null, archived_at: null, pinned_at: null,
   };
-  const base = { highlights: [highlight], highlight_views: [], highlight_likes: [], highlight_replies: [], highlight_reports: [] };
+  const base = { highlights: [highlight], highlight_views: [], highlight_likes: [], highlight_replies: [], moderation_reports: [] };
   const withDm = (e2ee = false, dWrote = false, aLeft = false) => ({
     ...base,
     message_threads: [...seed().message_threads!, thread(DM_D, "direct", e2ee)],

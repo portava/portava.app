@@ -153,7 +153,7 @@ export default function AppealsScreen() {
     } catch (e: any) {
       const code = (e as any).code;
       if (code === 'appeal_target_unavailable') {
-        Alert.alert('Not available yet', errorCopy(e, 'Appealing a restriction is not available yet. Please try again later.'));
+        Alert.alert('Not available yet', errorCopy(e, 'This cannot be appealed here yet. Please try again later.'));
       } else if (code === 'appeal_already_active') {
         Alert.alert('Already appealed', 'You already have an active appeal for this. Check below for its status.');
         setShowForm(false);

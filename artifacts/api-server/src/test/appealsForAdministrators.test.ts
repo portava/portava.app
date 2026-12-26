@@ -95,7 +95,9 @@ describe("the queue says what an appeal is about", () => {
     ["post", "posts", { author_id: ALICE, content: "Sunrise", deleted_at: "2026-12-20T00:00:00Z", media_count: 3 }, ok({ text: "Sunrise", status: "removed", photos: 3 })],
     ["post", "posts", { author_id: ALICE, content: "Sunrise", status: "hidden", deleted_at: null, media_count: 3 }, ok({ text: "Sunrise", status: "hidden", photos: 3 })],
     ["memory", "memories", { owner_id: ALICE, title: "Hoi An", caption: "Lanterns", state: "removed" }, ok({ title: "Hoi An", text: "Lanterns", status: "removed", photos: null })],
-    ["highlight", "highlights", { owner_id: ALICE, caption: "Surf", deleted_at: null, media_type: "image" }, ok({ text: "Surf", status: "visible", photos: 1 })],
+    ["highlight", "highlights", { owner_id: ALICE, caption: "Surf", deleted_at: null, media_type: "image" }, ok({ text: "Surf", status: "visible", photos: null })],
+    ["story", "stories", { owner_id: ALICE, caption: "By the river", state: "removed", media_type: "video/mp4" }, ok({ text: "By the river", status: "removed", photos: null })],
+    ["shared_moment", "shared_moments", { owner_id: ALICE, title: "Lantern festival", description: "Bring a light", status: "removed" }, ok({ title: "Lantern festival", text: "Bring a light", status: "removed", photos: null })],
     ["event", "events", { host_id: ALICE, title: "Beach walk", state: "cancelled" }, ok({ title: "Beach walk", status: "cancelled" })],
     ["event_membership", "events", { host_id: BOB, title: "Beach walk", state: "open" }, ok({ title: "Beach walk", status: "open" })],
     ["no_show", "events", { host_id: BOB, title: "Beach walk", state: "completed" }, ok({ title: "Beach walk", status: "completed" })],
@@ -139,7 +141,7 @@ describe("the queue says what an appeal is about", () => {
     const { body, raw } = await queue();
     assert.deepEqual(body.appeals[0].about, { state: "not_theirs" });
     assert.ok(!raw.includes("Private") && !raw.includes("Only for me"));
-    assert.deepEqual([(await photos()).body, signed], [{ photos: [] }, []]);
+    assert.deepEqual([(await photos()).body, signed], [NOTHING, []]);
   });
 
   it("the restorations that are still owed name the person and the trip", async () => {
@@ -153,12 +155,14 @@ describe("the queue says what an appeal is about", () => {
   });
 });
 
+const NOTHING = { photos: [], videos: [], more: false };
+
 describe("the pictures of what an appeal is about", () => {
   const url = (who: string, n: number) => ({ state: "ok", url: `https://storage.test/${photo(who, n).slice("post-media/".length)}` });
 
   it("those of a hidden review open for a minute, and the look is noted with the person they belong to", async () => {
     const { status, body } = await photos();
-    assert.deepEqual([status, body, strict.deadColumnErrors], [200, { photos: [url(ALICE, 1), url(ALICE, 2)] }, []]);
+    assert.deepEqual([status, body, strict.deadColumnErrors], [200, { ...NOTHING, photos: [url(ALICE, 1), url(ALICE, 2)] }, []]);
     assert.deepEqual(signed, [`${photo(ALICE, 1)} 60`, `${photo(ALICE, 2)} 60`]);
     assert.deepEqual(tables.admin_access_log!.map((l) => [l.admin_id, l.record_type, l.record_id, l.action_taken, l.reason]), [[ADMIN, "profile", ALICE, "expand", `photos of what appeal ${appealId(1)} is about`]]);
   });
@@ -173,17 +177,38 @@ describe("the pictures of what an appeal is about", () => {
     Object.assign(tables, structuredClone(seed));
     install();
     const { status, body } = await photos();
-    assert.deepEqual([status, body.photos, strict.deadColumnErrors], [200, want.map((n) => url(ALICE, n)), []]);
+    // What stands beside a photo comes with it where people write there; these have no words.
+    assert.deepEqual([status, body, strict.deadColumnErrors], [200, { ...NOTHING, photos: want.map((n) => ({ ...url(ALICE, n), ...(["highlight", "memory"].includes(kind) ? { words: null } : {}) })) }, []]);
+  });
+
+  it("of a story that was taken down: the video, by itself, for ten minutes", async () => {
+    tables.appeals = [appeal(1, { target_type: "story" })];
+    tables.stories = [{ id: TARGET, owner_id: ALICE, media_type: "video", media_url: photo(ALICE, 1), state: "removed" }];
+    install();
+    const { status, body } = await photos();
+    assert.deepEqual([status, body, strict.deadColumnErrors], [200, { ...NOTHING, videos: [{ ...url(ALICE, 1), words: null }] }, []]);
+    assert.deepEqual([signed, tables.admin_access_log!.length], [[`${photo(ALICE, 1)} 600`], 1], "a look at a video is noted too");
+  });
+
+  it("of a shared moment: what each member uploaded, and nothing that waits for its owner", async () => {
+    tables.appeals = [appeal(1, { target_type: "shared_moment" })];
+    tables.shared_moments = [{ id: TARGET, owner_id: ALICE, status: "removed" }];
+    const post = (id: string, author_id: string) => ({ id, author_id, content: "Lanterns", media_urls: [photo(author_id, 1)], media_type: "image/jpeg", visibility: "public", status: "active", post_status: "published", publish_at: null, deleted_at: null });
+    tables.posts = [post(OTHER, BOB), post(BOOKING, ALICE)];
+    tables.shared_moment_contributions = [[OTHER, "approved"], [BOOKING, "pending"]].map(([post_id, status]) => ({ id: post_id, moment_id: TARGET, contributor_id: BOB, post_id, media_asset_id: null, caption: null, status, created_at: "2026-12-01T00:00:00Z" }));
+    install();
+    const { status, body } = await photos();
+    assert.deepEqual([status, body, strict.deadColumnErrors], [200, { ...NOTHING, photos: [{ ...url(BOB, 1), words: "Lanterns" }] }, []]);
   });
 
   it("only files of the person who appeals open, whatever stands in the row", async () => {
     tables.reviews = [review({ photos: [photo(BOB, 1), "https://tracker.example.com/1.jpg"] })];
     install();
-    assert.deepEqual([(await photos()).body, signed, tables.admin_access_log], [{ photos: [] }, [], []]);
+    assert.deepEqual([(await photos()).body, signed, tables.admin_access_log], [NOTHING, [], []]);
     tables.appeals = [appeal(1, { target_type: "highlight" })];
     tables.highlights = [{ id: TARGET, owner_id: ALICE, media_type: "image", media_url: photo(BOB, 1) }];
     install();
-    assert.deepEqual([(await photos()).body, signed], [{ photos: [{ state: "not_opened" }] }, []]);
+    assert.deepEqual([(await photos()).body, signed], [{ ...NOTHING, photos: [{ state: "not_opened", words: null }] }, []]);
   });
 
   it("stay closed for everybody else, and what cannot be read is no empty answer", async () => {

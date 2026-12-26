@@ -31,14 +31,14 @@ import { Video, ResizeMode, type AVPlaybackStatus } from 'expo-av';
 import { getMediaFilter, buildCssFilter } from '../lib/media/filters.ts';
 import { DisplayMediaImage, AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { useHydratedMedia } from '../services/mediaUrl.ts';
-import { hydratedMediaSource } from '../services/mediaRequestSource.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
+import { hydratedMediaSource } from '../services/mediaRequestSource.ts'; import { ReportSheet } from './ReportSheet.tsx';
 import { X, MessageCircle, Flag, Eye, Plus, Trash2, Volume2, VolumeX, Lock, Pin, Archive } from 'lucide-react-native';
 import { ActionStampIcon, ActionShareIcon } from './ui/ActionRowIcon.tsx';
 import { POST_ACTION_ICON_SIZE } from './PostActionRow.tsx';
 import { SaveButton } from './SaveButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
-import { useHighlightShare } from '../hooks/useHighlightShare.ts'; import { useUnderShareSheet } from '../hooks/useUnderShareSheet.ts';
+import { useHighlightShare } from '../hooks/useHighlightShare.ts'; import { useKeepsViewerBelow, useUnderShareSheet } from '../hooks/useUnderShareSheet.ts';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import type { Highlight } from '../services/highlights.ts';
@@ -46,7 +46,6 @@ import { sendHighlightReply } from '../services/highlightReply.ts';
 import {
   markHighlightViewed,
   toggleHighlightLike,
-  reportHighlight,
   deleteHighlight,
   // §21: "Delete, archive, do-not-resurface, and 'keep but do not personalize'
   // are different operations and must remain separate in both data model and
@@ -54,6 +53,7 @@ import {
   // Delete and nothing else, so the UX half of that sentence was unmet.
   archiveHighlight, unarchiveHighlight,
 } from '../services/highlights.ts';
+import { useBlockedIds } from '../context/BlockedIdsContext.tsx';
 import { markHighlightsViewed } from '../services/messaging.ts';
 import { markViewed, invalidateHighlightCache } from '../hooks/useHighlightRingState.ts';
 import { HighlightViewersSheet } from './HighlightViewersSheet.tsx';
@@ -67,7 +67,7 @@ import { HighlightPrivacySheet } from '../features/highlights/HighlightPrivacySh
 // and no client (census H142/H143); these are the writer's callers.
 import { pinHighlight, unpinHighlight } from '../features/highlights/lifetimeApi.ts';
 import { EngagementUserListSheet } from './EngagementUserListSheet.tsx';
-import { UserIdentityLink } from './interaction/UserIdentityLink.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
+import { UserIdentityLink } from './interaction/UserIdentityLink.tsx'; import { errorCopy } from '../lib/errorCopy.ts'; import { primaryIdentityText } from '../lib/displayIdentity.ts';
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 
@@ -129,7 +129,7 @@ export function HighlightViewer({
   const [localHighlights, setLocalHighlights] = useState<Highlight[]>(highlights);
   const [likeMap, setLikeMap] = useState<Record<string, { liked: boolean; count: number }>>({});
   const [likerHighlightId, setLikerHighlightId] = useState<string | null>(null);
-  const [viewersOpen, setViewersOpen] = useState(false); const [collectionsOpen, setCollectionsOpen] = useState(false);
+  const [viewersOpen, setViewersOpen] = useState(false); const [collectionsOpen, setCollectionsOpen] = useState(false); const [reportOpen, setReportOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   // Keyed by highlight id so the state survives advancing through the set.
   const [pinState, setPinState] = useState<Record<string, string | null>>({});
@@ -163,7 +163,7 @@ export function HighlightViewer({
   const isOwner = current?.ownerId === currentUserId;
   const currentPinnedAt = current ? pinnedAtOf(current, pinState) : undefined;
   const isVideo = (current?.mediaType ?? '').startsWith('video/');
-  const isReference = current?.mediaType === POST_REFERENCE_MEDIA_TYPE; const listOpen = viewersOpen || privacyOpen || likerHighlightId !== null || collectionsOpen;
+  const isReference = current?.mediaType === POST_REFERENCE_MEDIA_TYPE; const listOpen = viewersOpen || privacyOpen || likerHighlightId !== null || collectionsOpen || reportOpen;
   const mayShare = !isOwner && !isReference && (current?.visibility === 'public' || current?.visibility === 'travelers_nearby');
   const share = useHighlightShare(visible && current && mayShare && !listOpen ? current : null); // Opening a list ends the share. A share sheet that comes up over a list would be closed in place of the list (see below).
   const still = paused || replyOpen || listOpen || share.holds; // Going on would send the reply to the next highlight, and after the last one the viewer closes: on iOS, under a list or a share sheet, the app then takes no more touches.
@@ -211,7 +211,7 @@ export function HighlightViewer({
     if (visible) return;
     setViewersOpen(false);
     setPrivacyOpen(false);
-    setLikerHighlightId(null);
+    setLikerHighlightId(null); setReportOpen(false);
   }, [visible]);
 
   // Mark viewed when item shown — both local ring state and server-side
@@ -463,23 +463,23 @@ export function HighlightViewer({
     }
   }
 
+  /** The sheet that every report in the app uses: it gives thanks only for a report that the server has confirmed, and
+   *  a report begun by one account is never sent by another. */
   function handleReport() {
-    if (!current) return;
-    const id = current.id;
-    // `reportHighlight` RESOLVES `{ ok: false }` on a refusal or a dropped
-    // connection; it never rejects. The old `.then(() => 'Reported')` therefore
-    // thanked the person for a report the server never took — on a safety
-    // control, the one place a false "done" is worst.
-    const send = async (reason: string) => {
-      const r = await reportHighlight(id, reason);
-      if (r.ok) Alert.alert('Reported', 'Thank you.');
-      else Alert.alert('Could not send report', errorCopy(r.message, 'Your report was not sent. Please try again.', UNCONFIRMED_CHANGE));
-    };
-    Alert.alert('Report Highlight', 'Why are you reporting this?', [
-      { text: 'Inappropriate', onPress: forThisAccount(() => send('inappropriate')) },
-      { text: 'Spam', onPress: forThisAccount(() => send('spam')) },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+    if (current && !listOpen) setReportOpen(true);
+  }
+
+  // What is reported stays in front of the person who reports it. The highlight does not go on meanwhile (see `still`),
+  // and the page below keeps the viewer. Otherwise that would go whenever the app is not in front, which is also so
+  // under the phone's question about the photos and while Android's photo library is open, and the words and the photo
+  // of the report would go with it.
+  useKeepsViewerBelow(reportOpen);
+  const { blockedIds } = useBlockedIds();
+
+  /** Somebody just blocked from the sheet is not shown any longer, and the viewer may hold more from them. */
+  function closeReport() {
+    setReportOpen(false);
+    if (current && blockedIds.has(current.ownerId)) onClose();
   }
 
   if (!visible || !current) return null;
@@ -862,6 +862,17 @@ export function HighlightViewer({
           initialTotal={likeMap[likerHighlightId]?.count ?? 0}
           onClose={() => setLikerHighlightId(null)}
           onDismissBeforeNavigate={() => { setLikerHighlightId(null); onClose(); }}
+        />
+      )}
+
+      {reportOpen && (
+        <ReportSheet
+          visible
+          onClose={closeReport}
+          subjectType="highlight"
+          subjectId={current.id}
+          subjectUserId={current.ownerId}
+          subjectName={current.author ? primaryIdentityText(current.author) : null}
         />
       )}
     </Modal>

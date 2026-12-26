@@ -178,7 +178,7 @@ const openDoors = async (who: string, doors: typeof DOORS = DOORS): Promise<stri
   return open;
 };
 /** What the actions leave behind. */
-const traces = () => Object.fromEntries(["highlight_views", "highlight_likes", "highlight_replies", "highlight_reports", "messages"]
+const traces = () => Object.fromEntries(["highlight_views", "highlight_likes", "highlight_replies", "moderation_reports", "messages"]
   .map((t) => [t, (w.tables[t] ?? []).length]));
 
 const ownerRow = () => w.tables.profiles!.find((p) => p.id === OWNER)!;
@@ -203,12 +203,12 @@ describe("the highlight of a restricted owner", () => {
     it(`${name}: in nobody's list and behind no action, and back when it ends`, async () => {
       restriction.begin();
       assert.deepEqual(await openDoors(VIEWER), [], `doors that still open while the owner is ${name}`);
-      assert.deepEqual(traces(), { highlight_views: 0, highlight_likes: 0, highlight_replies: 0, highlight_reports: 0, messages: 0 }, "nothing was written");
+      assert.deepEqual(traces(), { highlight_views: 0, highlight_likes: 0, highlight_replies: 0, moderation_reports: 0, messages: 0 }, "nothing was written");
 
       restriction.end();
       assert.deepEqual(await openDoors(VIEWER), Object.keys(DOORS), `doors that open again when the owner is no longer ${name}`);
       const left = traces();
-      assert.deepEqual({ ...left, messages: left.messages! > 0 }, { highlight_views: 1, highlight_likes: 0, highlight_replies: 1, highlight_reports: 1, messages: true }, "and each action did its work");
+      assert.deepEqual({ ...left, messages: left.messages! > 0 }, { highlight_views: 1, highlight_likes: 0, highlight_replies: 1, moderation_reports: 1, messages: true }, "and each action did its work");
     });
 
     it(`${name}: the audience of the highlight does not matter`, async () => {
@@ -323,7 +323,7 @@ describe("an account that cannot be read", () => {
       try { assert.equal(await door(VIEWER), false, name); } finally { logger.error = serverLog; }
       assert.equal(says().length, 1, `${name}: ${logged.join("\n")}`);
     }
-    assert.deepEqual(traces(), { highlight_views: 0, highlight_likes: 0, highlight_replies: 0, highlight_reports: 0, messages: 0 });
+    assert.deepEqual(traces(), { highlight_views: 0, highlight_likes: 0, highlight_replies: 0, moderation_reports: 0, messages: 0 });
 
     // Where a door can tell "could not check" from "no such highlight", it does.
     logged = [];

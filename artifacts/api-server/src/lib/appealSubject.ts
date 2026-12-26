@@ -37,7 +37,9 @@ function rowsOfKind(sc: any, kind: string, ids: string[]): PromiseLike<{ data: R
   switch (kind) {
     case "post": return sc.from("posts").select("id, author_id, content, status, deleted_at, media_count").in("id", ids);
     case "memory": return sc.from("memories").select("id, owner_id, title, caption, state").in("id", ids);
-    case "highlight": return sc.from("highlights").select("id, owner_id, caption, deleted_at, media_type").in("id", ids);
+    case "highlight": return sc.from("highlights").select("id, owner_id, caption, deleted_at").in("id", ids);
+    case "story": return sc.from("stories").select("id, owner_id, caption, state").in("id", ids);
+    case "shared_moment": return sc.from("shared_moments").select("id, owner_id, title, description, status").in("id", ids);
     case "event": case "event_membership": case "no_show": return sc.from("events").select("id, host_id, title, state").in("id", ids);
     case "trip": case "trip_membership": return sc.from("trips").select("id, owner_id, title, status").in("id", ids);
     case "review": return sc.from("reviews").select("id, reviewer_id, entity_type, entity_id, rating, body, state, photos").in("id", ids);
@@ -56,7 +58,9 @@ function shapeOf(kind: string, r: Row): { owner: string | null; subject: AppealS
   switch (kind) {
     case "post": return { owner: r.author_id, subject: shown({ text: r.content || null, status: removed, photos: r.media_count ?? null }) };
     case "memory": return { owner: r.owner_id, subject: shown({ title: r.title || null, text: r.caption || null, status: r.state ?? null, photos: null }) };
-    case "highlight": return { owner: r.owner_id, subject: shown({ text: r.caption || null, status: removed, photos: r.media_type === "image" ? 1 : 0 }) };
+    case "highlight": return { owner: r.owner_id, subject: shown({ text: r.caption || null, status: removed, photos: null }) };
+    case "story": return { owner: r.owner_id, subject: shown({ text: r.caption || null, status: r.state ?? null, photos: null }) };
+    case "shared_moment": return { owner: r.owner_id, subject: shown({ title: r.title || null, text: r.description || null, status: r.status ?? null, photos: null }) };
     case "event": return { owner: r.host_id, subject: shown({ title: r.title, status: r.state ?? null }) };
     case "trip": return { owner: r.owner_id, subject: shown({ title: r.title, status: r.status ?? null }) };
     case "review": return { owner: r.reviewer_id, subject: shown({ text: r.body || null, rating: r.rating ?? null, status: r.state ?? null, photos: ownReviewPhotos(r.photos, r.reviewer_id).length }) };
@@ -104,6 +108,7 @@ export async function readAppealSubjects(req: any, res: any, sc: any, adminId: s
 /**
  * The pictures of what the appeal is about, as they are stored, for lib/appealEvidence.ts. Of a video in a post its still
  * picture. Null when they could not be read, and none for a kind that has no pictures or that is not the appellant's.
+ * What has a page of its own, such as a story, is opened as that page shows it (lib/reportedContentMedia.ts).
  */
 export async function picturesOf(sc: any, { appellant_id: owner, target_type: kind, target_id: id }: AppealRow): Promise<string[] | null> {
   const list = async (read: PromiseLike<{ data: any; error: unknown }>, of: (row: Row) => unknown): Promise<string[] | null> => {
@@ -115,13 +120,7 @@ export async function picturesOf(sc: any, { appellant_id: owner, target_type: ki
       const { data, error } = await sc.from("reviews").select("id, photos").eq("id", id).eq("reviewer_id", owner).maybeSingle();
       return error ? null : ownReviewPhotos(data?.photos, owner);
     }
-    case "highlight": return list(sc.from("highlights").select("id, media_type, media_url").eq("id", id).eq("owner_id", owner), (r) => r.media_type === "image" && r.media_url);
     case "post": return list(sc.from("post_media").select("id, media_type, public_url, thumbnail_url, sort_order").eq("post_id", id).eq("user_id", owner).order("sort_order", { ascending: true }), (r) => (r.media_type === "video" ? r.thumbnail_url : r.public_url));
-    case "memory": {
-      const { data, error } = await sc.from("memories").select("id").eq("id", id).eq("owner_id", owner).maybeSingle();
-      if (error) return null;
-      return data ? list(sc.from("memory_items").select("id, media_type, media_url, position").eq("memory_id", id).order("position", { ascending: true }), (r) => r.media_type !== "video" && r.media_url) : [];
-    }
     default: return [];
   }
 }

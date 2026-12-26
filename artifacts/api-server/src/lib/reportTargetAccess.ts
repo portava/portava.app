@@ -27,7 +27,7 @@
  *   - unreadable   → 503 `degraded_unavailable` (retryable), logged at error. A
  *     failed read is never turned into "not found", and a report is never filed
  *     on an unchecked read.
- * Targets that are not a conversation pass through untouched.
+ * A story, a highlight, a memory and a shared moment ask the rule of their own page (pageOf, below). Any other target passes through untouched.
  */
 import { sendError } from "./http.js";
 import { historyBoundEnabled, visibleFromOf, withinWindow } from "../services/groupChatHistoryBound.js"; import { withoutBlockedSeats } from "./circleSeat.js";
@@ -86,8 +86,10 @@ export async function refuseUnlessReporterSees(
   target: { type: string; id: string; userId: string },
 ): Promise<boolean> {
   let access: ReportTargetAccess;
+  const page = pageOf(target.type);
   if (target.type === "message") access = await reporterCanSeeMessage(sc, target.userId, target.id);
   else if (target.type === "thread") access = await reporterCanSeeThread(sc, target.userId, target.id);
+  else if (page) access = await page.sees(sc, target.userId, target.id);
   else return true;
 
   if (access.ok) return true;
@@ -97,9 +99,72 @@ export async function refuseUnlessReporterSees(
       { err: access.err, table: access.table, targetType: target.type, targetId: target.id, userId: target.userId },
       `${access.table} read failed — refusing to file a report on an unchecked visibility read`,
     );
-    sendError(res, "degraded_unavailable", "We could not check your access to this conversation right now. Please try again shortly.");
+    sendError(res, "degraded_unavailable", `We could not check your access to this ${page?.name ?? "conversation"} right now. Please try again shortly.`);
     return false;
   }
-  sendError(res, "not_found", target.type === "message" ? "Message not found" : "Thread not found");
+  sendError(res, "not_found", page?.missing ?? (target.type === "message" ? "Message not found" : "Thread not found"));
   return false;
+}
+
+/**
+ * What has a page of its own, with its own audience. Each asks the function that
+ * its page asks, never a copy of the rule: whoever may open the thing may report
+ * it, and for everybody else it is as missing as one that never was.
+ *
+ * The routes are read late: they import this file.
+ */
+interface ReportedPage {
+  name: string;
+  missing: string;
+  sees: (sc: any, userId: string, id: string) => Promise<ReportTargetAccess>;
+}
+
+function pageOf(type: string): ReportedPage | null {
+  switch (type) {
+    case "story": return { name: "story", missing: "Story not found", sees: reporterCanSeeStory };
+    case "highlight": return { name: "highlight", missing: "Highlight not found", sees: reporterCanSeeHighlight };
+    case "memory": return { name: "memory", missing: "Memory not found", sees: reporterCanSeeMemory };
+    case "shared_moment": return { name: "moment", missing: "Moment not found", sees: reporterCanSeeMoment };
+    default: return null;
+  }
+}
+
+const NOT_VISIBLE: ReportTargetAccess = { ok: false, reason: "not_visible" };
+const unreadable = (table: string, err: unknown): ReportTargetAccess => ({ ok: false, reason: "unreadable", table, err });
+
+/** GET /stories/:id. */
+export async function reporterCanSeeStory(sc: any, userId: string, storyId: string): Promise<ReportTargetAccess> {
+  const { readStoryFor } = await import("../routes/stories.js");
+  const view = await readStoryFor(sc, userId, storyId);
+  if (view.ok) return { ok: true };
+  if (view.reason === "unreadable") return unreadable("stories", view.error);
+  if (view.reason === "refused" && !view.access.allowed && view.access.reason === "undecidable") return unreadable("the audience of a story", view.access.error);
+  return NOT_VISIBLE;
+}
+
+/** GET /highlights/:id. Its answer says which step refused, so a step that could not be read is told from a real no. */
+export async function reporterCanSeeHighlight(sc: any, userId: string, highlightId: string): Promise<ReportTargetAccess> {
+  const { decideHighlightViewAccess } = await import("../routes/highlights.js");
+  const verdict = await decideHighlightViewAccess(sc, userId, highlightId);
+  if (verdict.ok) return { ok: true };
+  return verdict.reason.endsWith("unreadable") ? unreadable("highlights", `${verdict.reason}: ${verdict.message}`) : NOT_VISIBLE;
+}
+
+/** GET /memories/:id. A relationship that could not be read is a no there, logged by the rule itself, and so it is here. */
+export async function reporterCanSeeMemory(sc: any, userId: string, memoryId: string): Promise<ReportTargetAccess> {
+  const { canOpenMemory } = await import("../services/memory/memoryReadPolicy.js");
+  const { data, error } = await sc.from("memories")
+    .select("id, owner_id, state, visibility, allowed_user_ids, hidden_user_ids, trip_id")
+    .eq("id", memoryId).neq("state", "deleted").maybeSingle();
+  if (error) return unreadable("memories", error);
+  return data && (await canOpenMemory(sc, data, userId)) ? { ok: true } : NOT_VISIBLE;
+}
+
+/** GET /shared-moments/:id and its preview. */
+export async function reporterCanSeeMoment(sc: any, userId: string, momentId: string): Promise<ReportTargetAccess> {
+  const { seesMoment } = await import("./places/sharedMoments.js");
+  const seen = await seesMoment(sc, userId, momentId);
+  if (seen.ok) return { ok: true };
+  if (seen.reason === "missing") return NOT_VISIBLE;
+  return seen.reason === "unreadable" ? unreadable(seen.table, seen.error) : unreadable("blocks", "the blocks could not be read");
 }

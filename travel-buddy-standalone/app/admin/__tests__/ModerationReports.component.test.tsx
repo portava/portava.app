@@ -224,7 +224,7 @@ describe('User reports — the moderation_reports queue reaches a client', () =>
       review: /^1★ · the reported review text · 2 photos$/,
       buddy_listing: /Nadia — Local food guide/,
       media: /the reported caption/,
-      place: /Han Market — 119 Tran Phu, Da Nang/,
+      place: /Han Market — 119 Tran Phu, Da Nang/, story: /^the reported story text$/, story_without_words: /^A video without words\.$/, highlight: /^the reported highlight text$/, highlight_of_a_post: /^It leads to a post, which can be reported by itself\.$/, memory: /^Hoi An at night · the reported memory text$/, memory_removed: /^It was deleted or taken down, so its words are no longer available here\.$/, shared_moment: /^Lantern festival · the reported moment text$/,
       not_found: /no longer exists/,
       unsupported: /No preview/,
       unavailable: /could not be read right now/,
@@ -294,7 +294,7 @@ describe('User reports — the moderation_reports queue reaches a client', () =>
         checked++;
       }
     }
-    expect(checked).toBe(5); // user, media, review, event, buddy_listing
+    expect(checked).toBe(10); // user, media, review, event, buddy_listing, two stories, two memories, shared_moment
     expect(snapshotState('post', CONTRACT.post.subject_snapshot)).toBeNull();
     // Only an `ok` snapshot speaks for the subject: a read that failed says nothing about its state.
     expect(snapshotState('user', { state: 'unavailable', accountStatus: 'active' } as any)).toBeNull();
@@ -686,3 +686,64 @@ describe('the photos of a reported review', () => {
     expect(screen.getByTestId(`modq-captured-${R1}`).props.children).toBe('When reported: 1★ · the reported review text · 2 photos');
   });
 });
+
+describe('a reported story, highlight, memory or shared moment', () => {
+  const PHOTO = 'https://storage.test/page.jpg?token=t', VIDEO = 'https://storage.test/page.mp4?token=t';
+  const asked = (door: string) => calls.filter((c) => c.url.endsWith(`/api/admin/moderation/reports/${R1}/${door}`)).length;
+  const opened = (body: object): Reply => ({ status: 200, body: { photos: [], videos: [], more: false, ...body } });
+  async function show(key: string, over: Record<string, unknown> = {}, answer = (): Reply => opened({})) {
+    const { subject_type, subject_snapshot } = CONTRACT[key];
+    const reported = row(R1, { subject_type, subject_snapshot, ...over });
+    responder = (c) => (/photos$/.test(c.url) ? answer() : list(reported));
+    await render(<ModerationReportsScreen />);
+    await screen.findByTestId(`modq-row-${R1}`);
+  }
+  const press = (name: string) => act(async () => { fireEvent.press(screen.getByRole('button', { name })); });
+  const offers = (name: string | RegExp) => screen.queryByRole('button', { name }) !== null;
+
+  it.each([
+    ['story', 'Story', 'story'], ['highlight', 'Highlight', 'highlight'], ['memory', 'Memory', 'memory'], ['shared_moment', 'Shared Moment', 'shared moment'],
+  ])('%s: the row names it, and what it shows opens when the moderator asks', async (key, name, noun) => {
+    await show(key, {}, () => opened({ photos: [{ state: 'ok', url: PHOTO, words: 'what stands beside it' }], videos: [{ state: 'ok', url: VIDEO, words: null }] }));
+    expect([screen.getByTestId(`modq-kind-${R1}`).props.children, asked('content-photos')]).toEqual([name, 0]);
+    await press(`Show photos and videos of this ${noun}`);
+    expect([asked('content-photos'), asked('photos'), asked('review-photos')]).toEqual([1, 0, 0]);
+    expect(screen.getByRole('image', { name: `Photo of this ${noun}` }).props.source).toBe(PHOTO);
+    expect(screen.getByText('“what stands beside it”')).toBeTruthy();
+    expect(offers(`Play video of this ${noun}`)).toBe(true);
+  });
+
+  it.each(['memory_removed', 'highlight_of_a_post', 'not_found', 'unavailable', 'post', 'media'])('%s: there is nothing of this to open', async (key) => {
+    await show(key);
+    expect(offers(/photos and videos/)).toBe(false);
+  });
+
+  it.each([
+    ['the server refuses', { status: 404, body: { error: 'not_found' } }],
+    ['the answer is not understood', { status: 200, body: { photos: [{ state: 'ok', url: 'http://storage.test/open.jpg' }], videos: [], more: false } }],
+  ])('when %s, the moderator reads it and can try again', async (_what, answer) => {
+    let first = true;
+    await show('story', {}, () => { const now = first; first = false; return now ? answer : opened({ photos: [{ state: 'ok', url: PHOTO, words: null }] }); });
+    await press('Show photos and videos of this story');
+    expect([screen.getByRole('alert').props.children, screen.queryAllByRole('image').length]).toEqual(['The photos and videos could not be loaded. Try again.', 0]);
+    await press('Show photos and videos of this story');
+    expect([screen.queryByRole('alert'), screen.queryAllByRole('image').length]).toEqual([null, 1]);
+  });
+
+  it.each(['story', 'highlight', 'memory', 'shared_moment'])('%s: the row leads to the page that takes it down', async (kind) => {
+    const push = jest.spyOn(router, 'push').mockImplementation(() => {});
+    await show(kind);
+    await press('Inspect content removal…');
+    expect(push.mock.calls).toEqual([[{ pathname: '/admin/reported-content', params: { reportId: R1, subjectType: kind, subjectId: 'p1' } }]]);
+    push.mockRestore();
+  });
+
+  it('what has been taken down already, or stands under a closed report, is not offered to be taken down', async () => {
+    await show('memory_removed');
+    expect([screen.getByTestId(`modq-subject-state-${R1}`).props.children, offers('Inspect content removal…')]).toEqual(['Memory: removed', false]);
+    await cleanup();
+    await show('story', { status: 'dismissed' });
+    expect(offers('Inspect content removal…')).toBe(false);
+  });
+});
+import { router } from 'expo-router'; // at the foot, so that no cited line moves

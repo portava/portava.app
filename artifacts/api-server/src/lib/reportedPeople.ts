@@ -22,9 +22,9 @@
  *   event           the host, the co-hosts and the moderators. Not the guests: a
  *                   guest is reported as a user.
  *   place           nobody: the routes let nobody own a place
+ *   story, highlight, memory: the owner. shared_moment: its owner, and everybody who is or was in it.
  *
  * A call cannot be reported as such; the people in it are reported as users.
- *
  * Content that is gone: rows of these tables are deleted only together with the
  * account that owns them (a removed post or message keeps its row), so its owner is
  * no administrator any more. For a message the OTHER people of the chat still can
@@ -55,10 +55,10 @@ const TIES: Record<string, Tie[]> = {
     ["id", ["host_id"], (sc) => sc.from("events").select("id, host_id")],
     ["event_id", ["user_id"], (sc) => sc.from("event_cohosts").select("event_id, user_id")],
     ["event_id", ["user_id"], (sc) => sc.from("event_roles").select("event_id, user_id, role"), (row) => row.role === "banned"],
-  ],
+  ], ...tiesOfOwnPages(),
 };
 /** Kinds with more people than the one owner that moderation_reports stores with the report. */
-const SEVERAL_PEOPLE = new Set(["thread", "message", "trip", "event", "media", "review"]);
+const SEVERAL_PEOPLE = new Set(["thread", "message", "trip", "event", "media", "review", "shared_moment"]);
 /** True when the stored owner already answers whether the report is about somebody. */
 export const ownerSaysAll = (type: string) => !SEVERAL_PEOPLE.has(type);
 
@@ -142,4 +142,17 @@ export async function reportsAbout(sc: any, userId: string, listings: string[], 
     add(rows.filter((r) => r.entity_type === "rent_buddy_booking" && own.has(r.entity_id)).map((r) => r.id as string));
   }
   return { mine, unknown };
+}
+
+/** What has a page of its own. Somebody who was only asked into a shared moment, or asked to join it, has no part in it. */
+function tiesOfOwnPages(): Record<string, Tie[]> {
+  return {
+    story: [["id", ["owner_id"], (sc) => sc.from("stories").select("id, owner_id")]],
+    highlight: [["id", ["owner_id"], (sc) => sc.from("highlights").select("id, owner_id")]],
+    memory: [["id", ["owner_id"], (sc) => sc.from("memories").select("id, owner_id")]],
+    shared_moment: [
+      ["id", ["owner_id"], (sc) => sc.from("shared_moments").select("id, owner_id")],
+      ["moment_id", ["user_id"], (sc) => sc.from("shared_moment_memberships").select("moment_id, user_id, status"), (row) => ["invited", "requested", "declined"].includes(row.status)],
+    ],
+  };
 }

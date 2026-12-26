@@ -444,3 +444,12 @@ export async function canPublishMemory(
 }
 
 import { refusedOwners, type AskedOwners } from "../../lib/contentOwnerAccounts.js"; import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";
+
+/**
+ * May this viewer open this memory? The whole answer of GET /memories/:id for a row that is there: a block in either
+ * direction, then the ladder. lib/reportTargetAccess.ts asks it too: whoever may open a memory may report it, and nobody else.
+ */
+export async function canOpenMemory(sc: any, memory: any, viewerId: string): Promise<boolean> {
+  if (memory.owner_id === viewerId) return true;
+  return !(await isBlocked(sc, viewerId, memory.owner_id)) && canReadMemory(sc, memory, viewerId, "single");
+}
