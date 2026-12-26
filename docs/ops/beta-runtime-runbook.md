@@ -369,9 +369,12 @@ Expect seven `PASS` lines:
   flag read-back, not by this smoke (it prints this under `NOT CHECKED`);
 - the same response equals `scripts/src/beta-flag-policy.json` at the commit
   you run it from, on the client flags (every policy-ON client flag served
-  true, every served flag at its policy value, nothing else served): this
-  proves step 3 applied THIS policy to the database the API reads. After any
-  policy edit, re-run step 3 or this check fails;
+  true, every served flag at its policy value, nothing else served).
+  If settings outside the client list appear, check the deployed API revision
+  and its response filter. Even a disabled switch exposes its name. For client
+  values that differ, compare the target migration history and beta settings
+  with the reviewed policy before running step 3. Only the database read-back
+  verifies server-only values.
 - portava-beta's public Auth settings report `disable_signup: false` and the email provider enabled when read with the beta publishable key;
 - every personal `profiles` column (`date_of_birth`, `full_name`,
   `expo_push_token`, `phone_e164`, …) is refused to the anon key: each is

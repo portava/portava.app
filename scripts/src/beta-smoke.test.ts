@@ -172,6 +172,29 @@ describe("beta-smoke", () => {
     assert.ok(r && !r.ok && /not accepted by portava-beta/.test(r.detail), JSON.stringify(r));
   });
 
+  it("identifies server-only settings as an API problem even when their values are false", () => {
+    const detail = String(flagPolicyMismatch({ ...POLICY_FLAGS, disable_rab_bookings: false }, POLICY, CLIENT));
+    assert.match(detail, /1 outside the client list/);
+    assert.match(detail, /API revision/);
+    assert.doesNotMatch(detail, /beta-config\.yml/);
+  });
+
+  it("counts both problems even if the sample contains only client values", () => {
+    const reversed = Object.fromEntries(Object.entries(POLICY_FLAGS).slice(0, 15).map(([k, v]) => [k, !v]));
+    const detail = String(flagPolicyMismatch({ ...POLICY_FLAGS, ...reversed, server_only: true }, POLICY, CLIENT));
+    assert.match(detail, /16 flag\(s\) differ/);
+    assert.match(detail, /1 outside the client list/);
+    assert.match(detail, /15 client settings differ/);
+    assert.match(detail, /API revision/);
+    assert.match(detail, /migration history/);
+  });
+
+  it("points to the beta configuration when only a client value differs", () => {
+    const detail = String(flagPolicyMismatch({ ...POLICY_FLAGS, wall_enabled: true }, POLICY, CLIENT));
+    assert.match(detail, /migration history/);
+    assert.doesNotMatch(detail, /API revision/);
+  });
+
   it("the live-places derivation: a child the policy turns ON is served false while a parent is OFF", () => {
     const tiny = (entries: Array<[string, boolean]>): FlagPolicy => ({
       format: "portava-beta-flag-policy/1",

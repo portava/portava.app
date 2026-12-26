@@ -3,7 +3,7 @@
  *
  *   pnpm -C scripts beta:smoke --base https://rumazi-staging.onrender.com
  *
- * Every request is a GET without a user token (check 6 sends only the beta
+ * Every request is a GET without a user token (checks 6 and 7 send only the beta
  * PUBLISHABLE key, which is public by design). Nothing is written: the check
  * never calls POST /auth/signup (a misconfigured beta would CREATE an account
  * for it), never starts a verification session, never books.
@@ -12,9 +12,7 @@
  *   1. health            GET /api/healthz → 200 {status:"ok"}
  *   2. public signup     GET /api/auth/signup-status → 200 exactly
  *                        {signupsEnabled:true, inviteOnly:false}
- *                        (disable_signups and invite_only_beta both off, read
- *                        through the live database — so this also proves the
- *                        API reaches a database holding the beta flag policy)
+ *                        (disable_signups and invite_only_beta both off)
  *   3. auth required     GET /api/verification/status with no token → 401
  *                        (a 503 server_not_configured here means the
  *                        service-role key is missing)
@@ -33,11 +31,10 @@
  *                        true; every served flag reads the policy's value (the API's
  *                        live-places derivation applied, LIVE_PLACES_REQUIREMENTS); a client
  *                        flag the policy does not know may only be served false; a flag that
- *                        is not a client flag must not be served at all. This proves
- *                        beta-config.yml applied THIS policy to the database this API reads
- *                        (re-dispatch it after any policy edit, or this check fails).
+ *                        is not a client flag must not be served at all. Verify
+ *                        server-only values separately with beta-configure.
  *   6. Auth sign-up      GET https://emfpckykpzfturllshly.supabase.co/auth/v1/settings with
- *      closed            the beta PUBLISHABLE key from travel-buddy-standalone/eas.json (public
+ *      available         the beta PUBLISHABLE key from travel-buddy-standalone/eas.json (public
  *                        by design; the endpoint is public GoTrue settings) → 200 with
  *                        disable_signup === false. This enables the app's sign-up
  *                        path (supabase.auth.signUp, Apple/Google), which checks 2 and 5 cannot
@@ -177,13 +174,22 @@ export function flagPolicyMismatch(served: Record<string, unknown>, policy: Flag
     if (!(flag in served)) { if (on) wrong.push(`${flag} not served (policy ON)`); continue; }
     if (served[flag] !== on) wrong.push(`${flag}=${JSON.stringify(served[flag])} (policy ${on})`);
   }
+  // Count these separately even if client mismatches fill the sample. Updating
+  // the flag values cannot remove server-only keys from an older API response.
+  let outside = 0;
   for (const [flag, value] of Object.entries(served)) {
-    if (!clientFlags.has(flag)) { wrong.push(`${flag} served (not a client flag: the public bundle must not publish it)`); continue; }
+    if (!clientFlags.has(flag)) { outside++; continue; }
     if (!want.has(flag) && value !== false) wrong.push(`${flag}=${JSON.stringify(value)} (not in the policy; only false is acceptable)`);
   }
-  if (wrong.length === 0) return null;
-  const shown = wrong.slice(0, 12).join(", ");
-  return `${wrong.length} flag(s) differ from scripts/src/beta-flag-policy.json — re-dispatch beta-config.yml after any policy edit: ${shown}${wrong.length > 12 ? ", …" : ""}`;
+  const total = wrong.length + outside;
+  if (total === 0) return null;
+  const report = [`${total} flag(s) differ from scripts/src/beta-flag-policy.json.`];
+  if (outside) report.push(`${outside} outside the client list. Check the deployed API revision and public flag filter.`);
+  if (wrong.length) {
+    report.push(`${wrong.length} client ${wrong.length === 1 ? "setting differs" : "settings differ"}. Check the beta migration history and configuration before applying the policy.`);
+    report.push(wrong.slice(0, 12).join(", ") + (wrong.length > 12 ? ", …" : ""));
+  }
+  return report.join(" ");
 }
 
 /** The beta project's public Auth settings endpoint (GoTrue GET /settings). */
