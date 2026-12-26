@@ -40,7 +40,7 @@ import {
   summarizeCertification,
   type PostureTone,
 } from './layoverReturnFacts.ts';
-import { airportHourWords, fmtClock, fmtDur, returnStateWords, travelModeWords } from './layoverFormat.ts'; import { LayoverCheckpointControl, checkpointCapability, reportFor, type KeptReport } from './LayoverCheckpointControl.tsx'; import { LayoverCrewAbortToggle } from './LayoverCrewAbortToggle.tsx'; // census-layover L144; same line, so no cited line moves
+import { airportHourWords, fmtClock, fmtDur, legMinutesWords, returnStateWords, travelModeWords } from './layoverFormat.ts'; import { LayoverCheckpointControl, checkpointCapability, reportFor, type KeptReport } from './LayoverCheckpointControl.tsx'; import { LayoverCrewAbortToggle } from './LayoverCrewAbortToggle.tsx'; // census-layover L144; same line, so no cited line moves
 
 interface Props {
   overview: LayoverOverview;
@@ -337,7 +337,7 @@ function LayoverAbortRouteSummary({ route, timezone, nowMs }: { route: AbortRetu
     <Text style={styles.contractSub}>{route.mode === 'walk' ? 'Walk' : 'Drive'}: {route.minutes} min estimated; allow {route.conservativeMinutes} min.</Text>
     {expired ? <Text testID="contract-route-expired" style={styles.stale}>Last route estimate has expired. Check current conditions before relying on it.</Text> : null}
     {!route.canMeetDeadline ? <Text testID="contract-route-late" style={styles.stale}>This route is estimated to reach the airport after your required return time. Head back now and contact the airline.</Text> : null}
-    {route.conveyances.map((leg, i) => <Text key={i} style={styles.contractSub}>{i + 1}. {travelModeWords(leg.mode)}: {leg.minutes} min{travelModeWords(leg.mode) === 'Drive' ? ' without traffic' : ''}{legArrivalWords(leg.endsAt, route.departAt, timezone)}</Text>)}
+    {route.conveyances.map((leg, i) => <Text key={i} style={styles.contractSub}>{i + 1}. {travelModeWords(leg.mode)}: {legMinutesWords(leg)}{legArrivalWords(leg.endsAt, route.departAt, timezone)}</Text>)}
   </View>;
 }
 
@@ -376,7 +376,7 @@ import { isInstant } from '../../features/trips/planning/tripStructurePayloads.t
  * An older server sends a stop's name in `endsAt`. "Is it a date?" is not enough
  * to tell: `new Date('Terminal 2')` is 1 February 2001 in V8, so only a full
  * timestamp counts. The clock is an estimate for one departure, so both are said.
- * It counts traffic and a drive's own minutes do not, so the line labels those.
+ * It counts traffic and a drive's own minutes do not (legMinutesWords).
  */
 function legArrivalWords(endsAt: string | null, departAt: string, timezone: string | null): string {
   if (!isInstant(endsAt) || !isInstant(departAt)) return '';
