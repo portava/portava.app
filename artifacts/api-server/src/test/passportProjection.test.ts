@@ -350,7 +350,7 @@ describe("buildTravelerState — derived §5 activity states with validFrom/vali
     assert.equal(p.travelerState?.label, "At Event · Da Nang");
   });
 
-  it("at_event: a public viewer with no location context sees the state but not the event city", async () => {
+  it("at_event: a public viewer with no location context sees neither the state nor the event city", async () => {
     const db = makePassportDb({
       profiles: [{ ...baseProfile }],
       event_rsvps: [{ event_id: "e1", user_id: OWNER, status: "going" }],
@@ -358,9 +358,9 @@ describe("buildTravelerState — derived §5 activity states with validFrom/vali
     });
     const res: ViewerResolution = { context: "public", permissions: permsPublic(), sharedTrip: false, sharedEvent: false, ownerIsTripHost: false, buddyRole: null };
     const p = (await buildPassportProjection(db, OWNER, null, { resolveViewerContext: resolver(res) }))!;
-    assert.equal(p.travelerState?.state, "at_event");
+    assert.equal(p.travelerState?.state, "home", "what somebody does now is for friends and people on a trip with them");
     assert.equal(p.travelerState?.city, null, "event city gated by location context");
-    assert.equal(p.travelerState?.label, "At Event");
+    assert.deepEqual([p.travelerState?.validFrom, p.travelerState?.expiresAt], [null, null]);
   });
 
   it("at_event: a past-ended event is stale and never reads as current (§31)", async () => {

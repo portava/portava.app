@@ -1803,7 +1803,7 @@ const LIVE_EVENT_STATES = new Set(["open", "full", "waitlist", "started"]);
 async function loadActiveRsvpEvent(
   sc: SupabaseClient,
   userId: string,
-  nowIso: string,
+  nowIso: string, reader: ActivityReader,
 ): Promise<TravelerActivity["atEvent"]> {
   const { data: rsvps } = await sc
     .from("event_rsvps")
@@ -1814,7 +1814,7 @@ async function loadActiveRsvpEvent(
   if (ids.length === 0) return null;
   const { data: events } = await sc
     .from("events")
-    .select("id, city, starts_at, ends_at, state")
+    .select("id, circle_id, trip_id, host_id, city, starts_at, ends_at, state, visibility, verified_only, trust_score_min, age_min, age_max")
     .in("id", ids);
   // Happening now: live state, started, and an explicit end still in the future.
   // An event with no ends_at cannot be time-bounded, so it never becomes an
@@ -1826,9 +1826,9 @@ async function loadActiveRsvpEvent(
       typeof e.ends_at === "string" && e.ends_at >= nowIso,
   );
   if (live.length === 0) return null;
-  // Prefer the event ending soonest — the most concretely "now".
+  // Prefer the event ending soonest — the most concretely "now" — of those whose own page opens to the reader.
   live.sort((a, b) => String(a.ends_at).localeCompare(String(b.ends_at)));
-  const e = live[0];
+  const e = (reader.isSelf ? live : await withOpenPage(sc, live, reader.viewerId))[0]; if (!e) return null;
   return { city: e.city ?? null, startsAt: e.starts_at ?? null, endsAt: String(e.ends_at) };
 }
 
@@ -2006,24 +2006,24 @@ export function crewSignalMayBeLoaded(gate: CrewSignalGate): boolean {
 /**
  * Load the activity signals in parallel; any failure degrades to "no signal".
  *
- * The crew signal is loaded ONLY when gates 1 and 2 pass and the Locate My
- * Friends capability resolves enabled. Everything else here reads Passport's
- * own storage (`event_rsvps`/`events`, `route_plans`/`route_stops`) and is
- * unaffected.
+ * What somebody does right now is for friends and people on a trip with them (gate 2, for all three signals:
+ * owner decision of 2026-12-26). The crew signal is loaded ONLY when gate 1 passes too and the Locate My Friends
+ * capability resolves enabled. The other two read Passport's own storage (`event_rsvps`/`events`,
+ * `route_plans`/`route_stops`), and an event is told of only to whom its own page opens.
  */
 async function loadTravelerActivity(
   sc: SupabaseClient,
   userId: string,
-  gate: CrewSignalGate,
+  gate: CrewSignalGate, reader: ActivityReader,
 ): Promise<TravelerActivity> {
-  const nowIso = new Date().toISOString();
+  if (!gate.viewerMaySeePresence) return NO_ACTIVITY; const nowIso = new Date().toISOString();
   const crew = crewSignalMayBeLoaded(gate)
     ? locateFriendsCrewCapabilityEnabled(sc).then((ok) =>
         ok ? loadActiveCrewSession(sc, userId, nowIso) : null,
       )
     : Promise.resolve(null);
   const [atEvent, withCrew, exploring] = await Promise.all([
-    loadActiveRsvpEvent(sc, userId, nowIso).catch(() => null),
+    loadActiveRsvpEvent(sc, userId, nowIso, reader).catch(() => null),
     crew.catch(() => null),
     loadActiveTripStop(sc, userId, nowIso).catch(() => null),
   ]);
@@ -2214,7 +2214,7 @@ export async function buildPassportProjection(
   }
 
   // 5. Traveler state + availability + intent (availability/intent gated).
-  // Gate 2 for the crew signal: the SAME location test `buildTravelerState`
+  // Gate 2 for the activity signals: the SAME location test `buildTravelerState`
   // applies to a city (§23 / TABLE 24), resolved here because the read has to
   // be decided before it is issued, not filtered after.
   const viewerMaySeePresence =
@@ -2224,7 +2224,7 @@ export async function buildPassportProjection(
     loadTravelerActivity(sc, userId, {
       source: opts.crewSignal ?? "capability",
       viewerMaySeePresence,
-    }),
+    }, { isSelf, viewerId: viewerId ?? null }),
   ]);
   const ownerWithheld = !isSelf && (await ownerAvailabilityWithheld(userId, sc)); const travelerState = buildTravelerState(ownerWithheld ? { ...profile, open_to_meet: false } : profile, ownerWithheld ? null : quick, activeTrip, activity, permissions, ownerVisibility); // lead ruling P-T1: an invisible owner's quick status and open-to-meet do not set another viewer's traveller state
 
@@ -2278,7 +2278,7 @@ export async function buildPassportProjection(
   };
   const [featuredJourney, upcomingPlans] = await Promise.all([
     buildFeaturedJourney(sc, userId, journeyPerms).catch(() => null),
-    buildUpcomingPlans(sc, userId, context, viewerId ?? null),
+    isSelf || ownerVisibility.showUpcomingTrips ? buildUpcomingPlans(sc, userId, context, viewerId ?? null) : [], // the person's switch for their coming trips
   ]);
 
   // 9. Memories (privacy-guarded per item + collection tier).
@@ -2582,3 +2582,13 @@ export async function passportShowsMemory(
 
 import { resolveProfileVisibility } from "../../lib/profileVisibility.js"; // at the tail, so that no line above moves
 import type { MemoryRow } from "./PassportPrivacyGuard.js"; import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";
+
+/** Who reads what somebody is doing now: the person themselves, or somebody else, who may be unknown. */
+interface ActivityReader { readonly isSelf: boolean; readonly viewerId: string | null }
+
+/** Of these events, in their order, those whose own page opens to this reader. None while that cannot be read, and none for a reader who is not known: that page needs a sign-in. */
+async function withOpenPage(sc: SupabaseClient, events: any[], viewerId: string | null): Promise<any[]> {
+  if (!viewerId) return [];
+  const { eventsStillOpenTo } = await import("../../compass/CompassEventAccess.js"); // here, because it loads the event routes
+  return (await eventsStillOpenTo(sc, events, viewerId)) ?? [];
+}

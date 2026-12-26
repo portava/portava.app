@@ -183,8 +183,8 @@ async function loadTripIds(sc: SupabaseClient, userId: string): Promise<Set<stri
   return ids;
 }
 
-/** Upcoming destination cities for a user (future/active trips); with `reader`, only of trips this person may open and their owner shows, with the city. */
-async function loadUpcomingCities(sc: SupabaseClient, tripIds: Set<string>, reader?: string): Promise<Set<string>> {
+/** Upcoming destination cities for a user (future/active trips); with `reader`, only of trips this person may open and their owner shows, with the city, while the user shows their coming trips (`shown`); of a trip the reader is on, always. */
+async function loadUpcomingCities(sc: SupabaseClient, tripIds: Set<string>, reader?: string, shown = true): Promise<Set<string>> {
   if (tripIds.size === 0) return new Set();
   try {
     const { data } = await sc
@@ -192,7 +192,7 @@ async function loadUpcomingCities(sc: SupabaseClient, tripIds: Set<string>, read
       .select("id, owner_id, destination_city, status, visibility, end_date, timezone, show_on_profile, show_destination_city")
       .in("id", Array.from(tripIds))
       .in("status", ["planning", "upcoming", "active"]);
-    const trips = (data as any[]) ?? [], open = reader ? await openTrips(sc, reader, trips) : null; return new Set(trips.filter((t) => !open || (open.has(t.id) && ((t.show_on_profile !== false && t.show_destination_city !== false) || open.get(t.id) !== "visitor"))).map((r) => norm(r.destination_city)).filter(Boolean));
+    const trips = (data as any[]) ?? [], open = reader ? await openTrips(sc, reader, trips) : null; return new Set(trips.filter((t) => !open || (open.has(t.id) && ((shown && t.show_on_profile !== false && t.show_destination_city !== false) || open.get(t.id) !== "visitor"))).map((r) => norm(r.destination_city)).filter(Boolean));
   } catch {
     return new Set();
   }
@@ -379,7 +379,7 @@ export async function buildSharedContext(
 
     // ── Both going to (future overlap) ────────────────────────────────────────
     const [ownerUpcoming, viewerUpcoming] = await Promise.all([
-      loadUpcomingCities(sc, ownerTrips, viewerId),
+      loadUpcomingCities(sc, ownerTrips, viewerId, ownerVisibility.showUpcomingTrips),
       loadUpcomingCities(sc, viewerTrips),
     ]);
     const bothGoing = intersect(ownerUpcoming, viewerUpcoming);

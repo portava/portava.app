@@ -18,7 +18,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadMemories } from "./PassportMemoryService.js";
-import { filterMemories, type CallerContext } from "./PassportPrivacyGuard.js";
+import { filterMemories, loadOwnerFieldVisibility, type CallerContext } from "./PassportPrivacyGuard.js";
 import { fetchBlockedSet } from "../../lib/blocks.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../../lib/publicIdentity.js";
 import { tripsWithoutDates } from "../../lib/privacy/absenceDisclosure.js"; import { openTrips } from "../../domain/trips/policies/tripView.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js"; import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js"; import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { readStampPresenceView, withPresencePlaces } from "./stampPresenceView.js";
@@ -804,7 +804,7 @@ export async function buildJourneys(
     stampsByTrip(sc, userId),
   ]);
 
-  const visible = await visibleTrips(sc, trips, perms);
+  const visible = await visibleTrips(sc, userId, trips, perms);
   if (visible.length === 0) return empty;
 
   const attachments = await loadAttachments(sc, userId, visible, allMemories as any[], stampMap, perms);
@@ -842,7 +842,7 @@ export async function buildFeaturedJourney(
     loadMemories(sc, userId).catch(() => [] as any[]),
     stampsByTrip(sc, userId),
   ]);
-  const visible = await visibleTrips(sc, trips, perms);
+  const visible = await visibleTrips(sc, userId, trips, perms);
   if (visible.length === 0) return null;
   // Same attachment gather as buildJourneys — same per-memory visibility gate,
   // same block-filtered people, same events and recommendations — so the
@@ -918,11 +918,11 @@ function groupJourneys(journeys: JourneyProjection[]): JourneysProjection["years
   return years;
 }
 
-/** The trips this viewer may see. One whose dates they are not told is marked, and its events, which have dates, stay out. One they are not on is marked too: its people stay out, and its city when the page keeps that back. */
-async function visibleTrips(sc: SupabaseClient, trips: any[], perms: JourneyPermissions): Promise<any[]> {
+/** The trips this viewer may see; without those that are not over, when the person does not show their coming trips. One whose dates they are not told is marked, and its events, which have dates, stay out. One they are not on is marked too: its people stay out, and its city when the page keeps that back. */
+async function visibleTrips(sc: SupabaseClient, userId: string, trips: any[], perms: JourneyPermissions): Promise<any[]> {
   if (perms.isSelf) return trips;
-  const open = await openTrips(sc, perms.viewerId, trips);
-  const visible = trips.filter((t) => tripVisibleToViewer(t, perms, open));
+  const [open, { showUpcomingTrips }] = await Promise.all([openTrips(sc, perms.viewerId, trips), loadOwnerFieldVisibility(sc, userId)]);
+  const visible = trips.filter((t) => tripVisibleToViewer(t, perms, open) && (showUpcomingTrips || tripHasEnded(t)));
   const undated = await tripsWithoutDates(sc, perms.viewerId, visible);
   return visible.map((t) => { const visitor = open.get(t.id) === "visitor", hidden = visitor && t.show_destination_city === false; return { ...t, destination_city: hidden ? null : t.destination_city, city_withheld: hidden, dates_withheld: undated.has(t.id), crew_withheld: visitor }; });
 }
