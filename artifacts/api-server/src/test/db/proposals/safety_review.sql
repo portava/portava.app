@@ -14,6 +14,7 @@
 --   safety_restrictions      what a person of the team decided: which features, why, until when, with a case number
 --   safety_reviews           appeals and other requests, also from somebody who is signed out, with their deadlines
 --   account_ending_notices   the notice before an account ends for good (Thailand: generally 30 days)
+--   ban_reviews              that somebody looked again at a ban that is in force, every six months, matched or not
 --
 -- THE PERIODS are the pilot of the brief: 90 days for spam, one year for repeated harm, two years for severe harm. They count
 -- from the day of the decision and deleting the account does not make them longer. They stand in no law.
@@ -202,6 +203,18 @@ CREATE TABLE IF NOT EXISTS public.account_ending_notices (
   CONSTRAINT account_ending_notices_thailand CHECK (market<>'TH' OR exception IS NOT NULL OR effective_at >= notified_at + interval '30 days'),
   CONSTRAINT account_ending_notices_order CHECK (effective_at >= notified_at)
 );
+-- A ban without an end is looked at again every six months. What nobody has looked at stays in force and is shown as late: whether
+-- a ban ends by itself is a decision of the owner, and no program makes it.
+CREATE TABLE IF NOT EXISTS public.ban_reviews (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  -- The ban it is about, by its own day. A later ban needs looks of its own.
+  banned_at timestamptz NOT NULL,
+  reviewed_at timestamptz NOT NULL DEFAULT now(),
+  reviewed_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  note text NOT NULL CHECK (length(btrim(note)) BETWEEN 20 AND 1000)
+);
+CREATE INDEX IF NOT EXISTS ban_reviews_latest ON public.ban_reviews (user_id, banned_at, reviewed_at DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS account_ending_notices_one ON public.account_ending_notices (user_id) WHERE withdrawn_at IS NULL;
 
 -- ── Rules that a column cannot say ──────────────────────────────────────────
@@ -300,9 +313,19 @@ CREATE OR REPLACE TRIGGER safety_ban_lifted AFTER UPDATE ON public.user_account_
 -- rest of the job goes on. The share lock lets the end of a case wait for a row that is being written, so it takes that one too.
 CREATE OR REPLACE FUNCTION public.safety_case_still_open() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 BEGIN
-  PERFORM 1 FROM public.safety_cases c WHERE c.case_ref=NEW.case_ref AND c.state='active' AND c.expires_at>pg_catalog.now() FOR SHARE;
+  PERFORM 1 FROM public.safety_cases c WHERE c.case_ref=NEW.case_ref AND c.state='active' AND c.expires_at>pg_catalog.now()
+    AND NOT EXISTS (SELECT 1 FROM public.appeals a WHERE a.appellant_id=c.subject_user_id AND a.state::text IN ('submitted','under_review')) FOR SHARE OF c;
   IF NOT FOUND THEN RETURN NULL; END IF; RETURN NEW;
 END;$fn$;
+-- An appeal that comes in after the confirmation pauses the matching at once: the codes go, and the job makes new ones only when
+-- it was denied. One that is accepted ends the case, as it would have kept the ban out from the beginning.
+CREATE OR REPLACE FUNCTION public.safety_case_appealed() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+BEGIN
+  IF NEW.state::text IN ('submitted','under_review') THEN DELETE FROM public.safety_match_signs g USING public.safety_cases c WHERE c.case_ref=g.case_ref AND c.subject_user_id=NEW.appellant_id AND c.state='active';
+  ELSIF NEW.state::text='approved' THEN PERFORM public.safety_case_end(c.case_ref,'lifted') FROM public.safety_cases c WHERE c.subject_user_id=NEW.appellant_id AND c.state<>'ended' AND c.decided_at<=pg_catalog.now(); END IF;
+  RETURN NULL;
+END;$fn$;
+CREATE OR REPLACE TRIGGER safety_case_appealed AFTER INSERT OR UPDATE OF state ON public.appeals FOR EACH ROW WHEN (NEW.appellant_id IS NOT NULL) EXECUTE FUNCTION public.safety_case_appealed();
 CREATE OR REPLACE TRIGGER safety_case_still_open BEFORE INSERT ON public.safety_match_signs FOR EACH ROW EXECUTE FUNCTION public.safety_case_still_open();
 CREATE OR REPLACE TRIGGER safety_case_still_open BEFORE INSERT ON public.safety_matches FOR EACH ROW EXECUTE FUNCTION public.safety_case_still_open();
 
@@ -316,6 +339,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
     CASE c.severity WHEN 'spam' THEN 'standard' WHEN 'repeated_harm' THEN 'raised' ELSE 'urgent' END, c.expires_at
   FROM public.safety_cases c JOIN auth.users u ON u.id=c.subject_user_id JOIN public.profiles p ON p.id=u.id
   WHERE c.state='active' AND c.expires_at>pg_catalog.now()
+    AND NOT EXISTS (SELECT 1 FROM public.appeals a WHERE a.appellant_id=c.subject_user_id AND a.state::text IN ('submitted','under_review'))
     AND ((u.email_confirmed_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.safety_match_signs g WHERE g.case_ref=c.case_ref AND g.kind='email'))
       OR (p.phone_verified_at IS NOT NULL AND p.phone_e164 IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.safety_match_signs g WHERE g.case_ref=c.case_ref AND g.kind='phone')))
   ORDER BY c.confirmed_at, c.case_ref LIMIT least(greatest(p_limit,1),500);
@@ -402,7 +426,7 @@ BEGIN
   IF p->>'match_id' IS NOT NULL THEN
     -- First the case and then the match, as the end of a case does it. A case that has ended carries nothing any more.
     SELECT case_ref INTO ref FROM public.safety_matches WHERE id=(p->>'match_id')::uuid;
-    PERFORM 1 FROM public.safety_cases c WHERE c.case_ref=ref AND c.state='active' AND c.expires_at>pg_catalog.now() FOR SHARE; IF NOT FOUND THEN RAISE EXCEPTION 'match_not_open'; END IF;
+    PERFORM 1 FROM public.safety_cases c WHERE c.case_ref=ref AND c.state='active' AND c.expires_at>pg_catalog.now() AND NOT EXISTS (SELECT 1 FROM public.appeals a WHERE a.appellant_id=c.subject_user_id AND a.state::text IN ('submitted','under_review')) FOR SHARE OF c; IF NOT FOUND THEN RAISE EXCEPTION 'match_not_open'; END IF;
     SELECT * INTO m FROM public.safety_matches WHERE id=(p->>'match_id')::uuid FOR UPDATE;
     IF NOT FOUND OR m.user_id<>who OR m.state<>'review' THEN RAISE EXCEPTION 'match_not_open'; END IF;
     -- A match says who has the address or the number today, and not who had it before.
@@ -411,7 +435,13 @@ BEGIN
     -- Heard is somebody who answered, or who was asked and had 72 hours. Nobody can only tick a box for it.
     IF NOT urgent AND m.explained_at IS NULL AND (m.asked_at IS NULL OR m.asked_at>pg_catalog.now()-interval '72 hours') THEN RAISE EXCEPTION 'match_person_not_heard'; END IF;
   END IF;
-  -- The same person cannot make it longer by deciding it again. After it was lifted on an objection nobody goes on as before either.
+  -- Whoever knows of an open match has to name it. Otherwise the question to the person and the earlier ruling would be left out, and
+  -- the notice would say that no machine was involved.
+  IF p->>'match_id' IS NULL AND EXISTS (SELECT 1 FROM public.safety_matches x JOIN public.safety_cases c ON c.case_ref=x.case_ref WHERE x.user_id=who AND x.state='review' AND c.state='active') THEN RAISE EXCEPTION 'match_has_to_be_named'; END IF;
+  -- After it was lifted on a second look nobody goes on as before for 30 days, whoever it is. Only what is urgent can still be
+  -- done, by somebody else than who decided it the first time, and then another person looks at it within a day.
+  IF NOT urgent AND EXISTS (SELECT 1 FROM public.safety_restrictions x JOIN public.safety_reviews v ON v.restriction_id=x.id WHERE x.user_id=who AND x.features && wanted AND v.outcome='lifted' AND v.decided_at>pg_catalog.now()-interval '30 days') THEN RAISE EXCEPTION 'restriction_was_lifted'; END IF;
+  -- The same person cannot make it longer by deciding it again.
   IF EXISTS (SELECT 1 FROM public.safety_restrictions x WHERE x.user_id=who AND x.features && wanted AND x.imposed_by=staff AND (x.state='active' OR x.ended_at>pg_catalog.now()-interval '30 days')) THEN RAISE EXCEPTION 'restriction_needs_second_person'; END IF;
   SELECT coalesce(sum(x.ends_at-x.starts_at),interval '0') INTO before FROM public.safety_restrictions x WHERE x.user_id=who AND x.features && wanted AND x.starts_at>pg_catalog.now()-interval '180 days';
   IF before+hours>(CASE WHEN 'account'=ANY(wanted) THEN interval '14 days' ELSE interval '90 days' END) THEN RAISE EXCEPTION 'restriction_too_long_in_all'; END IF;
@@ -519,6 +549,25 @@ BEGIN
   RETURN true;
 END;$fn$;
 
+-- The bans that somebody has to look at again. The longest wait comes first.
+CREATE OR REPLACE FUNCTION public.bans_to_review(p_by uuid, p_limit integer) RETURNS TABLE(user_id uuid, handle text, reason text, banned_at timestamptz, ends_at timestamptz, last_look timestamptz, last_note text, due_at timestamptz) LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
+  SELECT s.user_id,p.handle::text,s.reason,s.created_at,s.expires_at,r.reviewed_at,r.note,coalesce(r.reviewed_at,s.created_at)+interval '6 months'
+  FROM public.user_account_states s JOIN public.profiles p ON p.id=s.user_id LEFT JOIN LATERAL (SELECT b.reviewed_at,b.note FROM public.ban_reviews b WHERE b.user_id=s.user_id AND b.banned_at=s.created_at ORDER BY b.reviewed_at DESC LIMIT 1) r ON true
+  WHERE s.state='banned' AND (s.expires_at IS NULL OR s.expires_at>pg_catalog.now()) AND s.user_id<>p_by AND coalesce(r.reviewed_at,s.created_at)<=pg_catalog.now()-interval '6 months'
+  ORDER BY coalesce(r.reviewed_at,s.created_at), s.user_id LIMIT least(greatest(p_limit,1),200);
+$fn$;
+-- It is still right. If it is not, the ban is lifted in the ordinary way, and then there is nothing to note here.
+CREATE OR REPLACE FUNCTION public.ban_review_note(p_user uuid, p_by uuid, p_note text) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE banned timestamptz;
+BEGIN
+  IF public.market_feature_ready('safety_review') IS DISTINCT FROM true THEN RAISE EXCEPTION 'market_feature_not_ready: safety_review'; END IF;
+  IF NOT public.safety_admin(p_by) OR p_by=p_user THEN RAISE EXCEPTION 'safety_case_not_allowed'; END IF;
+  SELECT s.created_at INTO banned FROM public.user_account_states s WHERE s.user_id=p_user AND s.state='banned' AND (s.expires_at IS NULL OR s.expires_at>pg_catalog.now()) FOR SHARE; IF NOT FOUND THEN RETURN false; END IF;
+  -- Whoever set it does not confirm it alone.
+  IF EXISTS (SELECT 1 FROM public.user_account_states s WHERE s.user_id=p_user AND s.state='banned' AND s.set_by=p_by) THEN RAISE EXCEPTION 'ban_needs_second_person'; END IF;
+  INSERT INTO public.ban_reviews(user_id,banned_at,reviewed_by,note) VALUES(p_user,banned,p_by,p_note); RETURN true;
+END;$fn$;
+
 -- What the brief asks to be measured. Numbers only, nobody by name.
 CREATE OR REPLACE FUNCTION public.safety_review_numbers() RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
   SELECT pg_catalog.jsonb_build_object(
@@ -528,6 +577,8 @@ CREATE OR REPLACE FUNCTION public.safety_review_numbers() RETURNS jsonb LANGUAGE
     'restrictions',(SELECT count(*) FROM public.safety_restrictions),
     'appeals_reversed',(SELECT count(*) FROM public.safety_reviews WHERE outcome='lifted'),
     'appeals_decided',(SELECT count(*) FROM public.safety_reviews WHERE kind='appeal' AND outcome IS NOT NULL),
+    'bans_overdue',(SELECT count(*) FROM public.user_account_states s WHERE s.state='banned' AND (s.expires_at IS NULL OR s.expires_at>pg_catalog.now()) AND s.created_at<=pg_catalog.now()-interval '6 months'
+      AND NOT EXISTS (SELECT 1 FROM public.ban_reviews b WHERE b.user_id=s.user_id AND b.banned_at=s.created_at AND b.reviewed_at>pg_catalog.now()-interval '6 months')),
     'reviews_overdue',(SELECT count(*) FROM public.safety_reviews WHERE outcome IS NULL AND (decide_due_at<=pg_catalog.now() OR (first_look_at IS NULL AND look_due_at<=pg_catalog.now()))),
     'ran_out_without_decision',(SELECT count(*) FROM public.safety_restrictions r JOIN public.safety_reviews v ON v.restriction_id=r.id WHERE r.state='expired' AND (v.outcome IS NULL OR v.decided_at>r.ended_at)));
 $fn$;
@@ -535,17 +586,17 @@ $fn$;
 DO $rights$
 DECLARE t text; f regprocedure;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['safety_cases','safety_match_signs','safety_matches','safety_match_checks','matching_exclusions','safety_restrictions','safety_reviews','account_ending_notices'] LOOP
+  FOREACH t IN ARRAY ARRAY['safety_cases','safety_match_signs','safety_matches','safety_match_checks','matching_exclusions','safety_restrictions','safety_reviews','account_ending_notices','ban_reviews'] LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',t); EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC,anon,authenticated,service_role',t); EXECUTE format('GRANT SELECT ON public.%I TO service_role',t);
   END LOOP;
   -- The server writes signs, matches, checks and requests itself. Cases and restrictions change through the functions only.
   GRANT INSERT, UPDATE ON public.safety_match_signs, public.safety_match_checks, public.matching_exclusions TO service_role;
   GRANT INSERT ON public.safety_matches, public.safety_reviews TO service_role;
   GRANT UPDATE (first_look_at, first_look_by) ON public.safety_reviews TO service_role;
-  FOR f IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname = ANY(ARRAY['safety_case_longest','safety_admin','safety_case_propose','safety_case_confirm','safety_case_end','safety_restriction_end','safety_case_ended','safety_case_clock','safety_ban_lifted','safety_case_still_open','safety_match_ask','safety_match_explain','account_ending_notice_withdraw',
+  FOR f IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname = ANY(ARRAY['safety_case_longest','safety_admin','safety_case_propose','safety_case_confirm','safety_case_end','safety_restriction_end','safety_case_ended','safety_case_clock','safety_ban_lifted','safety_case_still_open','safety_case_appealed','safety_match_ask','safety_match_explain','bans_to_review','ban_review_note','account_ending_notice_withdraw',
       'safety_cases_to_sign','safety_accounts_to_check','safety_forget','safety_match_decide','safety_restriction_impose','safety_restriction_extend','safety_review_decide','safety_review_delay','safety_review_numbers','account_ending_notice_give']) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,anon,authenticated,service_role',f);
-    IF f::text !~ '(safety_case_ended|safety_case_clock|safety_ban_lifted|safety_case_still_open|safety_admin|safety_restriction_end)\(' THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role',f); END IF;
+    IF f::text !~ '(safety_case_ended|safety_case_clock|safety_ban_lifted|safety_case_still_open|safety_case_appealed|safety_admin|safety_restriction_end)\(' THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role',f); END IF;
   END LOOP;
 END $rights$;
 COMMENT ON TABLE public.safety_cases IS 'Confirmed bans that may be matched, each with a review date and an end. Team only; the matching never reads what a ban was for.';

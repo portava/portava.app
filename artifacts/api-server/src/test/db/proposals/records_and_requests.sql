@@ -30,7 +30,7 @@ $fn$;
 CREATE TABLE IF NOT EXISTS public.restricted_access_log (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   who uuid NOT NULL,
-  what text NOT NULL CHECK (what IN ('hold_copy','staff_identity','seller_tax','hold_placed','hold_kept','hold_renewed','hold_release_asked','hold_released')),
+  what text NOT NULL CHECK (what IN ('hold_copy','staff_identity','seller_tax','hold_placed','hold_kept','hold_renewed','hold_release_asked','hold_released','seller_tax_verified','seller_tax_settled','seller_tax_reopened')),
   record text NOT NULL,
   purpose text NOT NULL CHECK (length(btrim(purpose)) BETWEEN 10 AND 500),
   handed_to text CHECK (length(btrim(handed_to)) BETWEEN 3 AND 300),
@@ -71,7 +71,10 @@ CREATE TABLE IF NOT EXISTS public.legal_holds (
   released_at timestamptz,
   -- The files of what is held, copied into the restricted place: [{ bucket, path }]. `files_missing`: how many could not be copied.
   files jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(files)='array'),
-  files_missing integer NOT NULL DEFAULT 0 CHECK (files_missing>=0),
+  -- Empty until the server has answered: not copied yet.
+  files_missing integer CHECK (files_missing>=0),
+  -- Whom the held records are about. Worked out once, because the records can be gone later.
+  about uuid[] NOT NULL DEFAULT '{}',
   files_removed_at timestamptz,
   CONSTRAINT legal_holds_released CHECK (released_at IS NULL OR (release_reason IS NOT NULL)),
   CONSTRAINT legal_holds_review CHECK (review_due_at <= reviewed_at + interval '90 days'),
@@ -89,9 +92,17 @@ CREATE TABLE IF NOT EXISTS public.legal_hold_copies (
   copied_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (hold_id, record_id)
 );
--- Whether a held record is about somebody. Who worked on it does not count.
+-- Whom the records of a hold are about: every account that a record names, and those that its report or its booking names. Who worked
+-- on it does not count.
+CREATE OR REPLACE FUNCTION public.legal_hold_people(p_hold uuid) RETURNS uuid[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
+  WITH held AS (SELECT c.original FROM public.legal_hold_copies c WHERE c.hold_id=p_hold), bookings AS (SELECT b.traveler_id, p.user_id AS buddy FROM held h JOIN public.rent_buddy_bookings b ON b.id::text IN (h.original->>'booking_id',h.original->>'id') LEFT JOIN public.rent_buddy_profiles p ON p.id=b.buddy_id OR p.user_id=b.buddy_id)
+  SELECT coalesce(array_agg(DISTINCT x),'{}') FROM (
+    SELECT v.value::uuid AS x FROM held h CROSS JOIN LATERAL pg_catalog.jsonb_each_text(h.original) v WHERE v.value ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' AND v.key NOT IN ('reviewed_by','resolver_id','held_by','released_by','operator_id')
+    UNION SELECT unnest(ARRAY[r.reporter_id,r.target_id]) FROM held h JOIN public.reports r ON r.id::text=h.original->>'report_id'
+    UNION SELECT unnest(ARRAY[b.traveler_id,b.buddy]) FROM bookings b) y WHERE x IS NOT NULL;
+$fn$;
 CREATE OR REPLACE FUNCTION public.legal_hold_about(p_hold uuid, p_user uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
-  SELECT EXISTS (SELECT 1 FROM public.legal_hold_copies c CROSS JOIN LATERAL pg_catalog.jsonb_each_text(c.original) v WHERE c.hold_id=p_hold AND v.value=p_user::text AND v.key NOT IN ('reviewed_by','resolver_id','held_by','released_by','operator_id'));
+  SELECT EXISTS (SELECT 1 FROM public.legal_holds h WHERE h.id=p_hold AND p_user=ANY(h.about));
 $fn$;
 CREATE OR REPLACE FUNCTION public.legal_hold_place(p jsonb) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 DECLARE h uuid; staff uuid := (p->>'owner_id')::uuid; ids uuid[] := (SELECT array_agg(DISTINCT v::uuid) FROM pg_catalog.jsonb_array_elements_text(p->'record_ids') v); days integer := (p->>'days')::integer; copied integer;
@@ -103,6 +114,7 @@ BEGIN
   EXECUTE pg_catalog.format('INSERT INTO public.legal_hold_copies(hold_id,record_id,original,original_sha256) SELECT $1,t.id,to_jsonb(t),encode(sha256(convert_to(to_jsonb(t)::text,''UTF8'')),''hex'') FROM public.%I t WHERE t.id=ANY($2)',p->>'table_name') USING h,ids;
   GET DIAGNOSTICS copied=ROW_COUNT;
   IF copied<>cardinality(ids) THEN RAISE EXCEPTION 'legal_hold_record_missing' USING HINT='Every record has to exist. Nothing was held.'; END IF;
+  UPDATE public.legal_holds SET about=public.legal_hold_people(h) WHERE id=h;
   IF public.legal_hold_about(h,staff) THEN RAISE EXCEPTION 'legal_hold_not_allowed'; END IF;
   INSERT INTO public.restricted_access_log(who,what,record,purpose) VALUES(staff,'hold_placed',h::text,left(p->>'legal_reason',500)); RETURN h;
 END;$fn$;
@@ -156,6 +168,15 @@ CREATE TABLE IF NOT EXISTS public.retention_failures (
   table_name text NOT NULL, record_id uuid NOT NULL, action text NOT NULL CHECK (action IN ('strip','delete')), tries integer NOT NULL DEFAULT 1, error_code text NOT NULL CHECK (length(error_code)<=40),
   first_at timestamptz NOT NULL DEFAULT now(), next_try_at timestamptz NOT NULL, PRIMARY KEY (table_name, record_id, action)
 );
+
+-- Photos that somebody attached to a report. The row names them no more once its words are gone, so they are noted here first, and
+-- the server removes the files afterwards. A failure loses none of them.
+CREATE TABLE IF NOT EXISTS public.retention_files (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), ref text NOT NULL CHECK (length(ref) BETWEEN 1 AND 2000), owner_id uuid, noted_at timestamptz NOT NULL DEFAULT now());
+CREATE OR REPLACE FUNCTION public.retention_files_due() RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
+  SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('id',f.id,'ref',f.ref,'owner',f.owner_id) ORDER BY f.noted_at),'[]') FROM (SELECT * FROM public.retention_files ORDER BY noted_at LIMIT 500) f
+    WHERE public.market_feature_ready('retention') AND EXISTS (SELECT 1 FROM public.feature_flags x WHERE x.flag='retention_execution_enabled' AND x.enabled);
+$fn$;
+CREATE OR REPLACE FUNCTION public.retention_file_gone(p_id uuid) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path='' AS $fn$ DELETE FROM public.retention_files WHERE id=p_id; $fn$;
 
 -- ── Requests about personal data ────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS public.privacy_requests (
@@ -242,7 +263,8 @@ BEGIN
     IF public.retention_needed_by_check(report,whom,about) THEN RETURN 'held'; END IF;
     -- Evidence of a message has a day of its own, and that can be later.
     IF longer THEN RETURN 'held'; END IF;
-    IF NOT p_again AND (closed IS NULL OR closed>pg_catalog.now()-CASE p_action WHEN 'strip' THEN interval '30 days' ELSE interval '180 days' END) THEN RETURN 'not_due'; END IF;
+    -- A report that is open again in a restored backup is decided again, and nobody takes it out by a line of a log.
+    IF closed IS NULL OR (NOT p_again AND closed>pg_catalog.now()-CASE p_action WHEN 'strip' THEN interval '30 days' ELSE interval '180 days' END) THEN RETURN 'not_due'; END IF;
   END IF;
   IF p_table='telegraph_report_evidence' AND p_action='strip' THEN UPDATE public.telegraph_report_evidence SET body_snapshot=NULL, media_url_snapshot=NULL, context=NULL WHERE id=p_id;
   ELSIF p_table='report_evidence' AND p_action='strip' THEN UPDATE public.report_evidence SET content_ref=NULL, metadata='{}' WHERE id=p_id;
@@ -251,8 +273,11 @@ BEGIN
     IF EXISTS (SELECT 1 FROM public.telegraph_report_evidence e WHERE e.report_id=p_id AND public.legal_hold_on('telegraph_report_evidence',e.id)) OR EXISTS (SELECT 1 FROM public.report_evidence e WHERE e.report_id=p_id AND public.legal_hold_on('report_evidence',e.id)) THEN RETURN 'held'; END IF;
     DELETE FROM public.report_evidence WHERE report_id=p_id; DELETE FROM public.reports WHERE id=p_id;
   ELSIF p_table='moderation_reports' AND p_action='strip' THEN
+    INSERT INTO public.retention_files(ref,owner_id) SELECT x.ref,x.reporter_id FROM (SELECT r.image_url AS ref,r.reporter_id FROM public.moderation_reports r WHERE r.id=p_id UNION SELECT (pg_catalog.regexp_matches(r.details,'^Photo: (\S+)$','gn'))[1],r.reporter_id FROM public.moderation_reports r WHERE r.id=p_id) x WHERE x.ref IS NOT NULL;
     DELETE FROM public.moderation_report_captures WHERE report_id=p_id; UPDATE public.moderation_reports SET details=NULL, resolver_note=NULL, image_url=NULL WHERE id=p_id;
-  ELSIF p_table='moderation_reports' AND p_action='delete' THEN DELETE FROM public.moderation_reports WHERE id=p_id;
+  ELSIF p_table='moderation_reports' AND p_action='delete' THEN
+    IF EXISTS (SELECT 1 FROM public.moderation_reports r WHERE r.id=p_id AND (r.image_url IS NOT NULL OR r.details IS NOT NULL)) THEN RETURN 'words_first'; END IF; -- its photos are noted by that step
+    DELETE FROM public.moderation_reports WHERE id=p_id;
   ELSIF p_table='privacy_requests' AND p_action='strip' THEN
     UPDATE public.privacy_requests SET statement=NULL WHERE id=p_id AND closed_at<=pg_catalog.now()-interval '30 days';
   ELSIF p_table='privacy_requests' AND p_action='delete' THEN
@@ -290,13 +315,14 @@ $fn$;
 -- A restored database knows nothing of what happened after the backup, and the list of what was taken out is in it. So the server
 -- writes every line of this list into its own log as well, which lies elsewhere. Numbers only, nobody's name.
 CREATE OR REPLACE FUNCTION public.restore_list(p_since timestamptz) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $fn$
-DECLARE taken jsonb; ended jsonb := '[]'; lifted jsonb := '[]';
+DECLARE taken jsonb; ended jsonb := '[]'; lifted jsonb := '[]'; objected jsonb := '[]';
 BEGIN
   SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('table',t.table_name,'id',t.record_id,'action',t.action,'at',t.done_at) ORDER BY t.done_at),'[]') INTO taken FROM public.retention_tombstones t WHERE t.done_at>p_since;
   IF to_regclass('public.safety_cases') IS NOT NULL THEN
     EXECUTE 'SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(''table'',''safety_cases'',''id'',c.case_ref,''action'',c.ended_why,''at'',c.ended_at) ORDER BY c.ended_at),''[]'') FROM public.safety_cases c WHERE c.ended_at>$1' INTO ended USING p_since;
-    EXECUTE 'SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(''table'',''safety_restrictions'',''id'',r.case_number,''action'',r.state,''at'',r.ended_at) ORDER BY r.ended_at),''[]'') FROM public.safety_restrictions r WHERE r.ended_at>$1' INTO lifted USING p_since; END IF;
-  RETURN taken||ended||lifted;
+    EXECUTE 'SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(''table'',''safety_restrictions'',''id'',r.case_number,''action'',r.state,''at'',r.ended_at) ORDER BY r.ended_at),''[]'') FROM public.safety_restrictions r WHERE r.ended_at>$1' INTO lifted USING p_since;
+    EXECUTE 'SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(''table'',''matching_exclusions'',''id'',x.user_id,''action'',''objected'',''at'',x.accepted_at) ORDER BY x.accepted_at),''[]'') FROM public.matching_exclusions x WHERE x.accepted_at>$1' INTO objected USING p_since; END IF;
+  RETURN taken||ended||lifted||objected;
 END;$fn$;
 -- One line of that list, on the restored database. A case and a restriction end again at once, with or without any switch: what was
 -- wrong must not come back. What was taken out goes through retention_apply, with everything that it asks.
@@ -304,8 +330,10 @@ CREATE OR REPLACE FUNCTION public.restore_replay(p jsonb) RETURNS text LANGUAGE 
 DECLARE done boolean;
 BEGIN
   IF p->>'table'='safety_cases' THEN EXECUTE 'SELECT public.safety_case_end($1,$2)' INTO done USING p->>'id',p->>'action'; RETURN CASE WHEN done THEN 'done' ELSE 'gone' END;
-  ELSIF p->>'table'='safety_restrictions' THEN EXECUTE 'SELECT public.safety_restriction_end(r.id,$2,NULL) FROM public.safety_restrictions r WHERE r.case_number=$1' INTO done USING p->>'id',p->>'action'; RETURN CASE WHEN done THEN 'done' ELSE 'gone' END; END IF;
+  ELSIF p->>'table'='safety_restrictions' THEN EXECUTE 'SELECT public.safety_restriction_end(r.id,$2,NULL) FROM public.safety_restrictions r WHERE r.case_number=$1' INTO done USING p->>'id',p->>'action'; RETURN CASE WHEN done THEN 'done' ELSE 'gone' END;
+  ELSIF p->>'table'='matching_exclusions' THEN EXECUTE 'WITH made AS (INSERT INTO public.matching_exclusions(user_id,accepted_at) SELECT u.id,$2 FROM auth.users u WHERE u.id=$1 ON CONFLICT DO NOTHING RETURNING 1) SELECT EXISTS (SELECT 1 FROM made)' INTO done USING (p->>'id')::uuid,(p->>'at')::timestamptz; RETURN CASE WHEN done THEN 'done' ELSE 'gone' END; END IF;
   IF p->>'table' NOT IN ('reports','report_evidence','telegraph_report_evidence','moderation_reports','privacy_requests') THEN RAISE EXCEPTION 'restore_unknown'; END IF;
+  IF public.market_feature_ready('retention') IS DISTINCT FROM true OR NOT EXISTS (SELECT 1 FROM public.feature_flags f WHERE f.flag='retention_execution_enabled' AND f.enabled) THEN RAISE EXCEPTION 'retention_is_off'; END IF;
   INSERT INTO public.retention_tombstones(table_name,record_id,action,done_at) VALUES(p->>'table',(p->>'id')::uuid,p->>'action',(p->>'at')::timestamptz) ON CONFLICT DO NOTHING;
   RETURN public.retention_apply(p->>'table',(p->>'id')::uuid,p->>'action',true);
 END;$fn$;
@@ -377,52 +405,59 @@ CREATE TABLE IF NOT EXISTS public.seller_tax_records (
   settled_at timestamptz,
   keep_until date,
   created_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT seller_tax_records_once UNIQUE (seller_user_id, market),
+  -- A corrected record takes its place, and the earlier one stays: a form that was filed rests on it.
+  replaced_at timestamptz,
   -- Bank details stay with the payment provider: nothing that looks like an account or a card number.
   CONSTRAINT seller_tax_records_no_bank CHECK (provider_reference !~ '\d{9,}' AND legal_name !~ '\d{6,}')
 );
--- A Buddy gives or corrects their own record. A corrected one is not verified any more.
+CREATE UNIQUE INDEX IF NOT EXISTS seller_tax_records_now ON public.seller_tax_records (seller_user_id, market) WHERE replaced_at IS NULL;
+-- A Buddy gives or corrects their own record. A corrected one is not verified any more, and one that was closed stays closed: only
+-- the team opens it again.
 CREATE OR REPLACE FUNCTION public.seller_tax_write(p_seller uuid, p_market text, p_name text, p_residence text, p_sealed text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE before public.seller_tax_records;
 BEGIN
   IF public.market_feature_ready('payments') IS DISTINCT FROM true THEN RAISE EXCEPTION 'market_feature_not_ready: payments'; END IF;
-  INSERT INTO public.seller_tax_records AS t(seller_user_id,market,legal_name,tax_residence,tax_id_sealed) VALUES(p_seller,p_market,p_name,p_residence,p_sealed)
-    ON CONFLICT (seller_user_id,market) DO UPDATE SET legal_name=excluded.legal_name, tax_residence=excluded.tax_residence, tax_id_sealed=coalesce(excluded.tax_id_sealed,t.tax_id_sealed), verified_at=NULL, settled_at=NULL;
+  UPDATE public.seller_tax_records SET replaced_at=pg_catalog.now() WHERE seller_user_id=p_seller AND market=p_market AND replaced_at IS NULL RETURNING * INTO before;
+  INSERT INTO public.seller_tax_records(seller_user_id,market,legal_name,tax_residence,tax_id_sealed,provider_reference,settled_at,keep_until) VALUES(p_seller,p_market,p_name,p_residence,coalesce(p_sealed,before.tax_id_sealed),before.provider_reference,before.settled_at,before.keep_until);
 END;$fn$;
 -- `verified`: somebody compared it with a document at the provider. `settled`: the last payment is done, and from then on only a purpose of
--- tax opens it.
+-- tax opens it. `reopened`: the Buddy works again. Each of them is written down.
 CREATE OR REPLACE FUNCTION public.seller_tax_step(p_seller uuid, p_market text, p_by uuid, p_step text, p_reference text DEFAULT NULL) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 BEGIN
   IF public.records_staff(p_by) IS DISTINCT FROM true OR p_by=p_seller THEN RAISE EXCEPTION 'restricted_not_allowed'; END IF;
-  IF p_step='verified' THEN UPDATE public.seller_tax_records SET verified_at=pg_catalog.now(), provider_reference=coalesce(p_reference,provider_reference) WHERE seller_user_id=p_seller AND market=p_market AND settled_at IS NULL;
-  ELSIF p_step='settled' THEN UPDATE public.seller_tax_records SET settled_at=pg_catalog.now() WHERE seller_user_id=p_seller AND market=p_market AND settled_at IS NULL;
+  IF p_step='verified' THEN UPDATE public.seller_tax_records SET verified_at=pg_catalog.now(), provider_reference=coalesce(p_reference,provider_reference) WHERE seller_user_id=p_seller AND market=p_market AND replaced_at IS NULL AND settled_at IS NULL;
+  ELSIF p_step='settled' THEN UPDATE public.seller_tax_records SET settled_at=pg_catalog.now() WHERE seller_user_id=p_seller AND market=p_market AND replaced_at IS NULL AND settled_at IS NULL;
+  ELSIF p_step='reopened' THEN UPDATE public.seller_tax_records SET settled_at=NULL WHERE seller_user_id=p_seller AND market=p_market AND replaced_at IS NULL AND settled_at IS NOT NULL;
   ELSE RAISE EXCEPTION 'seller_tax_unknown_step'; END IF;
-  RETURN FOUND;
+  IF NOT FOUND THEN RETURN false; END IF;
+  INSERT INTO public.restricted_access_log(who,what,record,purpose) VALUES(p_by,'seller_tax_'||p_step,p_seller||'/'||p_market,'The step itself: '||p_step); RETURN true;
 END;$fn$;
 -- What a Buddy sees of their own. Not the number, and not whether anybody has read it.
 CREATE OR REPLACE FUNCTION public.seller_tax_mine(p_seller uuid) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
-  SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('market',t.market,'legal_name',t.legal_name,'tax_residence',t.tax_residence,'has_tax_id',t.tax_id_sealed IS NOT NULL,'verified',t.verified_at IS NOT NULL) ORDER BY t.market),'[]') FROM public.seller_tax_records t WHERE t.seller_user_id=p_seller;
+  SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('market',t.market,'legal_name',t.legal_name,'tax_residence',t.tax_residence,'has_tax_id',t.tax_id_sealed IS NOT NULL,'verified',t.verified_at IS NOT NULL) ORDER BY t.market),'[]') FROM public.seller_tax_records t WHERE t.seller_user_id=p_seller AND t.replaced_at IS NULL;
 $fn$;
 CREATE OR REPLACE FUNCTION public.seller_tax_read(p_seller uuid, p_market text, p_by uuid, p_use text, p_purpose text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 DECLARE r public.seller_tax_records;
 BEGIN
   IF public.records_staff(p_by) IS DISTINCT FROM true OR p_by=p_seller OR p_use NOT IN ('operations','tax') OR (p_use='tax' AND NOT EXISTS (SELECT 1 FROM public.restricted_readers x WHERE x.user_id=p_by AND x.reads='seller_tax')) THEN RAISE EXCEPTION 'restricted_not_allowed'; END IF;
-  SELECT * INTO r FROM public.seller_tax_records t WHERE t.seller_user_id=p_seller AND t.market=p_market; IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO r FROM public.seller_tax_records t WHERE t.seller_user_id=p_seller AND t.market=p_market AND t.replaced_at IS NULL; IF NOT FOUND THEN RETURN NULL; END IF;
   IF p_use='operations' AND r.settled_at IS NOT NULL THEN RAISE EXCEPTION 'seller_tax_settled'; END IF;
   INSERT INTO public.restricted_access_log(who,what,record,purpose) VALUES(p_by,'seller_tax',r.id::text,p_use||': '||p_purpose);
-  RETURN pg_catalog.jsonb_build_object('legal_name',r.legal_name,'tax_residence',r.tax_residence,'verified_at',r.verified_at,'provider_reference',r.provider_reference) || CASE WHEN p_use='tax' THEN pg_catalog.jsonb_build_object('tax_id_sealed',r.tax_id_sealed) ELSE '{}' END;
+  RETURN pg_catalog.jsonb_build_object('legal_name',r.legal_name,'tax_residence',r.tax_residence,'verified_at',r.verified_at,'provider_reference',r.provider_reference) || CASE WHEN p_use='tax' THEN pg_catalog.jsonb_build_object('tax_id_sealed',r.tax_id_sealed,'earlier',(SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('legal_name',t.legal_name,'tax_residence',t.tax_residence,'verified_at',t.verified_at,'settled_at',t.settled_at,'replaced_at',t.replaced_at,'tax_id_sealed',t.tax_id_sealed) ORDER BY t.replaced_at DESC),'[]')
+      FROM public.seller_tax_records t WHERE t.seller_user_id=p_seller AND t.market=p_market AND t.replaced_at IS NOT NULL)) ELSE '{}' END;
 END;$fn$;
 
 DO $rights$
 DECLARE t text; f regprocedure;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['restricted_access_log','restricted_readers','legal_holds','legal_hold_copies','retention_tombstones','retention_failures','privacy_requests','staff_identities','money_approvals','seller_tax_records'] LOOP
+  FOREACH t IN ARRAY ARRAY['restricted_access_log','restricted_readers','legal_holds','legal_hold_copies','retention_tombstones','retention_failures','retention_files','privacy_requests','staff_identities','money_approvals','seller_tax_records'] LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',t); EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC,anon,authenticated,service_role',t); END LOOP;
   -- The server may look at the lists. The copies, the names behind a reference and the tax records it gets only through the functions that log it.
   GRANT SELECT ON public.legal_holds, public.retention_tombstones, public.retention_failures, public.privacy_requests, public.money_approvals, public.restricted_access_log TO service_role;
   GRANT INSERT ON public.privacy_requests TO service_role;
-  FOR f IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname = ANY(ARRAY['records_staff','restricted_log_only_grows','legal_hold_place','legal_hold_about','legal_hold_files_set','legal_hold_files_over','legal_hold_files_gone','legal_hold_review','retention_needed_by_check','restore_list','restore_replay','seller_tax_write','seller_tax_step','seller_tax_mine','legal_hold_on','legal_hold_read','privacy_request_step','retention_apply','retention_failed','records_forget','money_approval_note','staff_identity_read','seller_tax_read']) LOOP
+  FOR f IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname = ANY(ARRAY['records_staff','restricted_log_only_grows','legal_hold_place','legal_hold_about','legal_hold_people','retention_files_due','retention_file_gone','legal_hold_files_set','legal_hold_files_over','legal_hold_files_gone','legal_hold_review','retention_needed_by_check','restore_list','restore_replay','seller_tax_write','seller_tax_step','seller_tax_mine','legal_hold_on','legal_hold_read','privacy_request_step','retention_apply','retention_failed','records_forget','money_approval_note','staff_identity_read','seller_tax_read']) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,anon,authenticated,service_role',f);
-    IF f::text !~ '(records_staff|legal_hold_about|retention_needed_by_check|restricted_log_only_grows|money_approval_note)\(' THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role',f); END IF; END LOOP;
+    IF f::text !~ '(records_staff|legal_hold_about|legal_hold_people|retention_needed_by_check|restricted_log_only_grows|money_approval_note)\(' THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role',f); END IF; END LOOP;
 END $rights$;
 COMMENT ON TABLE public.legal_holds IS 'Keeps particular records for a named reason until a day. Never a whole account. Server only.';
 COMMENT ON TABLE public.staff_identities IS 'Who a staff reference is. Restricted: read through staff_identity_read(), which logs it.';

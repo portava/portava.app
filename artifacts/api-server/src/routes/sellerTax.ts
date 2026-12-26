@@ -4,7 +4,7 @@
  *   GET  /me/seller-tax                      which countries have a record, and whether it is verified. Never the number
  *   POST /me/seller-tax                      { market, legalName, taxResidence, taxId? }
  *   POST /admin/seller-tax/:userId/read      { market, use: 'operations'|'tax', purpose }. Written down every time
- *   POST /admin/seller-tax/:userId/step      { market, step: 'verified'|'settled', reference? }
+ *   POST /admin/seller-tax/:userId/step      { market, step: 'verified'|'settled'|'reopened', reference? }
  *
  * Storing needs everything that payments need. Reading and closing work also after a stop. */
 import { Router } from 'express';
@@ -44,16 +44,16 @@ router.post('/admin/seller-tax/:userId/read', asyncHandler(async (req, res) => {
   if (!id.success || !parsed.success) { sendError(res, 'invalid_payload', 'Say for which country and what for, in at least ten letters.'); return; }
   const { data, error } = await admin.sc.rpc('seller_tax_read', { p_seller: id.data, p_market: parsed.data.market, p_by: admin.userId, p_use: parsed.data.use, p_purpose: parsed.data.purpose });
   if (error) { refused(res, error); return; } if (data === null) { sendError(res, 'not_found', 'There is no record.'); return; }
-  const { tax_id_sealed, ...record } = data as any; res.setHeader('Cache-Control', 'no-store');
+  const { tax_id_sealed, earlier, ...record } = data as any; res.setHeader('Cache-Control', 'no-store');
   // Who files is decided by the contract and by the way the money goes (requirement `us_1099k_filer`). This only applies the threshold.
   const form = parsed.data.market === 'US' && parsed.data.year ? usFederalForm(parsed.data.year) : undefined;
-  res.json({ ...record, currency: MARKET[parsed.data.market].currency, ...(parsed.data.use === 'tax' && { has_tax_id: tax_id_sealed !== null }), ...(form !== undefined && { form }) });
+  res.json({ ...record, currency: MARKET[parsed.data.market].currency, ...(parsed.data.use === 'tax' && { has_tax_id: tax_id_sealed !== null, earlier: (earlier as any[]).map(({ tax_id_sealed: sealed, ...before }) => ({ ...before, has_tax_id: sealed !== null })) }), ...(form !== undefined && { form }) });
 }));
 router.post('/admin/seller-tax/:userId/step', asyncHandler(async (req, res) => {
   const admin = await requireAdmin(req, res); if (!admin) return;
-  const id = uuid.safeParse(req.params.userId), parsed = z.object({ market, step: z.enum(['verified', 'settled']), reference: z.string().trim().max(200).optional() }).safeParse(req.body);
-  if (!id.success || !parsed.success) { sendError(res, 'invalid_payload', 'step is verified or settled'); return; }
+  const id = uuid.safeParse(req.params.userId), parsed = z.object({ market, step: z.enum(['verified', 'settled', 'reopened']), reference: z.string().trim().max(200).optional() }).safeParse(req.body);
+  if (!id.success || !parsed.success) { sendError(res, 'invalid_payload', 'step is verified, settled or reopened'); return; }
   const { data, error } = await admin.sc.rpc('seller_tax_step', { p_seller: id.data, p_market: parsed.data.market, p_by: admin.userId, p_step: parsed.data.step, p_reference: parsed.data.reference ?? null });
-  if (error) { refused(res, error); return; } if (data !== true) { sendError(res, 'conflict', 'There is no record, or its last payment is done already.'); return; } res.json({ ok: true });
+  if (error) { refused(res, error); return; } if (data !== true) { sendError(res, 'conflict', 'There is no such record, or this step was taken already.'); return; } res.json({ ok: true });
 }));
 export default router;

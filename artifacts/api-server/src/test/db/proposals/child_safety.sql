@@ -60,7 +60,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS child_safety_one_open ON public.child_safety_i
 CREATE INDEX IF NOT EXISTS child_safety_asset ON public.child_safety_incidents (media_asset_id) WHERE media_asset_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS child_safety_account ON public.child_safety_incidents (account_id) WHERE account_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS public.child_safety_files (
-  incident_id uuid NOT NULL REFERENCES public.child_safety_incidents(id) ON DELETE RESTRICT, bucket text NOT NULL, path text NOT NULL, kind text NOT NULL CHECK (kind IN ('original','preserved')), PRIMARY KEY (incident_id, bucket, path));
+  incident_id uuid NOT NULL REFERENCES public.child_safety_incidents(id) ON DELETE RESTRICT, bucket text NOT NULL, path text NOT NULL, kind text NOT NULL CHECK (kind IN ('original','preserved')),
+  -- Where a preserved file was before, so that a later incident about the same thing finds it.
+  moved_from_bucket text, moved_from_path text, PRIMARY KEY (incident_id, bucket, path));
+CREATE INDEX IF NOT EXISTS child_safety_files_before ON public.child_safety_files (moved_from_bucket, moved_from_path) WHERE moved_from_path IS NOT NULL;
 CREATE TABLE IF NOT EXISTS public.child_safety_blocked (
   incident_id uuid NOT NULL REFERENCES public.child_safety_incidents(id) ON DELETE RESTRICT, list text NOT NULL CHECK (list IN ('media_assets','post_media')), row_id uuid NOT NULL, was text NOT NULL, PRIMARY KEY (incident_id, list, row_id));
 CREATE INDEX IF NOT EXISTS child_safety_files_path ON public.child_safety_files (bucket, path);
@@ -132,14 +135,33 @@ BEGIN IF NOT public.child_safety_account_free(NEW.user_id) THEN RAISE EXCEPTION 
 CREATE OR REPLACE TRIGGER child_safety_deletion_guard BEFORE UPDATE ON public.user_deletion_requests FOR EACH ROW WHEN (NEW.status='executing' AND OLD.status IS DISTINCT FROM 'executing' AND NEW.user_id IS NOT NULL) EXECUTE FUNCTION public.child_safety_deletion_guard();
 
 -- ── What happens ────────────────────────────────────────────────────────────
+-- One file of an incident. When another incident has moved it into the restricted place already, it is named there.
+CREATE OR REPLACE FUNCTION public.child_safety_add_file(p_incident uuid, p_bucket text, p_path text) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path='' AS $fn$
+  INSERT INTO public.child_safety_files(incident_id,bucket,path,kind,moved_from_bucket,moved_from_path)
+    SELECT p_incident,coalesce(m.bucket,p_bucket),coalesce(m.path,p_path),CASE WHEN m.path IS NULL THEN 'original' ELSE 'preserved' END,CASE WHEN m.path IS NOT NULL THEN p_bucket END,CASE WHEN m.path IS NOT NULL THEN p_path END
+    FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT f.bucket,f.path FROM public.child_safety_files f WHERE f.moved_from_bucket=p_bucket AND f.moved_from_path=p_path LIMIT 1) m ON true ON CONFLICT DO NOTHING;
+$fn$;
+-- Somebody of the team rejects the same upload for a reason of its own while it is hidden. Then that rejection stays, whatever the
+-- check says later. It does not matter that nothing changes in the row: the trigger looks at what was asked for.
+CREATE OR REPLACE FUNCTION public.child_safety_other_rejection() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+BEGIN
+  IF pg_catalog.current_setting('portava.child_safety_hiding',true)='yes' THEN RETURN NULL; END IF;
+  DELETE FROM public.child_safety_blocked b USING public.child_safety_blocked me WHERE me.list=TG_TABLE_NAME AND me.row_id=NEW.id AND b.incident_id=me.incident_id AND CASE b.list
+    WHEN 'media_assets' THEN EXISTS (SELECT 1 FROM public.media_assets a WHERE a.id=b.row_id AND a.storage_path=NEW.storage_path) ELSE EXISTS (SELECT 1 FROM public.post_media m WHERE m.id=b.row_id AND m.storage_path=NEW.storage_path) END;
+  RETURN NULL;
+END;$fn$;
+CREATE OR REPLACE TRIGGER child_safety_other_rejection AFTER UPDATE OF moderation_status ON public.media_assets FOR EACH ROW WHEN (NEW.moderation_status IN ('rejected','removed')) EXECUTE FUNCTION public.child_safety_other_rejection();
+CREATE OR REPLACE TRIGGER child_safety_other_rejection AFTER UPDATE OF moderation_status ON public.post_media FOR EACH ROW WHEN (NEW.moderation_status='rejected') EXECUTE FUNCTION public.child_safety_other_rejection();
 -- Hides every upload that belongs to it, and remembers how each one stood.
 CREATE OR REPLACE FUNCTION public.child_safety_block(p_incident uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.child_safety_files WHERE incident_id=p_incident) THEN RETURN; END IF;
+  PERFORM pg_catalog.set_config('portava.child_safety_hiding','yes',true);
   INSERT INTO public.child_safety_blocked(incident_id,list,row_id,was) SELECT DISTINCT p_incident,'media_assets',a.id,a.moderation_status FROM public.media_assets a JOIN public.child_safety_files f ON f.bucket=a.storage_bucket AND f.path=a.storage_path WHERE f.incident_id=p_incident AND a.moderation_status NOT IN ('rejected','removed','owner_deleted') ON CONFLICT DO NOTHING;
   INSERT INTO public.child_safety_blocked(incident_id,list,row_id,was) SELECT DISTINCT p_incident,'post_media',m.id,m.moderation_status FROM public.post_media m JOIN public.child_safety_files f ON f.bucket=coalesce(m.storage_bucket,'post-media') AND f.path=m.storage_path WHERE f.incident_id=p_incident AND m.moderation_status<>'rejected' ON CONFLICT DO NOTHING;
   UPDATE public.media_assets a SET moderation_status='rejected', updated_at=pg_catalog.now() FROM public.child_safety_blocked b WHERE b.incident_id=p_incident AND b.list='media_assets' AND a.id=b.row_id AND a.moderation_status NOT IN ('rejected','removed','owner_deleted');
   UPDATE public.post_media m SET moderation_status='rejected' FROM public.child_safety_blocked b WHERE b.incident_id=p_incident AND b.list='post_media' AND m.id=b.row_id AND m.moderation_status<>'rejected';
+  PERFORM pg_catalog.set_config('portava.child_safety_hiding','',true);
   UPDATE public.child_safety_incidents SET blocked_at=pg_catalog.now() WHERE id=p_incident AND blocked_at IS NULL;
 END;$fn$;
 -- It was something else: what was hidden for it comes back as it was, unless another check still holds it, and its owner hears of
@@ -177,11 +199,11 @@ BEGIN
   -- Every file of it, whichever of the two lists names it.
   FOR asset IN SELECT a.id,a.owner_user_id AS owner,a.storage_bucket AS bucket,ARRAY[a.storage_path,a.thumbnail_path] AS paths,a.created_at FROM public.media_assets a WHERE kind='media_asset' AND a.id=subject
       UNION ALL SELECT NULL,m.user_id,m.storage_bucket,ARRAY[m.storage_path,m.thumbnail_storage_path,m.feed_storage_path],m.created_at FROM public.post_media m WHERE (kind='post' AND m.post_id=subject) OR (kind='media_asset' AND (m.storage_bucket,m.storage_path) IN (SELECT a.storage_bucket,a.storage_path FROM public.media_assets a WHERE a.id=subject)) LOOP
-    INSERT INTO public.child_safety_files(incident_id,bucket,path,kind) SELECT i.id,coalesce(asset.bucket,'post-media'),f,'original' FROM unnest(asset.paths) f WHERE f IS NOT NULL ON CONFLICT DO NOTHING;
+    PERFORM public.child_safety_add_file(i.id,coalesce(asset.bucket,'post-media'),f) FROM unnest(asset.paths) f WHERE f IS NOT NULL;
     UPDATE public.child_safety_incidents SET transaction_at=least(transaction_at,asset.created_at) WHERE id=i.id;
   END LOOP;
   -- What the server found in a message, an event or a report, whose files stand there as addresses.
-  INSERT INTO public.child_safety_files(incident_id,bucket,path,kind) SELECT i.id,x->>'bucket',x->>'path','original' FROM pg_catalog.jsonb_array_elements(coalesce(p->'files','[]')) x ON CONFLICT DO NOTHING;
+  PERFORM public.child_safety_add_file(i.id,x->>'bucket',x->>'path') FROM pg_catalog.jsonb_array_elements(coalesce(p->'files','[]')) x;
   IF hide THEN PERFORM public.child_safety_block(i.id); END IF;
   INSERT INTO public.child_safety_log(incident_id,who,what) VALUES(i.id,(p->>'by')::uuid,'opened: '||(p->>'source'));
   RETURN pg_catalog.jsonb_build_object('id',i.id,'reference',i.reference,'again',false);
@@ -208,7 +230,7 @@ BEGIN
   ELSIF step='complete' THEN
     -- What was missing at the beginning: whose account it is, or what files there are. `nobody`: it was looked for and there is none.
     IF i.state NOT IN ('triage','known') THEN RETURN false; END IF;
-    INSERT INTO public.child_safety_files(incident_id,bucket,path,kind) SELECT i.id,x->>'bucket',x->>'path','original' FROM pg_catalog.jsonb_array_elements(coalesce(p->'files','[]')) x WHERE i.preserved_at IS NULL ON CONFLICT DO NOTHING;
+    IF i.preserved_at IS NULL THEN PERFORM public.child_safety_add_file(i.id,x->>'bucket',x->>'path') FROM pg_catalog.jsonb_array_elements(coalesce(p->'files','[]')) x; END IF;
     UPDATE public.child_safety_incidents SET account_id=coalesce(account_id,(p->>'account_id')::uuid),
       open_ends=ARRAY(SELECT e FROM unnest(open_ends) e WHERE NOT (e='account' AND (p->>'account_id' IS NOT NULL OR (p->>'nobody')::boolean IS TRUE)) AND NOT (e='files' AND (p->>'files_read')::boolean IS TRUE)) WHERE id=i.id;
     IF i.blocked_at IS NOT NULL OR i.state='known' THEN PERFORM public.child_safety_block(i.id); END IF;
@@ -225,9 +247,9 @@ BEGIN
     PERFORM pg_catalog.set_config('portava.child_safety_step','yes',true);
     FOR moved IN SELECT x FROM pg_catalog.jsonb_array_elements(coalesce(p->'moved','[]')) x LOOP
       IF moved->>'toBucket' NOT IN ('post-media','generated-media-private') OR moved->>'to' NOT LIKE '\_retained/child-safety/'||i.id||'/%' OR NOT EXISTS (SELECT 1 FROM public.child_safety_files f WHERE f.incident_id=i.id AND f.bucket=moved->>'bucket' AND f.path=moved->>'from') THEN RAISE EXCEPTION 'child_safety_wrong_place'; END IF;
-      INSERT INTO public.child_safety_files(incident_id,bucket,path,kind) VALUES(i.id,moved->>'toBucket',moved->>'to','preserved') ON CONFLICT DO NOTHING;
+      INSERT INTO public.child_safety_files(incident_id,bucket,path,kind,moved_from_bucket,moved_from_path) VALUES(i.id,moved->>'toBucket',moved->>'to','preserved',moved->>'bucket',moved->>'from') ON CONFLICT DO NOTHING;
       -- Another incident about the same file finds it where it is now.
-      INSERT INTO public.child_safety_files(incident_id,bucket,path,kind) SELECT o.incident_id,moved->>'toBucket',moved->>'to','preserved' FROM public.child_safety_files o WHERE o.incident_id<>i.id AND o.bucket=moved->>'bucket' AND o.path=moved->>'from' ON CONFLICT DO NOTHING;
+      INSERT INTO public.child_safety_files(incident_id,bucket,path,kind,moved_from_bucket,moved_from_path) SELECT o.incident_id,moved->>'toBucket',moved->>'to','preserved',moved->>'bucket',moved->>'from' FROM public.child_safety_files o WHERE o.incident_id<>i.id AND o.bucket=moved->>'bucket' AND o.path=moved->>'from' ON CONFLICT DO NOTHING;
       DELETE FROM public.child_safety_files o WHERE o.incident_id<>i.id AND o.bucket=moved->>'bucket' AND o.path=moved->>'from';
     END LOOP;
     IF EXISTS (SELECT 1 FROM public.child_safety_files f WHERE f.incident_id=i.id AND f.kind='original' AND NOT EXISTS (SELECT 1 FROM pg_catalog.jsonb_array_elements(coalesce(p->'moved','[]')) x WHERE x->>'bucket'=f.bucket AND x->>'from'=f.path)) THEN RAISE EXCEPTION 'child_safety_not_all_preserved'; END IF;

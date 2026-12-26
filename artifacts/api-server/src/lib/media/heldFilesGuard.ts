@@ -7,7 +7,7 @@
  *
  * Signing happens hundreds of times for one page. So the closed files are read as one list, at most every ten seconds, and a file
  * that was hidden a moment ago can still be signed for that long. The records that name it are hidden in the same step as the
- * incident is opened. When the list cannot be read, the last one counts.
+ * incident is opened. When the list cannot be read, the last one counts, and before the first one nothing is signed.
  *
  * While child_safety.sql is not installed there is nothing that could be held, and the answer "no such function" is remembered
  * for five minutes. Every other failure is no answer, and then nothing is removed. */
@@ -37,15 +37,15 @@ export function guardHeldFiles<Client extends Pick<SupabaseClient, 'storage' | '
     if (!answer.error && answer.data === false) return null;
     return refusal(answer.error || answer.data !== true ? 'It could not be checked whether this file is held, so it stays' : 'This file is held until a safety check is finished');
   }
-  let closed = new Set<string>(), nextList = 0, reading: Promise<void> | null = null;
+  let closed: Set<string> | null = null, nextList = 0, reading: Promise<void> | null = null;
   const place = (bucket: string, path: unknown) => `${bucket}/${path}`;
   async function readList(): Promise<void> {
     let answer: { data: unknown; error: any }; try { answer = await list(client); } catch (error) { answer = { data: null, error }; }
-    if (answer.error && ABSENT.has(answer.error.code)) { nextList = now() + REMEMBER_MS; return; }
-    nextList = now() + LIST_MS; if (answer.error || !Array.isArray(answer.data)) { logger.error({ code: answer.error?.code }, 'child safety: the list of closed files could not be read. The last one counts'); return; }
+    if (answer.error && ABSENT.has(answer.error.code)) { closed = new Set(); nextList = now() + REMEMBER_MS; return; }
+    nextList = now() + LIST_MS; if (answer.error || !Array.isArray(answer.data)) { logger.error({ code: answer.error?.code }, 'child safety: the list of closed files could not be read. The last one counts, and without one nothing is signed'); return; }
     closed = new Set((answer.data as [string, string][]).map(([bucket, path]) => place(bucket, path)));
   }
-  async function isClosed(bucket: string, path: unknown): Promise<boolean> { if (!isExactObjectPath(bucket, path)) return false; /* the guard behind this one refuses it */ if (now() >= nextList) await (reading ??= readList().finally(() => { reading = null; })); return closed.has(place(bucket, path)); }
+  async function isClosed(bucket: string, path: unknown): Promise<boolean> { if (!isExactObjectPath(bucket, path)) return false; /* the guard behind this one refuses it */ if (now() >= nextList) await (reading ??= readList().finally(() => { reading = null; })); return closed === null || closed.has(place(bucket, path)); }
   storage.from = bucket => {
     const api = from(bucket), own: Bucket = {}, call = (name: string) => api[name]!.bind(api);
     const guarded = (name: string, paths: (args: any[]) => readonly unknown[]) => { if (typeof api[name] !== 'function') return; const original = call(name); own[name] = async (...args) => {
@@ -65,7 +65,8 @@ export function guardHeldFiles<Client extends Pick<SupabaseClient, 'storage' | '
       const open = (paths as string[]).filter((_path, at) => !shut[at]), answer = open.length === 0 ? { data: [], error: null } : await original(open, ...rest); if (answer.error || !Array.isArray(answer.data)) return answer;
       let next = 0; return { data: (paths as string[]).map((path, at) => (shut[at] ? { path, error: SHUT, signedUrl: null } : answer.data[next++])), error: null }; }; }
     // An upload replaces something only when it says so.
-    guarded('upload', args => (args[2]?.upsert === true ? [args[0]] : [])); guarded('copy', args => (args[2]?.upsert === true ? [args[1]] : []));
+    guarded('upload', args => (args[2]?.upsert === true ? [args[0]] : [])); // Nor is a second copy made of what is held: a copy would be outside of what holds it.
+    guarded('copy', args => (args[2]?.upsert === true ? [args[0], args[1]] : [args[0]]));
     return Object.assign(api, own);
   };
   return client;

@@ -48,7 +48,7 @@ No field is finished, and none can be: the register knows no word for "approved"
 - Deleting accounts has no switch in the database. It needs `ACCOUNT_DELETION_ENABLED` on the server, which is not set, and it now asks the database for the five countries as well.
 - When the database does not answer, the answer is no.
 - `BAN_RETURN_KEY` and `SELLER_TAX_KEY` are not set anywhere. Without them nobody is compared and no tax number is stored.
-- Live payments, payouts and tax services are as they were: not connected.
+- Live payments, payouts and tax services are as they were. This work switched none of them on, and in the five countries it adds one more lock in front of them.
 
 ## Question by question
 
@@ -60,7 +60,9 @@ Open: whether this is allowed at all, in each country on its own ground. Vietnam
 
 ### 2. How long a ban may be matched
 
-90 days for spam, one year for repeated harm, two years for severe harm, counted from the decision. The database allows no longer period and no later start, also not when the account is deleted. A second person confirms each case with a written note, and somebody else than who proposed it looks again every six months. What once turned out to be wrong is not matched a second time. When a ban is lifted, an appeal is accepted or somebody was mistaken, the codes, the match and every restriction from it are gone in the same step, and not one minute later.
+90 days for spam, one year for repeated harm, two years for severe harm, counted from the decision. The database allows no longer period and no later start, also not when the account is deleted. A second person confirms each case with a written note, and somebody else than who proposed it looks again every six months. What once turned out to be wrong is not matched a second time. Every other ban that is in force is shown to the team for a new look after six months as well, matched or not. When a ban is lifted, an appeal is accepted or somebody was mistaken, the codes, the match and every restriction from it are gone in the same step, and not one minute later.
+
+**For the owner to decide:** the brief says that every ban gets an end date. Here the matching ends by itself. The ban on the account itself does not, because letting somebody back in by a timer after severe harm is not a decision for a program.
 
 Open: these periods stand in no law. The brief calls them a pilot. Whether they are needed at all has to be measured with real repeated attempts, and there are none yet.
 
@@ -124,7 +126,7 @@ In every table in which somebody decides about money, the database writes down w
 
 | What | Result |
 | --- | --- |
-| Six new database tests on a separate local database, everybody in them invented | 138 of 138 pass |
+| Five new files of database tests on a separate local database, everybody in them invented | 118 of 118 pass |
 | The whole list of server unit tests | <!-- SUITE --> |
 | The new and changed app screens | 28 of 28 pass |
 | Deliberate breakages: one rule taken out at a time, 163 times | 162 noticed by a test, 1 stopped by a second lock |

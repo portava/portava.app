@@ -15,7 +15,7 @@ import { getServiceClient } from './supabase.js';
 import { restoreLines, runRetention, type Done } from '../services/retention/retentionPlan.js';
 
 const HOUR = 3_600_000, FIRST_MS = 10 * 60_000, DAY = 24 * HOUR, ABSENT = new Set(['PGRST202', 'PGRST205', '42883', '42P01']);
-export interface HourResult { ended: number; late: { childSafety: number; objections: number; matches: number }; retention: Done | null }
+export interface HourResult { ended: number; late: { childSafety: number; objections: number; matches: number; bans: number }; retention: Done | null }
 const state = { lastAttemptAt: null as string | null, lastSuccessAt: null as string | null, consecutiveFailures: 0, last: null as HourResult | null, retentionAt: 0, linesUpTo: 0 };
 export const getFiveMarketsJobStatus = () => ({ ...state });
 
@@ -33,8 +33,8 @@ export async function runFiveMarketsJob(sc: any = getServiceClient(boundedServic
     let retention: Done | null = null;
     if (now - state.retentionAt >= DAY) { retention = await part<Done | null>(() => runRetention(sc, new Date(now)), null); if (retention) state.retentionAt = now; if (retention && retention.failed + retention.unreadable.length > 0) failed.push(new Error('retention is not finished')); }
     // From a little earlier than the last line on, and after a start of the server a day back: the same line twice does no harm.
-    const lines = await part(() => restoreLines(sc, new Date(state.linesUpTo ? state.linesUpTo - 5 * 60_000 : now - DAY)), null); if (lines) { for (const line of lines) logger.info({ restoreLine: line }, 'five countries: keep this line as long as any backup lives'); state.linesUpTo = now; }
-    const late = { childSafety, objections: numbers.reviews_overdue ?? 0, matches: numbers.matches_overdue ?? 0 }; state.last = { ended, late, retention };
+    const lines = await part(() => restoreLines(sc, new Date(state.linesUpTo ? state.linesUpTo - 5 * 60_000 : now - DAY)), null); if (lines) { for (const line of lines) logger.info({ restoreLine: line }, 'five countries: keep this line as long as any backup lives'); state.linesUpTo = now; } else failed.push(new Error('what ended could not be written down for a restored database'));
+    const late = { childSafety, objections: numbers.reviews_overdue ?? 0, matches: numbers.matches_overdue ?? 0, bans: numbers.bans_overdue ?? 0 }; state.last = { ended, late, retention };
     if (late.childSafety > 0) logger.error({ late }, 'child safety: a duty is late. A trained person has to act now'); else if (late.objections + late.matches > 0) logger.warn({ late }, 'five countries: somebody waits for an answer longer than promised');
     if (failed.length > 0) throw failed[0];
     state.lastSuccessAt = new Date(now).toISOString(); state.consecutiveFailures = 0;
@@ -42,8 +42,8 @@ export async function runFiveMarketsJob(sc: any = getServiceClient(boundedServic
   return getFiveMarketsJobStatus();
 }
 export function fiveMarketsJobDetail(last: HourResult | null = state.last): string | undefined {
-  if (!last) return undefined; const { childSafety, objections, matches } = last.late;
-  return childSafety + objections + matches === 0 ? 'nothing is late' : `late: ${childSafety} child safety duties, ${objections} objections, ${matches} matches`;
+  if (!last) return undefined; const { childSafety, objections, matches, bans } = last.late;
+  return childSafety + objections + matches + bans === 0 ? 'nothing is late' : `late: ${childSafety} child safety duties, ${objections} objections, ${matches} matches, ${bans} bans to look at again`;
 }
 let timer: ReturnType<typeof setTimeout> | null = null, generation = 0;
 export function startFiveMarketsJob(): void {

@@ -8,6 +8,8 @@
  * A read that fails stops the plan for that kind. Nothing is ever taken for "over" because it could not be read. */
 import { logger as rootLogger } from '../../lib/logger.js';
 import { DISMISSED_REPORT_STATUSES } from '../../lib/moderationCounts.js';
+import { isOwnStoredFile } from '../../lib/mediaPathOwnership.js';
+import { postMediaStorageRef } from '../../lib/media/postMediaModerationHold.js';
 import { keepUntil, type KeepAnswer, type RecordKind } from '../../lib/markets/retentionRules.js';
 import type { Market } from '../../lib/markets/markets.js';
 import { marketFeatureState } from '../markets/activation.js';
@@ -64,6 +66,7 @@ export async function runRetention(sc: any, now: Date = new Date()): Promise<Don
   for (const each of plan.due) { const said = later.has(`${each.table}|${each.id}|${each.action}`) ? 'waiting' : await apply(sc, each); done.results[said] = (done.results[said] ?? 0) + 1; }
   const { error: forgot } = await sc.rpc('records_forget'); if (forgot) done.unreadable.push('records_forget');
   if (!await removeFilesOfHoldsThatAreOver(sc)) done.unreadable.push('legal_hold_files');
+  if (!await removePhotosOfReports(sc)) done.unreadable.push('retention_files');
   done.failed = done.results.failed ?? 0; return done;
 }
 /** The copies that a legal hold made of files, once it is over. */
@@ -78,12 +81,28 @@ async function removeFilesOfHoldsThatAreOver(sc: any): Promise<boolean> {
   return all;
 }
 
+/** The photos of reports whose words are gone. Only a file of the person who sent the report, and only one that no post shows. */
+async function removePhotosOfReports(sc: any): Promise<boolean> {
+  const { data, error } = await sc.rpc('retention_files_due'); if (error || !Array.isArray(data)) return false;
+  let all = true;
+  for (const { id, ref, owner } of data as { id: string; ref: string; owner: string | null }[]) {
+    const file = postMediaStorageRef(ref); let settled = file.kind !== 'object' || (owner !== null && !isOwnStoredFile(file.bucket, file.path, owner)); // not one of ours to remove
+    if (!settled && file.kind === 'object') {
+      const used = await sc.from('post_media').select('id').eq('storage_path', file.path).limit(1);
+      if (!used.error && used.data.length > 0) settled = true; else if (!used.error) settled = !(await sc.storage.from(file.bucket).remove([file.path]).catch((err: unknown) => ({ error: err }))).error;
+    }
+    if (settled && !(await sc.rpc('retention_file_gone', { p_id: id })).error) continue;
+    all = false; logger.error({ file: id }, 'retention: the photo of a report could not be removed. It is tried again tomorrow');
+  }
+  return all;
+}
+
 // ── After a backup was restored ─────────────────────────────────────────────
 export interface RestoreLine { table: string; id: string; action: string; at: string }
 /** What has ended or was taken out since then. The hourly job writes each line into the log of the server, because the list in the
  * database is as old as the backup once it is restored. How long the log lives has to be longer than the oldest backup, and
  * somebody has to confirm that (requirement `backups_expire`). */
-export async function restoreLines(sc: any, since: Date): Promise<RestoreLine[] | null> { const { data, error } = await sc.rpc('restore_list', { p_since: since.toISOString() }); return error || !Array.isArray(data) ? null : data; }
+export async function restoreLines(sc: any, since: Date): Promise<RestoreLine[] | null> { const { data, error } = await sc.rpc('restore_list', { p_since: since.toISOString() }); return Array.isArray(data) ? data : error && ['PGRST202', '42883'].includes(error.code) ? [] : null; } // null: it could not be read
 /** On the restored database: `lines` from the log of the server, and what the database still knows itself. A case that was wrong ends
  * again whatever is switched off. Records are taken out again only while the retention is on. */
 export async function replayAfterRestore(sc: any, lines: readonly RestoreLine[] = []): Promise<Done> {
@@ -91,7 +110,7 @@ export async function replayAfterRestore(sc: any, lines: readonly RestoreLine[] 
   if (known === null) done.unreadable.push('restore_list');
   const all = new Map([...(known ?? []), ...lines].map(line => [`${line.table}|${line.id}|${line.action}`, line]));
   for (const line of all.values()) {
-    const ending = line.table === 'safety_cases' || line.table === 'safety_restrictions'; done.planned++; let said = 'waits_for_the_switch';
+    const ending = ['safety_cases', 'safety_restrictions', 'matching_exclusions'].includes(line.table); done.planned++; let said = 'waits_for_the_switch';
     if (ending || on) { let answer: any; try { answer = await sc.rpc('restore_replay', { p: line }); } catch (err) { answer = { data: null, error: { code: 'unreachable', err } }; } said = answer.error ? 'failed' : String(answer.data); if (answer.error) logger.error({ table: line.table, code: answer.error.code }, 'restore: one line could not be done again'); }
     done.results[said] = (done.results[said] ?? 0) + 1;
   }

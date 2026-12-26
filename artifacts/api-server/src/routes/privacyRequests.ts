@@ -7,6 +7,7 @@
  *   GET  /admin/legal-holds            without what is held
  *   POST /admin/legal-holds            holds particular records, and copies them
  *   POST /admin/legal-holds/:id        { what: 'keep' | 'renew' | 'release', reason, days? }. Letting go needs two people
+ *   POST /admin/legal-holds/:id/copy   copies the files that are missing
  *   POST /admin/legal-holds/:id/read   { recordId, purpose, handedTo? } the copy, for people on the list only, and written down
  *   GET  /admin/market-readiness       what is missing for the five countries. It says NO-GO until nothing is
  *   GET  /admin/retention-plan         what would be over. It counts and takes nothing out */
@@ -23,7 +24,7 @@ import { requireAdmin } from '../lib/requireAdmin.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { marketFeatureState } from '../services/markets/activation.js';
 import { openRequest } from '../services/markets/privacyRequests.js';
-import { copyFilesOfHold } from '../services/retention/legalHolds.js';
+import { copyAgain, copyFilesOfHold } from '../services/retention/legalHolds.js';
 import { planRetention } from '../services/retention/retentionPlan.js';
 import { namesSomebody } from '../lib/markets/notices.js';
 
@@ -101,6 +102,11 @@ router.post('/admin/legal-holds/:id', asyncHandler(async (req, res) => {
   res.json({ ok: true });
 }));
 
+router.post('/admin/legal-holds/:id/copy', asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res); if (!admin) return;
+  const id = uuid.safeParse(req.params.id); if (!id.success) { sendError(res, 'invalid_payload', 'id'); return; }
+  const done = await copyAgain(admin.sc, id.data); if (!done.ok) { sendError(res, 'conflict', 'This hold is over, or it could not be read.'); return; } res.json({ ok: true, filesMissing: done.missing });
+}));
 router.post('/admin/legal-holds/:id/read', asyncHandler(async (req, res) => {
   const admin = await requireAdmin(req, res); if (!admin) return;
   const id = uuid.safeParse(req.params.id), parsed = z.object({ recordId: uuid, purpose: z.string().trim().min(10).max(500), handedTo: z.string().trim().min(3).max(300).optional() }).safeParse(req.body);

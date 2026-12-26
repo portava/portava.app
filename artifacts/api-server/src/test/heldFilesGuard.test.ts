@@ -14,7 +14,7 @@ beforeEach(() => {
 });
 const DESTROYS: Record<string, () => Promise<any>> = {
   'removing it': () => bucket.remove([HELD]), 'removing it together with others': () => bucket.remove([FREE, HELD]), 'replacing it': () => bucket.update(HELD, 'x'), 'an upload over it': () => bucket.upload(HELD, 'x', { upsert: true }),
-  'moving it away': () => bucket.move(HELD, FREE), 'moving another one onto it': () => bucket.move(FREE, HELD), 'copying another one onto it': () => bucket.copy(FREE, HELD, { upsert: true }),
+  'moving it away': () => bucket.move(HELD, FREE), 'moving another one onto it': () => bucket.move(FREE, HELD), 'copying another one onto it': () => bucket.copy(FREE, HELD, { upsert: true }), 'making a second copy of it': () => bucket.copy(HELD, 'someone/second.jpg'),
 };
 describe('a held file', () => {
   for (const [what, run] of Object.entries(DESTROYS)) it(`stays: ${what} never reaches the storage`, async () => { const done = await run(); assert.equal(done.data, null); assert.match(done.error.message, /held until a safety check/); assert.deepEqual(sent, []); });
@@ -45,13 +45,16 @@ describe('a closed file', () => {
     for (const broken of [() => ({ data: null, error: { code: '57014' } }), () => ({ data: 'x', error: null }), () => { throw new Error('no connection'); }]) { closed = broken as typeof closed; clock += 10_001; assert.ok((await bucket.createSignedUrl(HELD, 60)).error); assert.equal((await bucket.createSignedUrl(FREE, 60)).data, 'sent'); }
     shut(); clock += 10_001; assert.equal((await bucket.createSignedUrl(HELD, 60)).data, 'sent', 'and opens when it is let go');
   });
+  it('is not signed before the list was read for the first time, and then as usual', async () => {
+    closed = () => ({ data: null, error: { code: '57014' } }); assert.ok((await bucket.createSignedUrl(FREE, 60)).error); assert.deepEqual(sent, []); closed = () => ({ data: [], error: null }); clock += 10_001; assert.equal((await bucket.createSignedUrl(FREE, 60)).data, 'sent');
+  });
   it('costs one question in five minutes on a database that does not know the list', async () => { closed = () => ({ data: null, error: { code: 'PGRST202' } }); for (let tries = 0; tries < 5; tries++) { clock += 50_000; assert.equal((await bucket.createSignedUrl(HELD, 60)).data, 'sent'); } assert.equal(lists, 1); });
 });
 describe('every other file', () => {
   it('is removed, moved and replaced as before, after one question', async () => {
     for (const run of [() => bucket.remove([FREE]), () => bucket.update(FREE, 'x'), () => bucket.upload(FREE, 'x', { upsert: true }), () => bucket.move(FREE, 'someone/other.jpg')]) assert.deepEqual(await run(), { data: 'sent', error: null }); assert.deepEqual([sent.length, asked.length], [4, 4]);
   });
-  it('is read, listed and uploaded for the first time without a question', async () => { for (const name of ['list', 'info', 'createSignedUrl', 'upload', 'copy']) await bucket[name](HELD, 'x'); assert.deepEqual([sent.length, asked.length], [5, 0]); assert.equal((await bucket.remove([])).error, null); });
+  it('is read, listed and uploaded for the first time without a question', async () => { for (const name of ['list', 'info', 'createSignedUrl', 'upload']) await bucket[name](HELD, 'x'); assert.deepEqual([sent.length, asked.length], [4, 0]); assert.equal((await bucket.remove([])).error, null); });
   it('is removed as before on a database that does not know the question, which is asked again after five minutes', async () => {
     answer = () => ({ data: null, error: { code: 'PGRST202' } }); for (let tries = 0; tries < 3; tries++) assert.equal((await bucket.remove([HELD])).error, null); assert.equal(asked.length, 1);
     answer = paths => ({ data: paths.includes(HELD), error: null }); clock += 5 * 60_000 + 1; assert.ok((await bucket.remove([HELD])).error); assert.equal(sent.length, 3);

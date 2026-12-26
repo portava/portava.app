@@ -10,7 +10,7 @@ import { useSession } from '../../src/context/SessionContext.tsx';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin.ts';
 import { staffErrorCopy } from '../../src/lib/errorCopy.ts';
-import { askReturningAccount, BAN_OFFENCES, confirmSafetyCase, decideReturningAccount, endSafetyCase, listReturningAccounts, listSafetyCases, offenceLabel, proposeSafetyCase, type ReturningAccount, type ReturningDecision, type SafetyCase } from '../../src/services/adminReturningAccounts.ts';
+import { askReturningAccount, BAN_OFFENCES, banStillRight, confirmSafetyCase, decideReturningAccount, endSafetyCase, listBansToReview, listReturningAccounts, listSafetyCases, offenceLabel, proposeSafetyCase, type OldBan, type ReturningAccount, type ReturningDecision, type SafetyCase } from '../../src/services/adminReturningAccounts.ts';
 import { MARKET_NAMES, restrictFromMatch } from '../../src/services/fiveMarkets.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 
@@ -123,13 +123,13 @@ function List({ owner }: { owner: MessagingOwnerRequest }) {
   </FormScrollView>;
 }
 const NEW = { userId: '', market: '', offence: '', finding: '', authority: '', evidenceRef: '', noticeGivenAt: '' };
-type Step = { row: SafetyCase; what: 'confirm' | 'overturned' | 'mistaken_identity' };
+type Step = { row: SafetyCase; what: 'confirm' | 'overturned' | 'mistaken_identity' } | { ban: OldBan };
 function Cases({ owner }: { owner: MessagingOwnerRequest }) {
   const alive = useRef(true), busy = useRef(false), session = { owner, isCurrent: () => alive.current };
-  const [rows, setRows] = useState<SafetyCase[] | null>(null), [enabled, setEnabled] = useState(true), [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null), [step, setStep] = useState<Step | null>(null), [note, setNote] = useState(''), [making, setMaking] = useState(false), [form, setForm] = useState(NEW), [saving, setSaving] = useState(false);
+  const [rows, setRows] = useState<SafetyCase[] | null>(null), [bans, setBans] = useState<OldBan[]>([]), [enabled, setEnabled] = useState(true), [error, setError] = useState<string | null>(null), [notice, setNotice] = useState<string | null>(null), [step, setStep] = useState<Step | null>(null), [note, setNote] = useState(''), [making, setMaking] = useState(false), [form, setForm] = useState(NEW), [saving, setSaving] = useState(false);
   async function load() {
-    const [proposed, active] = await Promise.all([listSafetyCases('proposed', session), listSafetyCases('active', session)]); if (!alive.current) return;
-    if (!proposed.ok || !active.ok) { setError('The cases could not be loaded.'); return; } setError(null); setEnabled(proposed.data.enabled); setRows([...proposed.data.cases, ...active.data.cases]);
+    const [proposed, active, old] = await Promise.all([listSafetyCases('proposed', session), listSafetyCases('active', session), listBansToReview(session)]); if (!alive.current) return;
+    if (!proposed.ok || !active.ok || !old.ok) { setError('The cases could not be loaded.'); return; } setError(null); setEnabled(proposed.data.enabled); setRows([...proposed.data.cases, ...active.data.cases]); setBans(old.data.bans);
   }
   useEffect(() => { alive.current = true; void load(); return () => { alive.current = false; }; }, []);
   async function run(act: () => ReturnType<typeof confirmSafetyCase>, done: string) {
@@ -144,9 +144,12 @@ function Cases({ owner }: { owner: MessagingOwnerRequest }) {
     {enabled ? null : <Text style={a.formError} testID="cases-off">This is switched off. No case can be made.</Text>}{notice ? <Text style={a.notice} accessibilityLiveRegion="polite">{notice}</Text> : null}{error ? <AdminError message={error} onRetry={() => { void load(); }} /> : null}
     {making ? <View style={a.card} testID="new-case"><Text style={a.cardTitle}>A case for a ban that is in force</Text>{field('userId', 'Number of the banned account')}{choice('market', Object.entries(MARKET_NAMES).map(([value, label]) => ({ value, label })))}{choice('offence', BAN_OFFENCES.filter(({ value }) => value !== 'other'))}{field('finding', 'What was found')}{field('authority', 'By which rule')}{field('evidenceRef', 'Where the evidence is')}{field('noticeGivenAt', 'When the person was told, as 2026-12-31')}
       <View style={a.row}><AdminButton label={saving ? 'Saving…' : 'Propose'} tone="primary" disabled={saving || !complete} onPress={() => { void run(() => proposeSafetyCase({ ...form, userId: form.userId.trim(), noticeGivenAt: `${form.noticeGivenAt.trim()}T00:00:00Z` }, session), 'Proposed. Somebody else has to confirm it.'); }} /><AdminButton label="Cancel" disabled={saving} onPress={() => setMaking(false)} /></View></View> : <AdminButton label="New case" disabled={saving || !enabled} onPress={() => { setMaking(true); setStep(null); }} />}
-    {step ? <View style={a.card} testID="case-confirmation"><Text style={a.cardTitle}>{step.what === 'confirm' ? 'Confirm' : step.what === 'overturned' ? 'The ruling was wrong' : 'It was somebody else'}: {step.row.case_ref}?</Text><Text style={a.meta}>{step.what === 'confirm' ? 'Read the ruling and the evidence, and write down what you saw.' : 'Everything that came from it ends at once, and this ban is not matched again.'}</Text>
-      {step.what === 'confirm' ? <TextInput accessibilityLabel="What you looked at" placeholder="What you looked at" value={note} onChangeText={setNote} multiline maxLength={1000} editable={!saving} style={a.input} /> : null}
-      <View style={a.row}><AdminButton label={saving ? 'Saving…' : 'Confirm'} tone="primary" disabled={saving || (step.what === 'confirm' && note.trim().length < SHORTEST)} onPress={() => { const { row, what } = step; void run(() => (what === 'confirm' ? confirmSafetyCase(row.case_ref, note.trim(), session) : endSafetyCase(row.case_ref, what, session)), what === 'confirm' ? 'Confirmed.' : 'Ended.'); }} /><AdminButton label="Cancel" disabled={saving} onPress={() => setStep(null)} /></View></View> : null}
+    {step ? <View style={a.card} testID="case-confirmation"><Text style={a.cardTitle}>{'ban' in step ? `This ban is still right: ${nameOfBan(step.ban)}?` : <>{step.what === 'confirm' ? 'Confirm' : step.what === 'overturned' ? 'The ruling was wrong' : 'It was somebody else'}: {step.row.case_ref}?</>}</Text><Text style={a.meta}>{'ban' in step ? 'Read the reason and the evidence again. If it is not right any more, lift the ban under User moderation.' : step.what === 'confirm' ? 'Read the ruling and the evidence, and write down what you saw.' : 'Everything that came from it ends at once, and this ban is not matched again.'}</Text>
+      {'ban' in step || step.what === 'confirm' ? <TextInput accessibilityLabel="What you looked at" placeholder="What you looked at" value={note} onChangeText={setNote} multiline maxLength={1000} editable={!saving} style={a.input} /> : null}
+      <View style={a.row}><AdminButton label={saving ? 'Saving…' : 'Confirm'} tone="primary" disabled={saving || (('ban' in step || step.what === 'confirm') && note.trim().length < SHORTEST)} onPress={() => { if ('ban' in step) { const { ban } = step; void run(() => banStillRight(ban.user_id, note.trim(), session), 'Noted. The next look is in six months.'); return; } const { row, what } = step; void run(() => (what === 'confirm' ? confirmSafetyCase(row.case_ref, note.trim(), session) : endSafetyCase(row.case_ref, what, session)), what === 'confirm' ? 'Confirmed.' : 'Ended.'); }} /><AdminButton label="Cancel" disabled={saving} onPress={() => setStep(null)} /></View></View> : null}
+    {bans.length > 0 ? <Text style={a.sectionTitle}>Bans nobody has looked at for six months</Text> : null}
+    {bans.map(ban => <View key={ban.user_id} style={a.card} testID={`ban-${ban.user_id}`}><Text style={a.cardTitle}>{nameOfBan(ban)}, since {day(ban.banned_at)}</Text><Text style={a.meta}>{ban.reason ?? 'No reason was written down.'}{ban.last_look ? ` Last look on ${day(ban.last_look)}: ${ban.last_note ?? ''}` : ''}</Text>
+      <AdminButton label="Look at it" disabled={saving} testID={`look-${ban.user_id}`} onPress={() => { setStep({ ban }); setNote(''); setMaking(false); }} /></View>)}
     {rows === null && !error ? <AdminLoading /> : null}{rows?.length === 0 ? <AdminEmpty message="There is no case." /> : null}
     {rows?.map(row => <View key={row.case_ref} style={a.card} testID={`case-${row.case_ref}`}>
       <Text style={a.cardTitle}>{row.case_ref} · {offenceLabel(row.offence)} · {row.state === 'proposed' ? 'waits for a second person' : `matched until ${day(row.expires_at)}`}</Text><Text style={a.meta}>{row.finding} By: {row.authority}. Evidence: {row.evidence_ref}. Decided on {day(row.decided_at)}.</Text>
@@ -158,4 +161,5 @@ function Cases({ owner }: { owner: MessagingOwnerRequest }) {
 }
 const askedLongAgo = (row: ReturningAccount) => row.asked_at !== null && Date.now() - Date.parse(row.asked_at) >= 72 * 3_600_000;
 const day = (at: string) => new Date(at).toLocaleDateString();
+const nameOfBan = (ban: OldBan) => (ban.handle ? `@${ban.handle}` : `${ban.user_id.slice(0, 8)}…`);
 const nameOf = (row: ReturningAccount) => row.display_name ?? (row.handle ? `@${row.handle}` : `${row.user_id.slice(0, 8)}…`);

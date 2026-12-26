@@ -83,7 +83,7 @@ const incident = z.object({ id: z.string().uuid(), reference: z.string(), source
 export type Incident = z.infer<typeof incident>;
 export const openIncidents = (session: Session) => read('/api/admin/child-safety', z.object({ enabled: z.boolean(), incidents: z.array(incident), contacts: z.array(z.object({ market, authority: z.string(), channel: z.string(), checked_on: z.string() })) }), session);
 
-const hold = z.object({ id: z.string().uuid(), table_name: z.string(), record_ids: z.array(z.string()), kind: z.string(), market, legal_reason: z.string(), reference: z.string(), owner_name: z.string(), expires_at: z.string(), review_due_at: z.string(), review_overdue: z.boolean(), files_missing: z.number(), release_asked: z.boolean(), release_asked_by_me: z.boolean(), release_reason: z.string().nullable() });
+const hold = z.object({ id: z.string().uuid(), table_name: z.string(), record_ids: z.array(z.string()), kind: z.string(), market, legal_reason: z.string(), reference: z.string(), owner_name: z.string(), expires_at: z.string(), review_due_at: z.string(), review_overdue: z.boolean(), files_missing: z.number().nullable(), release_asked: z.boolean(), release_asked_by_me: z.boolean(), release_reason: z.string().nullable() });
 export type Hold = z.infer<typeof hold>;
 export const legalHolds = (session: Session) => read('/api/admin/legal-holds', z.object({ holds: z.array(hold) }), session);
 
@@ -102,6 +102,7 @@ export const stepIncident = (id: string, body: { step: 'decide'; known: boolean;
 export const preserveIncident = (id: string, evidence: string, session: Session) => change(`/api/admin/child-safety/${at(id)}/preserve`, evidence ? { evidence } : {}, session);
 export const openIncident = (body: { subjectType: string; subjectId: string; dangerNow: boolean }, session: Session) => change('/api/admin/child-safety', body, session);
 export const stepHold = (id: string, what: 'keep' | 'renew' | 'release', reason: string, days: number | null, session: Session) => change(`/api/admin/legal-holds/${at(id)}`, { what, reason, ...(days && { days }) }, session);
+export const copyHoldFiles = (id: string, session: Session) => change(`/api/admin/legal-holds/${at(id)}/copy`, {}, session);
 export const placeHold = (body: object, session: Session) => change('/api/admin/legal-holds', body, session);
 export const checkBuddy = (body: object, session: Session) => change('/api/admin/guide-eligibility', body, session);
 export const giveEndingNotice = (body: object, session: Session) => change('/api/admin/account-ending-notices', body, session);

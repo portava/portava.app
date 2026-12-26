@@ -2,6 +2,7 @@
  *   GET  /api/admin/returning-accounts?state=open|decided&page=1
  *   POST /api/admin/returning-accounts/:id/decide  { decision, reason }
  *   POST /api/admin/returning-accounts/:id/ask      asks the person before anybody decides
+ *   GET, POST /api/admin/bans-to-review[/:userId]
  *   GET, POST /api/admin/safety-cases               POST /api/admin/safety-cases/:ref/confirm, /end
  * A match changes nothing for the person. A restriction is a decision of its own (fiveMarkets.ts). */
 import { z } from 'zod';
@@ -52,3 +53,12 @@ const clear = (result: AdminApiResult<{ ok?: unknown; caseRef?: unknown }>): Adm
 export const proposeSafetyCase = async (body: NewCase, session: Session): Promise<AdminApiResult<true>> => clear(await adminPost('/api/admin/safety-cases', body, { session }));
 export const confirmSafetyCase = async (ref: string, note: string, session: Session): Promise<AdminApiResult<true>> => clear(await adminPost(`/api/admin/safety-cases/${encodeURIComponent(ref)}/confirm`, { note }, { session }));
 export const endSafetyCase = async (ref: string, why: 'overturned' | 'mistaken_identity', session: Session): Promise<AdminApiResult<true>> => clear(await adminPost(`/api/admin/safety-cases/${encodeURIComponent(ref)}/end`, { why }, { session }));
+
+// ── Every ban is looked at again after six months ───────────────────────────
+const oldBan = z.object({ user_id: z.string().uuid(), handle: z.string().nullable(), reason: z.string().nullable(), banned_at: z.string(), ends_at: z.string().nullable(), last_look: z.string().nullable(), last_note: z.string().nullable() });
+export type OldBan = z.infer<typeof oldBan>;
+export async function listBansToReview(session: Session): Promise<AdminApiResult<{ enabled: boolean; bans: OldBan[] }>> {
+  const result = await adminGet<unknown>('/api/admin/bans-to-review', { session }); if (!result.ok) return result;
+  const parsed = z.object({ enabled: z.boolean(), bans: z.array(oldBan) }).safeParse(result.data); return parsed.success ? { ok: true, data: parsed.data } : { ok: false, error: 'The list could not be read.' };
+}
+export const banStillRight = async (userId: string, note: string, session: Session): Promise<AdminApiResult<true>> => clear(await adminPost(`/api/admin/bans-to-review/${encodeURIComponent(userId)}`, { note }, { session }));

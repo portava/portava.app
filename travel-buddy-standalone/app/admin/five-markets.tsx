@@ -10,7 +10,7 @@ import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin.ts';
 import { staffErrorCopy } from '../../src/lib/errorCopy.ts';
 import type { AdminApiResult } from '../../src/services/adminApi.ts';
-import { answerReview, checkBuddy, giveEndingNotice, legalHolds, lookAtReview, MARKET_NAMES, marketReadiness, openIncident, openIncidents, openRequests, openReviews, placeHold, preserveIncident, stepHold, stepIncident, stepRequest, withdrawEndingNotice, type Hold, type Incident, type PrivacyRequest, type Readiness, type SafetyReview } from '../../src/services/fiveMarkets.ts';
+import { answerReview, checkBuddy, copyHoldFiles, giveEndingNotice, legalHolds, lookAtReview, MARKET_NAMES, marketReadiness, openIncident, openIncidents, openRequests, openReviews, placeHold, preserveIncident, stepHold, stepIncident, stepRequest, withdrawEndingNotice, type Hold, type Incident, type PrivacyRequest, type Readiness, type SafetyReview } from '../../src/services/fiveMarkets.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 
 const TABS = [{ value: 'missing', label: 'What is missing' }, { value: 'reviews', label: 'Objections' }, { value: 'requests', label: 'Data requests' }, { value: 'children', label: 'Child safety' }, { value: 'holds', label: 'Legal holds' }, { value: 'forms', label: 'Forms' }] as const;
@@ -156,9 +156,10 @@ function Work({ owner }: { owner: MessagingOwnerRequest }) {
       {loaded.rows.map(row => <View key={row.id} style={a.card} testID={`hold-${row.id}`}>
         <Text style={row.review_overdue ? a.formError : a.cardTitle}>{row.review_overdue ? 'LATE. ' : ''}{row.reference} · {row.record_ids.length} from {row.table_name}</Text>
         <Text style={a.meta}>{row.legal_reason} Responsible: {row.owner_name}. Until {when(row.expires_at)}, next look by {when(row.review_due_at)}.</Text>
-        {row.files_missing > 0 ? <Text style={a.formError}>{row.files_missing} files could not be copied. Place it again before something is deleted.</Text> : null}
+        {row.files_missing === 0 ? null : <Text style={a.formError}>{row.files_missing === null ? 'Its files were not copied yet.' : `${row.files_missing} files could not be copied.`} Do it before something is deleted. A file that a child safety check holds is kept by that check.</Text>}
         {row.release_asked ? <Text style={a.meta}>Somebody wants to let it go: {row.release_reason}</Text> : null}
         <View style={a.row}>
+          {row.files_missing === 0 ? null : act('Copy the files again', { title: 'Copy what is missing?', what: 'What was copied already is left alone.', least: 0, label: '', run: () => copyHoldFiles(row.id, session), done: 'Tried again. Look whether something is still missing.' }, `copy-hold-${row.id}`)}
           {act('Keep it', { title: 'It is still needed?', what: 'The next look is in 90 days at the latest.', least: 20, label: 'Why', run: text => stepHold(row.id, 'keep', text, null, session), done: 'Kept.' }, `keep-hold-${row.id}`)}
           {act('Needs longer', { title: 'Hold it longer?', what: 'The request of an authority holds for 90 days, and once more for 90.', least: 20, label: 'Why', fields: [{ key: 'days', label: 'How many days', least: 1 }], run: (text, given) => stepHold(row.id, 'renew', text, whole(given.days), session), done: 'Held longer.' }, `renew-hold-${row.id}`)}
           {row.release_asked_by_me ? <Text style={a.meta}>You asked for it. Somebody else has to agree.</Text> : act(row.release_asked ? 'Agree to let it go' : 'Let it go', { title: 'Let it go?', what: row.release_asked ? 'You are the second person. The copies are removed.' : 'Somebody else has to agree.', least: 20, label: 'Why', danger: true, run: text => stepHold(row.id, 'release', text, null, session), done: row.release_asked ? 'It is not held any more.' : 'Asked. Somebody else has to agree.' }, `release-hold-${row.id}`)}

@@ -357,6 +357,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "GET /admin/legal-holds",
     "POST /admin/legal-holds",
     "POST /admin/legal-holds/:id",
+    "POST /admin/legal-holds/:id/copy",
     "POST /admin/legal-holds/:id/read",
     "GET /admin/market-readiness",
     "GET /admin/privacy-requests",
@@ -365,6 +366,8 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "GET /me/privacy-requests",
     "POST /me/privacy-requests",
     // returningAccounts.ts
+    "GET /admin/bans-to-review",
+    "POST /admin/bans-to-review/:userId",
     "GET /admin/returning-accounts",
     "POST /admin/returning-accounts/:id/ask",
     "POST /admin/returning-accounts/:id/decide",

@@ -8,6 +8,9 @@
  *   POST /admin/safety-cases/:ref/confirm          { note } by a second person, and again at the latest after six months
  *   POST /admin/safety-cases/:ref/end              { why: 'overturned' | 'mistaken_identity' }
  *
+ *   GET  /admin/bans-to-review                     bans in force that nobody has looked at for six months
+ *   POST /admin/bans-to-review/:userId             { note } it is still right. Somebody else than who set it
+ *
  * A match changes nothing for the person. If it needs a restriction, that is POST /admin/safety-restrictions with the match
  * (routes/safetyReview.ts). While this is switched off nothing about a person is read, and the answer says so. */
 import { Router, type Response } from 'express';
@@ -19,6 +22,7 @@ import { MARKETS } from '../lib/markets/markets.js';
 import { parseListPage } from '../lib/moderationCounts.js';
 import { requireAdmin } from '../lib/requireAdmin.js';
 import { banReturnKey, banReturnState } from '../services/moderation/returningAccounts.js';
+import { marketFeatureState } from '../services/markets/activation.js';
 import { askAboutMatch, said, type Refusal } from '../services/moderation/safetyRestrictions.js';
 
 const router = Router();
@@ -123,6 +127,27 @@ router.post('/admin/safety-cases/:ref/end', asyncHandler(async (req, res) => {
   const { data, error } = await admin.sc.rpc('safety_case_end', { p_case: String(req.params.ref), p_why: why.data });
   if (error) { refuse(res, said(error)); return; }
   if (data !== true) { sendError(res, 'conflict', 'This case is over already, or there is none.'); return; }
+  res.json({ ok: true });
+}));
+
+// ── Every ban is looked at again, matched or not ────────────────────────────
+router.get('/admin/bans-to-review', asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  if (await marketFeatureState(admin.sc, 'safety_review') !== 'on') { res.json({ enabled: false, bans: [] }); return; }
+  const { data, error } = await admin.sc.rpc('bans_to_review', { p_by: admin.userId, p_limit: 100 });
+  if (error) { sendError(res, 'db_error', error.message); return; }
+  void logAdminAccess(admin.sc, admin.userId, 'profile', 'list', 'view', accessReason(req));
+  res.json({ enabled: true, bans: data });
+}));
+router.post('/admin/bans-to-review/:userId', asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const id = z.string().uuid().safeParse(req.params.userId), note = z.string().trim().min(20).max(1000).safeParse(req.body?.note);
+  if (!id.success || !note.success) { sendError(res, 'invalid_payload', 'Say what you looked at, in at least 20 letters.'); return; }
+  const { data, error } = await admin.sc.rpc('ban_review_note', { p_user: id.data, p_by: admin.userId, p_note: note.data });
+  if (error) { refuse(res, said(error)); return; }
+  if (data !== true) { sendError(res, 'conflict', 'There is no ban in force.'); return; }
   res.json({ ok: true });
 }));
 
