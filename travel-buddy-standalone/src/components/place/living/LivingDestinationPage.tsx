@@ -58,7 +58,7 @@ import {
 } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { isRTL, ltrText } from '../../../i18n/index.ts'; import { scrolledFromStart } from '../../../i18n/direction.ts'; import { CachedImage } from '../../CachedImage.tsx'; import { avatarImageUri } from '../../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
-import { ContentMedia } from '../../ui/ContentMedia.tsx';
+import { ContentMedia } from '../../ui/ContentMedia.tsx'; import { MemoryCover } from '../../ui/MemoryCover.tsx';
 import { color, space, radius, type as t, shadow, typography, icon, aspect, dot} from '../../../theme/tokens.ts';
 import { getPlaceTimeline } from '../../../services/places.ts';
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
@@ -889,7 +889,7 @@ function PostThumb({ post, onPress }: { post: GridPost; onPress?: () => void }) 
       accessibilityRole="button" accessibilityLabel={tr('discovery.openPlacePost')}
       onPress={onPress ?? (() => router.push(`/post/${encodeURIComponent(post.id)}`))}
     >
-      {url && !imgFailed ? (
+      <MemoryCover uri={post.mediaUrl} mediaType={'mediaType' in post ? post.mediaType : null} posterUri={post.thumbnailUrl} style={pg.thumbImage}>{url && !imgFailed ? (
         <CachedImage
           source={{ uri: url }}
           style={pg.thumbImage}
@@ -900,7 +900,7 @@ function PostThumb({ post, onPress }: { post: GridPost; onPress?: () => void }) 
         <View style={[pg.thumbImage, pg.thumbFallback]}>
           <Camera size={20} color="rgba(250,249,246,0.4)" />
         </View>
-      )}
+      )}</MemoryCover>
     </Pressable>
   );
 }
@@ -1169,7 +1169,7 @@ function PlaceBucketTabs({ living, placeName, placeId }: PlaceBucketTabsProps) {
       return [...videos, ...photos].filter((item) => item.postId || item.id).map((item) => ({
         id: String(item.postId ?? item.id),
         mediaUrl: item.mediaUrl,
-        thumbnailUrl: item.thumbnailUrl ?? null,
+        thumbnailUrl: item.thumbnailUrl ?? null, mediaType: item.mediaType ?? null,
         caption: item.caption ?? null,
         authorId: null,
         createdAt: null,
@@ -1549,7 +1549,7 @@ function PlaceBestOfShelf({ title, items, onItemPress }: PlaceBestOfShelfProps) 
                 disabled={!onItemPress && !item.postId && !item.id}
                 onPress={() => onItemPress ? onItemPress(item) : router.push(`/post/${encodeURIComponent(String(item.postId ?? item.id))}` as never)}
               >
-                {url ? (
+                <MemoryCover uri={item.mediaUrl} mediaType={item.mediaType} posterUri={item.thumbnailUrl} style={shelf.thumb}>{url ? (
                   <CachedImage
                     source={{ uri: url }}
                     style={shelf.thumb}
@@ -1559,7 +1559,7 @@ function PlaceBestOfShelf({ title, items, onItemPress }: PlaceBestOfShelfProps) 
                   <View style={[shelf.thumb, shelf.thumbFallback]}>
                     <ImageIcon size={24} color="rgba(250,249,246,0.4)" />
                   </View>
-                )}
+                )}</MemoryCover>
                 {item.title ? (
                   <Text style={shelf.cardTitle} numberOfLines={1}>{item.title}</Text>
                 ) : null}

@@ -256,4 +256,5 @@ export const posts: Sentences = {
   "highlight not found": "하이라이트를 찾을 수 없어요",
   "This post is not waiting to go out, so it cannot be published here": "이 게시물은 게시 대기 중이 아니어서 여기에서 게시할 수 없어요",
   "This story was removed and can no longer be changed": "이 스토리는 게시가 중단되어 더 이상 변경할 수 없어요",
+  "Your post is published without its location, but the place it had added could not be removed yet": "게시물은 위치 없이 게시됐지만, 게시물이 추가했던 장소는 아직 제거하지 못했어요",
 };

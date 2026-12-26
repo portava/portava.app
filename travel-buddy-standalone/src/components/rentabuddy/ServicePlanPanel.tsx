@@ -14,7 +14,7 @@ import {
 } from '../../services/rentABuddy.ts';
 import { noReply } from '../../services/rentABuddyBookingErrors.ts';
 import { color, space, type as typography } from '../../theme/tokens.ts';
-import { buddyServiceName } from '../../lib/buddyServices.ts';
+import { buddyServiceName } from '../../lib/buddyServices.ts'; import { meetingPlaceText } from '../../lib/rentBuddyPublicZones.ts';
 import { appointmentDay } from '../../lib/rentBuddyAppointmentTime.ts';
 import { showClock } from '../../lib/meetupTime.ts'; import { codeText, formatDateTime, formatWithCode, formatStoredDay, plainNumber, tr } from '../../i18n/index.ts'; import { commaList, factsLine } from '../../lib/factsLine.ts';
 
@@ -394,7 +394,7 @@ export function ServicePlanPanel({
           ))}
           {kind!=='handoff' && picked.length>0 && [booking,...choices.filter(b=>picked.includes(b.id))].map(b=>{
             const position=roles[b.id]??{name:b.category,essential:true}, service=buddyServiceName(b.category), day=appointmentDay(b.bookingDate); // the role is stored as the code until the traveler writes another one
-            return <View key={b.id}><Text>{factsLine(day, service, b.meetingPlace)}</Text>
+            return <View key={b.id}><Text>{factsLine(day, service, b.meetingPlace && meetingPlaceText(b.meetingPlace))}</Text>
               <TextBox accessibilityLabel={tr('buddyHost.serviceRoleFor', { service, day })} maxLength={80} value={position.name===b.category?service:position.name} onChangeText={shown=>setRoles(r=>({...r,[b.id]:{...position,name:shown===service?b.category:shown}}))}/>
               <Action label={position.essential?tr('buddyHost.requiredMakeOptional'):tr('buddyHost.optionalMakeRequired')} onPress={()=>setRoles(r=>({...r,[b.id]:{...position,essential:!position.essential}}))}/>
             </View>;

@@ -469,4 +469,10 @@ export const buddies: Sentences = {
   "{refusal} Another payment attempt for this booking is still open with the payment provider and may still go through. Ask again shortly to have it cancelled": "{refusal} ยังมีการชำระเงินอีกรายการหนึ่งของการจองนี้ที่ค้างอยู่กับผู้ให้บริการชำระเงิน และอาจยังตัดเงินสำเร็จ โปรดขออีกครั้งในอีกสักครู่เพื่อให้ยกเลิกรายการนั้น",
   "This profile could not be loaded": "ไม่สามารถโหลดโปรไฟล์นี้ได้",
   "Your saved Buddies could not be loaded": "ไม่สามารถโหลดบัดดี้ที่คุณบันทึกไว้ได้",
+  "This session is over": "การนัดพบนี้สิ้นสุดแล้ว",
+  "The meeting place contains content that violates Rent a Buddy policy": "สถานที่นัดพบมีเนื้อหาที่ขัดต่อนโยบายการจองบัดดี้",
+  "The meeting place can have {max} characters at most": "สถานที่นัดพบต้องไม่เกิน {max} ตัวอักษร",
+  "The meeting place must be public (hotel lobby, airport, coffee shop, landmark, etc.)": "สถานที่นัดพบต้องเป็นสถานที่สาธารณะ (ล็อบบี้โรงแรม สนามบิน ร้านกาแฟ แลนด์มาร์ก ฯลฯ)",
+  "An exact appointment does not change": "นัดหมายที่กำหนดเวลาแน่นอนเปลี่ยนแปลงไม่ได้",
+  "Agree on a new offer": "ตกลงข้อเสนอใหม่ร่วมกัน",
 };

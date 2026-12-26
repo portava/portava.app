@@ -63,4 +63,5 @@ export const safety: Translation<typeof en> = {
   returnBody_get_help: "Bạn có thể lỡ chuyến nối tiếp — hãy đến sân bay và nhờ hỗ trợ.",
   bookedTravelerTitle: "Du khách đã đặt bạn",
   bookedTravelerBody: "Du khách đã đặt bạn đang quay lại sân bay.",
+  reminderBodyBuddy: "Thời gian của bạn với bạn đồng hành đã hết. Bạn có ổn không? Chạm để mở lượt đặt của bạn.",
 };

@@ -440,4 +440,6 @@ export const buddy: Translation<typeof en> = {
   whenYouBookYouFindItHere: 'バディを予約したりリクエストしたりすると、ここに表示されます。',
   leaveTheWaitlistFor: '{city}の順番待ちをやめる',
   leavingWaitlist: '退出中…',
+  newMeetingPlaceIs: '新しい待ち合わせ場所：{place}',
+  meetingPlace: '待ち合わせ場所',
 };

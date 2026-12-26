@@ -900,4 +900,5 @@ export const profile = {
   accountPrivateHaveToAccept: 'This account is private, so they have to accept you first.',
   youAreFriendsNow: 'You are friends now',
   theyHadAlreadySentRequest: 'They had already sent you a friend request.',
+  downloadIncludesSafety: 'Your download includes any safety reports, alerts and Safe Return sessions you have made. Save it where only you can open it.',
 } as const;

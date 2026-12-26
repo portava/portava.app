@@ -12,7 +12,7 @@ export interface FullscreenPhotoProps {
   uri: string;
   /** Original image references, never thumbnail URLs. */
   photos?: string[];
-  children?: React.ReactNode;
+  children?: React.ReactNode; /** What a screen reader says of the button, where one photo is not enough to tell. */ openLabel?: string; /** The mark in the corner. A small picture leaves it out: it would hide most of it. */ mark?: boolean;
   fullscreenOnly?: boolean;
   onClose?: () => void;
   style?: StyleProp<ViewStyle>;
@@ -28,7 +28,7 @@ export function FullscreenPhoto(props: FullscreenPhotoProps) {
   return <PhotoForViewer key={`${scope}:${props.uri}`} {...props} />;
 }
 
-function PhotoForViewer({ uri, photos, children, style, filterId, filterIntensity, fullscreenOnly = false, onClose }: FullscreenPhotoProps) {
+function PhotoForViewer({ uri, photos, children, style, filterId, filterIntensity, fullscreenOnly = false, onClose, openLabel = tr('media.viewPhotoFullScreen'), mark = true }: FullscreenPhotoProps) {
   const [open, setOpen] = useState(fullscreenOnly);
   const close = () => { setOpen(false); if (fullscreenOnly) onClose?.(); };
   const activity = useMediaSurfaceActivity(close);
@@ -83,9 +83,9 @@ function PhotoForViewer({ uri, photos, children, style, filterId, filterIntensit
     },
   });
   return <View style={style}>
-    {!fullscreenOnly && <Pressable ref={focus.opener} accessibilityRole="button" accessibilityLabel={tr('media.viewPhotoFullScreen')} onPress={(event) => { event.stopPropagation?.(); if (activity.isCurrent()) { setPresented(true); setOpen(true); } }} style={StyleSheet.absoluteFill}>
+    {!fullscreenOnly && <Pressable ref={focus.opener} accessibilityRole="button" accessibilityLabel={openLabel} onPress={(event) => { event.stopPropagation?.(); if (activity.isCurrent()) { setPresented(true); setOpen(true); } }} style={StyleSheet.absoluteFill}>
       {children}
-      <View style={s.expand} pointerEvents="none"><Maximize2 size={22} color="#fff" /></View>
+      {mark ? <View testID="fullscreen-photo-mark" style={s.expand} pointerEvents="none"><Maximize2 size={22} color="#fff" /></View> : null}
     </Pressable>}
     {presented ? <Modal visible={showing} animationType="fade" presentationStyle="fullScreen" supportedOrientations={['portrait', 'landscape']} onRequestClose={dismiss} onDismiss={focus.onDismiss}>
       {showing ? <SafeAreaView testID="fullscreen-photo-root" style={s.root} accessibilityViewIsModal onAccessibilityEscape={dismiss}>

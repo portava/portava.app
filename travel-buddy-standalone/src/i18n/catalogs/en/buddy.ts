@@ -437,4 +437,6 @@ export const buddy = {
   whenYouBookYouFindItHere: 'When you book a Buddy or ask for one, you find it here.',
   leaveTheWaitlistFor: 'Leave the waitlist for {city}',
   leavingWaitlist: 'Leaving…',
+  newMeetingPlaceIs: 'New meeting place: {place}',
+  meetingPlace: 'Meeting place',
 } as const;

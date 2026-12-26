@@ -256,4 +256,5 @@ export const posts: Sentences = {
   "highlight not found": "no se encontró el destacado",
   "This post is not waiting to go out, so it cannot be published here": "Esta publicación no está pendiente de publicarse, así que no se puede publicar aquí",
   "This story was removed and can no longer be changed": "Esta historia se quitó y ya no se puede cambiar",
+  "Your post is published without its location, but the place it had added could not be removed yet": "Tu publicación se publicó sin su ubicación, pero todavía no se pudo quitar el lugar que había añadido",
 };

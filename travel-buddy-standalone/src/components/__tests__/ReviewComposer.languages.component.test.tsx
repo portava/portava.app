@@ -14,9 +14,9 @@ jest.mock('../../context/SessionContext.tsx', () => ({ ...jest.requireActual('..
 jest.mock('../../services/apiToken.ts', () => ({ ...jest.requireActual('../../services/apiToken.ts'), freshToken: async () => 'token' }));
 
 const WORDS = {
-  en: { stars: '5 stars', send: 'Submit Review', kept: 'Saved as draft — tap Submit to retry', error: 'Error', failed: 'Could not submit review. Please try again.', server: 'This place takes no reviews at the moment.' },
-  vi: { stars: '5 sao', send: 'Gửi đánh giá', kept: 'Đã lưu bản nháp — chạm vào nút gửi để thử lại', error: 'Lỗi', failed: 'Không thể gửi đánh giá. Vui lòng thử lại.', server: 'Địa điểm này hiện không nhận đánh giá.' },
-  ar: { stars: '5 نجوم', send: 'إرسال التقييم', kept: 'تم الحفظ كمسودة — يُرجى النقر على زر الإرسال لإعادة المحاولة', error: 'خطأ', failed: 'تعذّر إرسال التقييم. يُرجى إعادة المحاولة.', server: 'لا يستقبل هذا المكان تقييمات حاليًا.' },
+  en: { stars: '5 stars', send: 'Submit Review', kept: 'Saved as draft — tap Submit to retry', error: 'Error', unsure: 'We could not confirm this. Check your connection, then look before you try again.', server: 'This place takes no reviews at the moment.' },
+  vi: { stars: '5 sao', send: 'Gửi đánh giá', kept: 'Đã lưu bản nháp — chạm vào nút gửi để thử lại', error: 'Lỗi', unsure: 'Chúng tôi chưa xác nhận được việc này. Hãy kiểm tra kết nối, rồi xem lại trước khi thử lần nữa.', server: 'Địa điểm này hiện không nhận đánh giá.' },
+  ar: { stars: '5 نجوم', send: 'إرسال التقييم', kept: 'تم الحفظ كمسودة — يُرجى النقر على زر الإرسال لإعادة المحاولة', error: 'خطأ', unsure: 'تعذّر علينا تأكيد ذلك. يُرجى التحقق من الاتصال، ثم مراجعة ما تم قبل إعادة المحاولة.', server: 'لا يستقبل هذا المكان تقييمات حاليًا.' },
 } as const;
 
 const originalFetch = global.fetch;
@@ -52,9 +52,9 @@ describe.each(['en', 'vi', 'ar'] as const)('a review that did not go out, in %s'
     expect(JSON.parse((await read(keys[0]))!)).toMatchObject({ rating: 5, body: '', tags: [], anonymous: false });
   });
 
-  it('an answer that cannot be read is told in our words', async () => {
+  it('an answer that cannot be read does not say that it arrived, and is told in our words', async () => {
     const { said, keys } = await sendWith(async () => ({ ok: true, status: 201, json: async () => { throw new SyntaxError('JSON Parse error: Unexpected character: <'); } }));
-    expect(said).toEqual([[words.error, words.failed]]);
+    expect(said).toEqual([[words.error, words.unsure]]);
     expect(keys).toEqual([]);
   });
 

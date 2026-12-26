@@ -56,4 +56,5 @@ export const safety: Translation<typeof en> = {
   returnBody_get_help: "乗り継ぎに間に合わないおそれがあります。空港へ向かい、係員に相談してください。",
   bookedTravelerTitle: "予約した旅行者",
   bookedTravelerBody: "予約した旅行者が空港へ戻り始めました。",
+  reminderBodyBuddy: "バディとの時間が終わりました。大丈夫ですか？タップして予約を開いてください。",
 };

@@ -256,4 +256,5 @@ export const posts: Sentences = {
   "highlight not found": "ハイライトが見つかりません",
   "This post is not waiting to go out, so it cannot be published here": "この投稿は公開待ちではないため、ここでは公開できません",
   "This story was removed and can no longer be changed": "このストーリーは公開停止になったため、もう変更できません",
+  "Your post is published without its location, but the place it had added could not be removed yet": "投稿は位置情報なしで公開されましたが、投稿によって追加された場所はまだ削除できていません",
 };

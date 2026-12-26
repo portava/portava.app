@@ -73,7 +73,7 @@ interface EditMemoryPatch {
   description?: string | null;
   city?: string | null;
   country?: string | null;
-  photoUrl?: string | null;
+  photoUrl?: string | null; mediaType?: 'image' | null;
 }
 
 interface EditMemoryModalProps {
@@ -251,9 +251,9 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
         setSaving(false);
         return;
       }
-      patch.photoUrl = up.url;
+      patch.photoUrl = up.url; patch.mediaType = 'image'; // this form picks photos only; without it a replaced video stays marked as one
     } else if (removePhoto) {
-      patch.photoUrl = null;
+      patch.photoUrl = null; patch.mediaType = null;
     }
 
     // If nothing changed, close without a network call.
@@ -337,7 +337,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
           <Text style={cm.label}>{tr('memories.photo')}</Text>
           {previewUri ? (
             <View style={cm.photoPreviewWrap}>
-              <MemoryCover uri={photoUri ? null : previewUri} mediaType={memory.mediaType} style={cm.photoPreview}><Image source={{ uri: previewUri }} style={cm.photoPreview} resizeMode="cover" /></MemoryCover>
+              {photoUri ? <Image source={{ uri: photoUri }} style={cm.photoPreview} resizeMode="cover" /> : <MemoryCover uri={previewUri} mediaType={memory.mediaType} style={cm.photoPreview}><CachedImage source={{ uri: previewUri }} style={cm.photoPreview} resizeMode="cover" /></MemoryCover>}
               {uploading && (
                 <View style={cm.photoUploadingOverlay}>
                   <ActivityIndicator color="#fff" size="small" />
@@ -864,6 +864,7 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
   const [localMemories, setLocalMemories] = useState<PassportMemory[]>(memories);
   const [createOpen, setCreateOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [showAll, setShowAll] = useState(false); // the collapsible section starts with the first five
   const [editMemory, setEditMemory] = useState<PassportMemory | null>(null);
   const [viewVideoMemory, setViewVideoMemory] = useState<PassportMemory | null>(null);
   // People never infers participants from a trip or a matching UUID. Its own
@@ -922,7 +923,7 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
           ...(patch.description !== undefined ? { description: patch.description } : {}),
           ...(patch.city !== undefined ? { city: patch.city } : {}),
           ...(patch.country !== undefined ? { country: patch.country } : {}),
-          ...(patch.photoUrl !== undefined ? { photoUrl: patch.photoUrl } : {}),
+          ...(patch.photoUrl !== undefined ? { photoUrl: patch.photoUrl, mediaType: patch.mediaType ?? null } : {}),
         };
       }),
     );
@@ -964,11 +965,11 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
               </View>
             ) : (
               <View style={mt.list}>
-                {localMemories.slice(0, 5).map((m) => (
+                {(showAll ? localMemories : localMemories.slice(0, 5)).map((m) => (
                   <MemoryCard key={m.id} memory={m} onVisibilityChange={handleVisibilityChange} onEdit={handleEdit} onViewVideo={handleViewVideo} />
                 ))}
-                {localMemories.length > 5 && (
-                  <Pressable style={mt.addBtnLarge} onPress={() => setCreateOpen(true)}>
+                {!showAll && localMemories.length > 5 && (
+                  <Pressable accessibilityRole="button" style={mt.addBtnLarge} onPress={() => setShowAll(true)}>
                     <Text style={mt.addBtnLargeText}>{tr('memories.moreMemories', { count: localMemories.length - 5 })}</Text>
                   </Pressable>
                 )}

@@ -440,4 +440,6 @@ export const buddy: Translation<typeof en> = {
   whenYouBookYouFindItHere: '预约旅伴或发布需求后，你可以在这里找到。',
   leaveTheWaitlistFor: '退出 {city} 的候补名单',
   leavingWaitlist: '正在退出…',
+  newMeetingPlaceIs: '新的见面地点：{place}',
+  meetingPlace: '见面地点',
 };

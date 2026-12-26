@@ -1,4 +1,4 @@
-import { supabase } from '../lib/supabase.ts';
+import { supabase } from '../lib/supabase.ts'; import { storedAnswer } from './storedAnswer.ts';
 import { freshToken as freshApiToken } from './apiToken.ts'; import { tr } from '../i18n/index.ts';
 
 export type ReviewEntityType = 'event' | 'trip' | 'rent_buddy_booking' | 'place';
@@ -35,7 +35,7 @@ export interface Review {
   body: string | null;
   tags: string[];
   anonymous: boolean;
-  createdAt: string;
+  createdAt: string; /** An address for each photo, for this reader only (components/ReviewPhotos.tsx). Absent on an older server. */ photos?: string[];
   reviewer: ReviewAuthor | null;
 }
 
@@ -97,7 +97,7 @@ export async function createReview(params: {
       code: (json as any).error,
     });
   }
-  return res.json();
+  return storedAnswer<Review>(res);
 }
 
 export async function getTripReviews(
@@ -137,7 +137,7 @@ export interface MyReviewResult {
   reviewId: string | null;
   rating?: number;
   body?: string | null;
-  tags?: string[];
+  tags?: string[]; /** As they are stored, to be sent back with an edit. Absent on an older server. */ photos?: string[];
   anonymous?: boolean;
 }
 
@@ -188,7 +188,7 @@ export async function updateReview(
       { code: (json as any).error },
     );
   }
-  return res.json();
+  return storedAnswer<UpdatedReview>(res);
 }
 
 export async function deleteReview(reviewId: string): Promise<void> {
@@ -241,7 +241,7 @@ export async function createEventReview(params: {
       { code: (json as any).error },
     );
   }
-  return res.json();
+  return storedAnswer<Review>(res);
 }
 
 export async function getEventReviews(

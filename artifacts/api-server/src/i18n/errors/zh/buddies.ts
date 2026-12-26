@@ -469,4 +469,10 @@ export const buddies: Sentences = {
   "{refusal} Another payment attempt for this booking is still open with the payment provider and may still go through. Ask again shortly to have it cancelled": "{refusal}这次预约的另一笔付款在支付服务商处仍未关闭，可能仍会成功扣款。请稍后再次申请取消",
   "This profile could not be loaded": "无法加载此资料",
   "Your saved Buddies could not be loaded": "无法加载你收藏的旅伴",
+  "This session is over": "这次会面已结束",
+  "The meeting place contains content that violates Rent a Buddy policy": "见面地点含有违反预约旅伴政策的内容",
+  "The meeting place can have {max} characters at most": "见面地点最多 {max} 个字符",
+  "The meeting place must be public (hotel lobby, airport, coffee shop, landmark, etc.)": "见面地点必须是公共场所（酒店大堂、机场、咖啡馆、地标等）",
+  "An exact appointment does not change": "定时预约无法更改",
+  "Agree on a new offer": "请商定新的提议",
 };

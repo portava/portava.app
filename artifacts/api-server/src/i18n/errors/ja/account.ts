@@ -145,4 +145,5 @@ export const account: Sentences = {
   "dateOfBirth must be in the past": "dateOfBirthは過去の日付にしてください",
   "dateOfBirth must be YYYY-MM-DD": "dateOfBirthはYYYY-MM-DD形式にしてください",
   "This account is being deleted, so nothing new can be saved": "このアカウントは削除中のため、新しい内容は保存できません",
+  "The evidence link must be a full web address, beginning with https": "証拠のリンクには、httpsで始まる完全なURLを入力してください",
 };

@@ -26,7 +26,7 @@ import { findAppTexts } from './lib/find-app-texts.mjs';
 /** Code whose English is not for the people who use the app. Each path needs its reason. */
 export const NOT_FOR_TRANSLATION = [
   [/^app\/admin\/|^app\/\(rent-a-buddy\)\/admin\/|^src\/(components|screens)\/admin\//, 'screens for staff, who work in English'],
-  [/^src\/services\/(admin\w*|trailReviewsAdmin|reportedContentRemoval|reportedReviewRemoval)\.ts$/, 'behind the screens for staff'],
+  [/^src\/services\/(admin\w*|appealsAdmin|trailReviewsAdmin|reportedContentRemoval|reportedReviewRemoval)\.ts$/, 'behind the screens for staff'],
   [/^src\/navigation\/portavaRoutes\.ts$/, 'a list of routes for developers'],
   [/^src\/platform\/input-assistance\/(examples\/|contexts\/fieldInventory\.ts$)/, 'examples and an inventory for developers'],
   [/^src\/features\/(wall\/certification|map\/perf)\//, 'test pictures and measurements'],

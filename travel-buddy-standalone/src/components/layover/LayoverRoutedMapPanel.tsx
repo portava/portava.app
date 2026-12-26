@@ -4,7 +4,7 @@ import Svg, { Circle, Line, Polyline } from 'react-native-svg';
 import { color, space, type as t } from '../../theme/tokens.ts';
 import { projectRoutedPoint, routedMapState, routingTermsExist, type RoutedMapData, type RoutedReturnContract } from '../../lib/layoverRoutedMap.ts';
 import type { AbortReturnRoute } from '../../services/layover.ts';
-import { fmtClock, travelModeWords } from './layoverFormat.ts'; import { formatDistance, formatSpan, inOrder, tr, joinSentences } from '../../i18n/index.ts';
+import { fmtClock, legMinutesWords, travelModeWords } from './layoverFormat.ts'; import { formatDistance, formatSpan, inOrder, tr, joinSentences } from '../../i18n/index.ts';
 
 const SIZE = 240;
 export function LayoverRoutedMapPanel({ data, currentSnapshotId, selectedRecommendationIds = [], timezone, nowMs, offline = false, budgetActive = false, abortRoute }: {
@@ -61,7 +61,7 @@ export function RoutedReturnItinerary({ contract, timezone, expiresAt, nowMs, la
     <Text style={styles.heading}>{tr('layover.returnToTheAirport')}</Text>
     <Text style={styles.note}>{tr('layover.allowReturnMeasured', { span: formatSpan(route.conservativeMinutes, 'minute', 'short'), span2: formatSpan(route.minutes, 'minute', 'short') })}</Text>
     <Text style={styles.note}>{tr('layover.leaveByAirportBy', { clock: fmtClock(contract.leaveBy, timezone), clock2: fmtClock(contract.hardReturnBy, timezone) })}</Text>
-    <Text style={styles.note}>{tr('layover.routeForecastForAirport', { clock: fmtClock(route.departAt, timezone), inOrder: inOrder(...route.conveyances.map(l => `${travelModeWords(l.mode)} ${formatSpan(l.minutes, 'minute', 'short')}`)) || `${travelModeWords(route.mode)} ${formatSpan(route.minutes, 'minute', 'short')}` })}</Text>
+    <Text style={styles.note}>{tr('layover.routeIfYouLeaveAt', { clock: fmtClock(route.departAt, timezone), inOrder: inOrder(...route.conveyances.map(l => `${travelModeWords(l.mode)} ${legMinutesWords(l)}`)) || `${travelModeWords(route.mode)} ${formatSpan(route.minutes, 'minute', 'short')}` })}</Text>
     {stale ? <Text style={styles.warning}>{tr('layover.returnTimingStaleLastSavedRoute')}</Text> : null}
     {late ? <Text style={styles.warning}>{tr('layover.thisRouteDoesNotMeetReturnDeadline')}</Text> : null}
   </View>;

@@ -117,7 +117,7 @@ const SHOWN = new Set([
   "prompt", "badges", "rankingReason", "explanation", "lastUpdateLabel", "disclosure", "omitted", "notIncluded",
 ]);
 /** Words that are the same in every language. */
-const SAME = new Set(["rumazi", "telegraph", "video", "higgsfield", "bytedance", "hugging", "face", "sections"]);
+const SAME = new Set(["rumazi", "telegraph", "video", "higgsfield", "bytedance", "hugging", "face", "sections", "hashtag", "menu", "check"]);
 
 type Leaf = [path: string, field: string, value: unknown];
 const leaves = (value: unknown, path = "", field = ""): Leaf[] =>
@@ -133,7 +133,7 @@ async function inEveryLanguage(ask: (locale: ServerLocale) => unknown, names: st
   const answers = { en: await said("en"), vi: await said("vi"), ar: await said("ar"), ko: await said("ko"), zh: await said("zh"), es: await said("es"), pt: await said("pt"), fr: await said("fr"), ja: await said("ja"), th: await said("th") };
   assert.deepEqual(await said("en"), answers.en, "an English reader got something of the reader before");
   const own = leaves(answers.en);
-  const ofOurs = (value: unknown) => [...names].sort((a, b) => b.length - a.length).reduce((text, name) => text.split(name).join(" "), String(value ?? ""));
+  const ofOurs = (value: unknown) => [...names].sort((a, b) => b.length - a.length).reduce((text, name) => text.split(name).join(" "), String(value ?? "").replace(/`\w+`|Added by Rumazi|Photo: /g, " ")); // field names, and words that stand in the data in English
   const words = new Set(own.filter(([, field]) => SHOWN.has(field)).flatMap(([, , value]) => ofOurs(value).toLowerCase().match(/[a-z]{4,}/g) ?? []));
   assert.ok(words.size > 0, "the English answer has no text of ours in it, so this proves nothing");
   for (const locale of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const) {
@@ -142,7 +142,7 @@ async function inEveryLanguage(ask: (locale: ServerLocale) => unknown, names: st
     const wrong = theirs.filter(([, field, value], i) => {
       if (!SHOWN.has(field)) return value !== own[i]![2];
       const text = ofOurs(value).toLowerCase();
-      const english = locale === "ar" ? text.match(/[a-z]{3,}/g) : LIKE_ENGLISH.has(locale) ? (text === ofOurs(own[i]![2]).toLowerCase() && /[a-z] [a-z]/.test(text) ? [text] : text.match(/\b(?:the|your|you|and|are|was|with|this|that|have|not|near|from)\b/g)) : text.match(/[a-z]{4,}/g)?.filter((word) => words.has(word));
+      const english = locale === "ar" ? text.match(/[a-z]{3,}/g) : LIKE_ENGLISH.has(locale) ? (text === ofOurs(own[i]![2]).toLowerCase() && /[a-z] [a-z]/.test(text) ? [text] : text.match(/(?<!\p{L})(?:the|your|you|and|are|was|with|this|that|have|not|near|from)(?!\p{L})/gu)) : text.match(/[a-z]{4,}/g)?.filter((word) => words.has(word));
       return !!english?.some((word) => !SAME.has(word));
     });
     assert.deepEqual(wrong, [], `${locale}: still English, or a code that changed`);

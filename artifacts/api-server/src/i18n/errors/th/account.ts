@@ -145,4 +145,5 @@ export const account: Sentences = {
   "dateOfBirth must be in the past": "dateOfBirth ต้องเป็นวันที่ในอดีต",
   "dateOfBirth must be YYYY-MM-DD": "dateOfBirth ต้องอยู่ในรูปแบบ YYYY-MM-DD",
   "This account is being deleted, so nothing new can be saved": "บัญชีนี้กำลังถูกลบ จึงบันทึกอะไรใหม่ไม่ได้",
+  "The evidence link must be a full web address, beginning with https": "ลิงก์หลักฐานต้องเป็นที่อยู่เว็บแบบเต็มที่ขึ้นต้นด้วย https",
 };

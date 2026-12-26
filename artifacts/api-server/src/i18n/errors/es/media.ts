@@ -150,4 +150,5 @@ export const media: Sentences = {
   "Near Me requires X-User-Lat and X-User-Lng headers": "Cerca de mí necesita los encabezados X-User-Lat y X-User-Lng",
   "daily generation limit reached": "se alcanzó el límite diario de generación",
   "image could not be decoded": "no se pudo leer la imagen",
+  "This photo could not be read right now": "No se pudo leer esta foto en este momento",
 };

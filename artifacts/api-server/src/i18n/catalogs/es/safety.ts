@@ -56,4 +56,5 @@ export const safety: Translation<typeof en> = {
   returnBody_get_help: "Podrías perder tu vuelo de conexión: ve al aeropuerto y busca ayuda.",
   bookedTravelerTitle: "El viajero de tu reserva",
   bookedTravelerBody: "El viajero de tu reserva está regresando al aeropuerto.",
+  reminderBodyBuddy: "Tu tiempo con tu Buddy terminó. ¿Estás bien? Toca para abrir tu reserva.",
 };

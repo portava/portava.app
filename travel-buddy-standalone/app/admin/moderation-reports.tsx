@@ -42,7 +42,7 @@ import {
 import { useSession } from '../../src/context/SessionContext';
 import { ReportQueueGate, useReportQueue, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
 import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey.ts';
-import { ReasonPromptModal } from '../../src/components/ReasonPromptModal'; import { ReportPhotos } from '../../src/components/admin/ReportPhotos';
+import { ReasonPromptModal } from '../../src/components/ReasonPromptModal'; import { ReportedReviewPhotos, ReportPhotos } from '../../src/components/admin/ReportPhotos';
 import { reportModerationHandoff } from '../../src/services/adminUsers';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
 import { onDiscoveryScopeChange } from '../../src/services/discoveryViewerScope';
@@ -76,9 +76,9 @@ function str(s: Record<string, unknown>, k: string): string | null {
  * What the moderator is shown about the reported thing, read from the keys the
  * SERVER emits for each subject type (artifacts/api-server/src/lib/
  * moderationReportSnapshots.ts READERS): `excerpt` for a post, comment, message
- * or review; `displayName`/`tagline` for a buddy listing; `title` for an event;
- * `caption` for media; `name`/`address` for a place; `name`/`handle` for a
- * person. The test renders every entry of a fixture GENERATED from those
+ * or review (with its `photoCount`); `displayName`/`tagline` for a buddy listing;
+ * `title` for an event; `caption` for media; `name`/`address` for a place;
+ * `name`/`handle` for a person. The test renders every entry of a fixture GENERATED from those
  * readers (fixtures/moderationSubjectSnapshots.json), so this cannot drift from
  * the server again without a test going red. A failed read is never "deleted".
  */
@@ -97,7 +97,7 @@ export function snapshotLine(subjectType: string, s: ModerationSubjectSnapshot |
     case 'review': {
       const text = str(o, 'excerpt');
       const rating = typeof o.rating === 'number' ? `${o.rating}★` : null;
-      return [rating, text].filter(Boolean).join(' · ') || 'Reported review is present (no text to preview).';
+      return [rating, text, photosInWords(reviewPhotoCount(s))].filter(Boolean).join(' · ') || 'Reported review is present (no text to preview).';
     }
     case 'buddy_listing':
       return [str(o, 'displayName'), str(o, 'tagline')].filter(Boolean).join(' — ') || 'Reported listing is present (no name to preview).';
@@ -432,6 +432,7 @@ function ModerationQueue({ operator }: ReportQueueProps) {
               >
                 {snapshotLine(r.subject_type, r.subject_snapshot)}
               </Text>
+              {r.subject_type === 'review' ? <ReportedReviewPhotos reportId={r.id} count={reviewPhotoCount(r.subject_snapshot)} /> : null}
               {capturedLine(r.subject_type, r.captured_content) ? (
                 <Text
                   style={[s.snapshot, r.captured_content?.state === 'unavailable' && s.snapshotBad]}
@@ -585,3 +586,9 @@ const s = StyleSheet.create({
   actionBtnMuted: { backgroundColor: '#6B7280' },
   actionText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
 });
+
+/** How many photos the reported review has, as the server says it: 0 when the snapshot is not `ok` or comes from an older server. The words are for a line of the row; the photos open by a button (ReportedReviewPhotos). */
+function reviewPhotoCount(s: ModerationSubjectSnapshot | undefined): number {
+  return s?.state === 'ok' && typeof s.photoCount === 'number' ? s.photoCount : 0;
+}
+const photosInWords = (count: number): string | null => (count > 0 ? `${count} ${count === 1 ? 'photo' : 'photos'}` : null);

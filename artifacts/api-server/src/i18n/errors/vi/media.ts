@@ -150,4 +150,5 @@ export const media: Sentences = {
   "Near Me requires X-User-Lat and X-User-Lng headers": "Mục Gần tôi cần vị trí của bạn",
   "daily generation limit reached": "Đã đạt giới hạn tạo ảnh trong ngày",
   "image could not be decoded": "Không thể đọc ảnh",
+  "This photo could not be read right now": "Hiện không thể đọc ảnh này",
 };

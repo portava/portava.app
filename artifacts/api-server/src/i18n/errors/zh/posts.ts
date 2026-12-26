@@ -256,4 +256,5 @@ export const posts: Sentences = {
   "highlight not found": "找不到该精选",
   "This post is not waiting to go out, so it cannot be published here": "此帖子不在等待发布，因此无法在此发布",
   "This story was removed and can no longer be changed": "这条快拍已被移除，无法再更改",
+  "Your post is published without its location, but the place it had added could not be removed yet": "你的帖子已发布，且不含位置，但它添加的地点尚未能移除",
 };

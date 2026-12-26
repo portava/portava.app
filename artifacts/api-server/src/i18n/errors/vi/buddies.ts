@@ -469,4 +469,10 @@ export const buddies: Sentences = {
   "{refusal} Another payment attempt for this booking is still open with the payment provider and may still go through. Ask again shortly to have it cancelled": "{refusal} Một lần thanh toán khác cho lượt đặt này vẫn đang mở ở đơn vị thanh toán và vẫn có thể được thực hiện. Hãy yêu cầu lại sau ít phút để hủy lần thanh toán đó",
   "This profile could not be loaded": "Không thể tải hồ sơ này",
   "Your saved Buddies could not be loaded": "Không thể tải bạn đồng hành đã lưu của bạn",
+  "This session is over": "Buổi gặp này đã kết thúc",
+  "The meeting place contains content that violates Rent a Buddy policy": "Địa điểm gặp có nội dung vi phạm chính sách Thuê bạn đồng hành",
+  "The meeting place can have {max} characters at most": "Địa điểm gặp không được dài quá {max} ký tự",
+  "The meeting place must be public (hotel lobby, airport, coffee shop, landmark, etc.)": "Địa điểm gặp phải là nơi công cộng (sảnh khách sạn, sân bay, quán cà phê, địa danh, v.v.)",
+  "An exact appointment does not change": "Không thể thay đổi lịch hẹn có giờ chính xác",
+  "Agree on a new offer": "Hãy thống nhất một đề nghị mới",
 };

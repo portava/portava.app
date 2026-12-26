@@ -440,4 +440,6 @@ export const buddy: Translation<typeof en> = {
   whenYouBookYouFindItHere: 'Cuando reserves un Buddy o solicites uno, lo encontrarás aquí.',
   leaveTheWaitlistFor: 'Salir de la lista de espera de {city}',
   leavingWaitlist: 'Saliendo…',
+  newMeetingPlaceIs: 'Nuevo punto de encuentro: {place}',
+  meetingPlace: 'Punto de encuentro',
 };

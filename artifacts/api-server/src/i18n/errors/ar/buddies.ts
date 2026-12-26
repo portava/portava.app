@@ -469,4 +469,10 @@ export const buddies: Sentences = {
   "{refusal} Another payment attempt for this booking is still open with the payment provider and may still go through. Ask again shortly to have it cancelled": "{refusal} لا تزال محاولة دفع أخرى لهذا الحجز مفتوحة لدى مزوّد الدفع وقد تتم. يُرجى تقديم الطلب مرة أخرى بعد قليل لإلغائها",
   "This profile could not be loaded": "تعذّر تحميل هذا الملف الشخصي",
   "Your saved Buddies could not be loaded": "تعذّر تحميل الرفقاء الذين حفظتهم",
+  "This session is over": "انتهت هذه الجلسة",
+  "The meeting place contains content that violates Rent a Buddy policy": "يتضمن مكان اللقاء محتوى يخالف سياسة استأجر رفيقًا",
+  "The meeting place can have {max} characters at most": "يجب ألا يزيد مكان اللقاء على {max} حرف",
+  "The meeting place must be public (hotel lobby, airport, coffee shop, landmark, etc.)": "يجب أن يكون مكان اللقاء عامًا (بهو فندق، مطار، مقهى، معلم بارز، إلخ)",
+  "An exact appointment does not change": "الموعد المحدد بوقت دقيق لا يتغير",
+  "Agree on a new offer": "يُرجى الاتفاق على عرض جديد",
 };

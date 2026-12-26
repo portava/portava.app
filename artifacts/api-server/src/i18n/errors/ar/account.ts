@@ -145,4 +145,5 @@ export const account: Sentences = {
   "dateOfBirth must be in the past": "يجب أن يكون تاريخ الميلاد في الماضي",
   "dateOfBirth must be YYYY-MM-DD": "يجب أن يكون تاريخ الميلاد بالصيغة YYYY-MM-DD",
   "This account is being deleted, so nothing new can be saved": "يجري حذف هذا الحساب، لذلك لا يمكن حفظ أي شيء جديد",
+  "The evidence link must be a full web address, beginning with https": "يجب أن يكون رابط الدليل عنوان ويب كاملًا يبدأ بـ https",
 };

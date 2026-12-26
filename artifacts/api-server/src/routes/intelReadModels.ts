@@ -21,10 +21,10 @@ import { readCanonicalPlaceRow, readCanonicalPlaceVisibility } from "../lib/plac
  *
  *   GET /v1/experiences/:id/typical-patterns
  *     The §12 historical patterns for an experience, projected to DERIVED fields
- *     only (no contributor ids, no exact cohort — a coarse bucket). A pattern is
- *     always source_label 'historical_pattern' — a Typical answer, never Live.
- *     Enters by the SAME merge hop as /live-state, so the two cannot disagree
- *     about whether a merged-away experience has patterns.
+ *     only (no contributor ids, no exact cohort — a coarse bucket) and only above
+ *     the k-anonymity floor. Always source_label 'historical_pattern' — a Typical
+ *     answer, never Live. Enters by the SAME merge hop as /live-state, so the two
+ *     cannot disagree about whether a merged-away experience has patterns.
  *
  *   GET /v1/neighborhoods/:id/pulse
  *     A k-ANONYMOUS coarse aggregate of the neighborhood's privacy-eligible live
@@ -44,16 +44,17 @@ import { readCanonicalPlaceRow, readCanonicalPlaceVisibility } from "../lib/plac
  */
 import { Router } from "express";
 import { z } from "zod";
+import { createHash } from "node:crypto";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
-import { liveClaimReadFailed, liveLabelsServable, resolvePlaceIntelState } from "../lib/liveClaimRead.js";
-import { confidenceBand, mayCountAsConsensus } from "../lib/intelContracts.js";
-import { sourceCountBucket } from "../lib/liveClaimRead.js";
+import { liveClaimReadFailed, liveLabelsServable, resolvePlaceIntelState, sourceCountBucket } from "../lib/liveClaimRead.js";
+import { confidenceBand, mayCountAsConsensus, PRIVACY_THRESHOLD_V1 } from "../lib/intelContracts.js";
+import { meetsKAnonymity } from "../lib/kAnonymity.js"; import { patternWindowPassed } from "../lib/intelPatternLearning.js";
 import { truthOfEnvelope, truthOfEnvelopes } from "../lib/liveEnvelopeTruth.js";
 import { computeNeighborhoodPulse, type PulseSnapshotInput } from "../lib/intelPulse.js";
 import { shouldPrompt, PROMPT_THROTTLE_WINDOW_MS, type RecentObservation } from "../lib/intelThrottle.js";
-import { logger } from "../lib/logger.js";
+import { logger } from "../lib/logger.js"; import { readOwnContributorIdentities } from "../lib/intelConsent.js";
 
 const router = Router();
 
@@ -144,22 +145,21 @@ router.get("/v1/experiences/:id/live-state", asyncHandler(async (req, res) => {
   // with the place card about whether something is live.
   const resolved = await resolvePlaceIntelState(sc, subjectId, { now });
 
-  // state_version must change whenever the served SET changes — its size, its
-  // standing, or the freshness of any member. validUntil is included because an
-  // expiring claim changes the answer even when nothing was re-observed.
-  let maxObservedMs = 0;
   let earliestValidUntil: string | null = null;
   for (const c of resolved.claims) {
-    const o = Date.parse(c.observedAt);
-    if (!Number.isNaN(o) && o > maxObservedMs) maxObservedMs = o;
     if (c.validUntil && (earliestValidUntil === null || c.validUntil < earliestValidUntil)) {
       earliestValidUntil = c.validUntil;
     }
   }
+  // state_version must change whenever the served SET changes, so it is made from
+  // the claims themselves (claimsDigest, below). Their number and dates are not
+  // enough: one night's patterns share them from hour to hour, and a live claim
+  // keeps them, and its id, when the projection rewrites its value or its band.
+  //
   // The resolved subject is part of the version: if this id is merged away after
   // a client cached the answer, the survivor's state may coincidentally have the
   // same shape, and a stale 304 would keep serving the wrong subject_id.
-  const stateVersion = `${subjectId}:${resolved.state}:${resolved.claims.length}:${maxObservedMs || "-"}:${earliestValidUntil ?? "-"}${liveClaimReadFailed(resolved.claims) ? ":live_read_failed" : ""}`; // TM-live SEN-F08: a failed read never shares a real answer's ETag
+  const stateVersion = `${subjectId}:${resolved.state}:${claimsDigest(resolved.claims)}${liveClaimReadFailed(resolved.claims) ? ":live_read_failed" : ""}`; // TM-live SEN-F08: a failed read never shares a real answer's ETag
   const etag = etagOf(stateVersion);
   if (notModified(req, res, etag)) return;
   res.set("ETag", etag);
@@ -207,6 +207,16 @@ router.get("/v1/experiences/:id/live-state", asyncHandler(async (req, res) => {
   });
 }));
 
+/**
+ * A digest of the claims exactly as they are served, in whatever order they came:
+ * every field of every claim moves it, and nothing that is withheld does. `truth`
+ * is not in it, for the reason given above: it is derived from the clock.
+ */
+function claimsDigest(claims: readonly object[]): string {
+  const served = claims.map((c) => JSON.stringify(c)).sort().join("\n");
+  return createHash("sha256").update(served).digest("base64url").slice(0, 22);
+}
+
 // ── GET /v1/experiences/:id/typical-patterns ──────────────────────────────────
 router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res) => {
   const auth = await requireUser(req, res);
@@ -227,7 +237,7 @@ router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res)
 
   const { data, error } = await sc
     .from("intel_historical_patterns")
-    .select("id, zone_id, claim_family, pattern_kind, time_band, dow, value_json, confidence, cohort_size, window_days, is_invalidation, computed_at, source_label")
+    .select("id, zone_id, claim_family, pattern_kind, time_band, dow, value_json, confidence, cohort_size, distinct_contributors, window_days, is_invalidation, computed_at, source_label")
     .eq("subject_id", subjectId)
     .order("computed_at", { ascending: false })
     .limit(MAX_PATTERNS);
@@ -235,6 +245,7 @@ router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res)
 
   // Latest row per scope (append-only supersession); a tombstone that is latest
   // means "no typical pattern" for that scope.
+  const now = new Date();
   const seen = new Set<string>();
   const patterns: any[] = [];
   let maxComputedMs = 0;
@@ -242,9 +253,19 @@ router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res)
     const scope = `${row.zone_id ?? ""}|${row.claim_family}|${row.pattern_kind}|${row.time_band}|${row.dow}`;
     if (seen.has(scope)) continue;
     seen.add(scope);
+    if (row.is_invalidation === true) continue; // suppressed by superseding tombstone
+    // k-anonymity floor — the one lib/liveClaimRead.readTypicalPatterns applies
+    // to these same rows, for the reason given there: a row from before
+    // the rule can stand on ONE person's eight visits, and stored rows never change. The
+    // scope is already in `seen`, so an older row is not returned in its place. A
+    // row without a contributor count reads as 0 and is withheld.
+    const distinctContributors = typeof row.distinct_contributors === "number" ? row.distinct_contributors : 0;
+    if (!meetsKAnonymity(distinctContributors, PRIVACY_THRESHOLD_V1.minUniqueActors)) continue;
+    if (patternWindowPassed(row, now.getTime())) continue; // nothing in its window is left to describe
+    // Only a returned row counts toward state_version: a version that moved with a
+    // withheld row would still tell the caller that somebody comes here regularly.
     const cms = Date.parse(String(row.computed_at));
     if (!Number.isNaN(cms) && cms > maxComputedMs) maxComputedMs = cms;
-    if (row.is_invalidation === true) continue; // suppressed by superseding tombstone
     const confidence = typeof row.confidence === "number" ? row.confidence : null;
     patterns.push({
       claim_family: row.claim_family,
@@ -278,7 +299,7 @@ router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res)
     // merged-away id, exactly as /live-state names it.
     subject_id: subjectId,
     state_version: stateVersion,
-    generated_at: new Date().toISOString(),
+    generated_at: now.toISOString(),
     patterns,
   });
 }));
@@ -396,11 +417,16 @@ router.get("/v1/intel/prompt-eligibility", asyncHandler(async (req, res) => {
   if(!canonicalSubjectId)return;
 
   // This actor's recent observations for this subject — the "recent prompt" signal.
+  // They are stored under a contributor id that changes every week (migration
+  // 3002), never under the account. Not knowing the ids is not "no report": it is
+  // refused like the failed read below, or the throttle would fail open.
+  const identities = await readOwnContributorIdentities(sc, auth.user.id);
+  if (!identities.ok) { logger.warn({ reason: identities.reason }, "prompt-eligibility: contributor ids unreadable"); return sendError(res, "db_error", "observation read failed"); }
   const { data: obsData, error: obsErr } = await sc
     .from("intel_observations")
     .select("subject_id, observed_at")
     .eq("subject_id", canonicalSubjectId)
-    .eq("actor_id", auth.user.id)
+    .in("actor_id", identities.identities)
     .gte("observed_at", windowIso);
   if (obsErr) { logger.warn({ err: obsErr }, "prompt-eligibility: observation read failed"); return sendError(res, "db_error", "observation read failed"); }
   const recentObservations: RecentObservation[] = ((obsData as any[]) ?? []).map((r) => ({

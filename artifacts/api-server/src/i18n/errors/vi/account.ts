@@ -145,4 +145,5 @@ export const account: Sentences = {
   "dateOfBirth must be in the past": "Ngày sinh phải là một ngày trong quá khứ",
   "dateOfBirth must be YYYY-MM-DD": "Ngày sinh phải có dạng YYYY-MM-DD",
   "This account is being deleted, so nothing new can be saved": "Tài khoản này đang bị xóa, nên không thể lưu thêm gì mới",
+  "The evidence link must be a full web address, beginning with https": "Đường liên kết bằng chứng phải là một địa chỉ web đầy đủ, bắt đầu bằng https",
 };

@@ -385,8 +385,8 @@ router.patch("/me/passport/memories/:id", async (req, res) => {
     city: parsed.data.city,
     country: parsed.data.country,
     visibility: parsed.data.visibility,
-    photoUrl: parsed.data.photoUrl ?? undefined,
-    mediaType: parsed.data.mediaType ?? undefined,
+    photoUrl: parsed.data.photoUrl, // null takes the photo away; only an unsent field stays as it is
+    mediaType: parsed.data.mediaType,
   });
 
   if (!ok) {

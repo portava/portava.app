@@ -150,4 +150,5 @@ export const media: Sentences = {
   "Near Me requires X-User-Lat and X-User-Lng headers": "「近く」にはX-User-LatとX-User-Lngヘッダーが必要です",
   "daily generation limit reached": "1日の生成回数の上限に達しました",
   "image could not be decoded": "画像をデコードできませんでした",
+  "This photo could not be read right now": "現在、この写真を読み込めません",
 };

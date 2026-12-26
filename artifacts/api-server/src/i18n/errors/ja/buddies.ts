@@ -469,4 +469,10 @@ export const buddies: Sentences = {
   "{refusal} Another payment attempt for this booking is still open with the payment provider and may still go through. Ask again shortly to have it cancelled": "{refusal}この予約の別の支払いが決済会社でまだ処理中で、このまま決済される可能性があります。キャンセルするには、しばらくしてからもう一度申請してください",
   "This profile could not be loaded": "このプロフィールを読み込めませんでした",
   "Your saved Buddies could not be loaded": "保存したバディを読み込めませんでした",
+  "This session is over": "この同行は終了しました",
+  "The meeting place contains content that violates Rent a Buddy policy": "待ち合わせ場所に「バディを予約」のポリシーに違反する内容が含まれています",
+  "The meeting place can have {max} characters at most": "待ち合わせ場所は{max}文字以内で入力してください",
+  "The meeting place must be public (hotel lobby, airport, coffee shop, landmark, etc.)": "待ち合わせ場所は、公共の場所（ホテルのロビー、空港、カフェ、目印になる場所など）にする必要があります",
+  "An exact appointment does not change": "日時指定の予約は変更できません",
+  "Agree on a new offer": "新しい提案に合意してください",
 };

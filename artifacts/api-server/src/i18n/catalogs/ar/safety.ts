@@ -63,4 +63,5 @@ export const safety: Translation<typeof en> = {
   returnBody_get_help: "رحلتك التالية معرّضة للفوات — يجب التوجه إلى المطار وطلب المساعدة.",
   bookedTravelerTitle: "المسافر الذي حجز معك",
   bookedTravelerBody: "المسافر الذي حجز معك في طريق العودة إلى المطار.",
+  reminderBodyBuddy: "انتهى وقتك مع رفيقك. هل أنت بخير؟ اضغط لفتح حجزك.",
 };

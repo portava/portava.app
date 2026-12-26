@@ -903,4 +903,5 @@ export const profile: Translation<typeof en> = {
   accountPrivateHaveToAccept: 'هذا الحساب خاص، لذا يلزم أن يقبل صاحبه طلبك أولًا.',
   youAreFriendsNow: 'أصبحتما صديقين',
   theyHadAlreadySentRequest: 'سبق أن وصلك طلب صداقة من هذا الشخص.',
+  downloadIncludesSafety: 'يتضمن الملف الذي تنزّله ما أنشأته من بلاغات سلامة وتنبيهات وجلسات عودة آمنة، إن وُجدت. يُرجى حفظه في مكان لا يمكن لأحد غيرك فتحه فيه.',
 };

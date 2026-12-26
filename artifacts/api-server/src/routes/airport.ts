@@ -687,7 +687,7 @@ router.post("/airport/sessions", async (req, res) => {
         countryCode: airport.countryCode,
         lat:         airport.lat,
         lng:         airport.lng,
-      });
+      }, { curatedPosition: true }); // the airport dataset's, not a traveller's
       canonicalCityId = r.canonicalId ?? null;
     } catch (err) {
       // L294/C2. A missing canonical city costs city-level grouping, not the

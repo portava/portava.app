@@ -256,4 +256,5 @@ export const posts: Sentences = {
   "highlight not found": "ไม่พบไฮไลท์",
   "This post is not waiting to go out, so it cannot be published here": "โพสต์นี้ไม่ได้รอเผยแพร่อยู่ จึงเผยแพร่จากที่นี่ไม่ได้",
   "This story was removed and can no longer be changed": "สตอรี่นี้ถูกนำออกแล้ว จึงเปลี่ยนไม่ได้อีก",
+  "Your post is published without its location, but the place it had added could not be removed yet": "เผยแพร่โพสต์ของคุณโดยไม่มีตำแหน่งแล้ว แต่ยังนำสถานที่ที่โพสต์เพิ่มไว้ออกไม่ได้",
 };

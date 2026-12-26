@@ -18,7 +18,7 @@
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
 import { sendPushWithRetry } from "./pushWithRetry.js"; import { afterRelease } from "./postReleaseEffects.js"; import { tr, type ServerLocale } from "../i18n/index.js";
-import { ensurePlaceDay, isEligiblePlaceDayPost } from "./places/placeDays.js"; import { resolveAccountRestriction } from "./accountStateGate.js"; import { ACCOUNT_DELETION_STARTED, erasureStarted } from "./accountErasureGate.js"; // same line: cited by line
+import { ensurePlaceDay, isEligiblePlaceDayPost } from "./places/placeDays.js"; import { syncPostPlace } from "./places/postPlace.js"; import { postPlaceWithheld } from "./postSchemas.js"; import { resolveAccountRestriction } from "./accountStateGate.js"; import { ACCOUNT_DELETION_STARTED, erasureStarted } from "./accountErasureGate.js"; // same line: cited by line
 
 const logger = rootLogger.child({ job: "DelayedPostPublisher" });
 
@@ -106,15 +106,16 @@ async function publishPost(db: any, post: any): Promise<boolean> {
     patch.public_lng = post.original_lng;
   }
 
-  const { data: out, error } = await db
-    .from("posts").update(patch).eq("id", post.id)
-    .eq("post_status", post.post_status).select("id"); // cancelled or released meanwhile: not ours
+  // Only while the post is still as this tick read it: an author who cancelled it, released it
+  // or took its location off in the meantime wins.
+  const { data: moved, error } = await db.from("posts").update(patch).eq("id", post.id)
+    .eq("post_status", post.post_status).eq("location_privacy_mode", post.location_privacy_mode).select("id");
 
-  if (error || !out?.length) {
+  if (error) {
     logger.warn({ err: error, postId: post.id }, "delayedPostPublisher: failed to publish post");
     return false;
   }
-
+  if (!moved?.length) { logger.info({ postId: post.id }, "delayedPostPublisher: changed by its author since this tick read it; left alone"); return false; }
   // Append published event (non-fatal)
   {
     const { error: evtError } = await db.from("delayed_post_location_events").insert({
@@ -129,12 +130,11 @@ async function publishPost(db: any, post: any): Promise<boolean> {
   }
 
   logger.info({ postId: post.id, mode: post.location_privacy_mode }, "delayedPostPublisher: post published");
-  // A delayed post may have been canonicalized while it was still private to
-  // the public feed. Materialize the canonical local day only after the
-  // publish transition commits, so pending activity never exposes a day.
-  if (post.canonical_place_id && isEligiblePlaceDayPost({ ...post, ...patch })) {
-    await ensurePlaceDay(db, post.canonical_place_id, new Date(post.created_at ?? now));
-  }
+  // A held post could only be MATCHED to a place; now that the publish transition has
+  // committed it adds its own, if it may (lib/places/postPlace), and only now does
+  // the canonical local day materialize, so pending activity never exposes a day.
+  const placeId = (await syncPostPlace(db, post.id)).placeId ?? post.canonical_place_id, released = { ...post, ...patch };
+  if (placeId && isEligiblePlaceDayPost(released) && !postPlaceWithheld(released)) await ensurePlaceDay(db, placeId, new Date(post.created_at ?? now));
   await afterRelease(db, post.id, logger); return true;
 }
 

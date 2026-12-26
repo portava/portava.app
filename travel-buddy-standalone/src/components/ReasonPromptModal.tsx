@@ -19,6 +19,7 @@ export function ReasonPromptModal({
   destructive = false,
   choices,
   choicesLabel,
+  maxLength,
   onCancel,
   onSubmit,
 }: {
@@ -33,6 +34,8 @@ export function ReasonPromptModal({
   /** When given, one of them has to be picked as well. */
   choices?: ReadonlyArray<{ value: string; label: string }>;
   choicesLabel?: string;
+  /** What the server takes at most. A longer text would be refused after the prompt has closed, and lost. */
+  maxLength?: number;
   onCancel: () => void;
   onSubmit: (value: string, choice?: string) => void;
 }) {
@@ -86,7 +89,7 @@ export function ReasonPromptModal({
             onChangeText={setValue}
             placeholder={placeholder}
             placeholderTextColor="#9CA3AF"
-            multiline
+            multiline maxLength={maxLength}
             autoFocus
             testID="reason-input"
           />

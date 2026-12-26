@@ -150,4 +150,5 @@ export const media: Sentences = {
   "Near Me requires X-User-Lat and X-User-Lng headers": "“我附近”需要 X-User-Lat 和 X-User-Lng 标头",
   "daily generation limit reached": "已达到每日生成上限",
   "image could not be decoded": "无法解码图片",
+  "This photo could not be read right now": "暂时无法读取这张照片",
 };

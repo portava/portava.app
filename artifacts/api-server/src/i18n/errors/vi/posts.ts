@@ -256,4 +256,5 @@ export const posts: Sentences = {
   "highlight not found": "Không tìm thấy khoảnh khắc nổi bật",
   "This post is not waiting to go out, so it cannot be published here": "Bài viết này không ở trạng thái chờ đăng, nên không thể đăng tại đây",
   "This story was removed and can no longer be changed": "Tin này đã bị gỡ và không thể thay đổi nữa",
+  "Your post is published without its location, but the place it had added could not be removed yet": "Bài viết của bạn đã được đăng mà không kèm vị trí, nhưng chưa thể gỡ địa điểm mà bài viết đã thêm",
 };

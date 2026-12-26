@@ -56,4 +56,5 @@ export const safety: Translation<typeof en> = {
   returnBody_get_help: "你可能赶不上转机航班，请前往机场并寻求帮助。",
   bookedTravelerTitle: "预约你的旅行者",
   bookedTravelerBody: "预约你的旅行者正在返回机场。",
+  reminderBodyBuddy: "你与旅伴的会面时间已结束。你还好吗？点按以打开你的预约。",
 };

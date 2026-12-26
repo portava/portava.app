@@ -212,6 +212,15 @@ describe('groupByDestination', () => {
     assert.equal(result[0].heroImageUrl, 'https://example.com/postcard.jpg');
   });
 
+  it('never takes a video file as the hero image: a photo first, then the trip cover, then the poster of the video', () => {
+    const video = makePostcard({ id: 'v', mediaUrl: 'post-media/me/clip.mov' });
+    const photo = makePostcard({ id: 'p', mediaUrl: 'post-media/me/beach.jpg' });
+    const trip = makeTrip({ coverUrl: 'https://example.com/cover.jpg' });
+    assert.equal(groupByDestination([], [], [video, photo], [trip])[0].heroImageUrl, 'post-media/me/beach.jpg');
+    assert.equal(groupByDestination([], [], [video], [trip])[0].heroImageUrl, 'https://example.com/cover.jpg');
+    assert.equal(groupByDestination([], [], [video], [])[0].heroImageUrl, 'post-media/me/clip.mov.poster.jpg');
+  });
+
   it('falls back to trip coverUrl when no postcard has media', () => {
     const result = groupByDestination(
       [],

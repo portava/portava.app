@@ -903,4 +903,5 @@ export const profile: Translation<typeof en> = {
   accountPrivateHaveToAccept: '这是私密账号，需要对方先接受你。',
   youAreFriendsNow: '你们现在是好友了',
   theyHadAlreadySentRequest: '对方此前已向你发送了好友请求。',
+  downloadIncludesSafety: '如果你提交过安全举报、发出过警报或使用过平安返回，下载内容也会包含这些记录。请保存在只有你能打开的地方。',
 };

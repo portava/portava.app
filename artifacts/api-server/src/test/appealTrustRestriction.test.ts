@@ -158,10 +158,10 @@ beforeEach(() => {
   _setTestServiceClient(c);
 });
 
-async function call(method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> {
+async function call(method: string, path: string, body?: unknown, more: Record<string, string> = {}): Promise<{ status: number; body: any }> {
   const res = await fetch(`${baseUrl}${path}`, {
     method,
-    headers: { authorization: "Bearer t", "content-type": "application/json" },
+    headers: { authorization: "Bearer t", "content-type": "application/json", ...more },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   return { status: res.status, body: await res.json().catch(() => null) };
@@ -180,6 +180,13 @@ describe("GET /appeals/me/restrictions — what is restricted, for how long, and
     const msg = r.body.restrictions.find((x: any) => x.id === R_MSG);
     assert.equal(msg.summary, restrictionSentence("messaging"));
     assert.equal(msg.until, null, "no end date: until it is reviewed or lifted");
+  });
+
+  it("says what is restricted in the language of the reader", async () => {
+    const r = await call("GET", "/appeals/me/restrictions", undefined, { "accept-language": "vi" });
+    const summary = (id: string) => r.body.restrictions.find((x: any) => x.id === id).summary;
+    assert.match(summary(R_HOST), /^Bạn không thể tổ chức chuyến đi nhóm, .+\. .+\.$/);
+    assert.match(summary(R_MSG), /^Bạn không thể bắt đầu .+\.$/);
   });
 
   it("never sends the moderator's free-text reason (it may name a reporter)", async () => {

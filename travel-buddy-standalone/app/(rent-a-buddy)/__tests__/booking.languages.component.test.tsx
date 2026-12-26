@@ -91,7 +91,7 @@ describe.each(['en', 'vi', 'ar'] as const)('in %s', (locale) => {
     await waitFor(() => expect(read()).toContain(WORDS[locale].sent));
     expect(api.createBooking.mock.calls).toEqual([[{
       buddyId: 'buddy-77', bookingDate: '2099-06-01', durationH: 2, groupSize: 2, reviewedTotalMinor: 4500, city: 'Da Nang', countryCode: 'Vietnam',
-      meetupLocation: 'Main train / central station entrance', category: 'nightlife', acceptSafety: false,
+      meetupLocation: 'Main train / central station entrance', category: 'nightlife', acceptSafety: false, safeReturnEnabled: true,
     }]]);
     expect(jest.mocked(Alert.alert).mock.calls.map(([title]) => title)).toEqual([WORDS[locale].alert]);
     if (locale !== 'en') expect(englishOnScreen('buddyBooking')).toEqual([]);

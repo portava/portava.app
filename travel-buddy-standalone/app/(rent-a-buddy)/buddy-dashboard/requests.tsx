@@ -22,7 +22,7 @@ import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyBooking } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice, findLate, noReply } from '../../../src/services/rentABuddyBookingErrors'; import { isTemporaryFailure } from '../../../src/lib/refreshFailure'; import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
-import { showClock } from '../../../src/lib/meetupTime.ts'; import { asTyped, formatDate, formatSpan, formatUsd, numberProblem, parseTypedNumber, tr } from '../../../src/i18n/index.ts'; import { letterOf } from '../../../src/lib/signNames.ts';
+import { showClock } from '../../../src/lib/meetupTime.ts'; import { meetingPlaceText } from '../../../src/lib/rentBuddyPublicZones.ts'; import { asTyped, formatDate, formatSpan, formatUsd, numberProblem, parseTypedNumber, tr } from '../../../src/i18n/index.ts'; import { letterOf } from '../../../src/lib/signNames.ts';
 
 const DECLINE_REASONS = { // what is sent: what the Buddy reads
   'Unavailable on this date': tr('buddyHost.declineUnavailable'),
@@ -112,7 +112,7 @@ function SuggestSheet({
   'use no memo'; const [date, setDate] = useState(typed?.proposedDate ?? booking.bookingDate.slice(0, 10));
   const [time, setTime] = useState(typed?.proposedTime ?? booking.startTime ?? '');
   const [duration, setDuration] = useState(asTyped(typed?.proposedDurationH ?? booking.durationH, 2));
-  const [location, setLocation] = useState(typed?.proposedLocation ?? booking.city);
+  const [location, setLocation] = useState(typed?.proposedLocation ?? booking.meetingPlace ?? '');
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const [message, setMessage] = useState(typed?.message ?? '');
@@ -206,15 +206,15 @@ function SuggestSheet({
           <Text style={modal.fieldLabel}>{tr('buddyHost.meetupLocation')}</Text>
           <Pressable onPress={() => setLocationPickerOpen(true)}>
             <Text style={[modal.input, { marginBottom: space.lg }, !location && { color: color.mute }]} numberOfLines={1}>
-              {location || tr('buddyHost.cityOrSpecificSpot')}
+              {location ? meetingPlaceText(location) : tr('buddyHost.publicPlaceLandmark')}
             </Text>
           </Pressable>
           <GlobalPlacePicker
             visible={locationPickerOpen}
             onClose={() => setLocationPickerOpen(false)}
-            onSelect={(place: Place) => setLocation(place.city && place.type !== 'city' ? `${place.name}, ${place.city}` : (place.city ?? place.name))}
+            onSelect={(place: Place) => { if (place.type === 'city' || place.name === place.city) Alert.alert(tr('buddyHost.chooseAPlace'), tr('buddyHost.isACityChoosePlaceInIt', { city: place.name })); else setLocation(place.city ? `${place.name}, ${place.city}` : place.name); }}
             title={tr('buddyHost.meetupLocation')}
-            placeholder={tr('buddyHost.cityVenueOrLandmark')}
+            placeholder={tr('buddyHost.venueOrLandmark')}
             usedFor="buddy_meetup_location"
           />
 
@@ -238,7 +238,7 @@ function SuggestSheet({
                 proposedDate: date,
                 proposedTime: time || undefined,
                 proposedDurationH: parseTypedNumber(duration, 2) || undefined,
-                proposedLocation: location || undefined,
+                proposedLocation: location !== (booking.meetingPlace ?? '') ? location : undefined,
                 message: message || undefined,
               });
             }}
@@ -297,7 +297,7 @@ function RequestCard({
           { label: tr('buddyHost.date'), value: dateStr },
           { label: tr('buddyHost.duration'), value: formatSpan(booking.durationH, 'hour') },
           { label: tr('buddyHost.groupSize'), value: tr('buddyHost.people', { count: booking.groupSize }) },
-          { label: tr('buddyHost.location'), value: booking.meetingPlace ?? booking.city },
+          { label: tr('buddyHost.location'), value: booking.meetingPlace ? meetingPlaceText(booking.meetingPlace) : booking.city },
           ...(booking.startTime ? [{ label: tr('buddyHost.startTime'), value: showClock(booking.startTime, 'numeric') }] : []),
         ].map(({ label, value }) => (
           <View key={label} style={rc.detailRow}>
@@ -548,7 +548,7 @@ export default function BuddyRequests() {
       if (!res.ok) {
         if (NO_LONGER_WAITING.has(res.error)) { dropClosed(id); return; }
         if (noReply(res)) { unsure.current.set(id, { payload, at, gaveUpAt: Date.now() }); void findSuggestion(booking); return; } // the look takes a while: other requests can be answered meanwhile
-        Alert.alert(tr('common.error'), bookingErrorCopy(res.error, tr('buddyHost.couldNotSendSuggestion')));
+        if (res.error === 'invalid_location') { unsent.current.set(id, payload); setSuggestBooking(booking); Alert.alert(tr('buddyHost.chooseAPublicPlace'), tr('buddyHost.nothingSentPublicPlace')); return; } Alert.alert(tr('common.error'), bookingErrorCopy(res.error, tr('buddyHost.couldNotSendSuggestion')));
         return;
       }
       unsent.current.delete(id);

@@ -216,7 +216,18 @@ export function bookingFailureCode(body: unknown, status: number): string {
   return typeof code === 'string' ? code : `HTTP ${status}`;
 }
 
+// A booking that exists already has a private meeting place, and no page can change it there. The checkout, where another
+// place can be chosen, has its own words for both codes (REQUEST_REFUSED_COPY).
+const PRIVATE_PLACE_KEPT = tr('buddyBooking.privatePlaceKept');
+
+/** The way on is a new request, with another meeting place. */
+export function needsAnotherPlace(code: string | null | undefined): boolean {
+  return code === 'invalid_location' || code === 'public_meetup_required';
+}
+
 const BOOKING_FAILURE_COPY: Record<string, string> = {
+  invalid_location: PRIVATE_PLACE_KEPT,
+  public_meetup_required: PRIVATE_PLACE_KEPT,
   rescue_review_required: tr('buddyBooking.nothingCancelledReportedDelayNeedsResolved'),
   cancel_refused: tr('buddyBooking.nothingCancelledCheckUpdatedBooking'),
   no_answer: tr('buddyBooking.portavaDidNotAnswerSoMayMay'), unauthenticated: tr('buddyBooking.couldNotCheckSignSoNothingChanged'),

@@ -5,6 +5,7 @@
 export const safety = {
   reminderTitle: "Safe Return check-in",
   reminderBody: "Are you back okay? Tap to confirm you're safe.",
+  reminderBodyBuddy: "Your time with your Buddy is over. Are you all right? Tap to open your booking.",
   missedTitle: "Missed Safe Return check-in",
   missedBody: "Your timer expired. Tap to confirm you're okay or get help.",
   checkInPromptTitle: "🛡️ Safe Return check-in",

@@ -4,7 +4,7 @@ import { Stack, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import { getPlaceRecap, recapAction, type PlaceRecapDetail } from '../../src/services/placeRecaps.ts';
-import { CachedImage } from '../../src/components/CachedImage.tsx';
+import { CachedImage } from '../../src/components/CachedImage.tsx'; import { MemoryCover } from '../../src/components/ui/MemoryCover.tsx';
 import { color, radius, space, type as t, typography } from '../../src/theme/tokens.ts'; import { tr } from '../../src/i18n/index.ts'; import { recapStatusLabel } from '../../src/features/placeRecaps/PlaceRecapsSection.tsx';
 
 export default function RecapDetailScreen() {
@@ -45,7 +45,7 @@ export default function RecapDetailScreen() {
     <Text style={styles.eyebrow}>{tr('memories.version', { versionnumber: version.version_number, status: recapStatusLabel(version.status).toUpperCase() })}</Text><Text style={styles.heading}>{version.title}</Text>
     <Text style={styles.body}>{version.summary || tr('memories.draftRecapReviewSuggestedChaptersBefore')}</Text>
     {detail.chapters.map((chapter) => <View key={chapter.id} style={styles.card}><Text style={styles.title}>{chapter.title}</Text><Text style={styles.body}>{chapter.body}</Text>{chapter.origin === 'compass_suggested' ? <Text style={styles.note}>{tr('memories.compassSuggestionGroundedSelectedSources')}</Text> : null}</View>)}
-    {detail.snapshots.filter((s) => s.snapshot_kind === 'post').map((source) => <View key={`${source.source_id}-snapshot`} style={styles.card}>{source.payload.thumbnailUrl ?? source.payload.mediaUrl ? <CachedImage source={{ uri: source.payload.thumbnailUrl ?? source.payload.mediaUrl! }} style={styles.image} /> : null}<Text style={styles.body}>{source.payload.caption ?? tr('memories.archivedSourceSnapshot')}</Text></View>)}
+    {detail.snapshots.filter((s) => s.snapshot_kind === 'post').map((source) => <View key={`${source.source_id}-snapshot`} style={styles.card}><MemoryCover uri={source.payload.mediaUrl} mediaType={source.payload.mediaType} posterUri={source.payload.thumbnailUrl} style={styles.image}>{source.payload.thumbnailUrl ?? source.payload.mediaUrl ? <CachedImage source={{ uri: source.payload.thumbnailUrl ?? source.payload.mediaUrl! }} style={styles.image} /> : null}</MemoryCover><Text style={styles.body}>{source.payload.caption ?? tr('memories.archivedSourceSnapshot')}</Text></View>)}
     <Text style={styles.note}>{tr('memories.publishedVersionsPreserveTheirCaptured')}</Text>
     <View style={styles.actions}>{canReview ? <Button label={tr('memories.reviewSuggestions')} disabled={acting} onPress={() => act('review')} /> : null}{canPublish ? <Button label={tr('memories.publishRecap')} disabled={acting} onPress={() => act('publish')} /> : null}<Button label={tr('memories.createNewVersion')} disabled={acting} muted onPress={() => act('regenerate')} />{detail.recap.status === 'archived' ? <Button label={tr('memories.restoreRecap')} disabled={acting} muted onPress={() => act('restore')} /> : <Button label={tr('memories.archiveRecap')} disabled={acting} muted onPress={() => act('archive')} />}</View>
   </ScrollView></SafeAreaView>;

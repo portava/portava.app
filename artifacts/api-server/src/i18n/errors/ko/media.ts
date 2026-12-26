@@ -150,4 +150,5 @@ export const media: Sentences = {
   "Near Me requires X-User-Lat and X-User-Lng headers": "내 주변에는 X-User-Lat 및 X-User-Lng 헤더가 필요해요",
   "daily generation limit reached": "하루 생성 한도에 도달했어요",
   "image could not be decoded": "이미지를 디코딩하지 못했어요",
+  "This photo could not be read right now": "지금은 이 사진을 불러오지 못했어요",
 };

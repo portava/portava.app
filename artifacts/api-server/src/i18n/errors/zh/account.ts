@@ -145,4 +145,5 @@ export const account: Sentences = {
   "dateOfBirth must be in the past": "dateOfBirth 必须是过去的日期",
   "dateOfBirth must be YYYY-MM-DD": "dateOfBirth 的格式必须为 YYYY-MM-DD",
   "This account is being deleted, so nothing new can be saved": "此账号正在删除中，因此无法保存任何新内容",
+  "The evidence link must be a full web address, beginning with https": "证据链接必须是以 https 开头的完整网址",
 };

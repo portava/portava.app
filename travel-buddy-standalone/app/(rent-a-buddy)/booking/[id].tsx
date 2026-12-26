@@ -21,7 +21,7 @@ import { ServicePlanPanel } from '../../../src/components/rentabuddy/ServicePlan
 import { LateRescuePanel } from '../../../src/components/rentabuddy/LateRescuePanel';
 import { BookingRecoveryOptions } from '../../../src/components/rentabuddy/BookingRecoveryOptions';
 import { Stamp } from '../../../src/components/ui';
-import { appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, findSentBooking, isBookingUnavailable, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
+import { appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, findSentBooking, isBookingUnavailable, needsAnotherPlace, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
 import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck';
@@ -128,8 +128,8 @@ function BuddySummaryRow({ buddyId, city, asBuddy }: { buddyId: string; city: st
 /** Nothing more happens on these: no place to agree on, no steps to follow. */
 const OVER: ReadonlySet<string> = new Set(['completed', 'cancelled', 'cancelled_by_traveler', 'cancelled_by_buddy', 'declined', 'expired']);
 
-function MeetupBlock({ city, meetingPlace, asBuddy, over }: { city: string; meetingPlace?: string; asBuddy: boolean; /** The booking has ended: nobody will agree on a place any more. */ over: boolean }) {
-  const agreed = meetingPlace ? tr(asBuddy ? 'buddyBooking.agreedWithTraveller' : 'buddyBooking.agreedWithBuddy') : tr(asBuddy ? 'buddyBooking.agreeWithTravellerFirst' : 'buddyBooking.agreeWithBuddyFirst');
+function MeetupBlock({ city, meetingPlace, asBuddy, over, agreed }: { city: string; meetingPlace?: string; asBuddy: boolean; /** The booking has ended: nobody will agree on a place any more. */ over: boolean; /** The Buddy accepted. */ agreed: boolean }) {
+  const agreedNote = meetingPlace && !agreed ? tr('buddyBooking.placeInRequest') : meetingPlace ? tr(asBuddy ? 'buddyBooking.agreedWithTraveller' : 'buddyBooking.agreedWithBuddy') : tr(asBuddy ? 'buddyBooking.agreeWithTravellerFirst' : 'buddyBooking.agreeWithBuddyFirst');
   return (
     <View style={{ paddingHorizontal: space.lg, marginTop: space.lg }}>
       <Text style={styles.sectionHeading}>{tr('buddyBooking.meetupPlan')}</Text>
@@ -143,7 +143,7 @@ function MeetupBlock({ city, meetingPlace, asBuddy, over }: { city: string; meet
       >
         <MapPin size={20} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={map.placeLabel}>{meetingPlace ? tr('buddyBooking.agreedPublicMeetingPlace') : over ? tr('buddyBooking.noMeetingPlaceWasAgreed') : tr('buddyBooking.meetingPlaceNotAgreedYet')}</Text>
+          <Text style={map.placeLabel}>{meetingPlace ? agreed ? tr('buddyBooking.agreedPublicMeetingPlace') : tr('buddyBooking.meetingPlaceInRequest') : over ? tr('buddyBooking.noMeetingPlaceWasAgreed') : tr('buddyBooking.meetingPlaceNotAgreedYet')}</Text>
           <Text style={map.placeName}>{meetingPlace == null ? city : meetingPlaceText(meetingPlace)}</Text>
           {meetingPlace || !over ? <Text style={map.placeHint}>
             {meetingPlace ? dotted(city, tr('buddyBooking.tapToOpenInMaps')) : asBuddy ? tr('buddyBooking.agreeMeetingSpotWithTraveller') : tr('buddyBooking.yourBuddyWillConfirmExactPublicMeeting')}
@@ -154,7 +154,7 @@ function MeetupBlock({ city, meetingPlace, asBuddy, over }: { city: string; meet
       {/* Route plan: how the day goes, so not for a booking that has ended */}
       {over ? null : <Text style={[styles.sectionHeading, { marginTop: space.lg }]}>{tr('buddyBooking.routePlan')}</Text>}
       {over ? null : [
-        { step: 1, label: tr('buddyBooking.meetAtPublicZone'), note: agreed },
+        { step: 1, label: tr('buddyBooking.meetAtPublicZone'), note: agreedNote },
         { step: 2, label: tr('buddyBooking.reviewPlanTogether'), note: tr('buddyBooking.setBoundariesExpectations') },
         { step: 3, label: tr('buddyBooking.experienceBegins'), note: tr('buddyBooking.enjoySafetyFeaturesActive') },
         { step: 4, label: tr('buddyBooking.checkOutViaApp'), note: asBuddy ? tr('buddyHost.endTheSession') : tr('buddyBooking.rateBuddyEndSession') },
@@ -676,7 +676,7 @@ function BookingForViewer() {
 
         {!!booking.quoteVersion&&['scheduled','confirmed'].includes(booking.status)&&<ApproachPanel key={booking.id} booking={booking}/>}
         {/* Meetup plan: map placeholder + route steps */}
-        <MeetupBlock city={booking.city} meetingPlace={booking.meetingPlace} asBuddy={party === 'buddy'} over={OVER.has(booking.status)} />
+        <MeetupBlock city={booking.city} meetingPlace={booking.meetingPlace} asBuddy={party === 'buddy'} over={OVER.has(booking.status)} agreed={!['pending', 'requested', 'declined', 'expired'].includes(booking.status)} />
         {booking.quoteVersion ? (
           <View style={{ paddingHorizontal: space.lg }}>
             {booking.status === 'requested' && <Text>{booking.quoteRetired ? tr('buddyBooking.offerChangedReviewFreshOfferContinue') : booking.buddyAccepted ? tr('buddyBooking.buddyAcceptedThisOffer') : tr('buddyBooking.waitingForBuddyAcceptance')}</Text>}
@@ -980,6 +980,10 @@ function BookingForViewer() {
             Alert.alert(
               isBookingUnavailable(res.error) ? tr('buddyBooking.notAvailableYet') : tr('buddyBooking.couldNotRebook'),
               bookingErrorCopy(res.error),
+              needsAnotherPlace(res.error) ? [
+                { text: tr('common.notNow'), style: 'cancel' },
+                { text: tr('buddyBooking.newRequest'), onPress: () => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: booking.buddyId } }) },
+              ] : undefined,
             );
           } else if (res.data?.bookingId) {
             const newId = res.data.bookingId;

@@ -23,7 +23,7 @@ import {
   type DestinationGroup,
 } from '../../src/utils/destinationGrouping.ts';
 import { StampBadge } from '../../src/components/PassportStamps.tsx';
-import { ErrorState } from '../../src/components/ui/ErrorState.tsx'; import { MemoryCover } from '../../src/components/ui/MemoryCover.tsx';
+import { ErrorState } from '../../src/components/ui/ErrorState.tsx'; import { MemoryCover } from '../../src/components/ui/MemoryCover.tsx'; import { VideoThumbnail } from '../../src/components/ui/VideoThumbnail.tsx'; import { postcardStill } from '../../src/lib/media/videoPosterRef.ts';
 import { color, space, radius, type as t, dot} from '../../src/theme/tokens.ts'; import { formatISODay } from '../../src/lib/dateTime/formatters.ts'; import { appLocale, countryName, formatDate, tr } from '../../src/i18n/index.ts'; import { tripStatusLabel } from '../../src/lib/tripStatus.ts';
 
 // ── Section wrapper ───────────────────────────────────────────────────────────
@@ -65,9 +65,9 @@ function MemoryRow({ memory }: { memory: import('../../src/services/passportStam
 // ── Postcard row ──────────────────────────────────────────────────────────────
 
 function PostcardRow({ postcard }: { postcard: import('../../src/types/models.ts').PassportPostcard }) {
-  return (
+  const still = postcardStill(postcard); return (
     <Pressable style={s.postcardRow} onPress={() => router.push(`/post/${postcard.postId}` as any)}>
-      {postcard.mediaUrl ? (
+      {still.isVideo ? <VideoThumbnail posterUri={still.uri} accessibilityLabel={tr('memories.video')} style={[{ borderRadius: 0 }, s.postcardThumb]} /> : postcard.mediaUrl ? (
         <CachedImage source={{ uri: postcard.mediaUrl }} style={s.postcardThumb} resizeMode="cover" fallbackLabel="" />
       ) : (
         <View style={[s.postcardThumb, s.postcardThumbEmpty]} />

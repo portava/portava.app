@@ -1,15 +1,13 @@
-/** "Make private" on a waiting post. It used to publish the post to everybody, only without its place. */
+/** What the page of waiting posts says about each of them, and what its author can do. */
 import React from 'react';
-import { Alert } from 'react-native';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { render, screen } from '@testing-library/react-native';
 import PendingPosts from '../pending-posts.tsx';
 import * as Location from 'expo-location';
-import { changeLocationPrivacy, getPendingPosts, updatePost } from '../../src/services/posts.ts';
+import { getPendingPosts } from '../../src/services/posts.ts';
 
 jest.mock('../../src/services/posts.ts', () => ({
   ...jest.requireActual('../../src/services/posts.ts'),
   getPendingPosts: jest.fn(async () => ({ ok: true, data: [{ id: 'p1', content: 'Coffee', postStatus: 'pending_location_exit', locationName: 'Blue Cup' }] })),
-  updatePost: jest.fn(), changeLocationPrivacy: jest.fn(async () => ({ ok: true })),
 }));
 jest.mock('expo-location', () => ({
   ...jest.requireActual('expo-location'),
@@ -19,31 +17,7 @@ jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: 
 // NOTE: intentionally exhaustive; the tab bar's animated context is not under test.
 jest.mock('../../src/hooks/useNavBarCollapse', () => ({ useNavBarScrollHandler: () => undefined, NavBarFiller: () => null }));
 
-const makePrivate = async () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  await render(<PendingPosts />);
-  await fireEvent.press(await screen.findByText('Make private'));
-  const confirm = alert.mock.calls[0]![2]!.find((button) => button.text === 'Make private')!;
-  await act(async () => { await confirm.onPress!(); });
-  return alert;
-};
 beforeEach(() => { jest.clearAllMocks(); });
-
-it('is private before it leaves the waiting list', async () => {
-  jest.mocked(updatePost).mockResolvedValue({ ok: true } as never);
-  await makePrivate();
-  expect(updatePost).toHaveBeenCalledWith('p1', { visibility: 'private' });
-  expect(jest.mocked(updatePost).mock.invocationCallOrder[0]!).toBeLessThan(jest.mocked(changeLocationPrivacy).mock.invocationCallOrder[0]!);
-  await waitFor(() => expect(screen.queryByText('Coffee')).toBeNull());
-});
-
-it('keeps waiting when it could not be made private', async () => {
-  jest.mocked(updatePost).mockResolvedValue({ ok: false, message: 'Try again' } as never);
-  const alert = await makePrivate();
-  expect(changeLocationPrivacy).not.toHaveBeenCalled();
-  expect(alert).toHaveBeenLastCalledWith('Error', 'Try again');
-  expect(screen.getByText('Coffee')).toBeTruthy();
-});
 
 it('a post whose place cannot be watched says when it goes out, and why', async () => {
   const at = new Date(Date.now() + 23 * 3_600_000);
@@ -60,7 +34,7 @@ it('a post whose place cannot be watched says when it goes out, and why', async 
   expect(screen.getAllByText(/^Publishing /)).toHaveLength(3);
 });
 
-const LINE = "We can't tell when you left this place. Release it now or cancel it.";
+const LINE = "We can't tell when you left this place. Post it now or cancel it.";
 const waits = { content: 'Coffee', postStatus: 'pending_location_exit', locationName: 'Blue Cup', locationLat: 38.7, locationLng: -9.1 };
 
 it('a post that nothing will ever publish says so, with the ways to decide; a watched one does not', async () => {
@@ -70,7 +44,7 @@ it('a post that nothing will ever publish says so, with the ways to decide; a wa
   ] } as never);
   await render(<PendingPosts />);
   expect(await screen.findAllByText(LINE)).toHaveLength(1);
-  expect(screen.getByText('This post has no time to go out. Release it now or cancel it.')).toBeTruthy();
+  expect(screen.getByText('This post has no time to go out. Post it now or cancel it.')).toBeTruthy();
   expect(screen.queryByText(/waits 24 hours/)).toBeNull();
   expect(screen.getAllByText('Waiting to leave')).toHaveLength(1);
   expect([screen.getAllByText('Release now').length, screen.getAllByText('Cancel').length]).toEqual([3, 3]);

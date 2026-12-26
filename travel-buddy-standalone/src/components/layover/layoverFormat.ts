@@ -3,7 +3,7 @@
  */
 import { color } from '../../theme/tokens.ts';
 import type { LayoverTier } from '../../services/layover.ts';
-import { showClock } from '../../lib/meetupTime.ts'; import { modeWord, returnStateWord } from './layoverWords.ts'; import { formatStoredClock, formatTime, tr } from '../../i18n/index.ts';
+import { showClock } from '../../lib/meetupTime.ts'; import { modeWord, returnStateWord } from './layoverWords.ts'; import { formatSpan, formatStoredClock, formatTime, tr } from '../../i18n/index.ts';
 
 /** An instant on the airport's clock, written the phone's way: "5:20 PM" or "17:20" (falls back to UTC). */
 export function fmtClock(iso: string | Date | null | undefined, tz?: string | null): string {
@@ -78,4 +78,14 @@ export function safetyColors(rating: string): { bg: string; fg: string } {
     case 'airport_only':       return { bg: 'rgba(10,61,74,0.10)',   fg: color.deep };
     default:                   return { bg: color.haze, fg: color.mute };
   }
+}
+
+/**
+ * How long one leg of a route takes, in words. The server fills a drive's minutes
+ * from Google's `staticDuration`, which leaves traffic out; only the total of the
+ * route counts it. So never use this for that total.
+ */
+export function legMinutesWords(leg: { mode: string; minutes: number }): string {
+  const span = formatSpan(leg.minutes, 'minute', 'short');
+  return travelModeWords(leg.mode) === travelModeWords('drive') ? tr('layover.withoutTraffic', { span }) : span;
 }

@@ -30,6 +30,16 @@ jest.mock('../../../src/services/rentABuddy', () => ({
   getBuddyBlockedDates: jest.fn(),
 }));
 
+// NOTE: intentional stub — the real picker is a full search; this one offers a place, and the city it is in.
+jest.mock('../../../src/components/selectors/GlobalPlacePicker', () => ({
+  ...jest.requireActual('../../../src/components/selectors/GlobalPlacePicker'),
+  GlobalPlacePicker: ({ visible, onSelect, onClose }: { visible: boolean; onSelect: (p: unknown) => void; onClose: () => void }) => {
+    const { createElement } = require('react'), { Pressable } = require('react-native');
+    const offer = (testID: string, place: object) => createElement(Pressable, { key: testID, testID, onPress: () => { onSelect(place); onClose(); } });
+    return visible ? [offer('pick-cafe', { type: 'venue', name: 'Café A Brasileira', city: 'Lisbon' }), offer('pick-city', { type: 'city', name: 'Lisbon', city: 'Lisbon' })] : null;
+  },
+}));
+
 import BuddyRequests from '../buddy-dashboard/requests.tsx';
 import { acceptBooking, appointmentAction, declineBooking, getBuddyBlockedDates, getDashboardRequests, suggestChanges } from '../../../src/services/rentABuddy';
 
@@ -83,6 +93,12 @@ it('lists a rebooked (pending) request and opens its Decline sheet from the link
   expect(declineBooking).toHaveBeenCalledWith('bk-3', 'Unavailable on this date');
 });
 
+it('names the place where the traveller wants to meet, before the Buddy answers', async () => {
+  jest.mocked(getDashboardRequests).mockResolvedValue({ ok: true, data: { requests: [request('bk-1', { startTime: null, meetingPlace: 'Rossio, by the fountain' })] } } as any);
+  await render(<BuddyRequests />);
+  expect(await screen.findByText('Rossio, by the fountain')).toBeTruthy();
+});
+
 it('does not open the Decline sheet without a decline link', async () => {
   await open();
   expect(screen.queryByText('Decline booking')).toBeNull();
@@ -107,6 +123,65 @@ it('waits for a failed list read to succeed before deciding', async () => {
   await open();
   expect(alert).not.toHaveBeenCalled();
   expect(screen.queryByText('Decline booking')).toBeNull();
+});
+
+describe('another meeting place in "Suggest changes"', () => {
+  const PLACE = 'Rossio, by the fountain', CAFE = 'Café A Brasileira, Lisbon';
+  async function form(over: Partial<BuddyBooking> = { meetingPlace: PLACE }) {
+    jest.mocked(getDashboardRequests).mockResolvedValue({ ok: true, data: { requests: [request('bk-1', over)] } } as any);
+    jest.mocked(getBuddyBlockedDates).mockResolvedValue({ ok: true, data: { blocked: [] } } as any);
+    jest.mocked(suggestChanges).mockResolvedValue({ ok: true, data: { ok: true } } as any);
+    await open();
+    await fireEvent.press(screen.getByText('Suggest changes'));
+    await act(async () => {});
+  }
+  const field = () => screen.getAllByText(PLACE).at(-1)!; // the card names it too
+  const send = async () => { await fireEvent.press(screen.getByText('Send suggestion')); await act(async () => {}); };
+  const place = () => jest.mocked(suggestChanges).mock.calls.map(([, payload]) => payload.proposedLocation);
+
+  it.each([['known', { meetingPlace: PLACE }], ['not known', {}]])('that the Buddy did not touch is not suggested (the place is %s)', async (_what, over) => {
+    await form(over);
+    await send();
+    expect(place()).toEqual([undefined]);
+  });
+
+  it('goes with the suggestion when the Buddy chose one', async () => {
+    await form();
+    await fireEvent.press(field());
+    await fireEvent.press(screen.getByTestId('pick-cafe'));
+    expect(screen.getByText(CAFE)).toBeTruthy();
+    await send();
+    expect(place()).toEqual([CAFE]);
+  });
+
+  it('can be chosen where none is known yet', async () => {
+    await form({});
+    await fireEvent.press(screen.getByText('A public place, such as a landmark'));
+    await fireEvent.press(screen.getByTestId('pick-cafe'));
+    await send();
+    expect(place()).toEqual([CAFE]);
+  });
+
+  it('is not a whole city: the form says so and keeps what was there', async () => {
+    await form();
+    await fireEvent.press(field());
+    await fireEvent.press(screen.getByTestId('pick-city'));
+    expect(alert).toHaveBeenCalledWith('Choose a place', 'Lisbon is a city. Choose the place in it where you want to meet.');
+    await send();
+    expect(place()).toEqual([undefined]);
+  });
+
+  it('that the server calls private is said, and the form opens again with what was typed', async () => {
+    await form();
+    await fireEvent.press(field());
+    await fireEvent.press(screen.getByTestId('pick-cafe'));
+    await fireEvent.changeText(screen.getByPlaceholderText('Explain the suggested change…'), 'There is shade.');
+    jest.mocked(suggestChanges).mockResolvedValue({ ok: false, error: 'invalid_location' } as any);
+    await send();
+    expect(alert).toHaveBeenCalledWith('Choose a public place', expect.stringMatching(/^Nothing was sent\. The meeting has to be at a public place/));
+    expect(screen.getByText(CAFE)).toBeTruthy();
+    expect(screen.getByDisplayValue('There is shade.')).toBeTruthy();
+  });
 });
 
 // ── The answer window (api-server lib/rentBuddyAnswerWindow.ts) ──────────────

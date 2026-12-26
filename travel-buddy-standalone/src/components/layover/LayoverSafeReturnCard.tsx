@@ -40,7 +40,7 @@ import {
   summarizeCertification,
   type PostureTone,
 } from './layoverReturnFacts.ts';
-import { airportHourWords, fmtClock, fmtDur, returnStateWords, travelModeWords } from './layoverFormat.ts'; import { LayoverCheckpointControl, checkpointCapability, reportFor, type KeptReport } from './LayoverCheckpointControl.tsx'; import { LayoverCrewAbortToggle } from './LayoverCrewAbortToggle.tsx'; // census-layover L144; same line, so no cited line moves
+import { airportHourWords, fmtClock, fmtDur, legMinutesWords, returnStateWords, travelModeWords } from './layoverFormat.ts'; import { LayoverCheckpointControl, checkpointCapability, reportFor, type KeptReport } from './LayoverCheckpointControl.tsx'; import { LayoverCrewAbortToggle } from './LayoverCrewAbortToggle.tsx'; // census-layover L144; same line, so no cited line moves
 
 interface Props {
   overview: LayoverOverview;
@@ -337,7 +337,7 @@ function LayoverAbortRouteSummary({ route, timezone, nowMs }: { route: AbortRetu
     <Text style={styles.contractSub}>{route.mode === 'walk' ? tr('layover.walkEstimatedAllow', { span: formatSpan(route.minutes, 'minute', 'short'), span2: formatSpan(route.conservativeMinutes, 'minute', 'short') }) : tr('layover.driveEstimatedAllow', { span: formatSpan(route.minutes, 'minute', 'short'), span2: formatSpan(route.conservativeMinutes, 'minute', 'short') })}</Text>
     {expired ? <Text testID="contract-route-expired" style={styles.stale}>{tr('layover.lastRouteEstimateHasExpiredCheckCurrent')}</Text> : null}
     {!route.canMeetDeadline ? <Text testID="contract-route-late" style={styles.stale}>{tr('layover.thisRouteEstimatedReachAirportAfter')}</Text> : null}
-    {route.conveyances.map((leg, i) => <Text key={i} style={styles.contractSub}>{i + 1}. {dotted(labelled(travelModeWords(leg.mode), formatSpan(leg.minutes, 'minute', 'short')), leg.endsAt && tr('layover.thereAtClock', { clock: fmtClock(leg.endsAt, timezone) }))}</Text>)}
+    {route.conveyances.map((leg, i) => <Text key={i} style={styles.contractSub}>{i + 1}. {dotted(labelled(travelModeWords(leg.mode), legMinutesWords(leg)), legArrivalWords(leg.endsAt, route.departAt, timezone))}</Text>)}
   </View>;
 }
 
@@ -368,3 +368,17 @@ function LayoverReturnProduct({sessionId,initial}:{sessionId:string;initial:Layo
 }
 
 import { LayoverBuddyAbortToggle, BuddyAbortNotice } from './LayoverBuddyAbortToggle.tsx'; import { endedClause } from './layoverWords.ts'; import { formatSpan, tr, labelled } from '../../i18n/index.ts'; import { dotted } from '../../lib/inLine.ts';
+
+import { isInstant } from '../../features/trips/planning/tripStructurePayloads.ts';
+/**
+ * "there at about 5:20 PM if you leave at 5:00 PM", or nothing.
+ *
+ * An older server sends a stop's name in `endsAt`. "Is it a date?" is not enough
+ * to tell: `new Date('Terminal 2')` is 1 February 2001 in V8, so only a full
+ * timestamp counts. The clock is an estimate for one departure, so both are said.
+ * It counts traffic and a drive's own minutes do not (legMinutesWords).
+ */
+function legArrivalWords(endsAt: string | null, departAt: string, timezone: string | null): string {
+  if (!isInstant(endsAt) || !isInstant(departAt)) return '';
+  return tr('layover.thereAtAboutIfYouLeave', { clock: fmtClock(endsAt, timezone), clock2: fmtClock(departAt, timezone) });
+}

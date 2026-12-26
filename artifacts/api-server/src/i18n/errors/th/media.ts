@@ -150,4 +150,5 @@ export const media: Sentences = {
   "Near Me requires X-User-Lat and X-User-Lng headers": "“ใกล้ฉัน” ต้องมีส่วนหัว X-User-Lat และ X-User-Lng",
   "daily generation limit reached": "ใช้ครบจำนวนการสร้างของวันนี้แล้ว",
   "image could not be decoded": "ไม่สามารถถอดรหัสรูปภาพได้",
+  "This photo could not be read right now": "ไม่สามารถอ่านรูปภาพนี้ได้ในขณะนี้",
 };

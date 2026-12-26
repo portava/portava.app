@@ -145,4 +145,5 @@ export const account: Sentences = {
   "dateOfBirth must be in the past": "dateOfBirth doit être dans le passé",
   "dateOfBirth must be YYYY-MM-DD": "dateOfBirth doit être au format AAAA-MM-JJ",
   "This account is being deleted, so nothing new can be saved": "Ce compte est en cours de suppression, rien de nouveau ne peut donc y être enregistré",
+  "The evidence link must be a full web address, beginning with https": "Le lien de la preuve doit être une adresse web complète commençant par https",
 };

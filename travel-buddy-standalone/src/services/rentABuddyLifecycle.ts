@@ -24,7 +24,7 @@
  * re-checks party and status. It imports only plain helpers, so it runs under node:test.
  */
 import { formatISODay } from '../lib/dateTime/formatters.ts';
-import { showClock } from '../lib/meetupTime.ts';
+import { showClock } from '../lib/meetupTime.ts'; import { meetingPlaceText } from '../lib/rentBuddyPublicZones.ts';
 
 export type BookingParty = 'traveler' | 'buddy';
 
@@ -123,6 +123,7 @@ const FIELD_LABEL: Record<string, { label: string; key: string; words: (value: s
   date: { label: tr('buddy.date'), key: 'date', words: (v) => formatISODay(v, { weekday: 'short', month: 'short', day: 'numeric' }) },
   start_time: { label: tr('buddy.startTime'), key: 'start_time', words: (v) => showClock(v, 'numeric') },
   duration_h: { label: tr('buddy.duration'), key: 'duration_h', words: (v) => formatSpan(v, 'hour') },
+  meeting_place: { label: tr('buddy.meetingPlace'), key: 'meeting_place', words: (v) => meetingPlaceText(v) },
   price_usd: { label: tr('buddy.price'), key: 'price_usd', words: (v) => formatUsd(v) },
 };
 
@@ -137,6 +138,7 @@ export function describeChangeRequest(cr: ChangeRequestLike): string {
     const v = side?.[f.key];
     return v === undefined || v === null || v === '' ? tr('buddy.notSet') : f.words(String(v));
   });
+  if (cr.changeField === 'meeting_place' && cr.currentValue?.[f.key] === undefined) return tr('buddy.newMeetingPlaceIs', { place: to }); // null: there is none yet. Not there: the server could not read it
   return labelled(f.label, inOrder(from, to));
 }
 

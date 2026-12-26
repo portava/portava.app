@@ -34,7 +34,7 @@ import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingEr
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { describeGateRefusal, type GateRefusal } from '../../../src/services/rentABuddyGates';
 import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateRefusalState';
-import { showClock } from '../../../src/lib/meetupTime.ts'; import { formatSpan, tr } from '../../../src/i18n/index.ts'; import { factsLine } from '../../../src/lib/factsLine';
+import { showClock } from '../../../src/lib/meetupTime.ts'; import { meetingPlaceText } from '../../../src/lib/rentBuddyPublicZones.ts'; import { formatSpan, tr } from '../../../src/i18n/index.ts'; import { factsLine } from '../../../src/lib/factsLine';
 
 export default function BuddySessions() {
   const insets = useSafeAreaInsets();
@@ -158,7 +158,7 @@ export default function BuddySessions() {
               >
                 <View style={{ flex: 1 }}>
                   <Text style={s.date}>{factsLine(formatISODay(item.bookingDate, { weekday: 'short', month: 'short', day: 'numeric' }), item.startTime && showClock(item.startTime, 'numeric'))}</Text>
-                  <Text style={s.meta}>{factsLine(buddyServiceName(item.category), item.city, formatSpan(item.durationH, 'hour'), countOf(item.groupSize, 'person'))}</Text>
+                  <Text style={s.meta}>{factsLine(buddyServiceName(item.category), item.meetingPlace ? meetingPlaceText(item.meetingPlace) : item.city, formatSpan(item.durationH, 'hour'), countOf(item.groupSize, 'person'))}</Text>
                 </View>
                 <Text style={s.status}>{bookingStatusLabel(item.status)}</Text>
                 <ChevronRight size={16} color={color.mute} />

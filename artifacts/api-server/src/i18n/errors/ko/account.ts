@@ -145,4 +145,5 @@ export const account: Sentences = {
   "dateOfBirth must be in the past": "dateOfBirth는 과거 날짜여야 해요",
   "dateOfBirth must be YYYY-MM-DD": "dateOfBirth는 YYYY-MM-DD 형식이어야 해요",
   "This account is being deleted, so nothing new can be saved": "이 계정은 삭제되는 중이라 새로운 내용을 저장할 수 없어요",
+  "The evidence link must be a full web address, beginning with https": "증거 링크는 https로 시작하는 전체 웹 주소여야 해요",
 };

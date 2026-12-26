@@ -903,4 +903,5 @@ export const profile: Translation<typeof en> = {
   accountPrivateHaveToAccept: 'このアカウントは非公開のため、まず相手に承諾してもらう必要があります。',
   youAreFriendsNow: '友達になりました',
   theyHadAlreadySentRequest: '相手からすでに友達リクエストが届いていました。',
+  downloadIncludesSafety: '自分が送った安全に関する報告やアラート、安全帰宅の記録があれば、それもダウンロードに含まれます。自分だけが開ける場所に保存してください。',
 };

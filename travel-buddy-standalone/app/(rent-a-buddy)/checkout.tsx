@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, TextInput,
   Alert, Modal,
-} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx'; import { SAFE_RETURN_CHECK_IN, SAFE_RETURN_CHECK_IN_SUB } from '../../src/lib/buddySafeReturnCopy.ts';
 import { makeIdempotencyKey } from '../../src/services/intelCapture';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -30,7 +30,7 @@ import { GlobalTimePicker } from '../../src/components/selectors/GlobalTimePicke
 import { DurationPicker, type DurationOption } from '../../src/components/selectors/DurationPicker';
 import {
   fromISODate, fromHHmm, formatDisplayDate, formatDisplayTime, toISODate,
-} from '../../src/lib/dateTime/formatters'; import { formatDateTime, formatSpan, formatWithCode, formatDistance, isolate, placeWithCountry, plainNumber, tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts'; import { useLocalEmergencyNumbers } from '../../src/components/rentabuddy/localEmergencyNumbers.ts'; import { letterOf } from '../../src/lib/signNames.ts';
+} from '../../src/lib/dateTime/formatters'; import { formatDateTime, formatSpan, formatWithCode, formatDistance, isolate, joinSentences, placeWithCountry, plainNumber, tr } from '../../src/i18n/index.ts'; import { trx } from '../../src/i18n/rich.ts'; import { useLocalEmergencyNumbers } from '../../src/components/rentabuddy/localEmergencyNumbers.ts'; import { letterOf } from '../../src/lib/signNames.ts';
 import { SmallButton } from '../../src/components/ui/SmallButton.tsx'; import { dotted } from '../../src/lib/inLine.ts';
 import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
 import { zoneWords } from '../../src/lib/meetupTime.ts'; import { dollarsText } from '../../src/lib/currencyDigits.ts';
@@ -74,8 +74,8 @@ function SafetyTutorialModal({ visible, onAcknowledge }: { visible: boolean; onA
           <View style={tut.rule}>
             <Shield size={14} color={color.success} />
             <View style={{ flex: 1 }}>
-              <Text style={tut.ruleTitle}>{tr('buddyBooking.safeReturnAlways')}</Text>
-              <Text style={tut.ruleSub}>{tr('buddyBooking.yourSessionHasBuiltSafetyCheckIns')}</Text>
+              <Text style={tut.ruleTitle}>{tr('buddyBooking.safetyDuringSession')}</Text>
+              <Text style={tut.ruleSub}>{tr('buddyBooking.weCanAskYouAtTheEnd', { section: tr('buddyBooking.safetyPreferences') })}</Text>
             </View>
           </View>
 
@@ -120,11 +120,11 @@ const BUDDY_DURATION_OPTIONS: DurationOption[] = [
   { label: formatSpan(12, 'hour', 'short'), seconds: 43200 },
 ];
 
-const SAFETY_PREFS = [
-  { key: 'safeReturn', label: tr('buddyBooking.safeReturnCheckIn'), sub: tr('buddyBooking.getCheckReminderEndSession') },
-  { key: 'shareLocation', label: tr('buddyBooking.shareLocationTrustedCircle'), sub: tr('buddyBooking.yourCircleSeesLocationDuringMeetup') },
-  { key: 'publicOnly', label: tr('buddyBooking.publicZonesOnly'), sub: tr('buddyBooking.restrictAllMeetupLocationsPublicOpen') },
-];
+// "Safety preferences" has a switch only for what the server does (lib/rentBuddySafeReturn.ts there). Sharing the
+// location needs a running Safe Return timer and a contact chosen from it, so the form says where that is done.
+// "Public zones only" was no choice: the server refuses a private meeting place in every booking, as the notice
+// under "Meetup location" says.
+const LONGEST_PLACE = 400; // the server takes no longer one
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -189,9 +189,9 @@ export default function RentABuddyCheckout() {
   const [notes, setNotes] = useState('');
   const [linkTrip,setLinkTrip]=useState(!!params.gapPreview);
   const [policyAccepted, setPolicyAccepted] = useState(false);
-  const [safetyPrefs, setSafetyPrefs] = useState<Record<string, boolean>>({
-    safeReturn: true, shareLocation: false, publicOnly: true,
-  });
+  // Goes with the request, whatever it is. Whether it was kept is in the answer, and the person is told when it was not:
+  // the booking is there all the same.
+  const [safeReturn, setSafeReturn] = useState(true);
   const [tutorialVisible, setTutorialVisible] = useState(false);
   const [pendingBook, setPendingBook] = useState(false);
   // Set when the server refuses because the feature is not open (Rent a Buddy is
@@ -357,7 +357,7 @@ export default function RentABuddyCheckout() {
       meetupLocation: location || undefined,
       category: params.layoverSessionId ? 'layover' : category,
       notes: notes || undefined,
-      acceptSafety,
+      acceptSafety, safeReturnEnabled: safeReturn,
     }, sentAt = Date.now(), res = await createBooking(asked);
     setSubmitting(false);
 
@@ -399,7 +399,7 @@ export default function RentABuddyCheckout() {
     }
     const bookingId = res.data.booking?.id;
     if (bookingId) {
-      if (material) {pendingKeys.current.delete(material);await storage?.setItem(storageKey,'').catch(()=>{});}
+      if (material) {pendingKeys.current.delete(material);await storage?.setItem(storageKey,'').catch(()=>{});} const lost = whatWasNotKept(asked, res.data); if (lost) Alert.alert(tr('buddyBooking.notEverythingSaved'), joinSentences(tr('buddyBooking.requestWasSent'), lost));
       router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId, fromCheckout: '1' } });
     }
   };
@@ -661,7 +661,7 @@ export default function RentABuddyCheckout() {
           <TextInput
             style={styles.input}
             value={meetingPlaceText(customZone)}
-            onChangeText={v => { setCustomZone(meetingPlaceStored(v)); setZoneIndex(null); }}
+            onChangeText={v => { setCustomZone(meetingPlaceStored(v)); setZoneIndex(null); }} maxLength={LONGEST_PLACE}
             placeholder={tr('buddyBooking.eGLouvreMainEntranceNearPyramid')}
             placeholderTextColor={color.mute}
           />
@@ -669,23 +669,27 @@ export default function RentABuddyCheckout() {
 
         {/* Safety preferences */}
         <Section title={tr('buddyBooking.safetyPreferences')}>
-          {SAFETY_PREFS.map(pref => (
-            <Pressable
-              key={pref.key}
-              style={styles.safePrefRow}
-              onPress={() => setSafetyPrefs(p => ({ ...p, [pref.key]: !p[pref.key] }))}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.safePrefLabel}>{pref.label}</Text>
-                <Text style={styles.safePrefSub}>{pref.sub}</Text>
-              </View>
-              <View style={[styles.safeToggle, safetyPrefs[pref.key] && styles.safeToggleOn]}>
-                <Text style={[styles.safeToggleText, safetyPrefs[pref.key] && styles.safeToggleTextOn]}>
-                  {safetyPrefs[pref.key] ? tr('buddyBooking.on') : tr('buddyBooking.off')}
-                </Text>
-              </View>
-            </Pressable>
-          ))}
+          <Pressable
+            style={styles.safePrefRow}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: safeReturn }}
+            onPress={() => setSafeReturn(on => !on)}
+            testID="checkout-safe-return"
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={styles.safePrefLabel}>{SAFE_RETURN_CHECK_IN}</Text>
+              <Text style={styles.safePrefSub}>{joinSentences(SAFE_RETURN_CHECK_IN_SUB, time ? null : tr('buddyBooking.withoutStartTimeItCounts'))}</Text>
+            </View>
+            <View style={[styles.safeToggle, safeReturn && styles.safeToggleOn]}>
+              <Text style={[styles.safeToggleText, safeReturn && styles.safeToggleTextOn]}>{safeReturn ? tr('buddyBooking.on') : tr('buddyBooking.off')}</Text>
+            </View>
+          </Pressable>
+          <View style={styles.safePrefRow} testID="checkout-share-location-help">
+            <View style={{ flex: 1 }}>
+              <Text style={styles.safePrefLabel}>{tr('buddyBooking.wantToShareLocation')}</Text>
+              <Text style={styles.safePrefSub}>{tr('buddyBooking.howToShareLocation', { button: tr('common.choose'), line: tr('buddyHost.shareLocationTrustedCircle'), option: tr('safety.shareMyApproximateArea') })}</Text>
+            </View>
+          </View>
         </Section>
 
         {/* Notes */}
@@ -1018,3 +1022,14 @@ const pol = StyleSheet.create({
   title: { ...t.bodyStrong, color: color.ink, flex: 1 },
   body: { ...t.body, color: color.mute, marginTop: space.sm, lineHeight: 20 },
 });
+
+/** What the server did not keep of a request that it took: its answer says so, or it is an older one and says nothing. */
+function whatWasNotKept(asked: Parameters<typeof createBooking>[0], kept: { booking: BuddyBooking | null; safeReturnStored?: boolean }): string {
+  return joinSentences(
+    // The place of a layover is in its notes, whatever the server knows.
+    asked.meetupLocation && !asked.layoverSessionId && !kept.booking?.meetingPlace
+      ? tr('buddyBooking.requestSentWithoutPlace') : null,
+    asked.safeReturnEnabled && kept.safeReturnStored !== true
+      ? tr('buddyBooking.requestSentWithoutSafeReturn') : null,
+  );
+}

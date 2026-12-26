@@ -256,4 +256,5 @@ export const posts: Sentences = {
   "highlight not found": "لم يُعثر على اللحظة البارزة",
   "This post is not waiting to go out, so it cannot be published here": "هذا المنشور ليس في انتظار النشر، لذلك لا يمكن نشره من هنا",
   "This story was removed and can no longer be changed": "أُزيلت هذه القصة ولم يعد من الممكن تغييرها",
+  "Your post is published without its location, but the place it had added could not be removed yet": "نُشر منشورك دون موقعه، لكن تعذّرت حتى الآن إزالة المكان الذي أضافه المنشور",
 };

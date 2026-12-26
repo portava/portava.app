@@ -14,7 +14,7 @@ import { getServiceClient } from "../lib/supabase.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
 import { buildPersonalDataExport, ExportReadError } from "../lib/personalDataExport.js"; import { requestLocale } from "../i18n/index.js"; import { exportForReader } from "../lib/personalDataExportTexts.js";
 
-/** Building the file reads ~40 tables; five an hour is plenty for one person. */
+/** Building the file reads ~50 tables; five an hour is plenty for one person. */
 export const EXPORT_HOURLY_LIMIT = 5;
 const HOUR_MS = 60 * 60 * 1000;
 

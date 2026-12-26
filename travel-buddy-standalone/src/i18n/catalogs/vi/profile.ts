@@ -903,4 +903,5 @@ export const profile: Translation<typeof en> = {
   accountPrivateHaveToAccept: 'Tài khoản này ở chế độ riêng tư, nên họ phải chấp nhận bạn trước.',
   youAreFriendsNow: 'Hai bạn đã là bạn bè',
   theyHadAlreadySentRequest: 'Họ đã gửi lời mời kết bạn cho bạn từ trước.',
+  downloadIncludesSafety: 'Bản tải xuống của bạn gồm cả các báo cáo an toàn, cảnh báo và phiên Về an toàn mà bạn đã tạo, nếu có. Hãy lưu ở nơi chỉ mình bạn mở được.',
 };

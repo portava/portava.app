@@ -236,7 +236,7 @@ export type EventModerationStateAnswer =
  * `restore`: the newest recorded moderation is read and put to
  * decideEventModerationReversal; a refusal is KEPT (see the foot of this file).
  */
-export async function decideModeratedEventState(sc: any, ev: ModeratedEventRow, intent: EventModerationStateIntent | null): Promise<EventModerationStateAnswer> {
+export async function decideModeratedEventState(sc: any, ev: ModeratedEventRow, intent: EventModerationStateIntent | null, log?: EventLog): Promise<EventModerationStateAnswer> {
   if (intent === null) return { ok: true, decision: null };
   if ("to" in intent) {
     const d = decideEventTransition(ev.state, intent.to);
@@ -245,7 +245,7 @@ export async function decideModeratedEventState(sc: any, ev: ModeratedEventRow, 
     return { ok: false, code: "invalid_state_transition", message: `${eventTransitionRefusalMessage(d)}: a moderator's action goes through the same transition authority as the host's. Nothing was changed or recorded.` };
   }
   if (!(EVENT_MODERATION_REVERSIBLE_STATES as readonly string[]).includes(String(ev.state ?? ""))) return { ok: true, decision: null };
-  const rec = await readRecordedEventModeration(sc, ev.id);
+  const rec = await readRecordedEventModeration(sc, ev.id, log);
   if (!rec.ok) return { ok: false, code: "db_error", message: `${rec.message}. Nothing was changed or recorded.` };
   const d = decideEventModerationReversal(ev.state, rec.recorded);
   if (d.allowed) return { ok: true, decision: d };
@@ -260,8 +260,8 @@ export async function decideModeratedEventState(sc: any, ev: ModeratedEventRow, 
  * state (a cancel of an already-cancelled event) is not a change and is passed
  * over. A read that fails, or answers no list, is not "no record".
  */
-export async function readRecordedEventModeration(sc: any, eventId: string): Promise<{ ok: true; recorded: RecordedEventModeration | null } | { ok: false; message: string }> {
-  const rows = await readEveryRow((from, to, count) => sc
+export async function readRecordedEventModeration(sc: any, eventId: string, log?: EventLog): Promise<{ ok: true; recorded: RecordedEventModeration | null } | { ok: false; message: string }> {
+  const rows = log ? ofActions(log, EVENT_MODERATION_STATE_ACTIVITY) : await readEveryRow((from, to, count) => sc
     .from("event_activity_log")
     .select("id, action, metadata, created_at", { count })
     .eq("event_id", eventId)
@@ -464,8 +464,8 @@ export type RecordedEventVisibility =
  * recorded change, or a row that records nothing (`unrecorded`). A read that
  * fails, or answers no list, is not "no record".
  */
-export async function readRecordedEventVisibility(sc: any, eventId: string): Promise<{ ok: true; recorded: RecordedEventVisibility } | { ok: false; message: string }> {
-  const rows = await readEveryRow((from, to, count) => sc
+export async function readRecordedEventVisibility(sc: any, eventId: string, log?: EventLog): Promise<{ ok: true; recorded: RecordedEventVisibility } | { ok: false; message: string }> {
+  const rows = log ? ofActions(log, [...EVENT_MODERATION_VISIBILITY_ACTIVITY, EVENT_HOST_VISIBILITY_ACTIVITY]) : await readEveryRow((from, to, count) => sc
     .from("event_activity_log")
     .select("id, action, metadata, created_at", { count })
     .eq("event_id", eventId)
@@ -514,9 +514,9 @@ export type EventVisibilityAnswer =
  * hide / remove found (`decision`), or nothing (`null`); a hide that never
  * recorded what it found is REFUSED, nothing written (see above).
  */
-export async function decideRestoredEventVisibility(sc: any, ev: ModeratedEventRow): Promise<EventVisibilityAnswer> {
+export async function decideRestoredEventVisibility(sc: any, ev: ModeratedEventRow, log?: EventLog): Promise<EventVisibilityAnswer> {
   if (ev.visibility !== EVENT_HIDDEN_VISIBILITY) return { ok: true, decision: null }; // not a value a hide writes: the host's own, left as it is
-  const rec = await readRecordedEventVisibility(sc, ev.id);
+  const rec = await readRecordedEventVisibility(sc, ev.id, log);
   if (!rec.ok) return { ok: false, code: "db_error", message: `${rec.message}. Nothing was changed or recorded.` };
   const d = decideEventVisibilityReversal(ev.visibility, rec.recorded);
   if (d.kind === "reverse") return { ok: true, decision: { from: d.from, to: d.to } };
@@ -696,4 +696,33 @@ export function keepHostStateOnRestore(answer: EventModerationStateAnswer): Even
 /** The kept-state record for a restore's metadata: `{ state_kept: <reason> }`, or nothing when the state was not kept. Never from_state / to_state. */
 export function stateKeptRecordOf(kept: string | null | undefined): { state_kept?: string } {
   return typeof kept === "string" && kept !== "" ? { state_kept: kept } : {};
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// WHAT A RESTORE WOULD PUT BACK, ASKED WITHOUT RESTORING (owed appeals)
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// The list of owed restorations has to say of every event on it whether a
+// restore could do anything (services/appeals/owedEvents.ts), without a read for
+// each of them. So the deciders above also take rows that have been read
+// already, and answer from them what they answer from the database.
+
+/** Rows of ONE event's activity log, NEWEST FIRST. Those of an action that a decider does not read are passed over. */
+export type EventLog = ReadonlyArray<{ action?: unknown; metadata?: unknown; created_at?: unknown }>;
+const ofActions = (log: EventLog, actions: readonly string[]) => ({ data: log.filter((r) => actions.includes(String(r.action))) as any[], error: null as { message: string } | null });
+
+/** What a restore of this event puts back, each null when it does not touch that column; or why it can put back nothing. */
+export type EventRestorePlan =
+  | { possible: true; state: EventStateDecided | null; visibility: { from: string; to: string } | null; stateKept: string | null }
+  | { possible: false; why: string };
+
+/** The answer of the deciders that reverseModeratedEventOnAppeal asks, from the event's log. Reads and writes nothing. */
+export async function planEventRestore(ev: ModeratedEventRow, log: EventLog): Promise<EventRestorePlan> {
+  const without = (message: string): EventRestorePlan => ({ possible: false, why: message.replace(/\.?( ?Nothing was changed or recorded\.)?$/, "") });
+  const state = await decideModeratedEventState(null, ev, { reverse: true }, log);
+  if (!state.ok) return without(state.message);
+  const visibility = await decideRestoredEventVisibility(null, ev, log);
+  if (!visibility.ok) return without(visibility.message);
+  if (state.decision || visibility.decision) return { possible: true, state: state.decision, visibility: visibility.decision, stateKept: state.kept ?? null };
+  return without(state.kept ?? "No recorded decision of a moderator is in force on it, so there is nothing to take back");
 }

@@ -469,4 +469,10 @@ export const buddies: Sentences = {
   "{refusal} Another payment attempt for this booking is still open with the payment provider and may still go through. Ask again shortly to have it cancelled": "{refusal} 이 예약의 다른 결제 시도가 결제 대행사에 아직 열려 있어 그대로 결제될 수도 있어요. 취소하려면 잠시 후 다시 요청해 주세요",
   "This profile could not be loaded": "이 프로필을 불러오지 못했어요",
   "Your saved Buddies could not be loaded": "저장한 버디를 불러오지 못했어요",
+  "This session is over": "이 만남은 종료됐어요",
+  "The meeting place contains content that violates Rent a Buddy policy": "만나는 곳에 버디 예약 정책을 위반하는 내용이 있어요",
+  "The meeting place can have {max} characters at most": "만나는 곳은 {max}자까지만 입력할 수 있어요",
+  "The meeting place must be public (hotel lobby, airport, coffee shop, landmark, etc.)": "만나는 곳은 공개된 장소(호텔 로비, 공항, 카페, 랜드마크 등)여야 해요",
+  "An exact appointment does not change": "시간 지정 예약은 변경할 수 없어요",
+  "Agree on a new offer": "새 제안에 합의해 주세요",
 };

@@ -903,4 +903,5 @@ export const profile: Translation<typeof en> = {
   accountPrivateHaveToAccept: '비공개 계정이라서 상대방이 먼저 수락해야 해요.',
   youAreFriendsNow: '이제 친구예요',
   theyHadAlreadySentRequest: '상대방이 이미 회원님에게 친구 요청을 보냈어요.',
+  downloadIncludesSafety: '회원님이 보낸 안전 신고나 긴급 알림, 안전 귀가 기록이 있으면 다운로드에 포함돼요. 회원님만 열 수 있는 곳에 저장해 주세요.',
 };

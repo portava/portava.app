@@ -27,7 +27,7 @@ import Animated, {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { X, Star, RefreshCw, Video as VideoIcon, GripVertical } from 'lucide-react-native'; import { ArrowLeft, ArrowRight } from '../icons/directional.tsx';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
-import type { UseMediaComposerReturn, MediaItem } from '../../hooks/useMediaComposer.ts'; import { readingSign } from '../../i18n/direction.ts'; import { tr, isRTL } from '../../i18n/index.ts';
+import type { UseMediaComposerReturn, MediaItem } from '../../hooks/useMediaComposer.ts'; import { CachedImage } from '../CachedImage.tsx'; import { isPrivateMediaRefOf } from '../../services/playbackUri.ts'; import { readingSign } from '../../i18n/direction.ts'; import { tr, isRTL } from '../../i18n/index.ts';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -113,7 +113,7 @@ function MediaCardContent({
     <>
       {/* Thumbnail */}
       <View style={s.thumbWrap}>
-        <Image source={{ uri: item.uri }} style={s.thumb} resizeMode="cover" />
+        {isPrivateMediaRefOf(item.uri) ? <CachedImage source={{ uri: item.uri }} style={s.thumb} fallbackLabel="" /> : <Image source={{ uri: item.uri }} style={s.thumb} resizeMode="cover" />}{/* a photo that was saved before has to be signed first */}
 
         {/* Video indicator */}
         {item.type === 'video' && (

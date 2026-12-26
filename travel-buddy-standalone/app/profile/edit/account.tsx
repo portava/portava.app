@@ -194,6 +194,10 @@ function ViewerSettings() {
       {live && (
         <>
           <SettingsSection title={tr('profile.yourData')}>
+            {/* For everybody, whether or not they ever reported anything, so that the line itself tells nobody that they did. */}
+            <Text style={styles.dataNote}>
+              {tr('profile.downloadIncludesSafety')}
+            </Text>
             <SettingsRow
               icon={<Download size={18} color={PP.ink} />}
               title={tr('profile.downloadYourData')}
@@ -270,6 +274,7 @@ const styles = StyleSheet.create({
     fontFamily: 'Courier', fontSize: 11, fontWeight: '700',
     color: PP.seal, letterSpacing: 1.4, textTransform: 'uppercase',
   },
+  dataNote: { ...t.small, color: PP.ink, fontSize: 12, lineHeight: 17, paddingHorizontal: space.lg, paddingTop: space.md },
   dangerDesc: { ...t.small, color: PP.ink, fontSize: 12, lineHeight: 17 },
   dangerBtn: {
     marginTop: space.xs, backgroundColor: PP.seal, borderRadius: radius.pill,

@@ -56,4 +56,5 @@ export const safety: Translation<typeof en> = {
   returnBody_get_help: "คุณเสี่ยงต่อเครื่องไม่ทัน ไปที่สนามบินและขอความช่วยเหลือ",
   bookedTravelerTitle: "นักเดินทางที่จองคุณไว้",
   bookedTravelerBody: "นักเดินทางที่จองคุณไว้กำลังกลับไปสนามบิน",
+  reminderBodyBuddy: "หมดเวลาของคุณกับบัดดี้แล้ว คุณโอเคไหม แตะเพื่อเปิดการจองของคุณ",
 };

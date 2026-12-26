@@ -903,4 +903,5 @@ export const profile: Translation<typeof en> = {
   accountPrivateHaveToAccept: 'Esta conta é privada, por isso a pessoa precisa aceitar você primeiro.',
   youAreFriendsNow: 'Amizade confirmada',
   theyHadAlreadySentRequest: 'Essa pessoa já tinha enviado um pedido de amizade a você.',
+  downloadIncludesSafety: 'O download inclui qualquer denúncia de segurança, alerta ou sessão da Volta segura que você tenha feito. Salve-o onde só você possa abri-lo.',
 };

@@ -251,6 +251,11 @@ describe("D. the ruling's premise: visa help is a scam signal, and the layover s
     "My visa agent connection, small fee in cash",
     "Embassy insider, no queue",
     "Visa on arrival? Pay me and skip it",
+    // The family reads Vietnamese and Arabic too, so the ruling holds for a profile in these languages.
+    "Mình nhận làm visa nhanh, có người quen trong đại sứ quán",
+    "Cam ket dau visa trong ba ngay",
+    "أضمن لك التأشيرة",
+    "عندي واسطة في السفارة",
   ];
 
   it("D1. every sample is a live VISA_HELP signal", () => {
@@ -264,6 +269,8 @@ describe("D. the ruling's premise: visa help is a scam signal, and the layover s
     assert.equal(typeof screen, "function", "routes/airport.ts exports no buddyOffersVisaOrEntryHelp");
     for (const s of SCAM_SAMPLES) assert.equal(screen!({ categories: ["city"], tagline: s }), true, s);
     assert.equal(screen!({ categories: ["city"], tagline: "Night market walks" }), false, "positive control: a clean tagline passes");
+    assert.equal(screen!({ categories: ["city"], tagline: "Đi chợ đêm và ăn hải sản" }), false, "positive control: a clean Vietnamese tagline passes");
+    assert.equal(screen!({ categories: ["city"], tagline: "جولة في السوق القديم" }), false, "positive control: a clean Arabic tagline passes");
   });
 });
 import { sourceInEnglish } from "../../../../travel-buddy-standalone/src/i18n/testing/sourceInEnglish.ts";
