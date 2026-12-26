@@ -17,7 +17,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildCrewCard, type RawMemberLocation, type CrewMemberCard } from "./tripCrewLocation.js";
 import { logger as rootLogger } from "../../../lib/logger.js";
 import { nameVisibilitySet, presentedName } from "../../../lib/publicIdentity.js";
-import { fetchBlockedSet } from "../../../lib/blocks.js"; import { readOwnArrivals } from "./TripOwnArrivals.js"; import { crewSharingIsOver, isAcceptedSeat, passiveAreaIsOver, tripDaysHaveBegun } from "./TripCrewSharingStanding.js"; import { withAccountStanding } from "../../../services/airport/LayoverPrivacyGuard.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
+import { fetchBlockedSet } from "../../../lib/blocks.js"; import { readOwnArrivals } from "./TripOwnArrivals.js"; import { crewSharingIsOver, isAcceptedSeat, isOnlyTheRecord, passiveAreaIsOver, tripDaysHaveBegun } from "./TripCrewSharingStanding.js"; import { withAccountStanding } from "../../../services/airport/LayoverPrivacyGuard.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import { tripOperationalProjectionsGate } from "../policies/tripOperationalProjections.js"; import { CREW_LIVE_SHARE_PURPOSE, SharePurposeUnreadableError, admitSharesForPurpose } from "../../../lib/locationSharePurpose.js"; // 3753: purpose binding (T215)
 import {
   PRESENCE_WRITE_CAPABILITIES,
@@ -75,7 +75,7 @@ export interface CrewMapResult {
    */
   checkInsUnreadable?: boolean;
   members: CrewMemberCard[];
-  totalCount: number;
+  totalCount: number; /** The viewer has only the record of this trip. The empty list then says nothing about the crew, so a caller that counts must not count it. */ onlyTheRecord?: true;
 }
 
 // ── The presence fusion gate (census-sensing S3) ──────────────────────────────
@@ -247,9 +247,9 @@ export async function getCrewMap(
   const [ownerRes, membersRes] = await Promise.all([
     db.from("trips").select("owner_id, status, start_date, end_date, timezone").eq("id", tripId).maybeSingle(),
     db.from("trip_members")
-      .select("user_id, role, status")
+      .select("user_id, role, status, permissions")
       .eq("trip_id", tripId)
-      .in("role", ["owner", "co_host", "member", "invited"]),
+      .in("role", ["owner", "co_host", "member", "invited", "viewer"]), // who only watches the trip is not on this map, but may hold a record
   ]);
 
   // REFUSE, do not shrink. An unreadable trip_members returned `[]`, which this
@@ -260,7 +260,7 @@ export async function getCrewMap(
   if (membersRes.error) throw crewMapUnavailable("trip_members", membersRes.error);
   if (ownerRes.error) throw crewMapUnavailable("trips", ownerRes.error);
 
-  const ownerId: string | null = (ownerRes.data as any)?.owner_id ?? null;
+  const { recordOnly, ownerId } = whoHasOnlyTheRecord(membersRes.data, ownerRes.data); if (recordOnly.has(viewerId)) return { members: [], totalCount: 0, onlyTheRecord: true };
   // trip_members.status ('invited','accepted','declined','removed','left' —
   // migration 0078) is the other half of membership, and the role column does
   // not change when someone is removed. Filtering on role alone published a
@@ -269,7 +269,7 @@ export async function getCrewMap(
   // in: this map deliberately shows pending invitees.
   const memberRows: any[] = ((membersRes.data as any[]) ?? []).filter((r) => {
     const status = (r as any).status;
-    return status == null || status === "accepted" || status === "invited";
+    return r.role !== "viewer" && !recordOnly.has(r.user_id) && (status == null || status === "accepted" || status === "invited");
   });
 
   // Bidirectional block filter — enforced HERE on the server, not only in the
@@ -735,4 +735,15 @@ async function writeInOrder(
   // `updated_at: undefined` is not sent, so the newer time stays.
   const over = await db.from("trip_crew_location_preferences").update({ ...record, updated_at: undefined }).eq("trip_id", tripId).eq("user_id", userId).select("user_id");
   return { error: over.error ?? ((over.data ?? []).length > 0 ? null : { message: "the preferences row was not found" }) };
+}
+
+/**
+ * Who has only the record of an ended trip (given back after an appeal) is not on the crew map and is shown nothing of
+ * it: not through owning the trip either, and not when the trip is opened again. `ownerId` is the organizer who is on the
+ * trip now. It is asked in getCrewMap itself, because every reader of the map comes through there.
+ */
+function whoHasOnlyTheRecord(seats: unknown, trip: unknown): { recordOnly: Set<string>; ownerId: string | null } {
+  const recordOnly = new Set<string>(((seats as any[]) ?? []).filter(isOnlyTheRecord).map((row) => row.user_id));
+  const ownerId: string | null = (trip as any)?.owner_id ?? null;
+  return { recordOnly, ownerId: ownerId !== null && recordOnly.has(ownerId) ? null : ownerId };
 }

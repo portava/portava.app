@@ -32,7 +32,12 @@ import { makeCallStore } from "../lib/calls/callStoreAdapter.js";
 import { reconcileWebhookEvent, sweepOpenSessions } from "../lib/calls/callReconciler.js";
 import { canBeSeenByViewersBatch, canViewCirclePresence, canViewCirclePresenceBatch, CURRENT_CONSENT_VERSION } from "../lib/circleAccessGuard.js";
 import { GATE_SENDER_BLOCKED, gateRefusesNow } from "../lib/pushRetrySafety.js";
+import { CREW_LIVE_SHARE_PURPOSE } from "../lib/locationSharePurpose.js";
 import { telegraphGetParticipantAvailability } from "../compass/TelegraphConversationTools.js";
+import { toolGetCrewState } from "../compass/CompassTools.js";
+import { readCrewPresenceForPulse } from "../domain/trips/projections/TripPulseCrewPresence.js";
+import { readCrewSummary } from "../domain/trips/projections/TripTodayProjection.js";
+import { endStrandedShares } from "../domain/trips/services/TripCrewSharingStanding.js";
 import { ownedFilesWorld, type OwnedFilesWorld } from "./helpers/ownedFilesWorld.js";
 
 type Row = Record<string, any>;
@@ -165,8 +170,8 @@ before(async () => {
   app.use(express.json());
   app.use((req: any, _res, next) => { req.log = { info() {}, debug() {}, warn() {}, error() {} }; next(); });
   // The trip routers stand first, as in routes/index.ts: they bring the guard that refuses a record's writes on the trip.
-  for (const name of ["trips", "telegraphSharedContext", "availability", "circle", "calls", "locateFriends"]) {
-    app.use("/api", (await import(`../routes/${name}.js`)).default);
+  for (const name of ["routes/trips", "server/trips/readRoutes/tripMapProjection", "server/trips/readRoutes/tripProjections", "routes/telegraphSharedContext", "routes/availability", "routes/geofence", "routes/tripCrewLocation", "routes/circle", "routes/calls", "routes/locateFriends"]) {
+    app.use("/api", (await import(`../${name}.js`)).default);
   }
   app.use(globalErrorHandler);
   const { _setTestCallDeps } = await import("../routes/calls.js");
@@ -630,5 +635,202 @@ describe("a Locate My Friends group made from a trip", () => {
     assert.equal(r.status, 200, said("leaving", r));
     assert.notEqual(rowsOf("locate_friends_members", "restored")[0]!.left_at, null);
     assert.deepEqual(names(w.tables.locate_friends_positions!.map((p) => p.user_id)), ["crew"]);
+  });
+});
+
+describe("the crew map of a trip, its live shares and who has arrived", () => {
+  const other = (who: Person): Person => (who === "crew" ? "organizer" : "crew");
+  const SHARE = (n: number) => id(300 + n);
+  /** The trip was opened again, or ended by hand while its days still run: then positions are there to be seen. */
+  beforeEach(() => {
+    Object.assign(w.tables.trips![0]!, { status: "active", start_date: day(-1), end_date: day(2) });
+    w.tables.feature_flags!.push(...["trip_crew_map_enabled", "trip_crew_live_share_enabled", "trip_crew_ghost_mode_enabled", "plan_geofence_enabled"].map((flag) => ({ flag, enabled: true })));
+    w.tables.trip_crew_location_preferences = EVERYONE.map((who) => ({
+      trip_id: TRIP, user_id: PEOPLE[who], default_visibility: "city_only", ghost_mode_enabled: false, share_arrival_status: true, share_safe_return_status: true, updated_at: inHours(-5),
+    }));
+    w.tables.user_location_state = EVERYONE.map((who) => ({
+      user_id: PEOPLE[who], city: `where ${who} is`, district: null, country: "Portugal", lat: 38.7, lng: -9.1, updated_at: inHours(-0.02), last_known_at: inHours(-0.02), source: "gps", accuracy_meters: 20,
+    }));
+    w.tables.location_preferences = []; w.tables.user_privacy_settings = []; w.tables.trip_crew_location_events = [];
+    w.tables.safe_return_sessions = []; w.tables.plan_checkins = [];
+    everybodyShares();
+  });
+  /** Everybody shares with everybody. */
+  function everybodyShares() {
+    w.tables.trip_crew_location_sessions = EVERYONE.map((who, n) => ({
+      id: SHARE(n), trip_id: TRIP, user_id: PEOPLE[who], visibility_level: "nearby", status: "active", started_at: inHours(-0.5), stopped_at: null, created_at: inHours(-0.5),
+      expires_at: inHours(1), allowed_member_ids: EVERYONE.filter((o) => o !== who).map((o) => PEOPLE[o]), purpose: CREW_LIVE_SHARE_PURPOSE, subgroup_id: null,
+    }));
+  }
+  const shareOf = (who: Person): Row => w.tables.trip_crew_location_sessions!.find((r) => r.user_id === PEOPLE[who])!;
+
+  it("the map opens for who is on the trip now, wherever it is read", async () => {
+    for (const [label, path] of [["the crew map", "crew/map"], ["the crew of the trip's own page", "crew"]] as const) {
+      await onlyForWhoIsOnTheTripNow(label, async (who) => {
+        const r = await get(who, `/trips/${TRIP}/${path}`);
+        const card = r.body?.members?.find((m: Row) => m.userId === PEOPLE[other(who)]);
+        assert.equal(r.status === 200, card?.liveShareActive === true && card.areaLabel !== null, said(`${label}, ${who}`, r));
+        return r.status === 200;
+      });
+      await onlyForWhoIsOnTheTripNow(`${label}: being on it`, async (who) => {
+        const r = await get(other(who), `/trips/${TRIP}/${path}`);
+        return r.status === 200 && names(r.body.members.map((m: Row) => m.userId)).includes(who);
+      });
+    }
+  });
+
+  it("somebody who only watches the trip is not on the map, and a record of such a place shows none of it", async () => {
+    seatOf("crew").role = "viewer";
+    const r = await get("organizer", `/trips/${TRIP}/crew/map`);
+    assert.deepEqual([r.status, r.body.members], [200, []], said("the map", r));
+    seatOf("restored").role = "viewer";
+    const reading = async () => (await get("restored", `/trips/${TRIP}/map`)).body.crewPresenceReading as string;
+    assert.match(await reading(), /^not shown/);
+    fullPlace();
+    assert.match(await reading(), /1 crew member\(s\) read/, "control, with a full place");
+  });
+
+  it("the same map in the trip's map, in the Pulse, in today's numbers and from the assistant", async () => {
+    await onlyForWhoIsOnTheTripNow("the crew in the trip's map", async (who) => {
+      const r = await get(who, `/trips/${TRIP}/map`);
+      if (who !== "left" && !w.readErrors.trip_members) assert.equal(r.status, 200, said("the map itself is the trip's record", r));
+      return /[1-9]\d* crew member\(s\) read/.test(r.body?.crewPresenceReading ?? "");
+    });
+    await onlyForWhoIsOnTheTripNow("the crew in the Pulse", async (who) => {
+      if (who === "left") return false; // the Pulse asks for a place on the trip before it looks at the crew
+      return /area only/.test((await readCrewPresenceForPulse(w.client, TRIP, PEOPLE[who], Date.now())).source.detail ?? "");
+    });
+    await onlyForWhoIsOnTheTripNow("who shares, in today's numbers", async (who) => {
+      if (who === "left") return false;
+      return ((await readCrewSummary(w.client, TRIP, PEOPLE[who], w.tables.trip_members!, Date.now())).liveSharing ?? 0) > 0;
+    });
+    for (const args of [{ tripId: TRIP }, {}]) await onlyForWhoIsOnTheTripNow(`the crew, asked of the assistant (${JSON.stringify(args)})`, async (who) => {
+      const r = await toolGetCrewState(w.client, PEOPLE[who], args).catch((e: Error & { status?: number }) => { assert.equal(e.status, 503); return { crew: null }; }) as Row;
+      return (r.crew?.members ?? []).some((m: Row) => m.userId === PEOPLE[other(who)]);
+    });
+  });
+
+  it("a record is told that the crew is not shown, and never that nobody shares", async () => {
+    const [today, pulse, assistant] = [
+      await readCrewSummary(w.client, TRIP, PEOPLE.restored, w.tables.trip_members!, Date.now()),
+      await readCrewPresenceForPulse(w.client, TRIP, PEOPLE.restored, Date.now()),
+      await toolGetCrewState(w.client, PEOPLE.restored, { tripId: TRIP }) as Row,
+    ];
+    assert.deepEqual([today.liveSharing, today.safeReturnActive, today.withLocation], [null, null, null], "not read, not zero");
+    assert.match(today.detail ?? "", /who is on the trip now/);
+    assert.match(pulse.source.detail ?? "", /only the record/);
+    assert.notEqual(pulse.viewerPoint, null, "their own position is theirs");
+    assert.equal(assistant.crew, null);
+    assert.match(assistant.info, /only the record/);
+  });
+
+  it("the live shares are listed for, and of, who is on the trip now", async () => {
+    const listed = async (viewer: Person) => {
+      const r = await get(viewer, `/trips/${TRIP}/crew/live-shares`);
+      return r.status === 200 ? names(r.body.liveShares.map((s: Row) => s.userId)) : [];
+    };
+    await onlyForWhoIsOnTheTripNow("the list", async (who) => (await listed(who)).includes(other(who)));
+    await onlyForWhoIsOnTheTripNow("being in the list", async (who) => (await listed(other(who))).includes(who));
+  });
+
+  it("nobody can be chosen for a share whose place is only a record", async () => {
+    await onlyForWhoIsOnTheTripNow("a share for them", async (who) => {
+      w.tables.trip_crew_location_sessions = [];
+      const starter = other(who);
+      const r = await call(starter, "POST", `/trips/${TRIP}/crew/live-share/start`, { duration: "30m", allowedMemberIds: [PEOPLE[who]] });
+      const stored = w.tables.trip_crew_location_sessions!.some((s) => s.user_id === PEOPLE[starter] && s.status === "active" && s.allowed_member_ids.includes(PEOPLE[who]));
+      assert.equal(stored, r.status === 201, said(`${who}`, r));
+      if (!stored && !w.readErrors.trip_members) assert.equal(r.status, 400, said("refused as somebody who is not on the trip", r));
+      return stored;
+    });
+    // Between the first look and the switching-on somebody's place became a record.
+    w.tables.trip_crew_location_sessions = []; fullPlace();
+    w.beforeWrite = (table) => { if (table === "trip_crew_location_sessions") onlyTheRecord(); };
+    const r = await call("crew", "POST", `/trips/${TRIP}/crew/live-share/start`, { duration: "30m", allowedMemberIds: [PEOPLE.restored, PEOPLE.organizer] });
+    w.beforeWrite = () => {};
+    assert.equal(r.status, 201, said("the share for who is left", r));
+    assert.deepEqual(names(shareOf("crew").allowed_member_ids), ["organizer"]);
+  });
+
+  it("the sweep ends the shares of a record, and takes it off the others", async () => {
+    await onlyForWhoIsOnTheTripNow("sharing on", async (who) => {
+      everybodyShares();
+      await endStrandedShares(w.client);
+      const runs = shareOf(who).status === "active";
+      assert.equal(shareOf(other(who)).allowed_member_ids.includes(PEOPLE[who]), runs, `${who}: the others' shares name the same people`);
+      return runs;
+    }, { unread: false });
+    everybodyShares();
+    w.readErrors.trip_members = DOWN;
+    await endStrandedShares(w.client);
+    assert.ok(w.tables.trip_crew_location_sessions!.every((s) => s.status === "active"), "unread ends nothing");
+  });
+
+  it("with only a record: hiding, stopping and seeing one's own choices work; showing more does not", async () => {
+    for (const who of ["restored", "organizer"] as const) {
+      onlyTheRecord(who);
+      const own = await get(who, `/trips/${TRIP}/crew/live-shares`);
+      assert.equal(own.status, 403, said("the list", own));
+      assert.equal(own.body.ownShare?.sessionId, shareOf(who).id, "their own share is named, so that they can stop it");
+      const prefs = await get(who, `/trips/${TRIP}/crew/location-preferences`);
+      assert.equal(prefs.status, 200, said("their own choices", prefs));
+      assert.equal(prefs.body.defaultVisibility, "city_only");
+      const start = await call(who, "POST", `/trips/${TRIP}/crew/live-share/start`, { duration: "30m", allowedMemberIds: [PEOPLE.crew] });
+      assert.deepEqual([start.status, start.body.error], [403, "trip_record_read_only"]);
+      const more = await call(who, "PUT", `/trips/${TRIP}/crew/location-preferences`, { defaultVisibility: "nearby" });
+      assert.deepEqual([more.status, more.body.error], [403, "trip_record_read_only"]);
+      const stop = await call(who, "POST", `/trips/${TRIP}/crew/live-share/stop`);
+      assert.equal(stop.status, 200, said("stopping", stop));
+      assert.equal(shareOf(who).status, "stopped");
+      const noted = () => w.tables.trip_crew_location_events!.filter((e) => e.user_id === PEOPLE[who] && e.event_type === "live_share_stopped").length;
+      assert.equal(noted(), 1);
+      assert.equal((await call(who, "POST", `/trips/${TRIP}/crew/live-share/stop`)).status, 200);
+      assert.equal(noted(), 1, "a second stop has nothing to end, and no start of theirs can be on its way");
+      const hide = await call(who, "POST", `/trips/${TRIP}/crew/ghost-mode/enable`);
+      assert.equal(hide.status, 200, said("hiding", hide));
+      const row = w.tables.trip_crew_location_preferences!.find((p) => p.user_id === PEOPLE[who])!;
+      assert.deepEqual([row.ghost_mode_enabled, row.default_visibility], [true, "city_only"]);
+      fullPlace(who);
+    }
+    onlyTheRecord();
+  });
+
+  it("hiding does not wait for the places to be read", async () => {
+    w.readErrors.trip_members = DOWN;
+    const hide = await call("organizer", "POST", `/trips/${TRIP}/crew/ghost-mode/enable`);
+    assert.equal(hide.status, 200, said("hiding", hide));
+    assert.equal(w.tables.trip_crew_location_preferences!.find((p) => p.user_id === PEOPLE.organizer)!.ghost_mode_enabled, true);
+  });
+
+  it("who has arrived is shown to the organizer on the trip now, about who is on it now", async () => {
+    const POINT = id(320), ATTENDANCE = `/trips/${TRIP}/geofence/attendance`;
+    w.tables.plan_geofences = [{ id: POINT, trip_id: TRIP, lat: 38.7, lng: -9.1, check_in_radius_m: 150, check_in_window_start: null, check_in_window_end: null, host_enabled: true, location_name: "The pier" }];
+    w.tables.plan_checkins = (["crew", "restored", "left"] as const).map((who) => ({ geofence_id: POINT, trip_id: TRIP, user_id: PEOPLE[who], status: "arrived", checked_in_at: inHours(-1), updated_at: inHours(-1) }));
+    const attendance = async () => {
+      const r = await get("organizer", ATTENDANCE);
+      if (r.status === 200) assert.equal(r.body.totals.accepted, r.body.attendees.length);
+      return { status: r.status, who: r.status === 200 ? names(r.body.attendees.map((a: Row) => a.userId)) : [] };
+    };
+    assert.deepEqual(await attendance(), { status: 200, who: ["crew"] });
+    fullPlace();
+    assert.deepEqual(await attendance(), { status: 200, who: ["crew", "restored"] }, "control, with a full place");
+    onlyTheRecord();
+    assert.equal((await get("crew", ATTENDANCE)).status, 403, "only the organizer, as before");
+    onlyTheRecord("organizer");
+    assert.deepEqual(await attendance(), { status: 403, who: [] }, "an organizer with only a record");
+    fullPlace("organizer");
+    w.readErrors.trip_members = DOWN;
+    assert.deepEqual(await attendance(), { status: 503, who: [] });
+  });
+
+  it("the meeting place itself stays readable: it is part of the trip's record", async () => {
+    w.tables.plan_geofences = [{ id: id(320), trip_id: TRIP, lat: 38.7, lng: -9.1, check_in_radius_m: 150, exact_visibility: "exact_after_acceptance", host_enabled: true, location_name: "The pier" }];
+    w.tables.plan_checkins = [];
+    const r = await get("restored", `/trips/${TRIP}/geofence`);
+    assert.equal(r.status, 200, said("the meeting place", r));
+    assert.equal(r.body.geofence.locationLabel, "The pier");
+    const checkIn = await call("restored", "POST", `/trips/${TRIP}/geofence/check-in`, { lat: 38.7, lng: -9.1 });
+    assert.deepEqual([checkIn.status, checkIn.body.error], [403, "trip_record_read_only"]);
+    assert.deepEqual(w.tables.plan_checkins, []);
   });
 });

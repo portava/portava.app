@@ -786,8 +786,8 @@ router.get("/trips/:tripId/crew", asyncHandler(async (req, res) => {
     return;
   }
 
-  // Invited members may see who else is coming, not where anybody is (routes/tripCrewLocation.ts header).
-  const membership = await requireTripMember(sc, tripId, user.id, { status: "any" });
+  // Invited members may see who else is coming, not where anybody is (routes/tripCrewLocation.ts header). Who has only the trip's record may not.
+  const membership = await requireTripMember(sc, tripId, user.id, { status: "any", liveAudience: true });
   if (!membership) { sendTripRefusal(res, "not_member", "TRIP_AUTH_NOT_CREW", "Only trip members (including invited) can view the crew projection"); return; }
 
   const sourceTripVersion = await readTripVersion(sc, tripId);

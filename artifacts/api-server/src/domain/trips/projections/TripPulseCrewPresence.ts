@@ -73,7 +73,7 @@ export async function readCrewPresenceForPulse(sc: any, tripId: string, viewerId
         expiresAt: m.liveShareExpiresAt ?? new Date(nowMs + 15 * 60 * 1000).toISOString(),
       }]);
     }
-    return { viewerPoint, observations, source: { name: "crew_presence", status: "ok", observations: n, detail: !viewerPoint ? "the viewer has no position; distance to crew cannot be judged" : n === 0 && map.members.some((m) => m.liveShareActive && !m.exactCoords) ? "crew shares carry an area only; distance to crew cannot be judged" : null } };
+    return { viewerPoint, observations, source: { name: "crew_presence", status: "ok", observations: n, detail: map.onlyTheRecord ? "this viewer has only the record of the trip; its crew is not shown" : !viewerPoint ? "the viewer has no position; distance to crew cannot be judged" : n === 0 && map.members.some((m) => m.liveShareActive && !m.exactCoords) ? "crew shares carry an area only; distance to crew cannot be judged" : null } };
   } catch (err) {
     if (!(err instanceof CrewMapUnavailableError)) throw err;
     return { viewerPoint: null, observations, source: { name: "crew_presence", status: "unread", observations: 0, detail: `crew map unavailable: ${err.table}` } };

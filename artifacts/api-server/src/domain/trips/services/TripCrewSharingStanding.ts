@@ -7,7 +7,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchBlockedSet } from "../../../lib/blocks.js";
-import { logger as rootLogger } from "../../../lib/logger.js"; import { todayInTimezone } from "../invariants/tripStatus.js";
+import { logger as rootLogger } from "../../../lib/logger.js"; import { retainedAccessOf } from "../../../lib/tripRetainedRecordGuard.js"; import { todayInTimezone } from "../invariants/tripStatus.js";
 import { presenceFusion } from "../../../presence/fusion/store.js"; import { ENDED_SHARE, tellSharersOfEnd } from "./TripCrewShareEndedNotice.js";
 import { withAccountStanding } from "../../../services/airport/LayoverPrivacyGuard.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 
@@ -48,17 +48,17 @@ export function tripDaysHaveBegun(trip: { start_date?: string | null; timezone?:
 }
 
 const ACCEPTED_ROLES = ["owner", "co_host", "member"];
-/** On the trip, and not only invited: the rule of getMemberRole in routes/tripCrewLocation.ts. */
-export const isAcceptedSeat = (row: any): boolean => ACCEPTED_ROLES.includes(row?.role) && (row.status ?? "accepted") === "accepted";
+/** On the trip now, and not only invited: the rule of getMemberRole in routes/tripCrewLocation.ts. */
+export const isAcceptedSeat = (row: any): boolean => ACCEPTED_ROLES.includes(row?.role) && (row.status ?? "accepted") === "accepted" && !isOnlyTheRecord(row);
 
 /** Whether this person is an accepted member of the trip; null when that could not be read. */
 export async function isOnTrip(db: SupabaseClient, tripId: string, userId: string): Promise<boolean | null> {
   const [trip, seat] = await Promise.all([
     db.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
-    db.from("trip_members").select("role, status").eq("trip_id", tripId).eq("user_id", userId).maybeSingle(),
+    db.from("trip_members").select("role, status, permissions").eq("trip_id", tripId).eq("user_id", userId).maybeSingle(),
   ]);
   if (trip.error || seat.error) return null;
-  return (trip.data as any)?.owner_id === userId || isAcceptedSeat(seat.data);
+  return ((trip.data as any)?.owner_id === userId && !isOnlyTheRecord(seat.data)) || isAcceptedSeat(seat.data);
 }
 
 export type SharingRefusal = { code: "conflict" | "not_member" | "forbidden" | "degraded_unavailable"; error: string; /** For an app that knows this case. */ reason?: "sharing_paused" | "not_started" };
@@ -67,7 +67,7 @@ export type SharingRefusal = { code: "conflict" | "not_member" | "forbidden" | "
 export async function whoMayReceive(db: SupabaseClient, tripId: string, userId: string, recipients: string[]): Promise<string[] | SharingRefusal> {
   const [trip, seats, standing, shown] = await Promise.all([
     db.from("trips").select("owner_id, status").eq("id", tripId).maybeSingle(),
-    db.from("trip_members").select("user_id, role, status").eq("trip_id", tripId).in("user_id", [userId, ...recipients]),
+    db.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId).in("user_id", [userId, ...recipients]),
     withAccountStanding(db, [userId], []), whoLetsOthersSee(db, [userId]),
   ]);
   if (trip.error || seats.error || standing.kind === "degraded" || shown === null) {
@@ -82,14 +82,14 @@ export async function whoMayReceive(db: SupabaseClient, tripId: string, userId: 
   return left.length > 0 ? left : { code: "conflict", error: "Nobody you chose is on this trip any more, so your location was not shared." };
 }
 
-/** The owner and everybody with an accepted seat. */
-const seatedOn = (trip: any, seats: any): Set<string> => new Set([trip.owner_id, ...((seats as any[]) ?? []).filter(isAcceptedSeat).map((row) => row.user_id)]);
+/** The owner and everybody with an accepted seat, without those whose own row is only a record. `seats` holds the rows of whoever is asked about. */
+const seatedOn = (trip: any, seats: any): Set<string> => withoutRecords(new Set([trip.owner_id, ...((seats as any[]) ?? []).filter(isAcceptedSeat).map((row) => row.user_id)]), seats);
 
 /** Of `sharers`, those who may share on this trip now; null when that could not be read. A pause in Settings does not count here: it hides a share and does not end it (endStrandedShares). */
 export async function inStanding(db: SupabaseClient, tripId: string, sharers: string[]): Promise<Set<string> | null> {
   const [trip, seats, standing] = await Promise.all([
     db.from("trips").select("owner_id, status").eq("id", tripId).maybeSingle(),
-    db.from("trip_members").select("user_id, role, status").eq("trip_id", tripId).in("user_id", sharers),
+    db.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId).in("user_id", sharers),
     withAccountStanding(db, sharers, []),
   ]);
   if (trip.error || seats.error || standing.kind === "degraded") {
@@ -186,7 +186,7 @@ async function takeOffTheGone(db: SupabaseClient, tripId: string, rows: any[]): 
   if (named.length === 0) return 0;
   const [trip, seats] = await Promise.all([
     db.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
-    db.from("trip_members").select("user_id, role, status").eq("trip_id", tripId).in("user_id", named),
+    db.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId).in("user_id", named),
   ]);
   if (trip.error || seats.error || !trip.data || !Array.isArray(seats.data)) {
     logger.warn({ err: trip.error ?? seats.error, tripId }, "live shares: whether everybody they name is still on the trip could not be read");
@@ -201,4 +201,17 @@ async function takeOffTheGone(db: SupabaseClient, tripId: string, rows: any[]): 
       (err: unknown) => logger.error({ err, tripId, userId: id }, "somebody who is no longer on the trip could not be taken off a live share"));
   }
   return ended;
+}
+
+/**
+ * Only the record of an ended trip, given back after an appeal. That is no place in what is live: not for the organizer
+ * either, and not when the trip is opened again. The row must carry `permissions`.
+ */
+export function isOnlyTheRecord(row: any): boolean {
+  return retainedAccessOf(row ?? null) === "retained_record_only";
+}
+
+function withoutRecords(people: Set<string>, seats: any): Set<string> {
+  for (const row of (seats as any[]) ?? []) if (isOnlyTheRecord(row)) people.delete(row.user_id);
+  return people;
 }

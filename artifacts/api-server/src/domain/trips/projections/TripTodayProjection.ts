@@ -190,7 +190,7 @@ export const TODAY_ANSWERS = {
  * is a gate boundary, so the crew map's schema belongs to that flag and the
  * Today builder's kernel-era reads do not.
  */
-async function readCrewSummary(sc: any, tripId: string, viewerId: string, memberRows: any[], nowMs: number): Promise<TodayCrewSummary> {
+export async function readCrewSummary(sc: any, tripId: string, viewerId: string, memberRows: any[], nowMs: number): Promise<TodayCrewSummary> {
   const crewSummary: TodayCrewSummary = {
     total: memberRows.filter((m) => !isEndedMembership(m)).length, // a place that ended keeps its row
     accepted: memberRows.filter((m) => m.status == null || m.status === "accepted").length,
@@ -203,7 +203,7 @@ async function readCrewSummary(sc: any, tripId: string, viewerId: string, member
       // The builder's own clock, not the wall clock: this summary counts who
       // is live-sharing AS OF `nowMs`, and the crew map decides that with a
       // window on `expires_at`.
-      const map = await getCrewMap(sc, tripId, viewerId, nowMs);
+      const map = await getCrewMap(sc, tripId, viewerId, nowMs); if (map.onlyTheRecord) return { ...crewSummary, detail: "presence is for who is on the trip now; counts not read" };
       crewSummary.liveSharing = map.members.filter((m) => m.liveShareActive).length;
       crewSummary.safeReturnActive = map.members.filter((m) => m.safeReturnActive).length;
       crewSummary.withLocation = map.members.filter((m) => m.areaLabel !== null).length;

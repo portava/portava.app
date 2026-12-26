@@ -1693,7 +1693,7 @@ export async function toolGetCrewState(sc: SupabaseClient, userId: string, args:
   } catch (e) {
     if (e instanceof CrewMapUnavailableError) return { crew: null, info: `Crew state unavailable: ${e.message}` };
     throw e;
-  }
+  } if (map.onlyTheRecord) return { crew: null, info: "The user has only the record of that trip: where its crew is, is for who is on it now." }; // on this line so no cited line moves
   return {
     crew: {
       tripId: id,

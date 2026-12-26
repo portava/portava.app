@@ -59,7 +59,7 @@ function test(col: string, expr: string): (r: Row) => boolean {
   const get = (r: Row) => col.split(/->>?|\./).reduce<any>((v, k) => v?.[k], r);
   const has = (r: Row) => get(r) !== null && get(r) !== undefined;
   switch (op) {
-    case "eq": return (r) => has(r) && asText(get(r)) === raw;
+    case "eq": return (r) => has(r) && (Array.isArray(get(r)) ? `{${get(r).join(",")}}` : asText(get(r))) === raw; // a list is compared as PostgreSQL writes it
     case "neq": return (r) => has(r) && asText(get(r)) !== raw;
     case "is": return (r) => (raw === "null" ? !has(r) : asText(get(r)) === raw);
     case "in": { const vals = listOf(raw); return (r) => has(r) && vals.includes(asText(get(r))); }
