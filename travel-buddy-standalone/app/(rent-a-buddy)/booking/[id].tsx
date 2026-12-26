@@ -21,7 +21,7 @@ import { ServicePlanPanel } from '../../../src/components/rentabuddy/ServicePlan
 import { LateRescuePanel } from '../../../src/components/rentabuddy/LateRescuePanel';
 import { BookingRecoveryOptions } from '../../../src/components/rentabuddy/BookingRecoveryOptions';
 import { Stamp } from '../../../src/components/ui';
-import { appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, findSentBooking, isBookingUnavailable, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
+import { appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, findSentBooking, isBookingUnavailable, needsAnotherPlace, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
 import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck';
@@ -128,7 +128,7 @@ function BuddySummaryRow({ buddyId, city, asBuddy }: { buddyId: string; city: st
 /** Nothing more happens on these: no place to agree on, no steps to follow. */
 const OVER: ReadonlySet<string> = new Set(['completed', 'cancelled', 'cancelled_by_traveler', 'cancelled_by_buddy', 'declined', 'expired']);
 
-function MeetupBlock({ city, meetingPlace, asBuddy, over }: { city: string; meetingPlace?: string; asBuddy: boolean; /** The booking has ended: nobody will agree on a place any more. */ over: boolean }) {
+function MeetupBlock({ city, meetingPlace, asBuddy, over, agreed }: { city: string; meetingPlace?: string; asBuddy: boolean; /** The booking has ended: nobody will agree on a place any more. */ over: boolean; /** The Buddy accepted. */ agreed: boolean }) {
   const other = asBuddy ? 'your traveller' : 'your Buddy';
   return (
     <View style={{ paddingHorizontal: space.lg, marginTop: space.lg }}>
@@ -143,7 +143,7 @@ function MeetupBlock({ city, meetingPlace, asBuddy, over }: { city: string; meet
       >
         <MapPin size={20} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={map.placeLabel}>{meetingPlace ? 'Agreed public meeting place' : over ? 'No meeting place was agreed in the app' : 'Meeting place not agreed yet'}</Text>
+          <Text style={map.placeLabel}>{meetingPlace ? agreed ? 'Agreed public meeting place' : 'Meeting place in the request' : over ? 'No meeting place was agreed in the app' : 'Meeting place not agreed yet'}</Text>
           <Text style={map.placeName}>{meetingPlace ?? city}</Text>
           {meetingPlace || !over ? <Text style={map.placeHint}>
             {meetingPlace ? `${city} · Tap to open in Maps` : asBuddy ? 'Agree on the exact public meeting spot with your traveller.' : 'Your Buddy will confirm the exact public meeting spot after booking.'}
@@ -154,7 +154,7 @@ function MeetupBlock({ city, meetingPlace, asBuddy, over }: { city: string; meet
       {/* Route plan: how the day goes, so not for a booking that has ended */}
       {over ? null : <Text style={[styles.sectionHeading, { marginTop: space.lg }]}>Route & plan</Text>}
       {over ? null : [
-        { step: 1, label: 'Meet at public zone', note: meetingPlace ? `Agreed with ${other}` : `Agree on it with ${other} first` },
+        { step: 1, label: 'Meet at public zone', note: meetingPlace ? agreed ? `Agreed with ${other}` : 'The place in the request' : `Agree on it with ${other} first` },
         { step: 2, label: 'Review plan together', note: 'Set boundaries & expectations' },
         { step: 3, label: 'Experience begins', note: 'Enjoy with safety features active' },
         { step: 4, label: 'Check out via app', note: asBuddy ? 'End the session' : 'Rate your Buddy & end session' },
@@ -676,7 +676,7 @@ function BookingForViewer() {
 
         {!!booking.quoteVersion&&['scheduled','confirmed'].includes(booking.status)&&<ApproachPanel key={booking.id} booking={booking}/>}
         {/* Meetup plan: map placeholder + route steps */}
-        <MeetupBlock city={booking.city} meetingPlace={booking.meetingPlace} asBuddy={party === 'buddy'} over={OVER.has(booking.status)} />
+        <MeetupBlock city={booking.city} meetingPlace={booking.meetingPlace} asBuddy={party === 'buddy'} over={OVER.has(booking.status)} agreed={!['pending', 'requested', 'declined', 'expired'].includes(booking.status)} />
         {booking.quoteVersion ? (
           <View style={{ paddingHorizontal: space.lg }}>
             {booking.status === 'requested' && <Text>{booking.quoteRetired ? 'Offer changed. Review a fresh offer to continue.' : booking.buddyAccepted ? 'Buddy accepted this offer' : 'Waiting for Buddy acceptance'}</Text>}
@@ -980,6 +980,10 @@ function BookingForViewer() {
             Alert.alert(
               isBookingUnavailable(res.error) ? 'Not available yet' : 'Could not rebook',
               bookingErrorCopy(res.error),
+              needsAnotherPlace(res.error) ? [
+                { text: 'Not now', style: 'cancel' },
+                { text: 'New request', onPress: () => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: booking.buddyId } }) },
+              ] : undefined,
             );
           } else if (res.data?.bookingId) {
             const newId = res.data.bookingId;

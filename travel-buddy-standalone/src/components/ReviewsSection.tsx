@@ -35,7 +35,7 @@ import {
   type ReviewEntityType,
 } from '../services/reviews.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { VerifiedBadge } from './trust/VerifiedBadge.tsx'; // census-trust TV-2c
+import { VerifiedBadge } from './trust/VerifiedBadge.tsx'; /* census-trust TV-2c */ import { ReviewPhotos } from './ReviewPhotos.tsx';
 
 // ── Star display ──────────────────────────────────────────────────────────────
 
@@ -91,7 +91,7 @@ function ReviewCard({ review, currentUserId, onReport }: {
         )}
         {review.body ? (
           <Text style={s.reviewBody} numberOfLines={4}>{review.body}</Text>
-        ) : null}
+        ) : null}<ReviewPhotos photos={review.photos} />
         {review.tags && review.tags.length > 0 && (
           <View style={s.tagRow}>
             {review.tags.slice(0, 4).map((tag) => (

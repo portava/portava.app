@@ -1,4 +1,4 @@
-import { supabase } from '../lib/supabase.ts';
+import { supabase } from '../lib/supabase.ts'; import { storedAnswer } from './storedAnswer.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
 export type AppealTargetType =
@@ -65,7 +65,7 @@ export async function submitAppeal(params: {
       { code: (json as any).error },
     );
   }
-  return res.json();
+  return storedAnswer<Appeal>(res);
 }
 
 export async function getMyAppeals(

@@ -7,7 +7,7 @@
  * Off = what each route did before. Unreadable = wait.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { readCompassChoices } from "./compassChoices.js";
+import { readCompassChoices } from "./compassChoices.js"; import { roundedPointSlackMeters } from "./phonePosition.js";
 import { defaultPrivacyMode, geofenceRadius, sensitivityLevel, type CreatePostInput, type LocationPrivacyMode, type LocationSensitivityLevel } from "./postSchemas.js";
 
 /** True when the person switched it on, and when that cannot be read. */
@@ -111,7 +111,7 @@ export async function newPostMode(
 
 /** The columns of a post that a route writes as published, when it has to wait instead. */
 export function heldColumns(venueName: string | null | undefined, at: { lat?: number | null; lng?: number | null } | null, radius = 0) {
-  const meters = Math.max(radius, geofenceRadius(sensitivityLevel(venueName)));
+  const meters = Math.max(radius, geofenceRadius(sensitivityLevel(venueName))) + roundedPointSlackMeters(at?.lat, at?.lng);
   return {
     ...waitingColumns(at, meters),
     location_privacy_mode: heldMode(venueName),

@@ -277,7 +277,7 @@ async function tick(): Promise<void> {
   await Promise.allSettled([
     processExpiredSessions(),
     processExpiredLiveShares(),
-    publishSafeReturnStarts(),
+    publishSafeReturnStarts(), remindOfEndedSessions(),
   ]);
 }
 
@@ -302,4 +302,4 @@ export function stopSafeReturnScheduler(): void {
   }
 }
 
-import { withLayoverSystemAudit, auditedLayoverClient } from './layoverServiceAudit.js';
+import { withLayoverSystemAudit, auditedLayoverClient } from './layoverServiceAudit.js'; import { remindOfEndedSessions } from './rentBuddySafeReturn.js';

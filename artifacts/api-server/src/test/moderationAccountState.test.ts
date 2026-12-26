@@ -833,6 +833,27 @@ describe("admin writers — ban / suspend / unban write user_account_states, nev
     assert.deepEqual(w.authAdminCalls, []);
   });
 
+  // Owner, 2026-12-25: an administrator does not clear entries or caps on their own trust score. A restore clears those of a
+  // moderation, also when no ban or suspension is left to lift, so nobody restores their own account.
+  it("an administrator does not restore their own account, however the id is written: nothing is written, not even to the log", async () => {
+    const w = world({
+      user: ADMIN,
+      tables: {
+        profiles: [{ id: ADMIN.id, account_status: "active", role: "admin" }], user_account_states: [suspRow(iso(Date.now() - HOUR), ADMIN.id)],
+        trust_events: [{ id: "te-own", user_id: ADMIN.id, source_type: "moderation", status: "confirmed" }], trust_caps: [{ id: "cap-own", user_id: ADMIN.id, source_event_id: "te-own", lifted_at: null }],
+      },
+    });
+    _setTestClient(makeClient(w), true);
+    const stood = structuredClone(w.tables);
+    for (const own of [ADMIN.id, ADMIN.id.toUpperCase(), ADMIN.id.replace(/-/g, "")]) {
+      const r = await call(adminRouter, "POST", `/api/admin/users/${own}/restore`, { body: { reason: "synthetic" } });
+      assert.deepEqual([r.status, r.body.error], [403, "own_account"], own);
+      assert.match(r.body.message, /Another administrator/);
+    }
+    await new Promise((done) => setTimeout(done, 20)); // what a restore clears, it clears after its answer
+    assert.deepEqual([w.tables, w.authAdminCalls, w.ops.filter((op) => op.op !== "select").length], [stood, [], 0]);
+  });
+
   it("POST /restore REVOKES (expires_at := now), keeps the rows, clears the lock, audits — and does not touch profiles", async () => {
     const until = iso(Date.now() + 5 * HOUR);
     const w = adminWorld();

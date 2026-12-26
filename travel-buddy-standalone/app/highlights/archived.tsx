@@ -46,7 +46,7 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Archive, RotateCcw } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
-import { DisplayMediaImage } from '../../src/components/ui/DisplayMediaImage';
+import { DisplayMediaImage } from '../../src/components/ui/DisplayMediaImage'; import { MemoryCover } from '../../src/components/ui/MemoryCover.tsx';
 import { HighlightSourcesDisclosure } from '../../src/components/highlights/HighlightSourcesDisclosure'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 import {
   fetchArchivedHighlights,
@@ -146,13 +146,13 @@ export default function ArchivedHighlightsScreen() {
           {(highlights ?? []).map((h) => (
             <View key={h.id} style={s.card}>
               <View style={s.row} testID={`archived-highlight-${h.id}`}>
-                {h.mediaType === POST_REFERENCE_MEDIA_TYPE ? <View style={s.thumb}><PostReferenceCover uri={h.mediaUrl} /></View> : <DisplayMediaImage
+                {h.mediaType === POST_REFERENCE_MEDIA_TYPE ? <View style={s.thumb}><PostReferenceCover uri={h.mediaUrl} /></View> : <MemoryCover uri={h.mediaUrl} mediaType={h.mediaType} posterUri={h.mediaThumbnailUrl} style={s.thumb} small><DisplayMediaImage
                   uri={h.mediaUrl}
                   width={56}
                   height={56}
                   style={s.thumb}
                   alt={h.caption ?? 'Archived highlight'}
-                />}
+                /></MemoryCover>}
                 <View style={s.body}>
                   <Text style={s.rowTitle} numberOfLines={1}>{h.caption ?? 'Highlight'}</Text>
                   <Text style={s.rowNote} numberOfLines={1}>

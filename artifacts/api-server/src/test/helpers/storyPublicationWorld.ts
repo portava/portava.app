@@ -38,7 +38,7 @@ const SURROUNDINGS = `
  CREATE TABLE public.profiles(id uuid PRIMARY KEY,handle text,name text,avatar_url text,verified boolean,account_status text DEFAULT 'active');
  CREATE TABLE public.user_account_states(user_id uuid CONSTRAINT user_account_states_user_id_fkey REFERENCES public.profiles(id),state text,expires_at timestamptz);
  CREATE TABLE public.trips(id uuid PRIMARY KEY,owner_id uuid);
- CREATE TABLE public.trip_members(trip_id uuid,user_id uuid,role text,status text);
+ CREATE TABLE public.trip_members(trip_id uuid,user_id uuid,role text,status text,permissions jsonb);
  CREATE TABLE public.posts(id uuid PRIMARY KEY,author_id uuid,status text,deleted_at timestamptz,post_status text);
  CREATE TABLE public.post_media(post_id uuid,media_type text,storage_bucket text,storage_path text,processing_status text,moderation_status text);
  CREATE TABLE public.job_health(job_name text PRIMARY KEY,expected_interval_seconds integer,description text,enabled boolean,updated_at timestamptz);

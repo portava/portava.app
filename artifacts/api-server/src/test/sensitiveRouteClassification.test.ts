@@ -177,7 +177,7 @@ const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[
     "POST /admin/intel/safety-candidates/scan",
     "POST /admin/intel/safety-review",
     "GET /admin/moderation/reports",
-    "GET /admin/moderation/reports/:id/photos", "POST /admin/moderation/reports/:id/review",
+    "GET /admin/moderation/reports/:id/photos", "GET /admin/moderation/reports/:id/review-photos", "GET /appeals/:id/evidence", "GET /appeals/:id/photos", "POST /admin/moderation/reports/:id/review",
     "GET /admin/moderation/reports/:reportId/content/:type/:id/removal",
     "POST /admin/rent-a-buddy/services/:serviceId/approve",
     "POST /admin/rent-a-buddy/services/:serviceId/disable",
@@ -745,6 +745,7 @@ describe("D32-1 — the list is complete", () => {
       "POST /trips/:tripId/invite-link",
       "GET /trips/:tripId/invite-links",
       "PATCH /appeals/:id",
+      "POST /appeals/:id/restoration/close",
       "POST /appeals/:id/restoration/retry",
       "POST /events/:id/cohosts",
     ]) assert.ok(strict.includes(key), key);

@@ -231,6 +231,15 @@ function makeClient(userId: string, role = "user") {
       async _resolve(): Promise<any> {
         const t = this._table;
 
+        // What the traveller chose for their safety: kept, changed and read back like the table does it.
+        if (t === "rent_buddy_emergency_contacts_snapshot") {
+          const all = ((state as any).safetyChoices ??= []) as any[];
+          if (this._insertData !== null) { all.push({ id: `choice-${all.length + 1}`, ...this._insertData }); return { data: [all.at(-1)], error: null }; }
+          const mine = all.filter((row) => this._filters.every(([op, col, val]) => op !== "eq" || row[col] === val));
+          if (this._updateData !== null) for (const row of mine) Object.assign(row, this._updateData);
+          return { data: mine, error: null };
+        }
+
         // Handle inserts
         if (this._insertData !== null) {
           // If a per-table error override is armed, return the error and disarm it.
@@ -1065,6 +1074,24 @@ describe("new-buddy restrictions", () => {
     });
     assert.equal(r.status, 400);
     assert.equal(r.body.error, "invalid_location");
+  });
+
+  // The test above put the room into `city`, and only the city was looked at: the place the app sends went through.
+  it("looks at the meeting place that the app sends, not only at the city", async () => {
+    setupState();
+    const at = (meetupLocation: string) => {
+      observedInserts.length = 0;
+      return req("POST", "/api/rent-a-buddy/bookings", {
+        buddyId: BUDDY_PROF, bookingDate: new Date().toISOString().slice(0, 10), durationH: 1, city: "Tokyo", category: "city", meetupLocation,
+      });
+    };
+    const opened = () => observedInserts.filter((row) => row.table === "rent_buddy_bookings").length;
+    for (const place of ["My apartment, 3rd floor", "hotel room 12"]) {
+      const r = await at(place);
+      assert.deepEqual([r.status, r.body.error, opened()], [400, "invalid_location", 0], place);
+    }
+    const lobby = await at("Hotel lobby (your accommodation)");
+    assert.deepEqual([lobby.status, opened()], [201, 1], JSON.stringify(lobby.body));
   });
 
   it("blocks nightlife booking for new Buddy without approval", async () => {
@@ -5747,6 +5774,19 @@ describe("ordinary exact appointment checkout", () => {
     assert.equal(changed.status, 409);
     assert.equal(changed.body.error, "action_key_conflict");
     assert.equal(calls.length, before);
+  });
+  it("keeps the last word on the Safe Return check-in when a request is sent again after a lost reply", async () => {
+    setupOffer();
+    const path = "/api/rent-a-buddy/bookings", choices = () => ((state as any).safetyChoices ?? []).map((c: any) => [c.booking_id, c.user_id, c.safe_return_enabled]);
+    const opened = await req("POST", path, { ...body, safeReturnEnabled: true });
+    assert.equal(opened.status, 201, JSON.stringify(opened.body));
+    const id = opened.body.booking.id;
+    assert.deepEqual(choices(), [[id, USER_ID, true]]);
+    for (const [on, kept] of [[true, true], [false, false], [true, true]]) {
+      const again = await req("POST", path, { ...body, safeReturnEnabled: on });
+      assert.deepEqual([again.status, again.body.replayed, again.body.booking.id, again.body.safeReturnStored], [200, true, id, true]);
+      assert.deepEqual(choices(), [[id, USER_ID, kept]]);
+    }
   });
   it("binds the requested tip and beneficiary to the appointment receipt and retry key",async()=>{
     setupOffer();
