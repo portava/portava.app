@@ -268,17 +268,35 @@ describe("highlights: trip_only is decided by requireTripMember's rule, on both 
     assert.ok(!ids.has(H_PEND_PUBLIC), "a pending invitee's highlight is NOT in the trip page");
     assert.ok(!ids.has(H_RECORD_PUBLIC), "nor is one of somebody whose place is only a restored record");
 
-    // T2's owner holds no row; the fallback puts them in the crew. Nothing of
-    // theirs exists, but the page must not be the UNFILTERED page it used to be.
-    const r2 = await call(app, "GET", `/api/highlights/active?tripId=${T2}`, U.ACC);
+    // T2's owner holds no row; the fallback puts them in the crew, so they may ask,
+    // and the page is T2's and not the UNFILTERED page it used to be.
+    const r2 = await call(app, "GET", `/api/highlights/active?tripId=${T2}`, U.OWNER_NOROW);
     assert.equal(r2.status, 200);
-    assert.ok(!idsOf(r2.body.highlights).has(H_PEND_PUBLIC));
-
-    // A trip that does not exist has no crew: an EMPTY page, not everything.
-    const r3 = await call(app, "GET", `/api/highlights/active?tripId=40000000-0000-4000-8000-000000000000`, U.ACC);
-    assert.equal(r3.status, 200);
-    assert.deepEqual(r3.body.highlights, []);
+    assert.deepEqual([...idsOf(r2.body.highlights)].sort(), [H_TRIP, H_PUBLIC].sort());
   });
+
+  // The page of one trip says who is on it, so only its current crew gets it. T1 is OWNER's trip; T4 is OWNER_REMOVED_ROW's.
+  const MAY_ASK: Array<[keyof typeof U, string, boolean]> = [
+    ["OWNER", T1, true], ["ACC", T1, true], ["COHOST", T1, true], ["VIEWER", T1, true], ["OWNER_NOROW", T2, true],
+    ["PEND", T1, false], ["PENDCH", T1, false], ["LEGACY", T1, false], ["REMOVED", T1, false], ["RECORD", T1, false],
+    ["STRANGER", T1, false], ["OWNER_NOROW", T1, false], ["OWNER_REMOVED_ROW", T4, false],
+  ];
+  for (const [who, trip, may] of MAY_ASK) {
+    it(`GET /highlights/active?tripId= — ${who} ${may ? "gets" : "is refused"} the page of T${trip.slice(-1)}`, async () => {
+      const r = await call(app, "GET", `/api/highlights/active?tripId=${trip}`, U[who]);
+      if (may) {
+        assert.equal(r.status, 200);
+        assert.ok(idsOf(r.body.highlights).has(H_PUBLIC));
+        return;
+      }
+      // The refusal is the one for a trip that does not exist: it names nobody, and does not say that the trip is there.
+      const none = await call(app, "GET", `/api/highlights/active?tripId=40000000-0000-4000-8000-000000000000`, U[who]);
+      assert.deepEqual([r.status, r.body.error, r.body.highlights], [403, "not_member", undefined]);
+      assert.deepEqual(r, none);
+      // Without the filter the same public highlight is theirs to see as before.
+      assert.ok(idsOf((await call(app, "GET", "/api/highlights/active", U[who])).body.highlights).has(H_PUBLIC));
+    });
+  }
 });
 
 for (const failing of ["trip_members", "trips"] as const) {
