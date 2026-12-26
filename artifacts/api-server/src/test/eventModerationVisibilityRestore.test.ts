@@ -336,7 +336,7 @@ describe("B. PATCH /admin/events/:eventId/moderate — restore never widens", ()
 // ══════════════════════════════════════════════════════════════════════════════
 
 describe("C. an approved event appeal puts back the visibility a recorded hide found — and never guesses", () => {
-  const appeal = { id: APPEAL, appellant_id: HOST, target_type: "event", target_id: EVENT, resolution_note: "upheld", moderator_id: ADMIN };
+  const appeal = { id: APPEAL, appellant_id: HOST, target_type: "event", target_id: EVENT, resolution_note: "upheld", moderator_id: ADMIN, created_at: "2026-10-07T00:00:00.000Z" };
 
   it("RED before: a hidden FRIENDS-ONLY event is friends-only again, and the reversal is recorded `via: appeal` — the appeal left it hidden", async () => {
     const s = world("open", "invite_only");
@@ -412,7 +412,7 @@ describe("C. an approved event appeal puts back the visibility a recorded hide f
     const r: any = await resolveAppeal(client, appeal);
     assert.equal(r.ok, false);
     assert.equal(r.action, "noop");
-    assert.match(r.reason, /event restore failed: The event's visibility record could not be read/);
+    assert.match(r.reason, /event restore failed: .*event_activity_log\) could not be read/);
     assert.equal(ev(s).visibility, "invite_only");
   });
 });
@@ -493,7 +493,7 @@ describe("D. two events in one log — a restore reads only its own event's visi
     const s = twoEvents();
     const { client } = install(s);
     assert.equal((await moderateEvent(OTHER, "hide")).status, 200);
-    const r = await resolveAppeal(client, { id: APPEAL, appellant_id: HOST, target_type: "event", target_id: EVENT, resolution_note: "upheld", moderator_id: ADMIN });
+    const r = await resolveAppeal(client, { id: APPEAL, appellant_id: HOST, target_type: "event", target_id: EVENT, resolution_note: "upheld", moderator_id: ADMIN, created_at: "2026-10-07T00:00:00.000Z" });
     assert.deepEqual(r, { ok: true, action: "event_restored" });
     assert.deepEqual({ state: ev(s).state, visibility: ev(s).visibility }, { state: "open", visibility: "friends_only" });
     assert.equal(evA(s).visibility, "invite_only", "A's hide stands");

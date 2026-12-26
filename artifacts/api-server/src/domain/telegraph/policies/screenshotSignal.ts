@@ -182,7 +182,7 @@ export const SCREEN_CAPTURE_MENTIONS: readonly ScreenCaptureMention[] = [
     text: "One image whose provenance is `screenshot`. §25 names this exactly: a downloaded screenshot must not become experienced content. The paired control is the same signal with provenance `camera`, which must be eligible — so the gate is reading provenance and not counting media.",
     tree: "server",
     why: "Memory-certification fixture text describing a provenance case.",
-  },
+  }, { text: "the screenshot of a ticket for a transfer", tree: "server", why: "The English of a Vietnamese phrase in the word list for ticket scams (lib/policyWords.ts): what a scammer offers to send." },
 ];
 
 // ── Wave 5 (census-telegraph T408, 2026-10-17): an ALLOWLIST of approved copy ──

@@ -13,7 +13,7 @@ import type { LocationPrivacyMode } from "./postSchemas.js";
 
 type Log = { warn?: (o: object, m: string) => void; error?: (o: object, m: string) => void };
 type Refusal = { code: ApiErrorCode; message: string };
-interface OwnPost { id: string; author_id: string; post_status: string | null; visibility: string; trip_id?: string | null; content?: string | null }
+interface OwnPost { id: string; author_id: string; post_status: string | null; visibility: string; trip_id?: string | null; content?: string | null; created_at?: string }
 
 const UNDER_REVIEW = "This post is under review. It goes out only if it is approved.";
 const UNDER_REVIEW_AGAIN = "This post was under review when you cancelled it, so it is under review again. It goes out only if it is approved.";
@@ -21,6 +21,7 @@ const UNDER_REVIEW_NOT_CANCELLED = "This post is under review, so it can't be ca
 const NOT_WAITING = "This post is not waiting to go out, so it cannot be published here.";
 const ALREADY_OUT = "This post is already out. You can edit or delete it on your profile.";
 const CHANGED_MEANWHILE = "This post has changed in the meantime. Look at the list again.";
+export const TAKEN_DOWN_MESSAGE = "A moderator took this post down, so you can't put it back yourself. You can appeal the decision.";
 const NOT_CHECKED = "We could not check whether this post may go out. Nothing was changed. Please try again.";
 
 /** It goes out by itself, for a place or a time. */
@@ -87,6 +88,12 @@ export function modeOfWaitingAgain(before: string | null, status: string): Locat
   return status !== "canceled" || named ? "delayed_until_exit" : (before as LocationPrivacyMode);
 }
 
+/**
+ * A cancelled post that is posted again is a new post for whoever reads it: lists
+ * go by its date, and one from weeks ago would come up where nobody looks.
+ */
+export const datePostedAgain = (status: string, nowMs: number): { created_at?: string } => (status === "canceled" ? { created_at: new Date(nowMs).toISOString() } : {});
+
 // ── the copy in the passport ──────────────────────────────────────────────────
 //
 // It has an audience of its own, which its owner may have made smaller than the
@@ -114,14 +121,14 @@ export async function withdrawPassportCopy(db: SupabaseClient, post: OwnPost, lo
   return !failed;
 }
 
-/** The copy as it was before it was withdrawn, for nobody who may not see the post, and with its text as it is now. */
+/** The copy as it was before it was withdrawn, for nobody who may not see the post, and with the post's text and date as they are now. */
 export async function returnPassportCopy(db: SupabaseClient, post: OwnPost, log: Log): Promise<void> {
   const { data, error } = await db.from("delayed_post_location_events").select("metadata")
     .eq("post_id", post.id).eq("event_type", NOTE).not("metadata->passport_copy", "is", null).order("created_at", { ascending: false }).limit(1);
   const held = (data?.[0]?.metadata ?? null) as { passport_copy?: string | null; audience?: string } | null;
   if (error || !held?.passport_copy) { if (error) log.warn?.({ err: error, postId: post.id }, "the passport's copy of a post stays private: its audience could not be read"); return; }
   const visibility = held.passport_copy === held.audience ? post.visibility : shared(held.passport_copy, post.visibility);
-  const back = await db.from("passport_postcards").update({ visibility: visibility as never, ...(post.content === undefined ? {} : { caption: post.content }) })
+  const back = await db.from("passport_postcards").update({ visibility: visibility as never, ...(post.content === undefined ? {} : { caption: post.content }), ...(post.created_at === undefined ? {} : { created_at: post.created_at }) })
     .eq("post_id", post.id).eq("user_id", post.author_id).eq("visibility", "private");
   // Done once. Afterwards the owner's own choice for the copy counts.
   const failed = back.error ?? (await note(db, post, { passport_copy: "", audience: post.visibility })).error;

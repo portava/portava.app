@@ -30,7 +30,8 @@ const ROWS: Record<string, Record<string, unknown>[]> = {
   posts_comments: [{ id: ID(4), post_id: ID(2), user_id: ID(1), body: "the reported comment text", created_at: "2026-10-05T10:00:00.000Z", deleted_at: null }],
   messages: [{ id: ID(5), thread_id: ID(9), sender_id: ID(1), body: "the reported message text", created_at: "2026-10-05T10:00:00.000Z", deleted_at: null }],
   events: [{ id: ID(6), host_id: ID(1), title: "Night market crawl", starts_at: "2026-10-07T18:00:00.000Z", city: "Da Nang", state: "published" }],
-  reviews: [{ id: ID(7), reviewer_id: ID(1), entity_type: "buddy", entity_id: ID(8), rating: 1, body: "the reported review text", state: "published" }],
+  reviews: [{ id: ID(7), reviewer_id: ID(1), entity_type: "buddy", entity_id: ID(8), rating: 1, body: "the reported review text", state: "published",
+    photos: [`post-media/${ID(1)}/1790000000001.jpg`, `post-media/${ID(1)}/1790000000002.jpg`] }],
   rent_buddy_profiles: [{ id: ID(8), user_id: ID(1), display_name: "Nadia", tagline: "Local food guide", status: "active" }],
   media_assets: [{ id: ID(10), owner_user_id: ID(1), media_type: "photo", caption: "the reported caption", moderation_status: "approved" }],
   places: [{ id: ID(11), name: "Han Market", address: "119 Tran Phu, Da Nang" }],
@@ -56,11 +57,14 @@ function fakeClient(failing: ReadonlySet<string> = new Set()) {
   return {
     from(table: string) {
       return {
-        select() {
+        select(columns: string) {
+          const asked = columns.split(", ");
           return {
             async in(col: string, ids: string[]) {
               if (failing.has(table)) return { data: null, error: { message: `${table} unavailable`, code: "XX000" } };
-              return { data: (ROWS[table] ?? []).filter((r) => ids.includes(String(r[col]))), error: null };
+              // Only what the reader asked for, as the database answers: a column it forgets is not in the contract either.
+              const rows = (ROWS[table] ?? []).filter((r) => ids.includes(String(r[col])));
+              return { data: rows.map((r) => Object.fromEntries(asked.map((c) => [c, r[c]]))), error: null };
             },
           };
         },

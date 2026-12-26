@@ -201,7 +201,7 @@ describe("the buttons of a post that is not out yet", { skip: PRESSED_SKIP_REASO
   });
 
   it("a review that begins while the author presses is kept too", async () => {
-    for (const [method, path, body] of [["POST", NOW, undefined], ["PATCH", "location-privacy", { locationPrivacyMode: "none" }], ["POST", "cancel-delayed-publish", undefined]] as const) {
+    for (const [method, path, body] of [["POST", NOW, undefined], ["PATCH", "location-privacy", { locationPrivacyMode: "none" }], ["PATCH", "location-privacy", { makePrivate: true }], ["POST", "cancel-delayed-publish", undefined]] as const) {
       const id = await waiting();
       await whenWriting("posts", async () => { await review(id); }, () => refused(method, `/posts/${id}/${path}`, body, /has changed in the meantime/));
       assert.equal(await state(id), "pending_safety_review", path);
@@ -310,6 +310,21 @@ describe("the buttons of a post that is not out yet", { skip: PRESSED_SKIP_REASO
     await leaves(id);
     assert.deepEqual([await state(id), (await copy(id)).visibility], ["published", "public"]);
     assert.deepEqual(await seenBy(stranger, id), ["post", "profile", "passport"]);
+  });
+
+  it("a post that is posted again is a new one in the lists; one that has only waited keeps its date", async () => {
+    const old = await canceled(), waited = await waiting(), between = await waiting();
+    const age = (id: string, days: number) => db.exec(`UPDATE public.posts SET created_at = now() - interval '${days} days' WHERE id = ${lit(id)}; UPDATE public.passport_postcards SET created_at = now() - interval '${days} days' WHERE post_id = ${lit(id)}`);
+    await age(old, 30); await age(waited, 20); await age(between, 10);
+    for (const id of [waited, between, old]) await done("POST", `/posts/${id}/${NOW}`);
+    const order = (body: any) => (body.posts ?? body.items ?? body.postcards).map((p: any) => p.postId ?? p.id);
+    assert.deepEqual(order((await ask(stranger, "GET", "/posts?feed=global")).body), [old, between, waited]);
+    assert.deepEqual(order((await ask(stranger, "GET", `/users/${author.handle}/passport/postcards`)).body), [old, between, waited]);
+    const again = await canceled();
+    await age(again, 5);
+    await done("PATCH", `/posts/${again}/location-privacy`, { locationPrivacyMode: "delayed_until_exit" });
+    await leaves(again);
+    assert.equal(order((await ask(stranger, "GET", "/posts?feed=global")).body)[0], again);
   });
 
   it("a place that was not to be named is not named when it waits again", async () => {

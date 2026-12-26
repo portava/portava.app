@@ -22,7 +22,7 @@ import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError, isAcceptedTripMember } from "../lib/http.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
 import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js"; import { readEventViewAccess } from "../lib/eventViewAccess.js"; import { gemRefusal, GEM_DOOR_COLUMNS } from "../services/hiddenGems/gemDoor.js";
-import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
+import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js"; import { acceptedCrewOfTrip } from "../services/memory/memoryReadPolicy.js";
 import {
   stampEntity,
   unstampEntity,
@@ -455,7 +455,7 @@ async function verifyBuddyProfileStampAccess(
  *  - "only_me"    → deny for non-owner
  *  - "public"     → allow (+ block check)
  *  - "friends_only" → mutual follow required
- *  - "trip_crew"  → accepted trip member required
+ *  - "trip_crew"  → viewer and owner on the crew of its trip (acceptedCrewOfTrip)
  *  - "circle_only" → circle membership required
  *  - "custom"     → must be in allowed_user_ids, not in hidden_user_ids
  */
@@ -518,10 +518,10 @@ async function verifyMemoryStampAccess(
 
   if (vis === "trip_crew") {
     if (!mem.trip_id) { sendError(res, "not_found", "Memory not found"); return false; }
-    const { data: member } = await sc
-      .from("trip_members").select("user_id")
-      .eq("trip_id", mem.trip_id).eq("status", "accepted").eq("user_id", viewerId).maybeSingle();
-    if (!member) { sendError(res, "not_found", "Memory not found"); return false; }
+    // The crew the page of the memory asks: the viewer and the owner are both on it,
+    // and the record of an ended trip is no crew. Unreadable: not found, as there.
+    const crew = await acceptedCrewOfTrip(sc, mem.trip_id);
+    if (!crew.ok || !crew.ids.has(viewerId) || !crew.ids.has(ownerId)) { sendError(res, "not_found", "Memory not found"); return false; }
     return true;
   }
 

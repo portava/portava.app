@@ -98,7 +98,7 @@ export async function tellMentioned(
 export async function afterRelease(sc: SupabaseClient, postId: string, log: Log): Promise<void> {
   try {
     const [found, cards, links] = await Promise.all([
-      sc.from("posts").select("id, author_id, status, post_status, visibility, content, location_city, location_country, postcard_draft_state" as never).eq("id", postId).maybeSingle(),
+      sc.from("posts").select("id, author_id, status, post_status, visibility, content, created_at, location_city, location_country, postcard_draft_state" as never).eq("id", postId).maybeSingle(),
       sc.from("passport_postcards").select("id, stamp_eligible, stamp_revoked").eq("post_id", postId).maybeSingle(),
       sc.from("post_entity_mentions").select("start_char, end_char").eq("post_id", postId),
     ]);

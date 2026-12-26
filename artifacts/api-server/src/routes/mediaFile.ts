@@ -9,7 +9,7 @@ import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
 import { appStorageUrlInfo } from "../lib/mediaUrl.js";
-import { authorizeMediaAccess, mediaAccessDeadline } from "../lib/mediaAccess.js";
+import { authorizeMediaAccess, authorizeReviewPhoto, mediaAccessDeadline } from "../lib/mediaAccess.js"; import { REVIEW_PHOTOS, reviewPhotoFile } from "../lib/reviewPhotos.js";
 
 import { deliverPrivateMedia } from "../lib/media/privateMediaDelivery.js";
 import { requireMediaViewer, establishMediaBrowserSession, clearMediaBrowserSession } from "../lib/media/mediaBrowserSession.js";
@@ -144,13 +144,13 @@ router.get(
       return;
     }
 
-    const bucket = String(req.params.bucket ?? "");
+    let bucket = String(req.params.bucket ?? "");
     // Express 5 named wildcard: *path arrives as an array of segments.
     const rawPath = (req.params as any).path;
-    const path = (
+    let path = (
       Array.isArray(rawPath) ? rawPath.join("/") : String(rawPath ?? "")
-    ).replace(/^\/+/, "");
-
+    ).replace(/^\/+/, ""); const ofReview = bucket === REVIEW_PHOTOS ? await reviewPhotoFile(sc, user.id, path) : null; // its address names the review and not the file, which would name the author
+    if (ofReview === "unreadable") { sendError(res, "degraded_unavailable", "This photo could not be read right now. Please try again."); return; } if (ofReview === "not_found") { sendError(res, "not_found", "Photo not found"); return; } if (ofReview) ({ bucket, path } = ofReview);
     if (!ALLOWED_BUCKETS.has(bucket) || !path || path.includes("..")) {
       sendError(res, "invalid_payload", "Invalid media reference");
       return;
@@ -180,7 +180,7 @@ router.get(
       }
     }
 
-    await deliverPrivateMedia(req, res, sc, user.id, bucket, path, transform, {
+    await deliverPrivateMedia(req, res, sc, user.id, bucket, path, transform, { ...(ofReview ? { authorize: authorizeReviewPhoto } : {}),
       onAuthorized: async () => {
         if (!await isHeaderPrivate(sc, path, user.id)) return true;
         if (!res.destroyed) res.redirect(302, GENERIC_COVER_URL);
