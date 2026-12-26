@@ -42,6 +42,8 @@ interface Props {
   currentUserId: string;
   /** The screen's shared plan read; without it the card reads the plan itself. */
   loadPlans?: SharedPlanRead;
+  /** The trip is public and shown in Discover, so search gives the names of its plans to strangers (foundInSearch). */
+  foundInSearch?: boolean;
   /** Test seams. */
   load?: typeof readOwnPlanScopes;
   setScope?: typeof setPlanItemPrivacyScope;
@@ -125,7 +127,7 @@ export function TripPlanPrivacyCard(props: Props) {
   return <ViewerPlanPrivacy key={view} view={view} {...props} />;
 }
 
-function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = readOwnPlanScopes, setScope = setPlanItemPrivacyScope }: Props & { view: string }) {
+function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, foundInSearch = false, load = readOwnPlanScopes, setScope = setPlanItemPrivacyScope }: Props & { view: string }) {
   const [read, setRead] = useState<ApiRead<OwnPlanItem[]> | undefined>(undefined);
   const [changes, setChanges] = useState<Record<string, Change>>({});
   const [open, setOpen] = useState(() => openIn(view));
@@ -241,6 +243,9 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
         <Eye size={14} color={color.deep} />
         <View style={{ flex: 1 }}>
           <Text style={s.title}>Who can see your plans</Text>
+          {foundInSearch ? (
+            <Text style={s.detail}>This trip is shown in Discover. Other travelers can find the names of plans marked &quot;Trip crew&quot; or &quot;Public&quot; in search.</Text>
+          ) : null}
           {unconfirmed ? (
             <Text accessibilityRole="alert" style={[s.detail, { color: color.signalStrong }]}>
               {settling && !lastLost ? 'We could not confirm an earlier change.' : 'We could not confirm your change.'} {settling

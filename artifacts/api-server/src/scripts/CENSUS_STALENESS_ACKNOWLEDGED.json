@@ -3,6 +3,7 @@
   "acknowledged": [
     {
       "census": "census-passport.md",
+      "review20261226TripShown": "The Plans screen asks before one tap makes a trip public, and says that Discover and search then show it with the names of its plans. What is written afterwards, the other three choices, the overlap and the Connect button are unchanged. No verdict moves.",
       "review20261223DiscoveryCentre": "Provider and ranking caches distinguish explicit centres rounded to two decimals and geocoded cities. Only the coarse centre goes to the provider and shared cache. The live rank fixture uses its own coordinates. Guest counts apply existing place moderation on each read. No ranking formula, tracking event, passport or layover rule changed. Hosted route results pending.",
       "review20261218Chip": "1c60bd725 uses a paired thumbnail only on exact definition URL equality and retries the full art before the placeholder. Stamp verification, display rules and detail art are unchanged.",
       "review20261218Navigation": "7bf51e2bb and 38b5d1ac6 name navigation, dismissal and icon controls. The public traveler status dismiss target is separate from the backdrop. No change to data sources, profile visibility, route eligibility or write permissions.",
@@ -180,7 +181,7 @@
         "artifacts/api-server/src/test/passportStampTypeVocabulary.test.ts": "f6b97dbdbe6f12fd067c9c33fd488e45ed352162",
         "travel-buddy-standalone/src/components/passport/PassportStampCollection.tsx": "4be551aabec76ce192b17b4d8e5e3482a27c5115",
         "artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts": "181b5787c8c5c438f8c9b425f765f1d105323bfe",
-        "travel-buddy-standalone/src/features/passport/PlansScreen.tsx": "9fe002794c5340954adec6c397dbc73b27727f7a",
+        "travel-buddy-standalone/src/features/passport/PlansScreen.tsx": "198cf779ceb2fa85d098714e5d3fc16b13fa4621",
         "artifacts/api-server/src/test/passportJourneyEventsRecommendations.test.ts": "c017a65e7672b9d6ac485cb141cd809f2f215655",
         "travel-buddy-standalone/src/features/passport/usePassportWorld.ts": "ab8296a9704bb94163ccd6636b520d61d6d1b507",
         "travel-buddy-standalone/src/features/passport/useTravelIdentity.ts": "88514d3b9f5c24ab5693c9a9cab5ac18edca5ee2",
@@ -230,6 +231,7 @@
     {
       "review20261222BookingFinance": "Registers accounting, refund and administrator decision tests. Discovery behavior is unchanged.",
       "census": "census-discovery.md",
+      "review20261226TripShown": "The recording of the search answers was made again: the account of an owner is read with its bans and suspensions, and a trip's future dates follow the guard of the trip page. All 41 recorded statuses and bodies are the same. No grade moves.",
       "review20261223GemVisibility": "Chat 15 through 98b50c471 applies gem visibility to media and wall references, uses the permitted location for distance, and adds checks for admin decisions. SQL fixtures for approximate points and admin levels are proposals only. No hosted or device verdict was inferred from these changes.",
       "review20261223DiscoveryCentre": "Provider and ranking caches distinguish explicit centres rounded to two decimals and geocoded cities. Only the coarse centre goes to the provider and shared cache. The live rank fixture uses its own coordinates. Guest counts apply existing place moderation on each read. No ranking formula, tracking event, passport or layover rule changed. Hosted route results pending.",
       "review20261218CaptureFence": "8dda17b4c The only package change adds fast-check 4.10.2 for generated payment schedules. Discovery entry points are unchanged.",
@@ -1047,7 +1049,7 @@
         "artifacts/api-server/src/test/discoveryTrailProvenance.test.ts": "c0770e39a0926a820b88457e914d79e906fae8ad",
         "artifacts/api-server/src/test/discoveryPlaceWriteBoundary.test.ts": "16d62760230f906c459fea9a79ef26a6c9e1214f",
         "artifacts/api-server/src/services/tagging/TaggingService.ts": "395ad96b0a1ec527ab1d52b137e73b44f703d6cb",
-        "artifacts/api-server/src/test/fixtures/searchPlatformGolden.json": "1654c81bc8b6ec654fb41f76559816ff12785e84",
+        "artifacts/api-server/src/test/fixtures/searchPlatformGolden.json": "1e95fa03b4173386584a95787b494c5d0108780e",
         "artifacts/api-server/src/services/hiddenGems/HiddenGemContributionService.ts": "f45722ea782c4f77817e6b9f42b0cd0eab42d21c"
       },
       "review20261216ChatSuggestions": "Connected settings now reset at viewer changes. This changes chat preference display and confirmation only. Ranking, creator credit and catalog access are unchanged. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -4136,6 +4138,7 @@
       "review20261223Decisions": "Open-air places now require a current review if previously reviewed and are refused when unavailable. The old Telegraph GET only reads stored suggestions. Rehearsal changes await hosted coverage. No release verdict changes.",
       "review20261223CompassCredit": "The isolated proposal and its concurrency test cover only Compass outcomes and ranking preferences. Neither changes Trip Detail, trip membership, the itinerary or private bookmarks. The default-off outcome adapter can call the proposal when explicitly enabled. The new HTTP fixture checks both sides and retains the private bookmark. No numbered migration or trip behavior changed.",
       "census": "census-trips.md",
+      "review20261226TripShown": "The trip page tells the plan privacy card whether the trip is shown in Discover, and the card then says that other travelers can find the names of plans. The scopes, the reads and the writes are unchanged. With the absence guard on, search also withholds the dates of a trip that has not begun, as the trip page does. No verdict moves.",
       "review20261223InvitationRestart": "The invitation API child and continuity HTTP suite use the same installed Trips and Requests handlers in separate test processes. Only disposable CI fixtures change. Production caller paths, response shapes and census verdicts are unchanged.",
       "review20261223CompassLocks": "The new disposable 4367 database suite exercises Compass circle membership and preference locks, reapply and rollback. It does not change trip membership, policy or application behavior.",
       "review20261223SafeReturnReceipt": "The unnumbered receipt command and rollback run only in the disposable replacement suite. No production caller, flag, trip read or safety permission changed. The safety ownership and consent findings remain unchanged.",
@@ -5567,7 +5570,7 @@
         "artifacts/api-server/src/services/safeReturn/SafeReturnService.ts": "dde814dcf56c52a441277eb9add59feea584933b",
         "artifacts/api-server/src/test/db/notificationDispatch.db.test.ts": "6ce67fb039fa6779a032f87af1a821172fe6ac8a",
         "artifacts/api-server/src/lib/pushWithRetry.ts": "b575b74e8e428f9ada7d03fefae1e9ed9f3cd881",
-        "travel-buddy-standalone/app/trip/[id].tsx": "e9c1ceb8646fec942793db3cf9c884184a0a1d35",
+        "travel-buddy-standalone/app/trip/[id].tsx": "57998147d44b7914a853e8a832dec2c72e6be7dd",
         "travel-buddy-standalone/app/trip/__tests__/TripDetail.scrollArchitecture.component.test.tsx": "09846aab7fd4430bdfacbbefe87b8da7e7845a3d",
         "artifacts/api-server/src/routes/compass.ts": "ec61560b49a472effae857ed6297685a4866b5df",
         "travel-buddy-standalone/src/components/TripPage.tsx": "c204aa3145b733aef02f2e7424aef4c5ee5b7c18",
@@ -6341,6 +6344,7 @@
     },
     {
       "census": "census-input-intelligence.md",
+      "review20261226TripShown": "The recording of the search answers was made again: the account of an owner is read with its bans and suspensions, and a trip's future dates follow the guard of the trip page. All 41 recorded statuses and bodies are the same. No verdict moves.",
       "review20261223MeetupAndShare": "The share confirmation tests distinguish a retry after a lost answer from a second intended send. They do not establish hosted delivery or change the input inventory.",
       "review20261218ChatActions": "724e9f43 adds names and button roles to existing chat controls. Mounted cases open the sheets and invoke removal and navigation. Message input, meetup eligibility and trip membership are unchanged.",
       "review20261218VenueAccess": "a0d8be1c6 makes recipient responses private and non-cacheable, avoids stamping checked-in notices, checks current access before sharing and labels the freshness of a coarse area. Local share, presence and venue tests passed. Hosted and device checks remain open.",
@@ -6785,7 +6789,7 @@
         "travel-buddy-standalone/src/platform/input-assistance/creation/duplicateDetection.ts": "d87a1715a6d7390d14fe6ff77d6b2923fcac7c5f",
         "artifacts/api-server/src/lib/countryCodes.ts": "82c5a2f82642cc15a187dcbde02bc5ca8a4b3883",
         "travel-buddy-standalone/src/platform/input-assistance/services/__tests__/localRecentsBlock.component.test.ts": "1a446c6fa1d10eec36f38910c440b189a211d280",
-        "artifacts/api-server/src/test/fixtures/searchPlatformGolden.json": "1654c81bc8b6ec654fb41f76559816ff12785e84"
+        "artifacts/api-server/src/test/fixtures/searchPlatformGolden.json": "1e95fa03b4173386584a95787b494c5d0108780e"
       },
       "review20261216ChatSuggestions": "G320 still reports send results, regardless of AI availability. The picker uses authorized trip titles, and the composer supplies a confirmed message ID. No new free text collection. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217ClockAndWithdrawal": "The existing zone formatter map now bounds successful and unavailable zones together. Trip labels consume its parts without caching typed text, labels or instants. The message screen only forwards the status loading flag to the cancellation control. No change to suggestions, clipboard handling or user consent.",
@@ -7992,6 +7996,7 @@
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",
       "census": "census-layover.md",
+      "review20261226TripShown": "The trip page passes one more value to the plan privacy card. The layover cards, their order and their reads are unchanged. No verdict moves.",
       "review20261223PlanEdit": "An interrupted edit lives only in one focused trip read scope. Restoring requires a fresh editable version for the same person and item. Denials, removal, navigation and account changes discard it. The added type describes the form fields and creates no disk storage, grant or layover route.",
       "review20261223DiscoveryCentre": "Provider and ranking caches distinguish explicit centres rounded to two decimals and geocoded cities. Only the coarse centre goes to the provider and shared cache. The live rank fixture uses its own coordinates. Guest counts apply existing place moderation on each read. No ranking formula, tracking event, passport or layover rule changed. Hosted route results pending.",
       "review20261223RefreshAndShare": "The trip page adds a delayed refresh notice only. Layover routing and eligibility are unchanged.",
@@ -8588,7 +8593,7 @@
         "artifacts/api-server/src/lib/safeReturnScheduler.ts": "8650014e77927a9068fd3dfe248028354f8f022d",
         "travel-buddy-standalone/app/(tabs)/passport.tsx": "1aa32a7689754e9df91b6729804626a1aafcc559",
         "travel-buddy-standalone/app/gems/__tests__/submit.zeroStateActions.component.test.tsx": "8991a7ad0dd1ede6aae2fcb7ebb390996f3a784a",
-        "travel-buddy-standalone/app/trip/[id].tsx": "e9c1ceb8646fec942793db3cf9c884184a0a1d35",
+        "travel-buddy-standalone/app/trip/[id].tsx": "57998147d44b7914a853e8a832dec2c72e6be7dd",
         "artifacts/api-server/src/routes/compass.ts": "ec61560b49a472effae857ed6297685a4866b5df",
         "artifacts/api-server/src/routes/discovery.ts": "b99aaad96bb6443b88c90e574ecba99ce7bc844a",
         "artifacts/api-server/src/services/layover/replay/layoverEngineRunFormat.ts": "8fdf69e77325977f46ac838f1ef60960447156f7",
