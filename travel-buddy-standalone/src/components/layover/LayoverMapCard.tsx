@@ -79,7 +79,7 @@ import type {
   PlanStop, MapBudgetChips,
   PublicAirport,
 } from '../../services/layover.ts';
-import { fmtClock, fmtDur } from './layoverFormat.ts'; import { STOP_NOT_ON_OFFER, describeEnvelope, type EnvelopeGate } from './layoverEnvelopeFacts.ts'; import type { CrewmateShare } from '../../services/layoverCrewLocationContract.ts'; // census-layover L124
+import { airportHourWords, fmtClock, fmtDur, returnStateWords } from './layoverFormat.ts'; import { STOP_NOT_ON_OFFER, describeEnvelope, type EnvelopeGate } from './layoverEnvelopeFacts.ts'; import type { CrewmateShare } from '../../services/layoverCrewLocationContract.ts'; // census-layover L124
 // §16 — the ONE staleness rule on this client, mirroring the server's own
 // (`LayoverDegradedService.bundleFreshness`) including the `>=` boundary and
 // the fail-closed `known: false`. A second rule here (`Date.parse(staleAfter)
@@ -484,7 +484,7 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
             <Clock size={14} color={color.mute} />
             <Text style={styles.sheetLabel}>
               {airportReturn?.returnState
-                ? airportReturn.returnState.replace(/_/g, ' ')
+                ? returnStateWords(airportReturn.returnState)
                 : 'Your return'}
             </Text>
           </View>
@@ -532,12 +532,13 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
         </View>
       ) : null}
 
-      {/* Place detail sheet — shown when a STOP pin is tapped */}
+      {/* Place detail sheet, shown when a STOP pin is tapped. A stop belongs to this layover and is no place of the app's
+          list: its id can be neither bookmarked nor put into a trip, and it is in the plan already. */}
       <PlaceDetailSheet
         place={selectedPlace}
         visible={placeSheetVisible}
         onClose={() => setPlaceSheetVisible(false)}
-        onAddToPlan={() => setPlaceSheetVisible(false)}
+        saveId={null}
       />
     </View>
   );
@@ -576,7 +577,7 @@ const styles = StyleSheet.create({
   envelopeScale:   { ...t.small, color: color.faint },
   envelopeCaveat:  { ...t.small, color: color.mute },
   staleBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: color.haze, borderRadius: radius.sm, paddingVertical: 4, paddingHorizontal: space.sm },
-  staleText:  { ...t.small, color: color.ink },
+  staleText:  { ...t.small, color: color.ink, flexShrink: 1 },
   bands:      { gap: 6 },
   bandRow:    { borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze, padding: space.sm, gap: 2 },
   bandRowBlocked: { borderColor: color.signalDim, backgroundColor: 'rgba(255,77,46,0.06)' },
@@ -715,7 +716,7 @@ function LayoverMapCardCached({ cached, cachedReturn, nowMs }: LayoverMapCardCac
           <Plane size={13} color={color.signalDim} />
           <Text style={styles.routeReturnText} testID={cachedReturn ? 'layover-map-offline-return-deadline' : 'layover-map-offline-return-unsaved'}>
             {cachedReturn
-              ? `Back at ${a.iataCode} by ${cachedReturn.hardReturnLocal ?? fmtClock(cachedReturn.hardReturnTime, a.timezone)} — last certified, not live`
+              ? `Back at ${a.iataCode} by ${cachedReturn.hardReturnLocal ? airportHourWords(cachedReturn.hardReturnLocal) : fmtClock(cachedReturn.hardReturnTime, a.timezone)} — last certified, not live`
               : `Back at ${a.iataCode} — no return time was saved on this phone.`}
           </Text>
         </View>

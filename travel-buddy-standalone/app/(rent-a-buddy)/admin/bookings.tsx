@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, FlatList, Pressable, Modal, TextInput,
   StyleSheet, ActivityIndicator, RefreshControl, ScrollView,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, DollarSign, AlertTriangle } from 'lucide-react-native';
@@ -139,7 +139,7 @@ export default function AdminBookingsScreen() {
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={({ pressed }) => pressed && { opacity: 0.6 }}
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={({ pressed }) => pressed && { opacity: 0.6 }}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
@@ -150,7 +150,7 @@ export default function AdminBookingsScreen() {
         <Text style={styles.count}>{total}</Text>
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsInner}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsInner}>
         {STATUS_FILTERS.map((f) => (
           <Pressable key={f} style={[styles.tab, statusFilter === f && styles.tabActive]} onPress={() => setStatusFilter(f)}>
             <Text style={[styles.tabText, statusFilter === f && styles.tabTextActive]}>{f.replace('_', ' ')}</Text>
@@ -201,7 +201,7 @@ export default function AdminBookingsScreen() {
       {loading ? (
         <View style={styles.center}><ActivityIndicator color={color.signal} /></View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={items}
           keyExtractor={(i) => i.id}
           renderItem={({ item }) => <BookingRow item={item} onPress={() => setSelected(item)} />}
@@ -220,7 +220,7 @@ export default function AdminBookingsScreen() {
             {selected && (
               <>
                 <Text style={modal.title}>Booking Detail</Text>
-                <ScrollView showsVerticalScrollIndicator={false}>
+                <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets showsVerticalScrollIndicator={false}>
                   <Text style={detail.label}>BOOKING ID</Text>
                   <Text style={detail.value}>{selected.id}</Text>
                   <Text style={detail.label}>STATUS</Text>
@@ -257,7 +257,7 @@ export default function AdminBookingsScreen() {
                       <Text style={detail.threadBtnText}>View Booking Thread →</Text>
                     </Pressable>
                   )}
-                </ScrollView>
+                </FormScrollView>
                 <Pressable style={modal.closeBtn} onPress={() => setSelected(null)}>
                   <Text style={modal.closeBtnText}>Close</Text>
                 </Pressable>
@@ -276,7 +276,7 @@ const styles = StyleSheet.create({
   stamp: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 2 },
   title: { ...t.heading, color: color.ink },
   count: { ...t.stamp, color: color.mute },
-  tabs: { borderBottomWidth: 1, borderColor: color.haze },
+  tabs: { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1, borderColor: color.haze },
   tabsInner: { paddingHorizontal: space.lg, gap: space.sm, paddingVertical: space.sm },
   tab: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
   tabActive: { backgroundColor: color.ink, borderColor: color.ink },
@@ -286,7 +286,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { ...t.body, color: color.mute, textAlign: 'center', paddingVertical: space.xxl },
   cityRow: { flexDirection: 'row', gap: 6, paddingHorizontal: space.lg, paddingVertical: space.sm, borderBottomWidth: 1, borderColor: color.haze },
-  cityInput: { backgroundColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 8, ...t.body, color: color.ink },
+  cityInput: { backgroundColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 8, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
 });
 
 const row = StyleSheet.create({

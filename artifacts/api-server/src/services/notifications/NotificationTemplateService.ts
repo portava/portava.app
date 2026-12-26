@@ -921,7 +921,7 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'admin',
     defaultPriority: 'urgent',
     defaultChannels: ['in_app', 'push'],
-    title: ({ subject }) => subject ?? 'Account notice from Portava',
+    title: ({ subject }) => subject ?? 'Account notice from Rumazi',
     body: ({ body }) => body ?? 'Please review your account settings.',
   }),
   tpl({
@@ -937,7 +937,7 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'admin',
     defaultPriority: 'normal',
     defaultChannels: ['in_app'],
-    title: () => 'Portava update',
+    title: () => 'Rumazi update',
     body: ({ message }) => message ?? 'New features and improvements are available.',
   }),
 
@@ -1161,7 +1161,7 @@ export const TEMPLATES: NotificationTemplate[] = [
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
     title: () => "100 Stamps! ✨",
-    body: () => "You've earned 100 Stamps on Portava. Keep exploring!",
+    body: () => "You've earned 100 Stamps on Rumazi. Keep exploring!",
     actionUrl: () => '/passport',
   }),
   tpl({
@@ -1170,7 +1170,7 @@ export const TEMPLATES: NotificationTemplate[] = [
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
     title: () => "1,000 Stamps! 🎉",
-    body: () => "Incredible — you've earned 1,000 Stamps on Portava!",
+    body: () => "Incredible — you've earned 1,000 Stamps on Rumazi!",
     actionUrl: () => '/passport',
   }),
   tpl({
@@ -1179,7 +1179,7 @@ export const TEMPLATES: NotificationTemplate[] = [
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
     title: () => "10,000 Stamps! 🌏",
-    body: () => "You're a legend — 10,000 Stamps earned on Portava!",
+    body: () => "You're a legend — 10,000 Stamps earned on Rumazi!",
     actionUrl: () => '/passport',
   }),
 
@@ -1189,7 +1189,7 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'admin',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => '🌟 Your post was selected as Featured by Portava!',
+    title: () => '🌟 Your post was selected as Featured by Rumazi!',
     body: ({ categoryLabel }) => categoryLabel
       ? `Your post has been selected for "${categoryLabel}". Tap to grant permission to go live.`
       : 'Your post has been selected to be featured. Tap to grant permission.',
@@ -1202,8 +1202,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     defaultChannels: ['in_app', 'push'],
     title: () => '🎉 Your featured post is now live!',
     body: ({ categoryLabel }) => categoryLabel
-      ? `Your post is now live as "${categoryLabel}" on the Featured by Portava hub.`
-      : 'Your featured post is now live on the Featured by Portava hub.',
+      ? `Your post is now live as "${categoryLabel}" on the Featured by Rumazi hub.`
+      : 'Your featured post is now live on the Featured by Rumazi hub.',
     actionUrl: ({ postId }) => postId ? `/post/${postId}` : '/featured',
   }),
   tpl({
@@ -1376,3 +1376,36 @@ TEMPLATES.push(offAppCaseTemplate); TEMPLATE_MAP.set(offAppCaseTemplate.eventTyp
 // Owner, D18-2 (2026-12-22): somebody left the trip. Names the person and never the trip. Appended to preserve all existing template indexes.
 const memberLeftTemplate = tpl({ eventType: 'trip.member_left', category: 'trips', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'], title: ({ actor }) => `${actor || 'Someone'} left your trip`, body: () => 'They no longer see the plan or the chat.', actionUrl: ({ tripId }) => tripId ? `/trip/${tripId}` : '/notifications' });
 TEMPLATES.push(memberLeftTemplate); TEMPLATE_MAP.set(memberLeftTemplate.eventType, memberLeftTemplate);
+
+// What the Rent a Buddy pages promise to tell a person (services/notifications/buddyNotices.ts). Appended to preserve all existing template indexes.
+for (const template of [
+  tpl({ eventType: 'rent_buddy.waitlist_match', category: 'rent_buddy', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'], title: ({ city }) => `A Buddy is there in ${city || 'your city'}`, body: () => 'You are on the waitlist. Tap to see the Buddy who matches it.', actionUrl: ({ buddyId }) => buddyId ? `/(rent-a-buddy)/buddy/${buddyId}` : '/(rent-a-buddy)/search' }),
+  tpl({ eventType: 'rent_buddy.waitlist_city_open', category: 'rent_buddy', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'], title: ({ city }) => `Rent a Buddy is open in ${city || 'your city'}`, body: () => 'You are on the waitlist. Tap to look for a Buddy.', actionUrl: ({ city }) => city ? `/(rent-a-buddy)/search?city=${encodeURIComponent(city)}` : '/(rent-a-buddy)/search' }),
+  tpl({ eventType: 'rent_buddy.offer_received', category: 'rent_buddy', defaultPriority: 'important', defaultChannels: ['in_app', 'push'], title: () => 'A Buddy sent you an offer', body: ({ city }) => `For your request${city ? ` in ${city}` : ''}. Offers end after a while, so have a look.`, actionUrl: ({ requestId }) => requestId ? `/(rent-a-buddy)/offers?requestId=${encodeURIComponent(requestId)}` : '/(rent-a-buddy)/my-bookings' }),
+  tpl({ eventType: 'rent_buddy.application_approved', category: 'rent_buddy', defaultPriority: 'important', defaultChannels: ['in_app', 'push'], title: () => 'You are a Buddy now', body: () => 'Your application was approved. Tap to set your prices and your calendar.', actionUrl: () => '/(rent-a-buddy)/buddy-dashboard' }),
+  tpl({ eventType: 'rent_buddy.application_rejected', category: 'rent_buddy', defaultPriority: 'important', defaultChannels: ['in_app', 'push'], title: () => 'Your Buddy application', body: () => 'It was reviewed and not approved. Tap to see what you can do.', actionUrl: () => '/(rent-a-buddy)/buddy-dashboard' }),
+]) { TEMPLATES.push(template); TEMPLATE_MAP.set(template.eventType, template); }
+
+// The five personal notices of Compass (compass/CompassNoticeProducer.ts). They count people and never name one. Appended to preserve all existing template indexes.
+for (const notice of [
+  tpl({ eventType: 'compass.notice.new_recommendation', category: 'compass', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'],
+    title: ({ city }) => `A pick for you in ${city}`,
+    body: ({ name }) => `${name} looks like a good match for you. Take a look.`,
+    actionUrl: ({ type, id }) => type === 'hidden_gem' ? `/gems/${id}` : `/(tabs)/discovery?compassPlaceId=${id}` }),
+  tpl({ eventType: 'compass.notice.nearby_traveler', category: 'compass', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'],
+    title: () => 'Travelers near you share your interests',
+    body: ({ count, interest, city }) => `${count} travelers around ${city || 'you'} are into ${interest} too. See the map.`,
+    actionUrl: () => '/map?entry=compass' }),
+  tpl({ eventType: 'compass.notice.trending_city', category: 'compass', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'],
+    title: ({ city }) => `Trending in ${city}`,
+    body: ({ city }) => `A spot in ${city} is getting popular right now. See what is trending.`,
+    actionUrl: ({ city }) => `/trending?destination=${encodeURIComponent(city ?? '')}` }),
+  tpl({ eventType: 'compass.notice.buddy_available', category: 'compass', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'],
+    title: ({ city }) => `A local buddy is free in ${city}`,
+    body: () => 'They have time in the next few days. See if you would get along.',
+    actionUrl: ({ id }) => `/(rent-a-buddy)/buddy/${id}` }),
+  tpl({ eventType: 'compass.notice.event_match', category: 'compass', defaultPriority: 'normal', defaultChannels: ['in_app', 'push'],
+    title: ({ city }) => `An event for you in ${city}`,
+    body: ({ interest }) => `It matches your interest in ${interest}. Take a look at the details.`,
+    actionUrl: ({ id }) => `/event/${id}` }),
+]) { TEMPLATES.push(notice); TEMPLATE_MAP.set(notice.eventType, notice); }

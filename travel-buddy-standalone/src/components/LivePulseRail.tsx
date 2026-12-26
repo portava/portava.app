@@ -41,7 +41,7 @@ function EmptyState() {
     <View style={styles.emptyState}>
       <Text style={styles.emptyTitle}>No live plans right now</Text>
       <Text style={styles.emptySub}>Create an event, start a trip, or explore what's near you.</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.emptyActions}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.emptyActions}>
         {/* Routes match actual Expo Router file structure */}
         <TouchableOpacity accessibilityRole="button" style={styles.emptyBtn} onPress={() => router.push('/events/create' as any)}>
           <Text style={styles.emptyBtnText}>Create Event</Text>
@@ -124,7 +124,7 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
       {expanded && (
         <>
           {/* Filter chips */}
-          <ScrollView
+          <ScrollView keyboardShouldPersistTaps="handled"
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.filterRow}
@@ -146,7 +146,7 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
 
           {/* Content */}
           {loading ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.skeletonRow}>
+            <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.skeletonRow}>
               {[0, 1, 2].map((i) => <SkeletonCard key={i} />)}
             </ScrollView>
           ) : error ? (

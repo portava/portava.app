@@ -497,11 +497,12 @@ describe("the pause after a declined circle invitation", () => {
       for (const first of ["decline", "invite"]) for (let at = 0; at < 40; at += 1) {
         const w = world();
         if (first === "invite") Object.assign(w.invite(), { status: "cancelled" }); // reopened by the invitation, and declined at once
-        let ran = false;
+        let ran = false, answered: Promise<unknown> = Promise.resolve();
         const one = () => (first === "decline" ? call(w, BEN, "POST", decline) : invite(w));
         const other = async () => { if (first === "decline") await invite(w); else if (w.invite().status === "cancelled") Object.assign(w.invite(), { status: "declined", responded_at: new Date().toISOString() }); else await call(w, BEN, "POST", decline); };
-        await w.during(one, async (n) => { if (n === at) { ran = true; await other(); w.as(first === "decline" ? BEN : ANA); } });
+        await w.during(one, async (n) => { if (n === at) { ran = true; answered = other(); await answered; w.as(first === "decline" ? BEN : ANA); } });
         if (!ran) break;
+        await answered; // the notice of an invitation goes out after its answer: a decline in between has to be answered too
         runs += 1;
         assert.equal(w.invite().status, "declined", `${first}, before statement ${at}`);
       }

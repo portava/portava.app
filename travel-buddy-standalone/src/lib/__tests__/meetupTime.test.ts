@@ -10,8 +10,9 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  meetupMoment, meetupWallDate, meetupWallTime, meetupZone, showClock, showMeetupDay, showMeetupDayTime, showMeetupTime,
+  meetupMoment, meetupWallDate, meetupWallTime, meetupZone, showClock, showMeetupDay, showMeetupDayTime, showMeetupTime, zoneWords,
 } from '../meetupTime.ts';
+import { appointmentWords } from '../rentBuddyAppointmentTime.ts';
 import {
   afterShowing, changedParts, meetupEditForm, meetupPatch, needsDate, overwrittenParts,
 } from '../meetupEditForm.ts';
@@ -264,6 +265,12 @@ describe('the moment of a meetup is in its own zone', () => {
     assert.equal(await zoneWhen(async () => ({ state: 'unavailable' })), null);
     assert.equal(await zoneWhen(async () => { throw new Error('timeout'); }), null);
   });
+});
+
+it('a zone is named by its place, not by its code', () => {
+  assert.deepEqual(['Asia/Tokyo', 'Asia/Ho_Chi_Minh', 'America/Argentina/Buenos_Aires', 'UTC', 'Etc/UTC'].map(zoneWords),
+    ['Tokyo time', 'Ho Chi Minh time', 'Buenos Aires time', 'UTC', 'UTC']);
+  assert.match(appointmentWords({ date: '2027-01-04', time: '19:30' }, 'Asia/Tokyo'), /^Mon, Jan 4, 7:30.PM \(Tokyo time\)$/);
 });
 
 it('an exact time without a date is not a form that can be saved', () => {

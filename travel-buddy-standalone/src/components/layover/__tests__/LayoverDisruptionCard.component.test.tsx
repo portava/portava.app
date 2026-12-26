@@ -133,7 +133,7 @@ describe('L148 — the traveller reports, the server decides the state', () => {
     // The server's previous state and where it came from.
     expect(String(screen.getByTestId('layover-disruption-previous').props.children.join(''))).toMatch(/On schedule — nothing had been reported/);
     // The source is said: there is no flight feed.
-    expect(screen.getByText(/Source: your report\. Portava has no flight feed\./)).toBeTruthy();
+    expect(screen.getByText(/Source: your report\. Rumazi has no flight feed\./)).toBeTruthy();
     expect(screen.getByText(/Total delay counted from your original departure: 30m/)).toBeTruthy();
     expect(onReported).toHaveBeenCalledTimes(1);
   });
@@ -198,8 +198,8 @@ describe('L149 — the window is the server\'s recompute, before and after', () 
     await waitFor(() => expect(screen.getByTestId('layover-disruption-recompute')).toBeTruthy());
     expect(screen.getByText(/Usable time: 3h 10m → 4h 20m \(\+70 min\)/)).toBeTruthy();
     // The airport-local hard return is the server's string, verbatim.
-    expect(screen.getByText(/→ 20:40/)).toBeTruthy();
-    expect(screen.getByText(/Return state: NORMAL → NORMAL/)).toBeTruthy();
+    expect(screen.getByText(/→ 8:40.PM/)).toBeTruthy();
+    expect(screen.getByText(/Way back: On track → On track/)).toBeTruthy();
     expect(screen.getByTestId('layover-disruption-recomputed-not-appended')).toBeTruthy();
     expect(screen.getByText(/Your flight moved \+120 min; your usable time moved \+70 min\. It was recomputed, not added on\./)).toBeTruthy();
   });
@@ -225,8 +225,8 @@ describe('L149 — the window is the server\'s recompute, before and after', () 
 
     await waitFor(() => expect(screen.getByTestId('layover-disruption-recompute')).toBeTruthy());
     expect(screen.getByText(/Usable time: 5h 45m → 5h \(−44 min\)/)).toBeTruthy();
-    expect(screen.getByText(/Return state: NORMAL → RETURN_SOON/)).toBeTruthy();
-    expect(screen.getByText(/→ 18:05/)).toBeTruthy();
+    expect(screen.getByText(/Way back: On track → Head back soon/)).toBeTruthy();
+    expect(screen.getByText(/→ 6:05.PM/)).toBeTruthy();
   });
 
   it('6b. when the recompute moved the window by exactly the flight\'s minutes, it says so rather than claiming a non-linear result', async () => {
@@ -262,9 +262,9 @@ describe('L231 — a cancellation moves to CANCELLED, states the recovery postur
 
     // The posture, said as it is. Nothing is offered that does not exist (census L145 is N).
     expect(screen.getByTestId('layover-disruption-recovery')).toBeTruthy();
-    expect(screen.getByText('Rebooking: unavailable — Portava has no connection to any airline, so it cannot rebook you.')).toBeTruthy();
-    expect(screen.getByText('Airline contact: unavailable — Portava has no airline contact directory.')).toBeTruthy();
-    expect(screen.getByText('Airport help desk: unavailable — Portava has no directory of airport help desks.')).toBeTruthy();
+    expect(screen.getByText('Rebooking: unavailable — Rumazi has no connection to any airline, so it cannot rebook you.')).toBeTruthy();
+    expect(screen.getByText('Airline contact: unavailable — Rumazi has no airline contact directory.')).toBeTruthy();
+    expect(screen.getByText('Airport help desk: unavailable — Rumazi has no directory of airport help desks.')).toBeTruthy();
     expect(screen.queryByText(/listed as available/)).toBeNull();
 
     // REBOOKING / RECOVERY next; the delay chain is not offered to a cancelled flight.
@@ -344,7 +344,7 @@ describe('failures are said, never turned into a state', () => {
     const { onReported } = await mount();
     await fireEvent.press(screen.getByTestId('layover-disruption-report-on_time'));
     await waitFor(() => expect(screen.getByTestId('layover-disruption-error')).toBeTruthy());
-    expect(screen.getByText(/Could not reach Portava\. Nothing was reported/)).toBeTruthy();
+    expect(screen.getByText(/Could not reach Rumazi\. Nothing was reported/)).toBeTruthy();
     expect(screen.queryByTestId('layover-disruption-status')).toBeNull();
     expect(onReported).not.toHaveBeenCalled();
   });

@@ -58,6 +58,12 @@ export function showMeetupDayTime(value: string | null | undefined): string {
   return day && `${day} · ${showMeetupTime(value)}`;
 }
 
+/** "Tokyo time" for "Asia/Tokyo", as people say it. A zone that names no place, such as UTC, keeps its own name. */
+export function zoneWords(zone: string): string {
+  const name = zone.split('/').pop()!.replace(/_/g, ' ');
+  return zone.includes('/') && !zone.startsWith('Etc/') ? `${name} time` : name;
+}
+
 /** An hour without a day, as a time option carries it ("19:30", "19:30:00"). */
 export function showClock(clock: string, hour: '2-digit' | 'numeric' = '2-digit'): string {
   const [h, m] = clock.split(':').map(Number);

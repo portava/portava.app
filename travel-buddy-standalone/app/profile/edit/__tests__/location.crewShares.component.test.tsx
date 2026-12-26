@@ -8,9 +8,11 @@ import { Alert } from 'react-native';
 import LocationAvailabilityScreen from '../location.tsx';
 import { INVISIBLE_MODE_NOTICE, INVISIBLE_MODE_SAVING, PAUSE_SHARING_SUBTITLE, PAUSE_UNKNOWN } from '../../../../src/features/telegraph/presence/invisibleMode.ts';
 
+const mockFocus: Array<() => void> = [];
+const mockNavigation = { addListener: jest.fn((event: string, tell: () => void) => { if (event === 'focus') mockFocus.push(tell); return jest.fn(); }) };
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  router: { push: jest.fn(), back: jest.fn() }, useNavigation: () => ({ addListener: jest.fn(() => jest.fn()) }),
+  router: { push: jest.fn(), back: jest.fn() }, useNavigation: () => mockNavigation,
 }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -210,4 +212,17 @@ it('the line under the switch names what a pause does not stop', async () => {
   const line = screen.getByText(PAUSE_SHARING_SUBTITLE).props.children as string;
   for (const left of ['Safe Return and its alerts', 'Find Your Circle', 'locations you send in a chat or share for a Rent a Buddy meeting', 'check-ins, arrivals and nearby checks that you make yourself']) expect(line).toContain(left);
   expect(line).not.toMatch(/all location sharing/);
+});
+
+it('a change made on Compass Preferences is there when the screen comes back', async () => {
+  stored = { locationMode: 'nearby', sharingPaused: false };
+  mockFocus.length = 0;
+  await open();
+  const pause = () => screen.getByTestId('location-pause-sharing-switch').props.value;
+  expect(pause()).toBe(false);
+  await act(async () => { mockFocus.at(-1)!(); }); // the first focus is the opening itself
+  stored = { locationMode: 'nearby', sharingPaused: true }; // "Private" there
+  await act(async () => { mockFocus.at(-1)!(); });
+  expect(pause()).toBe(true);
+  expect(calls).toEqual([]);
 });

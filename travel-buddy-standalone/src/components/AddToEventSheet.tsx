@@ -21,9 +21,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Calendar, Plus, MapPin, Check } from 'lucide-react-native';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../theme/tokens.ts';
+import { eventDay } from '../lib/eventDateTime.ts';
 import { listMyEvents, type EventListItem } from '../services/events.ts';
 import { freshToken as freshApiToken } from '../services/apiToken.ts';
-import { isSupabaseConfigured } from '../lib/supabase.ts';
+import { isSupabaseConfigured } from '../lib/supabase.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { TryAgain } from './ui/TryAgain.tsx';
 import type { MapsPlace } from '../lib/maps.ts';
 
 // ── API helpers ───────────────────────────────────────────────────────────────
@@ -118,6 +119,8 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
   const [events, setEvents] = useState<EventListItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unread, setUnread] = useState(false); // the list itself: then nothing is said about how many there are
+  const [attempt, setAttempt] = useState(0);
   const [submitting, setSubmitting] = useState<string | null>(null); // eventId being submitted
   const [addedIds, setAddedIds] = useState<Set<string>>(new Set());
 
@@ -125,7 +128,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
   useEffect(() => {
     if (!visible) return;
     setLoading(true);
-    setError(null);
+    setError(null); setUnread(false);
     setAddedIds(new Set());
     listMyEvents(30).then(async (result) => {
       if (result.ok && result.data) {
@@ -146,12 +149,12 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
           }
         }
       } else {
-        setError(result.message ?? 'Could not load events');
+        setUnread(true); setError(errorCopy(result.message, 'Your events could not be loaded.'));
       }
     }).catch(() => {
-      setError('Could not load events');
+      setUnread(true); setError('Your events could not be loaded.');
     }).finally(() => setLoading(false));
-  }, [visible, place?.id]);
+  }, [visible, place?.id, attempt]);
 
   const handleSelectEvent = useCallback(async (event: EventListItem) => {
     if (!place || submitting) return;
@@ -164,7 +167,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
         onClose();
       }, 800);
     } else {
-      setError(result.message ?? 'Could not add to event');
+      setError(errorCopy(result.message, 'Could not add to event'));
     }
   }, [place, submitting, onClose]);
 
@@ -180,7 +183,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
       <View style={[s.sheet, { paddingBottom: insets.bottom + space.lg }]}>
         <View style={s.grab} />
 
@@ -214,7 +217,9 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
         <ScrollView style={{ maxHeight: 340 }} contentContainerStyle={{ gap: space.sm }}>
           {loading ? (
             <ActivityIndicator color={color.signal} style={{ marginVertical: space.xl }} />
-          ) : events.length === 0 && !loading ? (
+          ) : unread ? (
+            <TryAgain onPress={() => setAttempt((n) => n + 1)} />
+          ) : events.length === 0 ? (
             <View style={s.emptyWrap}>
               <Text style={s.emptyText}>
                 No upcoming events. Create one to attach this place.
@@ -244,9 +249,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
                       <Text style={s.eventTitle} numberOfLines={1}>{event.title}</Text>
                       {event.startsAt ? (
                         <Text style={s.eventMeta} numberOfLines={1}>
-                          {new Date(event.startsAt).toLocaleDateString(undefined, {
-                            month: 'short', day: 'numeric', year: 'numeric',
-                          })}
+                          {eventDay(event.startsAt, event.timezone, { month: 'short', day: 'numeric', year: 'numeric' })}
                           {event.city ? ` · ${event.city}` : ''}
                         </Text>
                       ) : event.city ? (

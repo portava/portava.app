@@ -2,7 +2,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { captureMessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
-import { pendingPlaceChanges, reconcileSavedPlaceRead, retryPendingPlaces, type PendingPlaceChange } from './discoveryBookmarks.ts';
+import { pendingPlaceChanges, reconcileSavedPlaceRead, retryPendingPlaces, toggleSave, type PendingPlaceChange } from './discoveryBookmarks.ts';
+import { unsaveItem } from './collections.ts';
+import { bookmarkPlaceId, isMapPlaceId, tripPlaceIds } from '../lib/tripPlaceId.ts';
 
 export type SavedPlaceSource = 'wishlist' | 'community' | 'collections';
 export interface SavedPlaceSummary {
@@ -45,7 +47,8 @@ export function mergePendingPlaces(places: SavedPlaceSummary[], changes: Pending
       if (!row.listIds.includes(listId)) row.listIds.push(listId);
     } else {
       row.listIds=row.listIds.filter(id=>id!==listId);
-      if (!row.listIds.length) row.sources=row.sources.filter(s=>s!=='wishlist');
+      // The server also records a map place as a community save, and takes that back with its last list.
+      if (!row.listIds.length) row.sources=row.sources.filter(s=>s!=='wishlist' && !(s==='community' && isMapPlaceId(place.id)));
     }
   }
   return merged.filter(row=>row.sources.length).sort((a,b)=>(b.savedAt??'').localeCompare(a.savedAt??'') || a.key.localeCompare(b.key));
@@ -122,5 +125,50 @@ export async function fileSavedPlace(placeId: string, collectionId: string): Pro
     const res=await fetchOwnedApi('/api/users/me/saved-places/collection',{owner,method:'PUT',body:{placeId,collectionId}});
     const result=await res.json();
     return {ok:owner.isCurrent() && res.ok && result?.ok===true && result.collectionId===collectionId};
+  } catch { return {ok:false}; }
+}
+
+const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+/** What stays of a saved place without its bookmark and its collections, such as the trips that hold it. Null: nothing. */
+function withoutBookmark(place: SavedPlaceSummary): SavedPlaceSummary | null {
+  const listIds = place.listIds.filter(id => id !== 'global');
+  const kept = place.sources.filter(source => source === 'wishlist' ? listIds.length > 0
+    : source === 'community' && (listIds.length > 0 || !isMapPlaceId(place.placeId)));
+  return kept.length ? { ...place, listIds, sources: kept, collectionIds: [] } : null;
+}
+
+/** Is there a bookmark or a collection to take the place out of, after which the list no longer shows it, or only for its trips? */
+export function canRemoveSavedPlace(place: SavedPlaceSummary): boolean {
+  if (!place.collectionIds.length && !place.listIds.includes('global')) return false;
+  const left = withoutBookmark(place);
+  return !left || left.listIds.length > 0;
+}
+
+export function afterRemoval(places: SavedPlaceSummary[], removed: SavedPlaceSummary): SavedPlaceSummary[] {
+  return places.flatMap(row => row.key === removed.key ? withoutBookmark(row) ?? [] : [row]);
+}
+
+/** Takes a place out of the general list and of every collection; trips keep it. The general list also takes it offline, and sends it later. */
+export async function removeSavedPlace(place: SavedPlaceSummary): Promise<{ok:boolean}> {
+  const owner = captureMessagingOwnerRequest();
+  if (!owner) return {ok:false};
+  try {
+    const bare = bookmarkPlaceId(place.placeId);
+    // Collections first: as long as they do not answer, nothing is removed yet. They hold the place under the
+    // registry's id, which the summary names when there is one, or under its own.
+    if (place.collectionIds.length) for (const id of new Set([place.collectionEntityId, bare])) {
+      if (id && uuid.test(id) && !(await unsaveItem('place', id))) return {ok:false};
+    }
+    if (place.listIds.includes('global')) {
+      // A community place can stand in the list under each form of its id; the summary names one.
+      for (const id of new Set([place.placeId, ...(uuid.test(bare) ? tripPlaceIds(`db/${bare}`) : [])])) await toggleSave({
+        id,name:place.title,category:'places',type:null,address:null,savedAt:Date.now(),lat:place.latitude,lng:place.longitude,
+      }, 'global', false);
+    }
+    // The copy for a phone without a connection must not bring it back.
+    const key = cacheKey(owner.ownerId);
+    await AsyncStorage.getItem(key).then(copy=>copy ? AsyncStorage.setItem(key,JSON.stringify(afterRemoval(JSON.parse(copy),place))) : undefined).catch(()=>{});
+    return {ok:owner.isCurrent()};
   } catch { return {ok:false}; }
 }

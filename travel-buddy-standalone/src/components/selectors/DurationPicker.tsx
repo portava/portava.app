@@ -111,11 +111,11 @@ export function DurationPicker({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <View style={s.overlay}>
-        <Pressable style={s.backdrop} onPress={onClose} />
+        <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
         <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
           <View style={s.header}>
             <Text style={s.title}>{title ?? 'Select Duration'}</Text>
-            <Pressable onPress={onClose} style={s.closeBtn} hitSlop={12}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} style={s.closeBtn} hitSlop={12}>
               <X size={18} color={color.mute} />
             </Pressable>
           </View>

@@ -207,7 +207,7 @@ function overviewBody() {
 
 const UNREACHABLE = {
   ok: false, reason: 'unreachable',
-  message: "We couldn't reach Portava. Check your connection and try again.",
+  message: "We couldn't reach Rumazi. Check your connection and try again.",
   retryable: true,
 };
 const GONE = {

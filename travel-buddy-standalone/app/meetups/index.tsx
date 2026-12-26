@@ -26,7 +26,7 @@ import { useSession } from '../../src/context/SessionContext';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { useLayoverAwareBottomInset } from '../../src/hooks/useBottomInset';
-import { LayoverSessionProvider } from '../../src/context/LayoverSessionContext';
+import { LayoverSessionProvider } from '../../src/context/LayoverSessionContext'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -190,7 +190,7 @@ function MeetupsScreenInner() {
     const refused = [upRes, pastRes].find((r) => !r.ok);
     if (refused) {
       setNotice(refusalNotice([...(upRes.ok ? [] : ['upcoming' as const]), ...(pastRes.ok ? [] : ['past' as const])], before));
-      setError(refused.message ?? 'Failed to load meetups');
+      setError(errorCopy(refused.message, 'Failed to load meetups'));
     } else {
       lastLoadedAt.current = Date.now();
     }

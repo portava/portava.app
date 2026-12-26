@@ -45,8 +45,8 @@ export function ConfirmSheet({
 }: ConfirmSheetProps) {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel}>
-      <Pressable style={styles.backdrop} onPress={onCancel} accessibilityLabel={cancelLabel}>
-        <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+      <Pressable accessible={false} style={styles.backdrop} onPress={onCancel}>
+        <Pressable accessible={false} style={styles.sheet} onPress={(e) => e.stopPropagation()}>
           <Text style={styles.title}>{title}</Text>
           {body ? <Text style={styles.body}>{body}</Text> : null}
           <Pressable

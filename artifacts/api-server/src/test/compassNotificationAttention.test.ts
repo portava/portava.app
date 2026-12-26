@@ -80,7 +80,7 @@ function makeDb(opts: FakeOpts = {}) {
       const resolve = (): any => {
         if (table === "compass_user_preferences") {
           if (opts.prefsUnreadable) return { data: null, error: { message: "unreadable", code: "08006" } };
-          return { data: { compass_enabled: true, exclude_budget_styles: opts.mutedCategories ?? [], muted_topics: [], category_weights: {} }, error: null };
+          return { data: { compass_enabled: true, exclude_budget_styles: [], hidden_categories: opts.mutedCategories ?? [], muted_topics: [], category_weights: {} }, error: null };
         }
         if (table === "notification_preferences") {
           if (opts.prefsUnreadable) return { data: null, error: { message: "unreadable", code: "08006" } };

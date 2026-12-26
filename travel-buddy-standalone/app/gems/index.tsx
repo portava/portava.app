@@ -4,6 +4,9 @@
  *
  * Tab bar: Discover · Saved · Layover
  */
+import { useSession } from '../../src/context/SessionContext';
+import { HideCardMenu } from '../../src/components/compass/HideCardMenu';
+import { isHiddenCard, useHiddenChoices } from '../../src/services/hiddenChoices';
 import { EventMenuFlatList } from '../../src/features/eventMenu/EventMenuScrollView.tsx';
 import React, { useState, useCallback, useMemo } from 'react';
 import {
@@ -19,6 +22,8 @@ import { useGemList, useSavedGems, useLayoverGems } from '../../src/hooks/useHid
 import { getCurrentGps } from '../../src/services/location';
 import { verificationBadge, sensitivityLabel, type HiddenGem, type GemCategory } from '../../src/services/hiddenGems';
 import { GemStateBadge } from '../../src/components/gems/GemStateBadge';
+import { codeWords } from '../../src/lib/codeWords.ts';
+import { gemPriceWords } from '../../src/lib/gemWords.ts';
 import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
@@ -43,13 +48,14 @@ const CATEGORIES: Array<{ key: GemCategory | 'all'; label: string; icon: string 
 
 import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx';
 
-function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
+/** `suggested`: not one of their saved gems. */
+function GemCard({ gem, onPress, suggested = false }: { gem: HiddenGem; onPress: () => void; suggested?: boolean }) {
   const isProtected   = gem.sensitivityLevel === 'protected';
   const isApproximate = gem.coordsPrecision === 'approximate';
 
   return (
     <VisibleRecommendation item={gem.id} token={gem.recommendationId}>
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.8}>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={[gem.name, gem.category, isProtected && 'Protected', `${gem.neighborhood ? `${gem.neighborhood}, ` : ''}${gem.city}${isApproximate ? ' (approx)' : ''}`, gem.description, verificationBadge(gem.verificationLevel), gem.priceRange].filter(Boolean).join('. ')} style={styles.card} onPress={onPress} activeOpacity={0.8}>
       {gem.imageUrl ? (
         <CachedImage
           source={{ uri: gem.imageUrl }}
@@ -61,7 +67,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
       <View style={styles.cardBody}>
         <View style={styles.cardHeader}>
           <View style={[styles.categoryBadge, { backgroundColor: categoryColor(gem.category) }]}>
-            <Text style={styles.categoryText}>{gem.category}</Text>
+            <Text style={styles.categoryText}>{codeWords(gem.category)}</Text>
           </View>
           {isProtected && (
             <View style={styles.protectedBadge}>
@@ -100,18 +106,18 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
 
         <View style={styles.cardFooter}>
           <View style={styles.verBadge}>
-            <Ionicons name="checkmark-circle-outline" size={12} color="#4CAF7D" />
-            <Text style={styles.verText}>{verificationBadge(gem.verificationLevel)}</Text>
+            <Ionicons name={gem.verificationLevel === 'unverified' ? 'help-circle-outline' : 'checkmark-circle-outline'} size={12} color={gem.verificationLevel === 'unverified' ? '#8A9BB5' : '#4CAF7D'} />
+            <Text style={[styles.verText, gem.verificationLevel === 'unverified' && styles.notVerified]}>{verificationBadge(gem.verificationLevel)}</Text>
           </View>
           <View style={styles.statsRow}>
-            {gem.priceRange ? <Text style={styles.price}>{gem.priceRange}</Text> : null}
+            {gem.priceRange ? <Text style={styles.price}>{gemPriceWords(gem.priceRange)}</Text> : null}
             <Ionicons name="bookmark-outline" size={13} color="#8A9BB5" />
             <Text style={styles.statNum}>{gem.saveCount}</Text>
           </View>
         </View>
 
         {gem.vibeTags.length > 0 && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tagScroll}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.tagScroll}>
             {gem.vibeTags.slice(0, 5).map((t) => (
               <View key={t} style={styles.tag}>
                 <Text style={styles.tagText}>#{t}</Text>
@@ -121,6 +127,7 @@ function GemCard({ gem, onPress }: { gem: HiddenGem; onPress: () => void }) {
         )}
       </View>
     </TouchableOpacity>
+    {suggested ? <HideCardMenu card={fromGem(gem)} label={`Hide or mute from ${gem.name}`} style={styles.cardMenu} tint="#fff" /> : null}
     </VisibleRecommendation>
   );
 }
@@ -136,10 +143,13 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
   const [nearMe, setNearMe]       = useState(false);
   const [myCoords, setMyCoords]   = useState<{ lat: number; lng: number } | null>(null);
 
-  const { gems: allGems, loading, error, refresh } = useGemList({
+  const { gems: found, loading, error, refresh } = useGemList({
     city:     appliedCity || undefined,
     category: category === 'all' ? undefined : category,
   });
+
+  const hidden = useHiddenChoices(); const { userId } = useSession();
+  const allGems = useMemo(() => found.filter((g) => g.submittedBy === userId || !isHiddenCard(hidden, fromGem(g))), [found, hidden, userId]);
 
   // Real "Near Me": fetch device GPS on demand, then filter/sort by distance.
   const handleNearMe = useCallback(async () => {
@@ -196,10 +206,10 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
       </View>
 
       {/* Category chips + Near Me */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
         {/* Near Me chip */}
         <TouchableOpacity
-          style={[styles.chip, nearMe && styles.chipActive]}
+          accessibilityRole="button" accessibilityLabel="Near Me" accessibilityState={{ selected: nearMe }} style={[styles.chip, nearMe && styles.chipActive]}
           onPress={handleNearMe}
         >
           <Ionicons name="navigate-outline" size={14} color={nearMe ? '#fff' : '#8A9BB5'} />
@@ -208,7 +218,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
         {CATEGORIES.map((c) => (
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityState={{ selected: Boolean(category === c.key) }}
+            accessibilityLabel={c.label} accessibilityState={{ selected: Boolean(category === c.key) }}
             key={c.key}
             style={[styles.chip, category === c.key && styles.chipActive]}
             onPress={() => setCategory(c.key)}
@@ -239,7 +249,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
           </View>
         ) : gems.length === 0 ? (
           <View style={styles.center}>
-            <Ionicons name="diamond-outline" size={48} color="#8A9BB5" />
+            <Ionicons accessible={false} name="diamond-outline" size={48} color="#8A9BB5" />
             <Text style={styles.emptyTitle}>No hidden gems found</Text>
             <Text style={styles.emptySubtitle}>Try a different city or category</Text>
           </View>
@@ -248,7 +258,7 @@ function DiscoverTab({ viewMode = 'list' }: { viewMode?: 'list' | 'map' }) {
             data={gems}
             keyExtractor={(g) => g.id}
             renderItem={({ item }) => (
-              <GemCard gem={item} onPress={() => router.push(`/gems/${item.id}`)} />
+              <GemCard suggested gem={item} onPress={() => router.push(`/gems/${item.id}`)} />
             )}
             contentContainerStyle={styles.list}
             refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} />}
@@ -283,7 +293,7 @@ function SavedTab() {
   if (gems.length === 0) {
     return (
       <View style={styles.center}>
-        <Ionicons name="bookmark-outline" size={48} color="#8A9BB5" />
+        <Ionicons accessible={false} name="bookmark-outline" size={48} color="#8A9BB5" />
         <Text style={styles.emptyTitle}>No saved gems yet</Text>
         <Text style={styles.emptySubtitle}>Save gems you want to revisit</Text>
       </View>
@@ -352,7 +362,7 @@ function LayoverTab() {
         </TouchableOpacity>
       ) : gems.length === 0 ? (
         <View style={styles.center}>
-          <Ionicons name="airplane-outline" size={48} color="#8A9BB5" />
+          <Ionicons accessible={false} name="airplane-outline" size={48} color="#8A9BB5" />
           <Text style={styles.emptyTitle}>No quick gems nearby</Text>
           <Text style={styles.emptySubtitle}>Try a longer window</Text>
         </View>
@@ -414,7 +424,7 @@ function GemsForViewer() {
             </TouchableOpacity>
           )}
           <TouchableOpacity
-            style={styles.submitBtn}
+            accessibilityRole="button" accessibilityLabel="Submit" style={styles.submitBtn}
             onPress={() => router.push('/gems/submit')}
           >
             <Ionicons name="add" size={20} color="#fff" />
@@ -483,7 +493,11 @@ function categoryColor(cat: GemCategory): string {
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 
+const fromGem = (gem: HiddenGem) => ({ category: gem.category, topics: gem.vibeTags });
+
 const styles = StyleSheet.create({
+  /** Beside the card's own button and not inside it. */
+  cardMenu: { position: 'absolute', top: 12, right: 12, padding: 6, borderRadius: 14, backgroundColor: 'rgba(0,0,0,0.45)' },
   root: { flex: 1, backgroundColor: '#0A1628' },
 
   header: {
@@ -542,10 +556,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#1E2D45',
     borderRadius: 12,
     paddingHorizontal: 12,
-    paddingVertical: 10,
     gap: 8,
   },
-  searchInput: { flex: 1, color: '#E8F0FE', fontSize: 15 },
+  searchInput: { flex: 1, color: '#E8F0FE', fontSize: 15, paddingVertical: 10 },
   searchBtn: {
     backgroundColor: '#4C8BF5',
     borderRadius: 10,
@@ -554,7 +567,7 @@ const styles = StyleSheet.create({
   },
   searchBtnText: { color: '#fff', fontWeight: '600' },
 
-  chipScroll: { paddingHorizontal: 16, marginBottom: 8 },
+  chipScroll: { flexGrow: 0, flexShrink: 0, paddingHorizontal: 16, marginBottom: 8 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -607,6 +620,7 @@ const styles = StyleSheet.create({
 
   cardFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   verBadge: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  notVerified: { color: '#8A9BB5' },
   verText: { color: '#4CAF7D', fontSize: 12, fontWeight: '600' },
   statsRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   price: { color: '#8A9BB5', fontSize: 13, marginRight: 4 },

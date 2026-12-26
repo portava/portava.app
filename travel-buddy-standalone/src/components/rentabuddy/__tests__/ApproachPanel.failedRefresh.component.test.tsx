@@ -200,7 +200,7 @@ describe('a Stop or another action that gets no answer', () => {
     await open();
     await fireEvent.press(screen.getByText('Stop approach sharing'));
     await ticks(0);
-    expect(screen.getByText('Portava did not answer. Sharing may still be on. Try again.')).toBeTruthy();
+    expect(screen.getByText('Rumazi did not answer. Sharing may still be on. Try again.')).toBeTruthy();
     expect(screen.getByText('Retry stopping the grant')).toBeTruthy();
     await ticks(3_000); // the next read says that nothing runs
     expect(screen.queryByText('Retry stopping the grant')).toBeNull();
@@ -238,7 +238,7 @@ describe('a Stop or another action that gets no answer', () => {
     expect(sent('stop')).toEqual(['g1']);
   });
 
-  const mayBeOn = 'Portava did not answer. Sharing may still be on. Try again.';
+  const mayBeOn = 'Rumazi did not answer. Sharing may still be on. Try again.';
   const unavailable = 'Approach sharing is unavailable. Use the agreed meeting point.';
 
   it.each([['fail', true], ['still show the grant', false]] as const)('the warning stays with Retry while the reads %s', async (_how, offline) => {
@@ -385,7 +385,7 @@ describe('a Stop or another action that gets no answer', () => {
     await open();
     await fireEvent.press(screen.getByText('Stop approach sharing'));
     await ticks(6_000);
-    expect(screen.getByText('Portava did not accept the Stop. Sharing may still be on. Refresh the booking or try again.')).toBeTruthy();
+    expect(screen.getByText('Rumazi did not accept the Stop. Sharing may still be on. Refresh the booking or try again.')).toBeTruthy();
     expect(screen.getByText('Retry stopping the grant')).toBeTruthy();
     expect(screen.queryByText(mayBeOn)).toBeNull();
   });
@@ -396,7 +396,7 @@ describe('a Stop or another action that gets no answer', () => {
     await open();
     await fireEvent.press(screen.getByText('Offer location sharing'));
     await ticks(0);
-    expect(screen.getByText('Portava did not answer. Try again.')).toBeTruthy();
+    expect(screen.getByText('Rumazi did not answer. Try again.')).toBeTruthy();
     await fireEvent.press(screen.getByText('Offer location sharing'));
     await ticks(0);
     expect(screen.getByText('The assignment or device changed. Refresh the booking.')).toBeTruthy();

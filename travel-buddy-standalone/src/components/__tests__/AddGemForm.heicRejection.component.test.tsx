@@ -21,7 +21,7 @@ import { AddGemForm } from '../media/AddGemForm.tsx';
 import AddGemScreen from '../../../app/media/add-gem.tsx';
 import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { submitGem } from '../../services/hiddenGems.ts';
-import type { Place } from '../../lib/location/placeTypes.ts';
+import type { Place } from '../../lib/location/placeTypes.ts'; import { UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
 import * as creationAssistance from '../../hooks/useCreationAssistance.ts';
 import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
 import * as apiToken from '../../services/apiToken.ts';
@@ -473,7 +473,7 @@ describe('AddGemForm — linked place, media removal and Close', () => {
     await fillRest();
     await publish();
     expect(payload(0)).toMatchObject({ canonicalPlaceId: LANTERN.canonicalId, latitude: 15.8801, longitude: 108.338, country: 'Vietnam', neighborhood: 'Old Town' });
-    expect(screen.getByText('Network request failed')).toBeTruthy();
+    expect(screen.getByText(UNCONFIRMED_CHANGE)).toBeTruthy();
 
     await press(button('Clear linked place'));
     await publish();

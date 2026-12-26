@@ -33,33 +33,22 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { History } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
-import { fmtClock, fmtDur } from './layoverFormat.ts';
+import { fmtClock, fmtDur, returnStateWords } from './layoverFormat.ts';
 import { describeVerdict } from './layoverVerdictFacts.ts';
 import { describeReasonCode } from '../../lib/layoverReasonCodes.ts';
 import { readAnswerSeen, rememberAnswerSeen } from '../../lib/layoverAnswerMemory.ts';
-import { getLayoverAnswerChanges, type LayoverAnswerChange, type LayoverAnswerChangesRead } from '../../services/layover.ts';
+import { getLayoverAnswerChanges, type LayoverAnswerChange, type LayoverAnswerChangesRead } from '../../services/layover.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 const SNAPSHOT_ID = /^snap:[0-9a-f]{32}$/;
 const STORED_STATES = new Set(['recorded', 'already_recorded']);
-
-const RETURN_STATE_WORDS: Record<string, string> = {
-  NORMAL: 'on track',
-  RETURN_SOON: 'head back soon',
-  RETURN_NOW: 'head back now',
-  CONNECTION_AT_RISK: 'connection at risk',
-};
-
-function own<T>(table: Record<string, T>, key: unknown): T | undefined {
-  return typeof key === 'string' && Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined;
-}
 
 /** One change, in a traveller's words. Every value printed is the server's. */
 export function changeSentence(c: LayoverAnswerChange, timezone: string | null): string {
   switch (c.field) {
     case 'verdict':
-      return `Portava's answer changed: ${describeVerdict(c.next).label} (was ${describeVerdict(c.previous).label}).`;
+      return `Rumazi's answer changed: ${describeVerdict(c.next).label} (was ${describeVerdict(c.previous).label}).`;
     case 'returnState':
-      return `Return status: ${own(RETURN_STATE_WORDS, c.next) ?? String(c.next)} (was ${own(RETURN_STATE_WORDS, c.previous) ?? String(c.previous)}).`;
+      return `Return status: ${returnStateWords(String(c.next)).toLowerCase()} (was ${returnStateWords(String(c.previous)).toLowerCase()}).`;
     case 'hardReturnTime': {
       const moved = typeof c.minutesMoved === 'number' && c.minutesMoved !== 0
         ? ` — ${Math.abs(c.minutesMoved)} min ${c.minutesMoved < 0 ? 'earlier' : 'later'}`
@@ -71,7 +60,7 @@ export function changeSentence(c: LayoverAnswerChange, timezone: string | null):
         ? `Usable time: ${fmtDur(c.next)} (was ${fmtDur(c.previous)}), more than the time that has passed explains.`
         : `Usable time changed (${String(c.previous)} → ${String(c.next)}).`;
     case 'confidence':
-      return `How sure Portava is: ${String(c.next).toLowerCase()} (was ${String(c.previous).toLowerCase()}).`;
+      return `How sure Rumazi is: ${String(c.next).toLowerCase()} (was ${String(c.previous).toLowerCase()}).`;
     default:
       return `${c.field}: ${String(c.next)} (was ${String(c.previous)}).`;
   }
@@ -138,7 +127,7 @@ export function LayoverAnswerChangesCard({ sessionId, snapshotId, persisted, tim
       if (read.kind === 'gone') { setShown({ kind: 'earlier_gone', to: snapshotId }); return; }
       if (read.kind === 'unavailable') { setShown({ kind: 'not_stored' }); return; }
       if (read.kind === 'disabled') { setShown(null); return; }
-      setShown({ kind: 'cannot_check', message: read.message });
+      setShown({ kind: 'cannot_check', message: errorCopy(read.message, 'What changed could not be checked right now.') });
     })();
     return () => { live = false; };
   }, [stored, sessionId, snapshotId, timezone, attempt]);
@@ -162,7 +151,7 @@ export function LayoverAnswerChangesCard({ sessionId, snapshotId, persisted, tim
           ? shown.lines.map((line, i) => <Text key={i} style={styles.line} testID={`layover-answer-change-${i}`}>• {line}</Text>)
           : (
             <Text style={styles.mute} testID="layover-answer-changes-earlier-gone">
-              Portava no longer keeps the earlier answer, so it cannot say what changed. The answer above is the current one.
+              Rumazi no longer keeps the earlier answer, so it cannot say what changed. The answer above is the current one.
             </Text>
           )}
         <Pressable
@@ -182,8 +171,8 @@ export function LayoverAnswerChangesCard({ sessionId, snapshotId, persisted, tim
     <View style={styles.card} testID={`layover-answer-changes-${shown.kind}`}>
       <Text style={styles.mute}>
         {shown.kind === 'not_stored'
-          ? "Portava is not keeping its answers right now, so it cannot say what changed since your last one."
-          : `Portava could not check what changed since your last answer. ${shown.message}`}
+          ? "Rumazi is not keeping its answers right now, so it cannot say what changed since your last one."
+          : `Rumazi could not check what changed since your last answer. ${shown.message}`}
       </Text>
       {shown.kind === 'cannot_check' ? (
         <Pressable accessibilityRole="button" accessibilityLabel="Check again" testID="layover-answer-changes-retry" style={styles.btn} onPress={() => setAttempt((n) => n + 1)}>

@@ -34,7 +34,7 @@ import { runSafetyFilterBatch }                              from "./CompassSafe
 import { sanitizeItem }                                      from "./CompassPrivacyGuard.js";
 import { getFlags }                                          from "./flags.js";
 import { isPostPublished }                                   from "../lib/postVisibility.js"; import { readBlockDirections, readMuteExclusions } from "../lib/exclusionSet.js"; // census-telegraph T220 (+T220c: mutes); on this line so no cited line moves
-import { withoutBlockedSeats } from "../lib/circleSeat.js"; import { readEveryRow } from "../lib/moderationCounts.js"; import { loadBoostLiftWithheld }                             from "./CompassFeedBuilder.js"; import { acceptedTripRows, acceptedMemberTrips } from "./CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { buildTripCompassMemberTripsProjection } from "../domain/trips/projections/TripCompassMembershipProjection.js"; // CT-02
+import { withoutBlockedSeats } from "../lib/circleSeat.js"; import { readEveryRow } from "../lib/moderationCounts.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; import { loadBoostLiftWithheld }                             from "./CompassFeedBuilder.js"; import { acceptedTripRows, acceptedMemberTrips } from "./CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection, type TripCompassTripSummary } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { buildTripCompassMemberTripsProjection } from "../domain/trips/projections/TripCompassMembershipProjection.js"; // CT-02
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -54,7 +54,7 @@ export interface FallbackItem {
     | "basic_discovery";
   title:    string;
   authorId: string | undefined;
-  data:     Record<string, unknown>;
+  data:     Record<string, unknown>; /** For the choices of the viewer only; never served. */ asked?: Pick<Recommended, "labels" | "text">;
 }
 
 export interface FallbackSection {
@@ -469,7 +469,7 @@ async function fetchTelegraphThreads(
 }
 
 async function fetchVerifiedEvents(
-  db:         SupabaseClient,
+  db:         SupabaseClient, viewerId: string,
   city:       string | null,
   blockedIds: Set<string>,
 ): Promise<FallbackItem[]> {
@@ -493,7 +493,7 @@ async function fetchVerifiedEvents(
     // city right now" — precisely what a delayed geotag withholds.
     const { data } = await db
       .from("posts")
-      .select("id, author_id, content, created_at, location_city, post_status")
+      .select("id, author_id, content, created_at, location_city, post_status, category")
       // posts.category (not post_type); location_verified is the verified
       // signal on posts (is_verified does not exist). posts carry no
       // event_starts_at column, so no upcoming filter is possible here.
@@ -502,7 +502,7 @@ async function fetchVerifiedEvents(
       .eq("location_city", city)
       .eq("post_status", "published")
       .limit(5);
-    return ((data as any[]) ?? [])
+    return (await onlySuggestable(db, viewerId, (data as any[]) ?? [], (r: any) => ({ type: "event", personId: r.author_id })))
       // In-memory re-check of the same canonical predicate, as every other
       // serving surface does: a row fed past the query filter must still never
       // be served. Unlike fetchPopularPosts these items are typed "event", so
@@ -516,7 +516,7 @@ async function fetchVerifiedEvents(
         category: "verified_event",
         title:    String(r.content ?? "Verified Event").slice(0, 100),
         authorId: r.author_id as string,
-        data:     { city, createdAt: r.created_at },
+        data:     { city, createdAt: r.created_at }, asked: { labels: [], text: r.content },
       }));
   } catch { return []; }
 }
@@ -530,7 +530,7 @@ async function fetchCityGuide(
   try {
     const { data } = await db
       .from("discovery_places")
-      .select("id, submitted_by, name, place_type, blurb")
+      .select("id, submitted_by, name, place_type, category, blurb")
       .eq("city", city)
       .eq("status", "verified")
       .limit(5);
@@ -542,7 +542,7 @@ async function fetchCityGuide(
         category: "city_guide",
         title:    (r.name as string) ?? "City Guide",
         authorId: r.submitted_by as string,
-        data:     { placeType: r.place_type, blurb: r.blurb, city },
+        data:     { placeType: r.place_type, blurb: r.blurb, city }, asked: { labels: [r.category, r.place_type] },
       }));
   } catch { return []; }
 }
@@ -568,7 +568,7 @@ async function fetchPopularPosts(
     // publish_eligible_at, which that clause would have wrongly excluded.
     const { data } = await db
       .from("posts")
-      .select("id, author_id, content, like_count, comment_count, post_status, publish_eligible_at")
+      .select("id, author_id, content, like_count, comment_count, post_status, publish_eligible_at, category")
       .eq("visibility", "public")
       .eq("status", "active")
       .eq("post_status", "published")
@@ -594,7 +594,7 @@ async function fetchPopularPosts(
           // against `delayed_post`, which no row can hold, so the downstream
           // delayed-post gate in CompassSafetyFilter never saw a true value.
           isDelayedPost: !isPostPublished(r),
-        },
+        }, asked: { labels: [r.category], text: r.content },
       }));
   } catch { return []; }
 }
@@ -622,7 +622,7 @@ async function fetchPassportSummary(
 }
 
 async function fetchBasicDiscovery(
-  db:         SupabaseClient,
+  db:         SupabaseClient, viewerId: string,
   city:       string | null,
   blockedIds: Set<string>,
 ): Promise<FallbackItem[]> {
@@ -634,7 +634,7 @@ async function fetchBasicDiscovery(
       .eq("boost_eligible", true)
       .order("active_user_score", { ascending: false })
       .limit(5);
-    const rows = ((data as any[]) ?? []).filter((r: any) => !blockedIds.has(r.user_id as string));
+    const rows = await onlySuggestable(db, viewerId, ((data as any[]) ?? []).filter((r: any) => !blockedIds.has(r.user_id as string)), (r: any) => ({ type: "traveler", personId: r.user_id }));
     // Lead ruling D-24c (2026-10-06): these people are surfaced BECAUSE their
     // boost is on (`boost_eligible` needs the boost preference). Under an active
     // messaging restriction — or when that state cannot be read — that lift is
@@ -710,16 +710,16 @@ export async function buildFallbackFeed(
       fetchSavedTrips(db, userId, blockedIds),
       fetchActiveBookings(db, userId),
       fetchTelegraphThreads(db, userId, blockedIds),
-      fetchVerifiedEvents(db, city, blockedIds),
+      fetchVerifiedEvents(db, userId, city, blockedIds),
       fetchCityGuide(db, city, blockedIds),
       fetchPopularPosts(db, blockedIds),
       fetchPassportSummary(db, userId),
-      fetchBasicDiscovery(db, city, blockedIds),
+      fetchBasicDiscovery(db, userId, city, blockedIds),
     ]);
 
   // Apply safety filter + privacy guard to all dynamic content
   const filtered = applySafetyAndPrivacy(
-    [...activeTrips.items, ...savedTrips.items, ...bookings, ...threads.items, ...events, ...cityGuide, ...posts, ...passport, ...discovery],
+    await withoutUnchosen(db, userId, [...activeTrips.items, ...savedTrips.items, ...bookings, ...threads.items, ...events, ...cityGuide, ...posts, ...passport, ...discovery]),
     safeProf,
     db,
     flags,
@@ -805,4 +805,16 @@ export function safetyOnlyFallback(
     sections: [{ name: "safety_tools", items: tools, total: tools.length }],
     nextCursor: null, fallback: true, fallbackReason: `${reason}+${failure}`, safeItems: [],
   };
+}
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { keepRecommendations, type Recommended } from "../lib/recommendationChoices.js";
+
+/** What is suggested is asked of the person's choices. Trips, bookings, threads and stamps are their own. */
+async function withoutUnchosen(db: SupabaseClient, userId: string, items: FallbackItem[]): Promise<FallbackItem[]> {
+  const own = ["active_trip", "saved_trip", "booking", "telegraph", "passport_summary"];
+  const kept = await keepRecommendations(db, userId, items, (item) => ({
+    kind: item.category === "basic_discovery" ? "user" : item.type, authorId: item.authorId, title: item.title, theirs: own.includes(item.category), ...item.asked,
+  }));
+  return kept.map(({ asked: _asked, ...item }) => item);
 }

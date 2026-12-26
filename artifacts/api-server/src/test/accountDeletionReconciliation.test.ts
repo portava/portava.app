@@ -2,16 +2,16 @@
  * vendor journal, the schema holds, the read-only report and its admin route.
  * The same behaviour over real PostgreSQL and killed processes is in
  * db/accountDeletionInterruption.db.test.ts. Nothing here reaches a provider. */
-import { after, before, describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test'; import './helpers/withoutRulings.js';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import express from 'express';
 import { _setTestClient } from '../lib/http.js';
 import { _setTestServiceClient } from '../lib/supabase.js';
 import router from '../routes/adminDeletionReconciliation.js';
-import { caveatWarnings, earlierCounts, inheritedCaveats, outcomesNotRecorded, readReceiptStamp, receiptStamp, RECEIPT_CAVEATS } from '../services/accountDeletion/receiptEvidence.js';
+import { caveatWarnings, earlierCounts, GENERATED_COPY_LEFT, inheritedCaveats, outcomesNotRecorded, readReceiptStamp, receiptStamp, RECEIPT_CAVEATS } from '../services/accountDeletion/receiptEvidence.js';
 import { canBeCorrected, identityRedactionJournal, provesNotPerformed, redactionStates, refusalReason, refusalsEnded } from '../services/accountDeletion/identityRedactionJournal.js';
-import { accountErasureHold, erasureHoldRefusal, REFUSING_REFERENCES, UNCHECKED_RECORDS, UNSTARTED_CLAIM_RELEASED } from '../services/accountDeletion/erasureHolds.js';
+import { accountErasureHold, erasureHoldRefusal, GENERATED_DRAFT_MADE, OPERATOR_HOLDS, REFUSING_REFERENCES, UNCHECKED_RECORDS, UNSTARTED_CLAIM_RELEASED } from '../services/accountDeletion/erasureHolds.js';
 import { LEDGER_READS, OWNED_READS, PRESENCE_READS, REFERENCE_READS, SERVICE_READS } from '../services/accountDeletion/erasureHoldReads.js';
 import { readDeletionReconciliation, type DeletionReconciliation } from '../services/accountDeletion/DeletionReconciliation.js';
 import { mustKeepReferences, requestProviderDeletionForUser, settleVendorCopies, unresolvedReferences } from '../services/identityVerification/providerErasure.js';
@@ -86,7 +86,7 @@ describe('receipt stamp', () => {
   it('reads back every caveat it writes, in one order', () => {
     const none = { steps: [], warnings: [] };
     assert.equal(receiptStamp(VERSION, [], none), VERSION);
-    const all = receiptStamp(VERSION, ['storage-unconfirmed', 'identity-requests-unrecorded', 'earlier-counts-unknown'], { steps: [{ step: 'request_provider_verification_deletion', ok: false }], warnings: [] });
+    const all = receiptStamp(VERSION, ['storage-unconfirmed', 'identity-requests-unrecorded', 'earlier-counts-unknown'], { steps: [{ step: 'request_provider_verification_deletion', ok: false }], warnings: [GENERATED_COPY_LEFT] });
     assert.deepEqual(readReceiptStamp(all), { version: VERSION, caveats: [...RECEIPT_CAVEATS], recordsCaveats: true, keepsReferences: false });
     assert.equal(receiptStamp(VERSION, [...RECEIPT_CAVEATS], none), all, 'a later clean attempt drops nothing');
     const refused = [{ step: 'delete_storage:post-media', ok: false }], unrecorded = [...refused, { step: 'record_storage_outcome', ok: false }];
@@ -104,6 +104,13 @@ describe('receipt stamp', () => {
       { steps: [], warnings: ['Some objects may remain in storage'] },
     ]) assert.equal(receiptStamp(VERSION, [], outcome), `${VERSION}+storage-unconfirmed`);
     assert.equal(receiptStamp(VERSION, [], { steps: [{ step: 'delete_storage:post-media', ok: true }, { step: 'delete_posts', ok: false }], warnings: ['other'] }), VERSION);
+  });
+  it('marks a draft that went without a yes of the AI provider, and none that stayed', () => {
+    const stamp = (...warnings: string[]) => receiptStamp(VERSION, [], { steps: [{ step: 'erase_generated_media', ok: warnings.length === 1 }], warnings });
+    assert.equal(stamp(GENERATED_COPY_LEFT), `${VERSION}+generated-copy-unconfirmed`);
+    assert.equal(stamp('other', 'AI drafts of this person, pictures or videos, are left — the account deletion is unfinished; retry is safe. The AI provider did not confirm that it deleted its copy of a draft.'), VERSION, 'its row is there, and the next attempt asks again');
+    assert.deepEqual(inheritedCaveats({ worker_version: `${VERSION}+generated-copy-unconfirmed`, retry_count: 1 }), ['generated-copy-unconfirmed'], 'no later attempt can settle it');
+    assert.equal(receiptStamp(VERSION, ['generated-copy-unconfirmed'], { steps: [], warnings: caveatWarnings(['generated-copy-unconfirmed']) }), `${VERSION}+generated-copy-unconfirmed`);
   });
   it('vouches for nothing it does not recognise', () => {
     for (const stamp of [null, undefined, 7, '', 'worker', '2026-12-18', `${VERSION}+`, `${VERSION}+made-up`]) {
@@ -430,9 +437,20 @@ describe('schema holds', () => {
     assert.match(words('trail_payment_operator'), taken); assert.doesNotMatch(words('trail_payment_operator'), open); assert.doesNotMatch(words('trail_payment'), taken); assert.match(words('trail_payment'), open);
     // What ends it, and what closing a case does not end.
     assert.match(words('trail_payment_operator'), /asked to withdraw and that is paused.*went back twice.*ends once an operator closes the case.*For money that did not arrive, closing the case is not enough\. That ends once the payment provider reports it as returned, or an operator records that they sent it back by hand\./);
-    // A credit that nobody asked for is not on the operators' list, so the words must not end there.
-    assert.match(words('trail_payment_operator'), /If the payment is not on that list, the carrier credited money that this person has not asked for yet\. Closing a case does not help then, and no operator can settle it: only this person can take the credit/);
+    // A credit that nobody asked for is not on the operators' list, so the words must not end there: what becomes of it, where it is found, and what an operator can do.
+    assert.match(words('trail_payment_operator'), /If the payment is not on that list, the carrier credited money that this person never asked for\. Usually nobody has to do anything then: it goes back by itself about a day after it was first on record.*Only one credit of a payment goes back like that\. A later one, and one that could not go back for a week, comes onto the list by itself about a week after that day, unless a dispute is open\. Until then a search for this person's id finds it on that screen\./);
+    assert.match(words('trail_payment_operator'), /settled by hand before that, an operator takes it over there first, then sends the money, then records it\. Do not refund it at the payment provider: that does not end this/);
+    assert.doesNotMatch(words('trail_payment_operator'), /no operator can|only this person can/);
     assert.doesNotMatch(words('trail_payment,trail_payment_operator'), /owner decides/); assert.match(words('trail_payment_operator,ledger_records'), /owner decides what happens to them: ledger records\./);
+  });
+  // The person cannot get into the app any more, so these words are all that anybody has. The credit goes back in each of these states.
+  it('says of a credit that nobody asked for that it goes back by itself, before the claim, after it and once the content is gone, and each time what became of the account', () => {
+    const error = 'erasure_held:trail_payment_operator', said = (...steps: Array<{ step: string; error?: string }>) => erasureHoldRefusal({ ok: false, steps })!;
+    const before = said({ step: 'authorize_permanent_deletion', error }), claimed = said({ step: 'check_erasure_holds', error }), late = said({ step: 'anonymise_profile' }, { step: 'prepare_auth_deletion', error });
+    for (const words of [before, claimed, late]) { assert.ok(words.startsWith(`${OPERATOR_HOLDS} `), words); assert.match(words, /goes back by itself .*, also while this deletion waits and when the content is already gone\./); }
+    const closed = /can no longer be recovered/, nothing = / This attempt erased nothing\. /, content = / This attempt already erased content, .* The sign-in identity is still there/;
+    assert.match(before, nothing); assert.doesNotMatch(before, closed); assert.match(claimed, nothing); assert.match(claimed, closed);
+    assert.match(late, content); assert.match(late, closed); assert.doesNotMatch(late, nothing);
   });
   it('says why it stopped before the rows that name the files, and that another attempt reads them again', () => {
     const words = (...steps: Array<{ step: string; error?: string }>) => erasureHoldRefusal({ ok: false, steps })!;
@@ -440,6 +458,14 @@ describe('schema holds', () => {
     assert.match(unread, /could be read: story media, review photo\..*rows that name their files were kept\. Start another reviewed attempt/); assert.match(unread, /already erased content/);
     const unkept = words({ step: 'record_storage_outcome', error: 'synthetic outage' });
     assert.match(unkept, /rows that name those files were kept\. Start another reviewed attempt/); assert.doesNotMatch(unkept, /synthetic/);
+  });
+  it('gives the reasons why AI drafts are left as they are, and names one that came too late', () => {
+    const words = (step: string, error?: string) => erasureHoldRefusal({ ok: false, steps: [{ step: 'close_account' }, { step, error }] });
+    assert.match(words('erase_generated_media', 'SYNTHETIC reason. And another one.')!, /^SYNTHETIC reason\. And another one\. This attempt already erased content, so the account can no longer be recovered\./);
+    for (const step of ['confirm_account_media_before_auth', 'prepare_auth_deletion']) {
+      assert.match(words(step, GENERATED_DRAFT_MADE)!, /^An AI draft of this person, a picture or a video, was made while this attempt ran, or could not be ruled out\. Start another reviewed attempt, which takes it as well\. This attempt already erased content/, step);
+      assert.equal(words(step, 'Account Media cleanup unconfirmed; retry required'), null, 'and gives no reason it does not have');
+    }
   });
   it('says that recovery is closed exactly where the claim came first', async () => {
     const closed = /account can no longer be recovered/, words = (...steps: Array<{ step: string; error?: string }>) => erasureHoldRefusal({ ok: false, steps })!;
@@ -514,7 +540,7 @@ describe('deletion report', () => {
       ['dispatched_identity_unknown', world(dispatched, noProfile), {}, 'wait_then_refresh', false],
       ['completed_confirmed', world({ status: 'completed', user_id: null, failure_code: 'auth_delete_confirmed', worker_version: VERSION }), {}, 'none', false],
       ['completed_confirmed', world({ status: 'completed', user_id: null, failure_code: 'auth_delete_confirmed', worker_version: '2026-12-18.2', deleted_counts: { posts: 1 } }), {}, 'hold_for_decision', true],
-      ...[`${KEEPS}+identity-copy-unconfirmed`, '2026-12-18.5+identity-copy-unconfirmed', ...['earlier-counts-unknown', 'storage-unconfirmed', 'identity-requests-unrecorded'].map(mark => `${VERSION}+${mark}`)].flatMap((worker_version): Array<[string, Record<string, Row[]>, Parameters<typeof store>[1], string, boolean]> => {
+      ...[`${KEEPS}+identity-copy-unconfirmed`, '2026-12-18.5+identity-copy-unconfirmed', ...['earlier-counts-unknown', 'generated-copy-unconfirmed', 'storage-unconfirmed', 'identity-requests-unrecorded'].map(mark => `${VERSION}+${mark}`)].flatMap((worker_version): Array<[string, Record<string, Row[]>, Parameters<typeof store>[1], string, boolean]> => {
         const done = { status: 'completed', user_id: null, failure_code: 'auth_delete_confirmed', worker_version };
         return [['completed_confirmed', world(done), {}, 'check_and_close', true], ['completed_confirmed', world(done), { fail: ['account_deletion_receipt_checks'] }, 'check_and_close', true],
           ['completed_confirmed', world(done, { account_deletion_receipt_checks: [{ deletion_request_id: REQUEST }] }), {}, 'none', false]];
@@ -603,6 +629,8 @@ describe('deletion report', () => {
     assert.equal(look, 'check_and_close'); assert.match(copies!, /reference is kept without the person/); assert.doesNotMatch(copies!, /stored files/);
     assert.match((await told({ ...finished, worker_version: '2026-12-18.5+identity-copy-unconfirmed' }))[1]!, /did not keep the reference/);
     assert.match((await told({ ...finished, worker_version: `${KEEPS}+earlier-counts-unknown` }))[1]!, /nothing to look for/);
+    const [close, drafts] = await told({ ...finished, worker_version: `${KEEPS}+generated-copy-unconfirmed` });
+    assert.equal(close, 'check_and_close'); assert.match(drafts!, /^The AI provider never confirmed that it deleted its copy of a draft.*only the provider can tell\. Close the receipt with a reason/); assert.doesNotMatch(drafts!, vendor);
     const checked = { account_deletion_receipt_checks: [{ deletion_request_id: REQUEST }] }, marked = world({ ...finished, worker_version: `${KEEPS}+storage-unconfirmed` });
     assert.deepEqual([(await read({ ...marked, ...checked })).evidence.closed, (await read(marked)).evidence.closed, (await read(marked, { fail: ['account_deletion_receipt_checks'] })).evidence.closed, (await read(world({ ...finished, worker_version: KEEPS }))).evidence.closed], [true, false, null, null]);
   });

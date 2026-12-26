@@ -15,16 +15,19 @@
  *     silently a quiet trip.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, TextInput, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { Shuffle, Radio } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import { failureLine } from '../../live/liveApi.ts';
 import {
   replanToday, simulateChange, previewChange, fetchTripPulse, changeOf, writeLine,
-  tripClock, tripZoneNote, unreadWords,
+  tripMoment, tripZoneNote, unreadWords, replanWords, entryWords, DECISION_WORDS,
   type TripRead, type TripWrite, type ReplanView, type ReplanEntry, type TripPulseView,
 } from './tripFreeTime.ts';
+import { countOf } from '../shared/tripWords.ts';
+import { DatePickerField } from '../../../components/DatePickerField';
+import { formatISODay } from '../../../lib/dateTime/formatters.ts';
 
 const OP_WORDS: Record<string, string> = { move: 'Move', cancel: 'Cancel', add: 'Add', keep: 'Keep' };
 
@@ -62,10 +65,10 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
     setChecks((c) => ({ ...c, [key]: '…' }));
     if (what === 'simulate') {
       const r = await simulateChange(tripId, change, zone);
-      setChecks((c) => ({ ...c, [key]: r.ok ? `${r.value.feasibility === 'FEASIBLE' ? 'Feasible' : r.value.feasibility === 'INFEASIBLE' ? `Not feasible — ${r.value.conflicts} conflict${r.value.conflicts === 1 ? '' : 's'}` : "Can't tell"}. ${r.value.explanation.slice(0, 1).join('')}${[...r.value.safety, ...r.value.unread].map((line) => `\n${line}`).join('')}` : writeLine(r) }));
+      setChecks((c) => ({ ...c, [key]: r.ok ? `${r.value.feasibility === 'FEASIBLE' ? 'This works with the rest of the plan.' : r.value.feasibility === 'INFEASIBLE' ? `This does not work: it clashes with ${countOf(r.value.conflicts, 'other thing')} on the plan.` : 'We cannot tell whether this works.'}${[...r.value.safety, ...r.value.unread].map((line) => `\n${line}`).join('')}` : writeLine(r) }));
     } else {
       const r = await previewChange(tripId, change, zone);
-      setChecks((c) => ({ ...c, [key]: r.ok ? `${r.value.summary}${r.value.bookingsAtRisk > 0 ? ` · ${r.value.bookingsAtRisk} booking${r.value.bookingsAtRisk === 1 ? '' : 's'} at risk` : ''} · decided by ${r.value.decisionRule}${[...r.value.safety, ...r.value.unread].map((line) => `\n${line}`).join('')}` : writeLine(r) }));
+      setChecks((c) => ({ ...c, [key]: r.ok ? `${r.value.summary}${r.value.bookingsAtRisk > 0 ? ` ${countOf(r.value.bookingsAtRisk, 'booking')} may be lost.` : ''} ${DECISION_WORDS[r.value.decisionRule] ?? DECISION_WORDS.host}${[...r.value.safety, ...r.value.unread].map((line) => `\n${line}`).join('')}` : writeLine(r) }));
     }
   }, [tripId, plan]);
 
@@ -75,10 +78,10 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
     const r = await replanToday(tripId, { createProposals: true,day:plan.value.day,reviewToken:plan.value.reviewToken,...(alternate?{alternate}:{}) });
     setBusy(false);
     if (!r.ok) { setSent(writeLine(r)); return; }
-    if (r.value.skipped) { setSent(`No proposals were created: ${r.value.skipped}.`); return; }
+    if (r.value.skipped) { setSent('Nothing was sent to the crew. Sending proposals from here is not available yet.'); return; }
     const made = r.value.created.filter((c) => c.proposalId).length;
     const refused = r.value.created.filter((c) => !c.proposalId);
-    setSent(`${made} proposal${made === 1 ? '' : 's'} sent to the crew${refused.length ? `; ${refused.length} refused (${refused.map((c) => c.reason).join(', ')})` : ''}.`);
+    setSent(`${made} proposal${made === 1 ? '' : 's'} sent to the crew${refused.length ? `; ${refused.length} could not be sent. Review the day again, then send the rest` : ''}.`);
   }, [busy, tripId,plan,alternate]);
 
   // Pulse and replan sit behind the same operational gate: off means this card has nothing to offer.
@@ -93,13 +96,13 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
             : pulse.state === 'failed' ? (
               <View testID="trip-pulse-failed">
                 <Text style={s.error}>{failureLine(pulse.call, 'the trip pulse')}</Text>
-                <Pressable onPress={() => void loadPulse()} testID="trip-pulse-retry"><Text style={s.action}>Try again</Text></Pressable>
+                <Pressable accessibilityRole="button" onPress={() => void loadPulse()} testID="trip-pulse-retry"><Text style={s.action}>Try again</Text></Pressable>
               </View>
             ) : (
               <>
-                <Text style={s.detail} testID="trip-pulse-counts">{pulse.value.signals} signal{pulse.value.signals === 1 ? '' : 's'} that matter to this trip; {pulse.value.dropped} filtered out.</Text>
-                {pulse.value.unreadSources.length > 0 ? <Text style={s.error} testID="trip-pulse-unread">Couldn't read: {pulse.value.unreadSources.join(', ')} — signals from there may be missing.</Text> : null}
-                {pulse.value.reading ? <Text style={s.meta}>{pulse.value.reading}</Text> : null}
+                <Text style={s.detail} testID="trip-pulse-counts">{pulse.value.signals === 0 ? 'Nothing new around your trip right now.' : pulse.value.news.length > 0 ? 'New around your trip:' : `${countOf(pulse.value.signals, 'thing')} changed around your trip.`}</Text>
+                {pulse.value.news.map((line) => <Text key={line} style={s.detail}>• {line}</Text>)}
+                {pulse.value.unreadSources.length > 0 ? <Text style={s.error} testID="trip-pulse-unread">We could not check {pulse.value.unreadSources.join(', ')}, so something may be missing here.</Text> : null}
               </>
             )}
         </View>
@@ -107,34 +110,33 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
 
       <View style={[s.headRow, { marginTop: space.sm }]}><Shuffle size={16} color={color.deep} /><Text style={s.title}>Replan today</Text></View>
       <Text style={s.meta}>A suggestion only — nothing in your plan changes unless the crew accepts a proposal.</Text>
-      <TextInput accessibilityLabel="Trip date to replan" placeholder="YYYY-MM-DD" value={day} editable={!busy} onChangeText={v=>{setDay(v);setPlan(null);setChecks({});setSent(null);}}/>
-      <Pressable style={s.goBtn} disabled={busy || (!!day && !/^\d{4}-\d{2}-\d{2}$/.test(day))} onPress={() => void replan()} testID="trip-replan"><Text style={s.goText}>{day?'Review this day':'Replan today'}</Text></Pressable>
+      <DatePickerField value={day} disabled={busy} placeholder="Another day (today if left empty)" onChange={(v) => { setDay(v); setPlan(null); setChecks({}); setSent(null); }} />
+      <Pressable accessibilityRole="button" style={s.goBtn} disabled={busy} onPress={() => void replan()} testID="trip-replan"><Text style={s.goText}>{day?'Review this day':'Replan today'}</Text></Pressable>
       {busy && !plan ? <ActivityIndicator size="small" color={color.signal} /> : null}
       {plan && !plan.ok ? <Text style={s.error} testID="trip-replan-failed">{writeLine(plan)}</Text> : null}
       {plan?.ok ? (
         <View testID="trip-replan-diff">
-          <Text style={s.detail}>{plan.value.summary}</Text>
+          <Text style={s.detail} testID="trip-replan-summary">{replanWords(plan.value)}</Text>
           {tripZoneNote(plan.value.timezone) ? <Text style={s.meta} testID="trip-replan-zone">{tripZoneNote(plan.value.timezone)}</Text> : null}
-          <TextInput accessibilityLabel="Alternative service date" placeholder="Compare another date (YYYY-MM-DD)" value={alternateDay} editable={!busy}
-            onChangeText={setAlternateDay}/>
-          {!!alternateDay && plan.value.entries.filter(e=>e.planId).map(e=><Pressable key={e.planId} disabled={busy} onPress={()=>void compareDate(e.planId!)}><Text style={s.action}>Compare {e.title} on {alternateDay}</Text></Pressable>)}
-          {alternate && plan.value.entries.filter(e=>e.planId===alternate.planId && e.op==='keep').map(e=><Text key={e.planId}>{e.detail}</Text>)}
+          {plan.value.entries.some((e) => e.planId) ? <DatePickerField value={alternateDay} disabled={busy} placeholder="Compare with another day" onChange={setAlternateDay} /> : null}
+          {!!alternateDay && plan.value.entries.filter(e=>e.planId).map(e=><Pressable key={e.planId} accessibilityRole="button" disabled={busy} onPress={()=>void compareDate(e.planId!)}><Text style={s.action}>Try {e.title ?? 'this plan'} on {formatISODay(alternateDay, undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</Text></Pressable>)}
+          {alternate && plan.value.entries.filter(e=>e.planId===alternate.planId && e.op==='keep').map(e=><Text key={e.planId} style={s.meta}>{entryWords(e) || 'No other time was found on that day'}.</Text>)}
           {plan.value.unread.length > 0 ? <Text style={s.error} testID="trip-replan-unread">{unreadWords(plan.value.unread).join(' ')}</Text> : null}
           {plan.value.entries.map((e, i) => (e.op === 'keep' ? null : (
             <View key={`${e.op}-${e.planId ?? e.experienceId ?? i}`} style={s.entry} testID={`trip-replan-entry-${i}`}>
-              <Text style={s.optTitle}>{OP_WORDS[e.op] ?? e.op} {e.title ?? 'a plan'}{e.to?.startsAt ? ` → ${tripClock(e.to.startsAt, plan.value.timezone)}` : ''}</Text>
-              <Text style={s.meta}>{e.detail}{e.sharedMutation ? ' · the crew decides' : ''}</Text>
+              <Text style={s.optTitle}>{OP_WORDS[e.op] ?? e.op} {e.title ?? 'a plan'}{e.to?.startsAt ? ` → ${tripMoment(e.to.startsAt, plan.value.timezone, plan.value.day)}` : ''}</Text>
+              <Text style={s.meta}>{[entryWords(e), e.sharedMutation ? 'The crew decides' : ''].filter(Boolean).join('. ')}.</Text>
               <View style={s.chips}>
-                <Pressable style={s.chip} onPress={() => void check(i, e, 'simulate')} testID={`trip-replan-entry-${i}-simulate`}><Text style={s.chipText}>Simulate</Text></Pressable>
-                <Pressable style={s.chip} onPress={() => void check(i, e, 'impact')} testID={`trip-replan-entry-${i}-impact`}><Text style={s.chipText}>Impact</Text></Pressable>
+                <Pressable accessibilityRole="button" style={s.chip} onPress={() => void check(i, e, 'simulate')} testID={`trip-replan-entry-${i}-simulate`}><Text style={s.chipText}>Does it work?</Text></Pressable>
+                <Pressable accessibilityRole="button" style={s.chip} onPress={() => void check(i, e, 'impact')} testID={`trip-replan-entry-${i}-impact`}><Text style={s.chipText}>What does it touch?</Text></Pressable>
               </View>
               {checks[`${i}:simulate`] ? <Text style={s.note} testID={`trip-replan-entry-${i}-simulation`}>{checks[`${i}:simulate`]}</Text> : null}
               {checks[`${i}:impact`] ? <Text style={s.note} testID={`trip-replan-entry-${i}-impact-result`}>{checks[`${i}:impact`]}</Text> : null}
             </View>
           )))}
           {plan.value.proposals > 0 ? (
-            <Pressable style={s.chip} disabled={busy} onPress={() => void propose()} testID="trip-replan-propose">
-              <Text style={s.chipText}>Send {plan.value.proposals} as proposals</Text>
+            <Pressable accessibilityRole="button" style={s.chip} disabled={busy} onPress={() => void propose()} testID="trip-replan-propose">
+              <Text style={s.chipText}>Send {countOf(plan.value.proposals, 'proposal')} to the crew</Text>
             </Pressable>
           ) : null}
           {sent ? <Text style={s.note} testID="trip-replan-sent">{sent}</Text> : null}

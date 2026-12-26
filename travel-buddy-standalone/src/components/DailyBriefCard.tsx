@@ -7,15 +7,16 @@
  *
  * Privacy: only shown to accepted members; non-members see a graceful state.
  */
-import React, { useState, useEffect, useCallback, useRef, useSyncExternalStore } from 'react';
+import { leaveHidden, useHiddenChoices } from '../services/hiddenChoices.ts'; import React, { useState, useEffect, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import {
   View, Text, Pressable, ActivityIndicator, ScrollView, StyleSheet, AppState,
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { Zap, ChevronDown, ChevronUp, Clock, AlertTriangle, Calendar, Sparkles, RefreshCw, Ticket, Cloud, CloudRain, Sun, MapPin, Globe } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../theme/tokens.ts';
+import { showClock } from '../lib/meetupTime.ts';
 import { fetchDailyBrief, refreshDailyBrief, dismissBriefRecommendation, executeBriefAction, briefAccessLost, briefAccessUnreadable } from '../services/intelligence.ts';
-import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx'; import { meetupWallDate } from '../lib/meetupTime.ts'; import { planTimeKind, planTimeText } from '../lib/planTime.ts';
+import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { TripWishlistPicker, type AddToTripPayload } from './discovery/TripWishlistPicker.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx'; import { meetupWallDate } from '../lib/meetupTime.ts'; import { planTimeKind, planTimeText } from '../lib/planTime.ts';
 
 interface BriefAction {
   id: string;
@@ -44,6 +45,7 @@ type ReaderProps = DailyBriefCardProps & { expanded: boolean; setExpanded: (next
 function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAction, expanded, setExpanded }: ReaderProps) {
   const reads = useBriefReads(tripId, date, onGapDays);
   const { brief, access, loading, error, refreshing, note, setNote, pending, pendingId, setPendingId } = reads;
+  const [toKeep, setToKeep] = useState<AddToTripPayload | null>(null); // the advice a trip is being chosen for
   const load = () => void reads.read('load');
   const handleRefresh = () => void reads.read('refresh');
 
@@ -198,11 +200,11 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
           {brief.openWindows?.length > 0 && (
             <View style={s.section}>
               <Text style={s.sectionLabel}>FREE TIME TODAY</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
                 {brief.openWindows.map((w: any, i: number) => (
                   <View key={i} style={s.chip}>
                     <Clock size={10} color={color.deep} />
-                    <Text style={s.chipText}>{w.label} · {w.startTime}–{w.endTime}</Text>
+                    <Text style={s.chipText}>{w.label} · {showClock(w.startTime, 'numeric')} – {showClock(w.endTime, 'numeric')}</Text>
                   </View>
                 ))}
               </ScrollView>
@@ -223,7 +225,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
           {brief.gapDays?.length > 0 && (
             <View style={s.section}>
               <Text style={s.sectionLabel}>UNPLANNED DAYS AHEAD</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
                 {brief.gapDays.map((d: string) => (
                   <View key={d} style={s.gapChip}>
                     <Calendar size={10} color={color.signal} />
@@ -245,6 +247,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
                     key={sug.id}
                     suggestion={sug}
                     tripId={tripId}
+                    onSave={() => setToKeep(adviceToKeep(sug))}
                     onDismiss={() => {
                       void dismissSuggestion(tripId, sug, reads);
                       /* TM-live COMP-F14: the row goes only once the server has recorded the dismissal */
@@ -265,6 +268,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
                     key={sug.id}
                     suggestion={sug}
                     tripId={tripId}
+                    onSave={sug.forGapDay ? undefined /* a day without plans, not a place */ : () => setToKeep(adviceToKeep(sug))}
                     onDismiss={() => {
                       void dismissSuggestion(tripId, sug, reads);
                       /* TM-live COMP-F14: the row goes only once the server has recorded the dismissal */
@@ -292,6 +296,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
           </View>
         </>
       )}
+      <TripWishlistPicker place={toKeep} visible={toKeep !== null} onClose={() => setToKeep(null)} />
     </View>
   );
 }
@@ -350,7 +355,7 @@ function useBriefView(onGapDays: DailyBriefCardProps['onGapDays']) {
     setBrief((b: any) => b && { ...b, suggestions: b.suggestions?.filter((x: any) => x.id !== id) });
   }, []);
 
-  return { brief, access, loading, setLoading, error, setError, note, setNote, shown, show, drop, withdrawGapDays };
+  const hidden = useHiddenChoices(); const chosen = useMemo(() => brief && { ...brief, suggestions: brief.suggestions && leaveHidden(brief.suggestions, (one: any) => ({ category: one?.category }), hidden) }, [brief, hidden]); return { brief: chosen, access, loading, setLoading, error, setError, note, setNote, shown, show, drop, withdrawGapDays };
 }
 
 /** Returns "Updated X h ago" when the brief is ≥ 1 h old, otherwise null. */
@@ -442,7 +447,7 @@ function WeatherForecastStrip({ forecasts }: { forecasts: ForecastDay[] }) {
   return (
     <View style={s.forecastWrap}>
       <Text style={s.forecastLabel}>TRIP FORECAST</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.forecastRow}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.forecastRow}>
         {forecasts.map((f) => {
           const Icon = forecastIcon(f.weatherCode);
           const iconColor = forecastIconColor(f.weatherCode);
@@ -479,7 +484,12 @@ function PlanRow({ item }: { item: any }) {
   );
 }
 
-function EventSuggestionRow({ suggestion, tripId, onDismiss }: { suggestion: any; tripId: string; onDismiss: () => void }) {
+/** An advice names no exact place, so it is kept without one. */
+function adviceToKeep(advice: any): AddToTripPayload {
+  return { id: String(advice.id ?? advice.title), name: String(advice.title), category: String(advice.category ?? 'place'), type: null, lat: null, lng: null };
+}
+
+function EventSuggestionRow({ suggestion, tripId, onDismiss, onSave }: { suggestion: any; tripId: string; onDismiss: () => void; onSave: () => void }) {
   const categoryLabel = suggestion.category === 'nightlife' ? 'Music' : suggestion.category === 'outdoor' ? 'Sports' : 'Event';
   return (
     <View style={s.eventRow}>
@@ -498,15 +508,16 @@ function EventSuggestionRow({ suggestion, tripId, onDismiss }: { suggestion: any
       </View>
       <TelegraphFeedbackMenu
         recommendationId={suggestion.id}
-        category={suggestion.category}
+        category={suggestion.category} hideable={{ category: suggestion.category }}
         tripId={tripId}
         onDismiss={onDismiss}
+        onSave={onSave}
       />
     </View>
   );
 }
 
-function SuggestionRow({ suggestion, tripId, onDismiss }: { suggestion: any; tripId: string; onDismiss: () => void }) {
+function SuggestionRow({ suggestion, tripId, onDismiss, onSave }: { suggestion: any; tripId: string; onDismiss: () => void; onSave?: () => void }) {
   return (
     <View style={s.sugRow}>
       <View style={{ flex: 1 }}>
@@ -526,9 +537,10 @@ function SuggestionRow({ suggestion, tripId, onDismiss }: { suggestion: any; tri
       </View>
       <TelegraphFeedbackMenu
         recommendationId={suggestion.id}
-        category={suggestion.category}
+        category={suggestion.category} hideable={{ category: suggestion.category }}
         tripId={tripId}
         onDismiss={onDismiss}
+        onSave={onSave}
       />
     </View>
   );

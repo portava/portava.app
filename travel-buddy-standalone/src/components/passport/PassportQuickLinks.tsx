@@ -114,7 +114,7 @@ export function PassportQuickLinks({ onShare }: PassportQuickLinksProps) {
     {
       key: 'remembers',
       label: 'Compass remembers',
-      sublabel: 'What Portava remembers — forget or correct it',
+      sublabel: 'What Rumazi remembers — forget or correct it',
       Icon: Brain,
       onPress: () => router.push('/passport/remembers' as any),
       testID: 'quicklink-remembers',

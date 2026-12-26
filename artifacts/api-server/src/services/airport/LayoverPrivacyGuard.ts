@@ -215,7 +215,7 @@ export function isSharingAllowed(opts: {
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger as rootLogger } from "../../lib/logger.js";
+import { logger as rootLogger } from "../../lib/logger.js"; import { withPrivateCopy } from "../../lib/locationPrivateCopy.js";
 import { loadPreferences } from "../location/LocationPermissionService.js"; import { readValue, readDegraded, matchRead, readDisclosure, type LayoverRead } from "../layover/layoverRead.js";
 
 const privacyLogger = rootLogger.child({ service: "LayoverPrivacyGuard" });
@@ -385,10 +385,10 @@ export async function publishableUserIds(
   userIds: string[],
 ): Promise<LayoverRead<{ allowed: string[]; denied: string[] }>> {
   if (userIds.length === 0) return readValue({ allowed: [], denied: [] });
-  const { data, error } = await db
+  const { data, error } = await withPrivateCopy(db, userIds, db
     .from("location_preferences")
     .select("user_id, location_mode, sharing_paused")
-    .in("user_id", userIds);
+    .in("user_id", userIds));
   if (error || !data) { // supabase-js makes an empty 404 "no error" without data: that is not "no choice made"
     privacyLogger.error(
       { candidates: userIds.length },

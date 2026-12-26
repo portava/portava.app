@@ -73,6 +73,8 @@ export interface EventSummary {
   locationLng: number | null;
   startsAt: string | null;
   endsAt: string | null;
+  /** The zone of the event's place. Missing from an older server, null when the place has no coordinates. */
+  timezone?: string | null;
   coverUrl: string | null;
   coverMediaType: 'image' | 'video' | null;
   /** Who last set the cover image — used by the priority guard to prevent AI images from overwriting user uploads. */
@@ -870,6 +872,10 @@ export async function createEventReminder(
   }); return created.ok ? { ok: true, data: created.data ? normalizeEventReminder(created.data) : undefined } : { ok: false, message: created.message }; // the 201 is the raw row too
 }
 
+export async function updateEventReminder(eventId: string, reminderId: string, remindAt: string): Promise<ApiResult<unknown>> {
+  return apiCall(`/api/events/${eventId}/reminders/${reminderId}`, { method: 'PATCH', body: JSON.stringify({ remindAt }) });
+}
+
 export async function deleteEventReminder(
   eventId: string,
   reminderId: string,
@@ -916,6 +922,7 @@ export interface EventInvite {
     id: string;
     title: string;
     startsAt?: string;
+    timezone?: string | null;
     locationName?: string;
     city?: string;
   };
@@ -1183,18 +1190,21 @@ export async function previewSharedEvent(
 //
 // The route that reads a location. It takes lat, lng, radiusKm (server clamps
 // to 1–200, default 50), page and limit (≤ 50) — and NOTHING else: no date,
-// state, city or category filter. It orders by starts_at ascending from the
-// beginning of time, so a finished event nearby sorts ahead of tonight's.
+// state, city or category filter. It leaves out what is over and orders by
+// starts_at ascending. A later page may repeat an event of the one before it
+// when one has ended in between; it never leaves one out.
 //
-// So the window the caller asked for is applied here: an event is kept when it
-// overlaps [dateFrom, dateTo] — dateFrom defaults to NOW (an event that has
-// already ended is not "near me"), dateTo to open-ended. Pages are walked
+// The window the caller asked for is applied here: an event is kept when it
+// overlaps [dateFrom, dateTo] — dateFrom defaults to NOW, dateTo to
+// open-ended. Without a known end it counts as running for twelve hours, as on
+// the server (lib/eventListWindow.ts). Pages are walked
 // forward (ascending starts_at makes "past the window" a stopping point) until
 // `limit` events are kept, a short page ends the list, or NEARBY_MAX_PAGES.
 // A failed page fails the whole read: a partial list would be shown as all
 // there is.
 const NEARBY_PAGE_SIZE = 50;
 const NEARBY_MAX_PAGES = 4;
+const WITHOUT_AN_END_MS = 12 * 60 * 60 * 1000;
 
 async function listEventsNear(
   params: ListEventsParams,
@@ -1206,6 +1216,7 @@ async function listEventsNear(
     const from = params.dateFrom ? Date.parse(params.dateFrom) : Date.now();
     const to = params.dateTo ? Date.parse(params.dateTo) : Number.POSITIVE_INFINITY;
     const kept: EventListItem[] = [];
+    const seen = new Set<string>();
     for (let page = 1; page <= NEARBY_MAX_PAGES; page++) {
       const qs = new URLSearchParams({
         lat: String(params.nearLat),
@@ -1220,11 +1231,13 @@ async function listEventsNear(
       const rows = r.data.events;
       let pastWindow = false;
       for (const ev of rows) {
+        if (seen.has(ev.id)) continue;
+        seen.add(ev.id);
         const start = ev.startsAt ? Date.parse(ev.startsAt) : NaN;
         if (Number.isNaN(start)) continue; // undated: no "when" to place in the window
         if (start > to) { pastWindow = true; break; }
-        const end = ev.endsAt ? Date.parse(ev.endsAt) : start;
-        if ((Number.isNaN(end) ? start : end) < from) continue; // already over
+        const end = ev.endsAt ? Date.parse(ev.endsAt) : NaN;
+        if ((Number.isNaN(end) ? start + WITHOUT_AN_END_MS : end) <= from) continue; // already over
         kept.push(ev);
         if (kept.length >= want) break;
       }

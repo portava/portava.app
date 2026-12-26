@@ -16,7 +16,7 @@ import {
 } from '../../../src/components/settings/SettingsUI';
 import { PP } from '../../../src/theme/passportTokens';
 import { space, type as t } from '../../../src/theme/tokens';
-import { useLanguagePreference } from '../../../src/context/LanguagePreferenceContext';
+import { useLanguagePreference } from '../../../src/context/LanguagePreferenceContext'; import { errorCopy } from '../../../src/lib/errorCopy';
 
 /** All ISO 639-1 codes from SUPPORTED_LANGUAGE_CODES in api-server/src/routes/profile.ts */
 const LANGUAGE_OPTIONS: { code: string; label: string }[] = [
@@ -65,7 +65,7 @@ export default function ContentLanguageScreen() {
     const res = await updateLanguage(code);
     setBusy(false);
     if (!res.ok) {
-      Alert.alert('Error', res.message ?? 'Could not update language preference. Try again.');
+      Alert.alert('Error', errorCopy(res.message, 'Could not update language preference. Try again.'));
     }
   }, [preferredLanguage, unread, updateLanguage]);
 

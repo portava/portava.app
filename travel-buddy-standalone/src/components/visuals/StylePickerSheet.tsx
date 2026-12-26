@@ -22,7 +22,7 @@ interface StyleEntry {
 }
 
 export const VISUAL_STYLES: StyleEntry[] = [
-  { id: 'portava_editorial',   label: 'Portava Editorial',   emoji: '📸', desc: 'Premium travel-lifestyle photography, natural light' },
+  { id: 'portava_editorial',   label: 'Rumazi Editorial',   emoji: '📸', desc: 'Premium travel-lifestyle photography, natural light' },
   { id: 'cinematic_travel',    label: 'Cinematic Travel',    emoji: '🎬', desc: 'Dramatic lighting, wide anamorphic feel' },
   { id: 'premium_nightlife',   label: 'Premium Nightlife',   emoji: '🥂', desc: 'Warm ambient & neon accents, elegant crowd energy' },
   { id: 'tropical_social',     label: 'Tropical Social',     emoji: '🌴', desc: 'Bright coastal mood, golden-hour warmth' },
@@ -52,7 +52,7 @@ export function StylePickerSheet({ visible, currentStyle, onSelect, onClose }: P
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
       <View style={s.sheet}>
         <View style={s.handle} />
         <View style={s.header}>

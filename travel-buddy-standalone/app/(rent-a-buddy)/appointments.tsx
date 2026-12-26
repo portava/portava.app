@@ -2,11 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { appointmentCivilTime } from '../../src/lib/rentBuddyAppointmentTime';
+import { appointmentCivilTime, appointmentWords } from '../../src/lib/rentBuddyAppointmentTime';
 import { color, space, radius, type as typography } from '../../src/theme/tokens';
 import {
   changeSlotAlert, openSlotAlert, listSlotAlerts, type SlotWatch,
-  appointmentCriteria,
   findExactBuddies,
   getLaterBuddyTimes,
   type LaterBuddyTime,
@@ -19,6 +18,14 @@ import {
 import { isTemporaryFailure } from '../../src/lib/refreshFailure';
 import { noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
+import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
+import { useCriterionNames } from '../../src/hooks/useCriterionNames.ts';
+import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader.tsx';
+import { currencyDigits } from '../../src/lib/currencyDigits.ts';
+
+/** A price of an offer. Without a currency it is no price. */
+const quoteWords = (minor: number, currency: string | null | undefined) =>
+  currency ? `${currency} ${(minor / 10 ** currencyDigits(currency)).toFixed(currencyDigits(currency))}` : 'Price unavailable';
 
 const factorLabels = {
   expertise: 'Expertise fit',
@@ -119,8 +126,8 @@ function LaterBuddyTimes({ original, buddyId, tripId }: { original: PublishedApp
     {page?.options.map(({ request, match, validUntil }) => {
       const civil = appointmentCivilTime(request.appointment.start, match.timeZone);
       return <View key={request.termsDigest}>
-        <Text>{match.displayName ?? 'Buddy'} · {civil.date} {civil.time} ({match.timeZone}) · {match.meetingPlace}</Text>
-        <Text>{match.quoteMinor === null ? 'Price unavailable' : match.currency === 'USD' ? 'USD ' + (match.quoteMinor / 100).toFixed(2) : match.quoteMinor + ' minor units (' + match.currency + ')'}</Text>
+        <Text>{match.displayName ?? 'Buddy'} · {appointmentWords(civil, match.timeZone)} · {match.meetingPlace}</Text>
+        <Text>{match.quoteMinor === null ? 'Price unavailable' : quoteWords(match.quoteMinor, match.currency)}</Text>
         {match.currency === 'USD' && match.quoteMinor !== null && <Button label="Review later offer" onPress={() => {
           if (Date.now() < validUntil * 1000) reviewOffer(request, match, tripId);
           else void load();
@@ -188,19 +195,7 @@ function AppointmentSearch() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const sequence = useRef(0);
-  const [criterionLabels, setCriterionLabels] = useState<Record<string, string>>({});
-  useEffect(() => {
-    let mounted = true;
-    void appointmentCriteria()
-      .then((r) => {
-        if (mounted && r.ok)
-          setCriterionLabels(Object.fromEntries(r.data.criteria.map((c) => [c.key, c.label])));
-      })
-      .catch(() => {});
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  const criterion = useCriterionNames();
   const loadRequests = useCallback(async () => {
     const seq = ++sequence.current;
     setCurrent(null);
@@ -263,26 +258,26 @@ function AppointmentSearch() {
     setMatches((prev) => (more ? [...prev, ...r.data.results] : r.data.results));
   }
   return (
+    <View style={{ flex: 1, backgroundColor: color.paper }}>
+    <BuddyPageHeader title="Fixed appointments" onBack={current ? () => void loadRequests() : undefined} />
     <ScrollView
       style={{ backgroundColor: color.paper }}
-      contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.md, gap: space.sm }}
+      contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xl, gap: space.sm }}
     >
-      <Button label="Back" onPress={() => (current ? void loadRequests() : router.back())} />
-      <Text style={styles.heading}>Fixed appointments</Text>
       {!!alertNotice && <Text accessibilityRole="alert">{alertNotice}</Text>}
       {alertId && <Button label="Review the alerted appointment" onPress={()=>void resolveAlert(alertId)} />}
       {!current && <Button label="My exact-slot alerts" onPress={()=>void loadAlerts()} />}
       {!current && watchPage && <View>
         {!watchPage.watches.length && <Text>No active slot alerts.</Text>}
         {watchPage.watches.map(w=><View key={w.id}>
-          <Text>{new Date(w.starts_at).toLocaleString()} · {w.notified_at?'Alert issued':'Watching'}</Text>
+          <Text>{dayTime(w.starts_at)} · {w.notified_at?'Alert issued':'Watching'}</Text>
           <Button label="Check exact slot" onPress={()=>void resolveAlert(w.id)}/>
           <Button label="Cancel alert" onPress={async()=>{
             const seq=++alertSeq.current;
             const r=await changeSlotAlert('cancel',w.buddy_id,w.digest);
             if(seq!==alertSeq.current)return;
             if(r.ok) await loadAlerts();
-            else if(noReply(r)) {if(await loadAlerts())setAlertNotice('Portava did not answer. The alerts below were read again just now.');else setAlertNotice(REPEAT_IS_SAFE);}
+            else if(noReply(r)) {if(await loadAlerts())setAlertNotice('Rumazi did not answer. The alerts below were read again just now.');else setAlertNotice(REPEAT_IS_SAFE);}
             else setAlertNotice('Cancellation could not be confirmed.');
           }}/>
         </View>)}
@@ -353,7 +348,7 @@ function AppointmentSearch() {
               .map(([k]) => (
                 <Button
                   key={k}
-                  label={`Prioritize ${criterionLabels[k] ?? k}`}
+                  label={`Prioritize ${criterion.name(k)}`}
                   onPress={() => void rank(current, 'priority', k)}
                 />
               ))}
@@ -368,15 +363,13 @@ function AppointmentSearch() {
                   {m.displayName ?? 'Buddy'} · {(m.scoreBp / 100).toFixed(2)}% match
                 </Text>
                 <Text>
-                  {m.meetingPlace} · {civil.date} {civil.time} ({m.timeZone})
+                  {m.meetingPlace} · {appointmentWords(civil, m.timeZone)}
                 </Text>
                 <Text>{m.arrivalKnown ? 'Arrival estimate verified' : 'Arrival estimate unavailable'}</Text>
                 <Text>
                   {m.quoteMinor === null
                     ? 'Price unavailable'
-                    : m.currency === 'USD'
-                      ? `USD ${(m.quoteMinor / 100).toFixed(2)}`
-                      : `${m.quoteMinor} minor units (${m.currency ?? 'currency unknown'})`}
+                    : quoteWords(m.quoteMinor, m.currency)}
                 </Text>
                 <MatchExplanation match={m} />
                 {a.currency === 'USD' && m.currency === a.currency && m.quoteMinor !== null && (
@@ -394,10 +387,10 @@ function AppointmentSearch() {
         </>
       )}
     </ScrollView>
+    </View>
   );
 }
 const styles = StyleSheet.create({
-  heading: { ...typography.heading, color: color.ink },
   label: { ...typography.bodyStrong, color: color.ink },
   button: {
     padding: space.sm,

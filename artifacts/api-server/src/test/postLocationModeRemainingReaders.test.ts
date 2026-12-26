@@ -342,7 +342,7 @@ describe("A. Compass feed page — the owner's location mode", () => {
     assert.deepStrictEqual(byId.get(P_NONE), {
       id: P_NONE, type: "post", title: `post ${P_NONE}`, category: "post", authorId: CA,
       createdAt: compassPosts()[0]!.created_at, contentBody: `post ${P_NONE}`, city: "Lisbon", country: "Portugal",
-      visibilityScope: "public", qualityScore: 5, placeId: PL(1), data: { title: `post ${P_NONE}` },
+      visibilityScope: "public", qualityScore: 5, placeId: PL(1), data: { title: `post ${P_NONE}` }, originalLanguage: null, feedback: { category: null, hashtags: [] }, // for the viewer's Compass choices, not of the place
     });
     // Internally every item keeps its canonical place: live constraints and the
     // affinity boost still read it.

@@ -14,9 +14,8 @@
  *      no route reads: the tab's "Free", "Verified host" and "Spots available"
  *      chips lit up and filtered nothing.
  *
- * /events/nearby has no date filter and sorts by starts_at ascending from the
- * beginning of time, so the service applies the caller's window itself (an
- * ended event is not "near me") and walks pages forward; that is pinned too.
+ * /events/nearby leaves out what is over but takes no dates, so the service
+ * applies the caller's window itself and walks pages forward; that is pinned too.
  *
  * Only `fetch` is faked; the module under test is the real events service.
  *
@@ -77,14 +76,25 @@ describe('listEvents with a location reads GET /events/nearby', () => {
     expect(r.data!.events.map((e) => e.id)).toEqual(['tonight']);
   });
 
-  it('drops events that have already ended (the route has no date filter)', async () => {
+  it('drops events that have already ended (a server from before left them in) and keeps what runs without a known end', async () => {
     fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ events: [
       ev('last-month', NOW - 30 * 24 * HOUR, NOW - 30 * 24 * HOUR + 2 * HOUR),
+      ev('over-no-end', NOW - 13 * HOUR),
+      ev('no-end', NOW - 3 * HOUR),
       ev('on-now', NOW - HOUR, NOW + HOUR),
       ev('tonight', NOW + 6 * HOUR),
     ] }) });
     const r = await listEvents({ nearLat: 13.75, nearLng: 100.5, limit: 15 });
-    expect(r.data!.events.map((e) => e.id)).toEqual(['on-now', 'tonight']);
+    expect(r.data!.events.map((e) => e.id)).toEqual(['no-end', 'on-now', 'tonight']);
+  });
+
+  it('an event that the next page repeats is shown once', async () => {
+    const page1 = Array.from({ length: 50 }, (_, i) => ev(`e${i}`, NOW + (1 + i / 100) * HOUR, NOW + (1 + i / 100) * HOUR));
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ events: page1 }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ events: [page1[49], ev('next', NOW + 3 * HOUR)] }) });
+    const r = await listEvents({ nearLat: 13.75, nearLng: 100.5, dateFrom: iso(NOW + 1.2 * HOUR), limit: 50 });
+    expect(r.data!.events.map((e) => e.id)).toEqual([...page1.slice(21).map((e) => e.id), 'next']);
   });
 
   it("applies the map layer's 24-hour window, walking pages until it is past it", async () => {

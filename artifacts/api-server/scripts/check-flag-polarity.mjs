@@ -1078,7 +1078,7 @@ const UNSEEDED_DISPOSITIONS = new Set([
 //
 // The entry has outlived its subject, which is the second of the two outcomes
 // check-flag-polarity offers when a migration seeds an UNSEEDED_READS flag.
-const UNSEEDED_READS = [
+const UNSEEDED_READS = [{ flag: 'voice_upload_cleanup_enabled', file: 'services/telegraph/voiceUploadNotes.ts', disposition: 'deliberate', reason: 'Its row comes with the table it is about, in the proposal src/test/db/proposals/voice_upload_notes.sql, which has no migration number yet. An absent row means that no upload is noted, so nothing is removed and the send door has no reason to refuse an old recording. Seeding it without the table would make that false.' },
   {
     flag: 'place_provenance_stamping_enabled',
     file: 'lib/placeProvenance.ts',
@@ -1092,6 +1092,16 @@ const UNSEEDED_READS = [
       'migration applied. The absent row IS the interlock. This entry exists so the next sweep does not ' +
       '"fix" it: the flag should be seeded by the same migration that guarantees the column, not by a ' +
       'phantom-flag cleanup.',
+  },
+  {
+    flag: 'compass_personal_notices_enabled',
+    file: 'lib/compassNoticeSwitches.ts',
+    disposition: 'owner-decision',
+    reason:
+      'The five new Compass notices (compass/CompassNoticeProducer.ts). No row, off and unreadable all mean that ' +
+      'nobody gets one, so the server is complete without the row. The owner creates it when people may be ' +
+      'notified: INSERT INTO feature_flags (flag, enabled, description) VALUES (\'compass_personal_notices_enabled\', ' +
+      'true, \'Personal Compass notices\'). Seeding it would only add a switch before that decision.',
   },
 ];
 

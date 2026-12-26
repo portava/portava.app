@@ -43,7 +43,7 @@
  * subject to physically cross a bucket edge.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchBlockedSet } from "../../lib/blocks.js";
+import { fetchBlockedSet } from "../../lib/blocks.js"; import { withPrivateCopy } from "../../lib/locationPrivateCopy.js"; import { readManyCompassChoices } from "../../lib/compassChoices.js";
 import { isKillSwitchEngaged } from "../../lib/featureFlags.js";
 import {
   canMessage,
@@ -311,11 +311,11 @@ export async function loadReachablePeople(
 
   // 2. The viewer's own location consent. An unreadable row makes the VIEWER
   //    invisible, which costs them proximity — the safe direction.
-  const viewerPrefsQ = await db
+  const viewerPrefsQ = await withPrivateCopy(db, viewerId, db
     .from("location_preferences")
     .select("user_id, location_mode, sharing_paused, discovery_visibility")
     .eq("user_id", viewerId)
-    .maybeSingle();
+    .maybeSingle());
   const viewerInvisible = resolveInvisibleMode({
     prefs: (viewerPrefsQ.data ?? null) as LocationPrefsRow | null,
     prefsError: viewerPrefsQ.error,
@@ -385,11 +385,11 @@ export async function loadReachablePeople(
   }
 
   // 4. Consent and presence for the candidates, batched. Every error refuses.
-  const [prefsQ, upsQ, ppsQ, stateQ, availQ, quickQ] = await Promise.all([
-    db
+  const chosen = readManyCompassChoices(db, candidateIds); const [prefsQ, upsQ, ppsQ, stateQ, availQ, quickQ] = await Promise.all([
+    withPrivateCopy(db, candidateIds, db
       .from("location_preferences")
       .select("user_id, location_mode, sharing_paused, discovery_visibility")
-      .in("user_id", candidateIds),
+      .in("user_id", candidateIds), chosen),
     db
       .from("user_privacy_settings")
       .select("user_id, allow_location_sharing")
@@ -462,7 +462,7 @@ export async function loadReachablePeople(
       .filter((r: any) => r.allow_profile_discovery === false)
       .map((r: any) => r.user_id as string),
   );
-  const stateById = new Map<string, any>(
+  /* "Show me in Nearby Travelers" is off: not on this list at all; unread was refused above */ const notNearby = new Set([...((await chosen) ?? [])].filter(([, one]) => !one.visibility.show_in_nearby).map(([id]) => id)); const stateById = new Map<string, any>(
     (stateQ.data ?? []).map((r: any) => [r.user_id as string, r]),
   );
   const openToMeet = new Set<string>(
@@ -542,7 +542,7 @@ export async function loadReachablePeople(
     // and step 4 has already returned one for the whole request, so there is no
     // third case to guard here.
     const presenceConsent =
-      Boolean(visibility) && !locationSharingOff.has(personId) && !discoveryOff.has(personId);
+      Boolean(visibility) && !locationSharingOff.has(personId) && !discoveryOff.has(personId) && !notNearby.has(personId);
 
     const st = stateById.get(personId);
     const personFresh = freshnessOf((st?.last_known_at as string | null) ?? null, nowMs);
@@ -580,7 +580,7 @@ export async function loadReachablePeople(
         positionInProtectedZone(st?.lat, st?.lng, zones),
       viewerInvisible,
       personPresenceConsent: presenceConsent,
-      availabilityPublished: availability.published,
+      availabilityPublished: availability.published && !notNearby.has(personId),
       availabilityState: availability.state,
       availabilityIntents: availability.intents,
       availabilityWindow: availability.window,

@@ -147,5 +147,5 @@ const styles = StyleSheet.create({
   sentTagText: { ...typography.metadata, color: color.success, textTransform: 'uppercase' },
   plannedNote: { ...typography.caption, color: color.faint, fontStyle: 'italic' },
   errorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  errorText: { ...typography.caption, color: color.signal },
+  errorText: { ...typography.caption, color: color.signal, flexShrink: 1 },
 });

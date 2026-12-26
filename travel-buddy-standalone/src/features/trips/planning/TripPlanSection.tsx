@@ -16,7 +16,7 @@ import { AddToPlanSheet } from '../../../components/AddToPlanSheet.tsx';
 import { TimelineView, type DayBucket } from '../../../components/itinerary/TimelineView.tsx';
 import { ItineraryMapView } from '../../../components/itinerary/MapView';
 import type { PlanEditBuffer, PlanEditDraft } from './planEditBuffer.ts';
-import { PlanItemSheet } from '../../../components/itinerary/PlanItemSheet.tsx';
+import { PlanItemSheet } from '../../../components/itinerary/PlanItemSheet.tsx'; import { mayEditPlanItem } from '../../../lib/privatePlan.ts';
 import { TripPlanSettingsSheet } from './TripPlanSettingsSheet.tsx';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
 import { endSafeReturnCheck, useSafeReturnSetup } from '../../../components/safeReturn/useSafeReturnSetup.ts';
@@ -33,7 +33,7 @@ const CAT_CHIPS: { key: TripPlanCategory | 'all'; label: string }[] = [
   { key: 'accommodation', label: 'Stay' },
   { key: 'activity',      label: 'Activity' },
   { key: 'dining',        label: 'Dining' },
-  { key: 'transport',     label: 'Transport' },
+  { key: 'transport',     label: 'Transport' }, { key: 'layover', label: 'Layover' },
   { key: 'meeting_point', label: 'Meetup' },
   { key: 'free_time',     label: 'Free time' },
   { key: 'other',         label: 'Other' },
@@ -116,7 +116,7 @@ function DayChipBar({
 }) {
   'use no memo'; if (buckets.length <= 1) return null;
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={dc.strip} style={dc.scroll}>
+    <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={dc.strip} style={dc.scroll}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ selected: Boolean(activeDay === 'all') }}
@@ -148,7 +148,7 @@ function CategoryChipBar({
   onPick: (key: TripPlanCategory | 'all') => void;
 }) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cc.strip} style={cc.scroll}>
+    <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={cc.strip} style={cc.scroll}>
       {CAT_CHIPS.map((c) => {
         const on = activeCat === c.key;
         return (
@@ -221,7 +221,7 @@ function planItemEqual(a: TripPlanItem, b: TripPlanItem): boolean {
   return (
     a.id === b.id &&
     a.updatedAt === b.updatedAt &&
-    a.locationIsPrivate === b.locationIsPrivate &&
+    a.locationIsPrivate === b.locationIsPrivate && (a.privacyScope ?? null) === (b.privacyScope ?? null) && a.mayChange === b.mayChange &&
     a.locationName === b.locationName && a.lat === b.lat && a.lng === b.lng &&
     a.title === b.title && a.notes === b.notes &&
     a.sortOrder === b.sortOrder &&
@@ -260,6 +260,10 @@ const isHidden = (row: TripPlanItem & { hidden?: boolean }) => row.hidden === tr
 
 // ── Main section ──────────────────────────────────────────────────────────────
 
+export interface PlanAddRequest { title?: string; category?: TripPlanCategory; day?: string; made?: () => void }
+/** False when this person cannot add to the plan, or it has not been read yet. */
+export type PlanAdd = (request: PlanAddRequest) => boolean;
+
 export function TripPlanSection({
   editBuffer,
   safeReturn,
@@ -272,6 +276,7 @@ export function TripPlanSection({
   tripEndDate,
   pageScrollRef,
   onSafeReturnSign,
+  addRef,
 }: {
   editBuffer?: PlanEditBuffer;
   safeReturn: ReturnType<typeof import('./useTripSafeReturn').useTripSafeReturn>;
@@ -285,6 +290,8 @@ export function TripPlanSection({
   pageScrollRef?: React.RefObject<ScrollView | null>;
   /** What the page says while Safe Return is being checked for a stop, or null. Drawn there, it is in view wherever the page is scrolled to. */
   onSafeReturnSign?: (text: string | null) => void;
+  /** Lets the page open this plan's own form, filled in. */
+  addRef?: React.RefObject<PlanAdd | null>;
 }) {
   const [items, setItems] = useState<TripPlanItem[]>([]);
   const [reading, setReading] = useState<'initial' | 'refresh' | null>(null);
@@ -296,6 +303,13 @@ export function TripPlanSection({
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [canEdit, setCanEdit] = useState(false); const [incomplete, setIncomplete] = useState(false); const [tripZones, setTripZones] = useState<TripPlanResult['tripZones']>();
   const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [asked, setAsked] = useState<{ n: number; request: PlanAddRequest | null }>({ n: 0, request: null });
+  const openAdd = (request: PlanAddRequest | null) => { setAsked(was => ({ n: was.n + 1, request })); setAddSheetOpen(true); };
+  React.useImperativeHandle(addRef, () => (request: PlanAddRequest) => {
+    if (!canEdit || accessDenied) return false;
+    openAdd(request);
+    return true;
+  });
   const [accessDenied, setAccessDenied] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activeDay, setActiveDay] = useState<string>('all');
@@ -414,8 +428,8 @@ export function TripPlanSection({
     const stop = result.items.find(row => row.id === pending.id);
     // The form holds the old title, place and notes, also when only a share ended and updatedAt stayed.
     const nowWithheld = isWithheld(stop) && !isWithheld(itemsRef.current.find(row => row.id === pending.id));
-    if (!result.canEdit || !stop || nowWithheld || stop.tripId !== tripId || pending.tripId !== tripId ||
-        pending.viewer !== currentUserId || (!isOwner && stop.creatorId !== currentUserId) ||
+    if (!stop || nowWithheld || stop.tripId !== tripId || pending.tripId !== tripId ||
+        pending.viewer !== currentUserId || !mayEditPlanItem(stop, { id: currentUserId, isOwner, canEdit: result.canEdit }) ||
         !stop.updatedAt || (reopening && (stop.updatedAt !== pending.updatedAt || editBuffer.current?.time !== planTimeKey(stop))) || isPendingInvite) {
       if (!reopening) Alert.alert('Edit closed', stop ? 'This stop is no longer available to edit.' : 'This stop was removed.');
       setRevision(null);
@@ -672,7 +686,7 @@ export function TripPlanSection({
               </Pressable>
             )}
             {canEdit && (
-              <Pressable style={ps.addBtn} onPress={() => setAddSheetOpen(true)}>
+              <Pressable style={ps.addBtn} onPress={() => openAdd(null)}>
                 <Plus size={15} color={color.onInk} />
                 <Text style={ps.addBtnText}>Add</Text>
               </Pressable>
@@ -750,7 +764,7 @@ export function TripPlanSection({
               : 'The organizer hasn\'t added any items yet.'}
           </Text>
           {canEdit && (
-            <Pressable style={ps.emptyBtn} onPress={() => setAddSheetOpen(true)}>
+            <Pressable style={ps.emptyBtn} onPress={() => openAdd(null)}>
               <Text style={ps.emptyBtnText}>Add your first item</Text>
             </Pressable>
           )}
@@ -881,10 +895,12 @@ export function TripPlanSection({
       />
 
       <AddToPlanSheet
+        key={asked.n}
         visible={addSheetOpen}
         tripId={tripId}
+        prefill={asked.request ?? undefined}
         onClose={() => setAddSheetOpen(false)}
-        onAdded={handleAdded}
+        onAdded={(item) => { asked.request?.made?.(); handleAdded(item); }}
       />
 
       {/* Plan settings — owner only */}
@@ -923,7 +939,7 @@ export function TripPlanSection({
 
 const ps = StyleSheet.create({
   wrap:           { marginTop: space.lg },
-  head:           { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, marginBottom: space.sm, gap: 8 },
+  head:           { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: space.lg, marginBottom: space.sm, gap: 8 },
   title:          { ...t.title, color: color.ink, fontSize: 20 },
   refreshBtn:     { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
   settingsBtn:    { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
@@ -954,7 +970,7 @@ const vt = StyleSheet.create({
 });
 
 const dc = StyleSheet.create({
-  scroll: { marginHorizontal: -space.lg, marginBottom: 4 },
+  scroll: { marginBottom: 4 },
   strip:  { paddingHorizontal: space.lg, gap: 6, paddingVertical: 4 },
   chip:   { borderRadius: 20, borderWidth: 1, borderColor: color.haze, backgroundColor: '#fff', paddingHorizontal: 12, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 4 },
   chipActive:     { backgroundColor: color.deep, borderColor: color.deep },
@@ -965,7 +981,7 @@ const dc = StyleSheet.create({
 });
 
 const cc = StyleSheet.create({
-  scroll: { marginHorizontal: -space.lg, marginBottom: 8 },
+  scroll: { marginBottom: 8 },
   strip:  { paddingHorizontal: space.lg, gap: 6, paddingVertical: 2 },
   chip:   { borderRadius: 12, borderWidth: 1, borderColor: color.haze, backgroundColor: '#fff', paddingHorizontal: 10, paddingVertical: 3 },
   chipActive:     { backgroundColor: '#EEF4FF', borderColor: color.deep },

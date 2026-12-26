@@ -1,4 +1,4 @@
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js"; import './helpers/withoutRulings.js';
 /**
  * ERASURE MUST ASK THE PROVIDER TO DELETE ITS COPY OF THE GOVERNMENT ID.
  *
@@ -182,7 +182,7 @@ function cascadeClient(rows: Record<string, any[]>) {
     _ops: ops,
     from: (t: string) => builder(t),
     rpc: async (fn: string, args: Record<string, unknown>) => authorize(fn, args) ?? ({ data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null }),
-    storage: { from: () => ({ remove: async (p: string[]) => ({ data: p.map((n) => ({ name: n })), error: null }) }) },
+    storage: withFolders({ from: () => ({ remove: async (p: string[]) => ({ data: p.map((n) => ({ name: n })), error: null }) }) }),
     auth: { admin: { deleteUser: async () => ({ data: {}, error: null }) } },
   } as any;
 }
@@ -225,7 +225,7 @@ describe("the account-deletion cascade requests provider erasure", () => {
 
     assert.ok(
       c._ops.some((o: Op) => o.table === "identity_verifications" && o.op === "delete"),
-      "the user's right to have Portava's copy erased must not depend on a third party being up",
+      "the user's right to have Rumazi's copy erased must not depend on a third party being up",
     );
     assert.ok(out.steps.some((s: any) => s.step === "delete_identity_verifications"));
   });

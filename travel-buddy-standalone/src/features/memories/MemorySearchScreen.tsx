@@ -161,7 +161,7 @@ function Query({ access, intent = { kind: 'mine' }, search = searchMemoriesApi, 
       )}
 
       {!busy && page && (
-        <ScrollView contentContainerStyle={s.list} testID="memory-search-results">
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.list} testID="memory-search-results">
           <Text style={s.meta} testID="memory-search-meta">
             {partial ? `${page.hits.length} shown` : `${page.deterministicMatchCount} matched`}
             {page.semanticRerankApplied ? ' · reordered by your words' : ''}
@@ -213,7 +213,7 @@ const s = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: space.sm,
     paddingHorizontal: space.lg, paddingVertical: space.md,
   },
-  input: { flex: 1, ...t.body, color: color.ink, paddingVertical: space.xs },
+  input: { flex: 1, ...t.body, lineHeight: undefined, minHeight: 30, color: color.ink, paddingVertical: space.xs },
   go: { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, backgroundColor: color.signal },
   goText: { ...t.bodyStrong, color: color.paper, fontSize: 13 },
   pad: { padding: space.xl, alignItems: 'center' },

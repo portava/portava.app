@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react'; import { BuddyPageHeader } from '../../../src/components/rentabuddy/BuddyPageHeader';
 import {
   View, Text, Pressable, StyleSheet, Alert,
 } from 'react-native';
@@ -6,12 +6,13 @@ import { CachedImage } from '../../../src/components/CachedImage'; import { Phot
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft, Star, Shield, CheckCircle, Globe, Clock,
-  Bookmark, Flag, ChevronDown, ChevronUp, MapPin,
+  Bookmark, Flag, ChevronDown, ChevronRight, ChevronUp, MapPin,
 } from 'lucide-react-native';
 import { StampButton } from '../../../src/components/stamps/StampButton';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState, TravelCard } from '../../../src/components/primitives';
 import { Stamp } from '../../../src/components/ui';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import {
   getBuddyProfile, saveBuddy, unsaveBuddy, getBuddyReviews, getBuddyBlockedDates,
   type BuddyProfile as BuddyProfileType,
@@ -23,10 +24,12 @@ import { bookingErrorCopy, changeNotice, noReply, REPEAT_IS_SAFE } from '../../.
 import { ReportSheet } from '../../../src/components/ReportSheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useStickyBarInset } from '../../../src/hooks/useBottomInset';
+import { useSession } from '../../../src/context/SessionContext';
 import { UserOverflowMenu } from '../../../src/components/interaction/UserOverflowMenu';
 import { MeetupAreaPreview } from '../../../src/components/location/MeetupAreaPreview';
 import { formatAwayRange, upcomingAwayRanges } from '../../../src/lib/awayDates';
 import { formatISODay } from '../../../src/lib/dateTime/formatters';
+import { dollarsText } from '../../../src/lib/currencyDigits.ts';
 
 function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
   buddyId: string;
@@ -87,12 +90,6 @@ function ReviewSection({ buddyId, initialReviews, total, avgRating }: {
   );
 }
 
-const CATEGORY_LABELS: Record<string, string> = {
-  city: 'City', nightlife: 'Nightlife', language: 'Language', shopping: 'Shopping',
-  arrival: 'Arrival', content: 'Content', adventure: 'Group Adventures', culture: 'Culture',
-  food: 'Food', nature: 'Nature', wellness: 'Wellness', other: 'Custom',
-};
-
 function StarRow({ rating, size = 14 }: { rating: number; size?: number }) {
   return (
     <View style={{ flexDirection: 'row', gap: 2 }}>
@@ -114,7 +111,7 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
             <Text style={styles.pkgMeta}>{pkg.durationH}h · Up to {pkg.maxGroup} people</Text>
           </View>
           <View style={styles.pkgPrice}>
-            <Text style={styles.pkgPriceText}>${pkg.priceUsd}</Text>
+            <Text style={styles.pkgPriceText}>{dollarsText(pkg.priceUsd)}</Text>
           </View>
           {expanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
         </View>
@@ -132,6 +129,7 @@ function PackageCard({ pkg, onBook }: { pkg: BuddyPackage; onBook: () => void })
 export default function BuddyProfileScreen() {
   'use no memo'; const insets = useSafeAreaInsets();
   const { inset: barInset, onBarLayout } = useStickyBarInset();
+  const { userId } = useSession();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [data, setData] = useState<{
     buddy: BuddyProfileType | null;
@@ -193,22 +191,22 @@ export default function BuddyProfileScreen() {
     setSavingToggle(false);
   };
 
-  if (loading) return <TravelLoadingState label="Loading Buddy profile…" />;
-  if (error || !data?.buddy) return (
-    <TravelErrorState
-      title="Couldn't load profile"
-      sub={error ?? 'Profile not found'}
-      onRetry={load}
-    />
+  if (loading || error || !data?.buddy) return (
+    <View style={styles.page}>
+      <BuddyPageHeader title="Buddy profile" />
+      {loading ? <TravelLoadingState label="Loading Buddy profile…" />
+        : <View style={{ paddingTop: space.lg }}><TravelErrorState title="Couldn't load profile" sub={error ?? 'Profile not found'} onRetry={load} /></View>}
+    </View>
   );
 
   const buddy = data.buddy;
+  const mine = !!userId && buddy.userId === userId;
   const avgRating = buddy.averageRating ?? 0;
   const upcomingAway = upcomingAwayRanges(blockedRanges);
 
   return (
     <View style={styles.page}>
-      <PhotoScroll photoHeight={HERO_HEIGHT} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: barInset }}>
+      <PhotoScroll photoHeight={HERO_HEIGHT} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: barInset }}>
         {/* Hero */}
         <View style={styles.heroBox}>
           {buddy.coverPhotoUrl ? (
@@ -234,6 +232,8 @@ export default function BuddyProfileScreen() {
               initialCount={0}
               initialIsStamped={false}
               iconSize={18}
+              tone="onDark"
+              style={styles.navBtn}
             />
             <Pressable
               accessibilityRole="button"
@@ -243,11 +243,14 @@ export default function BuddyProfileScreen() {
             >
               <Bookmark size={18} color={saved ? color.signal : color.onInk} fill={saved ? color.signal : 'none'} />
             </Pressable>
-            <UserOverflowMenu
-              userId={buddy.userId}
-              displayName={buddy.displayName ?? 'Local Buddy'}
-              onBlockSuccess={leaveAfterBlock}
-            />
+            <View style={styles.navBtn}>
+              <UserOverflowMenu
+                userId={buddy.userId}
+                displayName={buddy.displayName ?? 'Local Buddy'}
+                onBlockSuccess={leaveAfterBlock}
+                iconColor={color.onInk}
+              />
+            </View>
           </View>
 
           {/* Hero info */}
@@ -256,7 +259,7 @@ export default function BuddyProfileScreen() {
             <Text style={styles.heroCity}>{buddy.city}{buddy.country ? `, ${buddy.country}` : ''}</Text>
             <View style={styles.heroTags}>
               {buddy.categories.map(cat => (
-                <Stamp key={cat} label={CATEGORY_LABELS[cat] ?? cat} tone="onInk" rotate={0} />
+                <Stamp key={cat} label={buddyServiceName(cat)} tone="onInk" rotate={0} />
               ))}
             </View>
           </View>
@@ -321,7 +324,7 @@ export default function BuddyProfileScreen() {
                       color={positive ? (earned ? color.success : color.haze) : color.warn}
                       fill={positive ? (earned ? color.success : color.haze) : color.warn}
                     />
-                    <Text style={[styles.trustFactorText, !earned && positive && { color: color.haze }]}>
+                    <Text style={[styles.trustFactorText, !earned && positive && { color: color.mute }]}>
                       {f.label}
                       {f.points !== 0 ? (
                         <Text style={styles.trustFactorPts}>
@@ -340,7 +343,7 @@ export default function BuddyProfileScreen() {
                 ].map(f => (
                   <View key={f.label} style={styles.trustFactor}>
                     <CheckCircle size={12} color={f.ok ? color.success : color.haze} fill={f.ok ? color.success : color.haze} />
-                    <Text style={[styles.trustFactorText, !f.ok && { color: color.haze }]}>{f.label}</Text>
+                    <Text style={[styles.trustFactorText, !f.ok && { color: color.mute }]}>{f.label}</Text>
                   </View>
                 ))
               )}
@@ -365,10 +368,11 @@ export default function BuddyProfileScreen() {
           </View>
         )}
 
-        <Pressable accessibilityRole="button" style={styles.section} onPress={() => router.push({
+        <Pressable accessibilityRole="button" style={[styles.section, styles.linkRow]} onPress={() => router.push({
           pathname: '/(rent-a-buddy)/appointments' as any, params: { market: buddy.city, buddyId: buddy.id },
         })}>
-          <Text style={styles.sectionTitle}>Compare appointment times for this Buddy</Text>
+          <Text style={[styles.sectionTitle, { flex: 1 }]}>Compare appointment times for this Buddy</Text>
+          <ChevronRight size={18} color={color.mute} />
         </Pressable>
 
         {/* Availability calendar */}
@@ -456,7 +460,7 @@ export default function BuddyProfileScreen() {
                   <Text style={styles.addonTitle}>{addon.title}</Text>
                   {addon.description && <Text style={styles.addonDesc}>{addon.description}</Text>}
                 </View>
-                <Text style={styles.addonPrice}>+${addon.priceUsd}</Text>
+                <Text style={styles.addonPrice}>+{dollarsText(addon.priceUsd)}</Text>
               </View>
             ))}
           </View>
@@ -497,14 +501,15 @@ export default function BuddyProfileScreen() {
         <View style={{ flex: 1 }}>
           <Text style={styles.priceLabel}>Starting from</Text>
           <Text style={styles.priceValue}>
-            {buddy.hourlyRateUsd != null ? `$${buddy.hourlyRateUsd}/hr` : 'Price on request'}
+            {buddy.hourlyRateUsd != null ? `${dollarsText(buddy.hourlyRateUsd)}/hr` : 'Price on request'}
           </Text>
         </View>
         <Pressable
           style={({ pressed }) => [styles.bookBtn, pressed && { opacity: layout.pressedOpacity }]}
-          onPress={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: buddy.id } })}
+          accessibilityRole="button"
+          onPress={() => router.push(mine ? '/(rent-a-buddy)/buddy-dashboard' as any : { pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: buddy.id } })}
         >
-          <Text style={styles.bookBtnText}>Book Now</Text>
+          <Text style={styles.bookBtnText}>{mine ? 'Your dashboard' : 'Book Now'}</Text>
         </Pressable>
       </View>
     </View>
@@ -536,6 +541,7 @@ const HERO_HEIGHT = 300; const styles = StyleSheet.create({
   section: { paddingHorizontal: space.lg, marginTop: space.lg },
   sectionRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.sm },
   sectionTitle: { ...t.bodyStrong, color: color.ink },
+  linkRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 },
   tagWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   langTag: { backgroundColor: '#EAF2F5', borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: 4 },
   langTagText: { ...t.small, fontWeight: '600', color: color.deep },
@@ -576,7 +582,7 @@ const HERO_HEIGHT = 300; const styles = StyleSheet.create({
   reviewsAvg: { ...t.small, color: color.mute, fontWeight: '600' },
   reviewCard: { paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
   reviewTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.xs },
-  reviewDate: { ...t.small, color: color.haze },
+  reviewDate: { ...t.small, color: color.mute },
   reviewBody: { ...t.body, color: color.ink, lineHeight: 20 },
   reportRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, justifyContent: 'center', padding: space.xl },
   reportText: { ...t.small, color: color.mute },
@@ -604,7 +610,7 @@ const HERO_HEIGHT = 300; const styles = StyleSheet.create({
   availCellActive: { backgroundColor: '#EEF8F3', borderColor: color.success },
   availDay: { fontSize: 9, fontWeight: '700', color: color.mute, fontFamily: 'Courier' },
   availDayActive: { color: color.success },
-  availDate: { fontSize: 16, fontWeight: '700', color: color.haze },
+  availDate: { fontSize: 16, fontWeight: '700', color: color.mute },
   availDateActive: { color: color.ink },
   availSlots: { fontSize: 8, color: color.success, fontFamily: 'Courier', marginTop: 2 },
   zoneRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: color.haze },

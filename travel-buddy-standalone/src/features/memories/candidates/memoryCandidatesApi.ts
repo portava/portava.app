@@ -53,7 +53,7 @@ async function send<T extends object>(method: 'GET' | 'POST', path: string, pick
       return { ok: false, kind: 'unavailable', message };
     }
     const picked = json && typeof json === 'object' ? pick(json) : null;
-    if (!picked) return { ok: false, kind: 'unavailable', message: 'The server answered in a shape this app does not understand.' };
+    if (!picked) return { ok: false, kind: 'unavailable', message: 'The answer could not be read. Please try again.' };
     return { ok: true, ...picked };
   } catch (e) {
     const m = (e instanceof Error ? e.message : String(e)).toLowerCase();

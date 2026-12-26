@@ -472,7 +472,7 @@ function DraggableTray({
   };
 
   return (
-    <ScrollView
+    <ScrollView keyboardShouldPersistTaps="handled"
       ref={scrollRef}
       horizontal
       showsHorizontalScrollIndicator={false}
@@ -526,7 +526,7 @@ export function MediaAttachmentTray({
   // Reduce-motion: fall back to tap-based buttons
   if (reduceMotion || !shouldShowReorder) {
     return (
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         horizontal
         showsHorizontalScrollIndicator={false}
         style={s.tray}
@@ -694,7 +694,7 @@ const s = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: 6,
     paddingVertical: 4,
-    ...t.small,
+    ...t.small, lineHeight: undefined, minHeight: 28,
     color: color.ink,
     fontSize: 11,
     backgroundColor: color.paperRaised,

@@ -17,8 +17,8 @@
 
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
-import { sendPushWithRetry } from "./pushWithRetry.js";
-import { ensurePlaceDay, isEligiblePlaceDayPost } from "./places/placeDays.js"; import { syncPostPlace } from "./places/postPlace.js"; import { postPlaceWithheld } from "./postSchemas.js"; import { resolveAccountRestriction } from "./accountStateGate.js"; // same line: cited by line
+import { sendPushWithRetry } from "./pushWithRetry.js"; import { afterRelease } from "./postReleaseEffects.js";
+import { ensurePlaceDay, isEligiblePlaceDayPost } from "./places/placeDays.js"; import { syncPostPlace } from "./places/postPlace.js"; import { postPlaceWithheld } from "./postSchemas.js"; import { resolveAccountRestriction } from "./accountStateGate.js"; import { ACCOUNT_DELETION_STARTED, erasureStarted } from "./accountErasureGate.js"; // same line: cited by line
 
 const logger = rootLogger.child({ job: "DelayedPostPublisher" });
 
@@ -106,16 +106,15 @@ async function publishPost(db: any, post: any): Promise<boolean> {
     patch.public_lng = post.original_lng;
   }
 
-  // Only while the post is still as this tick read it: an author who cancelled it,
-  // or took its location off, in the meantime wins.
-  const { data: moved, error } = await db.from("posts").update(patch).eq("id", post.id)
-    .eq("post_status", post.post_status).eq("location_privacy_mode", post.location_privacy_mode).select("id");
+  // Only while the post still waits and is still due: an author who cancelled it,
+  // released it, or put it off to a later time, since this tick read it, wins.
+  const { data: out, error } = await db.from("posts").update(patch).eq("id", post.id)
+    .eq("post_status", post.post_status).lte("publish_eligible_at", now).select("id");
 
-  if (error) {
+  if (error || !out?.length) {
     logger.warn({ err: error, postId: post.id }, "delayedPostPublisher: failed to publish post");
     return false;
   }
-  if (Array.isArray(moved) && moved.length === 0) { logger.info({ postId: post.id }, "delayedPostPublisher: changed by its author since this tick read it; left alone"); return false; }
   // Append published event (non-fatal)
   {
     const { error: evtError } = await db.from("delayed_post_location_events").insert({
@@ -135,8 +134,7 @@ async function publishPost(db: any, post: any): Promise<boolean> {
   // the canonical local day materialize, so pending activity never exposes a day.
   const placeId = (await syncPostPlace(db, post.id)).placeId ?? post.canonical_place_id, released = { ...post, ...patch };
   if (placeId && isEligiblePlaceDayPost(released) && !postPlaceWithheld(released)) await ensurePlaceDay(db, placeId, new Date(post.created_at ?? now));
-
-  return true;
+  await afterRelease(db, post.id, logger); return true;
 }
 
 /**
@@ -214,9 +212,9 @@ export async function runDelayedPostPublisher(opts?: { client?: any }): Promise<
       // Logged, not written as an event row: a ban can last indefinitely and
       // this runs every tick.
       const authorState = await resolveAccountRestriction(db, post.author_id);
-      if (authorState.state === "unavailable" || authorState.restriction.kind !== "none") {
-        const reason = authorState.state === "unavailable" ? "account_state_unavailable" : `account_${authorState.restriction.kind}`;
-        logger.warn({ postId: post.id, reason }, "delayedPostPublisher: holding — author restricted, or account state unreadable");
+      if (authorState.state === "unavailable" || authorState.restriction.kind !== "none" || await erasureStarted(db, post.author_id, authorState.accountStatus)) { // nor once permanent deletion has started: an attempt that failed leaves the post there
+        const reason = authorState.state === "unavailable" ? "account_state_unavailable" : authorState.restriction.kind !== "none" ? `account_${authorState.restriction.kind}` : `${ACCOUNT_DELETION_STARTED}_or_unreadable`;
+        logger.warn({ postId: post.id, reason }, "delayedPostPublisher: holding — author restricted or being deleted, or account state unreadable");
         skipped++;
         continue;
       }

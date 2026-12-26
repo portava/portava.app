@@ -43,7 +43,7 @@ export function intelWriteErrorCopy(f: IntelWriteFailure, action: IntelWriteActi
   if (isConsentRefusal(f)) {
     return { message: 'Turn on Intelligence Contributions in Settings → Live intel prompts to share.', retryable: false };
   }
-  if (f.code === 'forbidden') return { message: 'Only a Portava reviewer can do this.', retryable: false };
+  if (f.code === 'forbidden') return { message: 'Only a Rumazi reviewer can do this.', retryable: false };
   if (f.code === 'invalid_payload') return { message: `This can’t be ${PAST[action]} as it is.`, retryable: false };
   if (f.code === 'not_found') return { message: 'We couldn’t find this any more.', retryable: false };
   return { message: `Couldn’t ${action} — tap to try again.`, retryable: true };

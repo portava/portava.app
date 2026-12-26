@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -8,8 +8,10 @@ import {
   TextInput,
   Modal,
   ActivityIndicator,
-} from 'react-native';
+  Platform,
+} from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import { showAlert } from '../../lib/showAlert.ts';
+import { currentWebAlert } from '../../lib/webAlert.ts';
 import { endSafeReturnCheck } from '../safeReturn/useSafeReturnSetup.ts';
 import { KeyboardSafeView } from '../ui/KeyboardSafeView.tsx';
 import { MapPin, ExternalLink, Edit2, X, Check, Search } from 'lucide-react-native';
@@ -43,7 +45,7 @@ export function MeetingPointCard({
   onUpdate,
   showUpdateAction = false,
 }: Props) {
-  const [editOpen, setEditOpen] = useState(false);
+  const insets = useSafeAreaInsets(); const [editOpen, setEditOpen] = useState(false);
   const [placePickerOpen, setPlacePickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editState, setEditState] = useState<EditState>({
@@ -53,6 +55,14 @@ export function MeetingPointCard({
     lat: null,
     lng: null,
   });
+
+  // A browser takes the focus from a button that is disabled. After a refused save it has to be back before
+  // the notice opens: otherwise it ends up on Close, and the next Enter loses what was typed. When the sheet
+  // closes, Save stays disabled and cannot take it.
+  const saveButton = useRef<View>(null);
+  useLayoutEffect(() => {
+    if (Platform.OS === 'web' && !saving && document.activeElement === document.body) saveButton.current?.focus();
+  }, [saving]);
 
   if (!meetingPoint && !showUpdateAction) return null;
 
@@ -96,6 +106,7 @@ export function MeetingPointCard({
   }
 
   async function handleSave() {
+    if (currentWebAlert()) return; // an Enter still held in a browser gets here before the notice has the focus
     setSaving(true);
     try {
       const payload = {
@@ -124,8 +135,9 @@ export function MeetingPointCard({
     }
   }
 
-  const hasDirections =
+  const destination =
     meetingPoint && (meetingPoint.venueLabel || meetingPoint.approximateLabel);
+  const sheetTitle = meetingPoint ? 'Update meeting point' : 'Set meeting point';
 
   return (
     <>
@@ -152,14 +164,26 @@ export function MeetingPointCard({
           )}
         </View>
         <View style={s.actions}>
-          {hasDirections ? (
-            <Pressable style={s.actionBtn} onPress={openDirections} hitSlop={8}>
-              <ExternalLink size={16} color={color.signal} />
+          {destination ? (
+            <Pressable
+              style={s.actionBtn}
+              onPress={openDirections}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Directions to ${destination}`}
+            >
+              <ExternalLink size={16} color={color.signal} aria-hidden />
             </Pressable>
           ) : null}
           {showUpdateAction ? (
-            <Pressable style={s.actionBtn} onPress={openEdit} hitSlop={8}>
-              <Edit2 size={16} color={color.mute} />
+            <Pressable
+              style={s.actionBtn}
+              onPress={openEdit}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={sheetTitle}
+            >
+              <Edit2 size={16} color={color.mute} aria-hidden />
             </Pressable>
           ) : null}
         </View>
@@ -171,20 +195,31 @@ export function MeetingPointCard({
         animationType="slide"
         presentationStyle="pageSheet"
         onRequestClose={() => setEditOpen(false)}
-      >
-        <KeyboardSafeView>
+      ><ClockRoom sheet />
+        <KeyboardSafeView offset={insets.top}>
           <View style={m.header}>
-            <Pressable onPress={() => setEditOpen(false)} hitSlop={8}>
-              <X size={22} color={color.ink} />
+            <Pressable
+              onPress={() => setEditOpen(false)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Close meeting point editor"
+            >
+              <X size={22} color={color.ink} aria-hidden />
             </Pressable>
-            <Text style={m.title}>
-              {meetingPoint ? 'Update meeting point' : 'Set meeting point'}
-            </Text>
-            <Pressable onPress={handleSave} disabled={saving} hitSlop={8}>
+            <Text style={m.title}>{sheetTitle}</Text>
+            <Pressable
+              ref={saveButton}
+              onPress={handleSave}
+              disabled={saving || !editOpen} // until the sheet is gone: a second press would save again
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Save meeting point"
+              aria-busy={saving} // accessibilityState does not reach a browser
+            >
               {saving ? (
-                <ActivityIndicator size="small" color={color.signal} />
+                <ActivityIndicator size="small" color={color.signal} aria-hidden />
               ) : (
-                <Check size={22} color={color.signal} />
+                <Check size={22} color={color.signal} aria-hidden />
               )}
             </Pressable>
           </View>
@@ -193,8 +228,14 @@ export function MeetingPointCard({
             {/* Venue search — tapping opens GlobalPlacePicker */}
             <View style={m.field}>
               <Text style={m.fieldLabel}>Venue</Text>
-              <Pressable style={m.searchRow} disabled={saving} onPress={() => setPlacePickerOpen(true)}>
-                <Search size={15} color={color.mute} />
+              <Pressable
+                style={m.searchRow}
+                disabled={saving}
+                onPress={() => setPlacePickerOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel={editState.venueLabel ? `Change venue, ${editState.venueLabel}` : 'Search for a venue'}
+              >
+                <Search size={15} color={color.mute} aria-hidden />
                 <Text
                   style={[m.searchText, !editState.venueLabel && m.searchPlaceholder]}
                   numberOfLines={1}
@@ -317,7 +358,7 @@ const m = StyleSheet.create({
     borderColor: color.haze,
     borderRadius: radius.md,
     padding: 12,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
     backgroundColor: '#fff',
   },

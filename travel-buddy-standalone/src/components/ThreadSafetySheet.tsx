@@ -151,7 +151,7 @@ export function ThreadSafetySheet({
   return (
     <>
       <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-        <Pressable style={sh.overlay} onPress={onClose} />
+        <Pressable accessible={false} style={sh.overlay} onPress={onClose} />
         <View style={sh.sheet}>
           <View style={sh.handle} />
           <View style={sh.headerRow}>

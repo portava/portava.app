@@ -19,7 +19,7 @@ import { View, Text, StyleSheet, Pressable, ActivityIndicator } from 'react-nati
 import { GitBranch, CheckCircle2, AlertTriangle } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { fmtClock } from './layoverFormat.ts';
-import { getLayoverCrew, type CrewMemberCard } from '../../services/layover.ts';
+import { getLayoverCrew, type CrewMemberCard } from '../../services/layover.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   crewPlanReasonText, getCrewPlan, proposeCrewPlan, withdrawCrewPlan,
   type CrewPlan, type CrewPlanBranch,
@@ -64,7 +64,7 @@ export function LayoverCrewPlanCard({ sessionId, timezone, refreshKey = 0, now =
     const mine = ++ticket.current;
     const r = await getCrewPlan(sessionId);
     if (mine !== ticket.current) return;
-    if (!r.ok) { setLoad(known.current ? { kind: 'failed', message: r.message } : { kind: 'hidden' }); return; }
+    if (!r.ok) { setLoad(known.current ? { kind: 'failed', message: errorCopy(r.message, 'The plan of your crew could not be loaded.') } : { kind: 'hidden' }); return; }
     known.current = r.available && r.inCrew;
     if (!r.available || !r.inCrew) { setLoad({ kind: 'hidden' }); return; }
     setLoad({ kind: 'ready', plan: r.plan });
@@ -93,7 +93,7 @@ export function LayoverCrewPlanCard({ sessionId, timezone, refreshKey = 0, now =
       rest: { returnBy: new Date(t2).toISOString() },
     });
     setBusy(false);
-    if (!out.ok) { setNotice(out.message); setRefused(out.notCertified); return; }
+    if (!out.ok) { setNotice(errorCopy(out.message, 'The plan was not proposed. Please try again.')); setRefused(out.notCertified); return; }
     setComposing(false);
     await refresh();
   }, [leaving, sessionId, t1, t2, refresh]);
@@ -102,7 +102,7 @@ export function LayoverCrewPlanCard({ sessionId, timezone, refreshKey = 0, now =
     setBusy(true); setNotice(null);
     const out = await withdrawCrewPlan(sessionId);
     setBusy(false);
-    if (!out.ok) { setNotice(out.message); return; }
+    if (!out.ok) { setNotice(errorCopy(out.message, 'The plan could not be withdrawn. Please try again.')); return; }
     await refresh();
   }, [sessionId, refresh]);
 

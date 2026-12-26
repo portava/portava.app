@@ -20,7 +20,7 @@ export interface OptionPillsProps {
   selectedOption?: string | null;
   /** Disable the whole row (e.g. suppressed, or another write in flight). */
   disabled?: boolean;
-  /** Map raw option → display label (defaults to the option verbatim). */
+  /** Map raw option → display label (defaults to the option with a capital). */
   labelFor?: (option: string) => string;
   testIDPrefix?: string;
 }
@@ -31,7 +31,7 @@ export function OptionPills({
   busyOption,
   selectedOption,
   disabled,
-  labelFor,
+  labelFor = (option) => option.charAt(0).toUpperCase() + option.slice(1),
   testIDPrefix = 'intel-option',
 }: OptionPillsProps) {
   const anyBusy = !!busyOption;
@@ -46,7 +46,7 @@ export function OptionPills({
             key={opt}
             testID={`${testIDPrefix}-${opt}`}
             accessibilityRole="button"
-            accessibilityLabel={labelFor ? labelFor(opt) : opt}
+            accessibilityLabel={labelFor(opt)}
             accessibilityState={{ disabled: isDisabled, busy, selected }}
             disabled={isDisabled}
             onPress={() => {
@@ -66,7 +66,7 @@ export function OptionPills({
               style={[styles.pillText, busy && styles.pillTextBusy, selected && styles.pillTextSelected]}
               numberOfLines={1}
             >
-              {labelFor ? labelFor(opt) : opt}
+              {labelFor(opt)}
             </Text>
           </Pressable>
         );

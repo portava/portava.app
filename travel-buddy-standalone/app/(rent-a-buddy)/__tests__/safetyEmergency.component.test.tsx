@@ -178,12 +178,12 @@ describe('after leaving Safety Tools and coming back', () => {
     await pass(7_000);
     expect(strip()).toBe('Sending an alert to our safety team…');
     await pass(3_000);
-    expect(strip()).toMatch(/^Portava did not answer/);
+    expect(strip()).toMatch(/^Rumazi did not answer/);
   });
 
   it.each([
     ['sent', () => reply(200, { ok: true }), /^Our safety team got your alert of /, /already has your alert of .* another one\?$/],
-    ['without an answer', () => reply(504, {}), /^Your alert of .*: Portava did not answer/, /Your last alert may have arrived\. You sent it at /],
+    ['without an answer', () => reply(504, {}), /^Your alert of .*: Rumazi did not answer/, /Your last alert may have arrived\. You sent it at /],
     ['refused', () => reply(403, { error: 'forbidden' }), /^Your alert of .*: /, /Do you also want to notify our safety team\?$/],
   ])('an alert %s is shown with its time, and the question says so', async (_, answer, shown, asked) => {
     change = async () => answer();
@@ -252,7 +252,7 @@ describe('after leaving Safety Tools and coming back', () => {
     await start();
     read = never;
     await comeBack();
-    expect(strip()).toMatch(/^Your alert of .*Portava did not answer.*It may have been about an earlier booking\.$/);
+    expect(strip()).toMatch(/^Your alert of .*Rumazi did not answer.*It may have been about an earlier booking\.$/);
     await emergency();
     expect(alerts().at(-1)![1]).toMatch(/Your last alert may have arrived\. .*It may have been about an earlier booking\./);
   });
@@ -264,7 +264,7 @@ describe('after leaving Safety Tools and coming back', () => {
     expect(alerts().at(-1)![2]!.map((b) => b.text)).toContain('Call emergency services');
     expect(strip()).toMatch(/may or may not have arrived/);
     await emergency();
-    expect(alerts().at(-1)![1]).toMatch(/Your last alert may have arrived\. .*Portava did not confirm it\./);
+    expect(alerts().at(-1)![1]).toMatch(/Your last alert may have arrived\. .*Rumazi did not confirm it\./);
   });
 
   it.each([

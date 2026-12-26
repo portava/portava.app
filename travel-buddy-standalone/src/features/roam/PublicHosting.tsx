@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Button, Text, TextInput, View } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react"; import { errorCopy } from "../../lib/errorCopy.ts";
+import { Text, View } from "react-native";
+import { TextBox } from "../../components/ui/TextBox.tsx";
 import { useFocusEffect } from "expo-router";
 import { uuid } from "expo-modules-core";
 import {
@@ -8,6 +9,7 @@ import {
   findRoamVenues,
   type RoamOuting,
 } from "../../services/roamOutings.ts";
+import { SmallButton } from "../../components/ui/SmallButton.tsx";
 export function VenueChoice({
   city,
   select,
@@ -29,7 +31,7 @@ export function VenueChoice({
   );
   return (
     <View>
-      <TextInput
+      <TextBox
         accessibilityLabel="Public venue name"
         placeholder="Public venue name (optional)"
         value={query}
@@ -41,8 +43,8 @@ export function VenueChoice({
           select("");
         }}
       />
-      <Button
-        title="Find venues"
+      <SmallButton
+        label="Find venues"
         disabled={query.trim().length < 2}
         onPress={() => {
           const v = ++generation.current;
@@ -59,9 +61,9 @@ export function VenueChoice({
         }}
       />
       {places.map((p) => (
-        <Button
+        <SmallButton
           key={p.id}
-          title={p.name + " · " + p.city}
+          label={p.name + " · " + p.city}
           onPress={() => {
             generation.current++;
             select(p.id);
@@ -86,15 +88,15 @@ export function InviteCohost({
     [message, setMessage] = useState("");
   return (
     <View>
-      <TextInput
+      <TextBox
         value={handle}
         onChangeText={setHandle}
-        accessibilityLabel="Cohost handle"
+        label="Cohost handle"
         placeholder="@cohost"
         autoCapitalize="none"
       />
-      <Button
-        title="Invite cohost"
+      <SmallButton
+        label="Invite cohost"
         disabled={!handle.trim()}
         onPress={() => {
           void updateCohost(row.id, {
@@ -108,7 +110,7 @@ export function InviteCohost({
               setMessage("Invitation sent.");
               await changed();
             })
-            .catch((e) => setMessage(e.message));
+            .catch((e) => setMessage(errorCopy(e, 'The invitation was not sent.')));
         }}
       />
       {!!message && <Text>{message}</Text>}
@@ -145,15 +147,17 @@ export function CohostInvitations({
       {rows.map((r) => (
         <View key={r.id}>
           <Text>
-            {r.meeting} · revision {r.checkpoint} · @{r.handle}
+            {r.mine
+              ? `@${r.handle} asks you to host the outing at ${r.meeting} together. You could then approve guests and change the meeting.`
+              : `You asked @${r.handle} to host the outing at ${r.meeting} with you.`}
           </Text>
           {(r.mine ? (["accept", "close"] as const) : (["close"] as const)).map(
             (action) => (
-              <Button
+              <SmallButton
                 key={action}
-                title={
+                label={
                   action === "accept"
-                    ? "Accept cohost authority"
+                    ? "Host it together"
                     : r.mine
                       ? "Decline invitation"
                       : "Cancel invitation"
@@ -165,7 +169,7 @@ export function CohostInvitations({
                     action,
                   })
                     .then(changed)
-                    .catch((e) => setMessage(e.message));
+                    .catch((e) => setMessage(errorCopy(e, 'Nothing was changed. Please try again.')));
                 }}
               />
             ),

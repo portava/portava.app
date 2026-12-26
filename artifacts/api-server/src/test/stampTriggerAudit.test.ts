@@ -41,7 +41,7 @@ const STAMP_ID = "dddddddd-0000-0000-0000-000000000001";
 describe("Stamp trigger audit — all 16 active slugs from 0093", () => {
 
   const ROUTE_FILES = [
-    resolve("src/routes/posts.ts"),
+    resolve("src/routes/posts.ts"), resolve("src/lib/postReleaseEffects.ts"),
     resolve("src/routes/follows.ts"),
     resolve("src/routes/trips.ts"),
     resolve("src/routes/rentABuddy.ts"),
@@ -97,7 +97,8 @@ describe("Stamp trigger audit — all 16 active slugs from 0093", () => {
   it("each slug string appears in its expected route file", () => {
     const byFile: Record<string, string[]> = {
       // globe_trotter retired from direct trigger; globe_trotter_5/10 now via criteria-engine
-      "posts.ts":       ["first_post", "storyteller", "photographer", "city_explorer", "world_citizen"],
+      "posts.ts":       ["first_post", "storyteller", "photographer"],
+      "postReleaseEffects.ts": ["city_explorer", "world_citizen"],
       "follows.ts":     ["community_connector", "popular_traveler", "travel_influencer"],
       "trips.ts":       ["trip_planner", "good_host"],
       "rentABuddy.ts":  ["buddy_veteran", "nightlife_guide", "food_guide", "top_rated_buddy"],

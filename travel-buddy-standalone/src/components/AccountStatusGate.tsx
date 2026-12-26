@@ -10,7 +10,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { color, space, type as typeTokens } from '../theme/tokens.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { reactivateAccount, cancelAccountDeletion } from '../services/profile.ts';
+import { reactivateAccount, cancelAccountDeletion } from '../services/profile.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 function formatDate(iso: string | null): string {
   if (!iso) return 'soon';
@@ -47,7 +47,7 @@ function RecoveryScreen({ kind, deadline }: { kind: 'deactivation' | 'deletion';
     try {
       const result = personal ? await reactivateAccount() : await cancelAccountDeletion();
       if (result.ok) await refreshAccountStatus();
-      else setError(result.message ?? 'Recovery could not be confirmed. Please try again.');
+      else setError(errorCopy(result.message, 'Recovery could not be confirmed. Please try again.'));
     } catch {
       setError('Recovery could not be confirmed. Please try again.');
     } finally { setLoading(false); }
@@ -81,8 +81,27 @@ function RecoveryScreen({ kind, deadline }: { kind: 'deactivation' | 'deletion';
         >
           {loading ? <ActivityIndicator color={color.onInk} /> : <Text style={styles.primaryBtnLabel}>{personal ? 'Reactivate my account' : 'Recover my profile'}</Text>}
         </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={signOut} activeOpacity={0.7}>
+        <TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={() => signOut()} activeOpacity={0.7}>
           <Text style={styles.secondaryBtnLabel}>Sign out</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+/** The profile and its content are gone. The sign-in still works, because it is removed last. */
+function DeletedScreen() {
+  const { signOut } = useSession();
+  return (
+    <SafeAreaView style={styles.root}>
+      <ScrollView contentContainerStyle={styles.inner} bounces={false}>
+        <Text style={styles.heading}>Your account was permanently deleted</Text>
+        <Text style={styles.body}>
+          It can no longer be recovered. Your sign-in is removed last, and that
+          can take a while. You do not have to do anything.
+        </Text>
+        <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={() => signOut()} activeOpacity={0.8}>
+          <Text style={styles.primaryBtnLabel}>Sign out</Text>
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
@@ -122,7 +141,7 @@ function StatusErrorScreen() {
           ) : (
             <Text style={styles.primaryBtnLabel}>Try again</Text>
           )}
-        </TouchableOpacity><TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={signOut} activeOpacity={0.7}><Text style={styles.secondaryBtnLabel}>Sign out</Text></TouchableOpacity>
+        </TouchableOpacity><TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={() => signOut()} activeOpacity={0.7}><Text style={styles.secondaryBtnLabel}>Sign out</Text></TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );
@@ -138,7 +157,8 @@ function StatusErrorScreen() {
  *  - null (fetch failed) → show blocking retry screen — fail-closed: we cannot
  *    confirm the account is active so we do not let the user through.
  *  - 'deactivated'       → show reactivation interstitial.
- *  - 'pending_deletion'  → show cancellation interstitial.
+ *  - 'pending_deletion'  → show cancellation interstitial. Without a deadline once the deletion was claimed: recovery is closed then.
+ *  - 'deleted'           → say that the account is gone. The server sends this until the sign-in is removed too, and that can wait for a payment.
  *  - 'active'            → render children.
  */
 export function AccountStatusGate({ children }: PropsWithChildren) {
@@ -169,6 +189,11 @@ export function AccountStatusGate({ children }: PropsWithChildren) {
 
   if (accountStatus === 'deactivated') {
     return <RecoveryScreen kind="deactivation" deadline={reactivateUntil ?? null} />;
+  }
+
+  // A clear answer of the server, and trying again changes nothing. AccountStatus does not list it.
+  if ((accountStatus as string) === 'deleted') {
+    return <DeletedScreen />;
   }
 
   // Only positively confirmed 'active' renders the app.

@@ -42,7 +42,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import { TypedMessageRenderer, rendersTypedKind } from '../kinds/TypedMessageRenderer.tsx';
-import { acknowledgeAnnouncement, respondToAction } from '../coordination/coordinationApi.ts'; import { parseKindEnvelope, type RunningShare } from '../kinds/kindsApi.ts'; import { askToEndShare } from '../kinds/otherShares.ts';
+import { acknowledgeAnnouncement, respondToAction } from '../coordination/coordinationApi.ts'; import { parseKindEnvelope, type RunningShare } from '../kinds/kindsApi.ts'; import { askToEndShare } from '../kinds/otherShares.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
 import {
   PANEL_DRAWN_KINDS,
   fetchLayers,
@@ -158,7 +158,7 @@ export function SemanticLayersStrip({
   const answer = useCallback(
     async (messageId: string, response: 'CONFIRMED' | 'DECLINED') => {
       const r = await respondToAction(threadId, messageId, response);
-      if (!r.ok) { setError(r.message ?? 'Your answer was not saved.'); return; }
+      if (!r.ok) { setError(errorCopy(r.message, 'Your answer was not saved.', UNCONFIRMED_CHANGE)); return; }
       setError(null);
       if (initialResponse === null) void load();
     },
@@ -167,7 +167,7 @@ export function SemanticLayersStrip({
   const acknowledge = useCallback(
     async (messageId: string) => {
       const r = await acknowledgeAnnouncement(threadId, messageId);
-      if (!r.ok) { setError(r.message ?? 'Your acknowledgement was not saved.'); return; }
+      if (!r.ok) { setError(errorCopy(r.message, 'Your acknowledgement was not saved.', UNCONFIRMED_CHANGE)); return; }
       setError(null);
       if (initialResponse === null) void load();
     },

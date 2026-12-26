@@ -1,4 +1,4 @@
-import { pr827Root } from './replayHistory.js';
+import { pr827Root } from './replayHistory.js'; import '../helpers/withoutRulings.js';
 /** Account deletion interrupted by real process death, then replayed.
  *
  * Each worker is its own process with its own database sessions. It is killed
@@ -41,11 +41,17 @@ import { openErasureProviders, type ErasureProviders } from '../helpers/erasureP
 import { erasureWorkers, type Worker } from '../helpers/erasureWorkers.js';
 import type { Stop } from '../helpers/erasureWorker.js'; import { DELETION_SWITCHED_OFF } from '../../services/accountDeletion/deletionSwitch.js';
 import { openPressedLayoverDb, PRESSED_SKIP_REASON } from './pressedLayoverDb.js';
+import { HAVE_DB, LOCAL_DB_URL } from './localDb.js';
+import { paidChangeWorld, type World } from './paidChangeWorld.js';
+import { fixture } from './proposalFixtures.js';
 
 /** A stopped case fails by name instead of holding the whole job. */
 const it = (name: string, run: (context: import("node:test").TestContext) => Promise<void>) => test(name, { timeout: 120_000 }, run);
 
 type ReconciliationOutcome = Awaited<ReturnType<typeof reconcileAccountDeletion>>;
+
+/** What the support screen reads (openFarePayments): the page that begins right after the payment before this one. */
+const operatorsPage = (id: string) => `SELECT trail_fare_payment_window((SELECT id FROM trail_fare_instructions WHERE id<'${id}' ORDER BY id DESC LIMIT 1))->'payments' @> '[{"instruction":"${id}"}]' AS listed`;
 
 import { enableSyntheticDeletion } from "../helpers/permanentDeletionRollout.js";
 describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_REASON, concurrency: 4 }, () => {
@@ -409,7 +415,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     assert.equal(ok(await replay(s)), 1); await assertComplete(s, `${DELETION_WORKER_VERSION}+storage-unconfirmed`);
   });
   it('an attempt that cannot read what the earlier one left erases nothing, and loses nothing', async () => {
-    const unread = [1, 2, 3, 4].map((nth): Stop => ({ call: 'GET user_deletion_requests', nth, at: 'before', then: 'fail' }));
+    const unread = [2, 3, 4, 5].map((nth): Stop => ({ call: 'GET user_deletion_requests', nth, at: 'before', then: 'fail' })); // the first comes before the claim: when they asked
     // Readable again before the attempt closes: its mark survives. Never readable: every mark is assumed.
     for (const [reads, mark, asked] of [[2, 'storage-unconfirmed', 1], [4, RECEIPT_CAVEATS.join('.'), 0]] as const) {
       const s = await marked(), worker = await take(), before = await snapshot(s);
@@ -425,7 +431,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
   });
   it('a first attempt that cannot read its own receipt leaves nothing unknown behind', async () => {
     const s = await subject(), before = await snapshot(s);
-    const first = await failOnce(s, ...[1, 2, 3, 4].map((nth): Stop => ({ call: 'GET user_deletion_requests', nth, at: 'before', then: 'fail' })));
+    const first = await failOnce(s, ...[2, 3, 4, 5].map((nth): Stop => ({ call: 'GET user_deletion_requests', nth, at: 'before', then: 'fail' })));
     assert.match(erasureHoldRefusal(first)!, /could not be read.*This attempt erased nothing.*can no longer be recovered/);
     const { content, objects, sends: sent } = await snapshot(s), found = await report(s);
     assert.deepEqual([content, objects, sent], [before.content, before.objects, 0]);
@@ -859,7 +865,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       'memory_projections <- memory_feedback.projection_id': 'erase_memory_for_user removes both first',
       'memories <- memory_import_batch_items.memory_id': 'a trigger marks the item revoked in the same delete',
       'memories <- memory_shared_experience_invitations.participant_memory_id': 'empty is allowed',
-      'profiles <- payment_parties.profile_id': 'a trigger (3823) stamps the removal in the same update',
+      'profiles <- payment_parties.profile_id': 'a trigger (3823) stamps the removal in the same update', 'auth.users <- ban_return_signs.user_id': 'a trigger (4422) sets the end of the two years in the same update',
       'stories <- recording_capture_stamps.story_id': 'empty is allowed', 'trip_subgroups <- safe_return_sessions.subgroup_id': 'empty is allowed',
       'trip_transport_segments <- trip_transport_segments.fallback_of': 'empty is allowed',
       'profiles <- shared_moment_contributions.contributor_id': 'the moment_contributions hold', 'media_assets <- shared_moment_contributions.media_asset_id': 'deleted first when it has no caption',
@@ -1606,8 +1612,6 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     }
   });
   const needsOperator = async (user: string) => { const { data, error } = await db.client.rpc('account_trail_payment_needs_operator', { p_user: user }); assert.equal(error, null); return data; };
-  /** What the support screen reads (openFarePayments): the page that begins right after the payment before this one. */
-  const operatorsPage = (id: string) => `SELECT trail_fare_payment_window((SELECT id FROM trail_fare_instructions WHERE id<'${id}' ORDER BY id DESC LIMIT 1))->'payments' @> '[{"instruction":"${id}"}]' AS listed`;
   const onOperatorsList = async (id: string) => (await db.query<Row>(operatorsPage(id)))[0]!.listed as boolean;
   const openCase = async (id: string) => (await db.query<Row>(`SELECT trail_fare_open_case('${id}') AS open`))[0].open as boolean;
   /** The money went back, as the processor reports it: a later report, with the whole amount. */
@@ -1949,7 +1953,8 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     assert.deepEqual(await only.read(), { state: 'available' }); const seen = await creditRow(id, only.credit); assert.equal(seen.asked, 0);
     await refusedWhole(s, before, 'trail_payment_operator', 'seen and never asked for');
     assert.match(await straight(`UPDATE user_deletion_requests SET status='executing' WHERE deletion_request_id='${s.request}'`), /trail_payment_needs_operator/, 'the database refuses a worker that never asked');
-    assert.match(OPERATOR_HOLDS, /not on that list.*only this person can take the credit/); assert.deepEqual([await onOperatorsList(id), await openCase(id)], [false, false], 'as the refusal says: it is not on the list, and there is no case that an operator could close');
+    assert.match(OPERATOR_HOLDS, /not on that list.*goes back by itself about a day after it was first on record/); assert.deepEqual([await onOperatorsList(id), await openCase(id)], [false, false], 'as the refusal says: it is not on the list, and there is no case that an operator could close');
+    const early = await take(); await assert.rejects(execute(early, s, { call: 'rpc/prepare_account_auth_deletion', at: 'before', then: 'pause' }).paused, { message: 'execute ended without reaching the pause: authorize_permanent_deletion (erasure_held:trail_payment_operator)' }, 'whoever waits for a later step hears why it never came'); give(early);
     assert.deepEqual([await creditRow(id, only.credit), await only.read()], [seen, { state: 'available' }], 'the refused attempts did not touch the credit');
     assert.equal((await only.take())?.reserved, true, 'the payer takes it after the refusals');
     await refusedWhole(s, before, 'trail_payment', 'taken, and on its way');
@@ -1985,10 +1990,13 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     assert.deepEqual([outcome.ok, outcome.steps.find(step => !step.ok)], [false, heldBy('trail_payment_operator', 'prepare_auth_deletion')]); assert.match(erasureHoldRefusal(outcome)!, /already erased content/);
     const now = await receipt(s), found = await report(s);
     assert.deepEqual([now.status, now.execution_subject_id, (await h.content(s.user)).auth, providers.requests('auth.delete', s.user).length], ['failed', null, 1, 0]); assert.deepEqual([found.recoveryOpen, found.nextAction], [false, 'resolve_hold_then_review']);
-    // The content is gone by then. The credit is still theirs, and the next attempt waits for it before it claims anything.
+    // The content is gone by then. The credit is still theirs, and the next attempt waits for it before it claims anything. In this database only a press of the payer ends that, and somebody
+    // whose content is gone cannot get into the app any more. How it goes back without them is at the end of this file.
     const between = await snapshot(s); for (const again of await replay(s)) assert.deepEqual(again.steps, [heldBy('trail_payment_operator')]); assert.deepEqual([await snapshot(s), await only.read()], [between, { state: 'available' }]);
     await goesBack(id, only, 30); assert.equal(ok(await replay(s)), 1); await assertComplete(s);
   });
+  /** What the payer's screen sends for a credit of 30, for a transaction that a case ends itself. */
+  const payerSends = (id: string, credit: string, more = '') => `SELECT trail_fare_credit(payer,trip_id,request_id,jsonb_build_object('instruction',id,'payer',payer,'issuer',issuer,'booking',booking,'native_receipt',native_receipt,'locator','{}'::jsonb,'currency','EUR','amount_minor',30,'credit','${credit}','command_key','trail-fare-credit:${credit.replaceAll('-', '').repeat(2)}'${more})) AS said FROM trail_fare_instructions WHERE id='${id}'`;
   it('a first look at a credit that is not finished yet makes the claim and the last step wait, and then stops them', async () => {
     const worker = await take(), [one, two] = await Promise.all([auth.connect(), auth.connect()]); let met = false;
     // While a transaction is open here, only these two connections are used: another case may hold the shared one, and wait for this transaction.
@@ -1997,7 +2005,7 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
         const s = await subject(), id = await fare(s.user, { seen: 'captured' }), only = await carrierCredits(s.user, id, 30), before = await snapshot(s); let answered = false;
         const waiting = async () => (await two.query(`SELECT EXISTS(SELECT FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%${s.generation}%') AS waits`)).rows[0].waits as boolean;
         const run = execute(worker, s, { call: last ? 'rpc/prepare_account_auth_deletion' : 'rpc/claim_account_permanent_deletion', at: 'before', then: 'pause' }); await run.paused;
-        await one.query('BEGIN'); assert.deepEqual((await one.query(`SELECT trail_fare_credit(payer,trip_id,request_id,jsonb_build_object('instruction',id,'payer',payer,'issuer',issuer,'booking',booking,'native_receipt',native_receipt,'locator','{}'::jsonb,'currency','EUR','amount_minor',30,'credit','${only.credit}','command_key','trail-fare-credit:${only.credit.replaceAll('-', '').repeat(2)}','mode','read')) AS said FROM trail_fare_instructions WHERE id='${id}'`)).rows[0].said, { state: 'available' });
+        await one.query('BEGIN'); assert.deepEqual((await one.query(payerSends(id, only.credit, `,'mode','read'`))).rows[0].said, { state: 'available' });
         assert.equal((await two.query(`SELECT account_trail_payment_needs_operator('${s.user}') AS needs`)).rows[0].needs, false, 'for everybody else there is no credit yet');
         run.resume(); const done = run.result.finally(() => { answered = true; });
         for (let tries = 0; !answered && tries < 400 && !await waiting(); tries++) await new Promise(next => setTimeout(next, 25)); assert.deepEqual([answered, await waiting()], [false, true], 'the deletion waits for the reading'); await one.query('COMMIT');
@@ -2008,6 +2016,33 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
       }
       met = true;
     } finally { one.release(!met); two.release(!met); }
+    give(worker);
+  });
+  // 4403 answers before the guard of 4411 waits for whoever is changing the payment. So a refund that is asked for in that moment is known only after the wait.
+  for (const last of [false, true]) for (const lands of [true, false]) it(`a payer who takes a credit in the same moment as ${last ? 'the last step' : 'the claim'} makes it wait, and ${lands ? 'the deletion is refused until the money went back' : 'the deletion goes on when nothing came of it'}`, async () => {
+    // While the transaction is open, only these two connections are used, as above. They are its own: the end of a deletion needs one of the pool.
+    const worker = await take(), [one, two] = [0, 1].map(() => new pg.Client({ connectionString: db.databaseUrl!, application_name: 'erasure-payer' })) as [pg.Client, pg.Client];
+    try {
+      await Promise.all([one.connect(), two.connect()]);
+      const s = await subject(), id = await fare(s.user, { seen: 'captured' }), only = await carrierCredits(s.user, id, 30), before = await snapshot(s); let answered = false;
+      const waiting = async () => (await two.query(`SELECT EXISTS(SELECT FROM pg_stat_activity WHERE wait_event_type='Lock' AND query LIKE '%${s.generation}%') AS waits`)).rows[0].waits as boolean;
+      const run = execute(worker, s, { call: last ? 'rpc/prepare_account_auth_deletion' : 'rpc/claim_account_permanent_deletion', at: 'before', then: 'pause' }); await run.paused;
+      await one.query('BEGIN'); assert.equal((await one.query(payerSends(id, only.credit))).rows[0].said.reserved, true);
+      assert.deepEqual((await two.query(`SELECT account_trail_payment_open('${s.user}') AS open, account_trail_payment_needs_operator('${s.user}') AS needs`)).rows, [{ open: false, needs: false }], 'for everybody else nothing is on its way yet');
+      run.resume(); const done = run.result.finally(() => { answered = true; });
+      for (let tries = 0; !answered && tries < 400 && !await waiting(); tries++) await new Promise(next => setTimeout(next, 25)); assert.deepEqual([answered, await waiting()], [false, true], 'the deletion waits for the payer');
+      await one.query(lands ? 'COMMIT' : 'ROLLBACK'); const outcome = (await done)!;
+      if (lands) {
+        assert.deepEqual(outcome.steps.filter(step => !step.ok), [heldBy('trail_payment', last ? 'prepare_auth_deletion' : 'authorize_permanent_deletion')]);
+        assert.deepEqual([await needsOperator(s.user), await paymentOpen(s.user)], [false, true], 'no operator has to do anything: the refund is on its way');
+        assert.deepEqual([(await h.content(s.user)).auth, providers.requests('auth.delete', s.user).length], [1, 0], 'the identity stays');
+        if (last) { const now = await receipt(s); assert.deepEqual([now.status, now.execution_subject_id], ['failed', null]); assert.match(erasureHoldRefusal(outcome)!, /already erased content/); }
+        else { assert.deepEqual([await snapshot(s), (await report(s)).recoveryOpen], [before, true], 'nothing was claimed'); assert.match(erasureHoldRefusal(outcome)!, /This attempt erased nothing/); }
+        const between = await snapshot(s); for (const again of await replay(s)) assert.deepEqual(again.steps, [heldBy('trail_payment')]); assert.deepEqual(await snapshot(s), between);
+        await acceptedBy(id, only.credit); await bookedAs(id, only.credit, 30); await wentBack(id, 30); assert.equal(ok(await replay(s)), 1);
+      } else assert.deepEqual([outcome.ok, (await creditRow(id, only.credit)).asked], [true, 0], 'nobody asked for anything in the end');
+      await assertComplete(s);
+    } finally { await Promise.all([one.end(), two.end()]); }
     give(worker);
   });
   for (const looked of [false, true]) it(`after a lost dispute a deletion is refused until an operator recorded that the credit was sent by hand, and the next one completes: the payer ${looked ? 'looked again' : 'did not look'} while the bank decided`, async () => {
@@ -2292,5 +2327,94 @@ describe('account deletion interrupted by process death', { skip: PRESSED_SKIP_R
     // On again, both go on where they were.
     await allow('true'); for (const s of [fresh, failed]) { assert.equal((await execute(off, s).result)!.ok, true); assert.equal((await receipt(s)).status, 'completed'); assertNothingRepeated(s); }
     await assertComplete(fresh); give(off);
+  });
+});
+
+/** The same credit in a database with the change that sends it back by itself (fixtures/trailCreditReturnProposal.sql). That is no migration yet, so it gets a database of its own, and the cases above go on saying
+ *  what holds without it. The payments here are real ones: the server's own code charges them, looks at them in the background and sends the money, at a processor and a carrier that live in this process
+ *  (paidChangeWorld.ts). Once a payer has asked for the deletion, nothing is asked for in their name any more. */
+describe('a credit that nobody asked for goes back during a deletion', { skip: !HAVE_DB }, () => {
+  enableSyntheticDeletion();
+  let w: World, server: Awaited<ReturnType<World['worker']>>, eraser: Worker, pool: ReturnType<typeof erasureWorkers>, providers: ErasureProviders, auth: pg.Pool, folder: string;
+  before(async () => {
+    w = await paidChangeWorld(); await w.db.query(fixture('trailCreditReturnProposal'));
+    await w.db.query("UPDATE trail_fare_instructions SET credit_look_at='infinity'"); // Payments of other cases may have come with the copy.
+    const own = new URL(LOCAL_DB_URL); own.pathname = `/${await w.one<string>('SELECT current_database()')}`;
+    folder = mkdtempSync(join(tmpdir(), 'erasure-credits-')); auth = new pg.Pool({ connectionString: own.href, max: 2 });
+    providers = await openErasureProviders(join(folder, 'providers.jsonl'), async id => Boolean((await auth.query('DELETE FROM auth.users WHERE id=$1', [id])).rowCount));
+    pool = erasureWorkers(own.href, providers.url); [server, eraser] = await Promise.all([w.worker(), pool.start()]);
+  });
+  after(async () => { try { await pool?.close(); await providers?.close(); await auth?.end(); } finally { await w?.close(); if (folder) rmSync(folder, { recursive: true }); } });
+
+  /** Somebody who paid 12.00 for each of so many activities on other people's trips, and then asked for their account to be deleted. */
+  async function payer(who: 'ben' | 'cam', ...hours: number[]) {
+    const paid: Awaited<ReturnType<typeof pays>>[] = []; for (const hour of hours) paid.push(await pays(who, hour));
+    const user = w.id[who], { ok: asked, generation } = await w.command('request_recoverable_account_deletion($1)', [user]); assert.equal(asked, true);
+    // They asked an hour ago: a deletion does not start in the first minute (accountClosing.ts).
+    await w.all("UPDATE user_deletion_requests SET requested_at=requested_at-interval '1 hour' WHERE user_id=$1", [user]);
+    return paid.map(payment => ({ ...payment, attempt: (...stops: Stop[]) => eraser.run<DeletionOutcome>('execute', [user, { actorId: w.id.admin, generation, reason: 'Synthetic deletion of a payer' }], ...stops) }));
+  }
+  async function pays(who: 'ben' | 'cam', hour: number) {
+    const day = await w.day(`Activity of ${who} at ${hour}`, { currency: 'USD', hour, budget: 5000, crew: ['ana', who] }), booking = await day.offer({ shares: { [who]: 1200 } });
+    await booking.share(); await booking.agree(); booking.confirm(`activity-${who}-${hour}`);
+    return { id: await w.buy(server, booking, who), user: w.id[who], trip: booking.locator.trip, credits: (credit: string, minor: number) => booking.credit(credit, who, minor) };
+  }
+  type Payer = Awaited<ReturnType<typeof payer>>[number];
+  /** So many hours pass for this payment: every time that it remembers for its credits is moved back. Then the background service runs once, and the processor's reports arrive. */
+  async function later({ id }: Payer, ...passes: number[]) {
+    for (const hours of passes) {
+      await w.all(`WITH t AS (SELECT $2*interval '1 hour' AS gone), asked AS (UPDATE trail_fare_credit_requests SET asked_at=asked_at-gone,tried_at=tried_at-gone FROM t WHERE instruction=$1)
+        UPDATE trail_fare_instructions i SET credit_look_at=credit_look_at-gone,held_credits=(SELECT coalesce(jsonb_object_agg(c.key,c.value||(SELECT coalesce(jsonb_object_agg(m.key,(m.value#>>'{}')::timestamptz-gone),'{}')
+          FROM jsonb_each(c.value) m WHERE m.key IN ('at','tried','taken_at'))),'{}') FROM jsonb_each(i.held_credits) c) FROM t WHERE id=$1`, [id, hours]);
+      assert.ok(await server.call('tick'), 'the background service ran'); for (const { httpStatus } of await w.deliver(server)) assert.equal(httpStatus, 200, 'the report is in the books');
+    }
+  }
+  /** Whether the payment still holds the deletion, and how much came back so far. */
+  const stands = async ({ id, user }: Payer) => ({ holds: await w.one<boolean>('SELECT account_trail_payment_needs_operator($1) OR account_trail_payment_open($1)', [user]), back: (await w.standing(id))!.refunded });
+  /** What the app is told about the account (GET /me/account-status), whether its owner can still take the deletion back, and whether the sign-in still exists. */
+  const account = async ({ user }: Payer) => (await w.all(`SELECT s->>'accountStatus' AS told, s->>'selfRecoverableUntil' IS NOT NULL AS recoverable, EXISTS(SELECT FROM auth.users WHERE id=$1) AS sign_in FROM account_recovery_status($1) s`, [user]))[0];
+  const waiting = { told: 'pending_deletion', recoverable: true, sign_in: true }, emptied = { told: 'deleted', recoverable: false, sign_in: true }, gone = { told: null, recoverable: false, sign_in: false };
+  const failed = (outcome: DeletionOutcome | null) => outcome!.steps.filter(step => !step.ok), refusedAt = (step: string) => [{ step, ok: false, error: 'erasure_held:trail_payment_operator' }];
+  const refunds = () => w.operations.filter(({ method }) => method === 'refundPayment').map(({ outcome }) => outcome);
+
+  it('goes back without its payer, whether it is read before the claim, once the content is gone or after the identity went, and the deletion completes', async () => {
+    const [p, second, third] = await payer('ben', 1, 2, 3) as [Payer, Payer, Payer];
+    /** The carrier credits so much of one of the payments, and a day later that is read for the first time. Then `meanwhile`. A day after it was read, it goes back. */
+    const goesBack = async (p: Payer, credit: string, minor: number, meanwhile: () => Promise<void>) => {
+      p.credits(credit, minor); assert.deepEqual(await stands(p), { holds: false, back: 0 }, 'nobody has read it yet');
+      await later(p, 25); assert.deepEqual(await stands(p), { holds: true, back: 0 }, 'now it is on record, and owed'); await meanwhile();
+      await later(p, 23); assert.deepEqual(await stands(p), { holds: true, back: 0 }, 'for a day it is left to its payer');
+      await later(p, 2, 1); assert.deepEqual(await stands(p), { holds: false, back: minor }, 'it went back');
+    };
+    await goesBack(p, 'before the claim', 100, async () => {
+      const refused = (await p.attempt().result)!; assert.deepEqual(refused.steps, refusedAt('authorize_permanent_deletion')); assert.match(erasureHoldRefusal(refused)!, /goes back by itself about a day after.*This attempt erased nothing/);
+      assert.deepEqual(await account(p), waiting);
+    });
+    // A later credit of the same payment does not go by itself, and it holds the deletion as well. An operator settles it.
+    p.credits('a later one', 50); await later(p, 25, 25, 1); assert.deepEqual([await stands(p), failed(await p.attempt().result)], [{ holds: true, back: 100 }, refusedAt('authorize_permanent_deletion')]);
+    assert.equal((await server.call('takeOver', w.id.admin, p.id, { case: 'CASE-2', credit: 'a later one' })).sends, 50); assert.equal((await server.call('byHand', w.id.admin, p.id, { case: 'CASE-2', entry: randomUUID(), amount_minor: 50, credit: 'a later one' })).owed, 0);
+    assert.deepEqual(await stands(p), { holds: false, back: 100 }, 'the 50 were sent by hand');
+    const run = p.attempt({ call: 'rpc/prepare_account_auth_deletion', at: 'before', then: 'pause' }); await run.paused; assert.deepEqual(await account(p), emptied);
+    await goesBack(second, 'once the content is gone', 300, async () => {
+      run.resume(); const stopped = (await run.result)!; assert.deepEqual(failed(stopped), refusedAt('prepare_auth_deletion')); assert.match(erasureHoldRefusal(stopped)!, /goes back by itself about a day after.*This attempt already erased content/);
+      assert.deepEqual(failed(await p.attempt().result), refusedAt('authorize_permanent_deletion'), 'the next attempt waits for it as well'); assert.deepEqual(await account(p), emptied);
+    });
+    const done = (await p.attempt().result)!; assert.deepEqual([done.ok, failed(done), await account(p)], [true, [], gone]);
+    // Nobody had read this one, so it could stop nothing. It is still their money.
+    await goesBack(third, 'after the identity went', 200, async () => assert.deepEqual(await account(p), gone)); assert.deepEqual(refunds(), Array(3).fill('ok:succeeded'), 'one refund for each');
+  });
+  it('is settled by an operator when the carrier cannot be read any more, and the deletion goes on', async () => {
+    const [p] = await payer('cam', 25) as [Payer], credit = 'from the carrier', sent = refunds(); p.credits(credit, 300);
+    const offer = async () => (await server.call('history', p.user, p.trip)).find(({ id }: Row) => id === p.id).refund_offer?.amount_minor ?? null; assert.equal(await offer(), 300);
+    assert.deepEqual(failed(await p.attempt().result), refusedAt('authorize_permanent_deletion')); assert.deepEqual([await stands(p), await account(p)], [{ holds: true, back: 0 }, waiting]);
+    w.desk.credits.clear(); await later(p, 25, 1, 24); assert.deepEqual(await stands(p), { holds: true, back: 0 }, 'only what the carrier still states goes back by itself');
+    // As the refusal says: it is not on the list, and a search for the person finds it.
+    const listed = () => w.one<boolean>(operatorsPage(p.id)), found: Row[] = (await server.call('find', p.user)).payments; assert.deepEqual([await listed(), found.map(({ instruction, by_itself: [c] }) => [instruction, c.credit, c.amount, c.how])], [false, [[p.id, credit, 300, 'waits']]]);
+    // Taken over first, then sent, then recorded.
+    assert.deepEqual(await server.call('takeOver', w.id.admin, p.id, { case: 'CASE-1', credit }), { taken: true, sends: 300, since: null, stated: null }, 'and that the carrier cannot be read'); assert.deepEqual([await listed(), await stands(p)], [true, { holds: true, back: 0 }], 'it is on the list now, and still owed');
+    assert.equal((await server.call('byHand', w.id.admin, p.id, { case: 'CASE-1', entry: randomUUID(), amount_minor: 300, credit })).owed, 0); assert.deepEqual([await listed(), await stands(p)], [false, { holds: false, back: 0 }]);
+    // The carrier states it again. It went back by hand, so nobody is offered it, and nothing is sent.
+    p.credits(credit, 300); await later(p, 25, 25, 1); assert.deepEqual([await offer(), refunds(), await stands(p)], [null, sent, { holds: false, back: 0 }]);
+    const done = (await p.attempt().result)!; assert.deepEqual([done.ok, failed(done), await account(p)], [true, [], gone]);
   });
 });

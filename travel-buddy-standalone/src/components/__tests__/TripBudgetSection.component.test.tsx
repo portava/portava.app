@@ -165,12 +165,13 @@ describe('TripBudgetSection', () => {
 
   // ── 3. Unavailable state ────────────────────────────────────────────────────
 
-  it('shows reason text when estimate is unavailable', async () => {
-    fetchCostEstimate.mockResolvedValue(UNAVAILABLE_ESTIMATE);
+  it('says what is missing when the estimate is unavailable, never the reason\'s code', async () => {
+    fetchCostEstimate.mockResolvedValue({ ...UNAVAILABLE_ESTIMATE, reason: 'dates_not_set' });
 
     const view = await mount();
 
-    await view.findByText('No baseline data for this destination yet.');
+    await view.findByText('Add dates to this trip to see an estimate of what it costs.');
+    expect(view.queryByText(/dates_not_set/)).toBeNull();
     expect(view.queryByText('Per day')).toBeNull();
   });
 

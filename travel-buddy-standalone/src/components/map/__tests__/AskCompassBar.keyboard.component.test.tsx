@@ -1,0 +1,58 @@
+/** The Compass bar and "Meet here" hang at the bottom of the map. Without the room of the shared wrapper the keyboard covers them. */
+import React from 'react';
+import { Keyboard, Platform, StyleSheet, TextInput } from 'react-native';
+import TestRenderer, { act } from 'react-test-renderer';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { KeyboardRoom } from '../../ui/KeyboardSafeView.tsx';
+import { AskCompassBar } from '../AskCompassBar.tsx';
+import { MeetHereSheet } from '../MeetHereSheet.tsx';
+
+// NOTE: only the request behind the bar is replaced; the bar and its wrapper are real.
+jest.mock('../../../services/compass.ts', () => ({ fetchCompassRecommendations: jest.fn() }));
+
+function drawn(node: React.ReactElement) {
+  let tree!: TestRenderer.ReactTestRenderer;
+  act(() => { tree = TestRenderer.create(node); });
+  return tree;
+}
+afterEach(() => { jest.restoreAllMocks(); });
+const lifted = (tree: TestRenderer.ReactTestRenderer) => {
+  const { props } = tree.root.findByType(KeyboardRoom);
+  expect(props).toMatchObject({ behavior: 'padding', pointerEvents: 'box-none' });
+  expect(StyleSheet.flatten(props.style) ?? {}).not.toHaveProperty('flex');
+};
+
+it('the bar on the map is lifted above the keyboard, and says when it is in use', () => {
+  const onAsking = jest.fn();
+  const tree = drawn(<AskCompassBar onResults={jest.fn()} onClear={jest.fn()} city="Lisbon" onAsking={onAsking} />);
+  lifted(tree);
+  act(() => { tree.root.findByType(TextInput).props.onFocus(); });
+  act(() => { tree.root.findByType(TextInput).props.onBlur(); });
+  expect(onAsking.mock.calls).toEqual([[true], [false]]); // the map draws no zoom buttons for that long
+  act(() => { tree.unmount(); });
+});
+
+it.each(['android', 'ios'] as const)('on %s a keyboard that is closed with "back" ends the asking on Android only', (os) => {
+  jest.replaceProperty(Platform, 'OS', os);
+  const stop = jest.fn();
+  const listen = jest.spyOn(Keyboard, 'addListener').mockImplementation(() => ({ remove: stop }) as never);
+  const tree = drawn(<AskCompassBar onResults={jest.fn()} onClear={jest.fn()} city="Lisbon" />);
+  const blur = jest.spyOn(tree.root.findByType(TextInput).instance, 'blur');
+  blur.mockClear(); // the stand-in of React Native shares one between all fields
+  listen.mock.calls.filter(([name]) => name === 'keyboardDidHide').forEach(([, hidden]) => act(() => { hidden({ endCoordinates: { screenX: 0, screenY: 844, width: 390, height: 0 } } as never); }));
+  // Android leaves the field in use when its keyboard is closed; on an iPhone the field itself ends it, and a "hidden" may come before "shown".
+  expect(blur).toHaveBeenCalledTimes(os === 'android' ? 1 : 0);
+  act(() => { tree.unmount(); });
+  expect(stop.mock.calls.length).toBe(listen.mock.calls.length);
+});
+
+it('"Meet here" is lifted above the keyboard, with its button', () => {
+  const tree = drawn(
+    <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, bottom: 34, left: 0, right: 0 } }}>
+      <MeetHereSheet target={{ kind: 'coordinate', lat: 38.7, lng: -9.1 }} onClose={jest.fn()} />
+    </SafeAreaProvider>,
+  );
+  lifted(tree);
+  expect(tree.root.findByType(KeyboardRoom).findAll((n) => n.props.accessibilityLabel === 'Create the meeting point').length).toBeGreaterThan(0);
+  act(() => { tree.unmount(); });
+});

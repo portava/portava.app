@@ -159,12 +159,12 @@ function mapTripApiRow(r: any): TripRow {
  * put it: `useMyTrips`, `TripWishlistPicker` and `TripInvitePickerSheet` all
  * already had an error branch that this fallback made unreachable.
  *
- * NOT thrown for a missing auth token. `freshToken()` returns null both for
- * "signed out" and for "the refresh failed", and those are different facts;
- * collapsing them is a real defect but it lives in services/apiToken.ts and is
- * shared by every service module in the app, so it is recorded in
- * docs/architecture/blocker-ledger.md (API_TOKEN_SIGNED_OUT_VS_UNREADABLE)
- * rather than half-fixed here. Trips keeps the existing signed-out behaviour.
+ * `listMyTrips` also throws without an access token. `freshToken()` returns
+ * null both for "signed out" and for "the refresh failed" (the phone is
+ * offline), see docs/architecture/blocker-ledger.md
+ * (API_TOKEN_SIGNED_OUT_VS_UNREADABLE), and neither says that there are no
+ * trips: the map would drop its saved copy for it. `getInviteLinks` still
+ * answers empty without a token.
  */
 export class TripsReadUnavailableError extends Error {
   readonly what: string;
@@ -192,7 +192,7 @@ export async function listMyTrips(context?: OwnedApiContext): Promise<TripRow[]>
   if (context) return tripsFromResponse(await fetchOwnedApi('/api/trips/me', context));
   return withServiceRequest<TripRow[]>(async (request) => {
     const token = await request.token(freshToken);
-    if (!token) return [];
+    if (!token) throw new TripsReadUnavailableError('Your trips', null);
     const apiBase = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
     return tripsFromResponse(await request.fetch(`${apiBase}/api/trips/me`, {
       headers: { Authorization: `Bearer ${token}` },

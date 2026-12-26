@@ -610,8 +610,8 @@ const SCOPED_BATCH_ROUNDS = 10;
 async function readScopedMemoryPage(a: {
   sc: any; log: RouteLog; viewerId: string; scope: MemoryPlaceScope; limit: number;
   cursor: MemoryFeedCursor | null; useProjection: boolean; precisionEnabled: boolean;
-  clamp: boolean; blockedSet: Set<string>;
-}): Promise<{ ok: true; rows: any[]; nextCursor: string | null } | { ok: false }> {
+  clamp: boolean; blockedSet: Set<string>; openOwners: Set<string>;
+}): Promise<{ ok: true; rows: any[]; nextCursor: string | null } | { ok: false; error?: undefined }> {
   const { sc, log, viewerId, scope, limit } = a;
   // The rung cannot be read, so every non-owner location is withheld: nothing
   // is published at any place. Own Memories are not covered by this shortcut.
@@ -656,8 +656,8 @@ async function readScopedMemoryPage(a: {
     if (raw.length < batchSize) exhausted = true;
     const last = raw[raw.length - 1];
     at = String(last.created_at); id = String(last.id);
-
-    const checks = await Promise.all(raw.map((m) => canReadMemory(sc, m, viewerId, "public_feed")));
+    if (!(await openOwnersOf({ sc, log, viewerId, rows: raw, blockedSet: a.blockedSet, openOwners: a.openOwners, where: "memories at a place" }))) return { ok: false };
+    const checks = await Promise.all(raw.map((m) => canReadMemory(sc, m, viewerId, "public_feed", undefined, undefined, { isOpen: (owner) => a.openOwners.has(owner) })));
     const candidates = raw.filter((m, i) => checks[i] && !a.blockedSet.has(m.owner_id as string));
     if (candidates.length === 0) continue;
     const served = await enrichMemories(sc, candidates, viewerId, a.clamp, log);
@@ -748,29 +748,14 @@ router.get("/memories", async (req, res) => {
 
   const useProjection = await isFlagEnabled(sc, "memory_public_feed_projection_enabled");
 
-  let rows: any[];
-  let scopedNextCursor: string | null = null;
-  if (scoped) {
-    const page = await readScopedMemoryPage({
-      sc, log: req.log, viewerId: user.id, scope: scoped, limit, cursor: scopedCursor as MemoryFeedCursor | null,
-      useProjection, precisionEnabled, clamp: precisionClamp || useProjection, blockedSet,
-    });
-    if (!page.ok) { sendError(res, "degraded_unavailable", "Could not load memories. Please try again."); return; }
-    rows = page.rows;
-    scopedNextCursor = page.nextCursor;
-  } else if (useProjection) {
-    const { data, error } = await (sc as any).rpc("memory_public_feed", {
-      p_viewer: user.id,
-      p_limit: limit,
-      p_cursor: cursor,
-    });
-    if (error) {
-      req.log.error({ err: error }, "memories: public feed projection failed");
-      sendError(res, "db_error", error.message);
-      return;
+  // One batch of the general feed, newest first, older than `before`. Both
+  // paths carry every predicate described above.
+  const readFeed = async (before: string | null, take: number): Promise<FeedBatch> => {
+    if (useProjection) {
+      const { data, error } = await (sc as any).rpc("memory_public_feed", { p_viewer: user.id, p_limit: take, p_cursor: before });
+      if (error) { req.log.error({ err: error }, "memories: public feed projection failed"); return { ok: false, error }; }
+      return { ok: true, rows: (data ?? []) as any[] };
     }
-    rows = (data ?? []) as any[];
-  } else {
     let q = sc
       .from("memories")
       .select((precisionEnabled ? MEMORY_SELECT_WITH_PRECISION : MEMORY_SELECT) as any)
@@ -780,7 +765,7 @@ router.get("/memories", async (req, res) => {
       // reaches the feed's result set in the first place.
       .not("hidden_user_ids", "cs", `{${user.id}}`)
       .order("created_at", { ascending: false })
-      .limit(limit);
+      .limit(take);
 
     if (blockedSet.size > 0) {
       // Quoted list, matching the established form in this repo
@@ -789,18 +774,33 @@ router.get("/memories", async (req, res) => {
       // it is the form that stays correct if the values ever stop being uuids.
       (q as any) = (q as any).not("owner_id", "in", `(${[...blockedSet].map((b) => `"${b}"`).join(",")})`);
     }
-    if (cursor) {
-      (q as any) = (q as any).lt("created_at", cursor);
+    if (before) {
+      (q as any) = (q as any).lt("created_at", before);
     }
 
     const { data, error } = await q;
-    if (error) {
-      req.log.error({ err: error }, "memories: discovery failed");
-      sendError(res, "db_error", error.message);
-      return;
-    }
-    rows = (data ?? []) as any[];
+    if (error) { req.log.error({ err: error }, "memories: discovery failed"); return { ok: false, error }; }
+    return { ok: true, rows: (data ?? []) as any[] };
+  };
+
+  // The owners of the page whose account was asked about and is open.
+  const openOwners = new Set<string>();
+  let page: { ok: true; rows: any[]; nextCursor: string | null } | { ok: false; error?: { message: string } };
+  if (scoped) {
+    page = await readScopedMemoryPage({
+      sc, log: req.log, viewerId: user.id, scope: scoped, limit, cursor: scopedCursor as MemoryFeedCursor | null,
+      useProjection, precisionEnabled, clamp: precisionClamp || useProjection, blockedSet, openOwners,
+    });
+  } else {
+    // An owner whose account is closed (lib/contentOwnerAccounts.ts) is the one
+    // condition the query cannot carry: it depends on when a suspension ends.
+    // Their rows are dropped here, and the page is filled up behind them, so that
+    // a page of closed accounts is not taken for the end of the feed.
+    page = await readFeedOfOpenOwners({ sc, log: req.log, viewerId: user.id, limit, cursor, blockedSet, openOwners, read: readFeed });
   }
+  if (!page.ok && page.error) { sendError(res, "db_error", page.error.message); return; }
+  if (!page.ok) { sendError(res, "degraded_unavailable", "Could not load memories. Please try again."); return; }
+  const rows = page.rows;
 
   // Defence in depth, not the filter. Every predicate above already ran in the
   // database; this re-asserts the verdict on the public surface so that a
@@ -808,7 +808,7 @@ router.get("/memories", async (req, res) => {
   // only ever remove rows, never add them, and on a correct query it removes
   // none — which is what the mutation test in memoriesPublicFeedPrivacy asserts.
   const feedChecks = await Promise.all(
-    rows.map((m) => canReadMemory(sc, m, user.id, "public_feed")),
+    rows.map((m) => canReadMemory(sc, m, user.id, "public_feed", undefined, undefined, { isOpen: (owner) => openOwners.has(owner) })),
   );
   const visibleRaw = rows.filter((m, i) => feedChecks[i] && !blockedSet.has(m.owner_id as string));
 
@@ -885,7 +885,7 @@ router.get("/memories", async (req, res) => {
 
   res.json({
     memories: enriched.rows.map((m: any) => ({ ...m, isSaved: savedMemoryIds.has(m.id as string) })),
-    nextCursor: scoped ? scopedNextCursor : (visible.length === limit ? (visible[visible.length - 1]?.created_at ?? null) : null),
+    nextCursor: page.nextCursor,
   });
 });
 
@@ -2926,7 +2926,7 @@ router.get("/trips/:tripId/memory", async (req, res) => {
   }
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
 
-  const tripOwnerId = (trip as any).owner_id as string;
+  const tripOwnerId = (trip as any).owner_id as string; if (tripOwnerId === null) { sendError(res, "not_found", "No memory for this trip"); return; } // it was the organizer's, and went with the account
 
   const precisionGate = await readMemoryPrecisionGate(sc); const precisionEnabled = precisionColumnSelectable(precisionGate); const precisionClamp = precisionClampApplies(precisionGate);
 
@@ -3075,7 +3075,7 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
     return;
   }
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
-  const tripOwnerId = (trip as any).owner_id as string;
+  const tripOwnerId = (trip as any).owner_id as string; if (tripOwnerId === null) { sendError(res, "not_found", "No recap for this trip"); return; } // it is made of the organizer's Memories, and they went with the account
 
   // AUDIENCE: §18 names this projection's audience TRIP_RECAP. Accepted crew
   // only — the same `acceptedCrewOfTrip` rule the visibility ladder uses, which
@@ -3105,14 +3105,14 @@ router.get("/trips/:tripId/memories/recap", async (req, res) => {
     req.log.error({ err: error, tripId }, "trip-recap: memories read failed — refusing rather than serving an empty trip");
     sendError(res, "degraded_unavailable", "Could not build the trip recap. Please try again.");
     return;
-  }
-
+  } const owners = await askOwners(sc, user.id, [tripOwnerId], req.log, "trip recap"); if (owners.unreadable) { sendError(res, "degraded_unavailable", "Could not build the trip recap. Please try again."); return; }
+  if (!owners.isOpen(tripOwnerId)) { sendError(res, "not_found", "No recap for this trip"); return; }
   // §23, per row, BEFORE the builder. `canReadMemory` is async, so this is a
   // filter over resolved verdicts rather than an `Array.prototype.filter`.
   const candidates = (rows ?? []) as any[];
   const relationships = new Map<string, Promise<boolean>>();
   const verdicts = await Promise.all(
-    candidates.map((m) => canReadMemory(sc, m, user.id, "trip", relationships, { tripId, ids: crew.ids })),
+    candidates.map((m) => canReadMemory(sc, m, user.id, "trip", relationships, { tripId, ids: crew.ids }, owners)),
   );
   const readable = candidates.filter((_m, i) => verdicts[i]);
   const memoryIds = readable.map((m) => m.id as string);
@@ -3460,11 +3460,11 @@ router.get("/users/:userId/memories/highlights", async (req, res) => {
     return;
   }
 
-  const owned = (rows ?? []) as any[];
-
+  const owned = (rows ?? []) as any[]; const owners = await askOwners(sc, user.id, [userId], req.log, "profile highlights"); if (owners.unreadable) { sendError(res, "degraded_unavailable", "We could not build this profile. Please try again."); return; }
+  if (!owners.isOpen(userId)) { sendError(res, "not_found", "No profile highlights"); return; }
   // §23, per row, BEFORE the builder.
   const verdicts = await Promise.all(
-    owned.map((m) => (m.owner_id === user.id ? Promise.resolve(true) : canReadMemory(sc, m, user.id, "profile"))),
+    owned.map((m) => (m.owner_id === user.id ? Promise.resolve(true) : canReadMemory(sc, m, user.id, "profile", undefined, undefined, owners))),
   );
   const readable = owned.filter((_m, i) => verdicts[i]);
 
@@ -3557,7 +3557,7 @@ router.get("/me/saved-memories", asyncHandler(async (req: any, res: any) => {
     }
     rows.push(...((data ?? []) as any[]));
   }
-
+  const accounts = await askOwners(sc, user.id, rows.map((m) => m.owner_id as string), req.log, "saved memories"); if (accounts.unreadable) { sendError(res, "degraded_unavailable", "We could not load your saved memories. Please try again."); return; }
   // Block check once per owner; `isBlocked` fails CLOSED on an unreadable table.
   const owners = [...new Set(rows.map((m) => m.owner_id as string).filter((o) => o !== user.id))];
   const blockedOwners = new Set<string>();
@@ -3565,7 +3565,7 @@ router.get("/me/saved-memories", asyncHandler(async (req: any, res: any) => {
     if (await isBlocked(sc, user.id, ownerId)) blockedOwners.add(ownerId);
   }
   const readable = await Promise.all(rows.map((m) => (
-    blockedOwners.has(m.owner_id as string) ? Promise.resolve(false) : canReadMemory(sc, m, user.id, "single")
+    blockedOwners.has(m.owner_id as string) ? Promise.resolve(false) : canReadMemory(sc, m, user.id, "single", undefined, undefined, accounts)
   )));
   const byId = new Map(rows.filter((_, i) => readable[i]).map((m) => [m.id as string, m]));
   const visible = order.map((id) => byId.get(id)).filter((m): m is any => Boolean(m));
@@ -3957,8 +3957,8 @@ async function profileMemoryPage(
   // invalidates the displayed page. Internal scans advance past hidden rows
   // without ever returning their identifiers or dates to a viewer.
   let anchor = cursor?.id;
-  const unavailable = { ok: false, code: "degraded_unavailable" } as const;
-  let remaining = PROFILE_SCAN_LIMIT;
+  const unavailable = { ok: false, code: "degraded_unavailable" } as const; const owners = await askOwners(sc, viewerId, [ownerId], undefined, "memories of a profile"); if (owners.unreadable) return unavailable;
+  let remaining = PROFILE_SCAN_LIMIT; if (!owners.isOpen(ownerId)) return anchor ? { ok: false, code: "conflict" } : { ok: true, visible: [], nextCursor: null }; // the owner's account: a page that was shown before it closed is over
   while (remaining > 0) {
     const batch = Math.min(remaining, Math.max(30, limit + (anchor ? 2 : 1)));
     let query = sc.from("memories")
@@ -3975,7 +3975,7 @@ async function profileMemoryPage(
     if (error) return { ok: false, code: "db_error", error };
     if (!Array.isArray(data) || data.length > batch || data.some(row => row?.owner_id !== ownerId)) return unavailable;
     remaining -= data.length;
-    const checks = await Promise.all(data.map(row => canReadMemory(sc, row, viewerId, "profile", relationships)));
+    const checks = await Promise.all(data.map(row => canReadMemory(sc, row, viewerId, "profile", relationships, undefined, owners)));
     if (anchor && (data[0]?.id !== anchor || !checks[0])) return { ok: false, code: "conflict" };
     for (let i = anchor ? 1 : 0; i < data.length; i++) {
       if (!checks[i]) continue;
@@ -4019,4 +4019,58 @@ async function loadNamedLocations(db: SupabaseClient, rows: any[]): Promise<Map<
   if (error) throw error;
   return new Map(((data ?? []) as any[]).filter((l) => !WIDE_LOCATION_KINDS.includes(l.kind))
     .map((l) => [String(l.id), { lat: numberOrNull(l.lat), lng: numberOrNull(l.lng) }]));
+}
+
+// ── The public lists and the accounts of their owners ─────────────────────────
+
+import { askOwners } from "../lib/contentOwnerAccounts.js";
+
+type FeedBatch = { ok: true; rows: any[] } | { ok: false; error: { message: string } };
+interface OwnerSets {
+  /** Whose rows the next batch leaves out: blocked, or a closed account. */
+  blockedSet: Set<string>;
+  /** Who was asked about and is open. */
+  openOwners: Set<string>;
+}
+
+/**
+ * Asks for the accounts of one batch's owners, in one read, and sorts them into
+ * the two sets. False when the accounts could not be read: the list then says so,
+ * because it cannot tell a short list from a hidden one.
+ */
+async function openOwnersOf(a: OwnerSets & { sc: any; log: RouteLog; viewerId: string; rows: any[]; where: string }): Promise<boolean> {
+  const ids = a.rows.map((m) => m.owner_id as string).filter((id) => !a.openOwners.has(id));
+  const owners = await askOwners(a.sc, a.viewerId, ids, a.log, a.where);
+  for (const id of ids) (owners.isOpen(id) ? a.openOwners : a.blockedSet).add(id);
+  return !owners.unreadable;
+}
+
+/** The most batches one request reads, and the largest: `memory_public_feed` returns no more than 100. */
+const FEED_ROUNDS = 10;
+const FEED_BATCH_MAX = 100;
+
+/**
+ * One page of the general feed without the memories of closed accounts.
+ *
+ * A page they shortened is filled from behind them. It would otherwise look
+ * like the last page, and one banned person would end everybody's feed.
+ */
+async function readFeedOfOpenOwners(a: OwnerSets & {
+  sc: any; log: RouteLog; viewerId: string; limit: number; cursor: string | null;
+  read: (before: string | null, take: number) => Promise<FeedBatch>;
+}): Promise<{ ok: true; rows: any[]; nextCursor: string | null } | { ok: false; error?: { message: string } }> {
+  const rows: any[] = [];
+  let before = a.cursor;
+  for (let round = 0; round < FEED_ROUNDS; round++) {
+    const take = round === 0 ? a.limit : FEED_BATCH_MAX;
+    const batch = await a.read(before, take);
+    if (!batch.ok) return batch;
+    if (!(await openOwnersOf({ ...a, rows: batch.rows, where: "memories feed" }))) return { ok: false };
+
+    rows.push(...batch.rows.filter((m) => !a.blockedSet.has(m.owner_id as string)));
+    if (rows.length >= a.limit) return { ok: true, rows: rows.slice(0, a.limit), nextCursor: rows[a.limit - 1]?.created_at ?? null };
+    if (!(batch.rows.length >= take)) return { ok: true, rows, nextCursor: null };
+    before = String(batch.rows[batch.rows.length - 1].created_at);
+  }
+  return { ok: true, rows, nextCursor: before }; // still behind closed accounts: the next page goes on from here
 }

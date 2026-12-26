@@ -15,7 +15,7 @@
  * invitation" — the one thing they had.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context'; import { ArrowLeft } from 'lucide-react-native'; // on this line so no cited line moves
 import {
@@ -27,7 +27,7 @@ import { SharedMomentJoinPanel } from '../../src/features/sharedMoments/SharedMo
 import {
   ContributePanel, JoinRequestsPanel, MomentFeedPanel, PendingContributionsPanel,
 } from '../../src/features/sharedMoments/SharedMomentPanels.tsx';
-import { color, radius, space, type as t, typography } from '../../src/theme/tokens.ts';
+import { color, radius, space, type as t, typography } from '../../src/theme/tokens.ts'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 type State =
   | { kind: 'loading' }
@@ -49,13 +49,13 @@ export default function SharedMomentDetailScreen() {
     const detail = await loadSharedMoment(momentId);
     if (detail.ok) { setState({ kind: 'member', detail: detail.data }); return; }
     if (detail.code !== 'not_member' && detail.code !== 'not_found' && detail.code !== 'forbidden') {
-      setState({ kind: 'error', message: detail.message });
+      setState({ kind: 'error', message: errorCopy(detail.message, 'This moment could not be loaded.') });
       return;
     }
     const preview = await getSharedMomentPreview(momentId);
     if (preview.ok) setState({ kind: 'preview', preview: preview.data });
     else if (preview.code === 'not_found' || preview.code === 'forbidden') setState({ kind: 'unavailable' });
-    else setState({ kind: 'error', message: preview.message });
+    else setState({ kind: 'error', message: errorCopy(preview.message, 'This moment could not be loaded.') });
   }, [momentId]);
 
   useEffect(() => { void load(); }, [load]);
@@ -95,13 +95,19 @@ export default function SharedMomentDetailScreen() {
   const leave = async () => { if (momentId && await leaveSharedMoment(momentId)) exitAfterLeaving(); else Alert.alert('Couldn’t leave Moment'); };
   const archive = async () => { if (momentId && await archiveSharedMoment(momentId)) void load(); else Alert.alert('Couldn’t archive Moment'); };
 
+  // Neither has a way back on this page, so both ask first.
+  const askLeave = () => Alert.alert('Leave this Moment?', 'You will no longer see it. To come back you may need a new invitation.', [
+    { text: 'Stay', style: 'cancel' }, { text: 'Leave', style: 'destructive', onPress: () => void leave() }]);
+  const askArchive = () => Alert.alert('Archive this Moment?', 'It leaves the lists, and nobody can add posts or join any more. Outings planned in it can no longer be opened, also by people who have a place.', [
+    { text: 'Keep it open', style: 'cancel' }, { text: 'Archive', style: 'destructive', onPress: () => void archive() }]);
+
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
       <MomentHeader title={detail.moment.title} />
-      <ScrollView contentContainerStyle={styles.content} testID="moment-member-view">
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content} testID="moment-member-view">
         <Text style={styles.heading}>{detail.moment.title}</Text>
         {detail.moment.description ? <Text style={styles.body}>{detail.moment.description}</Text> : null}
-        <Text style={styles.member}>{detail.members.length} people joined by choice</Text>
+        <Text style={styles.member}>{detail.members.length} {detail.members.length === 1 ? 'person' : 'people'} joined by choice</Text>
         <View style={styles.chat}><Text style={styles.title}>Moment chat</Text><Text style={styles.body}>{detail.chat.available ? 'Chat is available for this Moment.' : detail.chat.reason}</Text></View>
         {active ? <RoamOutingsPanel key={detail.moment.id} momentId={detail.moment.id} canSchedule={canManage} /> : null}
         {canManage && active ? <JoinRequestsPanel momentId={detail.moment.id} onMembersChanged={load} /> : null}
@@ -111,11 +117,11 @@ export default function SharedMomentDetailScreen() {
         {active ? (
           <View style={styles.actions}>
             {canManage
-              ? <Pressable onPress={archive} style={styles.secondary}><Text style={styles.secondaryText}>Archive Moment</Text></Pressable>
-              : <Pressable onPress={leave} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Leave Moment</Text></Pressable>}
+              ? <Pressable onPress={askArchive} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Archive Moment</Text></Pressable>
+              : <Pressable onPress={askLeave} style={styles.secondary} accessibilityRole="button"><Text style={styles.secondaryText}>Leave Moment</Text></Pressable>}
           </View>
         ) : <Text style={styles.member}>Archived</Text>}
-      </ScrollView>
+      </FormScrollView>
     </SafeAreaView>
   );
 }

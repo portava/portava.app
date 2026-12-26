@@ -18,7 +18,7 @@ import { Router } from 'express';
 import { decoratePlatformReads } from '../services/telegraph/platformReadDecorations.js';
 import { getServiceClient } from '../lib/supabase.js'; import { checkForOffAppWords } from './messaging.js';
 import { requireUser, sendError, isAcceptedTripMember, requireTripMember } from '../lib/http';
-import { isUuid } from '../lib/followDecisions'; import { refuseEditOnEncryptedThread } from '../services/telegraph/editE2eeGate';
+import { isUuid } from '../lib/followDecisions'; import { refuseEditOnEncryptedThread } from '../services/telegraph/editE2eeGate'; import { refuseRecordingByEdit } from '../services/telegraph/voiceRecordings';
 import { syncTripChatMembers, syncCircleChatMembers } from '../lib/chatSync';
 import {
   translateMessageForThread,
@@ -515,7 +515,7 @@ router.patch('/messages/:messageId', asyncHandler(async (req, res) => {
     return;
   }
   if (!active) { sendError(res, 'forbidden', 'You no longer have access to this thread'); return; } if (await refuseEditOnEncryptedThread(sc, req, res, m.thread_id, messageId)) return; // WP-08: no plaintext edit on an E2EE thread, on this route either
-
+  if (refuseRecordingByEdit(res, newBody, m.body)) return;
   const now = new Date().toISOString();
   const { error: updateErr } = await sc
     .from('messages')

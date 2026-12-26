@@ -101,6 +101,7 @@ describe('My sessions', () => {
   it('B3 a gate refusal is its own state', async () => {
     mockList.mockResolvedValue({ ok: false, error: 'feature_disabled', gate: 'rent_buddy_enabled' });
     const { findByTestId } = await render(<BuddySessions />);
+    await fireEvent.press(await findByTestId('sessions-gate-details', {}, { timeout: 5000 }));
     expect((await findByTestId('sessions-gate-gate', {}, { timeout: 5000 })).props.children).toBe('rent_buddy_enabled');
   });
 
@@ -151,4 +152,17 @@ describe('My offers', () => {
     expect(await findByText("Couldn't load your offers", {}, { timeout: 5000 })).toBeTruthy();
     expect(queryByText('No offers yet')).toBeNull();
   });
+});
+
+it('B6 coming back from a booking reads the sessions again, without the loading page', async () => {
+  const listeners: Record<string, () => void> = {};
+  const navigation = { isFocused: () => true, addListener: (name: string, run: () => void) => { listeners[name] = run; return () => {}; } } as never;
+  const { NavigationContext } = require('@react-navigation/native');
+  mockList.mockResolvedValueOnce({ ok: true, data: [session('a', 'scheduled')] }).mockResolvedValue({ ok: true, data: [] });
+  const view = await render(<NavigationContext.Provider value={navigation}><BuddySessions /></NavigationContext.Provider>);
+  await waitFor(() => view.getByText('Start session'));
+  const before = mockList.mock.calls.length;
+  await act(async () => { listeners['blur']!(); listeners['focus']!(); });
+  await waitFor(() => view.getByText('No sessions to run'));
+  expect(mockList.mock.calls.length).toBe(before + 1);
 });

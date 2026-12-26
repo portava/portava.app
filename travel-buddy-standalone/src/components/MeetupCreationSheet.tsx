@@ -26,8 +26,8 @@
 import React, { useState, useEffect, useRef } from 'react'; import { showAlert } from '../lib/showAlert.ts'; import { currentAccountKey } from '../services/observedOwnerSnapshot.ts';
 import {
   View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator,
-  ScrollView,
 } from 'react-native';
+import { FormScrollView } from './ui/FormScrollView.tsx';
 import { Avatar } from './ui/Avatar.tsx';
 import {
   X, MapPin, CalendarClock, Users, Check, ChevronDown, ChevronUp,
@@ -43,8 +43,8 @@ import {
 import {
   getMyFriends, getTripInvitableUsers, getCircleInvitableUsers, type FriendUser,
 } from '../services/friends.ts';
-import { notInvitedNotice } from '../lib/meetupInvites.ts'; import { showClock } from '../lib/meetupTime.ts'; import { toHHmm } from '../lib/dateTime/formatters.ts';
-import { color, space, radius, type as t, icon } from '../theme/tokens.ts';
+import { notInvitedNotice } from '../lib/meetupInvites.ts'; import { showClock } from '../lib/meetupTime.ts'; import { fromISODate, toHHmm } from '../lib/dateTime/formatters.ts';
+import { color, space, radius, type as t, icon } from '../theme/tokens.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -65,13 +65,15 @@ interface Props {
   onDismiss: () => void;
   initialTitle?: string;
   initialLocation?: string;
+  /** YYYY-MM-DD: the day it was opened for. */
+  initialDate?: string;
 }
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function PersonAvatar({ user }: { user: FriendUser }) {
   return (
-    <Avatar uri={user.avatarUrl} name={user.name ?? user.handle} size={32} />
+    <Avatar uri={user.avatarUrl} name={user.name || user.handle} size={32} />
   );
 }
 
@@ -183,7 +185,7 @@ function TimeSlotRow({
 // ── Main component ────────────────────────────────────────────────────────────
 
 export function MeetupCreationSheet({
-  tripId, circleOwnerId, onCreated, onDismiss, initialTitle, initialLocation,
+  tripId, circleOwnerId, onCreated, onDismiss, initialTitle, initialLocation, initialDate,
 }: Props) {
 
   // ── Details ──
@@ -211,7 +213,7 @@ export function MeetupCreationSheet({
   const [slots, setSlots] = useState<TimeSlot[]>([{ date: null, block: null, proposedTime: null }]);
 
   // ── Single-date (propose mode off) ──
-  const [approximateDate, setApproximateDate] = useState<Date | null>(null);
+  const [approximateDate, setApproximateDate] = useState<Date | null>(() => fromISODate(initialDate ?? ''));
   const [exactTime, setExactTime] = useState<Date | null>(null);
   const [timeBlock, setTimeBlock] = useState<TimeBlock | null>(null);
 
@@ -358,7 +360,7 @@ export function MeetupCreationSheet({
     if (!res.ok || !res.data) {
       if (!open.current && res.reason === NO_ANSWER) showAlert('Meetup not confirmed', `You closed this while it was being created, and we don\u2019t know whether \u201c${trimmed}\u201d was created. Look under Meetups.`);
       setSaving(false);
-      setError(res.reason === NO_ANSWER ? 'We don\u2019t know whether it was created. Look under Meetups before you try again.' : res.message ?? 'Could not create meetup');
+      setError(res.reason === NO_ANSWER ? 'We don\u2019t know whether it was created. Look under Meetups before you try again.' : errorCopy(res.message, 'Could not create meetup'));
       return;
     }
 
@@ -423,7 +425,7 @@ export function MeetupCreationSheet({
             <Pressable accessibilityRole="button" accessibilityLabel="Close meetup creator" onPress={onDismiss} hitSlop={8}><X size={20} color={color.ink} /></Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+          <FormScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
 
             {/* ── Details ── */}
             <Text style={s.label}>Title *</Text>
@@ -802,7 +804,7 @@ export function MeetupCreationSheet({
               </Text>
             </Pressable>
 
-          </ScrollView>
+          </FormScrollView>
         </View>
       </View>
     </KeyboardSafeScrollView>
@@ -814,7 +816,7 @@ export function MeetupCreationSheet({
 const sub = StyleSheet.create({
   chips:            { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginBottom: space.sm },
   chip:             { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: space.sm, paddingVertical: 5, borderRadius: radius.pill, borderWidth: 1, borderColor: color.signal, backgroundColor: color.paperRaised, maxWidth: 150 },
-  chipName:         { ...t.small, color: color.signal, fontWeight: '700', fontSize: 11, flex: 1 },
+  chipName:         { ...t.small, color: color.signal, fontWeight: '700', fontSize: 11, flexShrink: 1 },
   chipLocked:       { borderColor: color.haze, backgroundColor: color.paper },
   chipNameLocked:   { color: color.mute },
   blockRow:         { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
@@ -848,7 +850,7 @@ const s = StyleSheet.create({
   label:            { ...t.small, fontWeight: '700', color: color.ink, fontSize: 12 },
   timeLabelRow:     { flexDirection: 'row', alignItems: 'center', gap: 4 },
   labelHint:        { ...t.small, color: color.mute, fontSize: 11 },
-  input:            { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm + 2, ...t.body, color: color.ink },
+  input:            { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm + 2, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   locationRow:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   locationText:     { ...t.body, color: color.ink, flex: 1 },
   locationPlaceholder: { ...t.body, color: color.faint, flex: 1 },
@@ -859,7 +861,7 @@ const s = StyleSheet.create({
   countBadgeText:   { ...t.small, color: color.onInk, fontWeight: '800', fontSize: 11 },
   inviteBody:       { gap: space.sm, marginTop: space.xs },
   searchRow:        { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm },
-  searchInput:      { flex: 1, ...t.body, color: color.ink, padding: 0 },
+  searchInput:      { flex: 1, ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink, padding: 0 },
   candidateList:    { gap: 2 },
   candidateRow:     { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.sm, borderRadius: radius.md, borderWidth: 1, borderColor: 'transparent' },
   candidateRowActive: { backgroundColor: '#FFF0ED', borderColor: color.signal },
@@ -893,6 +895,6 @@ const s = StyleSheet.create({
   ageLimitHint:     { ...t.small, color: color.mute, fontSize: 11 },
   ageRangeRow:      { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm },
   ageRangeField:    { flex: 1, gap: 4 },
-  ageInput:         { ...t.body, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, backgroundColor: color.paper, textAlign: 'center' },
+  ageInput:         { ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 8, backgroundColor: color.paper, textAlign: 'center' },
   ageDash:          { ...t.bodyStrong, color: color.mute, marginBottom: 8 },
 });

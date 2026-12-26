@@ -29,7 +29,7 @@ import {
   View,
 } from 'react-native';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
-import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
 import {
   DRAWER_TABS,
   fetchDrawer,
@@ -128,7 +128,7 @@ export function ContentDrawerSheet({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} transparent>
-      <View style={styles.backdrop}>
+      <KeyboardSafeScrollView style={styles.backdrop}>
         <View style={styles.sheet} testID="telegraph-content-drawer">
           <View style={styles.headerRow}>
             <Text style={styles.heading}>Shared in this conversation</Text>
@@ -193,7 +193,7 @@ export function ContentDrawerSheet({
           ) : null}
 
           {!searchFailed && !searching && results !== null ? (
-            <FlatList
+            <FlatList keyboardShouldPersistTaps="handled"
               testID="telegraph-drawer-results"
               data={results}
               keyExtractor={(r) => r.id}
@@ -213,7 +213,7 @@ export function ContentDrawerSheet({
           ) : null}
 
           {!failed && !searchFailed && !searching && results === null ? (
-            <FlatList
+            <FlatList keyboardShouldPersistTaps="handled"
               testID="telegraph-drawer-items"
               data={drawer?.items ?? []}
               keyExtractor={(i: DrawerItem) => i.id}
@@ -244,13 +244,13 @@ export function ContentDrawerSheet({
             </Text>
           ) : null}
         </View>
-      </View>
+      </KeyboardSafeScrollView>
     </Modal>
   );
 }
 
 function TabChip({
-  label,
+  label: name,
   active,
   count,
   onPress,
@@ -262,6 +262,8 @@ function TabChip({
   onPress: () => void;
   styles: ReturnType<typeof makeStyles>;
 }) {
+  // PORTAVA is the section's name in the API; people read the name of the app.
+  const label = name === 'PORTAVA' ? 'RUMAZI' : name;
   return (
     <Pressable
       accessibilityRole="button"
@@ -269,7 +271,7 @@ function TabChip({
       accessibilityLabel={count === null ? label : `${label}, ${count}`}
       onPress={onPress}
       style={[styles.chip, active ? styles.chipActive : null]}
-      testID={`telegraph-drawer-tab-${label}`}
+      testID={`telegraph-drawer-tab-${name}`}
     >
       <Text style={[styles.chipText, active ? styles.chipTextActive : null]}>
         {count === null ? label : `${label} ${count}`}

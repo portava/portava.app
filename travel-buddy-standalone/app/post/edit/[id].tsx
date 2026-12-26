@@ -9,13 +9,13 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   View, Text, TextInput, Pressable, StyleSheet,
-  ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Alert,
-} from 'react-native';
+  ActivityIndicator, KeyboardAvoidingView, Platform, Alert,
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, Globe, Lock, Luggage } from 'lucide-react-native';
 import { getPostById, updatePost, type PostRow, type PostVisibility } from '../../../src/services/posts';
 import { useSession } from '../../../src/context/SessionContext';
-import { color, space, radius, type as t } from '../../../src/theme/tokens';
+import { color, space, radius, type as t } from '../../../src/theme/tokens'; import { errorCopy } from '../../../src/lib/errorCopy';
 
 const CONTENT_MAX = 2000;
 
@@ -43,7 +43,7 @@ export default function EditPostScreen() {
     const res = await getPostById(id);
     setLoading(false);
     if (!res.ok || !res.data) {
-      setLoadError(res.message ?? 'Could not load this post.');
+      setLoadError(errorCopy(res.message, 'Could not load this post.'));
       return;
     }
     setPost(res.data);
@@ -67,7 +67,7 @@ export default function EditPostScreen() {
     const res = await updatePost(post.id, { content: trimmed, visibility });
     setSaving(false);
     if (!res.ok) {
-      Alert.alert('Could not save', res.message ?? 'Something went wrong. Please try again.');
+      Alert.alert('Could not save', errorCopy(res.message, 'Something went wrong. Please try again.'));
       return;
     }
     router.back();
@@ -117,7 +117,7 @@ export default function EditPostScreen() {
           <Text style={s.errTitle}>Only the author can edit this post</Text>
         </View>
       ) : (
-        <ScrollView style={{ flex: 1 }} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+        <FormScrollView style={{ flex: 1 }} contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
           <Text style={s.label}>CAPTION</Text>
           <TextInput
             style={s.input}
@@ -155,7 +155,7 @@ export default function EditPostScreen() {
           <Text style={s.hint}>
             Photos and videos can't be changed after posting — to swap media, delete this post and create a new one.
           </Text>
-        </ScrollView>
+        </FormScrollView>
       )}
     </KeyboardAvoidingView>
   );

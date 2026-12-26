@@ -448,7 +448,7 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     if (!named) assert.deepEqual([await said(late.id), await balance(b)], [[200, "duplicate_returned"], 0], "the 9.00 of the further charge stay out of it");
     await closes("won", 2);
     assert.equal((await settleDispute(deps, supabaseDisputeFinance(f.bridge.client), { paymentId: b.payment, disputeRef: dispute, operatorUserId: fin, reason: WHY, acceptFeeLossMinor: 800 })).httpStatus, 200);
-    assert.equal(await balance(b), 800, "81.00 left for two bookings at 40.00 and 10.00 more, and the fee that Portava had given back is still theirs");
+    assert.equal(await balance(b), 800, "81.00 left for two bookings at 40.00 and 10.00 more, and the fee that Rumazi had given back is still theirs");
   });
 
   it("a further charge is lost, and beside it is a second payment: its loss is written off once Finance has said what that payment was and its money has left", async () => {
@@ -981,7 +981,7 @@ describe("the agreed changes of a paid booking", { skip: !HAVE_DB || (missing.le
     return w.one<Json>("SELECT public.rab_decide_delivery($1,$2,$3,$4,$5,$6,$7)", [operator, change, minor, a["basis"], a["reference"], a["conduct"], a["reason"]]);
   };
 
-  it("the service had begun: nothing happens until Finance says how much was given, then Ana gets everything back and Portava owes the Buddy the delivered part", async () => {
+  it("the service had begun: nothing happens until Finance says how much was given, then Ana gets everything back and Rumazi owes the Buddy the delivered part", async () => {
     const { b, change } = await begun("part_given");
     assert.match(await settle(b), /^held:/);
     assert.deepEqual([await records(b), asked(b)], [[], 0], "never taken for wholly undelivered");

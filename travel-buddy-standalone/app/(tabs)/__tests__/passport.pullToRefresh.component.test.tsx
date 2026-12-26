@@ -40,6 +40,11 @@ jest.mock('../../../src/hooks/useCollapsingHeader', () => ({
   useCollapsingHeader: jest.fn(),
 }));
 
+// NOTE: the phone may use its location; what it may not is under test with the list itself.
+jest.mock('expo-location', () => ({
+  ...jest.requireActual('expo-location'),
+  getForegroundPermissionsAsync: async () => ({ status: 'granted' }), hasServicesEnabledAsync: async () => true,
+}));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/services/posts', () => ({
   getPendingPosts: jest.fn().mockResolvedValue({ ok: true, data: [] }),
@@ -267,5 +272,17 @@ describe('Passport screen — pull-to-refresh', () => {
       },
       { timeout: 2000 },
     );
+  });
+
+  it('says on the profile that a post waits for its author, and only when one does', async () => {
+    const { getPendingPosts } = require('../../../src/services/posts.ts');
+    const post = (id: string, decisionNeeded: string | null) => ({ id, postStatus: 'pending_location_exit', decisionNeeded });
+    getPendingPosts.mockResolvedValueOnce({ ok: true, data: [post('a', null), post('b', 'place')] });
+    const first = await render(<PassportScreen />);
+    expect(await screen.findByText('1 post is waiting for you: post now or cancel')).toBeTruthy();
+    await first.unmount();
+    getPendingPosts.mockResolvedValueOnce({ ok: true, data: [post('a', null)] });
+    await render(<PassportScreen />);
+    expect(await screen.findByText('Posts waiting to be shared')).toBeTruthy();
   });
 });

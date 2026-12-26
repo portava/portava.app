@@ -42,11 +42,11 @@ import {
 import { useSession } from '../../src/context/SessionContext';
 import { ReportQueueGate, useReportQueue, type ReportQueueProps } from '../../src/screens/admin/reportQueue.tsx';
 import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey.ts';
-import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
+import { ReasonPromptModal } from '../../src/components/ReasonPromptModal'; import { ReportPhotos } from '../../src/components/admin/ReportPhotos';
 import { reportModerationHandoff } from '../../src/services/adminUsers';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
 import { onDiscoveryScopeChange } from '../../src/services/discoveryViewerScope';
-import { supabase } from '../../src/lib/supabase';
+import { supabase } from '../../src/lib/supabase'; import { staffErrorCopy } from '../../src/lib/errorCopy.ts';
 
 const STATUS_FILTERS = ['open', 'reviewing', 'actioned', 'dismissed', 'all'] as const;
 type StatusFilter = (typeof STATUS_FILTERS)[number];
@@ -277,7 +277,7 @@ function ModerationQueue({ operator }: ReportQueueProps) {
       const context = await fetchReportedReviewRemovalContext(request);
       if (request.isCurrent()) setRemovalView({ request, context, error: null, busy: false });
     } catch (error) {
-      if (request.isCurrent()) setRemovalView({ request, context: null, error: error instanceof Error ? error.message : 'Removal context unavailable.', busy: false });
+      if (request.isCurrent()) setRemovalView({ request, context: null, error: staffErrorCopy(error, 'Removal context unavailable.'), busy: false });
     }
   };
 
@@ -296,7 +296,7 @@ function ModerationQueue({ operator }: ReportQueueProps) {
       const knownRefusal = error instanceof ReportedReviewRemovalError && [400, 401, 403, 404, 409].includes(error.status);
       if (knownRefusal) pendingRemoval.current = null;
       setRemovalView({ request, context: null, busy: false,
-        error: error instanceof Error ? error.message : 'Result unknown. Retry the same operation to recover it.' });
+        error: staffErrorCopy(error, 'Result unknown. Retry the same operation to recover it.') });
     } finally {
       pending.busy = false;
       if (mounted.current && pending.owner.isCurrent()) {
@@ -425,6 +425,7 @@ function ModerationQueue({ operator }: ReportQueueProps) {
                 <Text style={s.status} testID={`modq-status-${r.id}`}>{r.status}</Text>
               </View>
               {r.details ? <Text style={s.details}>Reporter: “{r.details}”</Text> : null}
+              <ReportPhotos reportId={r.id} count={r.photos ?? 0} />
               <Text
                 style={[s.snapshot, r.subject_snapshot?.state === 'unavailable' && s.snapshotBad]}
                 testID={`modq-snapshot-${r.id}`}

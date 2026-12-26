@@ -17,7 +17,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CompassItem } from "./types.js";
 import type { CompassProfile } from "./types.js";
-import { logger } from "../lib/logger.js";
+import { logger } from "../lib/logger.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
 import { isPostPublished } from "../lib/postVisibility.js";
 import { gemVisibleFilter, mayDiscloseGemIdentity } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
 
@@ -62,7 +62,7 @@ const MAX_HIDDEN_GEMS  = 20;
  * below has something to read.
  */
 const POST_COLUMNS =
-  "id, author_id, content, created_at, location_city, location_country, status, visibility, canonical_place_id, post_status, location_privacy_mode"; // census-media §43: the owner's mode, so postToItem can mark a post whose place mapPublicPost withholds
+  "id, author_id, content, created_at, location_city, location_country, status, visibility, category, original_language, canonical_place_id, post_status, location_privacy_mode"; // census-media §43: the owner's mode, so postToItem can mark a post whose place mapPublicPost withholds
 
 async function fetchPosts(
   db: SupabaseClient,
@@ -131,7 +131,7 @@ function postToItem(post: any): CompassItem {
     qualityScore:    5,
     // Place-affinity boost: carry the canonical place so scoreItem can apply
     // the ×1.15 multiplier when the viewer has recently visited this place.
-    placeId:         (post.canonical_place_id as string | null) ?? null,
+    placeId:         (post.canonical_place_id as string | null) ?? null, originalLanguage: post.original_language ?? null, feedback: { category: post.category ?? null, hashtags: writtenHashtags(content) },
     data:            { title }, ...postPlaceMark(post), // census-media §43: an internal, never-serialised mark on a post whose place mapPublicPost withholds; placeId above stays for live constraints and the affinity boost, and CompassFeedBuilder strips it for a non-owner at the page
   };
 }
@@ -149,7 +149,7 @@ async function fetchBuddies(db: SupabaseClient, profile: CompassProfile): Promis
   try {
     const { data } = await db
       .from("rent_buddy_profiles")
-      .select("user_id, status, verified, verified_at, city, profiles!user_id(id, created_at)")
+      .select("user_id, status, verified, verified_at, city, categories, profiles!user_id(id, created_at)")
       .eq("status", "active")
       .ilike("city", profile.currentCity)
       .limit(MAX_BUDDIES);
@@ -171,7 +171,7 @@ async function fetchBuddies(db: SupabaseClient, profile: CompassProfile): Promis
         // "recently approved" signal in fair-exposure eligibility so that
         // older users newly approved as Buddies are correctly given fair exposure.
         buddyApprovedAt:  buddy.verified_at ?? undefined,
-        visibilityScope:  "public",
+        visibilityScope:  "public", choiceTags: buddy.categories ?? [], feedback: { category: buddy.categories?.[0] ?? null, hashtags: [] },
         qualityScore:     buddy.verified ? 8 : 6,
       };
     });
@@ -198,9 +198,9 @@ async function fetchEvents(
         .from("events")
         .select(
           "id, host_id, title, category, starts_at, ends_at, city, max_attendees, going_count, " +
-          "visibility, state, location_lat, location_lng, location_name, cover_url, show_exact_location",
+          "visibility, state, location_lat, location_lng, location_name, cover_url, show_exact_location, tags, original_language",
         )
-        .eq("visibility", "public")
+        .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
         .in("state", ["open", "full", "waitlist"])
         .gte("starts_at", now)
         .lte("starts_at", windowEnd)
@@ -260,7 +260,7 @@ async function fetchEvents(
       city:                 event.city ?? null,
       capacity:             event.max_attendees ?? undefined,
       currentAttendees:     event.going_count ?? undefined,
-      visibilityScope:      "public",
+      visibilityScope:      "public", choiceTags: event.tags ?? [], originalLanguage: event.original_language ?? null, feedback: { category: event.category ?? null, hashtags: (event.tags ?? []).map(choiceSlug) },
       qualityScore:         6,
       createdAt:            event.starts_at,
       attendingFriendCount: rsvpCount.get(event.id) ?? 0,
@@ -268,7 +268,7 @@ async function fetchEvents(
         id:         event.id,
         title:      event.title,
         category:   event.category,
-        startsAt:   event.starts_at,
+        startsAt:   event.starts_at, timezone: timezoneForCoords(event.location_lat, event.location_lng), // its hour is said on the clock of its place
         endsAt:     event.ends_at,
         city:       event.city,
         visibility: event.visibility,
@@ -298,7 +298,7 @@ async function fetchPlaces(
     const { data } = await db
       .from("discovery_places")
       .select(
-        "id, city, name, category, status, rating, created_at, submitted_by, " +
+        "id, city, name, category, place_type, status, rating, created_at, submitted_by, " +
         "lat, lng, neighborhood, blurb, header_image_url, image_url",
       )
       .ilike("city", profile.currentCity)
@@ -315,7 +315,7 @@ async function fetchPlaces(
       interestTags:    [place.category].filter(Boolean),
       city:            place.city ?? null,
       qualityScore:    place.rating ? Math.min(10, (place.rating as number) * 2) : 5,
-      visibilityScope: "public",
+      visibilityScope: "public", choiceTags: [place.place_type].filter(Boolean), feedback: { category: place.category ?? null, hashtags: [] },
       createdAt:       place.created_at,
       // Place-affinity boost: the raw DB UUID (not the prefixed CompassItem id)
       // is what rank_events records as item_id for place_view events.
@@ -355,7 +355,7 @@ async function fetchHiddenGems(
       // because the in-memory re-check below is the gate and it cannot judge a
       // column it was not given. submitted_by is already here for authorId and
       // doubles as the predicate's owner bypass.
-      .select("id, name, description, city, country, submitted_by, category, created_at, status, sensitivity_level, visibility, moderation_status").or(gemVisibleFilter(profile.userId))
+      .select("id, name, description, city, country, submitted_by, category, created_at, status, sensitivity_level, visibility, moderation_status, vibe_tags, price_range").or(gemVisibleFilter(profile.userId))
       .ilike("city", profile.currentCity)
       // `hidden_gem_status` is an ENUM: pending | active | hidden | merged.
       // "approved" is NOT a label, and Postgres rejects an unknown enum literal
@@ -403,7 +403,7 @@ async function fetchHiddenGems(
       city:            gem.city ?? null,
       country:         gem.country ?? null,
       qualityScore:    7,
-      visibilityScope: "public",
+      visibilityScope: "public", choiceTags: gem.vibe_tags ?? [], budgetStyle: budgetStyleOf(gem.price_range), feedback: { category: gem.category ?? null, hashtags: (gem.vibe_tags ?? []).map(choiceSlug) },
       createdAt:       gem.created_at,
       // Place-affinity boost: the raw DB UUID drives the ×1.15 boost when the
       // viewer has recently viewed this gem's place page.
@@ -458,18 +458,23 @@ export async function hydrateCompassItems(
 
   // Exclude blocked users
   const blockedSet = new Set([...profile.blockedUserIds, ...profile.blockerUserIds, ...profile.mutedUserIds]);
-  return allItems.filter(
+  return onlySuggestable(db, profile.userId, allItems.filter(
     (item) => !item.authorId || !blockedSet.has(item.authorId),
-  );
+  ), (item) => ({ type: item.type, personId: item.authorId }));
 }
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { postPlaceMark, postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js";
+import { postPlaceMark, postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { onlySuggestable, withoutLift, type About } from "../lib/chosenVisibility.js";
+// `feedback` on every item: what POST /compass/feedback expects back as `category` and `hashtag`.
+import { choiceSlug } from "../lib/compassChoices.js";
+import { budgetStyleOf, writtenHashtags } from "../lib/recommendationChoices.js";
 
 /**
  * An audience revision cannot tell us that an author just withdrew a post.
  * Recheck only represented sources, once per table, before serving either
  * cache. A mismatch, partial result or unreadable source requires a rebuild.
+ * So does a Buddy, a host or an author who switched the recommendation, or the
+ * lift this page gave them, off since.
  */
 export async function currentCompassSources(
   db: SupabaseClient, viewer: string, page: unknown,
@@ -499,8 +504,11 @@ export async function currentCompassSources(
   const published = (row: Row) => row.visibility === "public" && row.status === "active" && isPostPublished(row);
   const upcoming = (row: Row) => row.visibility === "public" && ["open","full","waitlist"].includes(row.state) &&
     Date.parse(row.starts_at) > Date.now();
+  const suggested: About[] = [], lifted: About[] = [];
   function checkPage(value: Row) {
     for (const section of value.sections) for (const {item} of section.items) {
+      suggested.push({ type: item.type, personId: item.authorId });
+      if (item.activeVisibilityBoost > 0 || item.isFairExposureBoosted) lifted.push({ id: item.id, type: item.type, personId: item.authorId });
       const author = (id: unknown) => (id ?? null) === (item.authorId ?? null);
       const data = item.data;
       switch (item.type) {
@@ -543,15 +551,15 @@ export async function currentCompassSources(
           for (const p of rows) add("posts",p.id,r => published(r) && r.author_id === p.author_id && r.content === p.content);
           break;
         case "top_events":
-          for (const e of rows) add("events",e.id,r => upcoming(r) && !excluded.has(r.host_id) && r.title === e.title &&
-            r.description === e.description && r.city === e.city && r.starts_at === e.starts_at);
+          for (const e of rows) add("events",e.id,r => upcoming(r) && r.host_id !== null && !excluded.has(r.host_id) && r.title === e.title &&
+            r.description === e.description && r.city === e.city && r.starts_at === e.starts_at && !!suggested.push({ type: "event", personId: r.host_id }));
           break;
         case "saved_places":
           for (const p of rows) add("discovery_places",p.id,r => r.submitted_by === viewer &&
             r.name === p.name && r.city === p.city && r.category === p.category);
           break;
         case "top_buddies":
-          for (const b of rows) add("buddy_profiles",b.user_id,r => r.status === "active" && r.verified === true &&
+          for (const b of rows) suggested.push({ type: "buddy", personId: b.user_id }), add("buddy_profiles",b.user_id,r => r.status === "active" && r.verified === true &&
             r.display_name === b.display_name && r.tagline === b.tagline && r.city === b.city && r.average_rating === b.average_rating);
           break;
         case "notification_preview":
@@ -574,6 +582,8 @@ export async function currentCompassSources(
       }
       return true;
     }));
-    return valid.every(Boolean);
+    if (!valid.every(Boolean)) return false;
+    const [kept, unlifted] = await Promise.all([onlySuggestable(db, viewer, suggested, (one) => one), withoutLift(db, lifted)]);
+    return kept.length === suggested.length && unlifted.size === 0;
   } catch { return false; }
 }

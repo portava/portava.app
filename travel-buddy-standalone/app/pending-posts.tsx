@@ -20,23 +20,26 @@ import {
   FlatList,
   Pressable,
   RefreshControl,
-  SafeAreaView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context'; // React Native's own keeps clear of the clock on an iPhone only
 import { router } from 'expo-router';
+import { useReadAfterLeaving } from '../src/hooks/useRefreshOnReturn.ts';
 import { ArrowLeft, Clock, MapPin, XCircle, Zap } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import {
   getPendingPosts,
+  updatePost,
   publishWithoutLocation,
   cancelDelayedPublish,
   changeLocationPrivacy,
   type PendingPostRow,
 } from '../src/services/posts';
+import { decisionNeeded, DECISION_TEXT, phoneCannotTellExit } from '../src/lib/postsWaitingForAuthor';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy'; import { TryAgain } from '../src/components/ui/TryAgain';
 
 function statusLabel(post: PendingPostRow): string {
   switch (post.postStatus) {
@@ -44,13 +47,18 @@ function statusLabel(post: PendingPostRow): string {
     case 'pending_delay':
       if (post.publishEligibleAt) {
         const d = new Date(post.publishEligibleAt);
-        return `Publishing at ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+        const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        return `Publishing ${d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`;
       }
       return 'Pending delay';
     case 'pending_safety_review': return 'Under review';
     default: return post.postStatus ?? 'Pending';
   }
 }
+
+/** Its place cannot be watched, and the time was not chosen by the author. */
+const waitsForATime = (post: PendingPostRow) =>
+  post.postStatus === 'pending_delay' && post.publishAfterExit === false && post.locationPrivacyMode !== 'delayed_until_time';
 
 function statusColor(post: PendingPostRow): string {
   switch (post.postStatus) {
@@ -63,12 +71,14 @@ function statusColor(post: PendingPostRow): string {
 
 interface PostCardProps {
   post: PendingPostRow;
+  /** It will never go out by itself, and why. */
+  needed: 'place' | 'time' | null;
   onReleaseNow: () => void;
   onCancel: () => void;
   onMakePrivate: () => void;
 }
 
-function PendingPostCard({ post, onReleaseNow, onCancel, onMakePrivate }: PostCardProps) {
+function PendingPostCard({ post, needed, onReleaseNow, onCancel, onMakePrivate }: PostCardProps) {
   const preview = post.content.replace(/^\[[^\]]+\]\s*/, '').slice(0, 120);
   return (
     <Pressable
@@ -79,7 +89,7 @@ function PendingPostCard({ post, onReleaseNow, onCancel, onMakePrivate }: PostCa
       <View style={s.cardHeader}>
         <View style={[s.statusChip, { backgroundColor: statusColor(post) + '18' }]}>
           <Clock size={12} color={statusColor(post)} />
-          <Text style={[s.statusText, { color: statusColor(post) }]}>{statusLabel(post)}</Text>
+          <Text style={[s.statusText, { color: statusColor(post) }]}>{needed ? 'Waiting for you' : statusLabel(post)}</Text>
         </View>
       </View>
 
@@ -97,15 +107,18 @@ function PendingPostCard({ post, onReleaseNow, onCancel, onMakePrivate }: PostCa
         </View>
       )}
 
+      {needed && <Text style={s.decision}>{DECISION_TEXT[needed]}</Text>}
+      {!needed && waitsForATime(post) && <Text style={s.locText}>We can't tell when you leave this place, so this post waits 24 hours.</Text>}
+
       <View style={s.actions}>
-        <Pressable style={s.actionBtn} onPress={(e) => { e.stopPropagation?.(); onReleaseNow(); }}>
+        {post.postStatus !== 'pending_safety_review' && <><Pressable style={s.actionBtn} onPress={(e) => { e.stopPropagation?.(); onReleaseNow(); }}>
           <Zap size={14} color={color.deep} />
           <Text style={s.actionBtnText}>Release now</Text>
         </Pressable>
         <Pressable style={[s.actionBtn, s.privateBtn]} onPress={(e) => { e.stopPropagation?.(); onMakePrivate(); }}>
           <XCircle size={14} color={color.mute} />
           <Text style={[s.actionBtnText, { color: color.mute }]}>Make private</Text>
-        </Pressable>
+        </Pressable></>}
         <Pressable style={[s.actionBtn, s.cancelBtn]} onPress={(e) => { e.stopPropagation?.(); onCancel(); }}>
           <XCircle size={14} color={color.signal} />
           <Text style={[s.actionBtnText, { color: color.signal }]}>Cancel</Text>
@@ -120,22 +133,25 @@ export default function PendingPostsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cannotTellExit, setCannotTellExit] = useState(false);
 
   const navBarScrollHandler = useNavBarScrollHandler();
 
   const load = useCallback(async () => {
-    const result = await getPendingPosts();
+    const [result, blind] = await Promise.all([getPendingPosts(), phoneCannotTellExit()]);
+    setCannotTellExit(blind);
     if (result.ok && result.data) {
       setPosts(result.data);
       setError(null);
     } else {
-      setError(result.message ?? 'Could not load pending posts');
+      setError(errorCopy(result.message, 'Your pending posts could not be loaded.'));
     }
     setLoading(false);
     setRefreshing(false);
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useReadAfterLeaving(load);
 
   async function handleMakePrivate(post: PendingPostRow) {
     Alert.alert(
@@ -147,11 +163,13 @@ export default function PendingPostsScreen() {
           text: 'Make private',
           style: 'default',
           onPress: async () => {
-            const result = await changeLocationPrivacy(post.id, 'hidden');
+            // Private first: a post that leaves the waiting list is published to whoever may see it.
+            const kept = await updatePost(post.id, { visibility: 'private' });
+            const result = kept.ok ? await changeLocationPrivacy(post.id, 'hidden') : kept;
             if (result.ok) {
               setPosts((prev) => prev.filter((p) => p.id !== post.id));
             } else {
-              Alert.alert('Error', result.message ?? 'Could not update post');
+              Alert.alert('Error', errorCopy(result.message, 'Could not update post'));
             }
           },
         },
@@ -173,7 +191,7 @@ export default function PendingPostsScreen() {
             if (result.ok) {
               setPosts((prev) => prev.filter((p) => p.id !== post.id));
             } else {
-              Alert.alert('Error', result.message ?? 'Could not publish');
+              Alert.alert('Error', errorCopy(result.message, 'Could not publish'));
             }
           },
         },
@@ -195,7 +213,7 @@ export default function PendingPostsScreen() {
             if (result.ok) {
               setPosts((prev) => prev.filter((p) => p.id !== post.id));
             } else {
-              Alert.alert('Error', result.message ?? 'Could not cancel');
+              Alert.alert('Error', errorCopy(result.message, 'Could not cancel'));
             }
           },
         },
@@ -231,6 +249,7 @@ export default function PendingPostsScreen() {
       {error ? (
         <View style={s.center}>
           <Text style={s.errorText}>{error}</Text>
+          <TryAgain onPress={() => { setLoading(true); load(); }} />
         </View>
       ) : posts.length === 0 ? (
         <View style={s.center}>
@@ -246,6 +265,7 @@ export default function PendingPostsScreen() {
           renderItem={({ item }) => (
             <PendingPostCard
               post={item}
+              needed={decisionNeeded(item, cannotTellExit)}
               onReleaseNow={() => handleReleaseNow(item)}
               onMakePrivate={() => handleMakePrivate(item)}
               onCancel={() => handleCancel(item)}
@@ -277,7 +297,7 @@ const s = StyleSheet.create({
   back: { padding: 4 },
   title: { ...t.heading, color: color.ink },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: space.xl },
-  errorText: { ...t.body, color: color.signal },
+  errorText: { ...t.body, color: color.signal, textAlign: 'center' },
   emptyTitle: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
   emptySub: { ...t.small, color: color.mute, textAlign: 'center' },
   list: { padding: space.md, gap: space.md },
@@ -297,8 +317,9 @@ const s = StyleSheet.create({
   statusText: { ...t.small, fontWeight: '700', fontSize: 11 },
   preview: { ...t.body, color: color.ink, fontSize: 14 },
   locRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  decision: { ...t.small, color: color.ink },
   locText: { ...t.small, color: color.mute },
-  actions: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
   actionBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
     paddingHorizontal: 12, paddingVertical: 8,

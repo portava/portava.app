@@ -104,7 +104,7 @@ export async function runStripeSmoke({ env, transport = fetchStripeTransport, sa
       const give = (lostDispute: boolean) => stripe.returnPlatformFee({ idempotencyKey: `smoke-${run}-fee`, intent: intentHandle(p), totalReturnedMinor: rule.feeTargetMinor, ...(lostDispute ? { lostDispute: true as const } : {}) });
       check("the fee is not returned unless the request is for a lost dispute", (await give(false)).status !== "ok", null);
       const both = await Promise.all([give(true), give(true)]), now = await read(p);
-      check("Portava's fee goes back once, also when asked twice at once", now.platformFeeRefundedMinor === rule.feeTargetMinor, { rule: rule.feeTargetMinor, stripe: now.platformFeeRefundedMinor, answers: both.map((r) => r.status === "ok" ? "ok" : r.reason) });
+      check("Rumazi's fee goes back once, also when asked twice at once", now.platformFeeRefundedMinor === rule.feeTargetMinor, { rule: rule.feeTargetMinor, stripe: now.platformFeeRefundedMinor, answers: both.map((r) => r.status === "ok" ? "ok" : r.reason) });
       check("nothing is left for the books to adjust", lossShare(figures(now, lost.dispute.amount.amountMinor)).adjustmentMinor === 0, null);
     }],
     ["a won dispute", async () => {

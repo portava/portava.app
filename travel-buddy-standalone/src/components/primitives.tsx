@@ -69,6 +69,7 @@ export function TravelChip({ label, active, onPress, icon: leading }: { label: s
       onPress={onPress}
       style={({ pressed }) => [chip.base, active && chip.active, pressed && { opacity: layout.pressedOpacity }]}
       accessibilityRole="button"
+      accessibilityState={active === undefined ? undefined : { selected: active }}
     >
       {leading}
       <Text style={[chip.text, active && chip.textActive]}>{label}</Text>
@@ -84,7 +85,7 @@ export function TravelButton({
   return (
     <Pressable
       onPress={onPress} disabled={disabled}
-      style={({ pressed }) => [btn.base, v.box, full && { flex: 1 }, disabled && { opacity: 0.45 }, pressed && { opacity: layout.pressedOpacity }]}
+      style={({ pressed }) => [btn.base, v.box, full && btn.full, disabled && { opacity: 0.45 }, pressed && { opacity: layout.pressedOpacity }]}
       accessibilityRole="button"
     >
       {leading}
@@ -194,7 +195,7 @@ const chip = StyleSheet.create({
 const btnBase = { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: space.lg, paddingVertical: space.md, borderRadius: radius.md } as ViewStyle;
 const btn = {
   base: btnBase,
-  text: { ...t.bodyStrong },
+  text: { ...t.bodyStrong }, full: { width: '100%', flexShrink: 1 } as ViewStyle, // the whole width when alone, equal parts side by side; in a column `flex: 1` leaves a phone no height for the label
   primary: { box: { backgroundColor: color.signal } as ViewStyle, text: { color: color.onInk } },
   secondary: { box: { borderWidth: 1.5, borderColor: color.signal, backgroundColor: color.paperRaised } as ViewStyle, text: { color: color.signal } },
   ghost: { box: { borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised } as ViewStyle, text: { color: color.ink } },

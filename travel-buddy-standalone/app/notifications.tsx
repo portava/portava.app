@@ -40,7 +40,7 @@ import type { InboxItem } from '../src/services/requests';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
 import { NotificationCard } from '../src/components/cards/NotificationCard';
-import { EmptyState } from '../src/components/ui/EmptyState';
+import { EmptyState } from '../src/components/ui/EmptyState'; import { errorCopy } from '../src/lib/errorCopy.ts';
 
 // ── Tab definitions ───────────────────────────────────────────────────────────
 
@@ -589,7 +589,7 @@ function SocialRequestsPane({
     }
     if (action !== 'accept') {
       Alert.alert(action === 'cancel' ? 'Cancellation not confirmed' : 'Decline not confirmed',
-        res.message ?? 'Refresh or try again.');
+        errorCopy(res.message, 'Refresh or try again.'));
       return;
     }
     // census-trust §31 (TV-5b). The age branch used to test
@@ -612,7 +612,7 @@ function SocialRequestsPane({
       );
       return;
     }
-    Alert.alert('Error', res.message ?? 'Could not accept request.');
+    Alert.alert('Error', errorCopy(res.message, 'Could not accept request.'));
   }
 
   if (loading) {

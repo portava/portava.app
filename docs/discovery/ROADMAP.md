@@ -45,8 +45,8 @@
 > | | The signal that existed | What it would have said |
 > |---|---|---|
 > | 1 | `app.ts:48` — fires whenever `ALLOWED_ORIGINS` is unset and the hardcoded fallback is in use | that production's CORS allowlist is not the one anyone configured |
-> | 2 | `places.ts:330` — `"Google Places Autocomplete non-OK"`, carrying Google's own `status` | that destination search has been returning empty with a working key |
-> | 3 | `places.ts:490` — `"Places API (New) is disabled on this Google Cloud project"`, with the activation URL | exactly which API needed enabling, and when |
+> | 2 | `places.ts:331` — `"Google Places Autocomplete non-OK"`, carrying Google's own `status` | that destination search has been returning empty with a working key |
+> | 3 | `places.ts:491` — `"Places API (New) is disabled on this Google Cloud project"`, with the activation URL | exactly which API needed enabling, and when |
 >
 > **All three were found by probing production from outside, not by reading the
 > logs the code already writes.** That is the finding.
@@ -779,7 +779,7 @@ autoscale instances are *running*. Both were checked, and they agree.
 | Method | Evidence |
 |---|---|
 | **Git** | `tree(a384e29fa) == tree(origin/bughunt-20260805) == tree(HEAD)` = `2014ada7`. #55, #56, #57, #58, #61, #62, #63, #64 all in history. |
-| **Live, decisive** | `GET /api/places/photo` on production returns a **`places.googleapis.com/v1/places/{id}/photos/{ref}/media`** URL. That construction exists **only** in the clean tree (`places.ts:510`). The drift's `/places/photo` calls `places-api.foursquare.com` and **cannot emit that shape** under any input. |
+| **Live, decisive** | `GET /api/places/photo` on production returns a **`places.googleapis.com/v1/places/{id}/photos/{ref}/media`** URL. That construction exists **only** in the clean tree (`places.ts:511`). The drift's `/places/photo` calls `places-api.foursquare.com` and **cannot emit that shape** under any input. |
 | **Live, corroborating** | `/api/places/fsq-photo` returns the wire string `foursquare_quota_exhausted`, introduced by **#61** (`9b9b120da`). So the running build is at or past #61 — and #55, #56, #57, #58 are all ancestors of #61. |
 
 **Method note for whoever verifies a deploy next.** The useful discriminator was
@@ -799,7 +799,7 @@ Places API (New) enablement was blocked on billing activation. **That cleared.**
 
 The route reads **`GOOGLE_MAPS_API_KEY`**, which is the only name the repository
 uses. **`GOOGLE_PLACES_API_KEY` is referenced nowhere as a `process.env` read** —
-only in a comment at `places.ts:444` and a test docstring. A secret provisioned
+only in a comment at `places.ts:445` and a test docstring. A secret provisioned
 under that name is **inert by design, not broken**, and #64 exists so that this
 class of thing reports itself honestly.
 
@@ -860,7 +860,7 @@ status body. **Places API (New) is enabled; the legacy Places API apparently is
 not.**
 
 It is **not** caused by the drift — the clean tree is correctly on the legacy
-endpoint, and the drift is the tree that moved *off* it. `places.ts:289`
+endpoint, and the drift is the tree that moved *off* it. `places.ts:290`
 documents the route as degrading to an empty list on non-OK, which is honest but
 silent: the caller cannot distinguish "no such city" from "the API is off".
 
@@ -1194,7 +1194,7 @@ Two separate problems, and the second is the more serious:
 a server-held `FOURSQUARE_API_KEY` (`lib/foursquarePlaces.ts:41#FOURSQUARE_API_KEY`),
 same API version (`lib/foursquarePlaces.ts:16#FSQ_API_VERSION`) *(both re-cited
 2026-09-05; they read lines 35 and 15 and the file has moved under them)*. A
-`GET /places/photo` endpoint already exists (`routes/places.ts:774#/places/photo`) but is
+`GET /places/photo` endpoint already exists (`routes/places.ts:776#/places/photo`) but is
 **Google-backed**, so it is a sibling rather than a drop-in.
 
 **Steps**

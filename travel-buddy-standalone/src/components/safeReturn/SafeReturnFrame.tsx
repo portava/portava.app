@@ -31,7 +31,7 @@ export function SafeReturnFrame({ session, cardOnPage, asking, onAskingClosed, o
     <>
       {children}
       {session && !cardOnPage ? (
-        <ScrollView style={styles.card} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: bottom }}>
+        <ScrollView keyboardShouldPersistTaps="handled" style={styles.card} contentContainerStyle={{ paddingHorizontal: space.lg, paddingBottom: bottom }}>
           <ActiveSafeReturnCard session={session} onSessionEnded={onEnded} onSessionUpdated={onUpdated} />
         </ScrollView>
       ) : null}

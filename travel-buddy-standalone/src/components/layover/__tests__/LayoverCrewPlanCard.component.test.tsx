@@ -66,7 +66,7 @@ describe('LayoverCrewPlanCard — L134 explicit split plans, L135 certified agai
     await waitFor(() => expect(screen.getByTestId('layover-crew-plan-certified')).toBeTruthy());
     expect(screen.getByTestId('layover-crew-plan-branch-b1')).toBeTruthy();
     expect(screen.getByTestId('layover-crew-plan-branch-rest')).toBeTruthy();
-    expect(screen.getByText(/Heads back first — back by 08:00/)).toBeTruthy();
+    expect(screen.getByText(/Heads back first — back by 8:00/)).toBeTruthy();
     expect(screen.getByText(/Everyone else — back by 11:00/)).toBeTruthy();
     expect(screen.getByText(/1 not showing a profile/)).toBeTruthy();
   });

@@ -39,7 +39,7 @@ export interface CircleMember {
   username: string;
   displayName: string;
   avatarUrl: string | null;
-  status: string;
+  status: string | null;
   statusLabel: string | null;
   visibilityMode: string;
   freshnessLabel: string;

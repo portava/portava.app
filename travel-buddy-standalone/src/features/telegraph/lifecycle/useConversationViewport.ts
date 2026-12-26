@@ -3,19 +3,24 @@ import type { FlatList, NativeScrollEvent, NativeSyntheticEvent, ViewToken } fro
 import type { ReadStateMessage } from './useThreadReadState.ts';
 
 export const CONVERSATION_VIEWABILITY = { itemVisiblePercentThreshold: 65, minimumViewTime: 200 };
-/** Loaded rows are not seen rows. Keep the reader's position when new rows arrive. */
+/**
+ * Loaded rows are not seen rows. Keep the reader's position when new rows arrive.
+ * Who reads the newest message keeps it (`follow`), also when a row grows or a bar takes some of the list's height.
+ * Only a move up in an unchanged list lets go of it: the list's own jumps to an estimated end land short of the real one.
+ */
 export function useConversationViewport(threadId: string | null, viewerId: string | null, messages: readonly ReadStateMessage[], list: RefObject<Pick<FlatList, 'scrollToEnd'> | null>) {
   const identity = `${viewerId ?? ''}:${threadId ?? ''}`;
   const [view, setView] = useState({ identity, visible: [] as string[], pending: [] as string[], away: false });
-  const scope = useRef({ identity, initialized: false, known: new Set<string>(), newest: null as ReadStateMessage | null, follow: true, away: false });
-  if (scope.current.identity !== identity) scope.current = { identity, initialized: false, known: new Set(), newest: null, follow: true, away: false };
+  const scope = useRef({ identity, initialized: false, known: new Set<string>(), newest: null as ReadStateMessage | null, follow: true, away: false, last: null as { content: number; height: number; y: number } | null });
+  if (scope.current.identity !== identity) scope.current = { identity, initialized: false, known: new Set(), newest: null, follow: true, away: false, last: null };
   const currentMessages = useRef(messages); currentMessages.current = messages;
   useLayoutEffect(() => {
     const state = scope.current;
     if (messages.length === 0) return;
     const later = (a: ReadStateMessage, b: ReadStateMessage) => Number.isSafeInteger(a.sequence) && Number.isSafeInteger(b.sequence) ? a.sequence! > b.sequence! : Date.parse(a.createdAt) > Date.parse(b.createdAt);
     const arrivals = state.initialized ? messages.filter(message => !state.known.has(message.id) && (!state.newest || later(message, state.newest))) : [];
-    if (arrivals.length && !state.away) state.follow = true;
+    if (arrivals.length) state.follow ||= !state.away;
+    else if (state.initialized && messages.some(message => !state.known.has(message.id))) state.follow = false; // older ones came in above
     const incoming = arrivals.filter(message => message.senderId !== viewerId && !message.deleted && message.deliveryStatus !== 'sending' && message.deliveryStatus !== 'failed');
     setView(previous => {
       const base = previous.identity === identity ? previous : { identity, visible: [], pending: [], away: false };
@@ -35,17 +40,20 @@ export function useConversationViewport(threadId: string | null, viewerId: strin
   }, []);
   const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentSize, layoutMeasurement, contentOffset } = event.nativeEvent;
-    const away = contentSize.height - layoutMeasurement.height - contentOffset.y > 120;
+    const below = contentSize.height - layoutMeasurement.height - contentOffset.y;
+    const away = below > 120;
     scope.current.away = away;
-    if (away) scope.current.follow = false;
+    const now = { content: contentSize.height, height: layoutMeasurement.height, y: contentOffset.y }, last = scope.current.last;
+    scope.current.last = now;
+    if (below <= 40) scope.current.follow = true;
+    else if (last && last.content === now.content && last.height === now.height && now.y < last.y) scope.current.follow = false;
     setView(previous => ({ ...previous, away }));
   }, []);
-  const onContentSizeChange = useCallback(() => {
+  const holdTheEnd = useCallback(() => {
     if (!scope.current.follow || !currentMessages.current.length) return;
-    scope.current.follow = false;
     list.current?.scrollToEnd({ animated: false });
   }, [list]);
   const jumpToLatest = useCallback(() => { scope.current.follow = true; list.current?.scrollToEnd({ animated: true }); }, [list]);
   const visibleMessageIds = view.identity === identity ? view.visible : [];
-  return { visibleMessageIds, newMessageCount: view.identity === identity ? view.pending.length : 0, away: view.identity === identity && view.away, onViewableItemsChanged, onScroll, onContentSizeChange, jumpToLatest };
+  return { visibleMessageIds, newMessageCount: view.identity === identity ? view.pending.length : 0, away: view.identity === identity && view.away, onViewableItemsChanged, onScroll, onContentSizeChange: holdTheEnd, onLayout: holdTheEnd, jumpToLatest };
 }

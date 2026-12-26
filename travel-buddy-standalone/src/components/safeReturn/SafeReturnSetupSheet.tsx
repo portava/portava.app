@@ -6,9 +6,9 @@
  */
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  View, Text, Modal, ScrollView, Pressable, Switch,
+  View, Text, Modal, Pressable, Switch,
   TextInput, StyleSheet, ActivityIndicator, Alert,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { X, Shield, ChevronDown, ChevronUp, Info } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
@@ -31,6 +31,7 @@ import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { runContactLoad } from './SafeReturnSetupSheet.contactLoad';
 import { showAlert } from '../../lib/showAlert.ts';
 import { NEED_HELP_EMERGENCY } from '../circle/needHelpCopy.ts';
+import { clockTime } from '../../lib/dateTime/dayTime.ts';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -341,7 +342,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
   }
 
   return (
-    <Modal visible={modalVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => { if (!saving) onClose(); }}>
+    <Modal visible={modalVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => { if (!saving) onClose(); }}><ClockRoom sheet />
       <KeyboardSafeScrollView offset={insets.top} style={styles.root}>
         {/* Header */}
         <View style={styles.header}>
@@ -354,7 +355,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           </Pressable>
         </View>
 
-        <ScrollView
+        <FormScrollView
           style={styles.body}
           contentContainerStyle={{ paddingBottom: 40 }}
           showsVerticalScrollIndicator={false}
@@ -401,7 +402,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
 
           {/* Timer picker */}
           <Text style={styles.sectionLabel}>Check-in timer</Text>
-          {layoverSessionId ? <Text testID="layover-certified-timer">Airport return deadline: {certifiedDeadline ? new Date(certifiedDeadline).toLocaleTimeString() : 'Checked by the server when you start'}. This timer cannot be extended.</Text> : <View style={styles.optionRow}>
+          {layoverSessionId ? <Text testID="layover-certified-timer">Airport return deadline: {certifiedDeadline ? clockTime(certifiedDeadline) : 'Checked by the server when you start'}. This timer cannot be extended.</Text> : <View style={styles.optionRow}>
             {TIMER_OPTIONS.map((opt) => (
               <Pressable
                 key={opt.label}
@@ -580,7 +581,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
             }
           </Pressable>
           </>}
-        </ScrollView>
+        </FormScrollView>
       </KeyboardSafeScrollView>
     </Modal>
   );

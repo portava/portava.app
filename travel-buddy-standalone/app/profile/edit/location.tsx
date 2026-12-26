@@ -10,7 +10,8 @@
 import { MapPrivacySection } from '../../../src/components/map/MapPrivacySection.tsx';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, Pressable, Switch, ActivityIndicator, StyleSheet, Alert } from 'react-native';
-import { router } from 'expo-router';
+import { router, useNavigation } from 'expo-router';
+import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import {
   MapPin, Navigation, EyeOff, Users, ChevronRight, PauseCircle, PlayCircle, Eye,
 } from 'lucide-react-native';
@@ -122,7 +123,7 @@ function useLocationPrefs() {
       setLoading(false);
     });
     return () => { alive = false; };
-  }, []);
+  }, []); useReadAgainOnFocus((p) => { if (!saveLock.current) { setPrefs(p); setLoadError(false); setUnsure('no'); } });
 
   const save = useCallback(async (patch: Partial<LocationPrivacy>) => {
     if (!prefs) return;
@@ -240,9 +241,9 @@ function LocationAvailabilityScreenInner() {
   const [consentSheetVisible, setConsentSheetVisible] = useState(false);
   const [pendingEnable, setPendingEnable] = useState(false);
 
-  const loadCircle = useCallback(async () => {
+  const loadCircle = useCallback(async (silent = false) => {
     if (!live) { setCircleLoading(false); return; }
-    setCircleLoading(true);
+    if (!silent) setCircleLoading(true);
     setCircleLoadError(false);
     const res = await getCircleSettings();
     setCircleLoading(false);
@@ -251,6 +252,7 @@ function LocationAvailabilityScreenInner() {
   }, [live]);
 
   useEffect(() => { loadCircle(); }, [loadCircle]);
+  useReadAfterLeaving(useCallback(() => { void loadCircle(true); }, [loadCircle])); // "Pause all" is on another page
 
   const [showModeSheet, setShowModeSheet] = useState(false);
   const [showPulseSheet, setShowPulseSheet] = useState(false);
@@ -443,7 +445,7 @@ function LocationAvailabilityScreenInner() {
         <SettingsSection title="Find Your Circle">
           <View style={{ padding: space.lg, gap: space.md, alignItems: 'center' }}>
             <Text style={sx.errorText}>Failed to load settings.</Text>
-            <Pressable style={sx.retryBtn} onPress={loadCircle}>
+            <Pressable style={sx.retryBtn} onPress={() => { void loadCircle(); }}>
               <Text style={sx.retryText}>Try again</Text>
             </Pressable>
           </View>
@@ -674,3 +676,16 @@ const sx = StyleSheet.create({
   sheetOptionDesc: { ...t.small, color: PP.inkMuted, fontSize: 12, lineHeight: 16 },
   checkDot: { width: dot.s8, height: dot.s8, borderRadius: dot.s8 / 2, backgroundColor: PP.inkLight },
 });
+
+/** Compass Preferences changes the same setting. When this screen comes back, it shows what is stored now. */
+function useReadAgainOnFocus(show: (prefs: LocationPrivacy) => void) {
+  const navigation = useNavigation(), latest = useRef(show);
+  useEffect(() => { latest.current = show; });
+  useEffect(() => {
+    let first = true;
+    return navigation.addListener('focus', () => {
+      if (first) { first = false; return; }
+      void getMyLocationPrivacy().then((p) => { if (p) latest.current(p); });
+    });
+  }, [navigation]);
+}

@@ -24,6 +24,7 @@ import { OBSERVATION_COLOR, isForecastClass } from '../state/stateColors.ts';
 import {
   RENDER_CLASS_OBSERVATION,
   confidenceChipLabel,
+  itemWords,
   nowIsLive,
   nowStateLabel,
 } from '../state/timeBands.ts';
@@ -93,7 +94,7 @@ function NowRow({ now, stale }: { now: TimelineBand; stale: boolean }) {
       {live ? (
         <FreshnessBadge freshness="live" label={nowStateLabel(now)} />
       ) : (
-        <Text style={styles.neutral}>No current read</Text>
+        <Text style={styles.neutral}>{stale ? 'No current read' : nowStateLabel(now)}</Text>
       )}
     </View>
   );
@@ -115,7 +116,7 @@ function TypicalRow({ band }: { band: TimelineBand }) {
       <Text style={[styles.bandLabel, { color: accent }]}>TYPICALLY</Text>
       {band.items.slice(0, 3).map((it, i) => (
         <Text key={`${it.claimType ?? 'typical'}-${i}`} style={styles.patternLine} numberOfLines={1}>
-          {it.label ?? it.claimType ?? 'Typical pattern'}
+          {itemWords(it) ?? 'Typical pattern'}
         </Text>
       ))}
     </View>
@@ -139,7 +140,7 @@ function LikelyNextRow({ band }: { band: TimelineBand }) {
       {band.items.slice(0, 3).map((it, i) => (
         <View key={`${it.claimType ?? 'forecast'}-${i}`} style={styles.forecastLine}>
           <Text style={styles.forecastLabel} numberOfLines={1}>
-            {it.label ?? it.claimType ?? 'Likely next'}
+            {itemWords(it) ?? 'Likely next'}
           </Text>
           <View style={[styles.confChip, { borderColor: accent }]}>
             <Text style={[styles.confChipText, { color: accent }]}>
@@ -148,7 +149,7 @@ function LikelyNextRow({ band }: { band: TimelineBand }) {
           </View>
         </View>
       ))}
-      <Text style={styles.forecastNote}>Forecast — shown as “Likely”, never presented as fact (§17).</Text>
+      <Text style={styles.forecastNote}>This is a forecast, so it is only likely, not certain.</Text>
     </View>
   );
 }

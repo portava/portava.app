@@ -32,7 +32,7 @@ are files, tables, routes, event types and literals, each re-derived on every ru
 
 ### 2. Migrations that touch a messaging table
 
-68 of 1163 migration files reference at least one messaging table.
+70 of 1171 migration files reference at least one messaging table.
 
 MEASURED ON THE SQL WITH COMMENTS STRIPPED. A table named only in a `--` or
 `/* */` comment is not counted; before this, 13 of the 37 files listed here
@@ -116,6 +116,8 @@ touch no messaging table.
 - `src/migrations/4399_client_database_access.sql`
 - `src/migrations/4405_rab_booking_chat.sql`
 - `src/migrations/4406_rab_discreet_endings.sql`
+- `src/migrations/4420_account_table_rulings.sql`
+- `src/migrations/4421_account_table_doors.sql`
 
 ### 3. Server routes that read or write a messaging table
 
@@ -182,6 +184,7 @@ hook in `src/lib/telegraphBroadcast.ts`.
 - `src/services/notifications/NotificationService.ts`
 - `src/services/notifications/NotificationTemplateService.ts`
 - `src/services/notifications/RealtimeActivityService.ts`
+- `src/services/notifications/buddyNotices.ts`
 - `src/services/notifications/buddySafetyAlertNotifier.ts`
 - `src/services/notifications/causalEvents.ts`
 - `src/services/notifications/essentialAttemptBudget.ts`

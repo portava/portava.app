@@ -17,17 +17,17 @@
  * another schema, renders as "unavailable" with the reason. It never renders
  * as a quiet day: an empty card and a clean card look the same.
  */
-import React, { useCallback, useEffect, useState } from 'react';
-import { useLatestRead } from '../shared/latestRead.ts';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useLatestRead } from '../shared/latestRead.ts'; import { router } from 'expo-router'; import { usePrivateFocusEffect } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
-import { AlertTriangle, CloudOff, Compass, Navigation } from 'lucide-react-native';
+import { AlertTriangle, CloudOff, Compass, Navigation, Plane } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import {
-  fetchTripToday, todayHeadline, todayAnswers, attentionBanner, sensingLine, unreadPlansLine, type TodayRead,
+  fetchTripToday, todayHeadline, todayWhy, todayAnswers, attentionBanner, openThings, unreadPlansLine, type TodayCurrentPlan, type TodayRead,
 } from './tripToday.ts';
 import { startNavigation, resolveNavigationReturn } from '../crew/tripNavigationHandoff.ts';
-import { phaseView } from './tripPhase.ts';
+import { phaseView } from './tripPhase.ts'; import { tripZoneNote } from '../shared/tripWords.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 interface Props {
   tripId: string;
@@ -47,22 +47,22 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
   // Latest read wins: a slower answer for a previous trip id or an earlier
   // read must not be drawn — nor steer §17.2's switch — over a newer one (§79).
   const begin = useLatestRead();
-  const run = useCallback(async () => {
+  const run = useCallback(async (quietly = false) => {
     const current = begin();
-    setRead(undefined);
+    if (!quietly) setRead(undefined); // quietly: what is shown stays until there is an answer
     try {
       const r = await load(tripId);
-      if (!current()) return;
+      if (!current() || (quietly && (r.state === 'off' || (r.state === 'unavailable' && !r.reason)))) return; // the server was not reached, or not asked: a login that ran out is not renewed without a connection
       setRead(r);
       onAttention?.(r.state === 'ok' ? r.today.attention.mode : null);
     } catch (e: any) {
-      if (!current()) return;
+      if (!current() || quietly) return;
       setRead({ state: 'unavailable', detail: String(e?.message ?? 'unexpected error') });
       onAttention?.(null);
     }
   }, [tripId, load, onAttention, begin]);
 
-  useEffect(() => { void run(); }, [run]);
+  useEffect(() => { void run(); }, [run]); const again = useCallback((quietly: boolean) => { void run(quietly); }, [run]);
 
   // §10.3's navigation CALLBACK. Reaching Today is the traveller coming back
   // to the app, which is the only return signal this path has; a journey that
@@ -74,7 +74,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
         const r = await resolveNav(tripId);
         if (!live) return;
         if (r.state === 'arrived') setNavNote('Marked you as arrived, from the navigation you started here.');
-        else if (r.state === 'still_transiting') setNavNote('Still on the way — nothing claimed about arriving.');
+        else if (r.state === 'still_transiting') setNavNote('You are still on the way.');
       } catch { /* the callback is a courtesy; a failure must not take Today down */ }
     })();
     return () => { live = false; };
@@ -107,7 +107,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
           <View style={{ flex: 1 }}>
             <Text style={s.title}>Today unavailable</Text>
             <Text style={s.detail}>
-              {read.reason ? `${read.reason}: ` : ''}{read.detail}. This is not a quiet day; it could not be read.
+              This is not a quiet day; it could not be read. {errorCopy(read.detail, '')}
             </Text>
           </View>
         </View>
@@ -118,7 +118,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
   const today = read.today;
   const banner = attentionBanner(today);
   const answers = todayAnswers(today);
-  const alarm = banner !== null || today.health === 'CRITICAL' || today.health === 'AT_RISK';
+  const alarm = banner !== null || today.health === 'DISRUPTED' || today.health === 'AT_RISK';
 
   return (
     <View style={[s.wrap, alarm && s.wrapAlarm]} testID="trip-today-card">
@@ -135,7 +135,7 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
         <Compass size={16} color={alarm ? color.signal : color.deep} />
         <View style={{ flex: 1 }}>
           <Text style={s.title} testID="trip-today-headline">{todayHeadline(today)}</Text>
-          <Text style={s.detail}>{today.nowState.reason}</Text>
+          {todayWhy(today) ? <Text style={s.detail} testID="trip-today-why">{todayWhy(today)}</Text> : null}
         </View>
       </View>
       {(() => {
@@ -143,11 +143,9 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
         // what it withholds. The five answers below are unchanged and still in
         // §11.2's order — a phase reorders the lead, it does not replace them.
         const pv = phaseView(today);
-        if (!pv.phase) return null;
+        if (!pv.phase || (pv.sections.length === 0 && pv.withheld.length === 0)) return null;
         return (
           <View style={s.phase} testID="trip-today-phase">
-            <Text style={s.phaseTitle} testID="trip-today-phase-name">{pv.phase.replace(/_/g, ' ')}</Text>
-            {pv.focus ? <Text style={s.detail} testID="trip-today-phase-focus">{pv.focus}</Text> : null}
             {pv.sections.map((sec) => (
               <View key={sec.key} style={s.answerRow} testID={`trip-today-phase-${sec.key}`}>
                 <Text style={s.question}>{sec.label}</Text>
@@ -155,14 +153,12 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
               </View>
             ))}
             {pv.withheld.map((w) => (
-              <Text key={w.key} style={s.detail} testID={`trip-today-phase-withheld-${w.key}`}>
-                {w.key} withheld — {w.reason}
-              </Text>
+              <Text key={w.key} style={s.detail} testID={`trip-today-phase-withheld-${w.key}`}>{w.reason}</Text>
             ))}
           </View>
         );
       })()}
-      {unreadPlansLine(today) ? <Text style={[s.detail, s.sensing]} testID="trip-today-unread-plans">{unreadPlansLine(today)}</Text> : null}<View style={s.answers}>
+      {unreadPlansLine(today) ? <Text style={[s.detail, s.zone]} testID="trip-today-unread-plans">{unreadPlansLine(today)}</Text> : null}<View style={s.answers}>
         {answers.map((a, i) => (
           <View key={a.key} style={s.answerRow} testID={`trip-today-answer-${i}-${a.key}`}>
             <Text style={s.question}>{a.question}</Text>
@@ -172,30 +168,29 @@ export function TripTodayCard({ tripId, load = fetchTripToday, onAttention, star
       </View>
       {today.unresolvedActions.length > 0 ? (
         <View style={s.actions} testID="trip-today-actions">
-          {today.unresolvedActions.map((u, i) => (
-            <Text key={`${u.kind}-${i}`} style={[s.detail, u.severity === 'critical' && { color: color.signalStrong }]}>
-              • {u.detail}
+          {openThings(today).map((u) => (
+            <Text key={u.text} style={[s.detail, u.urgent && { color: color.signalStrong }]}>
+              • {u.text}
             </Text>
           ))}
         </View>
       ) : null}
-      {today.currentPlan && (today.currentPlan.locationName ?? '').trim().length > 0 ? (
+      {today.currentPlan?.layoverSessionId ? <RunningLayover key={today.currentPlan.layoverSessionId} plan={today.currentPlan} again={again} /> : today.currentPlan && (today.currentPlan.locationName ?? '').trim().length > 0 ? (
         <Pressable onPress={() => void navigate()} style={s.navButton} testID="trip-today-navigate" accessibilityRole="button"
           accessibilityLabel={`Navigate to ${today.currentPlan.locationName}`}>
           <Navigation size={14} color={color.signal} />
           <Text style={s.navText}>Navigate to {today.currentPlan.locationName}</Text>
         </Pressable>
       ) : null}
-      {navNote ? <Text style={s.detail} testID="trip-today-nav-note">{navNote}</Text> : null}
-      <Text style={s.sensing} testID="trip-today-sensing">{sensingLine(today)}</Text>
+      {navNote ? <Text style={[s.detail, s.zone]} testID="trip-today-nav-note">{navNote}</Text> : null}
+      {tripZoneNote(today.timezone) ? <Text style={s.zone} testID="trip-today-zone">{tripZoneNote(today.timezone)}</Text> : null}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  phase: { marginTop: space.sm, paddingTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },
-  phaseTitle: { ...t.stamp, color: color.signalStrong, fontWeight: '700', letterSpacing: 0.5 },
-  navButton: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.sm },
+  phase: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.xs, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze },
+  navButton: { flexDirection: 'row', alignItems: 'center', gap: space.xs, paddingHorizontal: space.lg, paddingBottom: space.md },
   navText: { ...t.stamp, color: color.signalStrong, fontWeight: '600' },
   wrap: {
     marginHorizontal: space.lg,
@@ -213,9 +208,51 @@ const s = StyleSheet.create({
   title: { ...t.small, fontWeight: '600', color: color.ink },
   detail: { ...t.stamp, color: color.mute, marginTop: 2 },
   answers: { paddingHorizontal: space.lg, paddingBottom: space.sm, gap: space.xs },
-  answerRow: { flexDirection: 'column' },
+  answerRow: { flexDirection: 'column' }, touch: { minHeight: 44, alignSelf: 'flex-start' }, inAnswers: { paddingHorizontal: 0, paddingBottom: 0 },
   question: { ...t.stamp, color: color.mute },
   answer: { ...t.small, color: color.ink },
   actions: { paddingHorizontal: space.lg, paddingBottom: space.sm },
-  sensing: { ...t.stamp, color: color.mute, paddingHorizontal: space.lg, paddingBottom: space.md },
+  zone: { ...t.stamp, color: color.mute, paddingHorizontal: space.lg, paddingBottom: space.md },
 });
+
+/**
+ * The layover this person is in (census-trips TR425). The trip hands over to it while it runs, so the card leads into it
+ * and offers no directions: those would also tell the crew that this person is on the way. Its flights and its end are in
+ * its own card on this page (layover/TripRunningLayover.tsx).
+ *
+ * Whether it still runs is the server's to say. It is asked again when the person comes back to the page, from the layover
+ * or from another app, and at the end of the layover while the page is in front. Before the end, what is shown stays until
+ * there is an answer. After it nothing here holds any more, so Today is read as if it were opened anew.
+ */
+function RunningLayover({ plan, again }: { plan: TodayCurrentPlan; again: (quietly: boolean) => void }) {
+  const away = useRef(false);
+  const opened = useRef(false); // a ref: the second tap of a double tap comes before the next render
+  const ends = useRef(Infinity);
+  useEffect(() => {
+    ends.current = plan.endsAt ? Date.parse(plan.endsAt) : Infinity;
+    const left = ends.current - Date.now();
+    if (!(left > 0 && left < 2e9)) return; // over by the clock of this phone only, or nobody knows when; a timer of more than 24 days would go off at once
+    const timer = setTimeout(() => { if (!away.current) again(false); }, left + 5_000); // a little later: over by the server's clock too
+    return () => clearTimeout(timer);
+  }, [plan.endsAt, again]);
+  usePrivateFocusEffect(useCallback(() => {
+    if (away.current) { away.current = opened.current = false; again(Date.now() < ends.current); }
+    return () => { away.current = true; };
+  }, [again]));
+
+  const open = () => {
+    if (opened.current) return;
+    opened.current = true;
+    router.push(`/layover/${plan.layoverSessionId}` as any);
+  };
+  return (
+    <View style={s.answers} testID="trip-today-layover">
+      <Text style={s.answer}>You are in this layover now</Text>
+      <Pressable onPress={open} style={[s.navButton, s.touch, s.inAnswers]} testID="trip-today-open-layover" accessibilityRole="button"
+        accessibilityLabel={plan.title ? `Open layover: ${plan.title}` : 'Open layover'}>
+        <Plane size={14} color={color.signal} />
+        <Text style={s.navText}>Open layover</Text>
+      </Pressable>
+    </View>
+  );
+}

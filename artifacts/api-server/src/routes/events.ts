@@ -191,7 +191,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireTripMember, requireUser, sendError, type ApiErrorCode } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
-import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { HOURS_WITHOUT_AN_END, afterPlace, byStart, eventWindow, openPlace, sealPlace } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
+import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, whoIsPartOf, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { HOURS_WITHOUT_AN_END, pagedEventWindow, afterPlace, byStart, eventWindow, openPlace, sealPlace, SORT_WHAT_IS_FOUND, eastOf } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js"; import { readFlagState } from "../lib/capability/schemaCapability.js";  // census-trust §30: eventTrustGatesRun
@@ -204,6 +204,7 @@ import {
   type EventState,
 } from "../lib/eventLifecycle.js";
 import { affectedRows } from "../lib/affectedRows.js";
+import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
 import {
   resolveGateAge,
   gateAgeFrom,
@@ -213,7 +214,7 @@ import {
 } from "../lib/gateAge.js";
 import { readVerifiedAgeSignal } from "../lib/travelerVerification.js";
 import { tripKernelClient, executeTripCommand, TRIP_VERSION_RESPONSE_HEADER } from "../domain/trips/commands/tripKernel.js";
-import { isExcluded, readBlockExclusions, sendExclusionsUnavailable, readPairExclusion, type ExclusionSet } from "../lib/exclusionSet.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; // a person across a block keeps their row in an event list, without handle, name and photo
+import { isExcluded, readBlockExclusions, sendExclusionsUnavailable, readPairExclusion, type ExclusionSet } from "../lib/exclusionSet.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; // a person across a block keeps their row in an event list, without handle, name and photo
 import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { namesAnotherPersonsFile, isOwnStoredRef, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js"; import { COHOST_COVER_ACTION } from "../lib/sharedCover.js"; import { postMediaModerationHold, postMediaHoldRefusal } from "../lib/media/postMediaModerationHold.js"; // census-media MD269 (a), lead ruling D-82
 import { pushOfferWithdrawals } from "../lib/eventOfferWithdrawals.js"; import { sendPushWithRetry } from "../lib/pushWithRetry.js"; import { WAITLIST_OFFER_BODY, offerEventStands } from "../lib/pushRetrySafety.js"; import { pushWaitlistOffer } from "../lib/eventOfferPush.js"; import { readEveryRow } from "../lib/moderationCounts.js"; const ATTENDEE_ID_CHUNK = 100; // getAttendeeRecipients pages every RSVP (wave 5); same line: events.ts is cited by line
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
@@ -265,7 +266,7 @@ async function getEventRole(
     .eq("event_id", eventId)
     .eq("user_id", userId)
     .maybeSingle(); if (rErr) throw new EventAccessUnavailableError("event_roles", rErr); // a co-host's failed role read was "no role" (wave 5)
-  const role = (r as any)?.role ?? null; if (role !== "co_host" && role !== "moderator") return role; const blocks = await readBlockExclusions(sc, userId, { among: [(ev as any).host_id] }); if (!blocks.ok) throw new EventAccessUnavailableError("blocks", blocks.reason); return isExcluded(blocks, (ev as any).host_id) ? null : role; // across a block with the host a helper has no role: the event page is closed to them
+  const role = (r as any)?.role ?? null; if (role !== "co_host" && role !== "moderator") return role; const blocks = await readBlockExclusions(sc, userId, { among: [(ev as any).host_id].filter(Boolean) }); if (!blocks.ok) throw new EventAccessUnavailableError("blocks", blocks.reason); return isExcluded(blocks, (ev as any).host_id) ? null : role; // across a block with the host a helper has no role: the event page is closed to them
 }
 
 /**
@@ -773,7 +774,7 @@ export async function checkEventEligibility(
   if (bannedErr) {
     return { ok: false, errorCode: "degraded_unavailable", message: "Event access check is temporarily unavailable", unavailable: true };
   }
-  if (bannedRole) return { ok: false, errorCode: "forbidden", message: "You are banned from this event" };
+  if (bannedRole) return { ok: false, errorCode: "forbidden", message: "You are banned from this event" }; if (ev.host_id === null) { const part = await whoIsPartOf(sc, ev.id, [userId]).catch(() => null); if (!part?.has(userId)) return part ? { ok: false, errorCode: "not_found", message: "Event not found" } : { ok: false, errorCode: "degraded_unavailable", message: "Event access check is temporarily unavailable", unavailable: true }; } // its host deleted the account: it takes nobody new, and stays for whoever has a role on it or answered it
 
   // Trust / age / verified gates
   const trustGatesEnabled = await eventTrustGatesRun(sc);  // census-trust §30: an UNREAD flag keeps the gates on (was two-state: unread = "gates off")
@@ -1063,7 +1064,7 @@ async function filterEventCards(
   // staff bypass, ban, and trust/age/verified gates) but with a fixed number of
   // queries regardless of page size — important now that city is optional and
   // the default feed can return a full unfiltered page.
-  const otherHostIds = [...new Set(rows.map((e: any) => e.host_id as string))].filter((h) => h !== user.id);
+  const otherHostIds = [...new Set(rows.map((e: any) => e.host_id as string))].filter((h) => h && h !== user.id); // host_id is null once the host deleted the account. One null among the ids and the database refuses the read: the whole list would fail
 
   // Blocks in either direction. Both queries discarded `error`, so an
   // unreadable `blocks` table produced an EMPTY blockedHosts set — identical to
@@ -1084,7 +1085,7 @@ async function filterEventCards(
 
   // Friendships, only for hosts of friends_only events
   const friendsOnlyHosts = [...new Set(
-    rows.filter((e: any) => e.visibility === "friends_only" && e.host_id !== user.id)
+    rows.filter((e: any) => e.visibility === "friends_only" && e.host_id && e.host_id !== user.id)
         .map((e: any) => e.host_id as string),
   )];
   const friendHosts = new Set<string>();
@@ -1192,7 +1193,7 @@ async function filterEventCards(
   }
 
   return rows.filter((ev: any) => {
-    if (ev.host_id === user.id) return true;
+    if (ev.host_id === user.id) return true; if (!visible && !ev.host_id) return false; // nobody hosts it any more: the feed offers it to nobody. In a list of what somebody already has, `visible` decides
     if (blockedHosts.has(ev.host_id as string)) return false;
     if (visible ? !visible.has(ev.id) : ev.visibility === "friends_only" && !friendHosts.has(ev.host_id)) return false;
     const role = eventRoles.get(ev.id);
@@ -1263,9 +1264,9 @@ router.get("/events", async (req, res) => {
     )
     .in("state", state === "all" ? BROWSE_STATES : [state])
     .in("visibility", ["public", "friends_only"])
-    .order("starts_at", { ascending: true, nullsFirst: false })
-    .limit(RANK_POOL_SIZE);
+    .limit(RANK_POOL_SIZE); if (!dateFrom && state !== "completed" && !(Date.parse(dateTo ?? "") < Date.now())) query = query.or(pagedEventWindow(page)).order(SORT_WHAT_IS_FOUND); // no date asked for: what is over is left out, or it fills the pool. Whoever wants it asks for state=completed, or for a date
 
+  query = query.order("starts_at", { ascending: state !== "completed", nullsFirst: false }).order("id");
   if (city)     query = query.ilike("city", `%${city}%`);
   if (countryScope.code) query = query.or(`country.ilike.${countryPatterns(countryScope.code).join(",country.ilike.")}`);
   if (category) query = query.eq("category", category);
@@ -1296,7 +1297,7 @@ router.get("/events", async (req, res) => {
     }
   }
 
-  // Batch-fetch saved state for this user across these events
+  await leaveOutUnchosen(sc, user.id, filtered, rsvpMap); // Batch-fetch saved state for this user across these events
   let savedEventIds = new Set<string>(); let savedUnread = false; // wave 5 (event reads): a bookmark is side data (class c) — an unread saved state is `isSaved: null`, never false, and the feed is kept
   if (eventIds.length > 0) {
     try {
@@ -1445,10 +1446,10 @@ router.get("/events/city/:city", async (req, res) => {
   const page     = Math.max(1, parseInt((req.query.page as string) ?? "1"));
   const limit    = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "20")));
   const offset   = (page - 1) * limit;
-  const category = (req.query.category as string) ?? null;
+  const category = (req.query.category as string) ?? null; const inWindow = pagedEventWindow(page);
 
   // perf-trim: explicit column list replaces SELECT * — only formatEvent fields fetched
-  let query = sc
+  const browse = () => { let query = sc
     .from("events")
     .select(
       "id, host_id, title, description, location_name, location_lat, location_lng, " +
@@ -1460,18 +1461,18 @@ router.get("/events/city/:city", async (req, res) => {
     )
     .not("state", "in", '("draft","cancelled","archived")')
     .in("visibility", ["public","friends_only"])
-    .ilike("city", `%${city}%`)
-    .order("starts_at", { ascending: true, nullsFirst: false })
-    .range(offset, offset + limit - 1);
+    .ilike("city", `%${city}%`).or(inWindow) // what is over is left out: it came first and pushed tonight's out of the pages the app reads
+    .order(SORT_WHAT_IS_FOUND).order("starts_at", { ascending: true, nullsFirst: false }).order("id", { ascending: true });
 
   if (category) query = query.eq("category", category);
-
-  const { data: events, error } = await query;
+  return query; };
+  const own = await viewableEventPage(req, res, sc, user, browse, offset, limit); if (own === "answered") return;
+  const { data: events, error } = own;
   if (error) { req.log.error({ err: error }, "city events"); sendError(res, "db_error", error.message); return; }
 
   const filtered: any[] = [];
   for (const ev of (events as any[]) ?? []) {
-    if (await isBlocked(sc, user.id, (ev as any).host_id)) continue;
+    if (!(ev as any).host_id || await isBlocked(sc, user.id, (ev as any).host_id)) continue; // without a host it is offered to nobody new
     if ((ev as any).visibility === "friends_only" && (ev as any).host_id !== user.id) {
       const { data: friendship, error: friendErr } = await sc
         .from("user_friendships")
@@ -1556,25 +1557,25 @@ router.get("/events/nearby", async (req, res) => {
 
   const page   = Math.max(1, parseInt((req.query.page as string) ?? "1"));
   const limit  = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "20")));
-  const offset = (page - 1) * limit;
+  const offset = (page - 1) * limit; const inWindow = pagedEventWindow(page);
 
-  const { data: events, error } = await sc
+  const browse = () => sc
     .from("events")
     .select("*")
     .not("state", "in", '("draft","cancelled","archived")')
     .in("visibility", ["public","friends_only"])
     .gte("location_lat", lat - latDelta)
     .lte("location_lat", lat + latDelta)
-    .gte("location_lng", lng - lngDelta)
-    .lte("location_lng", lng + lngDelta)
-    .order("starts_at", { ascending: true, nullsFirst: false })
-    .range(offset, offset + limit - 1);
-
+    .or(eastOf(lng - lngDelta))
+    .lte("location_lng", lng + lngDelta).or(inWindow) // as in the city list
+    .order(SORT_WHAT_IS_FOUND).order("starts_at", { ascending: true, nullsFirst: false }).order("id", { ascending: true });
+  const own = await viewableEventPage(req, res, sc, user, browse, offset, limit); if (own === "answered") return;
+  const { data: events, error } = own;
   if (error) { req.log.error({ err: error }, "nearby events"); sendError(res, "db_error", error.message); return; }
 
   const filtered: any[] = [];
   for (const ev of (events as any[]) ?? []) {
-    if (await isBlocked(sc, user.id, (ev as any).host_id)) continue;
+    if (!(ev as any).host_id || await isBlocked(sc, user.id, (ev as any).host_id)) continue; // without a host it is offered to nobody new
     if ((ev as any).visibility === "friends_only" && (ev as any).host_id !== user.id) {
       const { data: friendship, error: friendErr } = await sc
         .from("user_friendships")
@@ -1632,13 +1633,13 @@ router.get("/events/search", async (req, res) => {
   const limit  = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "20")));
   const offset = (page - 1) * limit;
 
-  // Fetch without DB-level pagination so friendship/block filtering produces a
+  const inWindow = pagedEventWindow(page); // Fetch without DB-level pagination so friendship/block filtering produces a
   // consistent result set before we slice — DB range + post-filter double-slices.
   const { data: byTitle, error: titleErr } = await sc
     .from("events")
     .select("*")
     .not("state", "in", '("draft","cancelled","archived")')
-    .in("visibility", ["public","friends_only"])
+    .in("visibility", ["public","friends_only"]).or(inWindow)
     .ilike("title", `%${q}%`)
     .order("starts_at", { ascending: true, nullsFirst: false }); if (titleErr) { req.log.error({ err: titleErr }, "search events"); sendError(res, "db_error", titleErr.message); return; } // wave 5 (event reads): was "no events match"
 
@@ -1646,7 +1647,7 @@ router.get("/events/search", async (req, res) => {
     .from("events")
     .select("*")
     .not("state", "in", '("draft","cancelled","archived")')
-    .in("visibility", ["public","friends_only"])
+    .in("visibility", ["public","friends_only"]).or(inWindow)
     .ilike("city", `%${q}%`)
     .order("starts_at", { ascending: true, nullsFirst: false }); if (cityErr) { req.log.error({ err: cityErr }, "search events"); sendError(res, "db_error", cityErr.message); return; }
 
@@ -1656,7 +1657,7 @@ router.get("/events/search", async (req, res) => {
   for (const ev of [...((byTitle as any[]) ?? []), ...((byCity as any[]) ?? [])]) {
     if (seen.has((ev as any).id)) continue;
     seen.add((ev as any).id);
-    if (await isBlocked(sc, user.id, (ev as any).host_id)) continue;
+    if (!(ev as any).host_id || await isBlocked(sc, user.id, (ev as any).host_id)) continue; // without a host it is offered to nobody new
     if ((ev as any).visibility === "friends_only" && (ev as any).host_id !== user.id) {
       const { data: friendship, error: friendErr } = await sc
         .from("user_friendships")
@@ -1821,7 +1822,7 @@ router.get("/events/circles", async (req, res) => {
   const { events: filtered, rsvps } = page;
 
   // Step 4 — Batch-fetch host profiles for card display
-  const hostIdSet = [...new Set(filtered.map((e: any) => e.host_id as string))];
+  const hostIdSet = [...new Set(filtered.map((e: any) => e.host_id as string))].filter(Boolean);
   const hpMap: Record<string, { name?: string | null; avatar_url?: string | null }> = {};
   if (hostIdSet.length > 0) {
     const { data: hps, error: hpsErr } = await sc.from("profiles").select("id, name, handle, avatar_url").in("id", hostIdSet); if (hpsErr) req.log?.warn({ err: hpsErr }, "circle events: host profiles unreadable — cards served without host names");
@@ -1979,8 +1980,8 @@ router.get("/events/invites", async (req, res) => {
   }
 
   // An invitation is no answer yet, so it counts as one here: it stands while the person could accept it, and
-  // not across a block with the host, after a ban or when the event is off.
-  const open = await openEventIds(req, res, sc, user, Object.values(eventMap), new Map(eventIds.map((id) => [id, "invited"])));
+  // not across a block with the host, after a ban or when the event is off. Without a host it is offered to nobody new.
+  const open = await openEventIds(req, res, sc, user, Object.values(eventMap).filter((e: any) => e.host_id), new Map(eventIds.map((id) => [id, "invited"])));
   if (!open) return; // the refusal is sent
   res.json({
     invites: (await authorizedInvites(sc, inviteRows.filter((inv: any) => open.has(inv.event_id)))).map((inv: any) => ({
@@ -2031,8 +2032,8 @@ router.get("/events/requests", async (req, res) => {
 
   // A request that was granted counts as an answer. One that waits opens nothing: it stays in the list, with `event` null while the page of the event is locked.
   const answers = eventIds.length > 0 ? await readViewerEventRsvps(sc, user, eventIds) : new Map<string, string>();
-  for (const r of reqRows) if (r.status === "approved" && !answers.has(r.event_id)) answers.set(r.event_id, "asked");
-  const asked = Object.values(eventMap), blocks = await readBlockExclusions(sc, user.id, { among: [...new Set(asked.map((e: any) => e.host_id as string))].filter((h) => h !== user.id) }), openEvents = await filterEventCards(req, res, sc, user, asked, answers, blocks, true);
+  for (const r of reqRows) if (r.status === "approved" && !answers.has(r.event_id) && eventMap[r.event_id]?.host_id) answers.set(r.event_id, "asked");
+  const asked = Object.values(eventMap), blocks = await readBlockExclusions(sc, user.id, { among: [...new Set(asked.map((e: any) => e.host_id as string))].filter((h) => h && h !== user.id) }), openEvents = await filterEventCards(req, res, sc, user, asked, answers, blocks, true);
   if (!openEvents) return; const open = new Set(openEvents.map((e: any) => e.id as string)), waits = (r: any) => r.status === "pending" && !!eventMap[r.event_id] && eventMap[r.event_id].visibility !== "public" && !isExcluded(blocks, eventMap[r.event_id].host_id); // without a list the refusal is sent
   res.json({
     requests: reqRows.filter((r: any) => open.has(r.event_id) || waits(r)).map((r: any) => ({
@@ -2335,7 +2336,7 @@ router.post("/events/drafts/:draftId/publish", async (req, res) => {
   }
 
   // Delete the draft now that it's published
-  await sc.from("event_drafts").delete().eq("id", draftId);
+  { const { error: refused } = await sc.from("event_drafts").delete().eq("id", draftId); if (refused) req.log?.error({ err: refused }, "published draft could not be removed"); }
 
   // Language detection — fire-and-forget; sets events.original_language for translation.
   if (b.title?.trim()) {
@@ -2370,8 +2371,8 @@ router.get("/events/share-link/:token/preview", async (req, res) => {
   }
 
   const { data: ev, error: evErr } = await sc.from("events").select("*").eq("id", (link as any).event_id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev || ["cancelled","archived"].includes((ev as any).state) || await isBlocked(sc, (ctx as any).user.id, (ev as any).host_id)) {
-    sendError(res, "not_found", "Event not found"); return; // blocked with the host = not found, exactly as GET /events/:id answers
+  if (!ev || ["cancelled","archived"].includes((ev as any).state) || await isBlocked(sc, (ctx as any).user.id, (ev as any).host_id) || !(ev as any).host_id && !await viewableOrThrow(sc, ev, (ctx as any).user.id)) {
+    sendError(res, "not_found", "Event not found"); return; // blocked with the host = not found, exactly as GET /events/:id answers. Without a host it is offered to nobody new, not by a link either
   }
 
   // Increment use count (non-fatal)
@@ -2428,18 +2429,18 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
     .not("state", "in", '("draft","cancelled","archived")')
     .in("visibility", ["public", "friends_only"])
     .ilike("city", `%${city}%`)
-    .order("starts_at", { ascending: true, nullsFirst: false })
     .limit(limit);
 
   if (startDate) query = query.gte("starts_at", startDate);
-  if (endDate)   query = query.lte("starts_at", endDate + "T23:59:59Z");
+  if (endDate)   query = query.lte("starts_at", endDate + "T23:59:59Z"); if (!(Date.parse(endDate + "T23:59:59Z") < Date.now())) query = query.or(eventWindow(false)).order(SORT_WHAT_IS_FOUND); // on a trip that is not over, not what is over
+  query = query.order("starts_at", { ascending: true, nullsFirst: false }).order("id");
 
   const { data: events, error } = await query;
   if (error) { req.log.error({ err: error }, "near-trip events"); sendError(res, "db_error", error.message); return; }
 
-  const filtered: any[] = [];
-  for (const ev of (events as any[]) ?? []) {
-    if (await isBlocked(sc, user.id, (ev as any).host_id)) continue;
+  const filtered: any[] = []; const answers = await comingAnswers(sc, user.id, (events as any[]) ?? []); // what they go to is no suggestion
+  for (const ev of await onlySuggestable(sc, user.id, (events as any[]) ?? [], (e) => ({ type: answers[e.id] ? "own" : "event", personId: e.host_id }))) {
+    if (!(ev as any).host_id || await isBlocked(sc, user.id, (ev as any).host_id)) continue; // without a host it is offered to nobody new
     // Enforce friends_only: viewer must be friends with the host
     if ((ev as any).visibility === "friends_only" && (ev as any).host_id !== user.id) {
       const { data: friendship, error: friendErr } = await sc
@@ -2459,7 +2460,7 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
     filtered.push(ev);
   }
 
-  const delivered = await legacyPage(req,res,user.id,'trip_planning',tripId,city,filtered);
+  await leaveOutUnchosen(sc, user.id, filtered, answers); const delivered = await legacyPage(req,res,user.id,'trip_planning',tripId,city,filtered);
   if (!delivered) return;
   sendEventMenu(res, { ...delivered, events: delivered.events.map((e) => formatEvent(e, user.id)), tripId, city },
     req.app.locals.masterRankingShadow, () => ({
@@ -2615,7 +2616,7 @@ router.get("/events/:id", async (req, res) => {
     sc.from("event_roles").select("role").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
     sc.from("event_attendee_states").select("*").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
     sc.from("event_rsvps").select("user_id, status").eq("event_id", id).in("status", ["going", "maybe"]),
-    sc.from("profiles").select("id, handle, name, avatar_url").eq("id", (ev as any).host_id).maybeSingle(),
+    (ev as any).host_id ? sc.from("profiles").select("id, handle, name, avatar_url").eq("id", (ev as any).host_id).maybeSingle() : { data: null, error: null },
     sc.from("event_join_requests").select("status").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
     sc.from("event_saves").select("event_id").eq("event_id", id).eq("user_id", user.id).maybeSingle(),
   ]); { const unread = ([["event_rsvps", rsvpResult], ["event_waitlist", waitlistResult], ["event_roles", roleResult], ["event_attendee_states", attendeeResult], ["event_rsvps", goingResult], ["event_join_requests", joinReqResult]] as Array<[string, any]>).find(([, r]) => r?.error); if (unread) throw new EventAccessUnavailableError(unread[0], unread[1].error); if ((hostResult as any).error) req.log?.warn({ err: (hostResult as any).error, eventId: id }, "event detail: host profile unreadable — served without the host card"); } // wave 5 (event reads): each was served as "none" / 0
@@ -2976,7 +2977,7 @@ router.post("/events/:id/rsvp", async (req, res) => {
 
   // Central eligibility check (block / ban / trust / age / verified)
   const elig = await checkEventEligibility(sc, ev as any, user.id);
-  if (!elig.ok) { sendError(res, elig.errorCode as any, elig.message); return; }
+  if (!elig.ok) { sendError(res, elig.errorCode as any, elig.message); return; } if ((ev as any).host_id === null) (ev as any).visibility = "public"; // without a host only whoever is part of it came this far: they may change their answer, whatever its audience was
 
   // Invite-only: require an approved join request or an accepted invitation
   if ((ev as any).visibility === "invite_only") {
@@ -3220,7 +3221,7 @@ router.post("/events/:id/join", async (req, res) => {
   if (["draft","cancelled","archived"].includes(evData.state)) {
     sendError(res, "not_found", "Event not available"); return;
   }
-  if (evData.rsvp_closed) { sendError(res, "forbidden", "RSVPs are closed for this event"); return; }
+  if (evData.rsvp_closed) { sendError(res, "forbidden", "RSVPs are closed for this event"); return; } if (evData.host_id === null) evData.visibility = "public"; // as in /rsvp: checkEventEligibility asks below who is part of it
   if (evData.visibility === "invite_only") {
     sendError(res, "forbidden", "This event requires an invitation to join"); return;
   }
@@ -3327,7 +3328,7 @@ router.post("/events/:id/leave", async (req, res) => {
     await settleReleasedSeat(sc, id);
     res.json({ ok: true }); return;
   }
-  await sc.from("event_attendees").delete().eq("event_id", id).eq("user_id", user.id);
+  { const { error: refused } = await sc.from("event_attendees").delete().eq("event_id", id).eq("user_id", user.id); if (refused) req.log?.error({ err: refused }, "attendee row left behind after leaving"); }
 
   const going = await getGoingCount(sc, id);
   if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
@@ -3357,7 +3358,7 @@ router.post("/events/:id/leave", async (req, res) => {
  */
 async function checkEventJoinVisibility(
   sc: any, ev: any, eventId: string, userId: string,
-): Promise<{ ok: true } | { ok: false; message: string }> {
+): Promise<{ ok: true } | { ok: false; message: string }> { if (ev.host_id === null) return { ok: true }; // as in /rsvp: both callers ask who is part of it
   if ((ev as any).visibility === "invite_only") {
     if (!await hasInviteOnlyAdmission(sc, eventId, userId)) {
       return { ok: false, message: "This event requires host approval to join" };
@@ -3425,7 +3426,7 @@ router.post("/events/:id/waitlist", async (req, res) => {
   }
 
   // Block / ban gate
-  if (await isBlocked(sc, user.id, (ev as any).host_id)) {
+  if (await isBlocked(sc, user.id, (ev as any).host_id) || (ev as any).host_id === null && !(await whoIsPartOf(sc, id, [user.id])).has(user.id)) { // without a host it takes nobody new
     sendError(res, "forbidden", "Cannot join waitlist for this event"); return;
   }
   const { data: bannedRoleWl, error: bannedErrWl } = await sc
@@ -3544,7 +3545,7 @@ router.post("/events/:id/waitlist/accept", async (req, res) => {
   const acceptVis = await checkEventJoinVisibility(sc, evCapCheck, id, user.id);
   if (!acceptVis.ok) {
     // Remove them from the queue so the seat can go to an eligible member.
-    await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id);
+    { const { error: refused } = await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id); if (refused) req.log?.error({ err: refused }, "waitlist row left behind (no longer allowed in)"); }
     await syncEventState(sc, id); // wave 5 follow-up B3: the seat their offer reserved goes through the capacity cycle, flag-aware (was promoteNextWaitlisted, which read no flag)
     sendError(res, "forbidden", acceptVis.message); return;
   }
@@ -3566,7 +3567,7 @@ router.post("/events/:id/waitlist/accept", async (req, res) => {
   );
   if (rsvpErr) { req.log.error({ err: rsvpErr }, "waitlist accept rsvp"); sendAdmissionFailure(res, rsvpErr); return; }
 
-  if (lockedAccept !== "seated") await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id); // wave 5 follow-up B4: the locked accept deleted the queue row together with the RSVP
+  if (lockedAccept !== "seated") { const { error: refused } = await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", user.id); if (refused) req.log?.error({ err: refused }, "waitlist row left behind after accepting"); } // wave 5 follow-up B4: the locked accept deleted the queue row together with the RSVP
   await syncEventState(sc, id);
   const goingNow = await getGoingCount(sc, id);
   const { data: wlAfterAccept, error: wlAfterAcceptErr } = await sc.from("event_waitlist").select("user_id").eq("event_id", id); if (wlAfterAcceptErr) req.log?.warn({ err: wlAfterAcceptErr, eventId: id }, "waitlist accept: queue recount unreadable — waitlist_count left as it was");
@@ -3679,7 +3680,7 @@ router.post("/events/:id/requests", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   const { data: ev, error: evErr } = await sc.from("events").select("visibility, state, host_id, title").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev || await isBlocked(sc, user.id, (ev as any).host_id)) { sendError(res, "not_found", "Event not found"); return; }
+  if (!ev || (ev as any).host_id === null || await isBlocked(sc, user.id, (ev as any).host_id)) { sendError(res, "not_found", "Event not found"); return; } // without a host it takes nobody new
 
   if ((ev as any).visibility !== "invite_only") {
     sendError(res, "forbidden", "This event does not require a join request"); return;
@@ -3968,7 +3969,7 @@ router.delete("/events/:id/roles/:userId", async (req, res) => {
   if (myRole !== "host") { sendError(res, "forbidden", "Only the host can remove roles"); return; }
   if (userId === user.id) { sendError(res, "forbidden", "Cannot remove your own host role"); return; }
 
-  await sc.from("event_roles").delete().eq("event_id", id).eq("user_id", userId);
+  { const { error: refused } = await sc.from("event_roles").delete().eq("event_id", id).eq("user_id", userId); if (refused) { sendError(res, "db_error", refused.message); return; } }
   res.json({ ok: true });
 });
 
@@ -4458,6 +4459,8 @@ function formatEvent(ev: any, viewerId: string, opts?: { goingRsvp?: boolean; ho
     locationLng:         showCoords ? (ev.location_lng ?? null) : null,
     startsAt:            ev.starts_at ?? null,
     endsAt:              ev.ends_at ?? null,
+    // An event happens on the clock of its place. Only the zone: it tells no more than the city does, also where the point itself is withheld.
+    timezone:            timezoneForCoords(ev.location_lat, ev.location_lng),
     coverUrl:            ev.cover_url ?? null,
     coverMediaType:      ev.cover_media_type ?? null,
     coverSource:         ev.cover_source ?? null,
@@ -4868,7 +4871,7 @@ router.delete("/events/:id/reviews", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  await sc.from("event_reviews").delete().eq("event_id", id).eq("reviewer_id", user.id);
+  { const { error: refused } = await sc.from("event_reviews").delete().eq("event_id", id).eq("reviewer_id", user.id); if (refused) { sendError(res, "db_error", refused.message); return; } }
   res.json({ ok: true });
 });
 
@@ -5458,7 +5461,7 @@ router.post("/events/:id/join-request", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   const { data: ev, error: evErr } = await sc.from("events").select("visibility, state, host_id, title").eq("id", id).maybeSingle(); if (evErr) throw new EventAccessUnavailableError("events", evErr); // wave 5 (event reads): was 404
-  if (!ev || await isBlocked(sc, user.id, (ev as any).host_id)) { sendError(res, "not_found", "Event not found"); return; }
+  if (!ev || (ev as any).host_id === null || await isBlocked(sc, user.id, (ev as any).host_id)) { sendError(res, "not_found", "Event not found"); return; } // without a host it takes nobody new
   if ((ev as any).visibility !== "invite_only") { sendError(res, "forbidden", "This event does not require a join request"); return; }
   if (!["open","full","waitlist"].includes((ev as any).state)) { sendError(res, "forbidden", "Event is not accepting requests"); return; }
 
@@ -6052,7 +6055,7 @@ router.delete("/events/:id/share-link/:linkId", async (req, res) => {
     sendError(res, "forbidden", "Only host or co-host can revoke share links"); return;
   }
 
-  await sc.from("event_share_links").delete().eq("id", linkId).eq("event_id", id);
+  { const { error: refused } = await sc.from("event_share_links").delete().eq("id", linkId).eq("event_id", id); if (refused) { sendError(res, "db_error", refused.message); return; } }
   res.json({ ok: true });
 });
 
@@ -6673,7 +6676,7 @@ router.delete("/events/:id/reminders/:reminderId", async (req, res) => {
   if (!existing) { sendError(res, "not_found", "Reminder not found"); return; }
   if ((existing as any).user_id !== user.id) { sendError(res, "forbidden", "Not your reminder"); return; }
 
-  await sc.from("event_reminders").delete().eq("id", reminderId);
+  { const { error: refused } = await sc.from("event_reminders").delete().eq("id", reminderId); if (refused) { sendError(res, "db_error", refused.message); return; } }
   res.json({ ok: true });
 });
 
@@ -6797,7 +6800,7 @@ router.post("/events/:id/add-to-trip", async (req, res) => {
         return;
       }
       if (r.reason === "TRIP_EVENT_LIST_STALE") { sendError(res, "conflict", EVENT_LIST_STALE); return; } req.log.warn({ reason: r.reason, detail: r.detail, tripId, eventId: id }, "ADD_PLAN refused");
-      sendError(res, "db_error", `Could not add this event to the trip (${r.reason})`);
+      if (r.reason === "TRIP_TEMPORAL_CONFLICT") { sendError(res, "conflict", "Something in this trip is already fixed at that time."); return; } sendError(res, "db_error", `Could not add this event to the trip (${r.reason})`); // 2795: a confirmed plan is in the way; whose it is is not said
       return;
     }
     res.setHeader(TRIP_VERSION_RESPONSE_HEADER, String(r.version));
@@ -7223,7 +7226,7 @@ async function checkInGateFor(
   if (!ev) return { code: "not_found", message: "Event not found" };
   const refusal = eventCheckInRefusal(ev, Date.now());
   if (refusal) return { code: "conflict", message: refusal };
-  if (!ev.host_id || !await canUseEvent(sc, ev, viewer))
+  if (!await canUseEvent(sc, ev, viewer)) // also without a host: it stays for those who go to it
     return { code: "not_found", message: "Event not found or access denied" };
   return null;
 }
@@ -7455,7 +7458,7 @@ function refuseTicketUrlOnUpdate(
 function isHttpsUrl(url: string): boolean {
   try { return new URL(url).protocol === "https:"; } catch { return false; }
 }
-import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js"; // census-trust TV-2c
+import { readVerifiedBadges, identityBadgeField } from "../services/identityVerification/verifiedBadges.js"; import { choicesForRecommendations, keepRecommendations, readUntilEnough, recommendedEvent, removesNothing } from "../lib/recommendationChoices.js"; // census-trust TV-2c
 
 /**
  * census-trust (wave 5, 2026-10-17) — GET /api/events/:id/reviews reads its
@@ -8203,3 +8206,60 @@ function isOver(e: any, at: number): boolean {
 /** For the host or a helper. It is the same for a block, an age or a missing check, so that it tells nothing about the person. */
 const approvalRefusal = (refused: EligibilityFail) => refused.unavailable
   ? "We could not check whether this person can join. Please try again." : "This request cannot be approved, because this person cannot join the event.";
+
+/** Takes the events out of a browse list that the person's Compass choices leave out. One they answered, wait for or saved is theirs and stays. */
+async function leaveOutUnchosen(sc: NonNullable<ReturnType<typeof getServiceClient>>, userId: string, events: any[], answers: Record<string, string> = {}): Promise<void> {
+  const choices = await choicesForRecommendations(sc, userId);
+  if (removesNothing(choices) || events.length === 0) return;
+  const theirs = await eventsOfTheirs(sc, userId, events.map((event) => event.id));
+  for (const [id, answer] of Object.entries(answers)) if (answer && answer !== "cant_go") theirs.add(id);
+  const kept = await keepRecommendations(sc, userId, events, (event) => ({ ...recommendedEvent(event), theirs: theirs.has(event.id) }), { choices });
+  events.splice(0, events.length, ...kept);
+}
+
+/** Of these events the ones the person answered, waits for or saved. What cannot be read is not theirs. */
+async function eventsOfTheirs(sc: NonNullable<ReturnType<typeof getServiceClient>>, userId: string, ids: string[]): Promise<Set<string>> {
+  const [answered, waiting, saved, lists] = await Promise.all([
+    sc.from("event_rsvps").select("event_id").eq("user_id", userId).in("status", ["going", "maybe", "interested"]).in("event_id", ids),
+    sc.from("event_waitlist").select("event_id").eq("user_id", userId).in("event_id", ids),
+    sc.from("event_saves").select("event_id").eq("user_id", userId).in("event_id", ids),
+    sc.from("collections").select("id").eq("owner_id", userId),
+  ]);
+  const mine = lists.error ? [] : (lists.data ?? []).map((list: any) => String(list.id));
+  const { data: collected, error } = await sc.from("collection_items").select("entity_id")
+    .eq("entity_type", "event").in("collection_id", mine).in("entity_id", mine.length === 0 ? [] : ids);
+  return new Set([
+    ...[answered, waiting, saved].flatMap((read) => (read.error ? [] : (read.data ?? []).map((row: any) => String(row.event_id)))),
+    ...(error ? [] : (collected ?? []).map((row: any) => String(row.entity_id))),
+  ]);
+}
+
+/**
+ * A page of a browse list. The page is cut out of what this person may see and
+ * did not leave out in their Compass choices, from the start of the list each
+ * time, so that it is full while there is more and the next one goes on exactly
+ * where it ended. The app takes a page that is not full as the end of the list.
+ */
+async function viewableEventPage(
+  req: import("express").Request, res: import("express").Response, sc: NonNullable<ReturnType<typeof getServiceClient>>, user: { id: string },
+  browse: () => any, offset: number, limit: number,
+): Promise<{ data: any[] | null; error: any } | "answered"> {
+  const read = await readUntilEnough<any>((from, to) => browse().range(from, to), async (rows) => {
+    await leaveOutUnchosen(sc, user.id, rows);
+    if (rows.length === 0) return rows;
+    const blocks = await readBlockExclusions(sc, user.id, { among: [...new Set(rows.map((e) => e.host_id as string))].filter(Boolean) }); // no missing host among the ids: the database would refuse the whole read
+    if (!blocks.ok) throw new EventAccessUnavailableError("blocks", blocks.reason);
+    return await filterEventCards(req, res, sc, user, rows, undefined, blocks, true) ?? null;
+  }, { enough: offset + limit, window: 200, most: 2_000 });
+  if (!read.data && !read.error) return "answered";
+  return { data: read.data && read.data.slice(offset, offset + limit), error: read.error };
+}
+
+/** Which of these events the person goes to, or may go to, in one read. */
+async function comingAnswers(sc: NonNullable<ReturnType<typeof getServiceClient>>, userId: string, events: any[]): Promise<Record<string, string>> {
+  if (events.length === 0) return {};
+  const { data, error } = await sc.from("event_rsvps").select("event_id, status").eq("user_id", userId)
+    .in("event_id", events.map((event) => event.id)).in("status", ["going", "maybe"]);
+  if (error) throw new EventAccessUnavailableError("event_rsvps", error);
+  return Object.fromEntries((data ?? []).map((row: any) => [row.event_id, row.status]));
+}

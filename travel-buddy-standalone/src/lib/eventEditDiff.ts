@@ -12,7 +12,7 @@
 
 /** Optional details a host can empty in the edit form; PATCH takes null for each. */
 const CLEARABLE_ON_EDIT = new Set([
-  'description', 'locationName', 'city', 'country', 'category', 'coverUrl',
+  'description', 'locationName', 'locationLat', 'locationLng', 'city', 'country', 'category', 'coverUrl',
   'maxAttendees', 'ageMin', 'ageMax', 'trustScoreMin',
 ]);
 

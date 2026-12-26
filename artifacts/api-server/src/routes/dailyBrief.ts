@@ -34,7 +34,7 @@ const briefLogger = rootLogger.child({ route: "dailyBrief" });
 import { requireUser, sendError, isAcceptedTripMember, TripAccessUnavailableError } from "../lib/http.js"; import { openMeetups, readMeetupTripPeople } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js";
 import { resolveContext } from "../lib/privacyResolver.js";
 import {
-  buildDailyBrief, possibleDays,
+  buildDailyBrief, possibleDays, unplannedDaysAhead,
   type RawRecommendation,
   type UpcomingMeetup24h,
   type BriefType,
@@ -45,7 +45,7 @@ import { getLocalContext, type LocalContext } from "../lib/localContext.js";
 import { getEventsNearDestination, type EventsContext } from "../lib/eventsCache.js";
 import { withholdPrivatePlanItems, withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, planItemVisibility } from "../domain/trips/policies/privateAnchorAccess.js";
 import { planItemAccessFor } from "../server/trips/privateAnchorShares.js";
-import { getServiceClient } from "../lib/supabase.js"; import { withPlanTimes } from "../server/trips/planItemTimes.js"; import { inPlanOrder } from "../domain/trips/services/PlanItemTime.js";
+import { getServiceClient } from "../lib/supabase.js"; import { withPlanTimes } from "../server/trips/planItemTimes.js"; import { inPlanOrder } from "../domain/trips/services/PlanItemTime.js"; import { isSomebodyElsesLayover } from "../domain/trips/policies/layoverInPlan.js";
 import { createHash } from "node:crypto";
 
 /**
@@ -191,7 +191,7 @@ async function invalidateStoredBrief(
 /* ── Preference profile ─────────────────────────────────────────────────── */
 
 async function getPreferenceProfile(client: any, userId: string) {
-  const [prefRes, profileRes] = await Promise.all([
+  const [prefRes, profileRes, choices] = await Promise.all([
     client
       .from("user_preference_profiles")
       .select("explicit_preferences_json,inferred_preferences_json,updated_at")
@@ -201,7 +201,7 @@ async function getPreferenceProfile(client: any, userId: string) {
       .from("profiles")
       .select("spoken_languages,default_language,travel_styles,travel_pace,budget_style,travel_group_style,looking_for,comfort_level,availability_tags,planning_style")
       .eq("id", userId)
-      .maybeSingle(),
+      .maybeSingle(), choicesForRecommendations(getServiceClient() ?? client, userId),
   ]);
 
   const explicit = (() => {
@@ -216,7 +216,7 @@ async function getPreferenceProfile(client: any, userId: string) {
   const p = profileRes.data;
   if (p) {
     if (p.travel_pace) explicit.pace = p.travel_pace;
-    if (p.travel_styles?.length) explicit.travelStyles = p.travel_styles;
+    const styles = travelStylesInUse(p.travel_styles, choices); if (styles.length) explicit.travelStyles = styles;
     if (p.budget_style) explicit.budgetStyle = p.budget_style;
     if (p.travel_group_style?.length) explicit.groupStyle = p.travel_group_style.join(", ");
     if (p.looking_for?.length) explicit.lookingFor = p.looking_for;
@@ -683,7 +683,7 @@ export async function fetchBriefData(client: any, tripId: string, viewerId?: str
       countByMeetup.set(id, (countByMeetup.get(id) ?? 0) + 1);
     }
   }
-  const planItems = withholdDecidedPlanItems(inPlanOrder(await withPlanTimes(getServiceClient() ?? client, tripId, (planResult.data ?? []) as any[])), viewerId && getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId ?? "")); if (!planItems) throw new TripAccessUnavailableError("trip_plan_items", "the hidden gems of the plan are unreadable"); // census-trips §81
+  const stored = ((planResult.data ?? []) as any[]).filter((row) => !isSomebodyElsesLayover(row, viewerId ?? "")); /* census-trips TR425: it is no part of this person's day */ const planItems = withholdDecidedPlanItems(inPlanOrder(await withPlanTimes(getServiceClient() ?? client, tripId, stored)), viewerId && getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId ?? "")); if (!planItems) throw new TripAccessUnavailableError("trip_plan_items", "the hidden gems of the plan are unreadable"); // census-trips §81
   return {
     planItems,
     meetups: meetups.map((m: any) => ({ ...m, attendee_count: countByMeetup.get(m.id) ?? 0 })),
@@ -691,25 +691,6 @@ export async function fetchBriefData(client: any, tripId: string, viewerId?: str
 }
 
 /* ── Gap-day computation ─────────────────────────────────────────────────── */
-
-function computeTripGapDays(
-  tripStartDate: string | null,
-  tripEndDate: string | null,
-  daysWithItems: Set<string>,
-  today: string,
-): string[] {
-  if (!tripStartDate || !tripEndDate) return [];
-  const start  = new Date(tripStartDate + "T00:00:00Z");
-  const end    = new Date(tripEndDate   + "T00:00:00Z");
-  const gaps: string[] = [];
-  const cursor = new Date(start);
-  while (cursor <= end && gaps.length < 5) {
-    const isoDate = cursor.toISOString().slice(0, 10);
-    if (isoDate !== today && !daysWithItems.has(isoDate)) gaps.push(isoDate);
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-  }
-  return gaps;
-}
 
 /* ── Build brief context ─────────────────────────────────────────────────── */
 
@@ -790,7 +771,7 @@ async function buildBriefContext(
   for (const item of planItems) {
     for (const day of possibleDays(item)) daysWithItems.add(day);
   }
-  const gapDays = computeTripGapDays(activeTrip.startDate, activeTrip.endDate, daysWithItems, date);
+  const gapDays = unplannedDaysAhead(daysWithItems, activeTrip.startDate, activeTrip.endDate, date);
   const recommendations = generateTripContextRecommendations(
     preferenceProfile, destination, gapDays, weatherContext, localContext, eventsContext,
   );
@@ -827,12 +808,12 @@ async function getLastModifiedTs(client: any, tripId: string, viewerId: string):
   const [planItemRow, rsvpRow] = await Promise.all([
     client
       .from("trip_plan_items")
-      .select("id, updated_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+      .select("id, updated_at, source_type, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
       .eq("trip_id", tripId)
       .is("removed_at", null)
       .order("updated_at", { ascending: false })
       .limit(200)
-      .then(async (r: any) => withholdPrivatePlanItems((r.data ?? []) as any[], getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId, "unread"))[0] ?? null),
+      .then(async (r: any) => withholdPrivatePlanItems(((r.data ?? []) as any[]).filter((row) => !isSomebodyElsesLayover(row, viewerId)), getServiceClient() ? await planItemAccessFor(getServiceClient()!, tripId, viewerId) : ownerOnlyAccess(viewerId, "unread"))[0] ?? null),
     meetupIds.length > 0
       ? client
           .from("meetup_invites")
@@ -1081,7 +1062,7 @@ export default router;
  * ===========================================================================
  */
 async function applyDismissals(client: any, userId: string, date: string, brief: any): Promise<any> {
-  const suggestions: any[] = Array.isArray(brief?.suggestions) ? brief.suggestions : [];
+  const suggestions: any[] = await keepRecommendations(getServiceClient() ?? client, userId, Array.isArray(brief?.suggestions) ? brief.suggestions : [], (one: any) => ({ kind: "place", labels: [one?.category], title: one?.title, budgetStyle: budgetStyleOf(one?.priceLevel) })); brief = { ...brief, suggestions }; // on every serve: a stored brief is older than a choice made today
   const ids = suggestions.map((s) => s?.id).filter((id): id is string => typeof id === "string");
   if (ids.length === 0) return { ...brief, dismissalsApplied: true };
   const dayStart = `${date}T00:00:00.000Z`;
@@ -1106,6 +1087,9 @@ async function applyDismissals(client: any, userId: string, date: string, brief:
     return { ...brief, dismissalsApplied: false };
   }
 }
+
+import { travelStylesInUse } from "../lib/compassChoices.js";
+import { budgetStyleOf, choicesForRecommendations, keepRecommendations } from "../lib/recommendationChoices.js";
 
 /** The trip's meetups this person may open (lib/meetupTripAccess.ts), as the brief shows them. Without a viewer: those open to the whole trip. */
 async function meetupsOpenTo(client: any, viewerId: string | null | undefined, rows: any[]): Promise<any[]> {

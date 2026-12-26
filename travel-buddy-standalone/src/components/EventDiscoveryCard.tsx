@@ -6,6 +6,8 @@
  * privacy badge, age requirement chip, attendee count + capacity/waitlist,
  * price/free chip, join/request/save/add-to-trip CTA matrix.
  */
+import { HideCardMenu } from './compass/HideCardMenu.tsx';
+import { fromEvent } from '../services/hiddenChoices.ts';
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { CachedImage, withStorageParams } from './CachedImage.tsx';
@@ -17,6 +19,7 @@ import {
 } from 'lucide-react-native';
 import { Avatar } from './ui.tsx';
 import { color, space, radius, type as t, shadow } from '../theme/tokens.ts';
+import { eventWhen } from '../lib/eventDateTime.ts';
 import { ImageSourceBadge } from './visuals/ImageSourceBadge.tsx';
 import { usePlaceImage } from '../hooks/usePlaceImage.ts';
 import type { EventListItem, EventRsvpStatus } from '../services/events.ts';
@@ -82,14 +85,6 @@ const RSVP_LABELS: Record<EventRsvpStatus, string> = {
   cant_go:   "Can't go ❌",
 };
 
-function formatDate(iso: string | null): string {
-  if (!iso) return 'Date TBD';
-  const d = new Date(iso);
-  return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
-    + ' · '
-    + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
 export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSaved, onToggleSave }: Props) {
   'use no memo'; const displayState = effectiveEventState(event.state, event.startsAt, event.endsAt);
   const stateColor = STATE_COLOR[displayState] ?? color.mute;
@@ -107,6 +102,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
   // has passed, so gating on it drops the CTA without touching the stored state.
   const isOpen = ['open', 'started'].includes(displayState);
   const isFull = event.state === 'full';
+  const hosting = event.isHost; // nobody answers their own invitation
   const isWaitlist = event.state === 'waitlist';
 
   // Centralised cover image provenance — consistent label, disclaimer, and accessibility text.
@@ -185,7 +181,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
         <View style={styles.badgeRow}>
           {event.category && (
             <View style={[styles.chip, { backgroundColor: catColor + '18' }]}>
-              <Text style={[styles.chipText, { color: catColor }]}>{event.category}</Text>
+              <Text style={[styles.chipText, { color: catColor }]}>{event.category.charAt(0).toUpperCase() + event.category.slice(1).replace(/_/g, ' ')}</Text>
             </View>
           )}
           {/* Privacy badge */}
@@ -219,7 +215,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
         {/* Row 3: date */}
         <View style={styles.metaRow}>
           <CalendarClock size={11} color={color.mute} />
-          <Text style={styles.meta} numberOfLines={1}>{formatDate(event.startsAt)}</Text>
+          <Text style={styles.meta} numberOfLines={2}>{eventWhen(event.startsAt, event.timezone)}</Text>
         </View>
 
         {/* Row 4: location — plain text, not a separate tap target. The
@@ -243,7 +239,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
             accessibilityRole="button"
             accessibilityLabel={onHostPress ? `View ${event.hostName ?? 'host'}'s profile` : `Open ${event.title}`}
           >
-            <Avatar uri={event.hostAvatarUrl ?? ''} size={16} />
+            <Avatar uri={event.hostAvatarUrl ?? ''} user={{ name: event.hostName, handle: event.hostHandle }} size={16} />
             <Text style={styles.hostName} numberOfLines={1}>
               {primaryIdentityText({ name: event.hostName, handle: event.hostHandle })}
             </Text>
@@ -255,10 +251,10 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
 
         {/* Row 6: footer — attendance + price + CTA */}
         <View style={styles.footRow}>
-          <View style={styles.metaRow}>
+          <View style={styles.footMeta}>
             <Users size={11} color={color.mute} />
-            <Text style={styles.meta}>
-              {event.goingCount} going{event.maxAttendees ? `/${event.maxAttendees}` : ''}
+            <Text style={styles.footMetaText}>
+              {event.maxAttendees ? `${event.goingCount}/${event.maxAttendees}` : event.goingCount} going
               {event.waitlistCount > 0 ? ` · ${event.waitlistCount} waiting` : ''}
             </Text>
           </View>
@@ -274,8 +270,10 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
             </View>
           )}
 
+          <HideCardMenu card={fromEvent(event)} label={`Hide or mute from ${event.title}`} />
           {/* CTA button */}
-          {isOpen && !event.myRsvp && onRsvp && (
+          {hosting && <Text style={[styles.footMetaText, { fontWeight: '700' }]}>You host this</Text>}
+          {!hosting && isOpen && !event.myRsvp && onRsvp && (
             <Pressable
               style={styles.rsvpBtn}
               onPress={(e) => { e.stopPropagation?.(); onRsvp('going'); }}
@@ -285,13 +283,13 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
               <Text style={styles.rsvpBtnText}>RSVP</Text>
             </Pressable>
           )}
-          {isOpen && event.myRsvp && (
+          {!hosting && isOpen && event.myRsvp && (
             <Pressable style={styles.rsvpDone} onPress={onPress} accessibilityRole="button">
               <Text style={styles.rsvpDoneText}>{RSVP_LABELS[event.myRsvp]}</Text>
               <ChevronRight size={11} color={color.signal} />
             </Pressable>
           )}
-          {(isFull || isWaitlist) && !event.myRsvp && (
+          {!hosting && (isFull || isWaitlist) && !event.myRsvp && (
             <View style={styles.waitlistChip}>
               <Text style={styles.waitlistChipText}>Waitlist</Text>
             </View>
@@ -320,7 +318,7 @@ const styles = StyleSheet.create({
   chipOutline:      { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 5, paddingVertical: 2, borderRadius: radius.pill, borderWidth: 1, borderColor: color.faint },
   chipOutlineText:  { fontSize: 9, color: color.mute, fontWeight: '600' },
   metaRow:          { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  meta:             { ...t.small, color: color.mute, flex: 1 },
+  meta:             { ...t.small, color: color.mute, flex: 1 }, footMeta: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }, footMetaText: { ...t.small, color: color.mute, flexShrink: 1 },
   hostRow:          { flexDirection: 'row', alignItems: 'center', gap: 5 },
   hostName:         { ...t.small, color: color.mute, flex: 1 },
   footRow:          { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 2 },

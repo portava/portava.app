@@ -3,6 +3,7 @@ import { readRoamDraft, saveRoamDraft } from "../../services/roamRecovery.ts";
 import { router } from "expo-router";
 import { InterruptedRoamActions } from "../roam/InterruptedRoamActions.tsx";
 import { HoldNotice, partyState } from "../roam/HoldNotice.tsx";
+import { receiptMessage } from "../roam/receiptWords.ts";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -13,8 +14,9 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useSession } from "../../context/SessionContext.tsx";
+import { useSession } from "../../context/SessionContext.tsx"; import { errorCopy } from "../../lib/errorCopy.ts";
 import { uuid } from "expo-modules-core";
+import { MinutesInput, WhenInput } from "../trips/shared/PlainInputs.tsx";
 import {
   actOnOuting,
   createOuting,
@@ -31,6 +33,7 @@ import {
   typography,
   type as typeStyle,
 } from "../../theme/tokens.ts";
+import { dayTime } from "../../lib/dateTime/dayTime.ts";
 
 export function Button({
   label,
@@ -146,7 +149,7 @@ const dateLabels = {
   decisionUntil: "Host decisions close",
   meetUntil: "Meeting deadline",
 };
-const display = (time: string | number) => new Date(time).toLocaleString();
+const display = (time: string | number) => dayTime(time);
 
 const scheduleDraft = z.object({
   form: z.object({
@@ -261,7 +264,7 @@ export function Schedule({
       Date.parse(times.endsAt) <= Date.now()
     ) {
       setError(
-        "Enter a meeting, positive guest capacity and hold durations, and ordered dates with a time zone.",
+        "Fill in the meeting point, the guest places, both numbers of minutes and every time. The end is the latest of the times, and requests close before the host's decisions do.",
       );
       return;
     }
@@ -290,15 +293,13 @@ export function Schedule({
         set={(capacity) => setForm({ ...form, capacity })}
         number
       />
-      <Input
-        label="Waitlist offer hold (seconds)"
-        number
+      <MinutesInput
+        label="Minutes a freed place is held for the next in line"
         value={form.holdSeconds}
         set={(holdSeconds) => setForm({ ...form, holdSeconds })}
       />
-      <Input
-        label="Changed meeting hold (seconds)"
-        number
+      <MinutesInput
+        label="Minutes guests have to confirm a changed meeting"
         value={form.reconfirmSeconds}
         set={(reconfirmSeconds) => setForm({ ...form, reconfirmSeconds })}
       />
@@ -334,16 +335,13 @@ export function Schedule({
           }
         />
       ))}
-      <Text style={s.body}>
-        Use a date and time with its UTC offset, for example
-        2027-01-20T14:00-05:00.
-      </Text>
       {(Object.keys(dateLabels) as Array<keyof typeof dateLabels>).map((k) => (
-        <Input
+        <WhenInput
           key={k}
           label={dateLabels[k]}
           value={form[k]}
-          set={(v) => setForm({ ...form, [k]: v })}
+          set={(v) => setForm((now) => ({ ...now, [k]: v }))}
+          testID={`outing-${k}`}
         />
       ))}
       {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
@@ -366,38 +364,6 @@ export function Schedule({
     </View>
   );
 }
-
-const receiptMessage: Record<string, string> = {
-  moved: "The meeting was updated.",
-  ended: "The outing has ended.",
-  invalid_meeting_time: "Choose a future meeting deadline within the outing.",
-  checked_in: "Your party checked in.",
-  started: "The outing started.",
-  paused: "Admissions are paused.",
-  open: "Admissions are open.",
-  waitlist_enabled: "New waitlist requests are open.",
-  waitlist_disabled: "New waitlist requests are closed.",
-  pending: "The host received the party request.",
-  approved: "The approval was recorded.",
-  withdrawn: "The withdrawal was recorded.",
-  waitlisted: "The party joined the waitlist.",
-  held: "The places are held until the offer expires.",
-  waitlist:
-    "There are too few places for this party. You can join the waitlist.",
-  request: "Places are available. You can request them now.",
-  full: "There are too few places for the whole party.",
-  party_mismatch: "The party size changed. Review the current request.",
-  request_changed: "This request changed. Review its current state.",
-  refresh_checkpoint: "The meeting changed. Review the new meeting point.",
-  traveler_must_confirm_change:
-    "The traveler must accept the changed meeting first.",
-  approval_closed: "Approval is closed for this request.",
-  joining_closed: "The outing is closed to new requests.",
-  no_active_change: "The meeting confirmation window has closed.",
-  active_parties: "This outing still has active parties.",
-  unpublished: "The outing was removed from public Live Plans.",
-  cohost_removed: "Cohost approval access has been removed.",
-};
 
 function HostMeetingControls({
   row,
@@ -441,10 +407,11 @@ function HostMeetingControls({
       {mode === "move" ? (
         <>
           <Input label="New meeting point" value={meeting} set={setMeeting} />
-          <Input
-            label="Meeting deadline with UTC offset"
+          <WhenInput
+            label="Meet by"
             value={until}
             set={setUntil}
+            testID="outing-move-until"
           />
           <Text style={s.body}>
             Approved guests will need to reconfirm. Checked-in guests keep their
@@ -484,6 +451,136 @@ function HostMeetingControls({
   );
 }
 
+/** Until when a party can answer: an offer of places ends early when the outing's own times do. */
+const partyDeadline = ({ mine, ...row }: RoamOuting) =>
+  mine?.state === "held" && mine.checkpoint === row.checkpoint
+    ? Math.min(
+        Date.parse(mine.deadline),
+        Date.parse(row.decisionUntil),
+        Date.parse(row.meetUntil),
+        Date.parse(row.endsAt),
+      )
+    : Date.parse(mine?.deadline ?? "");
+
+/** What a guest can do at an outing: ask for places, answer a changed meeting or an offer, check in, withdraw. */
+export function GuestSteps({
+  row,
+  submit,
+  busy,
+  allowNewRequest = true,
+  withdraw = true,
+}: {
+  row: RoamOuting;
+  submit: (row: RoamOuting, cmd: SeatCommand) => void;
+  busy: boolean;
+  allowNewRequest?: boolean;
+  /** Off where the page shows its own way to withdraw. */
+  withdraw?: boolean;
+}) {
+  "use no memo"; const [size, setSize] = useState("1");
+  const qty = Number(size),
+    valid = Number.isSafeInteger(qty) && qty > 0 && qty <= row.capacity,
+    mine = row.mine;
+  const current =
+    mine && !["expired", "withdrawn", "ended", "closed"].includes(mine.state);
+  const responseDeadline = partyDeadline(row);
+  const apply = (label: string, cmd: SeatCommand, disabled = false) => (
+    <Button
+      label={label}
+      disabled={busy || disabled}
+      run={() => submit(row, cmd)}
+    />
+  );
+  return (
+    <>
+      {current &&
+        mine.state === "approved" &&
+        !mine.heldUntil &&
+        row.started &&
+        Date.now() < Date.parse(row.meetUntil) &&
+        apply("Check in party", {
+          action: "checkin",
+          requestId: mine.requestId,
+        })}
+      {row.active && !row.host && (
+        <>
+          {row.canRequest &&
+            ((allowNewRequest && !current) || mine?.state === "pending") && (
+              <Input label="Party size" number value={size} set={setSize} />
+            )}
+          {row.canRequest &&
+            allowNewRequest &&
+            !current &&
+            apply(
+              qty <= row.remaining
+                ? "Request places"
+                : row.waitlistEnabled
+                  ? "Join waitlist"
+                  : "Full for this party",
+              {
+                action: qty <= row.remaining ? "request" : "waitlist",
+                party: qty,
+              },
+              !valid || (qty > row.remaining && !row.waitlistEnabled),
+            )}
+          {current &&
+            mine.state !== "checked_in" &&
+            mine.checkpoint !== row.checkpoint && (
+              <DeadlineButton
+                label="Accept changed meeting"
+                closedLabel="Meeting confirmation expired"
+                until={responseDeadline}
+                busy={busy}
+                run={() =>
+                  submit(row, {
+                    action: "accept_move",
+                    requestId: mine.requestId,
+                  })
+                }
+              />
+            )}
+          {current &&
+            mine.checkpoint === row.checkpoint &&
+            mine.state === "pending" &&
+            row.canRequest &&
+            apply(
+              "Change pending party size",
+              {
+                action: "resize",
+                party: qty,
+                expectedParty: mine.party,
+                requestId: mine.requestId,
+              },
+              !valid || qty === mine.party,
+            )}
+          {current &&
+            mine.checkpoint === row.checkpoint &&
+            mine.state === "held" && (
+              <DeadlineButton
+                label={`Take offer for ${mine.party}`}
+                closedLabel="Seat hold expired"
+                until={responseDeadline}
+                busy={busy}
+                run={() =>
+                  submit(row, {
+                    action: "take_offer",
+                    party: mine.party,
+                    requestId: mine.requestId,
+                  })
+                }
+              />
+            )}
+          {withdraw && current &&
+            apply("Withdraw party", {
+              action: "withdraw",
+              requestId: mine.requestId,
+            })}
+        </>
+      )}
+    </>
+  );
+}
+
 export function Outing({
   allowNewRequest = true,
   row,
@@ -495,21 +592,8 @@ export function Outing({
   submit: (row: RoamOuting, cmd: SeatCommand) => void;
   busy: boolean;
 }) {
-  "use no memo"; const [size, setSize] = useState("1");
-  const qty = Number(size),
-    valid = Number.isSafeInteger(qty) && qty > 0 && qty <= row.capacity,
-    mine = row.mine;
-  const current =
-    mine && !["expired", "withdrawn", "ended", "closed"].includes(mine.state);
-  const responseDeadline =
-    mine?.state === "held" && mine.checkpoint === row.checkpoint
-      ? Math.min(
-          Date.parse(mine.deadline),
-          Date.parse(row.decisionUntil),
-          Date.parse(row.meetUntil),
-          Date.parse(row.endsAt),
-        )
-      : Date.parse(mine?.deadline ?? "");
+  "use no memo"; const mine = row.mine;
+  const responseDeadline = partyDeadline(row);
   const apply = (label: string, cmd: SeatCommand, disabled = false) => (
     <Button
       label={label}
@@ -530,8 +614,7 @@ export function Outing({
       <Text style={s.body}>
         {row.active
           ? `${row.remaining} of ${row.capacity} guest places available`
-          : "Outing ended"}{" "}
-        · Meeting revision {row.checkpoint}
+          : "Outing ended"}
       </Text>
       {row.active && (
         <Text style={s.body}>
@@ -601,15 +684,6 @@ export function Outing({
           )}
         </View>
       )}
-      {current &&
-        mine.state === "approved" &&
-        !mine.heldUntil &&
-        row.started &&
-        Date.now() < Date.parse(row.meetUntil) &&
-        apply("Check in party", {
-          action: "checkin",
-          requestId: mine.requestId,
-        })}
       {row.active &&
         row.cohosts?.map((id) => (
           <View key={id}>
@@ -633,88 +707,14 @@ export function Outing({
           for {mine.party}
         </Text>
       )}
-      {row.active && !row.host && (
-        <>
-          {row.canRequest &&
-            ((allowNewRequest && !current) || mine?.state === "pending") && (
-              <Input label="Party size" number value={size} set={setSize} />
-            )}
-          {row.canRequest &&
-            allowNewRequest &&
-            !current &&
-            apply(
-              qty <= row.remaining
-                ? "Request places"
-                : row.waitlistEnabled
-                  ? "Join waitlist"
-                  : "Full for this party",
-              {
-                action: qty <= row.remaining ? "request" : "waitlist",
-                party: qty,
-              },
-              !valid || (qty > row.remaining && !row.waitlistEnabled),
-            )}
-          {current &&
-            mine.state !== "checked_in" &&
-            mine.checkpoint !== row.checkpoint && (
-              <DeadlineButton
-                label="Accept changed meeting"
-                closedLabel="Meeting confirmation expired"
-                until={responseDeadline}
-                busy={busy}
-                run={() =>
-                  submit(row, {
-                    action: "accept_move",
-                    requestId: mine.requestId,
-                  })
-                }
-              />
-            )}
-          {current &&
-            mine.checkpoint === row.checkpoint &&
-            mine.state === "pending" &&
-            row.canRequest &&
-            apply(
-              "Change pending party size",
-              {
-                action: "resize",
-                party: qty,
-                expectedParty: mine.party,
-                requestId: mine.requestId,
-              },
-              !valid || qty === mine.party,
-            )}
-          {current &&
-            mine.checkpoint === row.checkpoint &&
-            mine.state === "held" && (
-              <DeadlineButton
-                label={`Take offer for ${mine.party}`}
-                closedLabel="Seat hold expired"
-                until={responseDeadline}
-                busy={busy}
-                run={() =>
-                  submit(row, {
-                    action: "take_offer",
-                    party: mine.party,
-                    requestId: mine.requestId,
-                  })
-                }
-              />
-            )}
-          {current &&
-            apply("Withdraw party", {
-              action: "withdraw",
-              requestId: mine.requestId,
-            })}
-        </>
-      )}
+      <GuestSteps row={row} submit={submit} busy={busy} allowNewRequest={allowNewRequest} />
       {row.queue?.map((q) => (
         <View key={q.requestId}>
           <Text style={s.body}>
             {q.bookerHandle
               ? "@" + q.bookerHandle
-              : "Request " + q.requestId.slice(0, 8)}{" "}
-            · {q.party} guests · {q.state}
+              : "A traveler"}{" "}
+            · {q.party} {q.party === 1 ? "guest" : "guests"} · {partyState(q)}
           </Text>
           {apply(
             q.state === "waitlisted"
@@ -778,7 +778,7 @@ function OutingsForMember({ momentId, canSchedule }: PanelProps) {
         setRows([]);
         setMembers([]);
         setMessage(
-          err instanceof Error ? err.message : "Refresh to check this outing.",
+          errorCopy(err, "Refresh to check this outing."),
         );
       }
     } finally {

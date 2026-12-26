@@ -25,6 +25,7 @@ import type { PlaceLivingResponse } from '../../../src/types/placeLiving.ts';
 import type { DiscoveryPlace } from '../../../src/services/discovery.ts';
 import { checkSaved } from '../../../src/services/collections.ts';
 import { getPlaceLiveStatus } from '../../../src/services/discovery.ts';
+import { savedPlacePath } from '../../../src/lib/savedPlaceDestination.ts';
 
 // ── Controllable mock state (must be `mock`-prefixed for jest hoisting) ────────
 
@@ -444,4 +445,53 @@ it('rechecks a community mention, retries on the same ID and never substitutes a
     expect(loadSavedPlaces).not.toHaveBeenCalled();
     expect(mockGetCanonicalPlace).not.toHaveBeenCalled();
   } finally { read.mockRestore(); }
+});
+
+describe('a saved place that the registry has no page for', () => {
+  const uuid = '44444444-4444-4444-8444-000000000003';
+  const saved = { key: uuid, placeId: 'node/42', collectionEntityId: uuid, title: 'Pier market', pending: false, city: 'Lima', country: 'Peru',
+    latitude: 0, longitude: -77, savedAt: null, sources: ['wishlist'] as ['wishlist'], listIds: ['global'], collectionIds: [] };
+  const inLibrary = (...places: Array<typeof saved & { savedPlaceKind?: 'hidden_gem' }>) =>
+    jest.mocked(loadSavedPlaces).mockReset().mockResolvedValue({ state: 'ready', unavailableSources: [], places });
+  beforeEach(() => {
+    mockGetCanonicalPlace.mockResolvedValue(null);
+    mockGetPlaceLiving.mockResolvedValue(null);
+    jest.mocked(getPlaceLiveStatus).mockClear();
+    jest.mocked(checkSaved).mockClear();
+  });
+
+  it.each([['a map place that the server knows', 'node/42'], ['a community place from Discovery', `db/${uuid}`], ['a community place from a collection', uuid]])(
+    'opens %s from the saved list', async (_what, placeId) => {
+      inLibrary({ ...saved, placeId }, { ...saved, key: 'node/7', placeId: 'node/7', title: 'Another place' });
+      const path = savedPlacePath(placeId, undefined, { ...saved, placeId })!;
+      expect(path).toBe(`/place/${uuid}`);
+      mockParams = { id: path.slice('/place/'.length) };
+      const view = await render(<PlaceDetailScreen />);
+      expect(await view.findByText('Pier market')).toBeTruthy();
+      expect(view.getByText('Lima, Peru')).toBeTruthy();
+      expect(view.queryByText('Place not available')).toBeNull();
+      // What somebody keeps for themselves is asked nowhere else.
+      expect(getPlaceLiveStatus).not.toHaveBeenCalled();
+      expect(checkSaved).not.toHaveBeenCalled();
+    });
+
+  it.each(['not in the list', 'gem', 'signed out'])('still says that a place is not available: %s', async scenario => {
+    if (scenario === 'not in the list') inLibrary({ ...saved, key: 'node/42' });
+    else inLibrary({ ...saved, savedPlaceKind: scenario === 'gem' ? 'hidden_gem' : undefined });
+    if (scenario === 'signed out') mockViewer = '';
+    mockParams = { id: uuid };
+    const view = await render(<PlaceDetailScreen />);
+    expect(await view.findByText('Place not available')).toBeTruthy();
+    expect(view.queryByText('Pier market')).toBeNull();
+    if (scenario === 'signed out') expect(loadSavedPlaces).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: shows the registry page where there is one, without reading the saved list', async () => {
+    inLibrary(saved);
+    mockGetCanonicalPlace.mockResolvedValue(makePlace({ id: uuid }));
+    mockParams = { id: uuid };
+    const view = await render(<PlaceDetailScreen />);
+    expect(await view.findByTestId('place-detail-report-btn')).toBeTruthy();
+    expect(loadSavedPlaces).not.toHaveBeenCalled();
+  });
 });

@@ -10,12 +10,12 @@ import React, { useState } from 'react';
 import {
   View, Text, Modal, Pressable, StyleSheet,
   TextInput, ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { X, MapPin, Globe, Users, Eye, Lock, Shield } from 'lucide-react-native';
 import type { PassportMemory, MemoryVisibility } from '../services/passportStamps.ts';
 import { acceptPassportSuggestion, dismissPassportSuggestion } from '../services/passportStamps.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 function verificationLabel(level: string): string {
   if (level === 'gps') return 'GPS verified';
@@ -51,7 +51,7 @@ interface Props {
 }
 
 export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted, onDismissed }: Props) {
-  const [editing, setEditing] = useState(false);
+  const insets = useSafeAreaInsets(); const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState('');
   const [visibility, setVisibility] = useState<MemoryVisibility>('private');
   const [saving, setSaving] = useState(false);
@@ -81,7 +81,7 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
       visibility,
     });
     setSaving(false);
-    if (!res.ok) { setError(res.message); return; }
+    if (!res.ok) { setError(errorCopy(res.message, 'The memory was not saved. Please try again.', UNCONFIRMED_CHANGE)); return; }
     onAccepted(suggestion.id);
     onClose();
   };
@@ -89,15 +89,17 @@ export function SuggestedMemoryModal({ suggestion, visible, onClose, onAccepted,
   const handleDismiss = async () => {
     if (!suggestion) return;
     setDismissing(true);
-    await dismissPassportSuggestion(suggestion.id);
+    setError('');
+    const res = await dismissPassportSuggestion(suggestion.id);
     setDismissing(false);
+    if (!res.ok) { setError(errorCopy(res.message, 'The suggestion was not dismissed. Please try again.', UNCONFIRMED_CHANGE)); return; }
     onDismissed(suggestion.id);
     onClose();
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <KeyboardSafeView>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
+      <KeyboardSafeView offset={insets.top}>
         <View style={s.header}>
           <View style={s.headerLeft}>
             <Shield size={18} color={color.signal} />
@@ -237,7 +239,7 @@ const s = StyleSheet.create({
   fieldSub: { ...t.small, color: color.mute, marginBottom: space.sm },
   input: {
     borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
-    padding: space.md, ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    padding: space.md, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
   },
   titleDisplay: {
     borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,

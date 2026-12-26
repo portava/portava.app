@@ -56,7 +56,7 @@ function makeClient(seed: Record<string, Row[]> = {}, callerUserId = ALICE) {
     circle_memberships: [],
     compass_user_preferences: [],
     user_hashtag_follows: [],
-    profiles: [],
+    profiles: [ALICE, BOB].map((id) => ({ id, account_status: "active" })),
     user_location_state: [],
     trips: [],
     trip_members: [],
@@ -877,6 +877,21 @@ describe("F. Compression cadence", () => {
     await compressConversationIfDue(client, ALICE, convId);
     assert.equal(counter(), 230);
   });
+
+  // No foreign key links a note to its person, so one that is saved after the deletion would stay for good.
+  for (const [meanwhile, change, saved] of [
+    ["the account was erased", (db: Record<string, Row[]>) => { db.profiles = []; }, []],
+    ["permanent deletion has started", (db: Record<string, Row[]>) => { db.profiles![0]!.account_status = "deactivated"; db.user_deletion_requests = [{ user_id: ALICE, status: "executing" }]; }, []],
+    ["an attempt to delete it has failed", (db: Record<string, Row[]>) => { db.profiles![0]!.account_status = "deactivated"; db.user_deletion_requests = [{ user_id: ALICE, status: "failed" }]; }, []],
+    ["the person only asked for the deletion", (db: Record<string, Row[]>) => { db.profiles![0]!.account_status = "deactivated"; db.user_deletion_requests = [{ user_id: ALICE, status: "pending" }]; }, ["Prefers vegan food"]],
+  ] as const) {
+    it(`the model answers when ${meanwhile}: ${saved.length} note(s) saved`, async () => {
+      const { client, convId } = conversation(8, 0);
+      _setTestOpenAI(makeOpenAIMock(() => { change(client._db); return [{ category: "food", content: "Prefers vegan food", scope: "long_term" }]; }));
+      await compressConversationIfDue(client, ALICE, convId);
+      assert.deepEqual(client._db.compass_memories.map((m: Row) => m.content), saved);
+    });
+  }
 
   it("a slower run does not move the counter back over a newer one", async () => {
     const { client, convId, counter } = conversation(8, 0);

@@ -13,7 +13,7 @@
 import {
   clockNote, knownInstant, offsetIn, shownDigits, storedInstant, typedInstant, typedZone, wallOf, type HourZone, type PlanTimeKind, type PlanWhen,
 } from './planTime.ts';
-import { meetupWallTime, meetupWallUtc, usableZone } from './meetupTime.ts';
+import { meetupWallTime, meetupWallUtc, usableZone, zoneWords } from './meetupTime.ts';
 
 const HOUR = 3_600_000;
 /** The text the server can compare with a stored time (readTimeText in its PlanItemTime.ts). */
@@ -168,7 +168,7 @@ export function hourZone(wall: string, clocks: Clocks): HourZone {
   const known = [...clocks].filter((zone): zone is string => zone !== null);
   if (known.length === 0) return clocks.size ? UNKNOWN : UNPLACED;
   if (!clocks.has(null) && new Set(known.map((zone) => typedInstant(wall, zone))).size === 1) return { zone: known[0] };
-  const named = [...known.map((zone) => `${zone.split('/').pop()!.replace(/_/g, ' ')} time`), ...(clocks.has(null) ? ['the time of a place whose time zone we do not know'] : [])];
+  const named = [...known.map((zone) => zoneWords(zone)), ...(clocks.has(null) ? ['the time of a place whose time zone we do not know'] : [])];
   return { zone: null, either: `${named.slice(0, -1).join(', ')} or ${named[named.length - 1]}` };
 }
 

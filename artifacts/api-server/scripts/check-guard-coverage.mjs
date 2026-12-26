@@ -34,7 +34,7 @@
 // to production. Nothing stops it. The exemption is a statement that CI never
 // invokes it, so CI cannot be the thing that points it at production — it says
 // nothing whatsoever about a human running it from a laptop with a production
-// .env, which is exactly how most of the seed and backfill tooling below is
+// .env, which is exactly how most of the backfill and repair tooling below is
 // normally run and exactly how it would destroy production data.
 //
 // The rule for CI is absolute and is enforced below: anything on the CI surface
@@ -90,7 +90,7 @@ const GUARD_MACHINERY = new Set([
   READONLY_GUARD_REL,
   POLICY_REL,
   'src/lib/ciSupabaseGuard.d.mts',
-  'src/lib/ciProdReadOnlyAuditGuard.d.mts',
+  'src/lib/ciProdReadOnlyAuditGuard.d.mts', 'src/lib/localTarget.mjs',
 ]);
 
 /** Only these two may import the policy module. Everything else uses a door. */
@@ -196,8 +196,8 @@ const GUARD_IMPORT_RE = /^[ \t]*import[ \t]+["'][^"']*ciSupabaseGuard\.mjs["'][ 
 /** The same, for the read-only audit front door. */
 const READONLY_GUARD_IMPORT_RE =
   /^[ \t]*import[ \t]+["'][^"']*ciProdReadOnlyAuditGuard\.mjs["'][ \t]*;?[ \t]*$/m;
-/** Either door, for the "is this file guarded at all" question. */
-const EITHER_GUARD_IMPORT_RE = /ciSupabaseGuard\.mjs|ciProdReadOnlyAuditGuard\.mjs/;
+/** Any guard, for the "is it the first import" question. */
+const ANY_GUARD_IMPORT_RE = /ciSupabaseGuard\.mjs|ciProdReadOnlyAuditGuard\.mjs|localTargetGuard\.mjs/;
 /**
  * Any reference to the policy module in a module specifier. Deliberately looser
  * than the two above — it matches a quoted path anywhere, so a multi-line
@@ -517,6 +517,17 @@ const READ_ONLY_AUDIT_ENTRY_POINTS = [
       'satisfies. It was deleted when this entry was added; do not reintroduce it beside the front door.',
   },
 ];
+
+// ─────────────────────────────────────────────────────────────────────────────
+// THE LOCAL-ONLY GUARD, for scripts that write test data.
+//
+// It knows nothing of the CI project: it refuses every database and every API
+// server that is not on this machine, whoever runs the script and wherever. So
+// a file that imports it is covered, on the CI surface too. A script that drops
+// it is on no list here and fails below like any other unguarded file.
+// ─────────────────────────────────────────────────────────────────────────────
+const LOCAL_GUARD_REL = 'src/lib/localTargetGuard.mjs';
+const LOCAL_GUARD_IMPORT_RE = /^[ \t]*import[ \t]+["'][^"']*localTargetGuard\.mjs["'][ \t]*;?[ \t]*$/m;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // RUNTIME TARGET GATES — a THIRD form of coverage, and the narrowest.
@@ -937,10 +948,11 @@ const EXEMPT = [
   // So a file naming SUPABASE_SERVICE_ROLE_KEY inside a string is still
   // REACHABLE here, and still has to be judged by a human.
 
-  // ── Manual seed / backfill / ops tooling. CI invokes none of it. ──────────
+  // ── Manual backfill / repair / ops tooling. CI invokes none of it. ────────
   //
   // Each of these is run by a human, by hand, against whatever project their
   // .env happens to name. THAT IS THE RISK, AND IT IS NOT MITIGATED HERE.
+  // (Scripts that only write test data are not here: LOCAL_GUARD_REL refuses.)
   // These are exactly the scripts that would do the most damage pointed at
   // production, and the reason they are exempt is narrow: CI cannot point them
   // anywhere, because CI never runs them. Wiring any of them into a workflow
@@ -956,19 +968,9 @@ const EXEMPT = [
     ['src/scripts/fix-demo-stamps.ts', 'manual repair of demo stamp rows'],
     ['src/scripts/landmarkDedupSweep.ts', 'manual deduplication sweep over landmarks'],
     ['src/scripts/reconcileStampCatalog.ts', 'manual reconciliation of the stamp catalog'],
-    ['src/scripts/seed-demo-buddies.ts', 'seeds demo buddy accounts'],
-    ['src/scripts/seed-demo-city-events.ts', 'seeds demo city events'],
-    ['src/scripts/seed-demo-profile.ts', 'seeds a demo profile'],
-    ['src/scripts/seed-demo-social.ts', 'seeds demo social graph rows'],
     ['src/scripts/seed-portava-account.ts', 'seeds the official Portava account'],
-    ['src/scripts/seed-test-media.ts', 'seeds test media objects'],
     ['src/scripts/set-media-buckets-private.ts', 'flips storage buckets to private'],
     ['src/scripts/stamp-smoke-check.ts', 'manual smoke check over stamp generation'],
-    ['src/scripts/verify-approval-and-reconcile.ts', 'manual verification of approval/reconcile flow'],
-    ['src/scripts/verify-buddy-live.ts', 'manual verification of live buddy data'],
-    ['src/scripts/verify-demo-profile.ts', 'manual verification of the seeded demo profile'],
-    ['src/scripts/verify-events-discovery.ts', 'manual verification of event discovery data'],
-    ['src/scripts/verifyModerationFkE2E.ts', 'manual end-to-end verification of moderation foreign keys'],
   ].map(([file, what]) => ({
     file,
     reason:
@@ -997,13 +999,6 @@ const EXEMPT = [
       'is a property of the file. If this is ever wired into a workflow the import to add is ' +
       'src/lib/ciSupabaseGuard.mjs as the first import, and it must never appear in ' +
       'READ_ONLY_AUDIT_ENTRY_POINTS.',
-  },
-  {
-    file: 'src/test/smoke-live.ts',
-    reason:
-      'Hand-run live smoke script under src/test/. It is not a *.test.ts, so no test runner picks it up, and ' +
-      'no package script names it — src/test/ is skipped wholesale by the node test runner config. EXEMPTION ' +
-      'MEANS UNGUARDED, NOT SAFE: it constructs a real client from the ambient environment when a human runs it.',
   },
 
   // ── Unit tests CI DOES run, exempt only because CI pins the target. ───────
@@ -1185,6 +1180,19 @@ const EXEMPT = [
       'exemption is void and this file must import the guard.',
   },
 
+  {
+    file: 'src/test/db/guardedLiveSuites.http.db.test.ts',
+    reason:
+      'Registered database test that asks the questions of four CI-project suites of the local database. It builds ' +
+      'the REAL @supabase/supabase-js client against a PostgREST binary it spawns ITSELF (TRIPS_LOCAL_POSTGREST), ' +
+      'bound to 127.0.0.1 on a port it probes, serving LOCAL_DB_URL, which pressedPostgresServer refuses unless ' +
+      'the host is loopback. The origin is built in the file and never read from the environment, and the tokens ' +
+      'are minted from a secret generated per run, so no Supabase credential variable is named or used. It skips ' +
+      'without a local database. CI reaches it through the file glob of ' +
+      'scripts/local-db/run-tests.sh, which this named-script scanner does not expand. The four ' +
+      'suites keep their guard. EXEMPTION MEANS UNGUARDED, NOT SAFE — if the origin or a token ever comes from the ' +
+      'environment, the exemption is void and this file must import the guard.',
+  },
   {
     file: 'src/test/mediaAccessFailClosed.test.ts',
     pinnedTestEnv: true,
@@ -1714,6 +1722,26 @@ const EXEMPT = [
       + 'is ever removed, or either literal ever comes from the environment, the exemption is void and this file must '
       + 'import the guard.',
   },
+  {
+    file: 'src/test/helpers/deadDatabase.ts',
+    reason:
+      'Sets the address to http://127.0.0.1:9 and the key to a dummy, for unit tests that may be started alone. It ' +
+      'names the two variables only to overwrite them, and builds no client. EXEMPTION MEANS UNGUARDED, NOT SAFE: ' +
+      'if it ever takes a value from the environment, the exemption is void.',
+  },
+  ...[
+    'src/test/localTargetGuard.test.ts',
+    'src/test/localTargetScripts.test.ts',
+  ].map((file) => ({
+    file,
+    pinnedTestEnv: true,
+    reason:
+      'Registered test of the local-only guard. The first file hands made-up environments to the pure decision and ' +
+      'builds no client. The second starts the guarded scripts in child processes and writes their whole ' +
+      'environment itself: dummy keys, and a preloaded module that lets them reach only the two servers the test ' +
+      'opened on 127.0.0.1. Nothing of the environment it runs in reaches them. EXEMPTION MEANS UNGUARDED, NOT ' +
+      'SAFE: if a child is ever started without that module, the exemption is void.',
+  })),
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1894,6 +1922,7 @@ const reachable = [];
 const guarded = [];
 const guardedStrict = [];
 const guardedReadOnly = [];
+const guardedLocal = [];
 const readOnlyImporters = new Set();
 for (const abs of sourceFiles) {
   const rel = relFromPkg(abs);
@@ -1945,7 +1974,8 @@ for (const abs of sourceFiles) {
   const code = stripComments(text);
   const importsStrictGuard = GUARD_IMPORT_RE.test(code);
   const importsReadOnlyGuard = READONLY_GUARD_IMPORT_RE.test(code);
-  const importsGuard = importsStrictGuard || importsReadOnlyGuard;
+  const importsLocalGuard = LOCAL_GUARD_IMPORT_RE.test(code);
+  const importsGuard = importsStrictGuard || importsReadOnlyGuard || importsLocalGuard;
   const canReach = CREDENTIAL_NAME_RE.test(code) || CREATE_CLIENT_RE.test(code);
 
   if (importsReadOnlyGuard) readOnlyImporters.add(rel);
@@ -1957,23 +1987,30 @@ for (const abs of sourceFiles) {
         'that matches what this file does to the database and delete the other import.',
     );
   }
+  if (importsLocalGuard && (importsStrictGuard || importsReadOnlyGuard)) {
+    problem(
+      `${rel} imports ${LOCAL_GUARD_REL} beside a front door. One allows only this machine and the other only ` +
+        'a hosted project, so together they refuse every run. Keep the one that fits what this file is for.',
+    );
+  }
 
   if (importsGuard) {
     guarded.push(rel);
     if (importsStrictGuard) guardedStrict.push(rel);
     if (importsReadOnlyGuard) guardedReadOnly.push(rel);
+    if (importsLocalGuard) guardedLocal.push(rel);
     // The guard's whole mechanism is ES module evaluation order, so it has to
     // be the FIRST import. Placed after `@supabase/supabase-js`, that module is
     // already loaded before the refusal — a weaker property than the one the
     // guard's header claims.
     const importLines = text.split('\n').filter((l) => ANY_IMPORT_RE.test(l));
-    if (importLines.length > 0 && !EITHER_GUARD_IMPORT_RE.test(importLines[0])) {
+    if (importLines.length > 0 && !ANY_GUARD_IMPORT_RE.test(importLines[0])) {
       problem(
-        `${rel} imports a Supabase guard front door, but it is not the FIRST import — ` +
+        `${rel} imports a Supabase guard, but it is not the FIRST import — ` +
           `\`${importLines[0].trim()}\` comes before it. The guard works by ES module evaluation order: an ` +
           "import is evaluated before the importing module's body, and imports are evaluated in source " +
           'order. Placed second, every module above it — including @supabase/supabase-js — is fully loaded ' +
-          'before the allowlist is consulted. Move the guard import to the top of the import block.',
+          'before the target is judged. Move the guard import to the top of the import block.',
       );
     }
   }
@@ -2303,7 +2340,8 @@ for (const { rel, importsGuard } of reachable) {
       'nor gates its own target at runtime in the verified shape RUNTIME_TARGET_GATES describes. ' +
       (onCiSurface
         ? 'CI INVOKES IT, so it must import the guard — add the import as the first import in the file. '
-        : 'If CI never invokes it, add an EXEMPT entry saying WHY CI cannot invoke it, and note that the ' +
+        : `If it only writes test data, import ${LOCAL_GUARD_REL} first. ` +
+          'If CI never invokes it, add an EXEMPT entry saying WHY CI cannot invoke it, and note that the ' +
           'exemption means the file is unguarded rather than safe. ') +
       'The guard is opt-in; a file that does not opt in is not covered by anything, whatever the guard\'s ' +
       'header says about "every process that can reach Supabase".',
@@ -2343,8 +2381,9 @@ for (const [file] of exemptByFile) {
 // ─────────────────────────────────────────────────────────────────────────────
 notes.push(
   `${sourceFiles.length} source file(s) scanned under artifacts/api-server/src/; ${reachable.length} can ` +
-    `reach Supabase directly; ${guarded.length} import a guard front door (${guardedStrict.length} strict, ` +
-    `${guardedReadOnly.length} read-only-audit); ${runtimeGated.length} carry a verified runtime target gate ` +
+    `reach Supabase directly; ${guarded.length} import a guard (${guardedStrict.length} strict, ` +
+    `${guardedReadOnly.length} read-only-audit, ${guardedLocal.length} local-only); ` +
+    `${runtimeGated.length} carry a verified runtime target gate ` +
     `(${runtimeGated.join(', ') || 'none'}); ${exemptByFile.size} exempt with a written reason.`,
 );
 notes.push(
@@ -2381,6 +2420,7 @@ console.log(`| source files scanned | ${sourceFiles.length} |`);
 console.log(`| can reach Supabase directly | ${reachable.length} |`);
 console.log(`| import ${GUARD_REL} (strict) | ${guardedStrict.length} |`);
 console.log(`| import ${READONLY_GUARD_REL} | ${guardedReadOnly.length} |`);
+console.log(`| import ${LOCAL_GUARD_REL} (this machine only) | ${guardedLocal.length} |`);
 console.log(`| exempt, with a written reason | ${exemptByFile.size} |`);
 console.log(`| unguarded AND on the CI surface | ${unguardedOnCiSurface.length} |`);
 console.log('');
@@ -2392,6 +2432,9 @@ console.log(
 );
 console.log('production outside CI on a deliberate request):');
 for (const g of guardedReadOnly.sort()) console.log(`  ${g}`);
+console.log('');
+console.log(`Local-only scripts (${LOCAL_GUARD_REL} — a database and an API on this machine, nothing else):`);
+for (const g of guardedLocal.sort()) console.log(`  ${g}`);
 for (const n of notes) console.log(`\nNOTE: ${n}`);
 
 if (problems.length > 0) {

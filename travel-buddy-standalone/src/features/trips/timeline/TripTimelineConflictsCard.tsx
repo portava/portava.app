@@ -13,7 +13,7 @@ import { View, Text, ActivityIndicator, StyleSheet } from 'react-native';
 import { AlertTriangle, CloudOff } from 'lucide-react-native';
 
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
-import { fetchTripTimeline, conflictedDays, conflictKindLabel, type TimelineRead } from './tripTimeline.ts';
+import { fetchTripTimeline, conflictedDays, conflictKindLabel, type TimelineRead } from './tripTimeline.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 interface Props {
   tripId: string;
@@ -41,7 +41,7 @@ export function TripTimelineConflictsCard({ tripId, load = fetchTripTimeline }: 
           <CloudOff size={16} color={color.mute} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>Conflict check unavailable</Text>
-            <Text style={s.detail}>{read.detail}. A timeline that could not be read is not a clean one.</Text>
+            <Text style={s.detail}>A timeline that could not be read is not a clean one. {errorCopy(read.detail, '')}</Text>
           </View>
         </View>
       </View>
@@ -66,7 +66,7 @@ export function TripTimelineConflictsCard({ tripId, load = fetchTripTimeline }: 
               <Text style={s.detail}>{d.plans.map((p) => p.title).join(' / ')}</Text>
             </View>
           ))}
-          <Text style={s.reading}>{read.timeline.atRiskReading}</Text>
+          <Text style={s.reading}>Open one of them in the plan below to change its time.</Text>
         </View>
       </View>
     </View>

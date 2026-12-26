@@ -300,7 +300,7 @@ describe('the map gets the crewmates of the card\'s read, and only an available 
   it.each([
     ['the capability is off', { ok: true, available: false }],
     ['the traveller is in no crew', { ok: true, available: true, inCrew: false }],
-    ['the read failed', { ok: false, reason: 'unreachable', message: 'Could not reach Portava to load crew locations.' }],
+    ['the read failed', { ok: false, reason: 'unreachable', message: 'Could not reach Rumazi to load crew locations.' }],
   ])('3c. %s: the map gets null, and a failed refresh clears crewmates an earlier read had', async (_label, read) => {
     await mount();
     await waitFor(() => expect((global as any).__crewLocationProps).toBeTruthy());

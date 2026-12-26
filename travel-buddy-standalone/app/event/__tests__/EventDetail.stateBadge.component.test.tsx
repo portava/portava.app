@@ -340,6 +340,60 @@ describe('a question still on the screen after somebody else has signed in', () 
   });
 });
 
+describe('the alert of a reminder', () => {
+  const events = jest.requireMock('../../../src/services/events');
+  const phone = jest.requireMock('../../../src/lib/safeNotifications');
+  let alert: jest.SpyInstance;
+  const { OS } = Platform;
+  const reminder = { id: 'r1', sent: false, remindAt: '2098-01-01T00:00:00Z' };
+  beforeEach(() => {
+    Platform.OS = 'android'; setDiscoveryViewerFromSession('u1');
+    mockGetEvent.mockResolvedValue(makeEventPayload('2098-01-02T00:00:00Z', '2099-01-01T00:00:00Z'));
+    events.createEventReminder.mockReset().mockResolvedValue({ ok: true, data: reminder });
+    events.deleteEventReminder.mockReset().mockResolvedValue({ ok: true, data: reminder });
+    phone.scheduleLocalNotificationAt.mockReset().mockResolvedValue('alert-7');
+    phone.cancelScheduledNotification.mockReset().mockResolvedValue(undefined);
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  });
+  afterEach(() => { Platform.OS = OS; alert.mockRestore(); setDiscoveryViewerFromSession(null); });
+  const show = async (reminders: unknown[]) => {
+    events.getEventReminders.mockResolvedValue({ ok: true, data: { reminders } });
+    const view = await render(<EventDetailScreen />);
+    await act(async () => {});
+    return view;
+  };
+  const choose = async (text: string) => {
+    const buttons = alert.mock.calls.at(-1)![2] as Array<{ text: string; onPress?: () => unknown }>;
+    await act(async () => { await buttons.find((button) => button.text === text)!.onPress!(); });
+  };
+
+  it('no longer rings after the reminder is removed, also when the page was left in between', async () => {
+    const first = await show([]);
+    await fireEvent.press(await first.findByText('Reminders'));
+    await choose('1 day before');
+    expect(phone.scheduleLocalNotificationAt).toHaveBeenCalledTimes(1);
+    await first.unmount();
+
+    const again = await show([reminder]);
+    await fireEvent.press(await again.findByText('Reminder set'));
+    expect(alert.mock.calls.at(-1)![1]).toMatch(/^We'll remind you at /);
+    await choose('Remove reminder');
+    expect(phone.cancelScheduledNotification).toHaveBeenCalledWith('alert-7');
+    await again.unmount();
+  });
+
+  it('is not promised by a phone that does not allow it', async () => {
+    phone.scheduleLocalNotificationAt.mockResolvedValue(null);
+    const view = await show([]);
+    await fireEvent.press(await view.findByText('Reminders'));
+    await choose('1 day before');
+    expect(alert.mock.calls.at(-1)!.slice(0, 2)).toEqual(['Saved, but it will not ring', expect.stringMatching(/Allow notifications/)]);
+    await fireEvent.press(await view.findByText('Reminder set'));
+    expect(alert.mock.calls.at(-1)![1]).not.toMatch(/We'll remind you/);
+    await view.unmount();
+  });
+});
+
 describe('an event that is a draft again because it was postponed', () => {
   const open = async (more: Record<string, unknown>) => {
     const payload = makeEventPayload('2098-01-01T00:00:00Z', '2099-01-01T00:00:00Z');

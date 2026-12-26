@@ -20,7 +20,7 @@ import { router } from 'expo-router';
 import { ArrowLeft, CheckCircle2, History, Play, TriangleAlert } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
-import { color, space, radius, type as t } from '../../../src/theme/tokens';
+import { color, space, radius, type as t } from '../../../src/theme/tokens'; import { staffErrorCopy } from '../../../src/lib/errorCopy';
 import {
   getReconcilerRuns,
   triggerReconcilerRun,
@@ -51,7 +51,7 @@ export default function ReconcilerRunsScreen() {
       setRuns(res.data.runs ?? []);
       setLoadError(null);
     } else {
-      setLoadError((res as any).error ?? 'Failed to load run history');
+      setLoadError(staffErrorCopy((res as any).error, 'Failed to load run history'));
     }
     setLoading(false);
     setRefreshing(false);
@@ -65,7 +65,7 @@ export default function ReconcilerRunsScreen() {
     setRunning(true);
     const res = await triggerReconcilerRun();
     if (!res.ok) {
-      Alert.alert('Error', (res as any).error ?? 'Failed to run reconciler');
+      Alert.alert('Error', staffErrorCopy((res as any).error, 'Failed to run reconciler'));
     }
     // Refresh the history either way — a failed run may still have logged a row.
     await load();
@@ -130,7 +130,7 @@ export default function ReconcilerRunsScreen() {
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={styles.backBtn}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title}>Reconciler Runs</Text>

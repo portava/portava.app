@@ -430,7 +430,7 @@ describe('buildWhyPanel — the §9 sheet model', () => {
       NOW,
     );
     assert.equal(model.title, WHY_PANEL_TITLE);
-    assert.equal(model.title, 'WHY PORTAVA SAYS THIS');
+    assert.equal(model.title, 'WHY RUMAZI SAYS THIS');
     assert.equal(model.updated, 'Updated 6 minutes ago');
     assert.equal(model.confidence, 'live');
     assert.equal(model.confidenceText, 'Confidence: Strong signal');

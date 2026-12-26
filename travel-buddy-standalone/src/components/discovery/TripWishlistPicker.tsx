@@ -245,7 +245,7 @@ export function TripWishlistPicker({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable style={styles.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={styles.backdrop} onPress={onClose} />
 
       <View style={styles.sheet}>
         <View style={styles.handle} />

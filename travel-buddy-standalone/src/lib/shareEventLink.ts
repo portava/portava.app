@@ -27,6 +27,6 @@ export async function shareEventLink(eventId: string, title: string, current: ()
   const path = `/event/${encodeURIComponent(eventId)}`;
   const url = canonicalUrl(token ? `${path}?share=${encodeURIComponent(token)}` : path);
   try {
-    await Share.share({ title, ...withLink(`Check out this event on Portava: ${title}`, url) });
+    await Share.share({ title, ...withLink(`Check out this event on Rumazi: ${title}`, url) });
   } catch { }
 }

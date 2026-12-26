@@ -2698,7 +2698,7 @@ router.get("/discovery/feed", async (req, res) => {
           }).catch((_err) => {
             req.log.warn({ _err }, "discovery/feed: event-post fetch failed (non-fatal)");
             eventPostsReadStatus.readFailed = true; return [] as DiscoveryEventPost[];  // §94: a thrown fetch is a failed read, not an empty one
-          })
+          }).then((posts) => keepRecommendations(getServiceClient(), viewerId, posts, (post) => recommendedPost({ author_id: post.authorId, content: post.content }))).then((posts) => posts.map((post) => ({ ...post, feedback: feedbackOf(null, post.content) })))
         : Promise.resolve([] as DiscoveryEventPost[]),
     ]);
 
@@ -2717,7 +2717,7 @@ router.get("/discovery/feed", async (req, res) => {
       }
     }
 
-    const gateF = await layoverGatedPlaces(viewerId, allPlaces, "GET /discovery/feed"); if (!gateF.ok) { sendDiscoveryRefusal(res, emptyFeedEnvelope(destination ?? null, feedSessionId), gateF.refusal); return; } const total     = gateF.places.length;  // A14 — the feed serves the SAME merged discovery_places + OSM rows as GET /discovery, to the same traveller; see layoverGatedPlaces for what is NOT gated here and why.
+    const gateF = await layoverGatedPlaces(viewerId, await keepChosenPlaces(viewerId, allPlaces), "GET /discovery/feed"); if (!gateF.ok) { sendDiscoveryRefusal(res, emptyFeedEnvelope(destination ?? null, feedSessionId), gateF.refusal); return; } const total     = gateF.places.length;  // A14 — the feed serves the SAME merged discovery_places + OSM rows as GET /discovery, to the same traveller; see layoverGatedPlaces for what is NOT gated here and why.
     const slice     = gateF.places.slice(offset, offset + limit).map(toPublic);
     const nextOff   = offset + limit;
     const nextCursor = nextOff < total ? encodeOffset(nextOff) : null;
@@ -3042,7 +3042,7 @@ router.get("/discovery/community", async (req, res) => {
     if (rawRows.length > 0) {
       const viewerId = await resolveCommunityViewer();
       const blocked  = viewerId ? await withMutedAuthors(sc, viewerId, await fetchBlockedSet(sc, viewerId)) : new Set<string>(); const inactive = inactiveSubmittersFromEmbed(rawRows);  // census-discovery §47: mutes join blocks (fail-closed), and a submitter whose account is not `active` loses both the pick and the byline — the standing is read from the byline embed above, no second round trip.
-      rows = rawRows.filter((row: any) => submitterIsVisible(row.submitted_by, blocked) && submitterInGoodStanding(row.submitted_by, inactive));
+      rows = rawRows.filter((row: any) => submitterIsVisible(row.submitted_by, blocked) && submitterInGoodStanding(row.submitted_by, inactive)); rows = await keepRecommendations(sc, viewerId, rows, (row) => ({ kind: "place", authorId: row.submitted_by, title: row.name, labels: [row.category, row.place_type, isInternalTag(row.tag) ? null : row.tag] }));
     }
 
     // Universal display-name rule: submitter names show @handle unless opted in.
@@ -4040,14 +4040,14 @@ async function layoverGatedPlaces<T extends { id: string; lat?: number | null; l
 async function dismissGatedPlaces<T extends { id: string }>(
   userId: string | null,
   places: T[],
-  failedSources: readonly string[],
+  failedSources: readonly string[], opened = false, // opened: a place somebody opened, not one that is suggested
 ): Promise<{ places: T[]; failedSources: string[] }> {
   const governed = await governDiscoveryPlaces(getServiceClient(), places, row => row.id);
   places = governed.rows;
   if (!governed.readable) failedSources = [...failedSources, 'canonical_place_governance'];
   // Nothing to remove from an empty page, and no reason to spend a read on it.
   if (!userId || places.length === 0) return { places, failedSources: [...failedSources] };
-  const dismissed = await loadDismissedPlaceIds(getServiceClient(), userId);
+  const dismissed = await loadDismissedPlaceIds(getServiceClient(), userId); if (!opened) places = await keepChosenPlaces(userId, places);
   return {
     places: withoutDismissed(places, dismissed.ids),
     // Appended, never replacing: a retrieval that failed AND a dismissal read
@@ -4058,7 +4058,7 @@ async function dismissGatedPlaces<T extends { id: string }>(
   };
 }
 
-import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
+import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js'; import { feedbackOf, keepRecommendations, placeSubmitters, recommendedPost } from '../lib/recommendationChoices.js';
 
 /**
  * The `GET /discovery` empty body, for the arm that refuses before any page
@@ -4682,7 +4682,7 @@ export function _setPipelineStageRecorderProbeForTest(probe: ((stages: PdeStages
 export async function readCompassPlace(userId: string, id: string, excluded: Set<string>) {
   const rows = await queryDbPlaces("", "for_you", null, null, excluded, id);
   if (!rows) return undefined;
-  const visible = await dismissGatedPlaces(userId, rows, []);
+  const visible = await dismissGatedPlaces(userId, rows, [], true);
   if (visible.failedSources.length) return undefined;
   const row = visible.places.find(place => place.id === "db/" + id);
   return row ? toPublic(row) : null;
@@ -4703,4 +4703,13 @@ async function countExclusions(
       discoveryRefusal("transient_db", "category_counts_failed", "GET /discovery/counts", "nothing", [...COUNTABLE_CATS]));
   }
   return excluded;
+}
+
+/** The places that the person's Compass choices leave in a list of suggestions. Every serve path of Discovery asks this, cached or not. */
+function keepChosenPlaces<T extends { id: string }>(userId: string | null, places: T[]): Promise<T[]> {
+  const sc = getServiceClient();
+  return keepRecommendations(sc, userId, places, (place) => {
+    const { name, category, type, tags } = place as Partial<DiscoveryPlace>;
+    return { kind: "place", title: name, labels: [category, type, (tags ?? []).filter((tag) => !isInternalTag(tag))] };
+  }, { authorsOf: (some) => placeSubmitters(sc!, some) });
 }

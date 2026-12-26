@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import PassportDocumentScreen from '../passport/[username]';
 import { Redirect, useLocalSearchParams, useFocusEffect, router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
 import {
   ArrowLeft, Users, UserCheck, UserPlus, UserMinus, Clock,
   MessageCircle, X, MoreVertical, ShieldAlert,
@@ -49,6 +49,7 @@ import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
 import { useMilestoneCelebration } from '../../src/hooks/useMilestoneCelebration';
 import { TenKStampsBadge } from '../../src/components/TenKStampsBadge';
+import { closeThenRun } from '../../src/lib/deferredNavigate';
 import { errorCopy } from '../../src/lib/errorCopy';
 import { PassportScrollView } from '../../src/components/passport/PassportScrollView.tsx';
 type Tab = 'postcards' | 'activity' | 'stamps' | 'map' | 'about';
@@ -93,7 +94,7 @@ function FriendButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
     setBusy(true);
     try {
       const res = await action();
-      if (!res?.ok) Alert.alert('Could not update friendship', res?.message ?? 'Please try again.');
+      if (!res?.ok) Alert.alert('Could not update friendship', errorCopy(res?.message, 'Please try again.'));
       else if ((res.data as any)?.autoAccepted) Alert.alert("You're now friends", 'They had already sent you a request, so you are now connected.');
     } catch { Alert.alert('Could not update friendship', 'Please try again.'); }
     finally { setBusy(false); }
@@ -234,7 +235,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
         </Pressable>
 
         <Modal visible={showComposer} transparent animationType="slide">
-          <View style={st.modalOverlay}>
+          <KeyboardSafeView style={st.modalOverlay} contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }} scrollViewProps={{ bounces: false }}>
             <View style={st.modalCard}>
               <View style={st.modalHeader}>
                 <Text style={st.modalTitle}>Send a message request</Text>
@@ -264,7 +265,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
                     setSent(true);
                     setShowComposer(false);
                   } else {
-                    Alert.alert('Error', res.message ?? 'Could not send request');
+                    Alert.alert('Error', errorCopy(res.message, 'Could not send request'));
                   }
                 }}
               >
@@ -273,7 +274,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
                 </Text>
               </Pressable>
             </View>
-          </View>
+          </KeyboardSafeView>
         </Modal>
       </>
     );
@@ -375,8 +376,7 @@ function KebabMenu({
   }
 
   function handleReport() {
-    setOpen(false);
-    setReportSheetVisible(true);
+    closeThenRun(() => setOpen(false), () => setReportSheetVisible(true));
   }
 
   return (
@@ -611,7 +611,7 @@ function PublicPassportScreenNative() {
     if (res.ok) {
       setRequestSent(true);
     } else {
-      Alert.alert('Could not send request', res.message ?? 'Please try again.');
+      Alert.alert('Could not send request', errorCopy(res.message, 'Please try again.'));
     }
   }, [previewProfile?.id, privateProfileId, social?.id, followRequestBusy, requestSent, friendRequestPending]);
 
@@ -1022,7 +1022,7 @@ function PublicPassportScreenNative() {
             { n: postcards.length, label: 'Postcards', singular: 'Postcard' },
             { n: countries, label: 'Countries', singular: 'Country' },
             { n: cities, label: 'Cities', singular: 'City' },
-            { n: follow.loading ? '—' : follow.followersCount, label: 'Followers', singular: 'Follower', onPress: canOpenFollowLists ? () => openFollowList('followers') : undefined },
+            { n: follow.loading ? '—' : follow.followersCount ?? '—', label: 'Followers', singular: 'Follower', onPress: canOpenFollowLists ? () => openFollowList('followers') : undefined },
             { n: stampsEarned ?? '—', label: 'Stamps Earned', singular: 'Stamp Earned' },
           ].map((item, i) => (
             <React.Fragment key={item.label}>
@@ -1037,7 +1037,7 @@ function PublicPassportScreenNative() {
                 <Text style={styles.statsN} testID={`stats-n-${item.label}`}>
                   {item.n}
                 </Text>
-                <Text style={styles.statsL}>{item.n === 1 ? item.singular : item.label}</Text>
+                <Text style={styles.statsL} numberOfLines={1} adjustsFontSizeToFit>{item.n === 1 ? item.singular : item.label}</Text>
               </Pressable>
             </React.Fragment>
           ))}
@@ -1062,7 +1062,7 @@ function PublicPassportScreenNative() {
                 </Text>
                 <Text style={styles.milestoneBannerSub}>
                   {activeMilestone >= 10000
-                    ? "You're a Portava legend!"
+                    ? "You're a Rumazi legend!"
                     : activeMilestone >= 1000
                     ? 'An incredible milestone!'
                     : 'Keep exploring!'}
@@ -1080,7 +1080,7 @@ function PublicPassportScreenNative() {
           <View style={styles.trophyRow}>
             <Trophy size={13} color="#D97706" />
             <Text style={styles.trophyText}>
-              Featured by Portava · {(profile as any).featuredCount} {(profile as any).featuredCount === 1 ? 'time' : 'times'}
+              Featured by Rumazi · {(profile as any).featuredCount} {(profile as any).featuredCount === 1 ? 'time' : 'times'}
             </Text>
             <Pressable
               onPress={() => router.push('/featured' as any)}
@@ -1095,7 +1095,7 @@ function PublicPassportScreenNative() {
         {stampsEarned !== null && <TenKStampsBadge stampsEarned={stampsEarned} />}
 
         {/* Following pill */}
-        {follow.followingCount > 0 && (
+        {(follow.followingCount ?? 0) > 0 && (
           <Pressable
             style={styles.followingPill}
             onPress={canOpenFollowLists ? () => openFollowList('following') : undefined}
@@ -1265,7 +1265,7 @@ const styles = StyleSheet.create({
     marginHorizontal: space.lg, marginTop: space.sm,
     paddingVertical: 10,
   },
-  statsCell: { flex: 1, alignItems: 'center' },
+  statsCell: { flex: 1, alignItems: 'center', paddingHorizontal: 2 },
   statsDivider: { width: 1, height: 28, backgroundColor: color.haze },
   statsN: { ...t.heading, color: color.ink, fontSize: 18 },
   statsL: { fontFamily: 'Courier', fontSize: 9, color: color.mute, fontWeight: '700' },

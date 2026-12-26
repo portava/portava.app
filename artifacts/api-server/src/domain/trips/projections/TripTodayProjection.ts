@@ -45,7 +45,7 @@
  * empty.
  */
 import { logger } from "../../../lib/logger.js";
-import { isFlagEnabled } from "../../../lib/featureFlags.js";
+import { isFlagEnabled, readFlagState } from "../../../lib/featureFlags.js";
 import { tripOperationalProjectionsGate, refusalForGate } from "../policies/tripOperationalProjections.js";
 import { getCrewMap, CrewMapUnavailableError } from "../services/TripCrewLocationService.js";
 import {
@@ -65,7 +65,7 @@ import { noSource, ok as okLayer, unread, type Layer } from "./TripMapProjection
 import type { FreedomWindow } from "../invariants/TripFreedomEngine.js";
 import { nextRoutineOccurrence } from "../services/TripRoutineContext.js";
 import type { RoutineSummary } from "../invariants/TripRecurrence.js";
-import type { PhaseDecision } from "../services/TripOperationalPhase.js";
+import { currentLayover, type PhaseDecision } from "../services/TripOperationalPhase.js"; import { isLayoverRow, isSomebodyElsesLayover } from "../policies/layoverInPlan.js";
 import type { HealthReason, TripHealthLevel } from "../services/TripHealth.js";
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
 import { withholdDecidedPlanItems, unreadPlanSources, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
@@ -86,7 +86,7 @@ const ATTENDING_STATES = new Set(["going", "maybe", "interested"]);
 
 export interface TodayCurrentPlan {
   id: string; title: string | null; category: string | null; status: string | null;
-  startsAt: string | null; endsAt: string | null; locationName: string | null;
+  startsAt: string | null; endsAt: string | null; locationName: string | null; /** The session of the viewer's own layover when that is what runs now (census-trips TR425); null for every other plan, and while layovers are switched off. */ layoverSessionId: string | null;
 }
 export interface TodayNextCommitment {
   id: string; type: string; arriveBy: string; startsAt: string | null; placeId: string | null;
@@ -128,6 +128,8 @@ export interface TripTodayProjection extends TripProjectionEnvelope {
   decisionId: string;
   stageId: string | null;
   stageReading: string;
+  /** The trip's own zone, as the free windows state it ("UTC" when the trip has none): every time here is an instant, and the reader's phone may be in another zone. */
+  timezone: string | null;
   nowState: PhaseDecision;
   health: TripHealthLevel;
   healthReasons: HealthReason[];
@@ -313,11 +315,11 @@ export async function buildTripTodayProjection(
     log.warn({ err: iErr.message, tripId }, "today: trip_plan_items unreadable — refusing");
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
   }
-  const planAccess = await planItemAccessFor(sc, tripId, viewerId); const visibleItems = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, (items ?? []) as any[]), planAccess); if (!visibleItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" }; // census-trips §81: a slot, not a place
-  const active = visibleItems.find((p) => p.id === health.phase.evidence.activePlanId) ?? null;
+  const planAccess = await planItemAccessFor(sc, tripId, viewerId); const ofViewer = ((items ?? []) as any[]).filter((p) => !isSomebodyElsesLayover(p, viewerId)); const visibleItems = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, ofViewer), planAccess); if (!visibleItems) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" }; // census-trips §81: a slot, not a place. TR425: a layover is one person's day, so somebody else's is not in this one; asked of the rows as stored
+  const running = currentLayover(ofViewer, viewerId, nowMs), handsOver = running !== null && (await readFlagState(sc, "airport_mode_enabled")) !== "off"; const activeId = handsOver ? running.id : health.phase.evidence.activePlanId; const active = visibleItems.find((p) => p.id === activeId && (!isLayoverRow(p) || p.id === running?.id)) ?? null; // while their own runs, the trip hands over to it, whatever the phase clause says. With layovers switched off there is no page to lead into: it is then a plan like any other. One that ended after the phase was judged is not the current plan
   const currentPlan: TodayCurrentPlan | null = active ? {
     id: String(active.id), title: active.title ?? null, category: active.category ?? null, status: active.status ?? null,
-    ...momentsTold(active), locationName: active.location_name ?? null,
+    ...momentsTold(active), locationName: active.location_name ?? null, layoverSessionId: handsOver && typeof active.source_id === "string" ? active.source_id : null,
   } : null;
 
   const { data: commitments, error: cErr } = await sc
@@ -515,6 +517,7 @@ export async function buildTripTodayProjection(
       decisionId: decision.decisionId,
       stageId: stage ? String(stage.id) : null,
       stageReading,
+      timezone: freedom.tripBounds?.timezone ?? null,
       nowState: health.phase,
       health: health.health,
       healthReasons: health.reasons,
@@ -534,7 +537,7 @@ export async function buildTripTodayProjection(
       pulseSignals,
       attention: health.attention,
       sensing: decideSensing({ phase: health.phase.phase, attentionMode: health.attention.mode, mustLeaveBy: nextCommitment?.mustLeaveBy ?? null, safeReturnActive: crewSummary.safeReturnActive, now: nowMs }),
-      unreadSources: [...(attendanceUnread ? ["trip_plan_participants"] : []), ...unreadPlanSources(planAccess, (items ?? []) as any[])],
+      unreadSources: [...(attendanceUnread ? ["trip_plan_participants"] : []), ...unreadPlanSources(planAccess, ofViewer)],
       answers: { ...TODAY_ANSWERS },
       derivedFrom: { healthSourceTripVersion: health.sourceTripVersion, freedomSourceTripVersion: freedom.sourceTripVersion },
     },

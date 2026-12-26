@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isRunning } from "./helpers/isRunning.js";
 
 const apiRoot = fileURLToPath(new URL("../../", import.meta.url));
 const file = "src/test/mediaAdaptiveEncoding.real.test.ts";
@@ -192,10 +193,7 @@ async function invoke(options: FixtureOptions = {}) {
       const pid = Number(await readFile(pidFile, "utf8"));
       let stopped = false;
       for (let attempt = 0; attempt < 40; attempt += 1) {
-        try { process.kill(pid, 0); } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === "ESRCH") { stopped = true; break; }
-          throw error;
-        }
+        if (!isRunning(pid)) { stopped = true; break; }
         await new Promise((finish) => setTimeout(finish, 25));
       }
       assert.ok(stopped, "the real detached tool process must not outlive runner failure");

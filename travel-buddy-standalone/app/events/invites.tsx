@@ -17,15 +17,8 @@ import {
 } from '../../src/services/events';
 import { Avatar } from '../../src/components/ui';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
-import { formatEventLocation } from '../../src/lib/location/formatEventLocation';
-
-function formatDate(iso: string | null | undefined): string {
-  if (!iso) return 'Date TBD';
-  return new Date(iso).toLocaleDateString(undefined, {
-    weekday: 'short', month: 'short', day: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  });
-}
+import { eventWhen } from '../../src/lib/eventDateTime';
+import { formatEventLocation } from '../../src/lib/location/formatEventLocation'; import { errorCopy } from '../../src/lib/errorCopy';
 
 export default function EventInvitesScreen() {
   const insets = useSafeAreaInsets();
@@ -40,7 +33,7 @@ export default function EventInvitesScreen() {
     else setLoading(true);
     setError(null);
     const res = await getMyEventInvites();
-    if (!res.ok) setError(res.message ?? 'Failed to load invites');
+    if (!res.ok) setError(errorCopy(res.message, 'Failed to load invites'));
     else setInvites(res.data?.invites ?? []);
     setLoading(false);
     setRefreshing(false);
@@ -56,7 +49,7 @@ export default function EventInvitesScreen() {
       setInvites((prev) => prev.filter((i) => i.id !== invite.id));
       router.push(`/event/${invite.eventId}` as any);
     } else {
-      Alert.alert("Couldn't accept invite", res.message ?? 'Please try again.');
+      Alert.alert("Couldn't accept invite", errorCopy(res.message, 'Please try again.'));
     }
   }
 
@@ -65,7 +58,7 @@ export default function EventInvitesScreen() {
     const res = await declineEventInvite(invite.eventId, invite.id);
     setActionLoading(null);
     if (res.ok) setInvites((prev) => prev.filter((i) => i.id !== invite.id));
-    else Alert.alert("Couldn't decline invite", res.message ?? 'Please try again.');
+    else Alert.alert("Couldn't decline invite", errorCopy(res.message, 'Please try again.'));
   }
 
   const pending = invites.filter((i) => i.status === 'pending');
@@ -113,7 +106,7 @@ export default function EventInvitesScreen() {
               <View key={invite.id} style={styles.card}>
                 {invite.inviter && (
                   <View style={styles.inviterRow}>
-                    <Avatar uri={invite.inviter.avatarUrl ?? ''} size={28} />
+                    <Avatar uri={invite.inviter.avatarUrl ?? ''} user={invite.inviter} size={28} />
                     <Text style={styles.inviterText}>
                       <Text style={styles.inviterName}>
                         {invite.inviter.displayName ?? invite.inviter.handle ?? 'Someone'}
@@ -128,7 +121,7 @@ export default function EventInvitesScreen() {
                     {ev.startsAt && (
                       <View style={styles.metaRow}>
                         <CalendarClock size={12} color={color.mute} />
-                        <Text style={styles.metaText}>{formatDate(ev.startsAt)}</Text>
+                        <Text style={styles.metaText}>{eventWhen(ev.startsAt, ev.timezone)}</Text>
                       </View>
                     )}
                     {ev.locationName && (

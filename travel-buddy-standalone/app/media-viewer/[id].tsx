@@ -30,7 +30,6 @@ import {
   ActivityIndicator,
   Text,
   FlatList,
-  Share,
   Platform,
   type ViewToken,
 } from 'react-native';
@@ -58,7 +57,7 @@ import { SaveToCollectionSheet } from '../../src/components/SaveToCollectionShee
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts'; import { useOnScreen } from '../../src/hooks/useIsOnScreen.ts';
 import { StampButton } from '../../src/components/stamps/StampButton.tsx';
 import { recordMediaShare } from '../../src/services/mediaInteractions.ts'; import { UNREAD_COUNT_MARK, unreadCountLabel } from '../../src/lib/unreadCount.ts';
-import { MediaCommentSheet } from '../../src/components/media/MediaCommentSheet.tsx';
+import { MediaCommentSheet } from '../../src/components/media/MediaCommentSheet.tsx'; import { ShareSheet } from '../../src/components/ShareSheet.tsx';
 import {
   getViewerContext,
   clearViewerContext,
@@ -657,6 +656,8 @@ function MediaViewerForSession() {
   // ── Comment sheet ──────────────────────────────────────────────────────────
   const [commentItemId, setCommentItemId] = useState<string | null>(null);
   const [saveItemId, setSaveItemId] = useState<string | null>(null);
+  const [shareItemId, setShareItemId] = useState<string | null>(null); // stays set, so that the sheet can close in its own time
+  const [shareOpen, setShareOpen] = useState(false);
 
   // ── Handlers ───────────────────────────────────────────────────────────────
 
@@ -670,14 +671,7 @@ function MediaViewerForSession() {
     if (item) setCommentItemId(item.id);
   }, [activeIndex, items]);
 
-  const handleShare = useCallback(async () => {
-    const item = items[activeIndex];
-    if (!item) return;
-    try {
-      await Share.share({ message: 'Check this out on Portava!' });
-      recordMediaShare(item.id, 'native').catch(() => {});
-    } catch { /* dismissed */ }
-  }, [activeIndex, items]);
+  const handleShare = useCallback(() => { const item = items[activeIndex]; if (item) { setShareItemId(item.id); setShareOpen(true); } }, [activeIndex, items]);
 
   const handleMuteToggle = useCallback(() => {
     setIsMuted((m) => {
@@ -784,6 +778,8 @@ function MediaViewerForSession() {
         onUnsaved={() => saveHook.setSaved(saveItemId, false)}
         onClose={() => setSaveItemId(null)}
       /> : null}
+      {shareItemId ? <ShareSheet key={`share-${shareItemId}`} visible={shareOpen} postId={shareItemId} onClose={() => setShareOpen(false)}
+        onShareSuccess={(target) => { recordMediaShare(shareItemId, target === 'external' || target === 'copy_link' ? 'native' : 'telegraph').catch(() => {}); }} /> : null}
       <MediaCommentSheet
         mediaId={commentItemId}
         visible={commentItemId !== null}

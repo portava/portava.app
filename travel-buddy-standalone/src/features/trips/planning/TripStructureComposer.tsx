@@ -39,7 +39,7 @@ import { CheckCircle2, Milestone } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
 import type { Place } from '../../../lib/location/placeTypes.ts';
 import { GlobalPlacePicker } from '../../../components/selectors/GlobalPlacePicker.tsx';
-import { GEO_FIELD_IDS } from '../../../platform/input-assistance/geographic/geoFields.ts';
+import { GEO_FIELD_IDS } from '../../../platform/input-assistance/geographic/geoFields.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import type { InputContext } from '../../../platform/input-assistance/types/inputContext.ts';
 import { fetchTripStructure, fetchTripDecisions, type StructureRead, type DecisionRead } from './tripDecisions.ts'; import { TripItineraryPaste } from './TripItineraryPaste.tsx'; // census G160
 import {
@@ -248,7 +248,7 @@ export function TripStructureComposer({
             ) : structure.state !== 'ok' ? (
               <View testID="structure-compose-read-failed">
                 <Text style={[s.detail, { color: color.signalStrong }]}>
-                  Couldn&apos;t read this trip&apos;s stages — {structure.state === 'off' ? 'not signed in' : structure.detail}
+                  Couldn&apos;t read this trip&apos;s stages — {structure.state === 'off' ? 'not signed in' : errorCopy(structure.detail, 'the server gave no usable answer')}
                 </Text>
                 <Pressable onPress={() => { setStructure(undefined); void readStructure(); }} style={s.button} testID="structure-compose-reread" accessibilityRole="button" accessibilityLabel="Read this trip's stages again">
                   <Text style={s.buttonText}>Try again</Text>
@@ -360,7 +360,7 @@ export function TripStructureComposer({
                 </View>
               ) : (
                 <Text style={[s.detail, { color: color.signalStrong }]} testID="goal-list-failed">
-                  Couldn&apos;t read this trip&apos;s goals — {decisions.state === 'off' ? 'not signed in' : decisions.detail}
+                  Couldn&apos;t read this trip&apos;s goals — {decisions.state === 'off' ? 'not signed in' : errorCopy(decisions.detail, 'the server gave no usable answer')}
                 </Text>
               )}
               <Text style={s.detail}>What kind of goal?</Text>
@@ -406,7 +406,7 @@ export function TripStructureComposer({
             <Text style={[s.detail, { color: color.signalStrong }]} testID="structure-compose-refused">Not added — {res.detail}</Text>
           ) : res?.state === 'unavailable' ? (
             <View testID="structure-compose-unavailable">
-              <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing was added.</Text>
+              <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip. Nothing was added. {errorCopy(res.detail, '')}</Text>
               <Pressable onPress={() => attempt && void send(attempt.sent, attempt.key, attempt.before)} style={s.button} testID="structure-compose-retry" accessibilityRole="button" accessibilityLabel="Try adding it again">
                 <Text style={s.buttonText}>Try again</Text>
               </Pressable>

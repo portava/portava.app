@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { Calendar, X } from 'lucide-react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
-import { formatISODay, toISODate } from '../lib/dateTime/formatters.ts';
+import { formatISODay, toISODate } from '../lib/dateTime/formatters.ts'; import { useKeyboardAway } from '../hooks/useKeyboardAway.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
 
 export interface DatePickerFieldProps {
@@ -34,7 +34,7 @@ function toYMD(date: Date): string {
 }
 
 export function DatePickerField({ value, onChange, placeholder = 'Select date', style, disabled }: DatePickerFieldProps) {
-  const [showPicker, setShowPicker] = useState(false);
+  const [showPicker, setShowPicker] = useState(false); const shown = useKeyboardAway(showPicker);
   const [tempDate, setTempDate] = useState<Date>(toDate(value));
 
   const handleOpen = () => {
@@ -93,9 +93,9 @@ export function DatePickerField({ value, onChange, placeholder = 'Select date', 
         />
       )}
 
-      {showPicker && Platform.OS === 'ios' && (
+      {shown && Platform.OS === 'ios' && (
         <Modal transparent animationType="slide" onRequestClose={handleIOSCancel}>
-          <Pressable style={dp.overlay} onPress={handleIOSCancel} />
+          <Pressable accessible={false} style={dp.overlay} onPress={handleIOSCancel} />
           <View style={dp.iosSheet}>
             <View style={dp.iosBar}>
               <Pressable onPress={handleIOSCancel} hitSlop={8}>
@@ -129,7 +129,7 @@ const dp = StyleSheet.create({
   },
   inner: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   fieldText: { ...t.body, color: color.ink, flex: 1 },
-  placeholder: { color: color.faint },
+  placeholder: { color: color.mute },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' },
   iosSheet: {
     backgroundColor: color.paper,

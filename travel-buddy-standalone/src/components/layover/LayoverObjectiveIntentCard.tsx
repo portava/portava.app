@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { TextBox } from '../ui/TextBox.tsx';
 import { objectiveIntentRequest, emptyObjectiveIntent, budgetAmount, displayBudget, type ObjectiveIntent } from '../../services/layoverObjectiveIntent.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 interface Props { sessionId: string; places: Array<{ placeId?: string | null; title: string }>; editable: boolean; onChanged: () => void }
@@ -41,8 +42,8 @@ function SessionIntentCard({ sessionId, places, editable, onChanged }: Props) {
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>{([['Quiet', 'quiet'], ['Social', 'social'], ['Either', 'either'], ['Not stated', null]] as const).map(([label, value]) => choice(label, intent.socialPreference === value, () => setIntent(i => ({ ...i, socialPreference: value }))))}</View>
     <Text style={{ ...t.small, color: color.ink }}>Energy available</Text>
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.xs }}>{([['Low energy', 'low'], ['Some energy', 'medium'], ['Plenty of energy', 'high'], ['Energy not stated', null]] as const).map(([label, value]) => choice(label, intent.availableEnergy === value, () => setIntent(i => ({ ...i, availableEnergy: value }))))}</View>
-    <TextInput accessibilityLabel="Budget currency" placeholder="Currency code, e.g. SGD" value={currency} onChangeText={v => setCurrency(v.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3))} editable={ready && editable && !busy} autoCapitalize="characters" />
-    <TextInput accessibilityLabel="Outing budget" placeholder="Budget in that currency (optional)" value={amount} onChangeText={setAmount} editable={ready && editable && !busy} keyboardType="decimal-pad" />
+    <TextBox accessibilityLabel="Budget currency" placeholder="Currency code, e.g. SGD" value={currency} onChangeText={v => setCurrency(v.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3))} editable={ready && editable && !busy} autoCapitalize="characters" />
+    <TextBox accessibilityLabel="Outing budget" placeholder="Budget in that currency (optional)" value={amount} onChangeText={setAmount} editable={ready && editable && !busy} keyboardType="decimal-pad" />
     {unique.length ? <Text style={{ ...t.small, color: color.mute }}>Places that would be personally meaningful to visit. This records your intention, not a past memory.</Text> : null}
     {unique.map(p => choice(`Meaningful to me: ${p.title}`, intent.meaningfulPlaces.some(v => v.placeId === p.placeId), () => setIntent(i => ({ ...i, meaningfulPlaces: i.meaningfulPlaces.some(v => v.placeId === p.placeId) ? i.meaningfulPlaces.filter(v => v.placeId !== p.placeId) : [...i.meaningfulPlaces, { placeId: p.placeId!, importance: 'high' }] }))))}
     {message ? <Text accessibilityRole="alert" style={{ ...t.small, color: color.mute }}>{message}</Text> : null}

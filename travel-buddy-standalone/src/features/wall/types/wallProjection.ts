@@ -195,7 +195,7 @@ export interface WallProjectionBase {
    * this value; it never keeps the bookmark in component state, so a save
    * survives a remount and a scroll out of the render window.
    */
-  viewerSaved?: boolean;
+  viewerSaved?: boolean; /** For You only: what can be hidden from it. */ feedback?: { category: string | null; hashtags: string[] };
   actions: WallAction[];
   ranking?: WallRankingMetadata;
 }

@@ -45,7 +45,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireUser, sendError } from "../lib/http";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity";
-import { getServiceClient } from "../lib/supabase"; import { whoIsSeenThere } from "../lib/circleAccessGuard.js"; import { readBlockDirections } from "../lib/exclusionSet.js"; // census-telegraph T220; on this line so no cited line moves
+import { getServiceClient } from "../lib/supabase"; import { whoIsSeenThere } from "../lib/circleAccessGuard.js"; import { readBlockDirections } from "../lib/exclusionSet.js"; import { onlySuggestable } from "../lib/chosenVisibility.js"; // census-telegraph T220; on this line so no cited line moves
 import { stampOverlayCol } from "../lib/postMediaOverlay";
 import { getDisplayTrustScores } from "../services/trust/TrustScoreService.js";
 import {
@@ -99,7 +99,7 @@ const likeEscape = (v: string) => v.replace(/[\\%_]/g, (c) => "\\" + c);
 // tell a published post from one still waiting for its author to leave.
 const POST_SAFE_COLUMNS =
   "id, author_id, trip_id, content, post_reference_id, media_urls, visibility, status, post_status, created_at, updated_at, " +
-  "location_name, location_city, location_country, location_source, canonical_place_id, location_privacy_mode, published_at"; // published_at: census-media MD79 — a released "Publish after I leave" post shows its place 24 h, then the city (read, never served); location_privacy_mode: census-media §42 — without it every row reads as `none` to mapPublicPost
+  "location_name, location_city, location_country, location_source, canonical_place_id, location_privacy_mode, published_at, category, original_language"; // published_at: census-media MD79 — a released "Publish after I leave" post shows its place 24 h, then the city (read, never served); location_privacy_mode: census-media §42 — without it every row reads as `none` to mapPublicPost
 
 const GEO_TAG_COLUMNS =
   "location_visibility, city, district, country, country_code, venue_name, hotel_blur_applied";
@@ -188,9 +188,9 @@ router.get("/pulse", async (req, res) => {
     for (const r of hiddenRows ?? []) hiddenPostIds.push((r as any).post_id);
   } catch { /* best-effort: feed continues even if the hide table is unreachable */ }
 
-  let query = sc
+  const suggests = tab !== "crew", choices = await choicesForRecommendations(sc, user.id), overlay = await stampOverlayCol(sc); const browse = (from?: number, to = 0) => { let query = sc // what the people they follow post is the person's own list; every other tab is a suggestion
     .from("posts")
-    .select(`${POST_SAFE_COLUMNS}, post_media(${POST_MEDIA_COLUMNS}${await stampOverlayCol(sc)}), pulse_geo_tags${destinationScope ? "!inner" : ""}(${GEO_TAG_COLUMNS}), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_official)`)
+    .select(`${POST_SAFE_COLUMNS}, post_media(${POST_MEDIA_COLUMNS}${overlay}), pulse_geo_tags${destinationScope ? "!inner" : ""}(${GEO_TAG_COLUMNS}), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_official)`)
     .eq("status", "active")
     .eq("visibility", "public")
     // Delayed-publish gate (§23/§37) — same canonical predicate as the Wall,
@@ -199,7 +199,7 @@ router.get("/pulse", async (req, res) => {
     // the post the moment it was created.
     .eq("post_status", "published")
     .order("created_at", { ascending: false })
-    .limit(limit);
+    .limit(limit); if (from !== undefined) query = query.order("id", { ascending: false }).range(from, to);
 
   if (before) {
     query = query.lt("created_at", before);
@@ -223,8 +223,8 @@ router.get("/pulse", async (req, res) => {
   } else if (tab === "airport" && airportCity) {
     query = query.ilike("location_city", `%${airportCity}%`);
   }
-
-  const { data, error } = await query;
+  return query; }; // An app takes a short page as the end: for somebody with choices older windows are read until it is full, and some more for the checks below.
+  const { data, error } = await (!suggests || removesNothing(choices) ? browse() : readUntilEnough<any>(browse, (some) => keepRecommendations(sc, user.id, some, recommendedPost, { choices }), { enough: limit * 2, window: limit * 3 }));
   if (error) {
     req.log.error({ err: error }, "pulse feed query failed");
     sendError(res, "db_error", error.message);
@@ -332,7 +332,7 @@ router.get("/pulse", async (req, res) => {
     return ready.length > 0;
   });
 
-  // Enrich posts with positioned @mention + #hashtag spans
+  rows = rows.slice(0, limit); // Enrich posts with positioned @mention + #hashtag spans
   const spansMap = await enrichPostSpans(
     sc, req,
     rows,
@@ -512,7 +512,7 @@ router.get("/pulse", async (req, res) => {
         .eq("visibility", "public")
         .gte("starts_at", nowIso)
         .lte("starts_at", in24hIso)
-        .limit(20);
+        .limit(20 * 4); // more than are used, as for the Buddies: who is left out below must not leave a hole
       if (viewerCity) evQ = evQ.ilike("city", `%${viewerCity}%`);
 
       // Plans: trips with open join slots starting today or tomorrow.
@@ -540,7 +540,7 @@ router.get("/pulse", async (req, res) => {
         .select("id, user_id, city, trust_score_override")
         .eq("admin_status", "active")
         .neq("user_id", user.id)
-        .limit(10);
+        .limit(10 * 4);
       if (viewerCity) bQ = bQ.ilike("city", `%${viewerCity}%`);
 
       // Race all three — a rejected promise contributes an empty array.
@@ -548,9 +548,9 @@ router.get("/pulse", async (req, res) => {
 
       const rawEvents: any[] = [];
       if (evResult.status === "fulfilled") {
-        for (const ev of ((evResult.value as any).data as any[]) ?? []) {
-          if (blockedSet.size > 0 && blockedSet.has(ev.host_id as string)) continue;
-          rawEvents.push(ev);
+        for (const ev of await onlySuggestable(sc, user.id, ((evResult.value as any).data as any[]) ?? [], (e) => ({ type: "event", personId: e.host_id }))) {
+          if (!ev.host_id || blockedSet.has(ev.host_id as string)) continue; // without a host an event is offered to nobody new
+          if (rawEvents.length < 20) rawEvents.push(ev);
         }
       }
 
@@ -570,9 +570,9 @@ router.get("/pulse", async (req, res) => {
 
       const rawBuddies: any[] = [];
       if (buddyResult.status === "fulfilled") {
-        for (const b of ((buddyResult.value as any).data as any[]) ?? []) {
+        for (const b of await onlySuggestable(sc, user.id, ((buddyResult.value as any).data as any[]) ?? [], (one) => ({ type: "buddy", personId: one.user_id }))) {
           if (blockedSet.size > 0 && blockedSet.has(b.user_id as string)) continue;
-          rawBuddies.push(b);
+          if (rawBuddies.length < 10) rawBuddies.push(b);
         }
       }
 
@@ -892,7 +892,7 @@ router.get("/pulse", async (req, res) => {
     }
   } catch { /* Compass ranking is non-fatal — return unmodified posts on any error */ }
 
-  // Place recommendation cards — appended when live post count is below threshold.
+  if (suggests) { const languages = new Map(rows.map((r: any) => [r.id, r.original_language])); orderedPosts = liftLanguages(orderedPosts, (p: any) => languages.get(p.id), choices); } // Place recommendation cards — appended when live post count is below threshold.
   // Queries discovery_places for the requested city so the Pulse Wall shows nearby
   // places even when the social feed is thin. Non-fatal: always fails-open to [].
   const PLACE_CARD_THRESHOLD = 5;
@@ -919,7 +919,7 @@ router.get("/pulse", async (req, res) => {
         return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
       };
 
-      const governedPlaces = await governDiscoveryPlaces(sc, nearbyPlaces ?? [], (place: any) => place.id);
+      const governedPlaces = await governDiscoveryPlaces(sc, await keepRecommendations(sc, user.id, (nearbyPlaces ?? []) as any[], (place) => ({ kind: "place", title: place.name, labels: [place.category, place.place_type] }), { choices, authorsOf: (some) => placeSubmitters(sc, some) }), (place: any) => place.id);
       if (!governedPlaces.readable) throw new Error('Place visibility could not be checked');
       const mapped = governedPlaces.rows.map((p: any) => {
         const pLat = p.lat != null ? parseFloat(String(p.lat)) : null;
@@ -1054,7 +1054,7 @@ export interface LivePulseItem {
   secondary_action: { label: string; type: string } | null;
   reason_labels: string[];
   expires_at: string | null;
-  is_joinable: boolean;
+  is_joinable: boolean; /** Of what is suggested: the category and topics its card offers to hide. */ feedback?: CardFeedback;
 }
 
 /** Compute the human-readable status label from timing data. */
@@ -1263,7 +1263,7 @@ router.get("/pulse/live", async (req, res) => {
     items.push(item);
   }
 
-  const nowMs = Date.now();
+  const nowMs = Date.now(); const chosenGems = (rows: any[] | null) => keepRecommendations(sc, user.id, rows ?? [], recommendedGem);
   const now = new Date(nowMs).toISOString();
   const openEndedSince = new Date(nowMs - EVENT_CHECKIN_ASSUMED_DURATION_MS).toISOString();
   // ── 0. Safe Return — active sessions (urgency 0, highest priority) ─────────
@@ -1370,7 +1370,7 @@ router.get("/pulse/live", async (req, res) => {
         .in("id", rsvpEventIds)
         .in("state", ["open", "started"])
         .or(`ends_at.gt.${now},and(ends_at.is.null,starts_at.gt.${openEndedSince})`)
-        .neq("host_id", user.id);
+        .or(`host_id.is.null,host_id.neq.${user.id}`); // without a host it stays for its guests (NULL <> x is not true)
 
       for (const ev of (rsvpEvents as any[]) ?? []) {
         if (blockedSet.has(ev.host_id as string)) continue;
@@ -1670,7 +1670,7 @@ router.get("/pulse/live", async (req, res) => {
         // emitting one is not.
         const { data, error } = await sc
           .from("hidden_gems")
-          .select("id, name, city, category, save_count, latitude, longitude, approx_latitude, approx_longitude, sensitivity_level, visibility, moderation_status, status, submitted_by")
+          .select("id, name, city, category, save_count, latitude, longitude, approx_latitude, approx_longitude, sensitivity_level, visibility, moderation_status, status, submitted_by, vibe_tags, price_range")
           .eq("status", "active").or(gemIdentityFilter(user.id))
           .order("save_count", { ascending: false })
           .limit(100);
@@ -1715,7 +1715,7 @@ router.get("/pulse/live", async (req, res) => {
         // defence in depth with a specific job: if the identity predicate is
         // ever widened (say to include `approximate`), the distance still
         // cannot be computed from coordinates the guard would not hand out.
-        const disclosable = ((data as any[]) ?? []).filter((g: any) =>
+        const disclosable = (await chosenGems(data)).filter((g: any) =>
           mayDiscloseGemIdentity(g, user.id) && !blockedSet.has(g.submitted_by),
         );
         const ranged: any[] = [];
@@ -1734,7 +1734,7 @@ router.get("/pulse/live", async (req, res) => {
         if (gemCity) {
           const { data, error } = await sc
             .from("hidden_gems")
-            .select("id, name, city, category, save_count, sensitivity_level, visibility, moderation_status, status, submitted_by")
+            .select("id, name, city, category, save_count, sensitivity_level, visibility, moderation_status, status, submitted_by, vibe_tags, price_range")
             .eq("status", "active").or(gemIdentityFilter(user.id))
             .ilike("city", `%${gemCity}%`)
             .order("save_count", { ascending: false })
@@ -1750,7 +1750,7 @@ router.get("/pulse/live", async (req, res) => {
           // itself the disclosure mayDiscloseGemIdentity exists to refuse.
           // The fetch limit is raised above the display cap so the filter
           // trims disclosable gems rather than the query trimming them first.
-          gems = ((data as any[]) ?? [])
+          gems = (await chosenGems(data))
             .filter((g: any) => mayDiscloseGemIdentity(g, user.id) && !blockedSet.has(g.submitted_by))
             .slice(0, 3);
         }
@@ -1774,7 +1774,7 @@ router.get("/pulse/live", async (req, res) => {
           user_relationship: 'available',
           primary_action:    { label: 'Explore', type: 'navigate_gem' },
           secondary_action:  { label: 'Save', type: 'save_gem' },
-          reason_labels:     distKm !== null ? ['Near You'] : ['Hidden Gem'],
+          reason_labels:     distKm !== null ? ['Near You'] : ['Hidden Gem'], feedback: gemFeedback(gem),
           expires_at:        null,
           is_joinable:       false,
           _urgency:          9,
@@ -1808,7 +1808,7 @@ router.get("/pulse/live", async (req, res) => {
       for (const compassCity of uniqueCompassCities) {
         const { data: picks, error: picksError } = await sc
           .from("hidden_gems")
-          .select("id, name, city, category, save_count, sensitivity_level, visibility, moderation_status, status, submitted_by")
+          .select("id, name, city, category, save_count, sensitivity_level, visibility, moderation_status, status, submitted_by, vibe_tags, price_range")
           .eq("status", "active").or(gemIdentityFilter(user.id))
           .ilike("city", `%${compassCity}%`)
           .order("save_count", { ascending: false })
@@ -1822,7 +1822,7 @@ router.get("/pulse/live", async (req, res) => {
 
         // Identity gate again: a Compass pick names the gem. Fetch limit raised
         // above the display cap so the filter, not the query, does the trimming.
-        const disclosablePicks = ((picks as any[]) ?? [])
+        const disclosablePicks = (await chosenGems(picks))
           .filter((g: any) => mayDiscloseGemIdentity(g, user.id) && !blockedSet.has(g.submitted_by))
           .slice(0, 2);
         for (const gem of disclosablePicks) {
@@ -1840,7 +1840,7 @@ router.get("/pulse/live", async (req, res) => {
             user_relationship: 'available',
             primary_action:    { label: 'Explore', type: 'navigate_gem' },
             secondary_action:  { label: 'Save', type: 'save_gem' },
-            reason_labels:     ['Compass Pick'],
+            reason_labels:     ['Compass Pick'], feedback: gemFeedback(gem),
             expires_at:        null,
             is_joinable:       false,
             _urgency:          9,
@@ -1858,13 +1858,13 @@ router.get("/pulse/live", async (req, res) => {
       const buddyCity = buddyCitySlug.replace(/-/g, ' ');
       const { data: availableBuddies } = await sc
         .from("rent_buddy_profiles")
-        .select("id, user_id, city, bio")
+        .select("id, user_id, city, bio, categories")
         .eq("admin_status", "active")
         .ilike("city", `%${buddyCity}%`)
         .neq("user_id", user.id)
-        .limit(3);
+        .limit(12);
 
-      for (const bp of (availableBuddies as any[]) ?? []) {
+      for (const bp of (await onlySuggestable(sc, user.id, await keepRecommendations(sc, user.id, (availableBuddies as any[]) ?? [], (b) => ({ kind: "buddy", authorId: b.user_id, labels: [b.categories] })), (one) => ({ type: "buddy", personId: one.user_id }))).slice(0, 3)) {
         if (blockedSet.has(bp.user_id as string)) continue;
         addItem({
           id:                `available_buddy:${bp.id as string}`,
@@ -1925,7 +1925,7 @@ router.get("/pulse/live", async (req, res) => {
         .in("visibility", ["public", "friends_only"]);
 
       for (const ev of (savedEvents as any[]) ?? []) {
-        if (blockedSet.has(ev.host_id as string)) continue;
+        if (ev.host_id === null || blockedSet.has(ev.host_id as string)) continue; // saved is no answer, and without a host an event is offered to nobody new
         if (citySlug && (context === 'currentCity' || context === 'savedCity' || context === 'tripCity')) {
           const evCity = ((ev.city as string | null) ?? '').toLowerCase().replace(/\s+/g, '-');
           if (evCity !== citySlug) continue;
@@ -2131,6 +2131,8 @@ function pulseEngagementOf(byPost: ReadonlyMap<string, PostEngagement>, postId: 
   const eng = byPost.get(postId) ?? UNKNOWN_POST_ENGAGEMENT;
   return { likeCount: eng.likeCount, commentCount: eng.commentCount, likedByMe: eng.likedByMe };
 }
+
+import { choicesForRecommendations, keepRecommendations, liftLanguages, placeSubmitters, readUntilEnough, recommendedGem, recommendedPost, removesNothing, type CardFeedback } from "../lib/recommendationChoices.js"; const gemFeedback = (gem: any): CardFeedback => ({ category: gem.category ?? null, hashtags: gem.vibe_tags ?? [] });
 
 // Events with no end time. Declared at the tail so no cited line moves.
 import { EVENT_CHECKIN_ASSUMED_DURATION_MS } from "./events.js";

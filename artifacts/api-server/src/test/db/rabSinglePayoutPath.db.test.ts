@@ -47,6 +47,7 @@ import { UNRESOLVED } from "../helpers/disputeFixture.ts";
 import { createStripeSimulator, type StripeSimulator } from "../helpers/stripeSimulator.ts";
 import { HAVE_DB, currentDatabaseUrl } from "./localDb.ts";
 import { paidChangeWorld, type World } from "./paidChangeWorld.ts";
+import { besideTheDrafts, draftsOnFinance } from "./paymentDrafts.ts";
 import { lit, makeBridge, type BridgeEngine } from "./postgrestSqlBridge.ts";
 
 type Json = Record<string, any>;
@@ -55,12 +56,6 @@ const ENV = { STRIPE_SECRET_KEY: "sk_test_local_only", STRIPE_WEBHOOK_SECRET: "w
 const file = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const ROLLBACK = readFileSync(file("../../../../../db/rollback/2026-12-18-4394-rab-single-payout-path-rollback.sql"), "utf8");
 const MIGRATION = readFileSync(file("../../migrations/4394_rab_single_payout_path.sql"), "utf8");
-/**
- * Finance's proposal, where it is installed (rabFinanceRollbackProposals.db.test.ts proves its rollback). It changes 4394's guard:
- * it comes off before 4394 and goes on after it.
- */
-const PROPOSAL = readFileSync(file("./fixtures/rabDuplicateDecisionsProposal.sql"), "utf8");
-const PROPOSAL_ROLLBACK = readFileSync(file("./fixtures/rabDuplicateDecisionsRollbackProposal.sql"), "utf8");
 /** PR 827's file, unchanged. It is in no migration directory of this tree. */
 const PR_827 = readFileSync(file("../fixtures/pr827-4082-payout-dispatch.sql"), "utf8");
 const SCRIPT = file("../../scripts/reconcile-payout");
@@ -361,7 +356,7 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     assert.equal((await atStripe(b.recipient)).length, 1);
   });
 
-  it("a refund made by hand while nobody knows whether the payout arrived: Portava's part of the fee waits, and goes back once Finance finds it paid", async () => {
+  it("a refund made by hand while nobody knows whether the payout arrived: Rumazi's part of the fee waits, and goes back once Finance finds it paid", async () => {
     const b = await unheard("refunded_meanwhile"), charge = async () => (await w.all<Json>("SELECT intent_ref AS intent, amount_refunded_minor::int AS refunded, platform_fee_refunded_minor::int AS fee FROM public.rent_buddy_booking_payments WHERE id=$1", [b.payment]))[0]!;
     const owed = async () => w.all<Json>("SELECT payment_id, total_minor::int AS total FROM public.rab_refund_fees_owed((SELECT recipient_party_id FROM public.rent_buddy_monthly_payouts WHERE id=$1),'USD')", [b.payout]);
     sim.control.payPayout(b.ref);
@@ -1203,7 +1198,7 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     assert.deepEqual([(await row(third!))["amount"], await b.debt(), await b.findings()], [NET, { debtMinor: 0, journalDebtMinor: 0, writtenOffMinor: 0, unusedWriteOffMinor: 0, charges: [] }, []], "premise: 72.00 less the 36.00");
     sim.control.refundByHand(await w.one<string>("SELECT intent_ref FROM public.rent_buddy_booking_payments WHERE id=$1", [two.payment]), 2000);
     assert.ok((await deliver()).every((x) => x === 200));
-    assert.deepEqual([(await b.debt())["charges"], await b.findings()], [[{ paymentId: two.payment, shortMinor: 1637 }], []], "20.00 less the 3.63 of the fee that Portava returns");
+    assert.deepEqual([(await b.debt())["charges"], await b.findings()], [[{ paymentId: two.payment, shortMinor: 1637 }], []], "20.00 less the 3.63 of the fee that Rumazi returns");
     for (const paymentId of [b.payment, three.payment]) assert.deepEqual(await b.writeOff({ paymentId, amountMinor: 1637, seenMinor: 1637 }), [409, "not_this_charge"]);
   });
 
@@ -1278,7 +1273,7 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
 
   /**
    * An earlier attempt of this booking that is still open at Stripe, though the booking was paid by a later one. Checkout never
-   * leaves two open, so its row is written here. Answers how the traveller's bank completes it, and its payment id.
+   * leaves two open, so its row is written here, past the drafts where they are installed. Answers how the traveller's bank completes it, and its payment id.
    */
   async function stillOpen(b: Earned): Promise<{ id: string; ref: string; goesThrough: () => Promise<void> }> {
     const read = await deps.store.listPaymentsForBooking(b.booking); assert.ok(read.ok);
@@ -1288,8 +1283,8 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     const made = await deps.provider.createPaymentIntent(creationOf({ ...p, idempotencyKey: key }, w.id.ana, quote.quote.tax));
     assert.ok(made.status === "ok", JSON.stringify(made));
     const intent = made.value;
-    await w.db.query(`INSERT INTO public.rent_buddy_booking_payments SELECT (jsonb_populate_record(p, jsonb_build_object('id',$2::uuid,'attempt_no',2,'idempotency_key',$3::text,'intent_ref',$4::text,'state','awaiting_payment',
-      'intent_state','requires_payment_method','amount_captured_minor',0,'platform_fee_collected_minor',0,'settlement',null,'last_snapshot',null,'payout_id',null))).* FROM public.rent_buddy_booking_payments p WHERE p.id=$1`, [p.id, id, key, intent.intentRef]);
+    await besideTheDrafts(w.db, () => w.db.query(`INSERT INTO public.rent_buddy_booking_payments SELECT (jsonb_populate_record(p, jsonb_build_object('id',$2::uuid,'attempt_no',2,'idempotency_key',$3::text,'intent_ref',$4::text,'state','awaiting_payment',
+      'intent_state','requires_payment_method','amount_captured_minor',0,'platform_fee_collected_minor',0,'settlement',null,'last_snapshot',null,'payout_id',null,'capture_class',null,'capture_recorded_at',null,'capture_cleared_at',null))).* FROM public.rent_buddy_booking_payments p WHERE p.id=$1`, [p.id, id, key, intent.intentRef]));
     return { id, ref: intent.intentRef, goesThrough: async () => {
       const paid = await deps.provider.confirmPaymentIntent({ idempotencyKey: `${key}:confirm`, intent: intentHandle(intent), paymentMethodRef: "pm_card_visa", returnUrl: null });
       assert.equal(paid.status, "ok", JSON.stringify(paid));
@@ -1444,7 +1439,7 @@ describe("Finance settles an unconfirmed Buddy payout, and payouts are off until
     await deliver();
     assert.deepEqual(await w.all("SELECT state, amount_refunded_minor::int AS back FROM public.rent_buddy_booking_payments WHERE id=$1", [late.id]), [{ state: "refunded", back: 4400 }]);
     assert.deepEqual([await planning(2, b.payment, other.payment), await named(b.booking), await named(late.id)], [["booking_paid_twice", null], [], ["refund_fee_not_returned", "second_payment_unresolved"]]);
-    assert.deepEqual([(await send((await heldBy(other))!))["result"], (await paidOut(b)).map(([amount]) => amount), await heldBy(b)], ["requested", [NET - 800], null], "only the other booking is paid, less the fee that Portava still has of the refund by hand: the report names it");
+    assert.deepEqual([(await send((await heldBy(other))!))["result"], (await paidOut(b)).map(([amount]) => amount), await heldBy(b)], ["requested", [NET - 800], null], "only the other booking is paid, less the fee that Rumazi still has of the refund by hand: the report names it");
   });
 
   // ── how Stripe is read ─────────────────────────────────────────────────────
@@ -1851,14 +1846,14 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
       END IF;
     END $fixture$;`);
   }
-  const hasProposal = (w: World) => w.one<boolean>("SELECT to_regprocedure('public.rab_payout_guard_extended()') IS NOT NULL");
   /** One database with the release schema as it was before 4394, and what may have been on it. */
   async function older({ replay4082 = false } = {}) {
-    const w = await world(), proposal = await hasProposal(w);
-    if (proposal) await w.db.query(PROPOSAL_ROLLBACK);
+    // Finance's drafts change 4394's guard: they come off before 4394 and go on after it (rabFinanceRollbackProposals.db.test.ts proves their rollbacks).
+    const w = await world(), drafts = await draftsOnFinance(w.db);
+    if (drafts) await w.db.query(drafts.off);
     await w.db.query(ROLLBACK);
     /** 4394, and on it what was there before. */
-    const migrate = async () => { await w.db.query(MIGRATION); if (proposal) await w.db.query(PROPOSAL); };
+    const migrate = async () => { await w.db.query(MIGRATION); if (drafts) await w.db.query(drafts.on); };
     if (replay4082) await prepare4082Replay(w);
     const party = async (name: string) => {
       const id = randomUUID();
@@ -2171,13 +2166,14 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
       assert.deepEqual(await shape(), before);
     };
     await refuseEarlier("4394");
-    // Finance's proposal changes 4394's guard. Where it is installed, 4394 cannot be taken off under it, and the attempt
-    // changes nothing. The proposal goes first, and the rest is the same with it and without it.
-    if (await hasProposal(w)) {
+    // Finance's first draft changes 4394's guard. Where it is installed, 4394 cannot be taken off under it, and the attempt
+    // changes nothing. The drafts go first, and the rest is the same with them and without them.
+    const drafts = await draftsOnFinance(w.db);
+    if (drafts) {
       const with_ = await shape();
       assert.match(await back(), /cannot drop function (public\.)?rab_payout_api_guard\(\) because other objects depend on it|cannot drop desired object\(s\) because other objects depend on them/);
       assert.deepEqual(await shape(), with_);
-      await w.db.query(PROPOSAL_ROLLBACK);
+      await w.db.query(drafts.off);
     }
     const used = await shape(), posts = await journal();
     assert.deepEqual([posts.split(again).length, posts.split(once).length], [2, 1]);
@@ -2208,7 +2204,8 @@ describe("PR 827's payout path is shut, whichever of the two is applied first", 
     await prepare4082Replay(w);
     await w.db.query(PR_827);
     assert.equal(await may(), true, "premise");
-    if (await hasProposal(w)) await w.db.query(PROPOSAL_ROLLBACK);
+    const drafts = await draftsOnFinance(w.db);
+    if (drafts) await w.db.query(drafts.off);
     await w.db.query(ROLLBACK);
     assert.equal(await may(), false);
   });

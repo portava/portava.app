@@ -73,3 +73,16 @@ that suite's claims are about the chain end the replay built, not about whatever
 an earlier suite committed. The
 same files sit in the ordinary `pnpm test` list and skip there without a
 database, exactly as `tripKernelLive.test.ts` skips without credentials.
+
+## On your own computer
+
+- Several suites copy the whole database. PostgreSQL refuses that while anything is connected to it, and the
+  pg_cron launcher stays connected to the database it is set to. After `up.sh`, set `cron.database_name = 'postgres'`
+  and restart the server, as `prepare-ci-template.sh` does in CI. Otherwise they fail with "is being accessed by other users".
+- `PORTAVA_TEST_CLUSTER_ID` is the server's `SELECT system_identifier FROM pg_control_system()`.
+- Two servers copied from one data directory have the same identifier. Give each its own `PRESSED_SNAPSHOT_ROOT`.
+- `postconditionAmendments` alone takes minutes, and each of its statements has a limit of 60 seconds. Do not run
+  other work beside it.
+- `eventFailedReads.test.ts` builds PostgreSQL inside Node, and its fixtures are valid for a few minutes only. On a slow or busy
+  computer its first shadow-database case therefore fails. `TRIPS_RACE_DATABASE_URL` runs it on a real server
+  (`run-race-tests.sh`), about twice as fast.

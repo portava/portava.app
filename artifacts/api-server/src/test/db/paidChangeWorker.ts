@@ -162,6 +162,8 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   snapshot: (request, visits) => fares.readTrailFundingSnapshot(request, visits, owners),
   /** The background release, as lib/trailFareReleaseSweep.ts runs it. */
   sweep: async (most?: number, limitMs?: number) => { const { since: _, ...run } = await fares.releaseDueHolds(owners, { most, limitMs }); return run; },
+  /** The look at charged payments. What their payers did not take is asked for, and `tick` sends it. */
+  credits: (most?: number, limitMs?: number) => fares.askDueCredits(owners, { most, limitMs }),
   open: (after: string | null = null) => fares.openFarePayments(after),
   operator: (who: string, instruction: string, reference: string) => fares.operatorCancelFare(who, instruction, reference, owners),
   /** Closes what is on the list now, unless `seen` says what the operator had before them. */
@@ -175,6 +177,7 @@ const commands: Record<string, (...args: any[]) => Promise<unknown>> = {
   returns: (before: string | null) => fares.returnedByHand(before),
   find: (word: string) => fares.findFarePayments(word),
   replaced: (who: string, instruction: string, said: Parameters<typeof fares.recordReplaced>[2]) => fares.recordReplaced(who, instruction, said),
+  takeOver: (who: string, instruction: string, said: Parameters<typeof fares.takeOverCredit>[2], limitMs?: number) => fares.takeOverCredit(who, instruction, said, owners, limitMs),
   pendingPayers: async (trip: string) => (await fares.pendingFarePayers(trip, "00000000-0000-4000-8000-000000000000"))!.payers.map((p) => p.payer),
   /** What the trip routes do once a trip has ended, and what the header tells the person acting. */
   tripEnded: async (trip: string, actor: string, repeated?: boolean) => {

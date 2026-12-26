@@ -1,12 +1,12 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Text } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { ClockRoom } from '../../components/ui/ClockRoom.tsx';
 import { useSession } from '../../context/SessionContext.tsx';
 import { useRequireAdmin } from '../../hooks/useRequireAdmin.ts';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import type { OwnedApiContext } from '../../services/ownedApiRequest.ts';
-import { ModerationReviewError } from '../../services/reportsAdmin.ts';
+import { ModerationReviewError } from '../../services/reportsAdmin.ts'; import { staffErrorCopy } from '../../lib/errorCopy.ts';
 
 export type ReportQueueProps = { operator: MessagingOwnerRequest };
 
@@ -18,9 +18,9 @@ export function ReportQueueGate({ queue: Queue }: { queue: React.ComponentType<R
   if (adminLoading || loading || !roleLoaded) return <ActivityIndicator />;
   if (!isAuthed || role !== 'admin') return null;
   if (!operator?.isCurrent() || operator.ownerId !== userId) {
-    return <Pressable accessibilityRole="button" onPress={() => router.replace('/admin/console')}>
+    return <><ClockRoom /><Pressable accessibilityRole="button" style={{ padding: 16 }} onPress={() => router.replace('/admin/console')}>
       <Text>Return to the admin console</Text>
-    </Pressable>;
+    </Pressable></>;
   }
   return <Queue key={scope} operator={operator} />;
 }
@@ -138,7 +138,7 @@ export function useReportQueue<R extends {id: string; status: string}, F extends
     } catch (failure) {
       if (!context.isCurrent()) return;
       clear();
-      setError(failure instanceof Error ? failure.message : 'Unable to load reports.');
+      setError(staffErrorCopy(failure, 'Unable to load reports.'));
       setLoading(false);
       setRefreshing(false);
     } finally {
@@ -213,7 +213,7 @@ export function useReportQueue<R extends {id: string; status: string}, F extends
     } catch (failure) {
       if (!context.isCurrent()) return;
       if (failure instanceof ModerationReviewError && [400, 409].includes(failure.status)) {
-        Alert.alert('Decision declined', failure.message);
+        Alert.alert('Decision declined', staffErrorCopy(failure, 'The report changed meanwhile. Reload the queue.'));
       } else {
         clear();
         setError('Unable to verify this decision. Retry to reload the queue and check the current status.');

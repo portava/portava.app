@@ -39,6 +39,7 @@ import {
   reviewTripCoordinator,
   dispatchTripRoam,
 } from "../../../services/roamOutings.ts";
+import { dayTime } from "../../../lib/dateTime/dayTime.ts";
 jest.mock("../InterruptedRoamActions.tsx", () => ({
   ...jest.requireActual("../InterruptedRoamActions.tsx"),
   InterruptedRoamActions: () => null,
@@ -103,6 +104,10 @@ async function tap(text: string) {
     fireEvent.press(screen.getByText(text));
   });
 }
+async function tapWhenShown(text: string) {
+  await screen.findByText(text);
+  await tap(text);
+}
 async function edit(label: string, text: string) {
   await act(async () => {
     fireEvent.changeText(screen.getByLabelText(label), text);
@@ -146,7 +151,7 @@ it("accepts only the displayed cohost invitation and meeting revision", async ()
   const changed = jest.fn(async () => {});
   await render(<CohostInvitations changed={changed} revision={1} />);
   expect(updateCohost).not.toHaveBeenCalled();
-  await tap("Accept cohost authority");
+  await tap("Host it together");
   expect(updateCohost).toHaveBeenCalledWith("outing", {
     id: "invite",
     checkpoint: 4,
@@ -229,7 +234,7 @@ it("clears a public card on party edit and requires a second tap on a newly revi
     { action: "request", party: 2, card: "second" },
   );
   expect(
-    await screen.findByText("Booking result: pending for 2."),
+    await screen.findByText("The host received the party request."),
   ).toBeTruthy();
 });
 it("requires the recipient to review and apply to a named offer on separate taps", async () => {
@@ -282,7 +287,7 @@ it("keeps the checked-in revision visible when the host moves and offers no reco
   await render(<TripRoamPanel trip="trip" viewer="me" />);
   await tap("Review Roam outings for this trip");
   expect(
-    screen.getByText("Checked in at revision 2. Current meeting revision 3."),
+    screen.getByText("Checked in. The meeting details changed after you agreed."),
   ).toBeTruthy();
   expect(screen.queryByText("Confirm my place at this meeting")).toBeNull();
   expect(
@@ -549,6 +554,79 @@ it("opens the authorized outing detail and releases its owner on exit", async ()
   expect(actOnOuting).not.toHaveBeenCalled();
   await view.unmount();
   expect(owner.invalidate).toHaveBeenCalledTimes(1);
+});
+
+describe("Outing details lead on", () => {
+  const owner = { ownerId: "me", sessionId: "device", isCurrent: () => true, invalidate: jest.fn() };
+  const soon = "2040-06-01T10:00:00Z";
+  const arch = { id: "public", meeting: "Arch", checkpoint: 2, capacity: 6, remaining: 3, open: true, active: true, canRequest: true,
+    waitlistEnabled: true, startsAt: soon, endsAt: "2040-06-01T11:00:00Z", meetUntil: soon, requestUntil: soon, decisionUntil: soon,
+  } as unknown as Awaited<ReturnType<typeof openOutingDetail>>;
+  const party = { requestId: "party", party: 2, checkpoint: 1, deadline: soon, state: "approved" };
+  beforeEach(() => { jest.mocked(captureMessagingOwnerRequest).mockReturnValue(owner); });
+
+  it("asks for places from the outing itself and reads it again", async () => {
+    jest.mocked(openOutingDetail).mockResolvedValueOnce(arch)
+      .mockResolvedValue({ ...arch, canRequest: false, mine: { ...party, checkpoint: 2, state: "pending" } } as typeof arch);
+    jest.mocked(actOnOuting).mockResolvedValue({ outcome: "pending" });
+    await render(<OutingDetail />);
+    await screen.findByText("Request places");
+    await edit("Party size", "2");
+    await tap("Request places");
+    expect(actOnOuting).toHaveBeenCalledTimes(1);
+    expect(actOnOuting).toHaveBeenCalledWith(arch, { action: "request", party: 2 });
+    expect(await screen.findByText("The host received the party request.")).toBeTruthy();
+    expect(await screen.findByText("Your party of 2 · pending")).toBeTruthy();
+    expect(screen.queryByText("Request places")).toBeNull();
+  });
+
+  it("offers the waitlist when the places are too few", async () => {
+    jest.mocked(openOutingDetail).mockResolvedValue({ ...arch, remaining: 1 } as typeof arch);
+    jest.mocked(actOnOuting).mockResolvedValue({ outcome: "waitlisted" });
+    await render(<OutingDetail />);
+    await screen.findByText("Request places");
+    await edit("Party size", "2");
+    await tap("Join waitlist");
+    expect(actOnOuting).toHaveBeenCalledWith(expect.objectContaining({ id: "public" }), { action: "waitlist", party: 2 });
+  });
+
+  it("lets a party accept the changed meeting that the calendar asks to reconfirm", async () => {
+    jest.mocked(openOutingDetail).mockResolvedValue({ ...arch, canRequest: false, mine: party } as typeof arch);
+    jest.mocked(actOnOuting).mockResolvedValue({ outcome: "approved" });
+    await render(<OutingDetail />);
+    expect(await screen.findByText("The meeting details changed after you agreed.")).toBeTruthy();
+    await tap("Accept changed meeting");
+    expect(actOnOuting).toHaveBeenCalledWith(expect.objectContaining({ checkpoint: 2 }), { action: "accept_move", requestId: "party" });
+  });
+
+  it("tells a refusal and keeps the outing on the page", async () => {
+    jest.mocked(openOutingDetail).mockResolvedValue(arch);
+    jest.mocked(actOnOuting).mockRejectedValue(new Error("Failed to fetch"));
+    await render(<OutingDetail />);
+    await tapWhenShown("Request places");
+    expect(await screen.findByText(/before you try again|connection/i)).toBeTruthy();
+    expect(await screen.findByText("Request places")).toBeTruthy();
+  });
+
+  it("can be used again when the app was away while the request was on its way", async () => {
+    let answer!: (value: { outcome: string }) => void;
+    jest.mocked(openOutingDetail).mockResolvedValue(arch);
+    jest.mocked(actOnOuting).mockReturnValueOnce(new Promise((done) => { answer = done as typeof answer; }) as ReturnType<typeof actOnOuting>);
+    await render(<OutingDetail />);
+    await tapWhenShown("Request places");
+    await appState("background");
+    await act(async () => { answer({ outcome: "pending" }); });
+    await appState("active");
+    expect(await screen.findByText("Request places")).not.toBeDisabled();
+  });
+
+  it("sends a host to Live Plans instead of asking for places", async () => {
+    jest.mocked(openOutingDetail).mockResolvedValue({ ...arch, host: true } as typeof arch);
+    await render(<OutingDetail />);
+    await tapWhenShown("Manage in Live Plans");
+    expect(router.push).toHaveBeenCalledWith("/roam/live-plans");
+    expect(screen.queryByText("Request places")).toBeNull();
+  });
 });
 
 it("removes departed travelers from a refreshed outing proposal",async()=>{
@@ -961,7 +1039,7 @@ describe("A party after someone withdrew", () => {
   it("shows how long the places are held", async () => {
     await open({});
     expect(screen.getByText(
-      `Someone withdrew. Places are held until ${new Date(until).toLocaleString()}. Everyone in the group has to approve again before then, or the places are released.`,
+      `Someone withdrew. Places are held until ${dayTime(until)}. Everyone in the group has to approve again before then, or the places are released.`,
     )).toBeTruthy();
     expect(screen.getByText(/Current booking: not confirmed\./)).toBeTruthy();
     expect(screen.queryByText(/were released/)).toBeNull();
@@ -994,7 +1072,7 @@ describe("A party after someone withdrew", () => {
 });
 
 describe("Withdrawing from an outing that is no longer shown", () => {
-  const startsAt = "2040-06-01T10:00:00Z", when = new Date(startsAt).toLocaleString();
+  const startsAt = "2040-06-01T10:00:00Z", when = dayTime(startsAt);
   const consent: RoamWithdrawal = { kind: "consent", id: "link", outing: "one", checkpoint: 2, startsAt };
   const request: RoamWithdrawal = { kind: "request", id: "party", outing: "two", checkpoint: 3, startsAt };
   const actual = jest.requireActual<typeof import("../../../services/roamOutings.ts")>("../../../services/roamOutings.ts");
@@ -1111,8 +1189,8 @@ describe("Withdrawing from an outing that is no longer shown", () => {
     jest.mocked(resolveRoamAction).mockResolvedValue({ receipt: { outcome: "checked_in" }, current: null });
     await render(<InterruptedRoamActions />);
     expect(screen.getByText(`Withdraw this request · ${when}`)).toBeTruthy();
-    await tap("Check interrupted request · abcdefgh");
-    expect(screen.getByText("Recorded result: checked_in. This outing is no longer open to you.")).toBeTruthy();
+    await tap("Check interrupted request");
+    expect(screen.getByText("Your party checked in. This outing is no longer open to you.")).toBeTruthy();
   });
 });
 

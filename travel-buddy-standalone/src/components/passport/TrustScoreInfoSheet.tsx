@@ -132,7 +132,7 @@ export function TrustScoreInfoSheet({ visible, onClose, score, label, breakdown 
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={s.backdrop} onPress={onClose} testID="trust-sheet-backdrop" />
+      <Pressable accessible={false} style={s.backdrop} onPress={onClose} testID="trust-sheet-backdrop" />
       <View style={s.sheet}>
         {/* Handle bar */}
         <View style={s.handle} />
@@ -174,20 +174,20 @@ export function TrustScoreInfoSheet({ visible, onClose, score, label, breakdown 
                 ))}
               </View>
               <Text style={s.footerNote}>
-                Scores update within minutes of a qualifying action. Safety flags are reviewed by the Portava team.
+                Scores update within minutes of a qualifying action. Safety flags are reviewed by the Rumazi team.
               </Text>
             </>
           ) : (
             <>
               <Text style={s.sectionTitle}>HOW IT WORKS</Text>
               <Text style={s.bodyText}>
-                Your Trust Score (0–100) reflects your overall standing in the Portava community.
+                Your Trust Score (0–100) reflects your overall standing in the Rumazi community.
                 It is calculated from ID verification, passport stamps, account age, buddy reviews,
                 and safety history.
               </Text>
               <Text style={[s.sectionTitle, { marginTop: 20 }]}>WHAT A STANDING RESTS ON</Text>
               <Text style={s.bodyText}>
-                Each area of your Passport carries the standing Portava measured for it. Where a
+                Each area of your Passport carries the standing Rumazi measured for it. Where a
                 standing is not a direct measurement, the Passport says so beside the word:
               </Text>
               <View style={{ marginTop: 10 }}>

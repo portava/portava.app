@@ -27,7 +27,7 @@ import { StampShowcaseCurationSheet } from './stamps/StampShowcaseCurationSheet.
 import { getMyShowcase } from '../services/stampShowcase.ts';
 import type { ShowcaseStamp } from '../services/stampShowcase.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
-import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
+import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts';
 
 /** Client-side category filter — maps filter pills to actual DB category values.
  *
@@ -193,7 +193,7 @@ function StampCollection({
       serverTotalRef.current = total;
       setServerTotal(total);
     } else {
-      setError(res.message);
+      setError(errorCopy(res.message, 'Your stamps could not be loaded. Please try again.'));
     }
   }, [viewingUsername, external]);
 

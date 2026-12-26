@@ -162,7 +162,7 @@ jest.mock('../../../src/components/safeReturn/SafeReturnSetupSheet',  () => ({ S
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/safeReturn/MissedCheckinPrompt',   () => ({ MissedCheckinPrompt:    () => null }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/features/trips/planning/TripPlanSection',                  () => ({ TripPlanSection:         () => null }));
+jest.mock('../../../src/features/trips/planning/TripPlanSection',                  () => ({ TripPlanSection:         (p: any) => { require('react').useImperativeHandle(p.addRef, () => mockPlanAdd); return null; } }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/TripAvailabilitySection',          () => ({ TripAvailabilitySection: () => null }));
 // NOTE: intentional stub — not under test here.
@@ -171,6 +171,9 @@ jest.mock('../../../src/components/ReviewsSection',                   () => ({ R
 let mockDaily: any;
 let mockRealBrief = false; // the brief's own content has its suite; the gap-day case below mounts the real card
 const mockAsk = jest.fn(() => true);
+let mockOnStep: any;
+let mockMeetupForm: any;
+const mockPlanAdd = jest.fn((_request: object) => true);
 const mockScrollToPlan = jest.fn();
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/features/trips/planning/useTripPlanFocus', () => ({
@@ -194,13 +197,14 @@ jest.mock('../../../src/services/intelligence.ts', () => ({
 }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/ConciergeCommandBar',              () => ({
-  ConciergeCommandBar: require('react').forwardRef((_p: any, ref: any) => {
+  ConciergeCommandBar: require('react').forwardRef((p: any, ref: any) => {
+    mockOnStep = p.onStep;
     require('react').useImperativeHandle(ref, () => ({ ask: mockAsk, focus: jest.fn() }));
     return null;
   }),
 }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/MeetupCreationSheet',  () => ({ MeetupCreationSheet:  () => null }));
+jest.mock('../../../src/components/MeetupCreationSheet',  () => ({ MeetupCreationSheet:  (p: any) => { mockMeetupForm = p; return null; } }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/TripInviteSheet',      () => ({ TripInviteSheet:      () => null }));
 // NOTE: intentional stub — not under test here.
@@ -305,6 +309,40 @@ it('drops the unplanned-day nudge and the brief together when membership is refu
     mockRealBrief = false;
     mockTripStatus = 'planning';
   }
+});
+
+it('asks Telegraph about the unplanned day that is tapped', async () => {
+  mockRealBrief = true;
+  mockTripStatus = 'active';
+  mockAsk.mockClear();
+  mockFetchBrief.mockResolvedValue({ ok: true, data: { access: 'full', brief: {
+    briefType: 'trip_context', date: '2026-08-02', destination: 'Lisbon', summaryText: 'A calm day', suggestions: [], gapDays: ['2026-08-05', '2026-08-06'],
+  } } });
+  try {
+    const view = await render(<TripDetail />);
+    await fireEvent.press(await view.findByRole('button', { name: 'Thu, Aug 6' }));
+    expect(mockAsk).toHaveBeenCalledWith('Fill free time on Thu, Aug 6', undefined, '2026-08-06');
+  } finally {
+    mockRealBrief = false;
+    mockTripStatus = 'planning';
+  }
+});
+
+it('opens the plan\'s own form, or the meetup form, for a button under an answer', async () => {
+  mockPlanAdd.mockClear();
+  await render(<TripDetail />);
+  const made = jest.fn();
+  let opened: boolean[] = [];
+  await act(async () => { opened = [
+    mockOnStep({ kind: 'add_to_plan', title: 'Night market walk', category: 'food', day: '2026-08-06', made }),
+    mockOnStep({ kind: 'create_meetup', title: 'Trip meetup', day: '2026-08-06', made }),
+    mockOnStep({ kind: 'something_new', made }),
+  ]; });
+  expect(opened).toEqual([true, true, false]);
+  expect(mockPlanAdd).toHaveBeenCalledWith({ title: 'Night market walk', category: 'dining', day: '2026-08-06', made });
+  expect(mockMeetupForm).toMatchObject({ initialTitle: 'Trip meetup', initialDate: '2026-08-06' });
+  await act(async () => { mockMeetupForm.onCreated({ id: 'm1' }, false); });
+  expect(made).toHaveBeenCalledTimes(1);
 });
 
 describe('a trip chat reply that arrives late (D47-6)', () => {

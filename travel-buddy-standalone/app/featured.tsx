@@ -17,7 +17,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Trophy, MapPin, RefreshCw } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../src/theme/tokens';
-import { getFeaturedHub, type FeaturedGroup, type FeaturedPost } from '../src/services/featured';
+import { getFeaturedHub, type FeaturedGroup, type FeaturedPost } from '../src/services/featured'; import { errorCopy } from '../src/lib/errorCopy';
 
 // ── Category icon map ─────────────────────────────────────────────────────────
 
@@ -175,7 +175,7 @@ function FallbackNotice() {
   return (
     <View style={styles.fallbackNotice}>
       <Text style={styles.fallbackNoticeText}>
-        ✨ Showcasing @Portava's top posts while new featured selections are being curated.
+        ✨ Showcasing Rumazi's top posts while new featured selections are being curated.
       </Text>
     </View>
   );
@@ -189,7 +189,7 @@ function EmptyState() {
       <Text style={styles.emptyIcon}>🏆</Text>
       <Text style={styles.emptyTitle}>Nothing featured yet</Text>
       <Text style={styles.emptyBody}>
-        Check back soon — Portava features the best travel content every week.
+        Check back soon — Rumazi features the best travel content every week.
       </Text>
     </View>
   );
@@ -217,7 +217,7 @@ export default function FeaturedHubScreen() {
       setWinners(result.data.thisWeeksWinners);
       setIsFallback(result.data.isFallback === true);
     } else {
-      setError(result.message ?? 'Could not load featured posts');
+      setError(errorCopy(result.message, 'Could not load featured posts'));
     }
 
     if (isRefresh) setRefreshing(false);
@@ -250,7 +250,7 @@ export default function FeaturedHubScreen() {
         </Pressable>
         <View style={styles.headerCenter}>
           <Trophy size={18} color="#D97706" />
-          <Text style={styles.headerTitle}>Featured by Portava</Text>
+          <Text style={styles.headerTitle}>Featured by Rumazi</Text>
         </View>
         <View style={{ width: 38 }} />
       </View>

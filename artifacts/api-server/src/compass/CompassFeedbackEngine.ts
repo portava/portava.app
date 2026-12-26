@@ -5,7 +5,7 @@
  *   show_more           — increase weight for this item type / category
  *   show_less           — decrease weight for this item type / category
  *   not_interested      — add item to ignored list (one-off)
- *   hide_category       — decrease category weight in compass_user_preferences
+ *   hide_category       — add the category to hidden_categories; nothing else changes, so unhiding restores all
  *   save                — mark item as saved (no weight change)
  *   report              — record report signal (handled externally; weight −2)
  *   block               — hard block (handled externally; weight −5)
@@ -14,10 +14,10 @@
  *   not_my_vibe         — decrease match score for this item type
  *   verified_users_only — increase min_trust_level preference
  *   public_meetups_only — increase preference for public events
- *   no_alcohol          — add "no_alcohol" to exclude_budget_styles
- *   no_clubs            — add "no_clubs" to exclude_budget_styles
+ *   no_alcohol          — add "alcohol" to exclude_budget_styles
+ *   no_clubs            — add "clubs" to exclude_budget_styles
  *   hide_user           — similar to block; removes user from feed
- *   mute_topic          — decrease weight for a topic tag
+ *   mute_topic          — the same list as mute_hashtag
  *   mute_hashtag        — suppress a specific hashtag from feed results
  *
  * Each action:
@@ -28,7 +28,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decodeRecommendationToken } from "./CompassExplanationEngine.js";
-import { invalidate } from "./CompassCacheEngine.js";
+import { invalidate } from "./CompassCacheEngine.js"; import { changeStoredList, forgetCachedChoices } from "./CompassPreferencesStore.js"; import { choiceSlug } from "../lib/compassChoices.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -90,15 +90,14 @@ interface PrefsUpdate {
   min_trust_level?:        string;
   public_meetups_only?:    boolean;
   exclude_budget_styles?:  string[];
+  hidden_categories?:      string[];
   muted_hashtags?:         string[];
-  muted_topics?:           string[];
   ignored_item_ids?:       string[];
 }
 
 const ACTION_WEIGHT_DELTA: Partial<Record<FeedbackAction, number>> = {
   show_more:    +2,
   show_less:    -2,
-  hide_category: -4,
   not_my_vibe:  -3,
   report:       -6,
   block:        -8,
@@ -180,7 +179,7 @@ export async function processFeedback(
   if (!prefs) return { updated: false };
   // Do not mutate array/JSON references retained by a read before its write succeeds.
   const currentPrefs = structuredClone(prefs);
-  const update: PrefsUpdate = {};
+  const update: PrefsUpdate = {}; let put: { column: "hidden_categories" | "muted_hashtags" | "exclude_budget_styles"; entry: string } | null = null; // one entry into a stored list, whatever another phone saves meanwhile
 
   switch (req.action) {
     // ── show_more — explicit positive ranking signal for this type/category ───
@@ -211,14 +210,10 @@ export async function processFeedback(
     }
 
     // ── hide_category ─────────────────────────────────────────────────────────
-    case "hide_category": {
-      const cat = req.category ?? req.itemType;
-      const existing: Record<string, number> =
-        (currentPrefs.category_weights as Record<string, number>) ?? {};
-      existing[cat] = Math.max(-10, (existing[cat] ?? 0) - 4);
-      update.category_weights = existing;
+    case "hide_category":
+      // Never the type instead: without a category this would hide every post or event.
+      put = { column: "hidden_categories", entry: choiceSlug(req.category) };
       break;
-    }
 
     // ── not_interested — item suppression + type/category penalty ────────────
     case "not_interested": {
@@ -270,34 +265,16 @@ export async function processFeedback(
     // ── no_alcohol / no_clubs ─────────────────────────────────────────────────
     case "no_alcohol":
     case "no_clubs": {
-      const tag = req.action === "no_alcohol" ? "alcohol" : "clubs";
-      const existing: string[] = (currentPrefs.exclude_budget_styles as string[]) ?? [];
-      if (!existing.includes(tag)) existing.push(tag);
-      update.exclude_budget_styles = existing;
+      put = { column: "exclude_budget_styles", entry: req.action === "no_alcohol" ? "alcohol" : "clubs" };
       break;
     }
 
-    // ── mute_hashtag ──────────────────────────────────────────────────────────
-    case "mute_hashtag": {
-      const slug = req.hashtag ?? "";
-      if (slug) {
-        const existing: string[] = (currentPrefs.muted_hashtags as string[]) ?? [];
-        if (!existing.includes(slug)) existing.push(slug);
-        update.muted_hashtags = existing.slice(-200);
-      }
+    // ── mute_hashtag / mute_topic ─────────────────────────────────────────────
+    // One list: a hashtag and a topic are the same word, and the page shows one.
+    case "mute_hashtag":
+    case "mute_topic":
+      put = { column: "muted_hashtags", entry: choiceSlug(req.hashtag || req.topic) };
       break;
-    }
-
-    // ── mute_topic ────────────────────────────────────────────────────────────
-    case "mute_topic": {
-      const slug = req.topic ?? "";
-      if (slug) {
-        const existing: string[] = (currentPrefs.muted_topics as string[]) ?? [];
-        if (!existing.includes(slug)) existing.push(slug);
-        update.muted_topics = existing.slice(-200);
-      }
-      break;
-    }
 
     // ── not_now — session-scoped suppression written to compass_recent_context ─
     // The item is appended to signals.session_suppressed_ids so the feed
@@ -377,6 +354,9 @@ export async function processFeedback(
     }
   }
 
+  if (put && !put.entry) return { updated: false };
+  if (put) (update as Record<string, unknown>)[put.column] = [put.entry];
+
   // Ordered per spec: event write → prefs update → cache invalidation.
   // compass_feedback_events is the authoritative append-only audit log; it is
   // written first so the record exists even if the subsequent prefs update fails.
@@ -386,14 +366,17 @@ export async function processFeedback(
     // applyPrefsUpdate throws on DB error — we must treat this as a hard failure.
     // Feedback returning { updated: true } when the write silently failed would
     // mislead clients into thinking preferences changed when they didn't.
-    await applyPrefsUpdate(db, userId, update);
+    if (put) {
+      const { error } = await changeStoredList(db, userId, put.column, { add: [put.entry] });
+      if (error) return { updated: false };
+    } else await applyPrefsUpdate(db, userId, update);
   } catch {
     return { updated: false };
   }
 
   // Cache invalidation — await so the stale feed is purged before we return.
   // Non-fatal: allSettled so a cache-layer error doesn't fail the feedback response.
-  await Promise.allSettled([invalidate(db, userId, `feedback:${req.action}`)]);
+  await Promise.allSettled([invalidate(db, userId, `feedback:${req.action}`), ...(put || update.min_trust_level || update.public_meetups_only ? [forgetCachedChoices(db, userId)] : [])]);
 
   return { updated: true, prefsChanged: update };
 }

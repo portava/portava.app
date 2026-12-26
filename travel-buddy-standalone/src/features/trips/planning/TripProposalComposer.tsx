@@ -23,7 +23,7 @@ import { CheckCircle2, MessageSquarePlus } from 'lucide-react-native';
 
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
 import { OFFERED_PROPOSAL_TYPES, DECISION_RULES, PROPOSAL_TITLE_MAX, PROPOSAL_TEXT_MAX, type OfferedProposalType, type DecisionRule, type ProposalInput } from './tripProposalPayloads.ts';
-import { createProposal, proposalKey, type ProposalResult } from './tripProposals.ts';
+import { createProposal, proposalKey, type ProposalResult } from './tripProposals.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 interface Props {
   tripId: string;
@@ -126,7 +126,7 @@ export function TripProposalComposer({ tripId, onProposed, propose = createPropo
         <Text style={[s.detail, { color: color.signalStrong }]} testID="proposal-compose-refused">Not proposed — {res.detail}</Text>
       ) : res?.state === 'unavailable' ? (
         <View testID="proposal-compose-unavailable">
-          <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing was proposed.</Text>
+          <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip. Nothing was proposed. {errorCopy(res.detail, '')}</Text>
           <Pressable onPress={() => attempt && void send(attempt.input, attempt.key)} style={s.button} testID="proposal-compose-retry" accessibilityRole="button" accessibilityLabel="Try proposing it again">
             <Text style={s.buttonText}>Try again</Text>
           </Pressable>
@@ -145,6 +145,6 @@ const s = StyleSheet.create({
   buttonOn: { backgroundColor: color.deep, borderColor: color.deep },
   buttonText: { ...t.small, color: color.ink },
   buttonTextOn: { color: '#fff' },
-  input: { ...t.small, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs, marginTop: space.sm },
+  input: { ...t.small, lineHeight: undefined, minHeight: 44, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs, marginTop: space.sm },
   inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
 });

@@ -4,7 +4,10 @@
  * Action list (per spec):
  *   Why am I seeing this? · Not Now · More Like This · Not Interested ·
  *   Hide This · Wrong City · Already Went · Not Safe · Too Expensive ·
- *   Wrong Vibe · Report
+ *   Wrong Vibe · Hide this category · Mute #topic · Report
+ *
+ * The two last ones are saved with the preferences, not as feedback on this one
+ * card, so that the page Compass Preferences can take them back (useHideRows).
  *
  * Optimistic UX: dismissing actions call onDismiss() IMMEDIATELY (before API)
  * so the card vanishes at once. If the API fails, onRestore?() is called to
@@ -15,11 +18,11 @@
  */
 import React, { useState, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet, Platform, Animated,
+  View, Text, Pressable, Modal, StyleSheet, Platform, Animated, ScrollView,
 } from 'react-native';
 import {
   MoreHorizontal, HelpCircle, ThumbsUp, XCircle, EyeOff,
-  MapPin, CheckCircle, ShieldOff, DollarSign, Meh, Flag, Clock,
+  MapPin, CheckCircle, ShieldOff, DollarSign, Meh, Flag, Clock, BellOff,
 } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useCompassFeedback } from '../../hooks/compass/useCompassFeedback.ts';
@@ -35,6 +38,8 @@ import { currentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { useMenuFocusScope } from '../interaction/MenuFocusScope.tsx';
 import { announceResult, holdAnnouncements, holdForWindowReturn } from '../interaction/menuAnnouncements.ts';
 import type { CompassFeedbackAction } from '../../services/compass.ts';
+import { useHideRows, type HideRow } from './useHideRows.ts';
+import type { HideableCard } from '../../services/hiddenChoices.ts';
 
 // Post action row icon-spacing spec: 20-21px icons with a 44x44 minimum
 // touch target via hitSlop. See src/components/PostActionRow.tsx.
@@ -59,6 +64,8 @@ interface Props {
   category?:        string;
   city?:            string;
   topic?:           string;
+  /** What can be hidden from here, when `category` is only the kind of card. */
+  hideable?:        HideableCard;
   targetUserId?:    string;
   sectionName?:     string;
   /** Receives the More options button, for the Why sheet to return focus to. */
@@ -161,6 +168,7 @@ export function CompassFeedbackMenu({
   category,
   city,
   topic,
+  hideable = { category },
   targetUserId,
   sectionName,
   onWhyPress,
@@ -205,6 +213,22 @@ export function CompassFeedbackMenu({
   const reportTarget = own ? null : itemType === 'place' ? reportablePlaceId(reported) : reported;
   const visibleActions = ACTIONS.filter((a) =>
     a.key === 'why' ? onWhyPress !== undefined : a.key !== 'report' || reportTarget !== null);
+
+  // The marketplace's cards are people: there is no category of them to hide.
+  const { rows: hideRows, choosing } = useHideRows(isPerson ? {} : hideable, open);
+  const handleHide = async (row: HideRow) => {
+    if (!available()) return;
+    if (row.choose) { row.choose(); return; }
+    close();
+    leaving.current = true;
+    const saved = await row.hide!();
+    leaving.current = false;
+    if (!saved || session?.isCurrent() === false) return;
+    postCompassAnalyticsEvent({
+      event_name: 'compass_feedback_submitted', compass_engine_version: COMPASS_ENGINE_VERSION, item_type: itemType,
+      section_name: sectionName, city, metadata: { action: row.key === 'hide-category' ? 'hide_category' : 'mute_hashtag', category },
+    }, session);
+  };
 
   const handleAction = async (key: CompassFeedbackAction | 'why') => {
     if (!available()) return;
@@ -328,8 +352,14 @@ export function CompassFeedbackMenu({
         >
           <View style={styles.sheet}>
             <View style={styles.handle} />
-            <Text style={styles.sheetTitle}>Feedback</Text>
-            {visibleActions.map((a, i) => (
+            <Text style={styles.sheetTitle}>{choosing ? 'Mute a topic' : 'Feedback'}</Text>
+            <ScrollView bounces={false}>{hideRows.map((row) => (
+              <Pressable key={row.key} accessibilityRole="button" style={styles.row} onPress={() => { void handleHide(row); }}>
+                {row.key === 'hide-category' ? <EyeOff size={18} color={color.deep} /> : <BellOff size={18} color={color.deep} />}
+                <Text style={styles.rowLabel}>{row.label}</Text>
+              </Pressable>
+            ))}
+            {(choosing ? [] : visibleActions).map((a, i) => (
               <Pressable
                 key={a.key} accessibilityRole="button"
                 style={[styles.row, i === visibleActions.length - 1 && styles.rowLast]}
@@ -342,7 +372,7 @@ export function CompassFeedbackMenu({
                     : a.label}
                 </Text>
               </Pressable>
-            ))}
+            ))}</ScrollView>
             <Pressable accessibilityRole="button" style={styles.cancel} onPress={close}>
               <Text style={styles.cancelText}>Cancel</Text>
             </Pressable>
@@ -367,7 +397,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   sheet: {
-    backgroundColor: color.paper,
+    backgroundColor: color.paper, maxHeight: '85%', // up to 13 rows: more than a small phone is high
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     paddingBottom: 32,

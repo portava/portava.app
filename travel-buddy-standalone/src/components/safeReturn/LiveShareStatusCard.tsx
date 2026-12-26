@@ -11,6 +11,7 @@ import { getSenderShares, stopLiveShare, type SenderPage } from '../../services/
 
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { dayTime } from '../../lib/dateTime/dayTime.ts';
 
 interface Props {
   shareId: string;
@@ -145,7 +146,7 @@ function ShareStatus({ shareId, sessionId, expiresAt, recipientName, onStopped, 
         <MapPin size={16} color={color.deep} />
         <View style={{flex:1}}>
           <Text style={styles.label}>{ordinal ? `Location share ${ordinal}` : 'Sharing approximate area'}</Text>
-          {startedAt && <Text style={styles.sub}>Started {new Date(startedAt).toLocaleString()}</Text>}
+          {startedAt && <Text style={styles.sub}>Started {dayTime(startedAt)}</Text>}
           {recipientName ? (
             <Text style={styles.sub}>with {recipientName}</Text>
           ) : null}

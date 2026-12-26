@@ -35,7 +35,7 @@ export function OfficialBadge({ size = 'sm' }: OfficialBadgeProps) {
       width={px}
       height={px}
       viewBox="0 0 30 32"
-      accessibilityLabel="Portava Official"
+      accessibilityLabel="Rumazi Official"
       accessibilityRole="image"
       style={{ marginLeft: 2 }}
     >

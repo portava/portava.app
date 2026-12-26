@@ -1207,14 +1207,88 @@ describe("how many people are there: the live feed and the suggestions count as 
       assert.equal((await counted(w))[0], null, table);
     }
   });
-  it("a call for help that did not reach the host names the circle only to whoever is in it", async () => {
+  it("a call for help that did not reach the host never says that the circle sees it, in the circle or across a block with the host", async () => {
     const help = async (act: (w: World) => void, over: Parameters<typeof world>[0] = {}) => { const w = trip({ rpc: () => ({ data: null, error: { code: "57P01", message: "no answer" } }), ...over }); act(w); _resetRateLimit(); return (await call(w, BEN, "POST", `/circle/contexts/trip/${TRIP}/need-help`, {})).body as Row; };
     const inIt = await help(() => {});
-    assert.match(inIt.message, /^Your request for help is saved and your circle can see it, but /);
+    assert.match(inIt.message, /^Your request for help is saved, but /);
     for (const [who, by, whom] of BLOCKS) {
       const out = await help((w) => w.block(by, whom));
-      assert.deepEqual([out.hostAlerted, out.reason, out.message], [inIt.hostAlerted, inIt.reason, inIt.message.replace(" and your circle can see it", "")], who);
+      assert.deepEqual([out.hostAlerted, out.reason, out.message], [inIt.hostAlerted, inIt.reason, inIt.message], who);
     }
-    assert.doesNotMatch((await help(() => {}, { fail: DOWN })).message, /circle/, "nor when that cannot be read");
+    assert.equal((await help(() => {}, { fail: DOWN })).message, inIt.message, "nor when the blocks cannot be read");
+  });
+});
+
+describe("events near somebody and in a city begin with what is not over", () => {
+  const near = { city: "Lisbon", location_lat: 38.71, location_lng: -9.14 };
+  const PATHS = ["/events/nearby?lat=38.71&lng=-9.14&", "/events/city/Lisbon?"];
+  const over = Array.from({ length: 330 }, (_, i) => event(uuid(1000 + i), { ...near, starts_at: at(-2000 - i), ends_at: at(-1998 - i) }));
+  const NIGHT = uuid(901), RUNNING = uuid(902), OPEN_END = uuid(903), LONG_AGO = uuid(904);
+  const lisbon = (events: Row[]): World => {
+    const w = inOrder(guest());
+    w.tables.events = structuredClone(events);
+    return w;
+  };
+  const ids = async (w: World, path: string) => {
+    const r = await call(w, BEN, "GET", path);
+    assert.equal(r.status, 200, r.text);
+    return r.body.events.map((e: Row) => e.id) as string[];
+  };
+  const tonight = [
+    ...over, event(LONG_AGO, { ...near, starts_at: at(-13) }), event(RUNNING, { ...near, starts_at: at(-30), ends_at: at(2) }),
+    event(OPEN_END, { ...near, starts_at: at(-3) }), event(NIGHT, { ...near, starts_at: at(4), ends_at: at(7) }),
+  ];
+  const choose = (w: World) => { w.tables.compass_user_preferences = [{ user_id: BEN, hidden_categories: ["nightlife"] }]; return w; };
+
+  it("tonight's is on the first page behind 330 that are over, with what is running now; with choices in Compass as well", async () => {
+    for (const path of PATHS) {
+      assert.deepEqual(await ids(lisbon(tonight), `${path}limit=50`), [RUNNING, OPEN_END, NIGHT], path);
+      const w = choose(lisbon([...tonight, event(uuid(905), { ...near, category: "Nightlife", starts_at: at(1) })]));
+      assert.deepEqual(await ids(w, `${path}limit=50`), [RUNNING, OPEN_END, NIGHT], `${path} with choices`);
+    }
+  });
+
+  it("the search and the list without a date leave them out too; who asks for a date or for completed ones gets them", async () => {
+    assert.deepEqual(await ids(lisbon(tonight), "/events/search?q=Lisbon"), [RUNNING, OPEN_END, NIGHT]);
+    assert.deepEqual((await ids(lisbon(tonight), "/events?city=Lisbon")).sort(), [NIGHT, RUNNING, OPEN_END].sort());
+    const asked = await ids(lisbon(tonight), `/events?city=Lisbon&dateFrom=${encodeURIComponent(at(-2100))}&dateTo=${encodeURIComponent(at(-2050))}&limit=50`);
+    assert.equal(asked.length, 50);
+    const done = await ids(lisbon(over.map((e) => ({ ...e, state: "completed" }))), "/events?state=completed&limit=50");
+    assert.equal(done.length, 50);
+  });
+
+  it("the trip's list as well, unless the trip itself is over", async () => {
+    const TRIP_ID = uuid(77), day = (hours: number) => at(hours).slice(0, 10);
+    const w = (start: number, end: number) => {
+      const made = lisbon(tonight);
+      made.tables.trips = [{ id: TRIP_ID, destination_city: "Lisbon", start_date: day(start), end_date: day(end) }];
+      made.tables.trip_members = [{ trip_id: TRIP_ID, user_id: BEN, role: "owner", status: "accepted" }];
+      return made;
+    };
+    assert.deepEqual(await ids(w(-2400, 48), `/events/near-trip/${TRIP_ID}`), [RUNNING, OPEN_END, NIGHT]);
+    assert.equal((await ids(w(-2400, -1900), `/events/near-trip/${TRIP_ID}`)).length, 20);
+  });
+
+  it("page after page nothing is left out and nothing comes twice", async () => {
+    const coming = Array.from({ length: 120 }, (_, i) => event(uuid(5000 + i), { ...near, starts_at: at(1 + i), visibility: i === 7 ? "friends_only" : "public" }));
+    for (const path of PATHS) for (const mind of [(w: World) => w, choose]) {
+      const w = mind(lisbon([...over, ...coming])), got: string[][] = [];
+      for (let page = 1; page <= 3; page++) got.push(await ids(w, `${path}page=${page}&limit=50`));
+      // The one Ben may not see does not leave a hole: the app takes a page that is not full as the end.
+      assert.deepEqual(got.map((one) => one.length), [50, 50, 19], path);
+      assert.deepEqual(got.flat(), coming.filter((_, i) => i !== 7).map((e) => e.id), path);
+    }
+  });
+
+  it("an event that ends between two pages does not make the app miss another", async () => {
+    const rows = Array.from({ length: 160 }, (_, i) => event(uuid(5000 + i), { ...near, starts_at: at(-1 + i / 1000), ends_at: at(9) }));
+    for (const path of PATHS) {
+      const w = lisbon([...over, ...rows]), got = new Set<string>();
+      for (let page = 1; page <= 4; page++) {
+        for (const id of await ids(w, `${path}page=${page}&limit=50`)) got.add(id);
+        for (const e of w.tables.events!.slice(330 + 3 * page, 333 + 3 * page)) e.ends_at = new Date().toISOString();
+      }
+      assert.equal(got.size, 160, path);
+    }
   });
 });

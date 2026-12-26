@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'; import { showAlert } from '../../src/lib/showAlert.ts';
 import {
   View, Text, TextInput, Pressable, ActivityIndicator,
-  ScrollView, StyleSheet, Image, Switch,
-} from 'react-native';
+  StyleSheet, Image, Switch,
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
@@ -16,13 +16,14 @@ import { GlobalCalendarPicker } from '../../src/components/selectors/GlobalCalen
 import { GlobalPlacePicker } from '../../src/components/selectors/GlobalPlacePicker';
 import { DestinationListEditor, type DestinationEntry } from '../../src/components/trip/DestinationListEditor';
 import { listDestinations } from '../../src/services/tripDestinations';
+import { TryAgain } from '../../src/components/ui/TryAgain';
 import { VideoThumbnail } from '../../src/components/ui/VideoThumbnail';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { formatDisplayDate, fromISODate } from '../../src/lib/dateTime/formatters';
 import type { Place } from '../../src/lib/location/placeTypes';
 import { resolveCanonicalPlace } from '../../src/lib/location/resolveCanonical'; import { tripDestinationGeoForEdit } from '../../src/lib/tripDestinationGeo.ts';
 // Global Input Intelligence — Phase 2 (Geographic Core).
-import { registerGeographicFields, GEO_FIELD_IDS } from '../../src/platform/input-assistance/geographic/geoFields.ts';
+import { registerGeographicFields, GEO_FIELD_IDS } from '../../src/platform/input-assistance/geographic/geoFields.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts';
 import {
   hydrateTripDestination,
   prepareTripDestinationForSave,
@@ -94,6 +95,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
   // them as duplicates against rows that are still there. Empty and unread are
   // now different, and the editor is not shown for the second.
   const [destinationsError, setDestinationsError] = useState<string | null>(null);
+  const [destinationsTry, setDestinationsTry] = useState(0);
 
   // Synchronous guard: prevents re-entry on a rapid double-tap before the
   // setBusy(true) state update has caused a re-render and updated the
@@ -164,7 +166,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
       setDestinations([]);
       setDestinationsError("Couldn't load this trip's stops. Editing them now could duplicate stops that are already saved.");
     });
-  }, [multiCity, id, live]);
+  }, [multiCity, id, live, destinationsTry]);
 
   const pickCover = useCallback(async () => {
     const assets = await pickMedia({
@@ -194,7 +196,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
         const uploadMsg =
           upload.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
           upload.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
-          (upload.message ?? 'Could not upload cover. Please try again.');
+          errorCopy(upload.message, 'Could not upload cover. Please try again.');
         showAlert('Upload failed', uploadMsg);
         return;
       }
@@ -288,7 +290,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
         router.replace(`/trip/${encodeURIComponent(id)}` as any);
       }
     } catch (e: any) {
-      setError(e?.message ?? 'Something went wrong.');
+      setError(errorCopy(e, 'Something went wrong.', UNCONFIRMED_CHANGE));
     } finally {
       setBusy(false);
       saveLock.current = false;
@@ -347,7 +349,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
       <AppHeader variant="detail" title="Edit trip" onBack={leaveEditor} />
-      <ScrollView
+      <FormScrollView
         contentContainerStyle={{ padding: space.lg, gap: space.lg }}
         keyboardShouldPersistTaps="handled"
       >
@@ -380,7 +382,10 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
 
           {multiCity ? (
             destinationsError ? (
-              <Text style={styles.errorText}>{destinationsError}</Text>
+              <View style={{ gap: space.md }}>
+                <Text style={styles.errorText}>{destinationsError}</Text>
+                <TryAgain onPress={() => setDestinationsTry((n) => n + 1)} />
+              </View>
             ) : (
               <DestinationListEditor
                 tripId={id}
@@ -572,7 +577,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
             ? <ActivityIndicator color={color.onInk} />
             : <Text style={styles.saveBtnText}>Save changes</Text>}
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
 
       <GlobalCalendarPicker
         mode="range"
@@ -610,7 +615,7 @@ const styles = StyleSheet.create({
   toggleSub: { ...t.small, color: color.mute },
   label: { ...t.stamp, fontFamily: 'Courier', color: color.mute, marginBottom: space.sm },
   input: {
-    ...t.body, color: color.ink,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink,
     backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze,
     borderRadius: radius.md, paddingHorizontal: space.lg, paddingVertical: space.md,
   },

@@ -195,8 +195,8 @@ export function detectTravelScamSignals(body: string | null | undefined): ScamSi
  * reputation feed, because the lookalike is the whole attack.
  */
 export const RESERVED_OFFICIAL_HOSTS: readonly string[] = [
-  "portava.app",
-  "www.portava.app",
+  "portava.app", "rumazi.com",
+  "www.portava.app", "www.rumazi.com",
   "api.portava.app",
 ];
 
@@ -309,7 +309,7 @@ export function scanLinks(body: string | null | undefined): ScannedLink[] {
           if (tail === ot) return false;
           // One edit away, OR the brand embedded as a label of another domain
           // ("portava.app.secure-login.example").
-          return editDistanceAtMost(tail, ot, 1) || host.split(".").slice(0, -2).includes("portava");
+          return editDistanceAtMost(tail, ot, 1) || host.split(".").slice(0, -2).some((label) => label === "portava" || label === "rumazi");
         });
         if (lookalike) findings.push("LOOKALIKE_OFFICIAL_HOST");
       }

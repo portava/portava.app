@@ -13,7 +13,7 @@ import { z } from 'zod';
 
 const schema = z.object({
   paymentId: z.string().min(1), amountMinor: z.number().int().positive(), currency: z.string().length(3),
-  seenRemainingMinor: z.number().int().nonnegative(), seenFailedRefundIds: z.array(z.string()), requestKey: z.string().min(8),
+  seenRemainingMinor: z.number().int().nonnegative(), seenFailedRefundIds: z.array(z.string()), alreadyHasMinor: z.number().int().nonnegative().optional(), requestKey: z.string().min(8),
 });
 export type OpenRefund = Readonly<z.infer<typeof schema>>;
 const keyOf = (bookingId: string) => `rab.openRefund.v1:${bookingId}`;

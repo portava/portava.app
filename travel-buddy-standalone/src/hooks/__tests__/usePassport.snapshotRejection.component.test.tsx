@@ -196,7 +196,7 @@ describe('usePassport — snapshot pre-populates, API returns 401', () => {
       expect(result.current.error).not.toBeNull();
     });
 
-    expect(result.current.error).toBe('Unauthorized');
+    expect(result.current.error).toBe('Could not load profile');
     // Profile is not cleared — avoids a blank flash while the error state is committed.
     expect(result.current.profile).not.toBeNull();
     // No spinner is shown alongside the error.

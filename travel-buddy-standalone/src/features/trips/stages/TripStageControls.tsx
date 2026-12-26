@@ -22,6 +22,7 @@
  * stages. A boundary is never shown in another zone than the stage's: when the
  * stage's zone cannot be computed here, the served instant is shown as it is.
  */
+import { showClock, zoneWords } from '../../../lib/meetupTime.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { CheckCircle2, CalendarRange } from 'lucide-react-native';
@@ -33,7 +34,7 @@ import { ZonedTimeField } from '../shared/ZonedTimeField.tsx';
 import { typedTimeOf, instantInZone, dateWords, usableZone, EMPTY_TYPED_TIME, type TypedTime } from '../shared/tripLocalTime.ts';
 import { stageBoundsDraft } from '../planning/structureDetailDrafts.ts';
 import { nextArrow, stageBoundsCommand, type Bounds, type StageArrow } from './tripStagePayloads.ts';
-import { setStageBounds, moveStage, stageControlKey, type StageChangeResult } from './tripStageEntries.ts'; import { readPlan, shiftedHours, type ReadRows } from './shiftedHours.ts';
+import { setStageBounds, moveStage, stageControlKey, type StageChangeResult } from './tripStageEntries.ts'; import { readPlan, shiftedHours, type ReadRows } from './shiftedHours.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 type Stage = TripStructure['stages'][number];
 
@@ -67,7 +68,7 @@ function stageName(st: Stage): string {
 function boundaryWords(iso: string | null, zone: string): string {
   if (!iso) return 'not set';
   const local = instantInZone(iso, zone);
-  return local ? `${dateWords(local.date)}, ${local.time}` : iso;
+  return local ? `${dateWords(local.date)}, ${showClock(local.time, 'numeric')}` : iso;
 }
 
 export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fetchTripStructure, setBounds = setStageBounds, move = moveStage, loadPlan = readPlan }: Props) {
@@ -120,7 +121,7 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
           <CalendarRange size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>Stage dates and progress</Text>
-            <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t read this trip&apos;s stages — {read.detail}. That isn&apos;t the same as it having none.</Text>
+            <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t read this trip&apos;s stages. That isn&apos;t the same as it having none. {errorCopy(read.detail, '')}</Text>
             <Pressable onPress={() => void reread(true)} style={s.button} testID="stage-controls-reread" accessibilityRole="button" accessibilityLabel="Read this trip's stages again">
               <Text style={s.buttonText}>Try again</Text>
             </Pressable>
@@ -157,7 +158,7 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
             <View style={{ flex: 1 }}>
               <Text style={s.title}>{stageName(st)} · {STATE_LABEL[st.state] ?? st.state}</Text>
               <Text style={s.detail} testID={`stage-control-dates-${st.id}`}>
-                Starts {boundaryWords(st.startsAt, st.timezone)} · Ends {boundaryWords(st.endsAt, st.timezone)} — {st.timezone}
+                Starts {boundaryWords(st.startsAt, st.timezone)} · Ends {boundaryWords(st.endsAt, st.timezone)} ({zoneWords(st.timezone)})
               </Text>
               {!zoneOk ? <Text style={s.detail} testID={`stage-control-zone-unusable-${st.id}`}>{usableZone(st.timezone) === null ? 'This stage\'s time zone can\'t be used on this phone, so its dates can\'t be set here.' : 'This stage\'s saved dates can\'t be read on this phone, so they can\'t be changed here.'}</Text> : null}
               <View style={s.buttons}>
@@ -211,7 +212,7 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
                 <Text style={[s.detail, { color: color.signalStrong }]} testID={`stage-control-refused-${st.id}`}>Not changed — {res.detail}</Text>
               ) : res?.state === 'unavailable' ? (
                 <View testID={`stage-control-unavailable-${st.id}`}>
-                  <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing was changed.</Text>
+                  <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip. Nothing was changed. {errorCopy(res.detail, '')}</Text>
                   <Pressable onPress={() => void send(st, a!.sent, a!.key)} style={s.button} testID={`stage-control-retry-${st.id}`} accessibilityRole="button" accessibilityLabel={`Try that change to stage ${stageName(st)} again`}>
                     <Text style={s.buttonText}>Try again</Text>
                   </Pressable>

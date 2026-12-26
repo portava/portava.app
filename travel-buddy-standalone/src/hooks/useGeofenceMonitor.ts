@@ -26,6 +26,8 @@ import { getPendingPosts, exitGeofence, type PendingPostRow } from '../services/
 import { GEOFENCE_EXIT_TASK } from '../tasks/geofenceExitTask.ts';
 
 const GPS_POLL_MS      = 30_000;       // foreground fallback: GPS check interval
+/** iOS watches no more places than this for one app. The rest are looked at while the app is open. */
+const MOST_WATCHED_PLACES = 20;
 const POSTS_REFRESH_MS = 5 * 60_000;  // how often to refresh pending-posts list
 
 /**
@@ -176,7 +178,7 @@ export function useGeofenceMonitor(): void {
 
     // Always (re-)register geofences when the post list changes so newly
     // created posts are included in the OS-monitored regions.
-    const bgOk = await tryStartBackgroundGeofencing(posts);
+    const bgOk = await tryStartBackgroundGeofencing(posts.slice(0, MOST_WATCHED_PLACES)) && posts.length <= MOST_WATCHED_PLACES;
     usingBackgroundRef.current = bgOk;
 
     if (bgOk) {

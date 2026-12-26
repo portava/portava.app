@@ -115,7 +115,7 @@ export default function StampCollectionsScreen() {
   } else if (view === 'collections') {
     const list = (current as { state: 'ok'; data: StampCollectionProgress[] }).data;
     body = list.length === 0
-      ? <EmptyState icon={Layers} title="No collections yet" description="Stamp collections will appear here when Portava publishes them." />
+      ? <EmptyState icon={Layers} title="No collections yet" description="Stamp collections will appear here when Rumazi publishes them." />
       : <View style={{ gap: space.sm }}>{list.map((c) => <CollectionCard key={c.id} c={c} />)}</View>;
   } else {
     const list = (current as { state: 'ok'; data: StampCatalogEntry[] }).data;

@@ -20,7 +20,6 @@ import { isTemporaryFailure } from '../../src/lib/refreshFailure';
 import { StaleNote } from '../../src/components/rentabuddy/StaleNote';
 import { bookingErrorCopy } from '../../src/services/rentABuddyBookingErrors';
 
-type SessionMode = 'any' | 'in_person' | 'remote';
 
 const CATEGORIES: { key: BuddyCategory | 'all'; label: string }[] = [
   { key: 'all',       label: 'All' },
@@ -55,29 +54,25 @@ const RATING_OPTS: { label: string; min: number | undefined }[] = [
   { label: '4.5+ ⭐',    min: 4.5 },
 ];
 
-const SESSION_MODES: { key: SessionMode; label: string }[] = [
-  { key: 'any',       label: 'Any' },
-  { key: 'in_person', label: 'In-person' },
-  { key: 'remote',    label: 'Remote' },
-];
+/** As Buddies' languages are written: "english " is English. */
+const languageName = (typed: string) => typed.trim().toLowerCase().replace(/(^|[\s-])\p{L}/gu, (first) => first.toUpperCase());
 
 const PER_PAGE = 10;
 
 export default function Marketplace() {
   const plainInset = usePlainBottomInset();
   const insets = useSafeAreaInsets();
-  const { fromQuiz, city: cityParam } = useLocalSearchParams<{ fromQuiz?: string; city?: string }>();
+  const { fromQuiz, city: cityParam, ...asked } = useLocalSearchParams<{ fromQuiz?: string; city?: string; category?: string; language?: string; budget?: string; verified?: string }>(); // the Match Quiz hands over its answers
 
   const [city, setCity]                       = useState(cityParam ?? '');
   const [cityLat, setCityLat]                 = useState<number | undefined>(undefined);
   const [cityLng, setCityLng]                 = useState<number | undefined>(undefined);
-  const [category, setCategory]               = useState<BuddyCategory | 'all'>('all');
+  const [category, setCategory]               = useState<BuddyCategory | 'all'>(() => CATEGORIES.find((c) => c.key === asked.category)?.key ?? 'all');
   const [sortBy, setSortBy]                   = useState<BuddySortBy>('best_match');
-  const [language, setLanguage]               = useState('');
-  const [verifiedOnly, setVerifiedOnly]       = useState(false);
-  const [budgetIdx, setBudgetIdx]             = useState(0);
+  const [language, setLanguage]               = useState(asked.language ?? '');
+  const [verifiedOnly, setVerifiedOnly]       = useState(asked.verified === '1');
+  const [budgetIdx, setBudgetIdx]             = useState(() => Math.max(0, BUDGET_OPTS.findIndex((b) => b.max === Number(asked.budget))));
   const [ratingIdx, setRatingIdx]             = useState(0);
-  const [sessionMode, setSessionMode]         = useState<SessionMode>('any');
   const [filtersOpen, setFiltersOpen]         = useState(false);
   const [cityPickerOpen, setCityPickerOpen]   = useState(false);
 
@@ -112,10 +107,9 @@ export default function Marketplace() {
       ...(category !== 'all' ? { category: category as BuddyCategory } : {}),
       sortBy,
       verifiedOnly: verifiedOnly || undefined,
-      ...(language.trim() ? { language: language.trim() } : {}),
+      ...(language.trim() ? { language: languageName(language) } : {}),
       ...(budget.max != null ? { maxBudgetUsd: budget.max } : {}),
       ...(rating.min != null ? { minRating: rating.min } : {}),
-      ...(sessionMode !== 'any' ? { sessionMode } : {}),
       page: pg,
       perPage: PER_PAGE,
     });
@@ -144,11 +138,11 @@ export default function Marketplace() {
     }
     setTotal(res.data.total);
     setPage(pg);
-  }, [city, cityLat, cityLng, category, sortBy, verifiedOnly, language, budget, rating, sessionMode]);
+  }, [city, cityLat, cityLng, category, sortBy, verifiedOnly, language, budget, rating]);
 
   useEffect(() => {
     if (city.trim().length > 1) load(1);
-  }, [category, sortBy, verifiedOnly, budget, rating, sessionMode]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [category, sortBy, verifiedOnly, budget, rating]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onSearch   = () => load(1);
   const onLoadMore = () => load(page + 1);
@@ -159,7 +153,7 @@ export default function Marketplace() {
       {/* Header */}
       <View style={s.header}>
         <View style={s.titleRow}>
-          <Pressable onPress={() => router.back()} hitSlop={8} style={{ padding: 4, marginRight: 4 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={{ padding: 4, marginRight: 4 }}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <Text style={s.title}>Find a Buddy</Text>
@@ -171,12 +165,12 @@ export default function Marketplace() {
         {/* City search */}
         <View style={s.cityRow}>
           <MapPin size={15} color={color.signal} />
-          <Pressable style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
-            <Text style={[s.cityInput, !city && { color: color.mute }]} numberOfLines={1}>
+          <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => setCityPickerOpen(true)}>
+            <Text style={[s.cityInput, { flex: 0 }, !city && { color: color.mute }]} numberOfLines={1}>
               {city || 'City (e.g. Cebu)'}
             </Text>
           </Pressable>
-          <Pressable style={s.searchBtn} onPress={onSearch}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Search" style={s.searchBtn} onPress={onSearch}>
             <Search size={15} color={color.onInk} />
           </Pressable>
         </View>
@@ -196,7 +190,7 @@ export default function Marketplace() {
         />
 
         {/* Category filter chips */}
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal showsHorizontalScrollIndicator={false}
           style={s.chipsScroll} contentContainerStyle={s.chipsContent}
         >
@@ -212,7 +206,7 @@ export default function Marketplace() {
         </ScrollView>
 
         {/* Sort + filter row */}
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           horizontal showsHorizontalScrollIndicator={false}
           style={s.sortScroll} contentContainerStyle={s.sortContent}
         >
@@ -262,20 +256,6 @@ export default function Marketplace() {
                   onPress={() => setRatingIdx(i)}
                 >
                   <Text style={[s.budgetText, ratingIdx === i && s.budgetTextActive]}>{r.label}</Text>
-                </Pressable>
-              ))}
-            </View>
-
-            {/* Session mode */}
-            <Text style={s.filterLabel}>Session type</Text>
-            <View style={s.budgetRow}>
-              {SESSION_MODES.map((m) => (
-                <Pressable
-                  key={m.key}
-                  style={[s.budgetChip, sessionMode === m.key && s.budgetChipActive]}
-                  onPress={() => setSessionMode(m.key)}
-                >
-                  <Text style={[s.budgetText, sessionMode === m.key && s.budgetTextActive]}>{m.label}</Text>
                 </Pressable>
               ))}
             </View>
@@ -347,7 +327,7 @@ export default function Marketplace() {
           <Text style={s.emptyText}>No Buddies found. Try a different category or city.</Text>
         </View>
       ) : (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           contentContainerStyle={[s.list, { paddingBottom: plainInset }]}
@@ -434,10 +414,10 @@ const s = StyleSheet.create({
   },
   filterLabel: { ...t.small, color: color.mute, fontWeight: '600', marginBottom: space.xs, marginTop: space.sm },
   filterInput: {
-    ...t.body, color: color.ink, backgroundColor: color.haze,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.haze,
     borderRadius: radius.sm, padding: space.sm,
   },
-  budgetRow: { flexDirection: 'row', gap: space.xs },
+  budgetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   budgetChip: {
     borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.sm, paddingVertical: 4, backgroundColor: color.paperRaised,

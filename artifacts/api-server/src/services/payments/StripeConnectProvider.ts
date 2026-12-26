@@ -993,7 +993,7 @@ export function createStripeConnectProvider(options: StripeConnectProviderOption
 
     async reverseOrHoldPayout(req: ReverseOrHoldPayoutRequest): Promise<PaymentResult<PayoutSnapshot>> {
       if (req.action !== "reverse") {
-        return paymentUnavailable(id, "capability_not_supported", "Stripe has no hold on a payout: Portava holds one by not requesting it (bookingPayments/payouts.ts)");
+        return paymentUnavailable(id, "capability_not_supported", "Stripe has no hold on a payout: Rumazi holds one by not requesting it (bookingPayments/payouts.ts)");
       }
       if (req.payout.kind !== "payout") return paymentUnavailable(id, "capability_not_supported", "transfers are not implemented");
       // A pending payout is cancelled whole (Stripe: only a `pending` payout can be cancelled).

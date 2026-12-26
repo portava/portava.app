@@ -155,7 +155,7 @@ export default function AdminLaunchControls() {
         const same = (lc: LaunchControl) => ([['country_code', 'countryCode'], ['city', 'city'], ['category', 'category']] as const).every(([col, key]) => (lc[col] ?? '') === (input[key] ?? ''));
         if (!(await load(true))?.some(same)) unanswered.current = input;
       }
-      Alert.alert(...changeNotice(r, "Couldn't create the control", 'Please try again.', 'Portava did not answer, so the control may or may not have been created. Look for it in this list before you create it again.'));
+      Alert.alert(...changeNotice(r, "Couldn't create the control", 'Please try again.', 'Rumazi did not answer, so the control may or may not have been created. Look for it in this list before you create it again.'));
       return;
     }
     await load(true);
@@ -221,11 +221,11 @@ export default function AdminLaunchControls() {
                   <View key={field} style={s.switchRow}>
                     <Text style={s.label}>{label}</Text>
                     <View style={c.row}>
-                      <Pressable style={c.btn} disabled={busy || item[col] <= 18} onPress={() => { void patch(item, { [field]: item[col] - 1 }); }} testID={`lc-${item.id}-${field}-down`}>
+                      <Pressable accessibilityRole="button" accessibilityLabel={`${label}, one year less`} style={c.btn} disabled={busy || item[col] <= 18} onPress={() => { void patch(item, { [field]: item[col] - 1 }); }} testID={`lc-${item.id}-${field}-down`}>
                         <Minus size={14} color={color.ink} />
                       </Pressable>
                       <Text style={s.age}>{item[col]}</Text>
-                      <Pressable style={c.btn} disabled={busy} onPress={() => { void patch(item, { [field]: item[col] + 1 }); }} testID={`lc-${item.id}-${field}-up`}>
+                      <Pressable accessibilityRole="button" accessibilityLabel={`${label}, one year more`} style={c.btn} disabled={busy} onPress={() => { void patch(item, { [field]: item[col] + 1 }); }} testID={`lc-${item.id}-${field}-up`}>
                         <Plus size={14} color={color.ink} />
                       </Pressable>
                     </View>

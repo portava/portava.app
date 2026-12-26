@@ -254,6 +254,7 @@ describe('Discovery tab — bottomInset forwarded to tab component when layover 
   it('keeps the measured Layover entry and map controls above the iPhone floating navigation', async () => {
     mockBottomInset = 130; // safe area 34 + floating bar 64 + offset 12 + breathing room 20
     const ui = await render(<DiscoveryHub />);
+    await fireEvent.press(ui.getByText('Map'));
     const entry = ui.getByTestId('discovery-layover-entry');
     expect(entry).toHaveStyle({bottom: 130});
     expect(capturedMapBottomInset).toBeGreaterThanOrEqual(130 + 44);

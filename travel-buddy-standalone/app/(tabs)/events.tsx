@@ -6,6 +6,7 @@
  * Filter bar: date presets, city text input, radius chips, free/verified/capacity toggles,
  * category chips.
  */
+import { fromEvent, isHiddenCard, useHiddenChoices } from '../../src/services/hiddenChoices';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
@@ -507,6 +508,7 @@ function EventsTabScreen() {
   // every other section — "Your events" is the one place it should appear.
   const myEventIds = React.useMemo(() => new Set(myEvents.map((e) => e.id)), [myEvents]);
 
+  const hidden = useHiddenChoices();
   function renderSection(
     title: string,
     icon: React.ReactNode,
@@ -514,7 +516,9 @@ function EventsTabScreen() {
     onSeeAll?: () => void,
     skipDedup?: boolean,
   ) {
-    const items = itemsIn.filter(e => !withheld.has(e.id) && (skipDedup || !myEventIds.has(e.id)));
+    // Their own events, and those of the people and circles they chose, are no suggestions.
+    const suggested = ![myEvents, pastEvents, savedEvents, followingEvents, circleEvents].includes(itemsIn);
+    const items = itemsIn.filter(e => !withheld.has(e.id) && (skipDedup || !myEventIds.has(e.id)) && (!suggested || !!e.myRsvp || savedIds.has(e.id) || !isHiddenCard(hidden, fromEvent(e))));
     if (items.length === 0) return null;
     return (
       <View key={title} style={styles.section}>
@@ -535,7 +539,7 @@ function EventsTabScreen() {
             </Pressable>
           )}
         </View>
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
           data={items}
@@ -547,15 +551,16 @@ function EventsTabScreen() {
                 id={item.id}
                 title={item.title}
                 startsAt={item.startsAt}
+                timezone={item.timezone}
                 locationName={item.locationName}
                 city={item.city}
                 coverUrl={item.coverUrl}
                 goingCount={item.goingCount}
                 maxAttendees={item.maxAttendees}
-                category={item.category}
+                category={item.category} hideable={suggested ? fromEvent(item) : undefined}
                 state={item.state}
                 myRsvp={item.myRsvp ?? undefined}
-                isSaved={savedIds.has(item.id)}
+                isSaved={savedIds.has(item.id)} hosting={item.isHost}
                 coverDisclaimerRequired={item.coverDisclaimerRequired}
                 coverDisclaimerText={item.coverDisclaimerText}
                 onPress={() => router.push(`/event/${item.id}` as any)}
@@ -612,7 +617,7 @@ function EventsTabScreen() {
       {showFilters && (
         <View style={styles.filterDrawer}>
           {/* Date presets */}
-          <ScrollView
+          <ScrollView keyboardShouldPersistTaps="handled"
             horizontal showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chipRow}
           >
@@ -665,7 +670,7 @@ function EventsTabScreen() {
 
           {/* Radius chips — shown when near-me has results or location is available */}
           {(nearMeEvents.length > 0 || locationState.coords) && (
-            <ScrollView
+            <ScrollView keyboardShouldPersistTaps="handled"
               horizontal showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.chipRow}
             >
@@ -685,7 +690,7 @@ function EventsTabScreen() {
           )}
 
           {/* Category chips */}
-          <ScrollView
+          <ScrollView keyboardShouldPersistTaps="handled"
             horizontal showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.chipRow}
           >
@@ -756,7 +761,7 @@ function EventsTabScreen() {
       )}
 
       {loading && !refreshing ? (
-        <ScrollView contentContainerStyle={styles.body} scrollEnabled={false}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body} scrollEnabled={false}>
           {[1, 2, 3].map((i) => (
             <View key={i} style={styles.section}>
               <View style={styles.sectionHeader}>
@@ -772,7 +777,7 @@ function EventsTabScreen() {
       ) : error && !hasContent && drafts.length === 0 ? (
         <ErrorState message={error ?? 'Failed to load events'} onRetry={retry} />
       ) : (
-        <ScrollView
+        <ScrollView keyboardShouldPersistTaps="handled"
           testID="events-list"
           contentContainerStyle={styles.body}
           onScroll={navScrollHandler}
@@ -971,7 +976,7 @@ function EventsTabScreen() {
                           : nearMeOutcome === 'failed'
                             ? "We couldn't load events near you. Tap to try again."
                             : nearMeOutcome === 'no_location'
-                              ? 'Location is off for Portava. Turn it on in your device settings, or search by city.'
+                              ? 'Location is off for Rumazi. Turn it on in your device settings, or search by city.'
                               : "Tap to enable location and see what's happening close by"}
                       </Text>
                     )}
@@ -1083,7 +1088,7 @@ const styles = StyleSheet.create({
   chipTextActive:     { color: color.onInk },
 
   cityRow:            { flexDirection: 'row', alignItems: 'center', marginHorizontal: space.lg, marginVertical: 4, paddingHorizontal: space.md, paddingVertical: 8, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paper, gap: 8 },
-  cityInput:          { flex: 1, ...t.small, color: color.ink, padding: 0 },
+  cityInput:          { flex: 1, ...t.small, lineHeight: undefined, minHeight: 18, color: color.ink, padding: 0 },
   citySearchBtn:      { paddingHorizontal: 10, paddingVertical: 4, backgroundColor: color.signal, borderRadius: radius.pill },
   citySearchBtnText:  { ...t.stamp, color: color.onInk, fontWeight: '700' },
 

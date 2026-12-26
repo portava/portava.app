@@ -4,12 +4,12 @@
  * side data: the feed is kept, the flag is UNKNOWN). The client must never turn
  * that null into a filled or an empty bookmark claim.
  *
- * Measured on the client as it stands: NO screen renders the feed item's
- * `isSaved`. The events tab draws its bookmarks from the saved list (GET
- * /events/saved -> `savedIds`), and the list screen's EventDiscoveryCard is
- * given no `isSaved` and no toggle. So a null cannot reach a bookmark. This
- * file pins that, and pins the type that says null can arrive, so a later
- * screen that reads `item.isSaved` has to handle the unknown on purpose.
+ * The events tab draws its bookmarks from the saved list (GET /events/saved ->
+ * `savedIds`). The list screen has no saved list: it reads the feed item's flag,
+ * and offers the bookmark only where the flag is true or false. The card draws no
+ * bookmark at all without the action, so an unknown one shows none. This file pins
+ * that every read of the flag handles the unknown on purpose, and the type that
+ * says null can arrive.
  *
  * NOTE: named `.component.test.ts` so the jest `test:component` pattern runs it.
  */
@@ -44,19 +44,24 @@ describe('GET /events `isSaved: null` (unknown) never becomes a bookmark claim',
     expect(decl).toMatch(/UNKNOWN/);
   });
 
-  it('no client module reads `isSaved` off a feed item (so null cannot reach a bookmark)', () => {
+  it('every read of `isSaved` off a feed item tells the unknown from false', () => {
     expect(FEED_CONSUMERS.length).toBeGreaterThanOrEqual(3); // vacuity: the tab, the list screen, the service
     const reads = FEED_CONSUMERS.flatMap((rel) =>
-      read(rel).split('\n').map((l, i) => ({ rel, line: i + 1, text: l })).filter((x) => /\.isSaved\b/.test(x.text)),
+      read(rel).split('\n').flatMap((l) => (l.match(/\S*\.isSaved\b(?:\s*===\s*\S+)?/g) ?? []).map((r) => `${rel} ${l.includes("typeof " + r.split(' ')[0].replace(/^.*\{/, '')) ? 'typeof' : r}`)),
     );
-    expect(reads.map((r) => `${r.rel}:${r.line} ${r.text.trim()}`)).toEqual([]);
+    for (const r of reads) expect(r).toMatch(/ typeof$|\.isSaved === true/);
+    expect(new Set(reads.map((r) => r.split(' ')[0]))).toEqual(new Set(['app/events/list.tsx']));
   });
 
-  it('the events tab draws every bookmark from the saved list, and the list screen draws none', () => {
+  it('the events tab draws every bookmark from the saved list, and the list screen only a known one', () => {
     const tab = read('app/(tabs)/events.tsx');
     const props = [...tab.matchAll(/isSaved=\{([^}]*\})?[^}]*\}/g)].map((m) => m[0]);
     expect(props.length).toBeGreaterThan(0);
     for (const p of props) expect(p).toMatch(/^isSaved=\{savedIds\.has\(/);
-    expect(read('app/events/list.tsx')).not.toMatch(/isSaved=/);
+    const list = read('app/events/list.tsx');
+    expect([...list.matchAll(/isSaved=\{[^}]*\}/g)].map((m) => m[0])).toEqual(['isSaved={ev.isSaved === true}']);
+    expect(list).toContain("onToggleSave={typeof ev.isSaved === 'boolean' ? () => toggleSave(ev) : undefined}");
+    // The card draws the bookmark only together with its action.
+    expect(read('src/components/EventDiscoveryCard.tsx')).toMatch(/\{onToggleSave && \(\s*<Pressable/);
   });
 });
