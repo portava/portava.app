@@ -463,12 +463,17 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
 
   // ── what the moderator is told ──────────────────────────────────────────────
 
-  it("the answer to an approval says whether the post is out, waits or stays cancelled, and nothing about where its author is", async () => {
+  it("the answer to an approval says whether the post is out, waits, is a draft or stays cancelled, and nothing about where its author is", async () => {
     const cancelled = async () => { const id = await waiting(); await cancels(id); await decided(id, "flag"); return id; };
+    const draft = async () => { // posted already, but its photo has not arrived
+      const made = await ask(author, "POST", "/postcards", { caption: "paper lantern drift", visibility: "public", locationName: "Lantern Kiosk", locationCity: "Testhaven", locationCountry: "Nowhere", locationLat: POINT.lat, locationLng: POINT.lng });
+      assert.equal(made.status, 201, JSON.stringify(made.body));
+      return made.body.id as string;
+    };
     const seen: string[] = [], unseen: string[] = [];
     for (const [post, postStatus, those] of [
       [posted, "published", seen], [waiting, "pending_location_exit", unseen], [waitingAfterLeaving, "pending_delay", unseen],
-      [waitingForATime, "pending_delay", unseen], [cancelled, "canceled", unseen],
+      [waitingForATime, "pending_delay", unseen], [draft, "draft", unseen], [cancelled, "canceled", unseen],
     ] as const) {
       const id = await post();
       const { status, body } = await decide(id, "approve");

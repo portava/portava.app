@@ -1,10 +1,10 @@
 /**
  * What the moderator is told after "Approve" on a post (app/admin/media, the sheet of a decision).
  *
- * An approval says that nothing is wrong with a post. One that waits goes on waiting, and one that its
- * author has cancelled stays cancelled. The sheet closed without a word, as if the post were out.
+ * An approval says that nothing is wrong with a post. One that waits goes on waiting, a draft stays a draft,
+ * and one that its author has cancelled stays cancelled. The sheet closed without a word, as if the post were out.
  *
- *   N1  a post that waits, or stays cancelled: one sentence says that it is approved, and why others do not see it
+ *   N1  a post that waits, is a draft, or stays cancelled: one sentence says that it is approved, and why others do not see it
  *   N2  the sentence tells nothing of where the author is, and offers no way to send the post out
  *   N3  the sheet stays until the sentence was read, then it closes and the list is read again
  *   N4  CONTROL: an ordinary approval, a rejection, an escalation and a report close the sheet without a word
@@ -77,10 +77,11 @@ async function closedWithoutAWord(): Promise<void> {
 }
 
 const WAITS = 'This post is approved, but others do not see it yet, because its author chose to share it later.';
+const DRAFT = 'This post is approved, but others do not see it yet, because it is still a draft.';
 const CANCELLED = 'This post is approved, but others do not see it, because its author has cancelled it.';
 
 describe('"Approve" on a post that others still do not see', () => {
-  it.each([['pending_location_exit', WAITS], ['pending_delay', WAITS], ['canceled', CANCELLED]])('N1 N2 N3 %s', async (postStatus, sentence) => {
+  it.each([['pending_location_exit', WAITS], ['pending_delay', WAITS], ['draft', DRAFT], ['canceled', CANCELLED]])('N1 N2 N3 %s', async (postStatus, sentence) => {
     approved(postStatus);
     await press('Approve');
     expect(sent).toEqual([{ path: `${POST}/moderate`, body: { action: 'approve', target: 'post', reason: 'synthetic' } }]);

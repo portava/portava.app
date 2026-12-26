@@ -664,15 +664,18 @@ const sc = StyleSheet.create({
 // ── Approved, and still not seen ──────────────────────────────────────────────
 
 /**
- * An approval says that nothing is wrong with a post. It does not send out one that waits, nor one that
- * its author has cancelled. Both waits read the same on purpose: "until its author has left" would tell
- * the moderator that the author is still there. Null: there is nothing to add to an ordinary approval.
+ * An approval says that nothing is wrong with a post. It does not send out one that waits or is a draft, nor
+ * one that its author has cancelled. Both waits read the same on purpose: "until its author has left" would
+ * tell the moderator that the author is still there. A draft may be one that its author has posted already,
+ * with a photo that is still on its way, so it is only called a draft. Null: nothing to add to an ordinary approval.
  */
 function whyOthersDoNotSeeIt(postStatus: DelayedPostStatus | undefined): string | null {
   switch (postStatus) {
     case 'pending_location_exit':
     case 'pending_delay':
       return 'This post is approved, but others do not see it yet, because its author chose to share it later.';
+    case 'draft':
+      return 'This post is approved, but others do not see it yet, because it is still a draft.';
     case 'canceled':
       return 'This post is approved, but others do not see it, because its author has cancelled it.';
     default:
