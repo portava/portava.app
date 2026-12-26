@@ -172,7 +172,7 @@ function mapPost(r: any): PostRow {
 /** Subset of PostRow returned by GET /api/posts/pending. */
 export interface PendingPostRow {
   id: string;
-  content: string;
+  content: string; /** Who may see it once it is out. */ visibility?: PostVisibility;
   locationName?: string | null;
   locationCity?: string | null;
   locationCountry?: string | null;
@@ -188,7 +188,7 @@ export interface PendingPostRow {
 function mapPendingPost(r: any): PendingPostRow {
   return {
     id: r.id,
-    content: r.content ?? '',
+    content: r.content ?? '', visibility: r.visibility,
     locationName: r.location_name ?? null,
     locationCity: r.location_city ?? null,
     locationCountry: r.location_country ?? null,
@@ -511,8 +511,8 @@ export async function deletePost(postId: string): Promise<PostResult<null>> {
 
 // ── Delayed geotag API functions ──────────────────────────────────────────────
 
-/** Fetch the caller's pending posts (pending_location_exit / pending_delay / pending_safety_review). */
-export async function getPendingPosts(): Promise<PostResult<PendingPostRow[]>> {
+/** The caller's posts that are not out yet and, apart, those they cancelled and may post again (`canceled`; null: they could not be read). */
+export async function getPendingPosts(): Promise<PostResult<PendingPostRow[]> & { canceled?: PendingPostRow[] | null }> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: true, data: [] };
   const token = await freshToken();
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
@@ -526,14 +526,14 @@ export async function getPendingPosts(): Promise<PostResult<PendingPostRow[]>> {
       return mapApiError<PendingPostRow[]>(res.status, body);
     }
     const body = await res.json();
-    return { ok: true, data: (body.posts ?? []).map(mapPendingPost) };
+    return { ok: true, data: (body.posts ?? []).map(mapPendingPost), canceled: body.canceled === null ? null : (body.canceled ?? []).map(mapPendingPost) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
     return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
   }
 }
 
-/** Publish a pending post immediately, stripping all location fields. */
+/** Publish a waiting or cancelled post immediately, without the name of its place. Its town and country stay on it. */
 export async function publishWithoutLocation(postId: string): Promise<PostResult<PostRow>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = await freshToken();
@@ -555,7 +555,7 @@ export async function publishWithoutLocation(postId: string): Promise<PostResult
   }
 }
 
-/** Cancel a pending delayed-publish post. */
+/** Cancel a post that waits. Its author finds it in getPendingPosts().canceled and may post it again. */
 export async function cancelDelayedPublish(postId: string): Promise<PostResult<PostRow>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = await freshToken();
@@ -577,7 +577,7 @@ export async function cancelDelayedPublish(postId: string): Promise<PostResult<P
   }
 }
 
-/** Change the location privacy mode on a pending post. */
+/** Change the location privacy mode of a waiting post; or post a cancelled one again. */
 export async function changeLocationPrivacy(
   postId: string,
   mode: LocationPrivacyMode,

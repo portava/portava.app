@@ -15,7 +15,7 @@ import { awardStamp } from "../services/passport/StampAwardEngine.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import { processTagging } from "../services/tagging/TaggingService.js";
-import { userTagText } from "../routes/postEntityMentions.js";
+import { userTagText } from "../routes/postEntityMentions.js"; import { returnPassportCopy } from "./authorRelease.js";
 
 type Log = { warn?: (o: object, m: string) => void; error?: (o: object, m: string) => void };
 interface Visit { userId: string; postId: string; postcardId: string; city: string; country: string | null }
@@ -98,13 +98,13 @@ export async function tellMentioned(
 export async function afterRelease(sc: SupabaseClient, postId: string, log: Log): Promise<void> {
   try {
     const [found, cards, links] = await Promise.all([
-      sc.from("posts").select("id, author_id, status, post_status, content, location_city, location_country, postcard_draft_state" as never).eq("id", postId).maybeSingle(),
+      sc.from("posts").select("id, author_id, status, post_status, visibility, content, location_city, location_country, postcard_draft_state" as never).eq("id", postId).maybeSingle(),
       sc.from("passport_postcards").select("id, stamp_eligible, stamp_revoked").eq("post_id", postId).maybeSingle(),
       sc.from("post_entity_mentions").select("start_char, end_char").eq("post_id", postId),
     ]);
     if (found.error) throw found.error;
     const post = found.data as any, card = cards.data as any;
-    if (!post || post.status !== "active" || post.post_status !== "published") return;
+    if (!post || post.status !== "active" || post.post_status !== "published") return; await returnPassportCopy(sc, post, log); // of a post that was cancelled, and posted again
     if (card?.stamp_eligible === true && card.stamp_revoked !== true && post.location_city) {
       await awardVerifiedCity(sc, { userId: post.author_id, postId, postcardId: card.id, city: post.location_city, country: post.location_country ?? null }, log);
     }

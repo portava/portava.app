@@ -1735,8 +1735,8 @@ router.get("/trips/:tripId/posts", async (req, res) => {
  * ===========================================================================
  * Must be registered BEFORE any /posts/:postId route so Express does not
  * treat the literal "pending" as a :postId parameter.
- * Returns the caller's posts with status in (pending_location_exit,
- * pending_delay, pending_safety_review).
+ * `posts`: the caller's posts in (pending_location_exit, pending_delay, pending_safety_review).
+ * `canceled`: those they cancelled and may post again; null when they could not be read.
  */
 router.get("/posts/pending", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -1757,7 +1757,7 @@ router.get("/posts/pending", async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-  res.status(200).json({ posts: await withPostMedia(getServiceClient() ?? client, (data ?? []).map((post: any) => ({ ...post, decision_needed: decisionNeeded(post) }))) });
+  const canceled = await client.from("posts").select(PENDING_POST_COLUMNS).eq("author_id", user.id).eq("status", "active").eq("post_status", "canceled").order("created_at", { ascending: false }).limit(100); if (canceled.error) req.log.error({ err: canceled.error }, "Failed to load canceled posts"); res.status(200).json({ canceled: canceled.error ? null : canceled.data ?? [], posts: await withPostMedia(getServiceClient() ?? client, (data ?? []).map((post: any) => ({ ...post, decision_needed: decisionNeeded(post) }))) });
 });
 
 /* ===========================================================================
@@ -2031,8 +2031,8 @@ router.get("/posts/:postId", async (req, res) => {
 /* ===========================================================================
  * PATCH /posts/:postId/location-privacy  — change privacy mode
  * ===========================================================================
- * Author-only. Validates ownership, changes mode, recomputes post_status and
- * publish_eligible_at, logs a privacy_changed event.
+ * Author-only. Validates ownership, changes mode, recomputes post_status and publish_eligible_at, logs a
+ * privacy_changed event. Also posts a cancelled post again. Never one under review (lib/authorRelease).
  */
 router.patch("/posts/:postId/location-privacy", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -2051,7 +2051,7 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
 
   const { data: existing, error: loadErr } = await client
     .from("posts")
-    .select("id, author_id, canonical_place_id, created_at, visibility, status, post_status, location_sensitivity_level, location_lat, location_lng, geofence_radius_meters")
+    .select("id, author_id, trip_id, canonical_place_id, created_at, visibility, status, post_status, location_privacy_mode, location_sensitivity_level, location_lat, location_lng, geofence_radius_meters")
     .eq("id", postId)
     .eq("status", "active")
     .maybeSingle();
@@ -2062,17 +2062,17 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
     return;
   }
 
-  // Cannot change privacy on posts that are already published or canceled
+  // Cannot change privacy on posts that are already published
   const currentStatus = (existing as any).post_status as string;
-  if (currentStatus === "published" || currentStatus === "canceled" || currentStatus === "expired") {
+  if (currentStatus === "published" || currentStatus === "expired") {
     sendError(res, "invalid_payload", `Cannot change privacy on a ${currentStatus} post`);
     return;
-  } if (!isWaiting(currentStatus)) { sendError(res, "forbidden", HELD_BY_MODERATION); return; }
+  } if (newMode === "delayed_until_time" && !publishAfterTime && currentStatus === "canceled") { sendError(res, "invalid_payload", "Choose a time for this post."); return; } const refused = await whyNotOut(client, existing as any, req.log); if (refused) { sendError(res, refused.code, refused.message); return; }
 
   const patch: Record<string, unknown> = { location_privacy_mode: newMode };
   if (newMode === "delayed_until_exit") {
     const at = existing as unknown as { location_lat: number | null; location_lng: number | null; geofence_radius_meters: number | null };
-    Object.assign(patch, waitingColumns({ lat: at.location_lat, lng: at.location_lng }, at.geofence_radius_meters ?? 0));
+    Object.assign(patch, waitingColumns({ lat: at.location_lat, lng: at.location_lng }, at.geofence_radius_meters ?? 0), { location_privacy_mode: modeOfWaitingAgain((existing as any).location_privacy_mode, currentStatus) });
 
   } else if (newMode === "delayed_until_time" && publishAfterTime) {
     patch.post_status = "pending_delay";
@@ -2091,7 +2091,7 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
     .eq("author_id", user.id).eq("post_status", currentStatus as never) // the publisher may have been quicker
     .select(POST_COLUMNS)
     .single();
-  if (updateErr) { sendError(res, "db_error", updateErr.message); return; }
+  if (updateErr) { const why = refusedWrite(updateErr); sendError(res, why.code, why.message); return; }
 
   const sc = getServiceClient();
   if (sc) {
@@ -2116,7 +2116,7 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
 });
 
 /* ===========================================================================
- * POST /posts/:postId/publish-now-without-location  — strip location, publish
+ * POST /posts/:postId/publish-now-without-location  — publish without the place's name; town and country stay
  * ===========================================================================
  */
 router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
@@ -2129,7 +2129,7 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
 
   const { data: existing, error: loadErr } = await client
     .from("posts")
-    .select("id, author_id, canonical_place_id, created_at, visibility, status, post_status")
+    .select("id, author_id, trip_id, canonical_place_id, created_at, visibility, status, post_status")
     .eq("id", postId)
     .eq("status", "active")
     .maybeSingle();
@@ -2138,7 +2138,7 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
   if ((existing as any).author_id !== user.id) {
     sendError(res, "forbidden", "Only the author can publish this post");
     return;
-  } const heldAs = (existing as any).post_status ?? "published"; if (heldAs !== "published" && !isWaiting(heldAs)) { sendError(res, "forbidden", HELD_BY_MODERATION); return; }
+  } const refused = await whyNotOut(client, existing as any, req.log); if (refused) { sendError(res, refused.code, refused.message); return; }
 
   const now = new Date(nowMs).toISOString();
   const { data: updated, error: updateErr } = await client
@@ -2157,7 +2157,7 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
     .eq("author_id", user.id).eq("post_status", (existing as any).post_status) // the publisher may have been quicker
     .select(POST_COLUMNS)
     .single();
-  if (updateErr) { sendError(res, "db_error", updateErr.message); return; }
+  if (updateErr) { const why = refusedWrite(updateErr); sendError(res, why.code, why.message); return; }
 
   const sc = getServiceClient();
   if (sc) {
@@ -2180,7 +2180,7 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
 });
 
 /* ===========================================================================
- * POST /posts/:postId/cancel-delayed-publish  — cancel a pending post
+ * POST /posts/:postId/cancel-delayed-publish  — cancel a post that waits; its author may edit it and post it again
  * ===========================================================================
  */
 router.post("/posts/:postId/cancel-delayed-publish", async (req, res) => {
@@ -2192,7 +2192,7 @@ router.post("/posts/:postId/cancel-delayed-publish", async (req, res) => {
 
   const { data: existing, error: loadErr } = await client
     .from("posts")
-    .select("id, author_id, post_status")
+    .select("id, author_id, visibility, post_status")
     .eq("id", postId)
     .eq("status", "active")
     .maybeSingle();
@@ -2201,16 +2201,16 @@ router.post("/posts/:postId/cancel-delayed-publish", async (req, res) => {
   if ((existing as any).author_id !== user.id) {
     sendError(res, "forbidden", "Only the author can cancel this post");
     return;
-  }
-
+  } const refused = whyNotCancelled((existing as any).post_status); if (refused) { sendError(res, refused.code, refused.message); return; }
+  if (!(await withdrawPassportCopy(client, existing as any, req.log))) { sendError(res, "degraded_unavailable", "This post could not be cancelled. It is still waiting. Please try again."); return; } // the copy first: whoever is told "cancelled" has nothing left to see
   const { data: updated, error: updateErr } = await client
     .from("posts")
     .update({ post_status: "canceled" })
     .eq("id", postId)
-    .eq("author_id", user.id)
+    .eq("author_id", user.id).eq("post_status", (existing as any).post_status) // the publisher may have been quicker
     .select(POST_COLUMNS)
     .single();
-  if (updateErr) { sendError(res, "db_error", updateErr.message); return; }
+  if (updateErr) { await returnPassportCopy(client, existing as any, req.log); const why = refusedWrite(updateErr); sendError(res, why.code, why.message); return; }
 
   const sc = getServiceClient();
   if (sc) {
@@ -3855,6 +3855,6 @@ import { isExactObjectPath } from "../lib/mediaUrl.js";
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { choicesForRecommendations, keepRecommendations, liftLanguages, readUntilEnough, recommendedPost, removesNothing } from "../lib/recommendationChoices.js";
 
-/** Only a post that waits for a place or a time goes out by its author's word; under review, removed or canceled, it does not. */
-function isWaiting(status: string): boolean { return status === "pending_location_exit" || status === "pending_delay"; }
-const HELD_BY_MODERATION = "This post is not waiting to go out, so it cannot be published here.";
+// What an author may do with a post that is not out: one that waits, or that they
+// canceled, goes out by their word; one under review does not.
+import { modeOfWaitingAgain, refusedWrite, returnPassportCopy, whyNotCancelled, whyNotOut, withdrawPassportCopy } from "../lib/authorRelease.js";

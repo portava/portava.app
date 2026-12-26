@@ -2,12 +2,15 @@
  * Pending Posts Screen
  *
  * Shows the authenticated user's posts that are waiting to be published
- * (pending_location_exit, pending_delay, pending_safety_review).
+ * (pending_location_exit, pending_delay, pending_safety_review) and, below them,
+ * the posts they cancelled.
  *
- * For each post the user can:
- *   • Release now — strips the geotag and publishes immediately
+ * For each waiting post the user can:
+ *   • Release now — publishes it at once, without the name of the place
  *   • Make private — cancels + sets visibility=private
- *   • Cancel — cancels the delayed publish, leaving the post as a draft
+ *   • Cancel — it is not published, and moves to the cancelled posts
+ * A cancelled post can be edited, posted again and deleted. A post under review
+ * can only be deleted: whether it goes out is not its author's decision.
  *
  * Geofence exit detection is handled by the background task registered in
  * useGeofenceMonitor (app/(tabs)/_layout.tsx) — no on-screen polling needed.
@@ -27,19 +30,23 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context'; // React Native's own keeps clear of the clock on an iPhone only
 import { router } from 'expo-router';
 import { useReadAfterLeaving } from '../src/hooks/useRefreshOnReturn.ts';
-import { ArrowLeft, Clock, MapPin, XCircle, Zap } from 'lucide-react-native';
+import { ArrowLeft, Clock, MapPin, Pencil, Trash2, XCircle, Zap } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import {
   getPendingPosts,
   updatePost,
+  deletePost,
   publishWithoutLocation,
   cancelDelayedPublish,
   changeLocationPrivacy,
   type PendingPostRow,
+  type PostResult,
 } from '../src/services/posts';
-import { decisionNeeded, DECISION_TEXT, phoneCannotTellExit } from '../src/lib/postsWaitingForAuthor';
+import {
+  CANCEL_TEXT, canWaitAgain, decisionNeeded, DECISION_TEXT, phoneCannotTellExit, postAgainText, releaseNowText, UNDER_REVIEW_TEXT,
+} from '../src/lib/postsWaitingForAuthor';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy'; import { TryAgain } from '../src/components/ui/TryAgain';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy, UNCONFIRMED_CHANGE } from '../src/lib/errorCopy'; import { TryAgain } from '../src/components/ui/TryAgain';
 
 function statusLabel(post: PendingPostRow): string {
   switch (post.postStatus) {
@@ -52,6 +59,7 @@ function statusLabel(post: PendingPostRow): string {
       }
       return 'Pending delay';
     case 'pending_safety_review': return 'Under review';
+    case 'canceled': return 'Cancelled';
     default: return post.postStatus ?? 'Pending';
   }
 }
@@ -76,9 +84,13 @@ interface PostCardProps {
   onReleaseNow: () => void;
   onCancel: () => void;
   onMakePrivate: () => void;
+  onPostAgain: () => void;
+  onDelete: () => void;
 }
 
-function PendingPostCard({ post, needed, onReleaseNow, onCancel, onMakePrivate }: PostCardProps) {
+function PendingPostCard({ post, needed, onReleaseNow, onCancel, onMakePrivate, onPostAgain, onDelete }: PostCardProps) {
+  const underReview = post.postStatus === 'pending_safety_review';
+  const canceled = post.postStatus === 'canceled';
   const preview = post.content.replace(/^\[[^\]]+\]\s*/, '').slice(0, 120);
   return (
     <Pressable
@@ -108,10 +120,19 @@ function PendingPostCard({ post, needed, onReleaseNow, onCancel, onMakePrivate }
       )}
 
       {needed && <Text style={s.decision}>{DECISION_TEXT[needed]}</Text>}
+      {underReview && <Text style={s.decision}>{UNDER_REVIEW_TEXT}</Text>}
       {!needed && waitsForATime(post) && <Text style={s.locText}>We can't tell when you leave this place, so this post waits 24 hours.</Text>}
 
       <View style={s.actions}>
-        {post.postStatus !== 'pending_safety_review' && <><Pressable style={s.actionBtn} onPress={(e) => { e.stopPropagation?.(); onReleaseNow(); }}>
+        {canceled && <><Pressable style={s.actionBtn} accessibilityRole="button" onPress={(e) => { e.stopPropagation?.(); onPostAgain(); }}>
+          <Zap size={14} color={color.deep} />
+          <Text style={s.actionBtnText}>Post again</Text>
+        </Pressable>
+        <Pressable style={s.actionBtn} accessibilityRole="button" onPress={(e) => { e.stopPropagation?.(); router.push(`/post/edit/${post.id}` as any); }}>
+          <Pencil size={14} color={color.deep} />
+          <Text style={s.actionBtnText}>Edit</Text>
+        </Pressable></>}
+        {!underReview && !canceled && <><Pressable style={s.actionBtn} onPress={(e) => { e.stopPropagation?.(); onReleaseNow(); }}>
           <Zap size={14} color={color.deep} />
           <Text style={s.actionBtnText}>Release now</Text>
         </Pressable>
@@ -119,17 +140,26 @@ function PendingPostCard({ post, needed, onReleaseNow, onCancel, onMakePrivate }
           <XCircle size={14} color={color.mute} />
           <Text style={[s.actionBtnText, { color: color.mute }]}>Make private</Text>
         </Pressable></>}
-        <Pressable style={[s.actionBtn, s.cancelBtn]} onPress={(e) => { e.stopPropagation?.(); onCancel(); }}>
+        {underReview || canceled ? <Pressable style={[s.actionBtn, s.cancelBtn]} accessibilityRole="button" onPress={(e) => { e.stopPropagation?.(); onDelete(); }}>
+          <Trash2 size={14} color={color.signal} />
+          <Text style={[s.actionBtnText, { color: color.signal }]}>Delete</Text>
+        </Pressable> : <Pressable style={[s.actionBtn, s.cancelBtn]} onPress={(e) => { e.stopPropagation?.(); onCancel(); }}>
           <XCircle size={14} color={color.signal} />
           <Text style={[s.actionBtnText, { color: color.signal }]}>Cancel</Text>
-        </Pressable>
+        </Pressable>}
       </View>
     </Pressable>
   );
 }
 
+/** Why it did not happen, in the server's words where it gave any. Without an answer it may have happened. */
+const sayWhy = (failed: string, result: PostResult<unknown>) =>
+  result.errorKind === 'network_unreachable' ? Alert.alert('Not confirmed', UNCONFIRMED_CHANGE) : Alert.alert(failed, errorCopy(result.message, 'Please try again.'));
+
 export default function PendingPostsScreen() {
   const [posts, setPosts] = useState<PendingPostRow[]>([]);
+  /** Cancelled by their author. Null: they could not be read. */
+  const [canceled, setCanceled] = useState<PendingPostRow[] | null>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -142,6 +172,7 @@ export default function PendingPostsScreen() {
     setCannotTellExit(blind);
     if (result.ok && result.data) {
       setPosts(result.data);
+      setCanceled(result.canceled === undefined ? [] : result.canceled);
       setError(null);
     } else {
       setError(errorCopy(result.message, 'Your pending posts could not be loaded.'));
@@ -177,48 +208,51 @@ export default function PendingPostsScreen() {
     );
   }
 
-  async function handleReleaseNow(post: PendingPostRow) {
-    Alert.alert(
-      'Release now?',
-      "Your post will go public immediately without showing your location.",
-      [
-        { text: 'Keep waiting', style: 'cancel' },
-        {
-          text: 'Release now',
-          style: 'default',
-          onPress: async () => {
-            const result = await publishWithoutLocation(post.id);
-            if (result.ok) {
-              setPosts((prev) => prev.filter((p) => p.id !== post.id));
-            } else {
-              Alert.alert('Error', errorCopy(result.message, 'Could not publish'));
-            }
-          },
+  /** Ask, do it, and show where the post stands now; after a failure too, because somebody else may have decided. */
+  function askFirst(title: string, text: string, stay: string, ways: Array<{ label: string; destructive?: true; act: () => Promise<PostResult<unknown>>; failed: string; done?: () => void }>) {
+    Alert.alert(title, text, [
+      { text: stay, style: 'cancel' as const },
+      ...ways.map(({ label, destructive, act, failed, done }) => ({
+        text: label,
+        style: destructive ? 'destructive' as const : 'default' as const,
+        onPress: async () => {
+          const result = await act();
+          if (result.ok) done?.();
+          else sayWhy(failed, result);
+          await load();
         },
-      ],
-    );
+      })),
+    ]);
   }
 
-  async function handleCancel(post: PendingPostRow) {
-    Alert.alert(
-      'Cancel this post?',
-      "The post won't be published. You can still edit and re-post it.",
-      [
-        { text: 'Keep', style: 'cancel' },
-        {
-          text: 'Cancel post',
-          style: 'destructive',
-          onPress: async () => {
-            const result = await cancelDelayedPublish(post.id);
-            if (result.ok) {
-              setPosts((prev) => prev.filter((p) => p.id !== post.id));
-            } else {
-              Alert.alert('Error', errorCopy(result.message, 'Could not cancel'));
-            }
-          },
-        },
-      ],
-    );
+  const gone = (id: string) => () => {
+    setPosts((prev) => prev.filter((p) => p.id !== id));
+    setCanceled((prev) => prev && prev.filter((p) => p.id !== id));
+  };
+
+  function handleReleaseNow(post: PendingPostRow) {
+    askFirst('Release now?', releaseNowText(post), 'Keep waiting', [
+      { label: 'Release now', act: () => publishWithoutLocation(post.id), failed: 'Could not publish', done: gone(post.id) },
+    ]);
+  }
+
+  function handleCancel(post: PendingPostRow) {
+    askFirst('Cancel this post?', CANCEL_TEXT, 'Keep', [
+      { label: 'Cancel post', destructive: true, act: () => cancelDelayedPublish(post.id), failed: 'Could not cancel', done: gone(post.id) },
+    ]);
+  }
+
+  function handlePostAgain(post: PendingPostRow) {
+    askFirst('Post again?', postAgainText(post, cannotTellExit), 'Not now', [
+      ...(canWaitAgain(post, cannotTellExit) ? [{ label: 'After I leave', act: () => changeLocationPrivacy(post.id, 'delayed_until_exit'), failed: 'Could not post it again' }] : []),
+      { label: 'Post now', act: () => publishWithoutLocation(post.id), failed: 'Could not post it again', done: gone(post.id) },
+    ]);
+  }
+
+  function handleDelete(post: PendingPostRow) {
+    askFirst('Delete post?', 'This cannot be undone.', 'Keep', [
+      { label: 'Delete', destructive: true, act: () => deletePost(post.id), failed: 'Could not delete', done: gone(post.id) },
+    ]);
   }
 
   if (loading) {
@@ -251,7 +285,7 @@ export default function PendingPostsScreen() {
           <Text style={s.errorText}>{error}</Text>
           <TryAgain onPress={() => { setLoading(true); load(); }} />
         </View>
-      ) : posts.length === 0 ? (
+      ) : posts.length === 0 && canceled?.length === 0 ? (
         <View style={s.center}>
           <Clock size={40} color={color.haze} />
           <Text style={s.emptyTitle}>No pending posts</Text>
@@ -259,21 +293,39 @@ export default function PendingPostsScreen() {
         </View>
       ) : (
         <FlatList
-          data={posts}
+          data={[...posts, ...(canceled ?? [])]}
           keyExtractor={(p) => p.id}
           contentContainerStyle={s.list}
           renderItem={({ item }) => (
-            <PendingPostCard
-              post={item}
-              needed={decisionNeeded(item, cannotTellExit)}
-              onReleaseNow={() => handleReleaseNow(item)}
-              onMakePrivate={() => handleMakePrivate(item)}
-              onCancel={() => handleCancel(item)}
-            />
+            <>
+              {item === canceled?.[0] && (
+                <View style={s.section}>
+                  <Text style={s.sectionTitle} accessibilityRole="header">Cancelled</Text>
+                  <Text style={s.locText}>Only you can see these.</Text>
+                </View>
+              )}
+              <PendingPostCard
+                post={item}
+                needed={decisionNeeded(item, cannotTellExit)}
+                onReleaseNow={() => handleReleaseNow(item)}
+                onMakePrivate={() => handleMakePrivate(item)}
+                onCancel={() => handleCancel(item)}
+                onPostAgain={() => handlePostAgain(item)}
+                onDelete={() => handleDelete(item)}
+              />
+            </>
           )}
           onScroll={navBarScrollHandler}
           scrollEventThrottle={16}
-          ListFooterComponent={<NavBarFiller />}
+          ListFooterComponent={<>
+            {canceled === null && (
+              <View style={s.section}>
+                <Text style={s.errorText}>Your cancelled posts could not be loaded.</Text>
+                <TryAgain onPress={load} />
+              </View>
+            )}
+            <NavBarFiller />
+          </>}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -301,6 +353,8 @@ const s = StyleSheet.create({
   emptyTitle: { ...t.bodyStrong, color: color.ink, fontSize: 15 },
   emptySub: { ...t.small, color: color.mute, textAlign: 'center' },
   list: { padding: space.md, gap: space.md },
+  section: { gap: 2, paddingTop: space.sm, paddingBottom: space.md },
+  sectionTitle: { ...t.bodyStrong, color: color.ink },
   card: {
     backgroundColor: color.paperRaised,
     borderRadius: radius.lg,

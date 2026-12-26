@@ -86,11 +86,12 @@ it.each(['the location is not allowed', 'the location is switched off'])('says i
   expect(await screen.findAllByText(LINE)).toHaveLength(1);
 });
 
-it('a post under review can only be canceled: its author cannot send it out', async () => {
+it('a post under review can only be deleted: its author cannot send it out, nor take it out of the review', async () => {
   jest.mocked(getPendingPosts).mockResolvedValueOnce({ ok: true, data: [{ ...waits, id: 'held', postStatus: 'pending_safety_review' }] } as never);
   await render(<PendingPosts />);
   expect(await screen.findByText('Under review')).toBeTruthy();
   expect(screen.queryByText('Release now')).toBeNull();
   expect(screen.queryByText('Make private')).toBeNull();
-  expect(screen.getByText('Cancel')).toBeTruthy();
+  expect(screen.queryByText('Cancel')).toBeNull();
+  expect(screen.getByText('Delete')).toBeTruthy();
 });

@@ -11,7 +11,7 @@ import { Clock } from 'lucide-react-native';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon';
 import { uploadAvatar, uploadCover } from '../../src/services/profile';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
-import { getPendingPosts } from '../../src/services/posts'; import { decisionNeeded, phoneCannotTellExit } from '../../src/lib/postsWaitingForAuthor';
+import { getPendingPosts } from '../../src/services/posts'; import { canceledPostsLine, decisionNeeded, phoneCannotTellExit } from '../../src/lib/postsWaitingForAuthor';
 import { FEED_FOCUS_TTL_MS } from '../../src/hooks/usePosts';
 import { usePassport, isProfileStaleSince } from '../../src/hooks/usePassport';
 import { usePostcardActions } from '../../src/hooks/usePostcardActions';
@@ -466,7 +466,7 @@ function PassportContent({
     () => groupByDestination(memories, stamps, postcards, trips).length,
     [memories, stamps, postcards, trips],
   );
-  const [pendingCount, setPendingCount] = useState(0); const [undecidedCount, setUndecidedCount] = useState(0);
+  const [pendingCount, setPendingCount] = useState(0); const [undecidedCount, setUndecidedCount] = useState(0); const [canceledCount, setCanceledCount] = useState(0);
   const [coverUploading, setCoverUploading] = useState(false);
   const [buddyProfile, setBuddyProfile] = useState<BuddyProfile | null | undefined>(undefined);
   const [trustSheetOpen, setTrustSheetOpen] = useState(false);
@@ -532,7 +532,7 @@ function PassportContent({
     refreshAvailability().catch(() => {});
     projection.reload();
     Promise.all([getPendingPosts(), phoneCannotTellExit()]).then(([r, blind]) => {
-      if (r.ok && r.data) { setPendingCount(r.data.length); setUndecidedCount(r.data.filter((p) => decisionNeeded(p, blind)).length); }
+      if (r.ok && r.data) { setPendingCount(r.data.length); setUndecidedCount(r.data.filter((p) => decisionNeeded(p, blind)).length); setCanceledCount(r.canceled?.length ?? 0); }
     }).catch(() => {});
     getMyBuddyProfile().then(res => {
       setBuddyProfile(res.ok ? (res.data.profile ?? null) : null);
@@ -791,11 +791,11 @@ function PassportContent({
         />
 
         {/* ── Pending posts ── */}
-        {pendingCount > 0 && (
+        {(pendingCount > 0 || canceledCount > 0) && (
           <Pressable
             style={s.pendingRow}
             onPress={() => router.push('/pending-posts' as any)}
-            accessibilityLabel={`${pendingCount} pending post${pendingCount === 1 ? '' : 's'}${undecidedCount > 0 ? `, ${undecidedCount} waiting for you` : ''}`}
+            accessibilityLabel={pendingCount === 0 ? canceledPostsLine(canceledCount) : `${pendingCount} pending post${pendingCount === 1 ? '' : 's'}${undecidedCount > 0 ? `, ${undecidedCount} waiting for you` : ''}`}
             accessibilityRole="button"
           >
             <View style={s.pendingIcon}>
@@ -803,11 +803,11 @@ function PassportContent({
             </View>
             <View style={{ flex: 1 }}>
               <Text style={s.pendingTitle}>Pending posts</Text>
-              <Text style={s.pendingSub}>{undecidedCount > 0 ? `${undecidedCount === 1 ? '1 post is' : `${undecidedCount} posts are`} waiting for you: post now or cancel` : 'Posts waiting to be shared'}</Text>
+              <Text style={s.pendingSub}>{undecidedCount > 0 ? `${undecidedCount === 1 ? '1 post is' : `${undecidedCount} posts are`} waiting for you: post now or cancel` : pendingCount > 0 ? 'Posts waiting to be shared' : canceledPostsLine(canceledCount)}</Text>
             </View>
-            <View style={s.pendingBadge}>
+            {pendingCount > 0 && <View style={s.pendingBadge}>
               <Text style={s.pendingBadgeText}>{pendingCount}</Text>
-            </View>
+            </View>}
           </Pressable>
         )}
 
