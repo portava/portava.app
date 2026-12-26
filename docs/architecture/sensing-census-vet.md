@@ -42,7 +42,7 @@ sweep, `index.ts:146`); **S112** is improved (identity-free revocation exists). 
   `lib/sensing*.ts` returns only those doc references.
 - **But "no artifact in this tree cites this spec" is now false.** `services/wall/LiveForYouService.ts:117`,
   `lib/wallProjection.ts:136-164,214,307-314,502-508`, `test/wallTruthClass.test.ts:2-7` and
-  `test/wallLiveForYouKinds.test.ts:329` cite "Sensing §108 / §5.1 / §2 / §9" — spec **line** 108 is
+  `test/wallLiveForYouKinds.test.ts:338` cite "Sensing §108 / §5.1 / §2 / §9" — spec **line** 108 is
   the §5.1 sentence *"Every server-built state … should carry truth class, confidence, freshness and
   coverage"*. Committed 08:15 UTC, after the spec. Spec-attributable work exists; the census predates it.
 - The Map sibling's uncommitted `lib/mapExperienceState.ts` and `lib/mapObjects.ts` changes cite

@@ -24,13 +24,13 @@ export interface AdminRequestOptions {
   treat403AsForbidden?: boolean;
   /** Sent as `Idempotency-Key`: the same key again is the same request. Not used with `session`. */
   requestKey?: string;
-  /** Not used with `session`, which has its own. More time than a read or a change normally gets: an upload, a payment. */
+  /** More time than a read or a change normally gets: an upload, a payment, the deletion of an account. Without it a request with `session` gets ten seconds. */
   limitMs?: number;
   session?: OwnedApiContext;
 }
 
 /** A change that got no answer: the server may have made it. `uncertain` says the same to code. */
-export const CHANGE_UNANSWERED = 'Portava did not answer, so this may or may not have been saved. Check it here before you try again.';
+export const CHANGE_UNANSWERED = 'Rumazi did not answer, so this may or may not have been saved. Check it here before you try again.';
 
 export function apiBase(): string {
   return process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -44,7 +44,7 @@ async function request<T>(
   if (opts?.session) {
     try {
       const response = await fetchOwnedApi(path, {
-        ...opts.session, method: init?.method, body: init?.body as object | undefined,
+        ...opts.session, method: init?.method, body: init?.body as object | undefined, timeoutMs: opts.limitMs,
       });
       // A gateway may refuse access with an empty or non-JSON body. Keep
       // the HTTP refusal so the owning screen can retire its private rows.
@@ -72,7 +72,7 @@ async function request<T>(
   }
   const change = !!init?.method;
   const unanswered: AdminApiResult<T> = change
-    ? { ok: false, error: CHANGE_UNANSWERED, uncertain: true } : { ok: false, error: 'Portava did not answer. Please try again.', temporary: true };
+    ? { ok: false, error: CHANGE_UNANSWERED, uncertain: true } : { ok: false, error: 'Rumazi did not answer. Please try again.', temporary: true };
   return answerWithin(opts?.limitMs ?? (change ? CHANGE_ANSWER_MS : READ_ANSWER_MS), signal => send<T>(path, init, opts, signal, unanswered), unanswered);
 }
 

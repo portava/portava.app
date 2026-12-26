@@ -35,6 +35,7 @@ process.env.INTEL_GROUP_KEY_SECRET =
   process.env.INTEL_GROUP_KEY_SECRET ?? "time-machine-route-test-secret";
 
 import { _setTestClient } from "../lib/http.js";
+import { orPredicate } from "./helpers/postgrestOrFilter.js";
 import mapProjectionTemporalRouter, {
   _clearTemporalProtectedZoneCache,
   _clearTemporalFlowZoneCache,
@@ -100,12 +101,7 @@ function buildQuery(spec: TableSpec) {
       return q;
     },
     or(expr: string) {
-      const parts = expr
-        .split(",")
-        .map((p) => p.trim().match(/^(\w+)\.(\w+)\.(.*)$/))
-        .filter(Boolean)
-        .map((m) => ({ col: (m as RegExpMatchArray)[1], val: (m as RegExpMatchArray)[3] }));
-      rows = rows.filter((r) => parts.some(({ col, val }) => String(r[col]) === val));
+      rows = rows.filter(orPredicate(expr));
       return q;
     },
     maybeSingle() {

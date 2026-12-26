@@ -54,7 +54,7 @@ import {
 } from 'react-native';
 import { X, Check, AlertTriangle } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { color, space, radius, type as t, shadow, avatar, icon } from '../../theme/tokens.ts';
+import { color, space, radius, type as t, shadow, avatar, icon } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   fetchResurfacingControls,
   setResurfacingControl,
@@ -126,7 +126,7 @@ interface Props {
 function messageFor(kind: PrivacyErrorKind | undefined, message?: string): string {
   switch (kind) {
     case 'feature_disabled':
-      return 'This privacy control is not available on this version of Portava yet.';
+      return 'This privacy control is not available on this version of Rumazi yet.';
     case 'degraded_unavailable':
       return 'We could not save that right now. Please try again in a moment.';
     case 'network_unreachable':
@@ -136,7 +136,7 @@ function messageFor(kind: PrivacyErrorKind | undefined, message?: string): strin
     case 'unauthenticated':
       return 'Please sign in again.';
     default:
-      return message ?? 'Something went wrong. Nothing was changed.';
+      return errorCopy(message, 'Something went wrong. Nothing was changed.');
   }
 }
 
@@ -399,7 +399,7 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
             <Text style={s.section}>What this highlight may be used for</Text>
             {consentDimensions.length === 0 ? (
               <Text style={s.rowNote} testID="highlight-privacy-consent-unavailable">
-                These choices aren’t available on this version of Portava yet.
+                These choices aren’t available on this version of Rumazi yet.
               </Text>
             ) : (
               consentDimensions.map((dimension) => {

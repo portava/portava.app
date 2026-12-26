@@ -121,8 +121,10 @@ jest.mock('../../../context/locationContextValue.ts', () => ({
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
+/** Bookmarks of a community place use the uuid alone; the outcomes keep the id it was served under. */
+const BOOKMARK_ID = '9c1d2e3f-0000-0000-0000-000000000001';
 const PLACE: DiscoveryPlace = {
-  id:           'db/9c1d2e3f-0000-0000-0000-000000000001',
+  id:           `db/${BOOKMARK_ID}`,
   name:         'Test Place',
   category:     'places',
   type:         'landmark',
@@ -195,7 +197,7 @@ describe('PlaceDetailSheet — rank outcome wiring', () => {
 
     expect(mockReportSave).not.toHaveBeenCalled(); // not on the tap…
     await waitFor(() => expect(mockReportSave).toHaveBeenCalledWith(PLACE.id, PLACE.recommendationId)); // …on the confirmation
-    expect(mockToggleSave).toHaveBeenCalledWith('place', PLACE.id, false);
+    expect(mockToggleSave).toHaveBeenCalledWith('place', BOOKMARK_ID, false);
   });
 
   it('a toggle that resolves UNSAVED reports nothing', async () => {

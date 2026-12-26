@@ -9,7 +9,7 @@
  */
 import { isSupabaseConfigured } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
-import { fetchOwnedApi } from './ownedApiRequest.ts'; import { isMachineString } from '../lib/errorCopy.ts'; import type { BookingTimes } from '../lib/bookingTime.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts'; import { isMachineString, errorCopy } from '../lib/errorCopy.ts'; import type { BookingTimes } from '../lib/bookingTime.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -438,11 +438,30 @@ export async function confirmReservation(
       `${apiBase()}/api/trips/${tripId}/reservations/${reservationId}/confirm`,
       { method: 'POST', body: JSON.stringify({ addToPlan,reviewed }) },
     );
-    if (res.ok) return true;
-    const no = await res.json().catch(() => null) as { error?: unknown; message?: unknown; reason?: unknown } | null;
-    if (typeof no?.error !== 'string' || !CONFIRM_REFUSALS.has(no.error) || typeof no.message !== 'string') return false;
-    if (no.message === no.error || isMachineString(no.message) || (no.error === 'invalid_payload' && no.reason)) return false; // with a reason: the command's own words
-    return no.message;
+    return res.ok || await refusalForPerson(res);
+  } catch {
+    return false;
+  }
+}
+
+async function refusalForPerson(res: Response): Promise<string | false> {
+  const no = await res.json().catch(() => null) as { error?: unknown; message?: unknown; reason?: unknown } | null;
+  if (typeof no?.error !== 'string' || !CONFIRM_REFUSALS.has(no.error) || typeof no.message !== 'string') return false;
+  if (no.message === no.error || isMachineString(no.message) || (no.error === 'invalid_payload' && no.reason)) return false; // with a reason: the command's own words
+  return errorCopy(no.message);
+}
+
+/**
+ * Takes a booking, and its entry in the plan, off the trip. The answers read as those of `confirmReservation`.
+ * With the version it is the booking as it was shown: one that changed meanwhile stays.
+ */
+export async function removeReservation(tripId: string, booking: Pick<TripReservation, 'id' | 'version'>): Promise<boolean | string> {
+  if (!isSupabaseConfigured || !apiBase()) return false;
+  try {
+    const res = await authedFetch(`${apiBase()}/api/trips/${tripId}/reservations/${booking.id}`, {
+      method: 'DELETE', ...(booking.version == null ? {} : { headers: { 'If-Match': String(booking.version) } }),
+    });
+    return res.ok || await refusalForPerson(res);
   } catch {
     return false;
   }

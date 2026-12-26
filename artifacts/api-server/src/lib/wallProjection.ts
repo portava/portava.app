@@ -434,7 +434,7 @@ export interface WallProjectionBase {
    * bookmark survives a remount — the Wall never keeps a save in React state.
    * Absent for object types that have no canonical save concept.
    */
-  viewerSaved?: boolean;
+  viewerSaved?: boolean; /** For You only: what the viewer can hide from it (Compass Preferences). */ feedback?: import("./recommendationChoices.js").CardFeedback;
   actions: WallAction[];
   ranking?: WallRankingMetadata;
 }
@@ -581,7 +581,7 @@ export interface LiveForYouItem {
    * Absent means "not promotional", never "unknown" — see promotionLabelFor.
    */
   promotionLabel?: string;
-  action?: WallAction;
+  action?: WallAction; /** For the menu to hide its category or mute a topic. */ feedback?: { category: string | null; hashtags: string[] };
 }
 
 // ── Session intent (spec §17) ────────────────────────────────────────────────

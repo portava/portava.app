@@ -1,7 +1,9 @@
 import React, { useCallback, useRef, useState } from "react";
-import { Text, Pressable, Button, View } from "react-native";
+import { Text, Pressable, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { searchRoamMedia } from "../../services/roamOutings.ts";
+import { avatar, color } from "../../theme/tokens.ts";
+import { SmallButton } from "../../components/ui/SmallButton.tsx";
 export function RoamMediaMatches({
   city,
   query,
@@ -56,6 +58,7 @@ export function RoamMediaMatches({
                 <Pressable
                   key={row.asset}
                   accessibilityRole="link"
+                  style={{ minHeight: avatar.s44, justifyContent: "center" }}
                   onPress={() => {
                     void read().then((r) => {
                       if (
@@ -68,15 +71,15 @@ export function RoamMediaMatches({
                     });
                   }}
                 >
-                  <Text>{row.title}</Text>
+                  <Text style={{ textDecorationLine: "underline", color: color.deep }}>{row.title}</Text>
                 </Pressable>
               ))}
             </View>
           ),
       )}
       {Math.max(result.direct.length, result.related.length) > limit && (
-        <Button
-          title="Show more media"
+        <SmallButton
+          label="Show more media"
           onPress={() => setLimit((n) => n + 3)}
         />
       )}

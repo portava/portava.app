@@ -27,12 +27,14 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { ArrowLeft, Navigation, SlidersHorizontal } from 'lucide-react-native';
 import { radius, space, avatar, icon, type as t } from '../../theme/tokens.ts';
-import { mapChrome } from '../../theme/mapChrome.ts';
+import { mapChrome } from '../../theme/mapChrome.ts'; import type { CameraRef } from '@maplibre/maplibre-react-native';
+import { useOptionalMapStore } from '../../stores/mapStore.tsx';
+import { useMapLiveSource } from '../../features/map/live/useMapLiveSource.ts';
 
 export interface MapTopControlsProps {
-  /** Camera ref forwarded from the map screen so Recenter can call setCamera. */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  cameraRef?: React.RefObject<any>;
+  /** Camera ref forwarded from the map screen so Recenter can call easeTo.
+   *  Typed by the SDK, so a method the installed version lacks does not compile. */
+  cameraRef?: React.RefObject<CameraRef | null>;
   /** User's current latitude — used for recenter. */
   userLat?: number | null;
   /** User's current longitude — used for recenter. */
@@ -71,14 +73,19 @@ export function MapTopControls({
   const hasUser = userLat != null && userLng != null;
   const hasFallback = fallbackLat != null && fallbackLng != null;
 
+  const live = useOptionalMapStore()?.live ?? null;
+  // The screen hands in a user position only for a precise fix of this device that it may use.
+  useMapLiveSource(live, hasUser);
+
   const handleRecenter = () => {
     // §30 RECENTER first, so the machine records FOLLOW_USER even if there is
     // no camera ref to move (a not-yet-mounted Camera): the intent is real
     // regardless of whether this frame can act on it.
     onRecenter?.();
     if (!cameraRef?.current) return;
-    const lat = hasUser ? (userLat as number) : (fallbackLat as number);
-    const lng = hasUser ? (userLng as number) : (fallbackLng as number);
+    const now = hasUser ? live?.get().fix : null;
+    const lat = now ? now.lat : hasUser ? (userLat as number) : (fallbackLat as number);
+    const lng = now ? now.lng : hasUser ? (userLng as number) : (fallbackLng as number);
     if (lat == null || lng == null) return;
     // Guard: easeTo is the v11 replacement for setCamera; check existence so
     // a future API change fails soft (no crash) rather than throwing a TypeError.
@@ -88,6 +95,7 @@ export function MapTopControls({
         zoom: hasUser ? 14 : 11,
         duration: 600,
       });
+      if (hasUser) live?.follow(600); // after the move, which ends any following
     }
   };
 

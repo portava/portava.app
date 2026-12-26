@@ -1,17 +1,19 @@
 import React, { useCallback, useRef, useState } from "react";
-import { Button, Image, Text, View } from "react-native";
+import { Image, Text, View } from "react-native";
 import { Video, ResizeMode } from "expo-av";
 import { useFocusEffect } from "expo-router";
-import { launchImageLibraryAsync } from "expo-image-picker";
+import { launchImageLibraryAsync } from "expo-image-picker"; import { phonePicker } from "../../lib/media/phonePicker.ts";
 import { uuid } from "expo-modules-core";
 import { uploadMedia } from "../../services/media.ts";
-import { pendingRoamOwner } from "../../services/roamRecovery.ts";
+import { pendingRoamOwner } from "../../services/roamRecovery.ts"; import { errorCopy } from "../../lib/errorCopy.ts";
 import {
   attachGroupUpload,
   groupRecap,
   groupUploads,
   viewGroupUpload,
 } from "../../services/roamOutings.ts";
+import { dayTime } from "../../lib/dateTime/dayTime.ts";
+import { SmallButton } from "../../components/ui/SmallButton.tsx";
 export function GroupRecapMedia({
   id,
   viewer,
@@ -75,7 +77,7 @@ export function GroupRecapMedia({
       await work(current);
     } catch (e) {
       if (current())
-        setMessage(e instanceof Error ? e.message : "Group media unavailable.");
+        setMessage(errorCopy(e, "Group media unavailable."));
     } finally {
       locked.current = false;
       setBusy(false);
@@ -95,9 +97,9 @@ export function GroupRecapMedia({
   return (
     <View>
       {items.map((item) => (
-        <Button
+        <SmallButton
           key={item.id}
-          title={"View group " + item.kind}
+          label={"View group " + item.kind}
           disabled={busy}
           onPress={() =>
             void run(async (current) => {
@@ -130,8 +132,8 @@ export function GroupRecapMedia({
           />
         ))}
       {canAttach && (
-        <Button
-          title="Add group-only media"
+        <SmallButton
+          label="Add group-only media"
           disabled={busy}
           onPress={() =>
             void run(async (current) => {
@@ -142,15 +144,15 @@ export function GroupRecapMedia({
         />
       )}
       {canAttach && uploads?.uploadEnabled && (
-        <Button
-          title="Upload from my library to the group"
+        <SmallButton
+          label="Upload from my library to the group"
           disabled={busy}
           onPress={() =>
             void run(async (current) => {
               const owner = pendingRoamOwner(viewer);
-              const pick = await launchImageLibraryAsync({
+              const pick = await phonePicker(launchImageLibraryAsync({
                 mediaTypes: ["images", "videos"],
-              });
+              }));
               if (!current() || pick.canceled || !pick.assets[0]) return;
               const a = pick.assets[0],
                 result = await uploadMedia(
@@ -171,14 +173,14 @@ export function GroupRecapMedia({
       )}
       {canAttach &&
         uploads?.items.map((a) => (
-          <Button
+          <SmallButton
             key={a.path}
             disabled={busy}
-            title={
+            label={
               "Attach my " +
               a.kind +
               " · " +
-              new Date(a.created_at).toLocaleString()
+              dayTime(a.created_at)
             }
             onPress={() => void run((current) => attach(a.path, current))}
           />

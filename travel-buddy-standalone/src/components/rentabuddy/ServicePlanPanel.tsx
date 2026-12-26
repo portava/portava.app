@@ -1,6 +1,7 @@
 import {RecurringDatesPanel} from './RecurringDatesPanel.tsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TextInput, Pressable, Alert } from 'react-native';
+import { View, Text, Pressable, Alert } from 'react-native';
+import { TextBox } from '../ui/TextBox.tsx';
 import { router } from 'expo-router';
 import {
   bookingServicePlans,
@@ -13,6 +14,9 @@ import {
 } from '../../services/rentABuddy.ts';
 import { noReply } from '../../services/rentABuddyBookingErrors.ts';
 import { color, space, type as typography } from '../../theme/tokens.ts';
+import { buddyServiceName } from '../../lib/buddyServices.ts';
+import { formatISODay } from '../../lib/dateTime/formatters.ts';
+import { showClock } from '../../lib/meetupTime.ts'; import { typedToMinor } from '../../lib/currencyDigits.ts';
 
 const money = (minor: number) => 'USD ' + (minor / 100).toFixed(2);
 const dateTime = (value: string, zone?: string) =>
@@ -77,10 +81,13 @@ function Decision({
   const missing=plan.occurrences.filter(x=>x.essential && x.id===x.origin && !selected.some(k=>k.origin===x.origin));
   const unaccepted=plan.kind==='team' && selected.some(x=>x.status==='requested' && !x.roleAccepted);
   const [partial,setPartial]=useState(false);
+  // The saved decision names the Buddies, so it is emptied when one of them deletes the account.
+  // The newest agreement in the history is the same choice without the names.
+  const decision: Omit<NonNullable<ServicePlan['decision']>, 'currency'> | null = plan.decision ?? plan.history?.at(-1) ?? null;
   const canRevise =
     plan.state === 'applied' &&
     !handoff &&
-    plan.occurrences.some((x) => x.failed && plan.decision?.selected.includes(x.id));
+    plan.occurrences.some((x) => x.failed && decision?.selected.includes(x.id));
   const reviewing = plan.state === 'review' || canRevise;
   function toggle(date: ServiceOccurrence) {
     setPartial(false);
@@ -220,10 +227,10 @@ function Decision({
             Earlier agreement · {h.selected.length} dates · {money(h.totalMinor)}
           </Text>
         ))}
-      {plan.decision && (
+      {decision && (
         <Text>
-          Accepted plan · {money(plan.decision.totalMinor)}
-          {plan.decision.pendingSettlement?.length ? ' known, additional settlement pending' : ''} · reference{' '}
+          Accepted plan · {money(decision.totalMinor)}
+          {decision.pendingSettlement?.length ? ' known, additional settlement pending' : ''} · reference{' '}
           {plan.id}
         </Text>
       )}
@@ -286,7 +293,7 @@ export function ServicePlanPanel({
       if (r.ok) {
         setChoices(null);
         if (!current) setError('Your choice was saved, but the current plan could not be loaded. Refresh it to see it.');
-      } else if (noReply(r)) setError('Portava did not answer, so your choice may or may not have been saved. ' + (current ? 'The plan above is the current one.' : 'Refresh the plan to see it.'));
+      } else if (noReply(r)) setError('Rumazi did not answer, so your choice may or may not have been saved. ' + (current ? 'The plan above is the current one.' : 'Refresh the plan to see it.'));
       else setError('The plan could not be applied. Review the current dates, terms and consent.');
       if (r.ok || noReply(r)) void reload(); // not waited for: these buttons do not depend on the booking page
     } catch {
@@ -330,7 +337,7 @@ export function ServicePlanPanel({
       ),
     );
   }
-  const retained = /^\d+(\.\d{1,2})?$/.test(share) ? Math.round(Number(share) * 100) : null;
+  const retained = typedToMinor(share, 'USD');
   return (
     <View style={{ paddingHorizontal: space.lg, gap: space.xs }}>
       {plans.map((plan) => (
@@ -373,7 +380,7 @@ export function ServicePlanPanel({
           {choices.map((b) => (
             <Action
               key={b.id}
-              label={`${picked.includes(b.id) ? 'Selected' : 'Select'} · ${b.bookingDate} ${b.startTime ?? ''} · ${b.category} · ${money(b.totalMinor ?? Math.round(b.totalUsd * 100))}`}
+              label={`${picked.includes(b.id) ? 'Selected' : 'Select'} · ${formatISODay(b.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} ${b.startTime ? showClock(b.startTime, 'numeric') : ''} · ${buddyServiceName(b.category)} · ${money(b.totalMinor ?? Math.round(b.totalUsd * 100))}`}
               onPress={() =>
                 setPicked((ids) =>
                   ids.includes(b.id)
@@ -387,13 +394,13 @@ export function ServicePlanPanel({
           ))}
           {kind!=='handoff' && picked.length>0 && [booking,...choices.filter(b=>picked.includes(b.id))].map(b=>{
             const position=roles[b.id]??{name:b.category,essential:true};
-            return <View key={b.id}><Text>{b.bookingDate} · {b.category} · {b.meetingPlace}</Text>
-              <TextInput accessibilityLabel={'Service role for '+b.id} maxLength={80} value={position.name} onChangeText={name=>setRoles(r=>({...r,[b.id]:{...position,name}}))}/>
+            return <View key={b.id}><Text>{formatISODay(b.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · {buddyServiceName(b.category)} · {b.meetingPlace}</Text>
+              <TextBox accessibilityLabel={'Service role for '+b.id} maxLength={80} value={position.name} onChangeText={name=>setRoles(r=>({...r,[b.id]:{...position,name}}))}/>
               <Action label={position.essential?'Required · make optional':'Optional · make required'} onPress={()=>setRoles(r=>({...r,[b.id]:{...position,essential:!position.essential}}))}/>
             </View>;
           })}
           {kind === 'handoff' && choices.length > 0 && (
-            <TextInput
+            <TextBox
               accessibilityLabel="Amount for outgoing service in USD"
               placeholder="Outgoing service amount in USD"
               keyboardType="decimal-pad"

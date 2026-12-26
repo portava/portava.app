@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'; import { FormScrollView } from '../../../components/ui/FormScrollView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession } from '../../../context/SessionContext.tsx';
@@ -10,7 +10,8 @@ import { useInputAssistance } from '../../../platform/input-assistance/hooks/use
 import { formConversationGroup, forwardThreadMessage, getMyThreads, getThreadControls, moderateThreadMember, updateMessageContentCapability, updateThreadControls, type CarryForwardSelection, type MessageContentCapability, type MsgResult, type ThreadControlState, type ThreadSummary } from '../../../services/messaging.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
 
-import { CarryForwardPicker } from './CarryForwardPicker.tsx';
+import { CarryForwardPicker } from './CarryForwardPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 export type ConversationToolMode = 'add' | 'forward' | 'manage' | 'permission';
 export interface ConversationToolsProps { threadId: string; messageId?: string; mode: ConversationToolMode }
@@ -64,10 +65,10 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
       mode === 'manage' ? getThreadControls(threadId, owner) : Promise.resolve(null),
     ]);
     if (!owner.isCurrent()) return;
-    if (!list.ok || !list.data) setError(list.message ?? 'Conversations could not be loaded. Try again.');
+    if (!list.ok || !list.data) setError(errorCopy(list.message, 'Conversations could not be loaded. Try again.'));
     else { setThreads(list.data.threads); setSomeMissing(!!list.data.degraded?.length); }
     if (settings) {
-      if (!settings.ok || !settings.data) setError(settings.message ?? 'Group settings are unavailable. Try again.');
+      if (!settings.ok || !settings.data) setError(errorCopy(settings.message, 'Group settings are unavailable. Try again.'));
       else { setControls(settings.data); setSlowMode(String(settings.data.controls.slowModeSeconds)); }
     }
     setLoading(false);
@@ -89,7 +90,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
       const result = await action(owner);
       if (!owner.isCurrent()) return;
       if (result.ok && result.data) success(result.data);
-      else setError(result.message ?? 'The action could not be completed. Nothing has been confirmed.');
+      else setError(errorCopy(result.message, 'The action could not be completed. Nothing has been confirmed.'));
     } catch { if (owner.isCurrent()) setError('Connection interrupted. Try again.'); }
     finally { if (ownerRef.current === owner) { busyRef.current = false; if (owner.isCurrent()) setBusy(false); } }
   }
@@ -123,7 +124,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
   }
   return <View style={[s.screen, { backgroundColor: p.surface, paddingTop: insets.top }]}>
     <View style={[s.header, { borderBottomColor: p.hairline }]}><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.back}><Text style={text}>Back</Text></Pressable><Text accessibilityRole="header" style={[s.heading, text]}>{TITLES[mode]}</Text></View>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 24 }]}>
+    <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 24 }]}>
       {loading ? <ActivityIndicator accessibilityLabel="Loading conversation" color={p.operational} /> : null}
       {error ? <View accessibilityRole="alert"><Text style={[s.body, text]}>{error}</Text>{button('Reload', () => void load())}</View> : null}
       {!loading && someMissing && (mode === 'forward' || (mode !== 'permission' && !currentThread)) ? <View><Text accessibilityRole="alert" style={[s.body, text]}>Some conversations could not be loaded.</Text>{!error && button('Reload', () => void load())}</View> : null}
@@ -154,7 +155,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
         {CAPABILITIES.map(([capability, label, detail]) => <View key={capability}><Text style={[s.body, secondary]}>{detail}</Text>{button(label, () => void run((owner) => updateMessageContentCapability(threadId, messageId ?? '', capability, owner), () => setNotice(`${label}: saved.`)), !messageId)}</View>)}
       </>}
       {!loading && mode === 'manage' && controls && <>
-        {controls.mutedUntil && <Text style={[s.body, text]}>You are muted {controls.mutedUntil === 'indefinite' ? 'until a host lifts the mute' : `until ${new Date(controls.mutedUntil).toLocaleString()}`}.</Text>}
+        {controls.mutedUntil && <Text style={[s.body, text]}>You are muted {controls.mutedUntil === 'indefinite' ? 'until a host lifts the mute' : `until ${dayTime(controls.mutedUntil)}`}.</Text>}
         <Text style={[s.body, secondary]}>{controls.isHost ? 'Host controls apply to every sending method.' : 'Only hosts can change these settings.'}</Text>
         {(['postingPolicy', 'mediaPolicy', 'linkPolicy'] as const).map((key, index) => <View key={key} style={s.row}><Text style={[s.body, text]}>{['Only hosts can post', 'Only hosts can send media', 'Only hosts can send links'][index]}</Text><Switch accessibilityLabel={['Only hosts can post', 'Only hosts can send media', 'Only hosts can send links'][index]} disabled={!controls.isHost || busy} value={controls.controls[key] === 'hosts_only'} onValueChange={(value) => setControls({ ...controls, controls: { ...controls.controls, [key]: value ? 'hosts_only' : 'everyone' } })} /></View>)}
         <Text style={[s.body, text]}>Seconds between messages (0–3600)</Text>
@@ -165,7 +166,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
         {currentThread?.threadType !== 'group' && controls.isHost && <Text style={[s.body, secondary]}>Manage trip or circle membership from its own page.</Text>}
       </>}
       {busy && <ActivityIndicator accessibilityLabel="Saving" color={p.operational} />}
-    </ScrollView>
+    </FormScrollView>
   </View>;
 }
 const s = StyleSheet.create({

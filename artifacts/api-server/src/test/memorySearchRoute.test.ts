@@ -791,22 +791,6 @@ describe("§15 SHARED_CREW: a crew search unions the crew's per-owner derivative
     } finally { await app.close(); }
   });
 
-  it("somebody whose place is only a restored record cannot search the crew's Memories, and theirs are not in the union", async () => {
-    const store = crewTables();
-    const app = await startApp({ store });
-    try {
-      assert.ok(ids((await search(app, VIEWER, { intent: { kind: "crew_trip", tripId: TRIP } })).body).has(M_CREW_DEPARTING), "control");
-      store.trip_members.find((m: any) => m.user_id === DEPARTING)!.permissions = { access: "retained_record_only" };
-      assert.equal((await search(app, DEPARTING, { intent: { kind: "crew_trip", tripId: TRIP } })).status, 404);
-      const after = await search(app, VIEWER, { intent: { kind: "crew_trip", tripId: TRIP } });
-      assert.equal(after.status, 200);
-      assert.ok(!ids(after.body).has(M_CREW_DEPARTING));
-      assert.equal(after.body.crewSize, 2);
-      assert.equal(memberLine(after.body, DEPARTING), undefined);
-      assert.ok(ids(after.body).has(M_CREW_VIEWER) && ids(after.body).has(M_CREW_OWNER), "the others stay");
-    } finally { await app.close(); }
-  });
-
   it("a DEPARTED member's Memories leave the union, through the real read path", async () => {
     // Membership is a HARD delete: REMOVE_PARTICIPANT and DECLINE_INVITE both
     // `DELETE FROM public.trip_members`, and nothing in the repository ever

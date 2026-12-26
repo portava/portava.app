@@ -1179,7 +1179,7 @@ describe("the list of the readers", () => {
     "routes/friends.ts": [7, 4, "a new invitation, after the block of the two, and the owner who removes a member, which stays possible", "POST /circle-invites", "DELETE /circles/:circleOwnerId/members/:memberId", "DELETE /circles/:circleOwnerId/members/:memberId (2)"],
     "routes/groupChat.ts": [1, 1],
     "routes/hashtags.ts": [1, 0, "posts for the circle, without the authors across a block", "GET ['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hashtagId/feed']"],
-    "routes/highlights.ts": [4, 0, "highlights for the circle, after the block with their owner", "decideHighlightRecordAccess", "GET /users/:userId/highlights", "GET /highlights/active", "GET /highlights/following-feed"],
+    "routes/highlights.ts": [5, 0, "highlights for the circle, after the block with their owner", "decideHighlightRecordAccess", "decideHighlightViewAccessMany", "GET /users/:userId/highlights", "GET /highlights/active", "GET /highlights/following-feed"],
     "routes/locateFriends.ts": [1, 1],
     "routes/meetups.ts": [2, 2],
     "routes/messaging.ts": [2, 0, "the viewer's own circle without who is across a block, and a pair after the block of the two", "GET /me/unread-counts", "GET /circles/:circleOwnerId/chat"],
@@ -1189,7 +1189,6 @@ describe("the list of the readers", () => {
     "routes/tags.ts": [1, 0, "the viewer's own circle, without who is across a block", "GET /tags/suggestions"],
     "services/groupChatSync.ts": [1, 0, "writes the seats of the chat; leaves out who is across a block itself (circleConsent.ts)", "syncCircleChatMembers"],
     "services/hiddenGems/gemViewer.ts": [1, 1, "the list is read whole first and then given to the gate", "memberships"],
-    "services/highlights/highlightViewAccess.ts": [1, 0, "highlights for the circle, after the block with their owner", "decideHighlightRecords"],
     "services/interactionPermissions.ts": [1, 0, "between two people, after the block of the two", "resolveInteractionPermissions"],
     "services/memory/memoryAudienceRevocation.ts": [1, 0, "whose caches are cleared: one too many is no harm", "resolveRevocationTargets"],
     "services/memory/memoryReadPolicy.ts": [1, 1],
@@ -1204,10 +1203,11 @@ describe("the list of the readers", () => {
     "services/memory/memoryAudienceRevocation.ts": ["resolveRevocationTargets"], // the same
   };
   /** The database functions that read the table know no blocks. in_accepted_circle is older than the migrations. */
-  const FUNCTIONS = ["caller_in_circle_of", "compass_commit_memory", "in_accepted_circle"];
+  const FUNCTIONS = ["account_table_rulings", "account_table_rulings_ready", "apply_account_table_ruling", "caller_in_circle_of", "compass_commit_memory", "in_accepted_circle"];
   const CALLED = {
     "compass/CompassMemoryService.ts": ["compass_commit_memory in createMemory"], // after teachingMembership, which passes the gate
     "domain/telegraph/policies/conversationMemoryBoundary.ts": ["compass_commit_memory in the file"], // a list of names
+    "services/accountDeletion/approvedRulings.ts": ["account_table_rulings_ready in approvedRulingsReady", "apply_account_table_ruling in carryOut"], // whether somebody else is still in the circle of a deleted account; shows nobody anything
   };
   /** Who looks up a circle's chat by its owner. Only the sync, the seats and the messages of a meetup do. */
   const CHATS = { "lib/chatSync.ts": 2, "lib/circleSeat.ts": 1, "routes/meetups.ts": 3, "services/groupChatSync.ts": 2 };

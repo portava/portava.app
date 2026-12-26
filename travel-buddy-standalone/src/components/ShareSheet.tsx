@@ -374,7 +374,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
       }
       if (!source.current()) return;
       try {
-        const result = await Share.share(withLink(linkOnly ? '' : 'Check out this post on Portava!', shareUrl));
+        const result = await Share.share(withLink(linkOnly ? '' : 'Check out this post on Rumazi!', shareUrl));
         if (source.current() && result.action === Share.sharedAction) onShareSuccess?.('external');
       } catch {
         if (source.current()) showAlert('Could not open sharing', 'Please try again, or use Copy Link.');
@@ -670,7 +670,7 @@ export function ShareSheet({ visible, postId = '', canonicalLink, onClose, onSha
                   );
                 }
                 return (
-                  <FlatList
+                  <FlatList keyboardShouldPersistTaps="handled"
                     data={filteredThreads}
                     keyExtractor={(th) => th.id}
                     style={s.list}

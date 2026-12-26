@@ -22,14 +22,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, TextInput, ActivityIndicator, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MapPin, Users, X as XIcon } from 'lucide-react-native';
+import { MapPin, Users, X as XIcon } from 'lucide-react-native'; import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { mapChrome } from '../../theme/mapChrome.ts';
 import { space, radius, type as t } from '../../theme/tokens.ts';
 import { closeThenRun } from '../../lib/deferredNavigate.ts';
 import { showAlert } from '../../lib/showAlert.ts'; import { READ_ANSWER_MS, answerWithin } from '../../lib/answerWithin.ts';
 import { useIsOnScreen } from '../../hooks/useIsOnScreen.ts';
 import { currentAccountKey } from '../../services/observedOwnerSnapshot.ts';
-import { NO_ANSWER, createMeetup, getMeetup, type MeetupVisibility } from '../../services/meetups.ts';
+import { NO_ANSWER, createMeetup, getMeetup, type MeetupVisibility } from '../../services/meetups.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   MEET_REFUSAL_TEXT,
   meetTripId,
@@ -189,7 +189,7 @@ export function MeetHereSheet({
       onRefused?.({ reason: decision.reason, surface });
     }
     return (
-      <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
+      <View style={[styles.sheet, styles.front, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
         <View style={styles.header}>
           <Text style={styles.title}>Can’t meet here</Text>
           <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
@@ -247,7 +247,7 @@ export function MeetHereSheet({
     if (!res || !res.ok) {
       // Without an answer it may have been created, and another try would make a second one.
       const lost = !res || res.reason === NO_ANSWER;
-      const why = res?.message ?? 'Could not create the meeting point.';
+      const why = errorCopy(res?.message, 'Could not create the meeting point.');
       if (stillOpen) {
         sending.current = false;
         setError(lost ? `We don\u2019t know whether it was created. ${LOOK_FIRST}` : why);
@@ -290,8 +290,8 @@ export function MeetHereSheet({
     } : undefined);
   };
 
-  return (
-    <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
+  return ( // The page draws this below the map, so it hangs at the bottom.
+    <KeyboardSafeScrollView hangsAtBottom style={styles.front}><View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
       <View style={styles.header}>
         <View style={styles.headerText}>
           <Text style={styles.title}>Meet here</Text>
@@ -358,11 +358,11 @@ export function MeetHereSheet({
           <Text style={styles.primaryText}>Create meeting point</Text>
         )}
       </Pressable>
-    </View>
+    </View></KeyboardSafeScrollView>
   );
 }
 
-const styles = StyleSheet.create({
+const styles = StyleSheet.create({ front: { zIndex: 40 }, // like the other sheets of the map: the card of nearby places (10), the buttons and the header (30) lie behind it
   sheet: {
     backgroundColor: mapChrome.surface,
     borderTopLeftRadius: radius.lg,
@@ -386,7 +386,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: mapChrome.hairline,
     color: mapChrome.textOnDark,
-    ...t.body,
+    ...t.body, lineHeight: undefined,
   },
   sectionLabel: {
     ...t.small,

@@ -56,7 +56,7 @@ export function ReactionPicker({ visible, myReaction, onSelect, onRemove, onClos
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessibilityRole="button" accessibilityLabel="Close" style={s.backdrop} onPress={onClose} />
       <View style={[s.pickerWrap, { paddingBottom: bottomInset + space.xl }]} pointerEvents="box-none">
         <View style={s.picker}>
           {REACTION_EMOJIS.map((emoji) => (

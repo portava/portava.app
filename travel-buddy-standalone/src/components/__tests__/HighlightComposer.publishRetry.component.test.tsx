@@ -12,6 +12,8 @@ const mockOwner = { ownerId: 'me', sessionId: 'session', isCurrent: () => mockCu
 jest.mock('../../context/SessionContext.tsx', () => ({ useSession: () => ({ userId: 'me' }) }));
 jest.mock('../../hooks/usePrivateSurfaceKey.ts', () => ({ usePrivateSurfaceKey: () => 'me:session' }));
 jest.mock('../../services/messagingOwnerRequest.ts', () => ({ ...jest.requireActual('../../services/messagingOwnerRequest.ts'), captureMessagingOwnerRequest: () => mockOwner }));
+// NOTE: delayed posting is off here; delayedPostingComposers.component.test.tsx has the other answers.
+jest.mock('../../hooks/compass/useDelayedPosting.ts', () => ({ useDelayedPosting: () => 'off' }));
 jest.mock('../../services/media.ts', () => ({ ...jest.requireActual('../../services/media.ts'), uploadMedia: jest.fn() }));
 jest.mock('../../services/highlights.ts', () => ({ ...jest.requireActual('../../services/highlights.ts'), createHighlight: jest.fn() }));
 // NOTE: replace the native source sheet so tests can return a particular camera clip without launching the camera.

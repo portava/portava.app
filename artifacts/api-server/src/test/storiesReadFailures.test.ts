@@ -55,7 +55,6 @@ const U = {
   REMOVED:    "10000000-0000-4000-8000-000000000007", // T1 member/removed
   STRANGER:   "10000000-0000-4000-8000-000000000008", // no rows anywhere
   T2_MEMBER:  "10000000-0000-4000-8000-000000000009", // T2 member/accepted; OWNER owns T2 with NO row
-  RECORD:     "10000000-0000-4000-8000-00000000000a", // T1 member/accepted, restored after the trip ended: the record only
 } as const;
 
 const T1 = "20000000-0000-4000-8000-000000000001";
@@ -94,7 +93,6 @@ function fixtureTables(): Record<string, any[]> {
       { trip_id: T1, user_id: U.PEND,    role: "member",  status: "invited"  },
       { trip_id: T1, user_id: U.LEGACY,  role: "invited", status: "accepted" },
       { trip_id: T1, user_id: U.REMOVED, role: "member",  status: "removed"  },
-      { trip_id: T1, user_id: U.RECORD,  role: "member",  status: "accepted", permissions: { access: "retained_record_only" } },
       { trip_id: T2, user_id: U.T2_MEMBER, role: "member", status: "accepted" },
     ],
     stories: [
@@ -128,10 +126,8 @@ function makeFakeClient(
     const filters: Array<(r: any) => boolean> = [];
     let single = false, head = false, counted = false, isUpdate = false, selectedAfterWrite = false;
     let updatePatch: any = null;
-    let asked: string[] | null = null;
     const obj: any = {
-      select(c?: string, o?: any) {
-        if (table === "trip_members" && c) asked = c.split(",").map((x) => x.trim()); // only the columns the query names
+      select(_c?: string, o?: any) {
         if (o?.head) head = true;
         if (o?.count) counted = true;
         if (isUpdate) selectedAfterWrite = true;
@@ -170,7 +166,6 @@ function makeFakeClient(
         if (!selectedAfterWrite) return { data: null, error: null, count: null };
         return { data: rows, error: null, count: null };
       }
-      if (asked) rows = rows.map((r) => Object.fromEntries(asked!.map((c) => [c, r[c]])));
       if (single) return { data: rows[0] ?? null, error: null, count: null };
       // Model a gateway page cap without falsifying the exact database count.
       const data = counted && table === "trip_members" && tables.capCrewPage?.length ? rows.slice(0, 1) : rows;
@@ -284,7 +279,6 @@ const CREW_EXPECTED: Array<[keyof typeof U, boolean, string]> = [
   ["PEND", false, "pending invitee role=member status=invited (was ADMITTED)"],
   ["LEGACY", false, "legacy pending role=invited (was correctly denied, still is)"],
   ["REMOVED", false, "removed member status=removed (was ADMITTED)"],
-  ["RECORD", false, "accepted, but restored only as a record after the trip ended (was ADMITTED)"],
   ["STRANGER", false, "no relationship"],
 ];
 
@@ -453,7 +447,7 @@ describe("Story publication and feed share the linked trip boundary", () => {
     } finally { await app.close(); }
   });
   for (const [viewer, tripId, expected] of [[U.ACC, null, 400], [U.ACC, T2, 403],
-    [U.PEND, T1, 403], [U.REMOVED, T1, 403], [U.RECORD, T1, 403], [U.ACC, T1, 201], [U.OWNER, T2, 201]] as const) {
+    [U.PEND, T1, 403], [U.REMOVED, T1, 403], [U.ACC, T1, 201], [U.OWNER, T2, 201]] as const) {
     it("checks trip before publication " + [viewer, tripId, expected].join(" "), async () => {
       const app = await startApp();
       try {

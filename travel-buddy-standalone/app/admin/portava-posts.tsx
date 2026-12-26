@@ -21,7 +21,7 @@ import {
 import { router } from 'expo-router';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { useSession } from '../../src/context/SessionContext';
-import { adminDelete, adminGet } from '../../src/services/adminApi';
+import { adminDelete, adminGet } from '../../src/services/adminApi'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -125,7 +125,7 @@ export default function PortavaPostsScreen() {
     if (categoryFilter) qs.set('category', categoryFilter);
     const res = await adminGet<ListResponse>(`/api/admin/portava/posts?${qs}`);
     if (!mounted.current) return;
-    if (!res.ok) { setError(res.error); return; }
+    if (!res.ok) { setError(staffErrorCopy(res.error, 'The posts could not be loaded.')); return; }
     setPosts((prev) => append ? [...prev, ...res.data.posts] : res.data.posts);
     setTotal(res.data.total);
     setPage(p);
@@ -165,7 +165,7 @@ export default function PortavaPostsScreen() {
             if (!mounted.current) return;
             setDeleting(null);
             if (!res.ok) {
-              Alert.alert(res.uncertain ? 'No reply yet' : 'Error', res.error); if (res.uncertain) void load(1); // the list shows what was done
+              Alert.alert(res.uncertain ? 'No reply yet' : 'Error', staffErrorCopy(res.error, 'The post was not taken down.')); if (res.uncertain) void load(1); // the list shows what was done
               return;
             }
             setPosts((prev) => prev.filter((p) => p.id !== post.id));
@@ -184,7 +184,7 @@ export default function PortavaPostsScreen() {
           <Text style={s.backText}>← Back</Text>
         </Pressable>
         <View style={s.headerRow}>
-          <Text style={s.title}>@Portava Posts</Text>
+          <Text style={s.title}>Rumazi Posts</Text>
           <View style={s.headerActions}>
             <Pressable style={s.featuredBtn} onPress={() => router.push('/admin/featured' as any)}>
               <Text style={s.featuredBtnText}>Featured ★</Text>

@@ -126,7 +126,7 @@ test('the card line says why a map was not saved, and how far a saved one has go
   assert.match(describeTripTiles({ state: 'not_permitted', reason: 'no_area' }, null) ?? '', /no location/);
   assert.match(describeTripTiles({ state: 'not_permitted', reason: 'area_too_large' }, null) ?? '', /too wide/);
   assert.match(describeTripTiles({ state: 'not_permitted', reason: 'offline_unavailable' }, null) ?? '', /not available on this device/);
-  assert.match(describeTripTiles({ state: 'failed', detail: 'disk full' }, null) ?? '', /disk full/);
+  assert.match(describeTripTiles({ state: 'failed', detail: 'disk full' }, null) ?? '', /^Map not saved offline\. The map could not be downloaded\.$/);
   assert.match(describeTripTiles(null, { state: 'downloading', percentage: 42 }) ?? '', /42%/);
   assert.match(describeTripTiles({ state: 'cached', scope: 'trip:x' }, { state: 'complete' }) ?? '', /saved for offline use/);
   assert.equal(describeTripTiles(null, { state: 'none' }), null);

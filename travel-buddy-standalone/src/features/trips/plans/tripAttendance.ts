@@ -15,7 +15,7 @@
  */
 import { intentKey } from '../shared/tripApi.ts';
 import type { TripCommandRequest, TripCommandResult } from '../../../services/tripCommands.ts';
-import { attendanceCommand, type AttendanceState, type OfferedAttendance } from './tripAttendancePayloads.ts';
+import { attendanceCommand, type AttendanceState, type OfferedAttendance } from './tripAttendancePayloads.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 type Issuer = (tripId: string, cmd: TripCommandRequest) => Promise<TripCommandResult>;
 let _testIssuer: Issuer | null = null;
@@ -47,7 +47,7 @@ const REFUSAL_TEXT: Record<string, string> = {
 function toResult(r: TripCommandResult): AttendanceResult {
   if (r.ok) return { state: 'recorded', duplicate: r.duplicate };
   if (r.kind === 'unavailable') return { state: 'unavailable', detail: r.detail };
-  return { state: 'refused', reason: r.reason, detail: REFUSAL_TEXT[r.reason] ?? r.detail ?? r.reason };
+  return { state: 'refused', reason: r.reason, detail: REFUSAL_TEXT[r.reason] ?? errorCopy(r.detail, "the trip didn't accept that") };
 }
 
 /** A fresh key for one tap. Keep it to retry that tap; mint a new one for the next. */
@@ -60,6 +60,6 @@ export async function setAttendance(
   tripId: string, planId: string, current: AttendanceState | null, target: OfferedAttendance | 'leave', idempotencyKey: string,
 ): Promise<AttendanceResult> {
   const cmd = attendanceCommand(planId, current, target);
-  if (!cmd.ok) return { state: 'refused', reason: cmd.reason, detail: REFUSAL_TEXT[cmd.reason] ?? cmd.reason };
+  if (!cmd.ok) return { state: 'refused', reason: cmd.reason, detail: REFUSAL_TEXT[cmd.reason]! };
   return toResult(await issue(tripId, { type: cmd.type, payload: cmd.payload, idempotencyKey }));
 }

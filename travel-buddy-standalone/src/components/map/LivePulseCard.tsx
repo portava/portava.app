@@ -18,7 +18,7 @@
  */
 import React, { useMemo } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
-import { Activity, ChevronRight, ShieldCheck, X } from 'lucide-react-native';
+import { HideCardMenu } from '../compass/HideCardMenu.tsx'; import { fromFeedback } from '../../services/hiddenChoices.ts'; import { Activity, ChevronRight, ShieldCheck, X } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import {
   pulseItemToMapState,
@@ -95,7 +95,7 @@ export function LivePulseCard({
         style={[s.card, isSafety && s.cardSafety]}
         onPress={handlePress}
         accessibilityRole="button"
-        accessibilityLabel={`${item.status_label}: ${item.title}. Show on map`}
+        accessibilityLabel={`${item.status_label}: ${item.title}. Show on map`} accessibilityActions={dismissible ? [{ name: 'dismiss', label: 'Dismiss this update' }] : undefined} onAccessibilityAction={handleDismiss}
       >
         <View style={s.row}>
           <View style={[s.iconWrap, isSafety && s.iconWrapSafety]}>
@@ -141,7 +141,7 @@ export function LivePulseCard({
             )}
           </View>
 
-          <View style={s.tail}>
+          <View style={s.tail}><HideCardMenu card={fromFeedback(item.feedback)} label={`Hide or mute from ${item.title}`} style={s.tailBtn} tint={color.onInkMute} />
             {dismissible && (
               <Pressable
                 onPress={handleDismiss}

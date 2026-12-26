@@ -254,12 +254,13 @@ jest.mock('../../../src/components/PlanPickerController', () => ({
 // detailVisible=true without fireEvent.press (avoiding the React 19 + RNTL
 // press-budget constraint that limits reliable presses to one per file).
 let capturedOnSelectPlace: ((place: DiscoveryPlace) => void) | null = null;
+let capturedOpenPlaceId: string | null | undefined;
 
 // NOTE: also exports FilterStrip and SORT_LABELS, both imported by discovery.tsx
 // for the filter panel — omitting them crashes the filters panel.
 jest.mock('../../../src/components/discovery/DiscoveryCategoryTab', () => ({
-  DiscoveryCategoryTab: (props: { onSelectPlace?: (p: DiscoveryPlace) => void; listHeaderComponent?: React.ReactElement | null }) => {
-    capturedOnSelectPlace = props.onSelectPlace ?? null;
+  DiscoveryCategoryTab: (props: { onSelectPlace?: (p: DiscoveryPlace) => void; openPlaceId?: string | null; listHeaderComponent?: React.ReactElement | null }) => {
+    capturedOnSelectPlace = props.onSelectPlace ?? null; capturedOpenPlaceId = props.openPlaceId;
     return props.listHeaderComponent ?? null;
   },
   FilterStrip: () => null,
@@ -364,14 +365,13 @@ describe('DiscoveryHub — back-nav closes place detail sheet (web guard)', () =
     expect(view.getByText('Discover')).toBeTruthy();
     expect(typeof capturedOnSelectPlace).toBe('function');
     // Layover FAB visible ⇒ sheet not open yet.
-    expect(view.queryByText('Layover Mode')).not.toBeNull();
+    expect(capturedSheetVisible).toBe(false);
 
     await act(async () => { capturedOnSelectPlace!(FAKE_PLACE); });
 
     expect(view.queryByTestId('place-detail-sheet')).not.toBeNull();
     expect(capturedSheetVisible).toBe(true);
     // Hidden while the sheet is open ({!detailVisible && ...}).
-    expect(view.queryByText('Layover Mode')).toBeNull();
     return view;
   }
 
@@ -389,7 +389,6 @@ describe('DiscoveryHub — back-nav closes place detail sheet (web guard)', () =
     expect(capturedSheetVisible).toBe(false);
     // Back on the results, not navigated away.
     expect(view.getByText('Discover')).toBeTruthy();
-    expect(view.queryByText('Layover Mode')).not.toBeNull();
     const { router } = require('expo-router') as { router: { push: jest.Mock } };
     expect(router.push).not.toHaveBeenCalled();
 
@@ -460,6 +459,13 @@ describe('DiscoveryHub — back-nav closes place detail sheet (web guard)', () =
     expect(view.queryByTestId('place-detail-sheet')).toBeNull();
     expect(dom.backCalls()).toBe(1);
     expect(dom.index()).toBe(0); // synthetic entry popped, back at the baseline
+  });
+
+  it('tells the list which place the sheet shows, and when it is closed', async () => {
+    await openSheet();
+    expect(capturedOpenPlaceId).toBe(FAKE_PLACE.id);
+    await act(async () => { capturedSheetOnClose!(); });
+    expect(capturedOpenPlaceId).toBeNull();
   });
 
   it('a second Back after the sheet has closed is not ours to absorb', async () => {

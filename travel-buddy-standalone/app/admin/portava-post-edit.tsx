@@ -25,11 +25,11 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { adminPatch } from '../../src/services/adminApi';
-import { icon } from '../../src/theme/tokens';
+import { icon } from '../../src/theme/tokens'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 
 // ── Category definitions ───────────────────────────────────────────────────────
 
@@ -165,7 +165,7 @@ export default function PortavaPostEditScreen() {
     setSubmitting(false);
 
     if (!res.ok) {
-      Alert.alert(res.uncertain ? 'No reply yet' : 'Error', res.error);
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Error', staffErrorCopy(res.error, 'The post was not saved.'));
       return;
     }
 
@@ -185,7 +185,7 @@ export default function PortavaPostEditScreen() {
         <Pressable onPress={() => router.back()} style={s.backBtn}>
           <Text style={s.backText}>← Back</Text>
         </Pressable>
-        <Text style={s.title}>Edit @Portava Post</Text>
+        <Text style={s.title}>Edit Rumazi Post</Text>
         {post.postStatus === 'published' && (
           <View style={s.liveBadge}>
             <Text style={s.liveBadgeText}>LIVE</Text>
@@ -193,7 +193,7 @@ export default function PortavaPostEditScreen() {
         )}
       </View>
 
-      <ScrollView
+      <FormScrollView
         ref={scrollRef}
         style={s.scroll}
         contentContainerStyle={s.scrollContent}
@@ -235,7 +235,7 @@ export default function PortavaPostEditScreen() {
           <View>
             <View style={s.scheduleRow}>
               <Text style={s.label}>Keep schedule</Text>
-              <Pressable
+              <Pressable accessibilityRole="switch" accessibilityLabel="Schedule for later" accessibilityState={{ checked: scheduleEnabled }}
                 style={[s.toggle, scheduleEnabled && s.toggleOn]}
                 onPress={() => setSchedule((v) => !v)}
               >
@@ -287,7 +287,7 @@ export default function PortavaPostEditScreen() {
             <Text style={s.saveText}>💾 Save Changes</Text>
           )}
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
     </KeyboardAvoidingView>
   );
 }

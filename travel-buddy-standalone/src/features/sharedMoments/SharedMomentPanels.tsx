@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ContentMedia } from '../../components/ui/ContentMedia.tsx';
-import { color, radius, space, type as t, typography } from '../../theme/tokens.ts';
+import { color, radius, space, type as t, typography } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   addSharedMomentContribution, approveSharedMomentContribution, listContributablePosts,
   listPendingSharedMomentContributions, listSharedMomentJoinRequests, loadSharedMomentFeed,
@@ -26,7 +26,7 @@ function useList<T>(read: () => Promise<MomentRead<T[]>>, deps: unknown[]) {
   const load = useCallback(async () => {
     setState({ kind: 'loading' });
     const res = await read();
-    setState(res.ok ? { kind: 'ready', items: res.data } : { kind: 'error', message: res.message });
+    setState(res.ok ? { kind: 'ready', items: res.data } : { kind: 'error', message: errorCopy(res.message, 'This could not be loaded. Please try again.') });
   }, deps);
   useEffect(() => { void load(); }, [load]);
   return { state, load };

@@ -174,17 +174,17 @@ export function PassportQrSheet({
                 </View>
               ) : null}
 
-              {/* Follow / Connect — what a scanner is offered (§25) */}
-              <View style={s.previewActions}>
-                <Pressable style={[s.previewBtn, s.followBtn]} onPress={onFollow} accessibilityRole="button" accessibilityLabel="Follow">
+              {/* Follow / Connect — what a scanner is offered (§25). Not on one's own passport: there they led nowhere. */}
+              {onFollow || onConnect ? <View style={s.previewActions}>
+                {onFollow ? <Pressable style={[s.previewBtn, s.followBtn]} onPress={onFollow} accessibilityRole="button" accessibilityLabel="Follow">
                   <UserPlus size={icon.s16} color={color.paper} />
                   <Text style={s.followText}>Follow</Text>
-                </Pressable>
-                <Pressable style={[s.previewBtn, s.connectBtn]} onPress={onConnect} accessibilityRole="button" accessibilityLabel="Connect">
+                </Pressable> : null}
+                {onConnect ? <Pressable style={[s.previewBtn, s.connectBtn]} onPress={onConnect} accessibilityRole="button" accessibilityLabel="Connect">
                   <Sparkles size={icon.s16} color={color.deep} />
                   <Text style={s.connectText}>Connect</Text>
-                </Pressable>
-              </View>
+                </Pressable> : null}
+              </View> : null}
             </View>
 
             {/* Four share options */}
@@ -212,7 +212,7 @@ export function PassportQrSheet({
                 </Text>
               </View>
             ) : (
-              <BumpPanel state={bump} onStart={startBump} onConfirm={confirmBump} onCancel={cancelBump} />
+              <BumpPanel state={bump} payload={payload} onStart={startBump} onConfirm={confirmBump} onCancel={cancelBump} />
             )}
           </ScrollView>
 
@@ -264,11 +264,13 @@ function OptionButton({
 
 function BumpPanel({
   state,
+  payload,
   onStart,
   onConfirm,
   onCancel,
 }: {
   state: BumpState;
+  payload: string;
   onStart: () => void;
   onConfirm: () => void;
   onCancel: () => void;
@@ -278,13 +280,14 @@ function BumpPanel({
       <Radar size={icon.s26} color={color.deep} />
       <Text style={s.bumpTitle}>Bump to exchange</Text>
       <Text style={s.bumpNote}>
-        Bump shares your passport only after you confirm. Being nearby never reveals your profile on its own.
+        Bump shows your code only after you confirm. Being nearby never reveals your profile on its own.
       </Text>
 
       {state === 'confirmed' ? (
-        <View style={s.bumpDone} accessibilityLabel="Passport shared">
-          <Check size={icon.s20} color={color.success} />
-          <Text style={s.bumpDoneText}>Passport shared</Text>
+        // No phone hands anything over by itself: the other person opens the passport by scanning the code. So it never says "shared".
+        <View style={s.qrPanel}>
+          {payload ? <PassportQrCode value={payload} size={200} /> : null}
+          <Text style={s.bumpConfirmPrompt}>Now let the person you just met scan this code with their camera.</Text>
         </View>
       ) : state === 'awaiting' ? (
         <>
@@ -440,8 +443,6 @@ const s = StyleSheet.create({
   bumpConfirmText: { ...t.bodyStrong, color: color.paper, fontSize: 14 },
   bumpCancelBtn: { paddingVertical: space.sm, paddingHorizontal: space.lg },
   bumpCancelText: { ...t.bodyStrong, color: color.mute, fontSize: 14 },
-  bumpDone: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.sm },
-  bumpDoneText: { ...t.bodyStrong, color: color.success, fontSize: 15 },
 
   // Offscreen share-card capture target
   offscreen: { position: 'absolute', left: -10000, top: -10000, opacity: 0 },

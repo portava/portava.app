@@ -24,7 +24,7 @@ import { providerModel } from "../lib/providerVersions.js";
  * delimiters at injection time (UGC-as-data rule).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { getOpenAI } from "../lib/openai.js"; import { logger } from "../lib/logger.js";
+import { getOpenAI } from "../lib/openai.js"; import { logger } from "../lib/logger.js"; import { mayStillSaveFor } from "../lib/accountErasureGate.js";
 import { wrapUgc } from "./CompassStructuredContext.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
 
 export const MEMORY_PROMPT_BUDGET_CHARS  = 1_200;
@@ -255,7 +255,7 @@ export async function createMemory(
   const contradicted = dup ? [] : await findContradictedMemories(
     content, category, existing.filter(m => m.category === category),
   );
-
+  if (!await mayStillSaveFor(sc, userId)) throw new Error("Could not commit Compass memory"); // the model can take longer than the deletion of an account, and no foreign key takes a late note away
   // The model is outside the transaction. Commit checks the original membership
   // and exact revisions again, including duplicate and cap decisions.
   const { data, error } = await sc.rpc("compass_commit_memory", {

@@ -19,7 +19,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { AppHeader } from '../../src/components/ui/AppHeader.tsx';
 import { ArrowLeft, ChevronRight, Clock, Search, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { adminGet, adminPatch } from '../../src/services/adminApi';
@@ -254,7 +254,7 @@ export default function FeatureFlagsScreen() {
   if (gate === 'pending') return <ActivityIndicator accessibilityLabel="Checking admin access" />;
   if (gate !== 'allow') return null;
   const owner = captureMessagingOwnerRequest();
-  if (!owner || owner.ownerId !== userId) return <Text accessibilityRole="alert">Reopen feature flags to verify your sign-in.</Text>;
+  if (!owner || owner.ownerId !== userId) return <><AppHeader variant="detail" title="Feature flags" onBack={() => router.replace('/admin/console' as never)} /><Text accessibilityRole="alert" style={{ padding: space.lg }}>Reopen feature flags to verify your sign-in.</Text></>;
   return <FlagList key={scope} initialOwner={owner} />;
 }
 
@@ -443,7 +443,7 @@ function FlagList({ initialOwner }: { initialOwner: MessagingOwnerRequest }) {
           </Pressable>
         </View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={filteredFlags}
           keyExtractor={(f) => f.flag}
           contentContainerStyle={{ padding: space.md, paddingBottom: insets.bottom + space.xl }}
@@ -596,7 +596,7 @@ const s = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 30,
     color: color.ink,
     paddingVertical: 4,
   },

@@ -1,5 +1,5 @@
 import { eraseAccountMediaEvents } from './mediaEvents.js';
-import { eraseAccountComposerUploads } from './composerUploads.js';
+import { eraseAccountComposerUploads } from './composerUploads.js'; import { approvedRulingsReady, carryOutApprovedRulings, rowsIn, rulingStopped, stoppedAt } from './approvedRulings.js';
 /**
  * AccountDeletionService
  *
@@ -69,7 +69,7 @@ import { eraseAccountComposerUploads } from './composerUploads.js';
  *     stories.media_url                                 → delete_stories
  *     messages.media_url / media_thumbnail_url          → delete_messages
  *     hidden_gems.image_url                             → delete_hidden_gems
- *     reviews.photos (text[])                           → delete_reviews
+ *     reviews.photos (text[])                           → delete_reviews; media_generation_jobs.storage_path, in the bucket generated-media-private → erase_generated_media (generatedMedia.ts), which settles the file, the provider's copy and the row together
  *
  *     highlights, passport_memories, passport_postcards, Buddy profiles and
  *     reviews, event media, posts and drafts, collections, appeals, albums and
@@ -77,11 +77,11 @@ import { eraseAccountComposerUploads } from './composerUploads.js';
  *     named steps — see ACCOUNT_FILE_COLUMNS in accountFiles.ts
  *
  *   NOT COLLECTED:
- *     events.cover_url, trips.cover_url, circles.cover_image_url — the row stays,
- *     and whether the picture goes is the owner's question. A cover that also has
- *     a media_assets row goes with that row, and cover_url then leads nowhere.
- *     moderation_reports.image_url — evidence for a report that stays.
- *     Files that no row names: a replaced photo, an upload never attached.
+ *     events.cover_url, trips.cover_url, circles.cover_image_url, discovery_places.photos
+ *     — the row stays. The approved rulings empty the column, then the picture goes. Nor what a
+ *     report needs. It stays also if a post of theirs names it (setAsideNeeded). One with
+ *     a media_assets row goes with that row, and the column then leads nowhere.
+ *     Files that no row names (a replaced photo, an upload never attached): the last step before the identity reads the person's folders for them, see ownFolders.ts.
  *
  *     Every other column is either in accountFiles.ts or has its reason in
  *     test/helpers/accountFileColumns.ts. The interruption suite reads the live
@@ -140,8 +140,8 @@ const REFERENCE_BUCKETS: readonly string[] = [POST_MEDIA_BUCKET, PROFILE_MEDIA_B
  * to, or because the worker of the day had a bug. Bump the worker version when
  * the STEPS change; bump the policy version when the RULES do.
  */
-export const DELETION_POLICY_VERSION = "d6-2026-08-23";
-export const DELETION_WORKER_VERSION = "2026-12-22.1";
+export const DELETION_POLICY_VERSION = "d6-2026-12-24";
+export const DELETION_WORKER_VERSION = "2026-12-24.2";
 
 /** Per-step outcome. Steps are independent so one failure cannot hide another. */
 export interface DeletionStepResult {
@@ -493,9 +493,9 @@ export async function executeAccountDeletion(sc: any, userId: string, opts: Exec
   if (!opts.actorId || !opts.generation || !opts.reason?.trim()) return refused('Explicit admin permanent deletion is required');
   try {
     const readiness = await sc.rpc('account_deletion_terminal_ready', { p_protocol: 4 });
-    const rules = readiness.error || readiness.data !== true ? readiness : await sc.rpc('account_deletion_rules_ready'); if (rules.error || rules.data !== true) return refused(RULES_UNAVAILABLE); const checks = await sc.rpc('account_deletion_checks_ready'); if (checks.error || checks.data !== true) return refused(RULES_UNAVAILABLE);
+    const rules = readiness.error || readiness.data !== true ? readiness : await sc.rpc('account_deletion_rules_ready'); if (rules.error || rules.data !== true) return refused(RULES_UNAVAILABLE); const checks = await sc.rpc('account_deletion_checks_ready'); if (checks.error || checks.data !== true) return refused(RULES_UNAVAILABLE); if (!await approvedRulingsReady(sc)) return refused(RULES_UNAVAILABLE);
   } catch { return refused(RULES_UNAVAILABLE); }
-  const hold = await accountErasureHold(sc, userId); if (hold) return refused(hold); const token = randomUUID();
+  const hold = await accountErasureHold(sc, userId) ?? await askedJustNow(sc, userId, opts.generation); if (hold) return refused(hold); const token = randomUUID();
   // The readiness and hold reads can take time. Recheck before claiming.
   if (!permanentDeletionEnabled()) return refused(PERMANENT_DELETION_PAUSED);
   let claim: { requestId: string; token: string };
@@ -564,16 +564,16 @@ async function executeAccountDeletionSteps(
   const warnings = caveatWarnings(inherited); // starts with what is already known about an earlier attempt
   const steps: DeletionStepResult[] = [];
   const tombstonedCounts: Record<string, number> = {};
-  const deletedCounts: Record<string, number> = {};
+  const deletedCounts: Record<string, number> = {}; const lasting = lastingRemovals(sc, userId); // each is run twice, see eraseLateRecords
   const receipt = opts.contentOnly ? undefined : {
     p_request: deletionRequestId!, p_token: executionToken!, p_admin: opts.actorId!,
     p_generation: opts.generation!, p_policy: DELETION_POLICY_VERSION, get p_worker() { return receiptStamp(DELETION_WORKER_VERSION, inherited, { steps, warnings }); },
   };
-  if (receipt) { if (!await step(steps, 'check_erasure_holds', () => refuseHeldAccount(sc, userId))) { return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
+  if (receipt) { if (!await step(steps, 'check_erasure_holds', () => refuseHeldAccount(sc, userId)) || !await step(steps, 'close_account', () => closeAccount(sc, userId))) { return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
     const eventsOk = await step(steps, 'erase_account_media_events', async () => {
       const deleted = await eraseAccountMediaEvents(sc, userId, receipt); deletedCounts.media_events = deleted; return deleted;
     });
-    if (!eventsOk) { warnings.push('Media event erasure unconfirmed — the deletion is unfinished and no content was removed by this attempt'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
+    if (!eventsOk) { warnings.push('Media event erasure unconfirmed — the deletion is unfinished and no content was removed by this attempt'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; } if (!await step(steps, "carry_out_first_rulings", async () => rowsIn(await carryOutApprovedRulings(sc, userId, { request: deletionRequestId!, token: executionToken! }, 'first')))) { warnings.push(rulingStopped(steps.at(-1)?.error, 'first')); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   }
   if (!await step(steps, 'delete_sourceless_moment_contributions', () => deleteSourcelessContributions(sc, userId, !opts.contentOnly))) { warnings.push('Shared moment contributions could not be removed — nothing they point at was erased; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   const mediaOk = await step(steps, "erase_canonical_account_media", () =>
@@ -588,7 +588,7 @@ async function executeAccountDeletionSteps(
 
   const draftUploadsOk = await step(steps, 'erase_account_composer_uploads', () => eraseAccountComposerUploads(sc, userId));
   if (!draftUploadsOk) { warnings.push('Draft upload cleanup unconfirmed — the account deletion is unfinished; retry is safe'); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
-
+  if (!await step(steps, 'erase_generated_media', () => eraseGeneratedMedia(sc, userId, bounded => markUnconfirmedCopy(bounded, userId, receipt, warnings, deletedCounts)))) { warnings.push(`AI drafts of this person, pictures or videos, are left — the account deletion is unfinished; retry is safe. ${steps.at(-1)!.error}`); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; }
   // ── 1. Collect storage paths BEFORE the rows that hold them are deleted ────
   const storageTargets = fileTargets();
 
@@ -640,7 +640,7 @@ async function executeAccountDeletionSteps(
       // reads that form and the older public URL, and refuses anybody else's
       // file: the column takes what the client sends.
       if (collectOwnedReference(url, userId, storageTargets)) found += 1;
-      // A replaced photo that was not removed at the time is named by nothing.
+      // A replaced photo that was not removed at the time is named by nothing, and only its folder shows it (ownFolders.ts).
     }
     return found;
   });
@@ -889,7 +889,7 @@ async function executeAccountDeletionSteps(
   );
 
   // ── 2. Delete the storage objects ─────────────────────────────────────────
-  if (receipt) await collectUnconfirmedFiles(sc, userId, receipt.p_request, steps, warnings, storageTargets); await finishCollection(sc, userId, steps, warnings, storageTargets); if (storageTargets.length > 0) {
+  if (receipt) await collectUnconfirmedFiles(sc, userId, receipt.p_request, steps, warnings, storageTargets); await finishCollection(sc, userId, steps, warnings, storageTargets); await setAsideNeeded(sc, userId, steps, storageTargets); if (storageTargets.length > 0) {
     const byBucket = new Map<string, string[]>(); const seenTargets = new Set<string>(); // 2026-10-24: one object named twice (a post_media row and a media_urls entry for the same upload, mid-#795) is removed once
     for (const t of storageTargets) {
       if (!byBucket.has(t.bucket)) byBucket.set(t.bucket, []);
@@ -1078,7 +1078,7 @@ async function executeAccountDeletionSteps(
   });
   if (!previewOk) warnings.push("message request previews may remain");
   const msgOk = await step(steps, "delete_messages", async () => {
-    must(await sc.from("messages").delete().eq("sender_id", userId), "delete messages");
+    must(await lasting.delete_messages(), "delete messages");
   });
   if (!msgOk) warnings.push("message ciphertext may remain");
 
@@ -1200,7 +1200,7 @@ async function executeAccountDeletionSteps(
     { name: "delete_reviews",         run: () => sc.from("reviews").delete().eq("reviewer_id", userId) },
     // Hidden gems: saves first (FK), then authored submissions.
     { name: "delete_hidden_gem_saves", run: () => sc.from("hidden_gem_saves").delete().eq("user_id", userId) },
-    { name: "delete_hidden_gems",      run: () => sc.from("hidden_gems").delete().eq("submitted_by", userId) },
+    { name: "delete_hidden_gems",      run: lasting.delete_hidden_gems },
     // Gem-visit check-ins store raw lat/lng; the FK to the tombstoned profile
     // never cascades, so clear them by hand (audit TRAIL·F3).
     { name: "delete_hidden_gem_visits", run: () => sc.from("hidden_gem_visits").delete().eq("user_id", userId) },
@@ -1220,7 +1220,7 @@ async function executeAccountDeletionSteps(
     // removes that branch (the graph-edge branch is closed separately by the
     // project_all_memory deleted-account filter). erase_memory_for_user below
     // covers only the 2183 memory_* contract tables, not these.
-    { name: "delete_compass_memories",      run: () => sc.from("compass_memories").delete().eq("user_id", userId) },
+    { name: "delete_compass_memories",      run: lasting.delete_compass_memories },
     { name: "delete_compass_conversations", run: () => sc.from("compass_conversations").delete().eq("user_id", userId) },
     { name: "delete_compass_user_preferences", run: () => sc.from("compass_user_preferences").delete().eq("user_id", userId) },
     // ── Passport / Wall owner-scoped tables (migrations 2260 / 2261 / 2271) ────
@@ -1340,7 +1340,7 @@ async function executeAccountDeletionSteps(
   // registration rows; then search history.
   const tailDeletes: Array<{ name: string; run: () => PromiseLike<{ error?: any }> }> = [
     { name: "delete_notifications_user",  run: () => sc.from("notifications").delete().eq("user_id", userId) },
-    { name: "delete_notifications_actor", run: () => sc.from("notifications").delete().eq("actor_id", userId) },
+    { name: "delete_notifications_actor", run: lasting.delete_notifications_actor },
     { name: "delete_notification_devices", run: () => sc.from("notification_devices").delete().eq("user_id", userId) },
       // IG-02 intelligence contributions. Routed through the SECURITY DEFINER
       // erasure function rather than a direct .delete(): the intel tables are
@@ -1348,7 +1348,7 @@ async function executeAccountDeletionSteps(
       // that has declared an erasure — which PostgREST cannot do on its own.
       // Derived claims/snapshots are intentionally not deleted; they are
       // aggregate beliefs about a place and are recomputed.
-      { name: "erase_intel_contributions", run: () => sc.rpc("erase_intel_for_actor", { p_actor_id: userId }) },
+      { name: "erase_intel_contributions", run: lasting.erase_intel_contributions },
       // IG-02 contribution consent (migration 2172). NOT append-only, so cleared
       // with a direct scoped delete rather than the erasure RPC. Its ON DELETE
       // CASCADE to profiles never fires — the deletion keeps an anonymised
@@ -1612,7 +1612,7 @@ async function executeAccountDeletionSteps(
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   }
 
-  const mediaBeforeAuth = await step(steps, "confirm_account_media_before_auth", () => assertAccountMediaEmpty(sc, userId));
+  const mediaBeforeAuth = await step(steps, "confirm_account_media_before_auth", async () => { await assertAccountMediaEmpty(sc, userId); await assertNoGeneratedMedia(sc, userId); });
   if (!mediaBeforeAuth) {
     warnings.push("Media cleanup changed or unreadable — auth deletion withheld and the account deletion is unfinished");
     return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
@@ -1642,7 +1642,7 @@ async function executeAccountDeletionSteps(
   // accident. It refuses the identity cascade too, after everything else is gone.
   // Unset the flag, as the guard itself instructs, and the cascade takes the row.
   const collectionOk = await step(steps, "release_default_collection", async () => {
-    must(await sc.from("collections").update({ is_default: false }).eq("owner_id", userId).eq("is_default", true), "release default collection");
+    await releaseDefaultCollection(sc, userId);
   });
   if (!collectionOk) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
 
@@ -1650,17 +1650,21 @@ async function executeAccountDeletionSteps(
   // record, which goes with the account. That key is checked at commit, after
   // the dispatch, so let go of it first.
   if (!await step(steps, "release_kept_profile_shares", () => releaseKeptProfileShares(sc, userId))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
-  if (!await step(steps, "confirm_lasting_removals", () => assertLastingRemovals(steps))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
+  if (!await step(steps, "carry_out_approved_rulings", async () => rowsIn(await carryOutApprovedRulings(sc, userId, { request: deletionRequestId!, token: executionToken! }, 'last')))) { warnings.push(rulingStopped(steps.at(-1)?.error, 'last')); return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; } if (!await step(steps, "confirm_lasting_removals", () => assertLastingRemovals(steps))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
   // Every named step has run by now, whatever a vendor did. Rows with no step of
   // their own go with the sign-in identity, and so do the records that tie a vendor's
   // copy to the person. A refusal stops here; silence keeps a reference without them.
   if (!await step(steps, "confirm_identity_provider_erasure", () => settleVendorCopies(sc, userId, vendorJournal!))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
-
+  // A request that was let in just before the claim may have finished since. Most of what it saved goes
+  // with the identity. What would stay for good, or would keep the identity from going, is removed again.
+  if (!await step(steps, "erase_late_records", () => eraseLateRecords(sc, userId, { request: deletionRequestId!, token: executionToken! }))) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts };
+  if (!await eraseUnnamedFiles(sc, userId, receipt!, steps, warnings, deletedCounts)) return { ok: false, userId, executedAt, steps, warnings, deletedCounts, tombstonedCounts }; // the last one before the fence: what arrived until now is found too
   // Fence the sole Auth dispatch before it can erase the profile FK. A lost
   // acknowledgement leaves this receipt executing; neither a clock nor retry
   // may authorize another Auth write.
   const prepared = await step(steps, "prepare_auth_deletion", async () => {
     await refuseHeldAccount(sc, userId);
+    await eraseLateRecords(sc, userId, { request: deletionRequestId!, token: executionToken! }); await assertAccountMediaEmpty(sc, userId); await assertNoGeneratedMedia(sc, userId); // all once more: what runs between the look above and this takes time. The database refuses to remove the identity while a media record is there, and a generated draft would stay for good
     const result = must(heldOrReply(await sc.rpc('prepare_account_auth_deletion', {
       p_actor: opts.actorId, p_request: deletionRequestId, p_token: executionToken,
       p_generation: opts.generation, p_deleted: remainingDeletionCounts(deletedCounts), p_tombstoned: remainingDeletionCounts(tombstonedCounts),
@@ -1825,7 +1829,7 @@ import { invalidateUserAuthCache } from "../../lib/hotPathCache.js";
 
 // ── Claims and receipts left by an attempt that never reported (2026-12-18) ──
 // Appended at the foot so no cited line moves.
-import { caveatWarnings, earlierCounts, inheritedCaveats, readReceiptStamp, receiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
+import { caveatWarnings, earlierCounts, GENERATED_COPY_LEFT, inheritedCaveats, readReceiptStamp, receiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
 import { identityRedactionJournal, type IdentityRedactionJournal } from './identityRedactionJournal.js';
 import { accountErasureHold, CLAIM_UNCONFIRMED, EARLIER_EVIDENCE_UNREADABLE, ERASURE_HELD, ERASURE_HOLD_UNREADABLE, isAbsentTable, LASTING_RECORDS, ownedIds, PERMANENT_DELETION_PAUSED, RULES_UNAVAILABLE, UNSTARTED_CLAIM_RELEASED } from './erasureHolds.js';
 import { mustKeepReferences, settleVendorCopies, unresolvedReferences } from '../identityVerification/providerErasure.js';
@@ -2004,7 +2008,7 @@ async function reportKeptRestorations(sc: any, steps: DeletionStepResult[], warn
 }
 
 /** The same four holds, refused by the database itself (4402, 4403, 4411), and the one question it may find no answer to. */
-const HELD_IN_DATABASE: Readonly<Record<string, string>> = { buddy_booking_underway: `${ERASURE_HELD}:buddy_booking`, buddy_dispute_open: `${ERASURE_HELD}:open_dispute`, trail_payment_open: `${ERASURE_HELD}:trail_payment`, trail_payment_needs_operator: `${ERASURE_HELD}:trail_payment_operator`, trail_payment_operator_unknown: ERASURE_HOLD_UNREADABLE };
+const HELD_IN_DATABASE: Readonly<Record<string, string>> = { buddy_booking_underway: `${ERASURE_HELD}:buddy_booking`, buddy_dispute_open: `${ERASURE_HELD}:open_dispute`, buddy_payment_open: `${ERASURE_HELD}:buddy_payment`, trail_payment_open: `${ERASURE_HELD}:trail_payment`, trail_payment_needs_operator: `${ERASURE_HELD}:trail_payment_operator`, trail_payment_operator_unknown: ERASURE_HOLD_UNREADABLE };
 const heldInDatabase = (error: any): string | null => error?.code === 'P0001' && Object.hasOwn(HELD_IN_DATABASE, error.message) ? HELD_IN_DATABASE[error.message]! : null;
 function heldOrReply<T extends { error?: any }>(reply: T): T { const held = heldInDatabase(reply?.error); if (held) throw new Error(held); return reply; }
 
@@ -2030,7 +2034,7 @@ async function collectUnconfirmedFiles(sc: any, userId: string, requestId: strin
 
 /** Keeps the name of each file in doubt, and lets go of one that is gone by now. The
  * rows that name them are deleted next. */
-async function keepUnconfirmedFiles(sc: any, requestId: string, { inDoubt, recalled }: FileTargets): Promise<void> {
+async function keepUnconfirmedFiles(sc: any, requestId: string, { inDoubt, recalled }: Pick<FileTargets, 'inDoubt' | 'recalled'>): Promise<void> {
   const same = (a: { bucket: string; path: string }) => (b: { bucket: string; path: string }) => a.bucket === b.bucket && a.path === b.path;
   for (let at = 0; at < inDoubt.length; at += IN_LIST_CHUNK) must(await sc.from('account_deletion_files_unconfirmed')
     .upsert(inDoubt.slice(at, at + IN_LIST_CHUNK).map(({ bucket, path }) => ({ deletion_request_id: requestId, bucket, path })), { onConflict: 'deletion_request_id,bucket,path', ignoreDuplicates: true }), 'keep the names of files in doubt');
@@ -2049,3 +2053,86 @@ function assertFilesNamed({ unread, inDoubt }: FileTargets, canKeep: boolean): v
   if (!canKeep && inDoubt.length > 0) throw new Error(`${inDoubt.length} file(s) may be left, and there is no receipt to keep their names`);
 }
 import { FILE_NAMES_UNREAD } from './erasureHolds.js';
+import { assertNoGeneratedMedia, eraseGeneratedMedia } from './generatedMedia.js';
+
+/** The files that only the folders of this person still show (ownFolders.ts). The names of
+ * those that may be left are stored before the identity goes, and only then does the
+ * reply say so, because its words put the mark on the receipt. An attempt that stops here
+ * needs none: the files are still in their folders, and the next one finds them. */
+async function eraseUnnamedFiles(sc: any, userId: string, receipt: NonNullable<Parameters<typeof eraseAccountMediaEvents>[2]>, steps: DeletionStepResult[], warnings: string[], deletedCounts: Record<string, number>): Promise<boolean> {
+  let told: string[] = [];
+  const ok = await step(steps, 'erase_unnamed_files', async () => {
+    const earlier: Array<{ bucket: string; path: string }> = [];
+    await createPagedReader().readAll(() => sc.from('account_deletion_files_unconfirmed').select('bucket, path').eq('deletion_request_id', receipt.p_request).order('bucket', { ascending: true }).order('path', { ascending: true }),
+      rows => { for (const { bucket, path } of rows) earlier.push({ bucket, path }); return rows.length; });
+    const found = await clearOwnFolders(sc, userId, earlier);
+    // The database keeps the identity as long as such a record exists, and the one request
+    // to remove it would be spent. Reading the folders took time, so this is asked again.
+    await assertAccountMediaEmpty(sc, userId).catch(() => { throw new Error(MEDIA_RECORD_MADE); });
+    // Only the attempt that still holds the request may change its list of names. The owner of
+    // the receipt refuses any other: one that woke up later would leave names nobody looks at.
+    if (found.left.length + found.gone.length > 0) deletedCounts.media_events = (deletedCounts.media_events ?? 0) + await eraseAccountMediaEvents(sc, userId, receipt);
+    await keepUnconfirmedFiles(sc, receipt.p_request, { inDoubt: found.left, recalled: found.gone });
+    told = whatStayed(found);
+    return found.removed;
+  });
+  warnings.push(...(ok ? told : ['The folders with the stored files of this person were not cleared to the end — the sign-in identity was kept; retry is safe']));
+  return ok;
+}
+import { clearOwnFolders, MEDIA_RECORD_MADE, neededFiles, whatStayed } from './ownFolders.js';
+
+/** The removals of LASTING_REMOVALS, each defined once: its step runs it, and so does the second look. */
+const lastingRemovals = (sc: any, userId: string) => ({
+  delete_messages: () => sc.from("messages").delete().eq("sender_id", userId),
+  delete_hidden_gems: () => sc.from("hidden_gems").delete().eq("submitted_by", userId),
+  delete_notifications_actor: () => sc.from("notifications").delete().eq("actor_id", userId),
+  delete_compass_memories: () => sc.from("compass_memories").delete().eq("user_id", userId),
+  erase_intel_contributions: () => sc.rpc("erase_intel_for_actor", { p_actor_id: userId }),
+});
+
+/** The second look, just before the identity goes, and once more right before the dispatch. It tries every one
+ * of them before it says which are left.
+ * The last two are repeated for another reason: with such a row the database refuses to remove the identity,
+ * and by then the one dispatch is recorded and is never sent again. */
+async function eraseLateRecords(sc: any, userId: string, claim: { request: string; token: string }): Promise<void> {
+  const removals: Record<string, () => PromiseLike<{ error?: any }>> = lastingRemovals(sc, userId), left: string[] = [];
+  for (const name of Object.keys(LASTING_REMOVALS)) {
+    try { must(await removals[name]!(), name); } catch { left.push(name); }
+  } // and the rulings again for what an open request can have written since, last, because a message leaves a line in one of them
+  try { await carryOutApprovedRulings(sc, userId, claim, 'late'); } catch (error) { left.push(stoppedAt(error)); }
+  if (left.length > 0) throw new Error(`${LASTING_RECORDS}:${left.join(",")}`);
+  await deleteSourcelessContributions(sc, userId, true);
+  await releaseDefaultCollection(sc, userId);
+}
+
+async function releaseDefaultCollection(sc: any, userId: string): Promise<void> {
+  must(await sc.from("collections").update({ is_default: false }).eq("owner_id", userId).eq("is_default", true), "release default collection");
+}
+import { askedJustNow, closeAccount } from './accountClosing.js';
+
+/** The row of a draft goes, and the AI provider never confirmed that its copy is gone. The
+ * mark is on the receipt before that. The stamp is made of the warning, so the warning goes
+ * again if nothing was stored: the row stays then, and the next attempt asks once more. */
+async function markUnconfirmedCopy(sc: any, userId: string, receipt: Parameters<typeof eraseAccountMediaEvents>[2], warnings: string[], deletedCounts: Record<string, number>): Promise<void> {
+  if (warnings.includes(GENERATED_COPY_LEFT)) return;
+  warnings.push(GENERATED_COPY_LEFT);
+  if (!receipt) return; // removal of the content alone has none
+  try { deletedCounts.media_events = (deletedCounts.media_events ?? 0) + await eraseAccountMediaEvents(sc, userId, receipt); }
+  catch (error) { warnings.pop(); throw error; }
+}
+
+/** A cover, a photo of a place or the evidence of a report stays, also if a row of the
+ * person names the same file: the host of an event is named beside its cover, and a reported
+ * photo by its message. It is taken off the list here, and the step that reads the folders
+ * counts it for the reply. If nobody can say what is needed, nothing is removed, the rows
+ * keep their names, and the next attempt asks again. */
+async function setAsideNeeded(sc: any, userId: string, steps: DeletionStepResult[], targets: FileTargets): Promise<void> {
+  if (targets.length === 0) return;
+  let staying: FileTargets[number][] = [];
+  const asked = await step(steps, 'set_aside_needed_files', async () => {
+    const needed = await neededFiles(sc, userId, true); staying = targets.filter(file => needed(file)); return staying.length;
+  });
+  if (!asked) targets.unread.push('who still needs a file');
+  const going = asked ? targets.filter(file => !staying.includes(file)) : [];
+  targets.length = 0; for (const file of going) targets.push(file);
+}

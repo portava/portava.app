@@ -13,7 +13,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { radius, space, type as t } from '../../../theme/tokens.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { radius, space, type as t } from '../../../theme/tokens.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
 import {
   LEVEL_COPY,
   SAFETY_COPY,
@@ -23,6 +23,7 @@ import {
   type ThreadNotificationLevel,
   type ThreadNotificationPolicy,
 } from './threadNotificationApi.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 export interface ThreadNotificationSheetProps {
   visible: boolean;
@@ -44,7 +45,7 @@ export function ThreadNotificationSheet({ visible, threadId, onClose, onChanged 
     if (!threadId) return;
     setLoad({ status: 'loading' });
     const r = await fetchThreadNotificationPolicy(threadId);
-    setLoad(r.ok ? { status: 'ready', policy: r.data } : { status: 'error', message: r.message ?? 'We could not read this setting.' });
+    setLoad(r.ok ? { status: 'ready', policy: r.data } : { status: 'error', message: errorCopy(r.message, 'We could not read this setting.') });
   }, [threadId]);
 
   useEffect(() => {
@@ -61,7 +62,7 @@ export function ThreadNotificationSheet({ visible, threadId, onClose, onChanged 
       setLoad({ status: 'ready', policy: r.data });
       onChanged?.(r.data);
     } else {
-      setSaveError(r.message ?? 'Your choice was not saved. Nothing was changed.');
+      setSaveError(errorCopy(r.message, 'Your choice was not saved. Nothing was changed.', UNCONFIRMED_CHANGE));
     }
   };
 
@@ -117,7 +118,7 @@ export function ThreadNotificationSheet({ visible, threadId, onClose, onChanged 
             ) : null}
             {load.policy.temporaryMuteActive && load.policy.mutedUntil ? (
               <Text style={styles.rowSub} testID="thread-notification-temp-active">
-                Muted until {new Date(load.policy.mutedUntil).toLocaleString()}
+                Muted until {dayTime(load.policy.mutedUntil)}
               </Text>
             ) : null}
           </View>

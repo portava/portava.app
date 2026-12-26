@@ -133,6 +133,52 @@ describe('a plan refresh while editing', () => {
       expect(await screen.findByDisplayValue('Gallery')).toBeTruthy();
     } finally { save.mockRestore(); }
   });
+  it.each([
+    ['its scope', { privacyScope: 'selected_participants' }],
+    ['its place', { locationIsPrivate: true }],
+  ])('closes the edit of the trip\'s owner when the person who added the stop makes %s private, and offers no other', async (_what, over) => {
+    const theirs = { ...versioned.items[0], creatorId: 'ana', privacyScope: 'crew', locationIsPrivate: false }, buffer = { current: null };
+    const answer = (item: unknown) => jest.fn().mockResolvedValue({ canEdit: true, items: [item] });
+    const view = await render(section(answer(theirs), true, buffer));
+    await fireEvent.press(await screen.findByLabelText('Options for Museum'));
+    await fireEvent.press(await screen.findByText('Edit / Reschedule'));
+    await fireEvent.changeText(await screen.findByLabelText('Title'), 'Museum at noon');
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      // Nothing else of the stop is different, not even when it was last changed.
+      await view.rerender(section(answer({ ...theirs, ...over }), true, buffer));
+      expect(alert.mock.calls).toEqual([['Edit closed', 'This stop is no longer available to edit.']]);
+      expect(screen.queryByLabelText('Save changes')).toBeNull();
+      expect(buffer.current).toBeNull();
+      expect(screen.getByText('Museum')).toBeTruthy();
+      expect(screen.queryByLabelText('Options for Museum')).toBeNull();
+    } finally { alert.mockRestore(); }
+  });
+  it('offers the owner to finish a private stop once the person who added it has left the trip, and nothing before', async () => {
+    const theirs = { ...versioned.items[0], creatorId: 'ana', locationIsPrivate: true, mayChange: false };
+    const answer = (item: unknown) => jest.fn().mockResolvedValue({ canEdit: true, items: [item] });
+    const view = await render(section(answer(theirs), true));
+    expect(await screen.findByText('Museum')).toBeTruthy();
+    expect(screen.queryByLabelText('Options for Museum')).toBeNull();
+    await view.rerender(section(answer({ ...theirs, mayChange: true }), true)); // nothing else of it is different
+    await fireEvent.press(await screen.findByLabelText('Options for Museum'));
+    expect(screen.getByText('Mark as done')).toBeTruthy();
+    expect(screen.queryByText('Edit / Reschedule')).toBeNull();
+  });
+  it('closes an edit that was open when the server says that nothing of the stop may be edited any more', async () => {
+    const theirs = { ...versioned.items[0], creatorId: 'ana', privacyScope: 'crew', locationIsPrivate: false }, buffer = { current: null };
+    const answer = (item: unknown) => jest.fn().mockResolvedValue({ canEdit: true, items: [item] });
+    const view = await render(section(answer(theirs), true, buffer));
+    await fireEvent.press(await screen.findByLabelText('Options for Museum'));
+    await fireEvent.press(await screen.findByText('Edit / Reschedule'));
+    await fireEvent.changeText(await screen.findByLabelText('Title'), 'Museum at noon');
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    try {
+      await view.rerender(section(answer({ ...theirs, mayChange: true }), true, buffer));
+      expect(alert.mock.calls).toEqual([['Edit closed', 'This stop is no longer available to edit.']]);
+      expect(buffer.current).toBeNull();
+    } finally { alert.mockRestore(); }
+  });
   it.each(['removed', 'read-only'])('explains why an active edit closed when the stop became %s', async reason => {
     const { view, buffer } = await openEdit();
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
@@ -358,11 +404,12 @@ describe('a plan refresh while editing', () => {
     });
   });
 
-  it.each([true, false])('an organizer\'s open edit form when the stop is a withheld slot (was visible before: %s)', async wasVisible => {
+  // Only the person who added a private stop has a form for it: theirs stays, when a gem they copied was closed to them before they opened it.
+  it.each([true, false])('an organizer\'s, or its maker\'s, open edit form when the stop is a withheld slot (was visible before: %s)', async wasVisible => {
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     // Ending a share does not change the stop itself, so updatedAt stays.
-    const slot = { ...place, title: 'Private plan', locationName: null, notes: null, locationWithheld: true };
-    const before = wasVisible ? place : slot;
+    const open = { ...place, creatorId: wasVisible ? 'ana' : 'viewer' }, slot = { ...open, title: 'Private plan', locationName: null, notes: null, locationWithheld: true };
+    const before = wasVisible ? open : slot;
     const buffer = { current: null };
     try {
       const view = await render(section(jest.fn().mockResolvedValue({ canEdit: true, items: [before] }), true, buffer));
@@ -567,7 +614,7 @@ describe('a plan refresh while editing', () => {
       await startPoll();
       await fireEvent.press(await screen.findByLabelText('Options for Museum'));
       await fireEvent.press(await screen.findByText(action));
-      const shown = () => (action === 'Mark as done' ? screen.queryByText('done') : screen.queryAllByText('Unscheduled')[0]);
+      const shown = () => (action === 'Mark as done' ? screen.queryByText('Done') : screen.queryAllByText('Unscheduled')[0]);
       expect(shown()).toBeTruthy();
       await finishPoll(0, day);
       expect(shown()).toBeTruthy();
@@ -592,7 +639,7 @@ describe('a plan refresh while editing', () => {
       }
       const shown = () => ({
         titles: screen.queryAllByText(/^(Museum|Cafe)$/).map(node => node.props.children),
-        tentative: screen.queryAllByText('tentative').length,
+        tentative: screen.queryAllByText('Tentative').length,
       });
       const expected = {
         titles: action === 'Remove from plan' ? ['Cafe'] : action === 'Move later' ? ['Cafe', 'Museum'] : ['Museum', 'Cafe'],

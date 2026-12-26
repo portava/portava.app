@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import {
   View, Text, Pressable, ActivityIndicator, StyleSheet, Image, Alert,
 } from 'react-native';
+import { notDone } from '../../lib/notDone.ts';
 import { router } from 'expo-router';
 import {
   UserPlus, UserCheck, MapPin, Bookmark, BookmarkCheck,
@@ -23,7 +24,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { VerifiedStamp } from '../ui/VerifiedStamp.tsx';
 import { TypeIcon, resolveRoute } from './searchNav.tsx';
 // Straight from the pure module: component tests stub searchNav with resolveRoute only.
-import { taxonomySearchTerm } from './searchRoute.ts';
+import { taxonomySearchTerm } from './searchRoute.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 export type { UnifiedSearchResult };
 
@@ -253,7 +254,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
       if (res.ok) {
         setIsRequestSent(true);
         onActionStateChange?.(result.id, { isRequestSent: true });
-      }
+      } else notDone('send this request', res.message);
       setFollowToggling(false);
       return;
     }
@@ -263,6 +264,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
     const res = was ? await unfollowUser(result.id) : await followUser(result.id);
     if (!res.ok) {
       setIsFollowing(was);
+      notDone(was ? 'unfollow' : 'follow', res.message);
     } else {
       onActionStateChange?.(result.id, { isFollowing: !was });
     }
@@ -282,7 +284,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
     try {
       const res = await rsvpEvent(result.id, 'going');
       if (!res.ok) {
-        Alert.alert('Could not RSVP', res.message ?? 'Refresh the event before trying again.');
+        Alert.alert('Could not RSVP', errorCopy(res.message, 'Refresh the event before trying again.'));
         return;
       }
       if (res.data && (res.data as any).status === 'waitlisted') {

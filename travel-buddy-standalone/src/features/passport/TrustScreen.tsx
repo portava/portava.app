@@ -457,7 +457,7 @@ export default function TrustScreen({
             <View style={s.note}>
               <Info size={icon.s14} color={color.mute} />
               <Text style={s.noteText}>
-                Portava decides what each capability unlocks. These reflect your
+                Rumazi decides what each capability unlocks. These reflect your
                 current standing — they aren&apos;t a score you can act on yourself.
               </Text>
             </View>

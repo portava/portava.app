@@ -49,7 +49,7 @@ function known(state: string, recordedAt: string | null, source: 'ledger' | 'def
 }
 const UNKNOWN = {
   status: 'unknown', reason: 'ledger_unreadable',
-  message: 'Portava could not read this flight\'s disruption history just now, so it cannot say whether a delay or cancellation was reported.',
+  message: 'Rumazi could not read this flight\'s disruption history just now, so it cannot say whether a delay or cancellation was reported.',
 };
 
 /** A recorded answer as the route returns it — what the phone keeps. */
@@ -95,10 +95,10 @@ describe('L148 — the reload shows the SERVER\'s memory', () => {
     expect(screen.getByTestId('layover-disruption-state-CANCELLED')).toBeTruthy();
     expect(screen.queryByTestId('layover-disruption-state-DELAYED')).toBeNull();
     expect(screen.queryByTestId('layover-disruption-remembered')).toBeNull();
-    expect(screen.getByTestId('layover-disruption-server-recorded').props.children).toMatch(/as Portava recorded it at 10:00(\s?AM)? — from this phone or any other/);
-    expect(screen.getByText('Source: your report. Portava has no flight feed.')).toBeTruthy();
+    expect(screen.getByTestId('layover-disruption-server-recorded').props.children).toMatch(/as Rumazi recorded it at 10:00(\s?AM)? — from this phone or any other/);
+    expect(screen.getByText('Source: your report. Rumazi has no flight feed.')).toBeTruthy();
     expect(screen.getByTestId('layover-disruption-recovery')).toBeTruthy();
-    expect(screen.getByText(/Rebooking: unavailable — Portava has no connection to any airline/)).toBeTruthy();
+    expect(screen.getByText(/Rebooking: unavailable — Rumazi has no connection to any airline/)).toBeTruthy();
     expect(screen.getByTestId('layover-disruption-report-rebooking_offered')).toBeTruthy();
     expect(screen.queryByTestId('layover-disruption-controls')).toBeNull();
   });

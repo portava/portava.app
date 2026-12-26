@@ -69,23 +69,23 @@ export default function PrivacyInformationScreen() {
 
         <Section title="How an identity check works">
           <Paragraph>
-            When you choose an identity check, Portava creates a session associated with your account
+            When you choose an identity check, Rumazi creates a session associated with your account
             and opens the verification service’s hosted flow. Document capture and any selfie check
             take place with that service.
           </Paragraph>
           <Paragraph>
-            Portava uses the check result and the derived details below to record verification status
+            Rumazi uses the check result and the derived details below to record verification status
             and determine access to features that require a verified adult. The service’s own handling
-            of your documents is separate from what Portava’s identity-check records keep.
+            of your documents is separate from what Rumazi’s identity-check records keep.
           </Paragraph>
         </Section>
 
         <Section title="What the identity check never stores">
-          <Paragraph>Portava’s identity-check records do not store:</Paragraph>
+          <Paragraph>Rumazi’s identity-check records do not store:</Paragraph>
           {VERIFICATION_NEVER_STORED.map((item) => <Paragraph key={item.label}>• {item.label}</Paragraph>)}
           <Paragraph>
             This describes the identity check only. A birth date you enter separately in your profile
-            is a different field; this is not a claim that Portava never stores any birth date.
+            is a different field; this is not a claim that Rumazi never stores any birth date.
           </Paragraph>
         </Section>
 
@@ -101,7 +101,7 @@ export default function PrivacyInformationScreen() {
         <Section title="Deletion and retention boundaries">
           <Paragraph>
             Account deletion includes asking the verification service to delete its copy before
-            deleting Portava’s verification records. A provider request can fail; it is not confirmation
+            deleting Rumazi’s verification records. A provider request can fail; it is not confirmation
             of completed erasure. The account-deletion request is in Settings → Account → Delete account.
           </Paragraph>
           <Paragraph>

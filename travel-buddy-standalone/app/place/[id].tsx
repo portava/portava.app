@@ -21,7 +21,7 @@ import { useFocusEffect, useLocalSearchParams, Stack } from 'expo-router';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { getMentionPlace } from '../../src/services/tagging.ts';
 import { loadSavedPlaces } from '../../src/services/savedPlaces.ts';
-import { savedPlacePreview } from '../../src/lib/savedPlaceDestination.ts';
+import { needsSavedPreview, savedPlacePreview } from '../../src/lib/savedPlaceDestination.ts';
 import { NavigationRouteContext } from '@react-navigation/native';
 import { firstParam, singleQueryText } from '../../src/lib/routeParams.ts';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -35,7 +35,7 @@ import { PlaceReportSheet } from '../../src/components/PlaceReportSheet';
 import { MapEntityActionRow } from '../../src/components/map/MapEntityActionRow';
 import { PlainBottomFiller } from '../../src/hooks/useBottomInset';
 import { TripWishlistPicker } from '../../src/components/discovery/TripWishlistPicker';
-import { checkSaved, toggleSave } from '../../src/services/collections';
+import { checkSaved, toggleSave } from '../../src/services/collections'; import { bookmarkPlaceId } from '../../src/lib/tripPlaceId.ts'; import { useMapPlaceBookmark } from '../../src/hooks/useMapPlaceBookmark.ts';
 import { freshToken as freshApiToken } from '../../src/services/apiToken';
 import { getPlaceLiveStatus } from '../../src/services/discovery'; import { listedHoursText, LISTED_HOURS_UNVERIFIED_NOTE } from '../../src/features/discovery/listedHours';
 import { categoryColor } from '../../src/components/discovery/PlaceCard';
@@ -102,19 +102,19 @@ function parsePlaceJson(id: string | null, raw: string | null | undefined): Disc
 // ── Discovery-place fallback view ─────────────────────────────────────────────
 
 function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPlace; savedPreview?: boolean }) {
-  const [saved, setSaved] = useState(false);
+  const saveId = savedPreview ? null : bookmarkPlaceId(place.id), listed = useMapPlaceBookmark(saveId), itemId = listed ? null : saveId; /* collections refuse an id of the map data */ const [itemSaved, setSaved] = useState(false); const saved = listed?.saved ?? itemSaved;
   const [pickerVisible, setPickerVisible] = useState(false);
   const [liveStatus, setLiveStatus] = useState<PlaceLiveStatus | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setSaved(false);
-    if (savedPreview) return;
-    checkSaved('place', place.id)
+    if (itemId === null) return;
+    checkSaved('place', itemId)
       .then(({ saved: s, ok }) => { if (!cancelled && ok !== false) setSaved(s); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [place.id, savedPreview]);
+  }, [itemId]);
 
   useEffect(() => {
     setLiveStatus(null);
@@ -180,14 +180,14 @@ function DiscoveryFallback({ place, savedPreview = false }: { place: DiscoveryPl
               >
                 {liveOpenNow ? 'Open now' : 'Closed now'}
               </Text>
-            ) : null}
+            ) : null}{listed?.waiting ? <Text style={[fb.lastKnownNote, { color: color.mute }]}>Waiting to sync</Text> : null}
           </View>
           {!savedPreview && <Pressable accessibilityRole="button" accessibilityLabel={saved ? 'Remove place from saved' : 'Save place'}
             style={[fb.saveBtn, saved && fb.saveBtnActive]}
             onPress={() => {
-              const next = !saved;
-              setSaved(next);
-              toggleSave('place', place.id, !next)
+              if (listed) { void listed.toggle(place); return; } if (itemId === null) return;
+              const next = !saved; setSaved(next);
+              toggleSave('place', itemId, !next)
                 .then(setSaved)
                 .catch(() => setSaved((s) => !s));
             }}
@@ -342,7 +342,7 @@ export default function PlaceDetailScreen() {
   return <PlacePage params={params} />;
 }
 
-type ScopedPlace = { id: string; source: 'mention'; raw?: never } | { id: string; source: 'library'; raw: string };
+type ScopedPlace = { id: string; source: 'mention'; raw?: never } | { id: string; source: 'library'; raw: string | null };
 
 function ScopedPlaceDetail(props: ScopedPlace) {
   const [attempt, setAttempt] = useState(0);
@@ -487,7 +487,7 @@ function PlacePage({ params }: { params: { id: string; placeJson?: string; city?
       <>
         <Stack.Screen options={{ title: canonicalPlace.name }} />
         <SafeAreaView style={ps.safeArea} edges={['bottom']}>
-          <ScrollView style={ps.scroll} contentContainerStyle={ps.scrollContent}>
+          <ScrollView keyboardShouldPersistTaps="handled" style={ps.scroll} contentContainerStyle={ps.scrollContent}>
             <PlaceCard place={canonicalPlace} />
             {/* Supplemental section: full opening hours + provisional disclaimer.
                 PlaceCard already shows phone, website, and address. */}
@@ -547,7 +547,7 @@ function PlacePage({ params }: { params: { id: string; placeJson?: string; city?
     );
   }
 
-  return <PlaceUnavailable />;
+  return needsSavedPreview(id) ? <ScopedPlaceDetail id={id} source="library" raw={null} /> : <PlaceUnavailable />;
 }
 
 function PlaceUnavailable({ retry }: { retry?: () => void }) {

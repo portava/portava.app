@@ -279,20 +279,6 @@ describe("§21 resolveRevocationTargets", () => {
     assert.deepEqual(r.degraded, []);
   });
 
-  it("also names somebody whose place is only a restored record: their cache may be older than that", async () => {
-    const state = baseState();
-    state.trip_members[1].permissions = { access: "retained_record_only" };
-    state.trip_members.push({ trip_id: TRIP_ID, user_id: LISTED, role: "member", status: "invited" });
-    const r = await resolveRevocationTargets(makeClient(state), {
-      memoryId: MEM_ID,
-      ownerId: OWNER,
-      previous: { visibility: "trip_crew", trip_id: TRIP_ID },
-      next: { visibility: "only_me", trip_id: TRIP_ID },
-    });
-    assert.ok(r.targets.includes(CREW));
-    assert.ok(!r.targets.includes(LISTED), "an open invitation was never a place on the trip");
-  });
-
   it("reports `public` as an unbounded audience and falls back to likes/saves/tags", async () => {
     const state = baseState();
     const sc = makeClient(state);

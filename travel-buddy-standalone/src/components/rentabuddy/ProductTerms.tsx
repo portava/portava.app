@@ -1,6 +1,8 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { color, space } from '../../theme/tokens.ts';
+import { dayTime } from '../../lib/dateTime/dayTime.ts';
+import { buddyServiceName } from '../../lib/buddyServices.ts';
 
 const labels: Record<string, string> = {
   title: 'Experience',
@@ -45,8 +47,10 @@ const labels: Record<string, string> = {
   label: 'Description',
   priceUsd: 'Price in USD',
 };
+const INSTANTS = ['returnBy', 'return_by', 'opens_at'];
 function lines(value: unknown, key = '', depth = 0): string[] {
   if (value == null || value === '' || depth > 5) return [];
+  if (typeof value === 'number' && !Number.isFinite(value)) return []; // typed, but no number
   if (Array.isArray(value)) return value.flatMap((v) => lines(v, key, depth + 1));
   if (typeof value === 'object')
     return Object.entries(value)
@@ -59,7 +63,9 @@ function lines(value: unknown, key = '', depth = 0): string[] {
         ? value
           ? 'Yes'
           : 'No'
-        : String(value);
+        : INSTANTS.includes(key) && Number.isFinite(Date.parse(String(value)))
+          ? dayTime(String(value))
+          : ['service', 'category'].includes(key) ? buddyServiceName(String(value)) : String(value);
   return [key && labels[key] ? labels[key] + ' · ' + amount : amount];
 }
 export function ProductTerms({ title, value }: { title: string; value: unknown }) {

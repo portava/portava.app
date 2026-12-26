@@ -37,6 +37,7 @@ import {
 import { Avatar } from './ui/Avatar.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
+import { notDone } from '../lib/notDone.ts';
 import { X } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, avatar } from '../theme/tokens.ts';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
@@ -64,9 +65,10 @@ function LikerRow({ user, onClose }: LikerRowProps) {
     if (pending.current || connected) return;
     pending.current = true;
     setToggling(true);
+    let failed = false;
     try {
       const { ok, data } = await (isFollowing ? unfollowUser(user.id) : followUser(user.id));
-      if (!ok || !data || (data.userId !== undefined && data.userId !== user.id)) return;
+      if (!ok || !data || (data.userId !== undefined && data.userId !== user.id)) { failed = true; return; }
       if (data.friendRequest) {
         if (!isFollowing && data.following === false &&
             (data.status === 'outgoing_pending' || data.status === 'friends')) {
@@ -76,10 +78,11 @@ function LikerRow({ user, onClose }: LikerRowProps) {
         setRelationship(data.following ? 'following' : 'none');
       }
     } catch {
-      // Without an acknowledgement, keep the last confirmed relationship.
+      failed = true; // without an acknowledgement, keep the last confirmed relationship
     } finally {
       pending.current = false;
       setToggling(false);
+      if (failed) notDone(isFollowing ? 'unfollow this person' : 'follow this person');
     }
   }
 
@@ -261,7 +264,7 @@ export function EngagementUserListSheet({
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
       <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         <View style={s.grab} />
 

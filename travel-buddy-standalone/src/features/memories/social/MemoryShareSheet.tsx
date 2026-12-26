@@ -212,7 +212,7 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
           ) : phase.threads.length === 0 ? phase.someMissing ? null : (
             <Text style={s.body}>You have no chats yet.</Text>
           ) : (
-            <FlatList
+            <FlatList keyboardShouldPersistTaps="handled"
               data={phase.threads}
               keyExtractor={(th) => th.id}
               style={s.list}
@@ -239,13 +239,13 @@ export function MemoryShareSheet({ memoryId, access, onClose }: {
 const s = StyleSheet.create({
   title: { ...(t.heading as object), color: color.ink, marginBottom: space.md },
   pad: { paddingVertical: space.lg, gap: space.sm },
-  content: { gap: space.sm },
+  content: { gap: space.sm, flexShrink: 1 }, // above a keyboard the list gets shorter, not cut off
   body: { ...(t.body as object), color: color.mute },
   bodyStrong: { ...(t.bodyStrong as object), color: color.ink, flexShrink: 1 },
   caption: { ...(t.small as object), color: color.mute },
   section: { ...(t.bodyStrong as object), color: color.ink, marginTop: space.sm },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm },
-  input: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, ...(t.body as object), color: color.ink },
+  input: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, ...(t.body as object), lineHeight: undefined, minHeight: 44, color: color.ink },
   list: { maxHeight: 280 },
   threadRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: space.md, borderBottomWidth: 1, borderColor: color.haze, gap: space.md },
   send: { ...(t.small as object), color: color.deep, fontWeight: '700' },

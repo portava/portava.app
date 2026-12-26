@@ -51,7 +51,7 @@
 
 | # | file:line | Surface | Entity | What it does | Proposed |
 |---|---|---|---|---|---|
-| 18 | `src/components/HighlightViewer.tsx:521` | Highlight viewer | highlight | `Sharing.shareAsync(mediaUrl, {mimeType})`; alerts if unavailable | UniversalShareSheet file branch |
+| 18 | `src/components/HighlightViewer.tsx:808` | Highlight viewer | highlight | since 2026-12-24 fetches the file first and hands it over as `highlight.jpg`, `.png`, `.mp4` or `.mov` (`src/services/highlightShare.ts`, `src/services/highlightShareDevice.ts:93`): a picture is written anew, and a video keeps only its picture and sound, without what the camera noted beside them about place and time (`src/lib/media/mediaBytes.ts`); says why when it cannot | UniversalShareSheet file branch |
 | — | `usePassportShare.ts:76`, `useStampShare.ts:106` | Android image branch of #11/#14 | — | `ExpoSharing` | folded into #11/#14 |
 
 ### Clipboard copy-a-URL
@@ -83,7 +83,7 @@
 
 ### Icon-only entry points that route into the above
 
-`PortavaShareIcon` renders at 15 production share sites: `app/post/[id].tsx:70`, `app/(tabs)/passport.tsx:679,701`, `app/media-viewer/[id].tsx:329`, `app/trip/[id].tsx:436`, `app/event/[id].tsx:754`, `app/stamp/[stampId].tsx:226`, `src/components/ActionBar.tsx:64`, `src/components/PostEngagementBar.tsx:255`, `src/components/ShareSheet.tsx:319`, `src/components/TelegraphRecommendationCard.tsx:123`, `src/components/stamps/StampDetailModal.tsx:238`, `src/components/HighlightViewer.tsx:531`, `src/components/map/MapEntityActionRow.tsx:314`, `src/components/media/WatchItemOverlay.tsx:446,452`.
+`PortavaShareIcon` renders at 15 production share sites: `app/post/[id].tsx:70`, `app/(tabs)/passport.tsx:679,701`, `app/media-viewer/[id].tsx:329`, `app/trip/[id].tsx:436`, `app/event/[id].tsx:754`, `app/stamp/[stampId].tsx:226`, `src/components/ActionBar.tsx:64`, `src/components/PostEngagementBar.tsx:255`, `src/components/ShareSheet.tsx:319`, `src/components/TelegraphRecommendationCard.tsx:123`, `src/components/stamps/StampDetailModal.tsx:238`, `src/components/HighlightViewer.tsx:817`, `src/components/map/MapEntityActionRow.tsx:314`, `src/components/media/WatchItemOverlay.tsx:446,452`.
 
 Two non-share uses: `PostOwnerMenu.tsx:255` (a *sharing-permission toggle*, not a share action) and `app/gems/share-icon-preview.tsx` (dev-only preview route).
 
@@ -366,7 +366,7 @@ There is **no function named `serveSharePage`** anywhere in the tree. The name s
 
 | Endpoint | File | Writes? |
 |---|---|---|
-| `POST /api/posts/:postId/share` | `routes/posts.ts:2838` | **Yes** — upserts `post_shares` |
+| `POST /api/posts/:postId/share` | `routes/posts.ts:2719` | **Yes** — upserts `post_shares` |
 | `POST /api/media/:id/share` | `routes/mediaFeed.ts:2011` | Yes — media analytics |
 | `POST /api/memories/:id/share` | `routes/memories.ts:1041` | Yes |
 | `POST /api/hidden-gems/:id/share-telegraph` | `routes/hiddenGems.ts:993` | Yes — inserts a `subtype:"hidden_gem"` message |

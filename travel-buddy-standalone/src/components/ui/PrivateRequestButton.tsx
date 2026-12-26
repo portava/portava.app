@@ -14,7 +14,7 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, Pressable, ActivityIndicator, StyleSheet, Alert } from 'react-native';
 import { Clock, Lock } from 'lucide-react-native';
 import { followUser } from '../../services/follows.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 interface Props {
   userId: string;
@@ -52,7 +52,7 @@ export function PrivateRequestButton({
         setPending(true);
         onRequestSent?.();
       } else {
-        Alert.alert('Could not send request', res.message ?? 'Please try again.');
+        Alert.alert('Could not send request', errorCopy(res.message, 'Please try again.'));
       }
     } catch {
       Alert.alert('Could not send request', 'Please try again.');

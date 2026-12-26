@@ -157,4 +157,9 @@ describe('StampShareCard', () => {
       });
     },
   );
+
+  it('signs the picture that people share with the address of the app', async () => {
+    await render(<StampShareCard stamp={makeStamp()} />);
+    await waitFor(() => expect(screen.getByText('rumazi.com')).toBeTruthy());
+  });
 });

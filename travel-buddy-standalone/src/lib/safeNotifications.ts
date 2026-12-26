@@ -1,26 +1,32 @@
 /**
  * safeNotifications — guarded wrappers around expo-notifications.
  *
- * ExpoTopicSubscriptionModule (and other expo-notifications native modules)
- * may not be registered when running in Expo Go or a dev client built before
- * expo-notifications was installed.
+ * The native half of expo-notifications may be missing in a dev client that was
+ * built before the package was installed. Requiring the package then throws while
+ * Metro evaluates it, before the caller's try/catch is active, so nothing can
+ * catch it. We ask first whether the native half is there.
  *
- * IMPORTANT: In Hermes on Android, "Cannot find native module" errors thrown
- * by TurboModuleRegistry.getEnforcing() inside a module's JS shim fire during
- * the Metro module-factory evaluation phase, which happens BEFORE the try{}
- * frame on the caller side is active. That means try/catch around require()
- * cannot intercept them. We guard with a NativeModules pre-check instead.
+ * Expo keeps its native modules in a registry of its own. React Native's
+ * `NativeModules` does not list them. An earlier check looked there, for names
+ * that the package does not have, and so found nothing in every build: no push
+ * registration, no reminders, no return alerts, and a tapped notification opened
+ * nothing. `safeNotifications.nativeName.test.ts` holds the name to the package.
  *
  * Import from this file instead of 'expo-notifications' directly in files
  * evaluated at app startup (_layout.tsx, root hooks, etc.).
  * Type-only imports from expo-notifications are safe — they produce no runtime code.
  */
-import { NativeModules, Platform } from 'react-native';
+import { captureLocalAccount } from '../services/accountId.ts';
+import { captureObservedOwnerSnapshot } from '../services/observedOwnerSnapshot.ts';
+import { Platform } from 'react-native';
 import type {
   NotificationHandler,
   NotificationResponse,
   Subscription,
 } from 'expo-notifications';
+
+/** One of the native modules that expo-notifications brings, by the name it has on iOS and on Android. */
+export const NOTIFICATIONS_NATIVE_MODULE = 'ExpoNotificationPermissionsModule';
 
 let _module: any = undefined;
 
@@ -28,22 +34,19 @@ function getModule(): any | null {
   if (Platform.OS === 'web') return null;
   if (_module !== undefined) return _module;
 
-  // Pre-guard: NativeModules is populated synchronously at startup.
-  // If ExpoTopicSubscriptionModule is absent the require() would throw an
-  // uncatchable error in Hermes. Skip the require entirely in that case.
-  const nm = NativeModules as Record<string, unknown>;
-  if (!nm['ExpoTopicSubscriptionModule'] && !nm['ExpoNotifications']) {
-    _module = null;
-    if (__DEV__) {
-      console.warn(
-        '[safeNotifications] ExpoTopicSubscriptionModule not found — ' +
-          'notifications disabled. Rebuild your dev client to enable push notifications.',
-      );
-    }
-    return null;
-  }
-
   try {
+    // Answers null, and does not throw, for a module that is not in this build.
+    const { requireOptionalNativeModule } = require('expo-modules-core') as typeof import('expo-modules-core');
+    if (!requireOptionalNativeModule(NOTIFICATIONS_NATIVE_MODULE)) {
+      _module = null;
+      if (__DEV__) {
+        console.warn(
+          `[safeNotifications] ${NOTIFICATIONS_NATIVE_MODULE} not found — ` +
+            'notifications disabled. Rebuild your dev client to enable push notifications.',
+        );
+      }
+      return null;
+    }
     _module = require('expo-notifications');
   } catch (e) {
     _module = null;
@@ -64,7 +67,8 @@ export function setNotificationHandler(handler: NotificationHandler): void {
   }
 }
 
-export async function getPermissionsAsync(): Promise<{ granted?: boolean }> {
+/** What the phone allows. `{}`: it cannot be read, because there is no native module or it failed. */
+export async function getPermissionsAsync(): Promise<{ granted?: boolean; status?: string; canAskAgain?: boolean }> {
   try {
     return (await getModule()?.getPermissionsAsync()) ?? {};
   } catch {
@@ -87,6 +91,7 @@ export async function getPermissionsAsync(): Promise<{ granted?: boolean }> {
  * Treating unknown as "needs a prompt" would show the explanation on every tap
  * for anyone whose permission state cannot be read; treating it as "no prompt"
  * costs at most a missing explanation on a dialog the OS may not even raise.
+ * A phone that was told no and does not ask again shows no dialog either.
  * The prompt itself is unaffected either way — `scheduleLocalNotificationAt`
  * owns it and is untouched.
  */
@@ -94,7 +99,7 @@ export async function notificationPromptWouldAppear(): Promise<boolean> {
   if (!getModule()) return false;
   try {
     const perms = await getModule()?.getPermissionsAsync();
-    return perms?.granted === false;
+    return perms?.granted === false && perms?.canAskAgain !== false;
   } catch {
     return false;
   }
@@ -136,6 +141,62 @@ export function addNotificationResponseReceivedListener(
   }
 }
 
+/** Under this name an alert set on this phone says whose it is. It outlives the login that set it. */
+export const ALERT_ACCOUNT = 'forAccount';
+
+/** Takes back every alert that this account has set on this phone. Answers with the ids that no longer ring. */
+export async function cancelAlertsOf(userId: string): Promise<Set<string>> {
+  const gone = new Set<string>();
+  const mod = getModule();
+  if (!mod?.getAllScheduledNotificationsAsync) return gone;
+  try {
+    for (const request of (await mod.getAllScheduledNotificationsAsync()) ?? []) {
+      if (request?.content?.data?.[ALERT_ACCOUNT] !== userId || typeof request.identifier !== 'string') continue;
+      await mod.cancelScheduledNotificationAsync(request.identifier);
+      gone.add(request.identifier);
+    }
+  } catch { /* what could not be read or taken back still rings */ }
+  return gone;
+}
+
+/** Takes this account's notices off the lock screen: a message there shows who wrote and what. One without an account came for it too. */
+export async function clearShownAlertsOf(userId: string): Promise<void> {
+  const mod = getModule();
+  if (!mod?.getPresentedNotificationsAsync) return;
+  try {
+    for (const { request } of (await mod.getPresentedNotificationsAsync()) ?? []) {
+      if ((request?.content?.data?.[ALERT_ACCOUNT] ?? userId) === userId) await mod.dismissNotificationAsync(request.identifier);
+    }
+  } catch { /* the phone keeps showing them */ }
+}
+
+type AlertContent = { title: string; body?: string; data?: Record<string, unknown> };
+
+/** Whose alert it is; also while a token refresh has failed, for the login goes on then and its end takes the alert back. */
+const alertOwner = () => (captureLocalAccount() ?? captureObservedOwnerSnapshot({ loginOnly: true }))?.ownerId;
+
+/** An alert of this phone asks for a sound and says whose it is. An iPhone shows an alert that names no sound in silence. */
+const heard = (content: Partial<AlertContent>, owner: string | undefined) => ({
+  sound: true, ...content, ...(owner ? { data: { ...content.data, [ALERT_ACCOUNT]: owner } } : {}),
+});
+
+/**
+ * Shows an alert on this phone at once. False: the phone allows the app none, or there is no native half (web).
+ * It never asks for the permission: what must be heard now is no moment for a question.
+ */
+export async function alertNow(content: Partial<AlertContent>): Promise<boolean> {
+  const owner = alertOwner();
+  const mod = getModule();
+  if (!mod) return false;
+  try {
+    if (!(await mod.getPermissionsAsync())?.granted) return false;
+    await mod.scheduleNotificationAsync({ content: heard(content, owner), trigger: null });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Schedule a local notification at a specific Date.
  * Returns the notification identifier, or null when notifications are
@@ -143,10 +204,11 @@ export function addNotificationResponseReceivedListener(
  */
 export async function scheduleLocalNotificationAt(
   date: Date,
-  content: { title: string; body?: string; data?: Record<string, unknown> },
+  content: AlertContent,
   delivery: LocalNotificationDelivery = {},
   allowPrompt = true,
 ): Promise<string | null> {
+  const owner = alertOwner();
   const mod = getModule();
   if (!mod) return null;
   try {
@@ -157,11 +219,11 @@ export async function scheduleLocalNotificationAt(
       if (!req?.granted) return null;
     }
     if (date.getTime() <= Date.now()) return null;
-    // Only what the caller asked for is added: a call without `delivery` sends
-    // exactly the request it always sent (default channel, default priority).
+    // Beyond the sound and the account, only what the caller asked for is added:
+    // without `delivery` it is the default channel and the default priority.
     return await mod.scheduleNotificationAsync({
       content: {
-        ...content,
+        ...heard(content, owner),
         ...(delivery.priority ? { priority: delivery.priority } : {}),
         ...(delivery.interruptionLevel ? { interruptionLevel: delivery.interruptionLevel } : {}),
       },
@@ -303,7 +365,7 @@ export async function pendingPersonalReminders(): Promise<Map<string, string> | 
       if (typeof id !== 'string' || !/^rem_[a-z0-9]+_[a-z0-9]+$/.test(id)) continue;
       // Original personal reminders had only reminderId. Current requests
       // add an actionUrl to the existing authenticated detail screen.
-      if (Object.keys(fields).some(k => k !== 'reminderId' && k !== 'actionUrl')
+      if (Object.keys(fields).some(k => k !== 'reminderId' && k !== 'actionUrl' && k !== ALERT_ACCOUNT)
         || ('actionUrl' in fields && fields.actionUrl !== '/reminders/' + id)) continue;
       if (typeof req.identifier !== 'string' || !req.identifier) return null;
       result.set(req.identifier, id);

@@ -1,7 +1,7 @@
 import { supabase, isSupabaseConfigured } from '../../../lib/supabase.ts';
 import type { TripPlanItem, TripPlanCategory, TripPlanItemStatus, TripPlanSourceType, TripPlanLockType } from '../../../types/models.ts'; import type { TripPlanPrivacyScope } from './tripPlanPrivacy.ts'; import { inPlanOrder } from '../../../lib/planTime.ts'; import type { TripZones } from '../../../lib/bookingTime.ts';
 import { freshToken as freshApiToken } from '../../../services/apiToken.ts';
-import { fetchOwnedApi, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { TripPlanReadError } from '../shared/tripApi.ts';
+import { fetchOwnedApi, type OwnedApiContext } from '../../../services/ownedApiRequest.ts'; import { TripPlanReadError } from '../shared/tripApi.ts'; import { PlanChangeError } from './planChangeError.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -135,8 +135,8 @@ export async function updatePlanItem(
     body: JSON.stringify(patch),
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.message ?? `updatePlanItem ${res.status}`);
+    const body = await res.json().catch(() => null);
+    throw new PlanChangeError('updatePlanItem', res.status, body);
   }
   return res.json();
 }
@@ -146,8 +146,8 @@ export async function removePlanItem(tripId: string, itemId: string): Promise<vo
     method: 'PATCH',
   });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.message ?? `removePlanItem ${res.status}`);
+    const body = await res.json().catch(() => null);
+    throw new PlanChangeError('removePlanItem', res.status, body);
   }
 }
 
@@ -156,8 +156,8 @@ export async function deletePlanItem(tripId: string, itemId: string): Promise<vo
     method: 'DELETE',
   });
   if (!res.ok && res.status !== 204) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err.message ?? `deletePlanItem ${res.status}`);
+    const body = await res.json().catch(() => null);
+    throw new PlanChangeError('deletePlanItem', res.status, body);
   }
 }
 

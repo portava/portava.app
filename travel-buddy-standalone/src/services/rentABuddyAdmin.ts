@@ -181,13 +181,16 @@ export interface AdminBookingPayment {
   /** Also what the provider refunded and has not reported yet: `refundNotReportedMinor` of it. */
   refundedMinor: number;
   refundNotReportedMinor: number;
-  /** Entered by Finance as repaid another way. `confirmedOutsideMinor` of it is confirmed, where the server knows that. */
+  /** Entered by Finance as repaid another way. `confirmedOutsideMinor` of it is confirmed; `perhapsTwiceMinor` was entered for a refund that went through after all. An older server says neither. */
   paidOutsideMinor: number;
   confirmedOutsideMinor?: number;
+  perhapsTwiceMinor?: number;
+  /** What the traveller has by bank transfer of refunds that failed again. The server refuses a further refund that does not say the same figure. */
+  alreadyHasMinor?: number;
   refundUnderWay: boolean;
   underWayMinor: number;
-  /** Failed and undecided. The other sum was refunded on the booking's other payments since, perhaps in its place. */
-  failedRefunds: { refundId: string; amountMinor: number; failedAt: string; refundedElsewhereSinceMinor: number }[];
+  /** Failed and undecided. `refundedElsewhereSinceMinor` was refunded on the booking's other payments since, perhaps in its place. `alreadyHasMinor` of it the traveller has by bank transfer. */
+  failedRefunds: { refundId: string; amountMinor: number; failedAt: string; refundedElsewhereSinceMinor: number; alreadyHasMinor?: number }[];
   remainingMinor: number;
   inPayout: boolean;
 }
@@ -197,9 +200,9 @@ export function listBookingPayments(bookingId: string): Promise<AdminApiResult<{
 }
 
 /** Support's refund of one named payment. The same `requestKey` again is the same refund. */
-export function refundBookingPayment(bookingId: string, r: { paymentId: string; amountMinor: number; seenRemainingMinor: number; seenFailedRefundIds: readonly string[]; requestKey: string }): Promise<AdminApiResult<{ message?: string }>> {
+export function refundBookingPayment(bookingId: string, r: { paymentId: string; amountMinor: number; seenRemainingMinor: number; seenFailedRefundIds: readonly string[]; alreadyHasMinor?: number; requestKey: string }): Promise<AdminApiResult<{ message?: string }>> {
   return sharedAdminPost(`/api/rent-a-buddy/bookings/${encodeURIComponent(bookingId)}/payment/refund`,
-    { trigger: 'support_decision', paymentId: r.paymentId, amountMinor: r.amountMinor, seenRemainingMinor: r.seenRemainingMinor, seenFailedRefundIds: r.seenFailedRefundIds }, { requestKey: r.requestKey, limitMs: PROVIDER_ANSWER_MS });
+    { trigger: 'support_decision', paymentId: r.paymentId, amountMinor: r.amountMinor, seenRemainingMinor: r.seenRemainingMinor, seenFailedRefundIds: r.seenFailedRefundIds, alreadyHasMinor: r.alreadyHasMinor }, { requestKey: r.requestKey, limitMs: PROVIDER_ANSWER_MS });
 }
 
 /**

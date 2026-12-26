@@ -152,7 +152,7 @@ export interface CertificationSummary {
   versionLine: string;
   /** e.g. "confidence LOW · buffer p90" — the server's own words, lowered. */
   qualityLine: string;
-  /** First 8 chars of the input digest — what a support screenshot needs. */
+  /** First 8 characters of the input digest itself, without the name of its method: what a support screenshot needs. */
   inputHashShort: string;
 }
 
@@ -162,7 +162,7 @@ export function summarizeCertification(cert: LayoverCertification | null | undef
     computedAt: cert.computedAt,
     versionLine: `engine ${cert.engineVersion} · feasibility ${cert.feasibilityVersion}`,
     qualityLine: `confidence ${cert.confidence.toLowerCase()} · buffer ${cert.bufferPercentile}`,
-    inputHashShort: cert.inputHash.slice(0, 8),
+    inputHashShort: cert.inputHash.replace(/^sha256:/, '').slice(0, 8),
   };
 }
 
@@ -291,7 +291,7 @@ const OFFLINE_REASON_TEXT: Record<OfflineUnavailableReason, string> = {
   no_meeting_point_set: 'your crew has not set one',
   crew_unreadable: 'your crew could not be read when this was saved',
   no_phrase_catalogue: 'no phrases were cached with it',
-  language_not_in_catalogue: 'Portava has no phrases in the language spoken here yet',
+  language_not_in_catalogue: 'Rumazi has no phrases in the language spoken here yet',
   plan_stays_airside: 'your plan stays inside the airport, so none were needed',
 };
 
@@ -382,7 +382,7 @@ export function describeCachedPhrases(
  * inventing one that sounds plausible.
  */
 const CREW_NOTIFY_REASON_TEXT: Record<string, string> = {
-  no_crew_storage: 'there is nothing set up to reach them', crew_notify_not_enabled: 'Portava does not message your crew for you, so let them know yourself', not_requested: 'you did not ask us to', not_in_a_crew: 'you are not in a crew on this layover', no_crewmate_to_tell: 'there is no one in your crew we can reach for you',
+  no_crew_storage: 'there is nothing set up to reach them', crew_notify_not_enabled: 'Rumazi does not message your crew for you, so let them know yourself', not_requested: 'you did not ask us to', not_in_a_crew: 'you are not in a crew on this layover', no_crewmate_to_tell: 'there is no one in your crew we can reach for you',
   sharing_not_allowed: 'your location sharing is paused or off', crew_unreadable: 'your crew could not be checked just now', blocks_unreadable: 'your crew could not be checked just now', sharing_preferences_unreadable: 'your crew could not be checked just now', notify_failed: 'the message could not be sent',
 };
 

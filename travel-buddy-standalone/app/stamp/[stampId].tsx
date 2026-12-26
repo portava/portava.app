@@ -47,7 +47,7 @@ const SOURCE_LABELS: Record<string, string> = {
   safe_return: 'Completed a verified safe meetup',
   hidden_gem:  'Discovered a hidden gem',
   check_in:    'GPS-verified check-in',
-  system:      'Awarded by Portava',
+  system:      'Awarded by Rumazi',
   manual:      'Manually awarded',
   event:       'Attended an event',
   rent_buddy:  'Rent a Buddy activity',
@@ -100,7 +100,8 @@ function StampDetailContent({
           {stamp.titleOverride ?? stamp.definition?.name ?? legacy.label}
         </Text>
 
-        {rarity && rarityColor && (
+        {/* The drawn stamp names its rarity itself; an artwork picture does not. */}
+        {legacy.universalArtworkUrl && rarity && rarityColor && (
           <View style={[styles.rarityBadge, { backgroundColor: rarityColor + '25' }]}>
             <Text style={[styles.rarityText, { color: rarityColor }]}>
               {rarity.toUpperCase()}

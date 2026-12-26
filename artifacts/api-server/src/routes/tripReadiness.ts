@@ -338,7 +338,7 @@ router.get("/trips/:tripId/next-best-action", asyncHandler(async (req, res) => {
   const summary = await loadOrComputeSummary(sc, res, tripId, false, user.id);
   if (!summary) return;
 
-  const proposals = await fetchPendingAutopilotProposals(sc, tripId);
+  const proposals = await fetchPendingAutopilotProposals(sc, tripId, user.id);
 
   // Rank 1: critical readiness items, earliest due_at first.
   const critical = summary.items

@@ -12,7 +12,7 @@ import {GifPickerSheet} from '../gifs/GifPickerSheet.tsx';
 import {ProviderGifMedia} from '../gifs/ProviderGifMedia.tsx';
 import {searchGifs,resolveGif} from '../gifs/giphyApi.ts';
 import {sendTypedMessage} from '../kinds/kindsApi.ts';
-const search=jest.mocked(searchGifs),resolve=jest.mocked(resolveGif),send=jest.mocked(sendTypedMessage);
+const search=jest.mocked(searchGifs),resolve=jest.mocked(resolveGif),send=jest.mocked(sendTypedMessage); jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }) }));
 const item={id:'abc',url:'https://media.giphy.com/media/abc/200w.gif',stillUrl:'https://media.giphy.com/media/abc/200w_s.gif',title:'Happy GIF',width:200,height:100};
 let appChange:(state:string)=>void;
 beforeEach(()=>{jest.clearAllMocks();mockOwner='a';mockConfigured=true;search.mockResolvedValue({ok:true,data:{items:[item],nextOffset:null}});resolve.mockResolvedValue({ok:true,data:item});send.mockResolvedValue({ok:true,data:{id:'m',msgType:'gif',subtype:'giphy'}});jest.spyOn(AppState,'addEventListener').mockImplementation((_type,callback)=>{appChange=callback as typeof appChange;return {remove:jest.fn()};});});

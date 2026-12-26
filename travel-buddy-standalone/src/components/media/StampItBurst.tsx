@@ -98,7 +98,7 @@ export const StampItBurst = forwardRef<StampItBurstHandle, object>(
             {/* Passport icon */}
             <Text style={s.stampEmoji}>🛂</Text>
             <Text style={s.stampLabel}>STAMPED</Text>
-            <Text style={s.stampSub}>PORTAVA</Text>
+            <Text style={s.stampSub}>RUMAZI</Text>
           </View>
           {/* Dashed ring */}
           <View style={s.ring} />

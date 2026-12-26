@@ -53,7 +53,7 @@ const POST_RESTAURANT  = "p5000000-0000-0000-0000-000000000005";
 const BASE_PROFILE = {
   id:        PORTAVA_USER_ID,
   username:  "portava",
-  full_name: "Portava Official",
+  full_name: "Rumazi Official",
   avatar_url: null,
   verified:  true,
 };
@@ -99,7 +99,7 @@ const PORTAVA_UUID = "c00f4f1c-6543-4a86-81a4-35ba1c0be385";
 function makePortavaPostRow(postId: string, likeCount: number): any {
   return {
     id:               postId,
-    content:          `Portava top post ${postId}`,
+    content:          `Rumazi top post ${postId}`,
     location_city:    "Lisbon",
     location_country: "PT",
     author_id:        PORTAVA_UUID,
@@ -110,7 +110,7 @@ function makePortavaPostRow(postId: string, likeCount: number): any {
     profiles: {
       id:        PORTAVA_UUID,
       username:  "portava",
-      full_name: "Portava Official",
+      full_name: "Rumazi Official",
       avatar_url: null,
       verified:  true,
       is_private: false,
@@ -162,7 +162,7 @@ function makeFakeSc(rows: any[] = SEEDED_ROWS, portavaPosts: any[] = [], portava
         id:         PORTAVA_UUID,
         handle:     "portava",
         username:   "portava",
-        full_name:  "Portava Official",
+        full_name:  "Rumazi Official",
         avatar_url: null,
         verified:   true,
       }];
@@ -328,7 +328,7 @@ describe("D: best_adventure group has >= 2 posts when seeded twice", () => {
 
 // ── E: no-auth request (user never followed @Portava) ─────────────────────────
 
-describe("E: a user who never followed @Portava sees the full featured list", () => {
+describe("E: a user who never followed Rumazi sees the full featured list", () => {
   it("request with no Authorization header returns all groups — endpoint is public", async () => {
     _setTestServiceClient(makeFakeSc() as any);
 
@@ -507,7 +507,7 @@ describe("G: creatorId filter — only returns that creator's posts, not leaking
 // content from @Portava's own top posts and set isFallback:true so the mobile
 // client can display a notice rather than a blank carousel.
 
-describe("H: fallback to @Portava posts when portava_featured is empty", () => {
+describe("H: fallback to Rumazi posts when portava_featured is empty", () => {
   it("returns isFallback:true and a portava_picks group when featured table is empty", async () => {
     // Empty portava_featured table; @Portava has 3 published posts available.
     _setTestServiceClient(makeFakeSc([], PORTAVA_POST_ROWS) as any);
@@ -571,8 +571,8 @@ describe("H: fallback to @Portava posts when portava_featured is empty", () => {
     const { status, body } = await getReq("/api/featured");
 
     assert.equal(status, 200, `Expected 200, got ${status}: ${JSON.stringify(body)}`);
-    assert.equal(body.isFallback, true, "isFallback must be true even when @Portava has no posts");
-    assert.deepEqual(body.groups, [], "groups must be empty when @Portava has no posts either");
+    assert.equal(body.isFallback, true, "isFallback must be true even when Rumazi has no posts");
+    assert.deepEqual(body.groups, [], "groups must be empty when Rumazi has no posts either");
     assert.equal(body.total, 0, "total must be 0");
   });
 
@@ -593,7 +593,7 @@ describe("H: fallback to @Portava posts when portava_featured is empty", () => {
       profiles: {
         id:        ALT_PORTAVA_ID,
         username:  "portava",
-        full_name: "Portava Official",
+        full_name: "Rumazi Official",
         avatar_url: null,
         verified:  true,
         is_private: false,
@@ -609,7 +609,7 @@ describe("H: fallback to @Portava posts when portava_featured is empty", () => {
         const rowsFor: Record<string, any[]> = {
           portava_featured: [],
           posts: [altPortavaPost],
-          profiles: [{ id: ALT_PORTAVA_ID, handle: "portava", username: "portava", full_name: "Portava Official", avatar_url: null, verified: true }],
+          profiles: [{ id: ALT_PORTAVA_ID, handle: "portava", username: "portava", full_name: "Rumazi Official", avatar_url: null, verified: true }],
         };
         const source = rowsFor[table] ?? [];
         let current = source;

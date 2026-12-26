@@ -5,6 +5,7 @@
  * The user picks a recent thread and optionally adds a caption.
  * Sends the card as msgType='system', subtype='discovery_card'.
  */
+import { codeWords } from '../lib/codeWords.ts';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
@@ -350,7 +351,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
+      <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={handleClose} />
       <View style={s.sheet}>
         <View style={s.handle} />
 
@@ -371,7 +372,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
         {item && (
           <View style={s.preview}>
             <View style={s.previewChip}>
-              <Text style={s.previewChipText}>{item.category}</Text>
+              <Text style={s.previewChipText}>{codeWords(item.category)}</Text>
             </View>
             <Text style={s.previewTitle} numberOfLines={1}>{item.title}</Text>
             <View style={s.previewLocRow}>
@@ -447,7 +448,7 @@ export function DiscoveryShareSheet({ visible, item, onClose }: Props) {
               <Text style={s.emptyLabel}>No existing chats yet.</Text>
             </View>
           ) : (
-            <FlatList
+            <FlatList keyboardShouldPersistTaps="handled"
               data={filteredThreads}
               keyExtractor={(th) => th.id}
               style={s.list}
@@ -595,7 +596,7 @@ const s = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 22,
     color: color.ink,
     fontSize: 14,
     padding: 0,

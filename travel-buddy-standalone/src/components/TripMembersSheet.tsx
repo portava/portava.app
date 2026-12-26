@@ -28,6 +28,7 @@ import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
+import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 
 interface Props {
   type: 'trip' | 'circle';
@@ -54,11 +55,11 @@ function memberReason(user: FriendUser): string | null {
 }
 
 function MemberRow({
-  user, badge, badgeKind,
-}: { user: FriendUser; badge?: string; badgeKind?: 'owner' | 'pending' }) {
+  user, badge, badgeKind, onOpen,
+}: { user: FriendUser; badge?: string; badgeKind?: 'owner' | 'pending'; onOpen: () => void }) {
   const reason = memberReason(user);
   return (
-    <View style={s.row}>
+    <Pressable style={s.row} disabled={!user.handle} onPress={onOpen} accessibilityRole="button" accessibilityHint="Opens the profile">
       <PersonAvatar user={user} />
       <View style={s.rowMeta}>
         <View style={s.rowNameRow}>
@@ -82,7 +83,7 @@ function MemberRow({
           ]}>{badge}</Text>
         </View>
       ) : null}
-    </View>
+    </Pressable>
   );
 }
 
@@ -163,6 +164,8 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
         (c.name?.toLowerCase().includes(q) || c.handle?.toLowerCase().includes(q)) ?? false)
     : available;
 
+  const openProfile = (user: FriendUser) => closeThenNavigate(onDismiss, `/u/${encodeURIComponent(user.handle!)}`);
+
   const sheetTitle = title ?? (type === 'trip' ? 'Trip members' : 'Circle members');
   // Backend excludes the caller from `members`, so add 1 for the current user.
   const totalCount = members.length + 1;
@@ -170,7 +173,7 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onDismiss}>
       <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss} />
+      <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onDismiss} />
       <View style={s.sheet}>
         <View style={s.handle} />
 
@@ -200,6 +203,7 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
                 user={m}
                 badge={ownerId && m.id === ownerId ? 'Owner' : undefined}
                 badgeKind="owner"
+                onOpen={() => openProfile(m)}
               />
             ))}
 
@@ -207,7 +211,7 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
               <>
                 <Text style={s.sectionLabel}>Invited</Text>
                 {invited.map((u) => (
-                  <MemberRow key={u.id} user={u} badge="Pending" badgeKind="pending" />
+                  <MemberRow key={u.id} user={u} badge="Pending" badgeKind="pending" onOpen={() => openProfile(u)} />
                 ))}
               </>
             )}
@@ -347,7 +351,7 @@ const s = StyleSheet.create({
     backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.md, paddingVertical: 8, marginBottom: space.sm,
   },
-  searchInput: { flex: 1, ...t.body, color: color.ink, padding: 0 },
+  searchInput: { flex: 1, ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink, padding: 0 },
   errorText: { ...t.small, color: '#DC2626', marginBottom: space.sm },
   candidateRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 8 },
   candidateAdd: {

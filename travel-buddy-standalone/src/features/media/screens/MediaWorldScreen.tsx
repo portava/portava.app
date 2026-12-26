@@ -35,6 +35,8 @@ export interface MediaWorldScreenProps {
   onSelectZone?: (zone: CityVisualZone) => void;
   onOpenChanging?: (item: ChangingNowItem) => void;
   onWhyThis?: (item: ChangingNowItem) => void;
+  /** A hidden gem on the map (its row or its zone). */
+  onOpenGem?: (gemId: string) => void;
   onSelectForYou?: (item: ForYouNowItem) => void; city?: string | null; center?: { lat: number; lng: number } | null; onOpenCluster?: (cluster: MediaMapCluster) => void; onOpenMedia?: (media: MediaProjection) => void;
 }
 
@@ -45,6 +47,7 @@ export function MediaWorldScreen({
   onSelectZone,
   onOpenChanging,
   onWhyThis,
+  onOpenGem,
   onSelectForYou, city = null, center = null, onOpenCluster, onOpenMedia,
 }: MediaWorldScreenProps) {
   // Time mode is its own projection (GET /media/timeline), so it stands on its
@@ -82,6 +85,7 @@ export function MediaWorldScreen({
         city={city ?? world?.city?.name ?? null}
         center={center}
         includeGems
+        onOpenGem={onOpenGem}
         onOpenCluster={onOpenCluster}
       />
     );

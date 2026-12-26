@@ -18,7 +18,7 @@
  *   onConfirm      — called with ISO value on confirm
  *   onCancel       — called on cancel/backdrop press
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react'; import { useKeyboardAway } from '../../hooks/useKeyboardAway.ts';
 import {
   View, Text, Pressable, Modal, StyleSheet,
   Platform,
@@ -91,7 +91,7 @@ export function GlobalCalendarPicker(props: Props) {
   const [rangeEnd, setRangeEnd] = useState<Date | null>(null);
   const [selectingEnd, setSelectingEnd] = useState(false);
 
-  // Sync from props.value when sheet opens
+  const shown = useKeyboardAway(visible); // Sync from props.value when sheet opens
   useEffect(() => {
     if (!visible) return;
     if (mode === 'single') {
@@ -227,7 +227,7 @@ export function GlobalCalendarPicker(props: Props) {
     : !!rangeStart && !isDisabled(rangeStart) && (!rangeEnd || !isDisabled(rangeEnd));
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onCancel} statusBarTranslucent>
+    <Modal visible={shown} transparent animationType="slide" onRequestClose={onCancel} statusBarTranslucent>
       <View style={s.overlay}>
         <Pressable accessible={false} style={s.backdrop} onPress={onCancel} />
         <View accessibilityViewIsModal onAccessibilityEscape={onCancel} style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>
@@ -368,12 +368,12 @@ const s = StyleSheet.create({
   },
   navBtn: { padding: 4 },
   monthLabel: { ...t.bodyStrong, color: color.ink, fontSize: 16 },
-  dayLabels: { flexDirection: 'row', marginBottom: 4 },
+  dayLabels: { flexDirection: 'row', justifyContent: 'center', marginBottom: 4 },
   dayLabel: {
     width: CELL_SIZE, textAlign: 'center', fontSize: 11,
     fontWeight: '600', color: color.mute, fontFamily: 'Courier',
   },
-  row: { flexDirection: 'row' },
+  row: { flexDirection: 'row', justifyContent: 'center' },
   cell: {
     width: CELL_SIZE, height: CELL_SIZE,
     alignItems: 'center', justifyContent: 'center',

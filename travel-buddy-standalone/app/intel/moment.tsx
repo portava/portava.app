@@ -107,7 +107,7 @@ export default function MomentScreen() {
             <Text style={styles.sectionTitle}>Publish this Moment</Text>
             <Text style={styles.sectionBody}>
               Turn your report{subjectName ? ` at ${subjectName}` : ''} into a structured Moment others can rely on.
-              Propose it, and Portava checks it before it goes live.
+              Propose it, and Rumazi checks it before it goes live.
             </Text>
 
             <StepRow
@@ -126,13 +126,13 @@ export default function MomentScreen() {
 
             <StepRow
               index={2}
-              title={inReview ? 'Waiting for a reviewer' : canApprove ? 'Approve & make it live' : 'Portava makes it live'}
+              title={inReview ? 'Waiting for a reviewer' : canApprove ? 'Approve & make it live' : 'Rumazi makes it live'}
               state={approved ? 'done' : inReview ? 'blocked' : busy === 'approve' ? 'busy' : claimId ? 'todo' : 'blocked'}
             />
             {inReview ? (
               <View style={styles.reviewBanner} testID="intel-moment-in-review">
                 <Text style={styles.reviewBannerText}>
-                  Proposed. A Portava reviewer makes Moments live — you don’t need to do anything else. Your report
+                  Proposed. A Rumazi reviewer makes Moments live — you don’t need to do anything else. Your report
                   already counts toward this place’s live picture.
                 </Text>
               </View>

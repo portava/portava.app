@@ -1,17 +1,12 @@
 /**
- * The picture or video of a highlight opens for the people who see that
- * highlight in a list, and for nobody else.
+ * Whoever sees a highlight can open its photo or video, and nobody else can.
  *
- * Both sides are the real ones, asked over HTTP: the lists (a person's profile,
- * the active highlights, the feed of the people one follows) and
- * GET /media/file. Behind them stands the real database client in front of
- * tables in memory. Every case says by hand who should see the highlight, and
- * both sides are asked for each of the people.
- *
- * What was there on purpose has its cases too: only highlights of the file's
- * owner count, an ended, archived or deleted one opens nothing, a block counts
- * in both directions, a lookup that failed opens nothing, and what is wrong with
- * the file itself closes it whatever uses it.
+ * The lists, the highlight's own page and the file check are asked the same
+ * question for every audience a highlight can have and every person who could
+ * ask, over the real routes. The file check used to answer with a rule of its own ("public
+ * and unexpired"): a highlight for nearby travelers, a circle or a trip was in
+ * the list with an empty picture, and one its owner had archived or kept
+ * private still gave out its file.
  *
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/highlightFileAudience.test.ts
@@ -22,412 +17,484 @@ import http from "node:http";
 import { randomUUID } from "node:crypto";
 import express from "express";
 import { _setTestClient, _clearTestClient } from "../lib/http.js";
-import type { HighlightVisibility } from "../lib/highlightPermissions.js";
-import { mediaAccessDeadline } from "../lib/mediaAccess.js";
-import { posterPathFor } from "../lib/mediaPosterPath.js";
-import { _resetRateLimit } from "../lib/rateLimit.js";
-import { installMediaDeliveryFixture } from "./helpers/mediaDeliveryFixture.js";
+import { authorizeMediaAccess, mediaAccessDeadline, publicUrlFor } from "../lib/mediaAccess.js";
 import { ownedFilesWorld, type OwnedFilesWorld } from "./helpers/ownedFilesWorld.js";
 
-type Row = Record<string, any>;
-const person = (n: number) => `a1000000-0000-4000-a000-${String(n).padStart(12, "0")}`;
-
-/** Everybody who asks. All of them follow the owner, so that the owner is in their feed. */
+const person = (n: number) => `a2000000-0000-4000-a000-00000000000${n}`;
+const OWNER = person(1);
+/** Everybody who could ask, by what they are to the owner. */
 const PEOPLE = {
-  owner: person(1),
-  circle: person(2), //   in the owner's circle
-  crew: person(3), //     on a trip with the owner
-  invited: person(4), //  asked to join that trip, no answer yet
-  left: person(5), //     was on that trip
-  record: person(9), //   on that trip only as a record: restored after the trip had ended
-  follower: person(6), // follows the owner, nothing more
-  blocked: person(7), //  in the circle and on the trip, and blocked by the owner
-  blocker: person(8), //  in the circle and on the trip, and has blocked the owner
+  owner: OWNER,
+  stranger: person(2),
+  inCircle: person(3),
+  onTrip: person(4),
+  invitedToTrip: person(5),
+  leftTrip: person(6),
+  blockedByOwner: person(7),
+  blockedTheOwner: person(8),
 } as const;
 type Person = keyof typeof PEOPLE;
-const ALL = Object.keys(PEOPLE) as Person[];
-const NOT_BLOCKED = ALL.filter((who) => who !== "blocked" && who !== "blocker");
+const EVERYONE = Object.keys(PEOPLE) as Person[];
+const NOT_BLOCKED = EVERYONE.filter((p) => !p.startsWith("blocked"));
 
-const ORIGIN = "https://files.example.test";
-const TRIP = "b1000000-0000-4000-a000-000000000001";
-const FILE = `${PEOPLE.owner}/photo.jpg`;
-const inHours = (n: number) => new Date(Date.now() + n * 3_600_000).toISOString();
-const LONG_AGO = "2020-01-01T00:00:00.000Z";
+const PATH = `${OWNER}/evening.jpg`;
+const FILE = `post-media/${PATH}`;
+const hour = 3_600_000;
+const inHours = (n: number) => new Date(Date.now() + n * hour).toISOString();
 
 let w: OwnedFilesWorld;
 let server: http.Server;
 let base = "";
-let restoreDelivery: () => void;
-const savedUrl = process.env.SUPABASE_URL;
 
-before(async () => {
-  process.env.SUPABASE_URL = ORIGIN;
-  restoreDelivery = installMediaDeliveryFixture();
-  const app = express();
-  app.use(express.json());
-  app.use((req: any, _res, next) => { req.log = { info() {}, debug() {}, warn() {}, error() {} }; next(); });
-  for (const name of ["highlights", "mediaFile"]) app.use("/api", (await import(`../routes/${name}.js`)).default);
-  server = app.listen(0, "127.0.0.1");
-  await new Promise<void>((done) => server.once("listening", () => done()));
-  base = `http://127.0.0.1:${(server.address() as any).port}`;
-});
-after(() => {
-  server.closeAllConnections();
-  server.close();
-  restoreDelivery();
-  if (savedUrl === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = savedUrl;
-  _clearTestClient();
+const highlight = (over: Record<string, unknown> = {}) => ({
+  id: randomUUID(), owner_id: OWNER, media_url: FILE, media_type: "image/jpeg", visibility: "public",
+  created_at: inHours(-1), expires_at: inHours(5), deleted_at: null, archived_at: null, pinned_at: null, ...over,
 });
 
 beforeEach(() => {
-  _resetRateLimit();
   w = ownedFilesWorld();
-  Object.assign(w.tokens, PEOPLE); // the token of a person is their name above
-  w.tables.profiles = ALL.map((who) => ({
-    id: PEOPLE[who], handle: who, name: who, account_status: "active", role: "user", is_private: false,
-    passport_visibility: "public", avatar_url: null, user_account_states: [],
+  for (const [name, id] of Object.entries(PEOPLE)) w.tokens[name] = id;
+  const ids = Object.values(PEOPLE);
+  w.tables.profiles = ids.map((id) => ({
+    id, account_status: "active", role: "user", is_private: false, passport_visibility: "public", handle: id, name: "N",
+    avatar_url: null, cover_photo_url: null, user_account_states: [], created_at: "2026-01-01T00:00:00Z",
   }));
-  w.tables.user_follows = ALL.filter((who) => who !== "owner").map((who) => ({ follower_id: PEOPLE[who], following_id: PEOPLE.owner }));
-  w.tables.circle_memberships = (["circle", "blocked", "blocker"] as const).map((who) => ({ user_id: PEOPLE.owner, other_id: PEOPLE[who] }));
-  const seat = (who: Person, status: string, role = "member", permissions: Row = {}) => ({ trip_id: TRIP, user_id: PEOPLE[who], role, status, permissions });
-  w.tables.trips = [{ id: TRIP, owner_id: PEOPLE.owner }];
+  w.tables.circle_memberships = [{ user_id: OWNER, other_id: PEOPLE.inCircle, status: "accepted", created_at: inHours(-9) }];
+  const trip = randomUUID();
+  w.tables.trips = [{ id: trip, owner_id: OWNER, cover_url: null, created_at: inHours(-9) }];
   w.tables.trip_members = [
-    seat("owner", "accepted", "owner"), seat("crew", "accepted"), seat("blocked", "accepted"), seat("blocker", "accepted"),
-    seat("invited", "invited"), seat("left", "left"), seat("record", "accepted", "member", { access: "retained_record_only" }),
+    { trip_id: trip, user_id: OWNER, role: "owner", status: "accepted" },
+    { trip_id: trip, user_id: PEOPLE.onTrip, role: "member", status: "accepted" },
+    { trip_id: trip, user_id: PEOPLE.invitedToTrip, role: "member", status: "invited" },
+    { trip_id: trip, user_id: PEOPLE.leftTrip, role: "member", status: "removed" },
   ];
   w.tables.blocks = [
-    { id: "1", blocker_id: PEOPLE.owner, blocked_id: PEOPLE.blocked },
-    { id: "2", blocker_id: PEOPLE.blocker, blocked_id: PEOPLE.owner },
+    { blocker_id: OWNER, blocked_id: PEOPLE.blockedByOwner },
+    { blocker_id: PEOPLE.blockedTheOwner, blocked_id: OWNER },
   ];
   _setTestClient(w.client, true);
 });
 
-/** A public highlight of the owner that runs for another hour. */
-const highlight = (over: Row = {}): Row => ({
-  id: randomUUID(), owner_id: PEOPLE.owner, media_url: `post-media/${FILE}`, media_type: "image/jpeg", visibility: "public",
-  expires_at: inHours(1), deleted_at: null, archived_at: null, created_at: inHours(-1), ...over,
+before(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use((req: any, _res, next) => { req.log = { info() {}, debug() {}, warn() {}, error() {} }; next(); });
+  for (const name of ["highlights", "mediaFile", "storyArchive", "stories"]) app.use("/api", (await import(`../routes/${name}.js`)).default);
+  server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((done) => server.once("listening", () => done()));
+  base = `http://127.0.0.1:${(server.address() as any).port}/api`;
+});
+after(() => {
+  server.closeAllConnections(); server.close();
+  _clearTestClient();
 });
 
-async function call(who: Person, path: string, body?: unknown): Promise<{ status: number; body: any }> {
-  const r = await fetch(`${base}/api${path}`, {
-    method: body === undefined ? "GET" : "POST",
+async function call(who: Person, method: string, path: string, body?: unknown): Promise<{ status: number; body: any }> {
+  const r = await fetch(base + path, {
+    method,
     headers: { authorization: `Bearer ${who}`, "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return { status: r.status, body: await r.json() };
+  return { status: r.status, body: await r.json().catch(() => null) };
 }
 
-/** Whether a list shows this person one of the highlights in the table. */
-async function sees(who: Person): Promise<boolean> {
-  const lists = await Promise.all([`/users/${PEOPLE.owner}/highlights`, "/highlights/active", "/highlights/following-feed"].map((path) => call(who, path)));
-  for (const list of lists) assert.equal(list.status, 200, JSON.stringify(list.body));
-  const shown = JSON.stringify(lists.map((list) => list.body));
-  return w.tables.highlights!.some((h) => shown.includes(h.id));
-}
+const opens = (who: Person, path = PATH) => authorizeMediaAccess(w.client, PEOPLE[who], "post-media", path);
+const filter = async (test: (who: Person) => Promise<boolean>): Promise<Person[]> => {
+  const out: Person[] = [];
+  for (const who of EVERYONE) if (await test(who)) out.push(who);
+  return out;
+};
+/** Who gets the file. */
+const whoOpens = (path = PATH) => filter((who) => opens(who, path));
+/** Whether this person gets the highlight's own page, with this file on it. */
+const pageOpens = async (who: Person, id: string): Promise<boolean> => {
+  const r = await call(who, "GET", `/highlights/${id}`);
+  assert.ok(r.status === 200 || r.status === 404, `the highlight as ${who}: ${JSON.stringify(r.body)}`);
+  if (r.status === 200) assert.equal(r.body.media_url, FILE);
+  return r.status === 200;
+};
+/** Who gets the highlight, through each of the three doors to it. */
+const whoSees = async (id: string) => ({
+  profile: await filter(async (who) => {
+    const r = await call(who, "GET", `/users/${OWNER}/highlights`);
+    assert.equal(r.status, 200, `profile list as ${who}: ${JSON.stringify(r.body)}`);
+    return r.body.highlights.some((h: any) => h.id === id && h.media_url === FILE);
+  }),
+  feed: await filter(async (who) => {
+    const r = await call(who, "GET", "/highlights/active");
+    assert.equal(r.status, 200, `active list as ${who}: ${JSON.stringify(r.body)}`);
+    return r.body.highlights.some((h: any) => h.id === id && h.media_url === FILE);
+  }),
+  page: await filter((who) => pageOpens(who, id)),
+});
 
-/** Whether this person gets the bytes of the file. */
-async function opens(who: Person, path = FILE): Promise<boolean> {
-  const r = await fetch(`${base}/api/media/file/post-media/${path}?viewer=${PEOPLE[who]}`, { headers: { authorization: `Bearer ${who}` } });
-  const body = await r.text();
-  if (r.status !== 200) { assert.equal(r.status, 403, body); return false; }
-  assert.equal(body, "media-fixture-bytes");
-  return true;
-}
+const AUDIENCE: Record<string, Person[]> = {
+  public: NOT_BLOCKED,
+  travelers_nearby: NOT_BLOCKED,
+  circle_only: ["owner", "inCircle"],
+  trip_only: ["owner", "onTrip"],
+  private: ["owner"],
+};
 
-async function which(ask: (who: Person) => Promise<boolean>): Promise<Person[]> {
-  const yes: Person[] = [];
-  for (const who of ALL) if (await ask(who)) yes.push(who);
-  return yes;
-}
-const whoOpens = (path?: string) => which((who) => opens(who, path));
-
-/** These people see it in a list, these people open the file, and nobody else does either. */
-async function exactly(people: readonly Person[], message?: string): Promise<void> {
-  assert.deepEqual({ see: await which(sees), open: await whoOpens() }, { see: people, open: people }, message);
-}
-
-describe("whoever sees a highlight in a list opens its picture, and nobody else", () => {
-  const AUDIENCE: Record<HighlightVisibility, readonly Person[]> = {
-    public: NOT_BLOCKED,
-    travelers_nearby: NOT_BLOCKED,
-    circle_only: ["owner", "circle"],
-    trip_only: ["owner", "crew"],
-    private: ["owner"],
-  };
-  for (const [visibility, people] of Object.entries(AUDIENCE)) {
-    it(`${visibility}: ${people.join(", ")}`, async () => {
-      w.tables.highlights = [highlight({ visibility })];
-      await exactly(people);
+describe("the file of a highlight has the audience of the highlight", () => {
+  for (const [visibility, audience] of Object.entries(AUDIENCE)) {
+    it(`${visibility}: ${audience.join(", ")}`, async () => {
+      const h = highlight({ visibility });
+      w.tables.highlights = [h];
+      const seen = await whoSees(h.id);
+      assert.deepEqual(seen.profile, audience, "the list on the profile");
+      assert.deepEqual(seen.page, audience, "the page of the highlight");
+      if (visibility !== "private") assert.deepEqual(seen.feed, audience, "the list of everybody's highlights");
+      assert.deepEqual(await whoOpens(), audience, "the file");
     });
   }
 
-  it("a highlight without an end is open too", async () => {
-    w.tables.highlights = [highlight({ visibility: "circle_only", expires_at: null })];
-    await exactly(["owner", "circle"]);
+  it("an audience nobody knows opens nothing", async () => {
+    w.tables.highlights = [highlight({ visibility: "close_friends" })];
+    assert.deepEqual(await whoOpens(), ["owner"]);
   });
 
-  it("a row that still holds the full storage address counts the same", async () => {
-    w.tables.highlights = [highlight({ visibility: "trip_only", media_url: `${ORIGIN}/storage/v1/object/public/post-media/${FILE}` })];
-    await exactly(["owner", "crew"]);
-  });
-
-  it("the address that the list gives leads to the picture, the way the app asks for it", async () => {
-    w.tables.highlights = [highlight({ visibility: "circle_only" })];
-    const { body: list } = await call("circle", `/users/${PEOPLE.owner}/highlights`);
-    const url: string = list.highlights[0].media_url;
-    const { body: mine } = await call("circle", "/media/sign", { urls: [url] });
-    const r = await fetch(base + mine.signed[url], { headers: { authorization: "Bearer circle" } });
-    assert.deepEqual([r.status, await r.text()], [200, "media-fixture-bytes"]);
-    const { body: theirs } = await call("follower", "/media/sign", { urls: [url] });
-    assert.deepEqual(theirs.signed, { [url]: null }, "somebody who does not see it gets no address");
-  });
-
-  it("a video and its still picture open for the same people", async () => {
-    const video = `${PEOPLE.owner}/clip.mp4`, still = posterPathFor(video);
-    w.tables.highlights = [highlight({ visibility: "trip_only", media_type: "video/mp4", media_url: `post-media/${video}`, media_thumbnail_url: `post-media/${still}` })];
-    assert.deepEqual(await which(sees), ["owner", "crew"]);
-    assert.deepEqual(await whoOpens(video), ["owner", "crew"], "the video");
-    assert.deepEqual(await whoOpens(still), ["owner", "crew"], "its still picture");
-  });
-
-  it("a highlight of somebody else opens the file for nobody", async () => {
-    for (const visibility of Object.keys(AUDIENCE)) {
-      w.tables.highlights = [highlight({ visibility, owner_id: PEOPLE.follower })];
-      assert.deepEqual(await whoOpens(), ["owner"], visibility);
-    }
-  });
-});
-
-describe("a highlight that is no longer shown opens nothing", () => {
-  const GONE = { ended: { expires_at: inHours(-1) }, archived: { archived_at: inHours(-1) }, deleted: { deleted_at: inHours(-1) } };
-  for (const [what, over] of Object.entries(GONE)) {
-    it(`${what}: in nobody's list, and the file is the owner's alone`, async () => {
-      for (const visibility of ["public", "travelers_nearby", "circle_only", "trip_only"]) {
+  it("a highlight that is gone, over or withdrawn keeps its file with the owner", async () => {
+    for (const visibility of ["public", "travelers_nearby", "circle_only", "trip_only"]) {
+      for (const [what, over] of Object.entries({
+        expired: { expires_at: inHours(-1) },
+        archived: { archived_at: inHours(-1) },
+        deleted: { deleted_at: inHours(-1) },
+      })) {
         w.tables.highlights = [highlight({ visibility, ...over })];
-        assert.deepEqual({ see: await which(sees), open: await whoOpens() }, { see: [], open: ["owner"] }, visibility);
+        assert.deepEqual(await whoOpens(), ["owner"], `${visibility}, ${what}`);
       }
-    });
-  }
-});
-
-describe("what the owner decided about other people counts for the file as well", () => {
-  const control = (h: Row, name: string) => ({ id: randomUUID(), owner_id: PEOPLE.owner, control: name, subject_type: "highlight", subject_id: h.id });
-  const policy = (h: Row, over: Row) => ({ id: randomUUID(), highlight_id: h.id, owner_id: PEOPLE.owner, ...over });
-
-  it("kept private forever, or not to be shared: hidden from others, and closed to them", async () => {
-    const h = highlight();
-    w.tables.highlights = [h];
-    await exactly(NOT_BLOCKED, "control");
-    w.tables.highlight_resurfacing_preferences = [control(h, "KEEP_PRIVATE_FOREVER")];
-    await exactly(["owner"], "kept private forever");
-    w.tables.highlight_resurfacing_preferences = [];
-    w.tables.highlight_projection_policies = [policy(h, { consent_share: false })];
-    await exactly(["owner"], "no consent to share");
+    }
   });
 
-  it("only out of the feeds: the profile still shows it, and the file opens", async () => {
-    const h = highlight({ visibility: "circle_only" });
-    w.tables.highlights = [h];
-    w.tables.highlight_resurfacing_preferences = [control(h, "DO_NOT_RESURFACE")];
-    w.tables.highlight_projection_policies = [policy(h, { consent_resurface: false })];
-    const { body: feed } = await call("circle", "/highlights/active");
-    assert.deepEqual(feed.highlights, [], "control: it is out of the feed");
-    await exactly(["owner", "circle"]);
+  it("a highlight that never ends keeps its file open", async () => {
+    w.tables.highlights = [highlight({ visibility: "trip_only", expires_at: null })];
+    assert.deepEqual(await whoOpens(), ["owner", "onTrip"]);
+  });
+
+  it("the owner's choice to keep a highlight private, or not to share it, holds for the file", async () => {
+    for (const visibility of ["public", "travelers_nearby", "circle_only", "trip_only"]) {
+      const h = highlight({ visibility });
+      w.tables.highlights = [h];
+      w.tables.highlight_resurfacing_preferences = [];
+      w.tables.highlight_projection_policies = [];
+      assert.deepEqual(await whoOpens(), AUDIENCE[visibility], `${visibility}: control`);
+
+      w.tables.highlight_projection_policies = [{ highlight_id: h.id, owner_id: OWNER, consent_share: false }];
+      assert.deepEqual((await whoSees(h.id)).profile, ["owner"], `${visibility}: not shared, the list`);
+      assert.deepEqual(await whoOpens(), ["owner"], `${visibility}: not shared, the file`);
+      w.tables.highlight_projection_policies = [];
+
+      const kept = await call("owner", "PUT", `/highlights/resurfacing-controls`, { control: "KEEP_PRIVATE_FOREVER", subjectId: h.id });
+      assert.ok(kept.status < 300, JSON.stringify(kept));
+      assert.deepEqual((await whoSees(h.id)).profile, ["owner"], `${visibility}: kept private, the list`);
+      assert.deepEqual(await whoOpens(), ["owner"], `${visibility}: kept private, the file`);
+    }
+  });
+
+  it("leaving the circle or the trip, or a block, closes the file", async () => {
+    w.tables.highlights = [highlight({ visibility: "circle_only" })];
+    assert.equal(await opens("inCircle"), true);
+    w.tables.circle_memberships = [];
+    assert.equal(await opens("inCircle"), false, "out of the circle");
+
+    w.tables.highlights = [highlight({ visibility: "trip_only" })];
+    assert.equal(await opens("onTrip"), true);
+    w.tables.blocks!.push({ blocker_id: OWNER, blocked_id: PEOPLE.onTrip });
+    assert.equal(await opens("onTrip"), false, "blocked");
+    w.tables.blocks!.pop();
+    w.tables.trip_members!.find((m) => m.user_id === PEOPLE.onTrip)!.status = "removed";
+    assert.equal(await opens("onTrip"), false, "off the trip");
+  });
+
+  it("the file closes with the page when the owner's account is not in good standing", async () => {
+    const owner = () => w.tables.profiles!.find((p) => p.id === OWNER)!;
+    const states: Record<string, Record<string, unknown>> = {
+      banned: { user_account_states: [{ state: "banned", expires_at: null }] },
+      suspended: { user_account_states: [{ state: "suspended", expires_at: inHours(5) }] },
+      deactivated: { account_status: "deactivated" },
+      "about to be deleted": { account_status: "pending_deletion" },
+    };
+    for (const visibility of ["public", "travelers_nearby", "circle_only", "trip_only"]) {
+      const h = highlight({ visibility });
+      w.tables.highlights = [h];
+      const who = AUDIENCE[visibility]!.at(-1)!;
+      for (const [what, over] of Object.entries(states)) {
+        const before = { ...owner() };
+        Object.assign(owner(), over);
+        assert.equal(await pageOpens(who, h.id), false, `${visibility}, ${what}: the page`);
+        assert.equal(await opens(who), false, `${visibility}, ${what}: the file`);
+        Object.assign(owner(), before);
+      }
+      Object.assign(owner(), { user_account_states: [{ state: "suspended", expires_at: inHours(-5) }] });
+      assert.equal(await opens(who), true, `${visibility}: a suspension that is over`);
+      Object.assign(owner(), { user_account_states: [] });
+    }
+  });
+
+  it("being in the circle the other way round is not enough", async () => {
+    w.tables.highlights = [highlight({ visibility: "circle_only" })];
+    w.tables.circle_memberships = [{ user_id: PEOPLE.stranger, other_id: OWNER, status: "accepted" }];
+    assert.equal(await opens("stranger"), false, "the owner is in the stranger's circle, not the stranger in the owner's");
   });
 });
 
-describe("a lookup that failed opens nothing", () => {
-  const NEEDED: ReadonlyArray<[table: string, visibility: HighlightVisibility, who: Person]> = [
-    ["highlights", "public", "follower"],
-    ["blocks", "public", "follower"],
-    ["circle_memberships", "circle_only", "circle"],
-    ["trip_members", "trip_only", "crew"],
-    ["trips", "trip_only", "crew"],
-    ["highlight_resurfacing_preferences", "travelers_nearby", "follower"],
-    ["highlight_projection_policies", "travelers_nearby", "follower"],
+describe("a check that could not be made opens nothing", () => {
+  const cases: Array<[table: string, visibility: string, who: Person]> = [
+    ["highlights", "travelers_nearby", "stranger"],
+    ["blocks", "travelers_nearby", "stranger"],
+    ["circle_memberships", "circle_only", "inCircle"],
+    ["trip_members", "trip_only", "onTrip"],
+    ["trips", "trip_only", "onTrip"],
+    ["highlight_projection_policies", "travelers_nearby", "stranger"],
+    ["highlight_resurfacing_preferences", "travelers_nearby", "stranger"],
+    ["profiles", "travelers_nearby", "stranger"],
   ];
-  for (const [table, visibility, who] of NEEDED) {
-    it(`${table}, for a highlight that is ${visibility}`, async () => {
+  for (const [table, visibility, who] of cases) {
+    it(`${table} cannot be read: ${visibility} for ${who}`, async () => {
       w.tables.highlights = [highlight({ visibility })];
-      assert.equal(await opens(who), true, "control: it opens while the table can be read");
-      w.readErrors[table] = { code: "57014", message: "canceling statement due to statement timeout" };
+      assert.equal(await opens(who), true, "control: it opens while everything can be read");
+      w.readErrors[table] = { code: "57014", message: "statement timeout" };
       assert.equal(await opens(who), false);
+      assert.equal(await opens("owner"), true, "the owner needs none of these reads");
     });
   }
 });
 
-describe("several highlights with the same file", () => {
-  const PAIRS: Record<string, [Row, Row, readonly Person[]]> = {
-    "an ended public one, and one for the circle": [{ expires_at: inHours(-1) }, { visibility: "circle_only" }, ["owner", "circle"]],
-    "a deleted public one, and one for the trip": [{ deleted_at: inHours(-1) }, { visibility: "trip_only" }, ["owner", "crew"]],
-    "an archived one, and one for travelers nearby": [{ archived_at: inHours(-1) }, { visibility: "travelers_nearby" }, NOT_BLOCKED],
-    "a private one, and a public one": [{ visibility: "private" }, {}, NOT_BLOCKED],
-    "one for the circle, and one for the trip": [{ visibility: "circle_only" }, { visibility: "trip_only" }, ["owner", "circle", "crew"]],
-  };
-  for (const [what, [one, other, people]] of Object.entries(PAIRS)) {
-    it(`${what}: each opens it for its own people, in either order`, async () => {
-      for (const over of [[one, other], [other, one]]) {
-        w.tables.highlights = over.map(highlight);
-        await exactly(people);
+describe("one file, several uses", () => {
+  it("a highlight that does not open the file does not stand in front of one that does", async () => {
+    for (const over of [{ visibility: "private" }, { visibility: "private", expires_at: null }, { expires_at: inHours(-1) }, { archived_at: inHours(-1), expires_at: null }]) {
+      for (const order of ["first", "last"]) {
+        const rows = [highlight(over), highlight({ visibility: "trip_only" })];
+        w.tables.highlights = order === "first" ? rows : rows.reverse();
+        assert.deepEqual(await whoOpens(), ["owner", "onTrip"], `${JSON.stringify(over)} comes ${order}`);
       }
-    });
-  }
+    }
+  });
 
-  it("one kept private forever does not close another one, and lends it nobody", async () => {
-    const kept = highlight(), shown = highlight({ visibility: "circle_only" });
-    w.tables.highlight_resurfacing_preferences = [{ id: "c", owner_id: PEOPLE.owner, control: "KEEP_PRIVATE_FOREVER", subject_type: "highlight", subject_id: kept.id }];
-    for (const rows of [[kept, shown], [shown, kept]]) {
+  it("two highlights open it for both audiences", async () => {
+    w.tables.highlights = [highlight({ visibility: "circle_only" }), highlight({ visibility: "trip_only" })];
+    assert.deepEqual(await whoOpens(), ["owner", "inCircle", "onTrip"]);
+  });
+
+  it("many old highlights of the same file do not crowd out the one that is still shown", async () => {
+    w.tables.highlights = [...Array.from({ length: 60 }, (_, i) => highlight({ expires_at: inHours(-i - 1) })), highlight({ visibility: "circle_only" })];
+    assert.equal(await opens("inCircle"), true);
+    assert.equal(await opens("stranger"), false);
+  });
+
+  it("nor do many that last longer crowd out one that never ends", async () => {
+    w.tables.highlights = [...Array.from({ length: 60 }, (_, i) => highlight({ visibility: "private", expires_at: inHours(i + 1) })), highlight({ visibility: "circle_only", expires_at: null })];
+    assert.equal(await opens("inCircle"), true);
+    assert.equal(await opens("stranger"), false);
+  });
+
+  it("the app is told to keep the address for as long as one of the highlights of a saved story lasts", async () => {
+    w.tables.stories = [{ id: randomUUID(), owner_id: OWNER, media_url: FILE, state: "saved", visibility: "circle_only", close_friends_only: false, expires_at: inHours(-1) }];
+    const over = highlight({ visibility: "private", expires_at: inHours(-1) }), live = highlight({ visibility: "circle_only", expires_at: inHours(2) });
+    const until = () => mediaAccessDeadline(w.client, PEOPLE.inCircle, "post-media", PATH);
+    for (const rows of [[over, live], [live, over], [highlight({ archived_at: inHours(-1), expires_at: null }), live]]) {
       w.tables.highlights = rows;
-      await exactly(["owner", "circle"]);
+      assert.equal(await until(), Date.parse(live.expires_at as string));
     }
+    w.tables.highlights = [live, highlight({ visibility: "circle_only", expires_at: null })];
+    assert.equal(await until(), null, "one of them never ends");
+    w.tables.highlights = [over];
+    assert.ok((await until())! <= Date.now(), "none is left");
   });
 
-  it("many ended ones do not push out the one that is shown", async () => {
-    w.tables.highlights = [...Array.from({ length: 150 }, (_, n) => highlight({ expires_at: inHours(-1 - n) })), highlight({ visibility: "trip_only" })];
-    await exactly(["owner", "crew"]);
+  it("another person's highlight neither opens the file nor hides it", async () => {
+    w.tables.highlights = [highlight({ owner_id: PEOPLE.stranger, visibility: "travelers_nearby" })];
+    assert.deepEqual(await whoOpens(), ["owner"]);
+    w.tables.highlights.push(highlight({ visibility: "circle_only" }));
+    assert.deepEqual(await whoOpens(), ["owner", "inCircle"]);
   });
-});
 
-describe("another use of the same file, not for this viewer, does not take the picture away", () => {
-  const POST = randomUUID(), STRANGER = person(99);
-  const ASSET = { id: "a", storage_bucket: "post-media", storage_path: FILE, owner_user_id: PEOPLE.owner, moderation_status: "active", deleted_at: null };
-  const post = (over: Row = {}) => ({ id: POST, author_id: PEOPLE.owner, visibility: "private", status: "active", post_status: "published", trip_id: null, deleted_at: null, media_urls: [`post-media/${FILE}`], ...over });
-  const postMedia = (over: Row = {}) => ({ id: "m", post_id: POST, storage_path: FILE, moderation_status: "approved", processing_status: "ready", deleted_at: null, ...over });
-  const chat = (seats: Row[]) => {
-    w.tables.messages = [{ id: "c", thread_id: "t", sender_id: PEOPLE.owner, media_url: `post-media/${FILE}`, media_thumbnail_url: null, deleted_at: null, created_at: inHours(-2) }];
-    w.tables.message_thread_members = seats.map((seat) => ({ thread_id: "t", left_at: null, ...seat }));
-  };
-  const story = (over: Row = {}) => ({ id: "s", owner_id: PEOPLE.owner, media_url: `post-media/${FILE}`, state: "active", visibility: "public", close_friends_only: false, expires_at: inHours(5), deleted_at: null, ...over });
-  const OTHER_USES: Record<string, () => void> = {
-    "a private post": () => { w.tables.posts = [post()]; },
-    "a private post with a media row": () => { w.tables.posts = [post()]; w.tables.post_media = [postMedia()]; },
-    "a post for a trip's crew": () => { w.tables.posts = [post({ visibility: "trip_only", trip_id: TRIP })]; },
-    "a post on a trip where the owner hides from this person": () => {
-      w.tables.posts = [post({ visibility: "public", trip_id: TRIP })];
-      w.tables.circle_member_visibility_overrides = [{ id: "o", user_id: PEOPLE.owner, target_user_id: PEOPLE.follower, context_type: "trip", context_id: TRIP, direction: "hide_me_from", hidden: true }];
-    },
-    "a post whose photo is set to private": () => {
-      w.tables.posts = [post({ visibility: "public" })];
-      w.tables.media_assets = [ASSET];
-      w.tables.media_attachments = [{ id: "x", media_asset_id: ASSET.id, entity_type: "post", entity_id: POST, visibility_override: "private" }];
-    },
-    "a post of a private account that this person does not follow": () => {
-      w.tables.posts = [post({ visibility: "public" })];
-      w.tables.profiles!.find((p) => p.id === PEOPLE.owner)!.is_private = true;
-      w.tables.user_follows = w.tables.user_follows!.filter((f) => f.follower_id !== PEOPLE.follower);
-    },
-    "a deleted post": () => { w.tables.posts = [post({ visibility: "public", deleted_at: inHours(-1) })]; w.tables.post_media = [postMedia({ deleted_at: inHours(-1) })]; },
-    "a chat with somebody else": () => { chat([{ user_id: PEOPLE.owner }, { user_id: STRANGER }]); },
-    "a chat message from before this person joined": () => {
-      chat([{ user_id: PEOPLE.owner }, { user_id: PEOPLE.follower, visible_from_at: inHours(-1) }]);
-      w.tables.feature_flags = [{ flag: "telegraph_history_bound_enabled", enabled: true }];
-    },
-    "a story that ended": () => { w.tables.stories = [story({ state: "expired", expires_at: inHours(-1) })]; },
-    "a story that ended and was not marked yet": () => { w.tables.stories = [story({ expires_at: inHours(-1) })]; },
-    "a story that the owner deleted": () => { w.tables.stories = [story({ state: "deleted", deleted_at: inHours(-1) })]; },
-    "a story that was saved as this highlight": () => { w.tables.stories = [story({ state: "saved", expires_at: inHours(-1) })]; },
-    "a story for close friends": () => { w.tables.stories = [story({ visibility: "close_friends" })]; },
-    "a story for friends only": () => { w.tables.stories = [story({ visibility: "friends_only" })]; },
-    "a story that is hidden from this person": () => { w.tables.stories = [story({ hidden_user_ids: [PEOPLE.follower] })]; },
-    "a story for a trip's crew": () => { w.tables.stories = [story({ visibility: "trip_crew", trip_id: TRIP })]; },
-  };
-  for (const [what, use] of Object.entries(OTHER_USES)) {
-    it(what, async () => {
-      use();
-      w.tables.highlights = [];
-      assert.equal(await opens("follower"), false, "control: this use does not open it");
-      w.tables.highlights = [highlight()];
-      await exactly(NOT_BLOCKED, "with a public highlight");
-      w.tables.highlights = [highlight({ visibility: "circle_only" })];
-      assert.deepEqual([await opens("circle"), await opens("follower")], [true, false], "with a highlight for the circle");
-    });
-  }
-
-  it("nor does a highlight that is not for this viewer take away what another use shows: a trip's cover", async () => {
-    w.tables.trips![0]!.cover_url = `post-media/${FILE}`;
-    for (const over of [{ visibility: "private" }, { visibility: "circle_only" }, { expires_at: inHours(-1) }]) {
+  it("a trip's crew keeps its cover when the same photo is a highlight they may not see", async () => {
+    w.tables.trips![0]!.cover_url = FILE;
+    assert.deepEqual(await whoOpens(), ["owner", "onTrip"], "control: the cover alone");
+    for (const over of [{ visibility: "private" }, { visibility: "circle_only" }, { archived_at: inHours(-1) }, { expires_at: inHours(-1) }]) {
       w.tables.highlights = [highlight(over)];
-      assert.deepEqual([await opens("crew"), await opens("follower")], [true, false], JSON.stringify(over));
+      assert.equal(await opens("onTrip"), true, JSON.stringify(over));
+      assert.equal(await opens("stranger"), false, JSON.stringify(over));
     }
   });
 
-  it("the owner keeps the picture of a highlight after deleting its story for good", async () => {
-    w.tables.stories = [story({ state: "deleted", deleted_at: LONG_AGO, expires_at: LONG_AGO })];
-    w.tables.highlights = [];
-    assert.equal(await opens("owner"), false, "control: without the highlight the story's file is gone for the owner too");
+  it("the highlight of a saved story follows the highlight, also for the circle", async () => {
+    w.tables.stories = [{ id: randomUUID(), owner_id: OWNER, media_url: FILE, state: "saved", visibility: "circle_only", close_friends_only: false, expires_at: inHours(-1) }];
+    assert.deepEqual(await whoOpens(), ["owner"], "a saved story alone shows nothing");
+    w.tables.highlights = [highlight({ visibility: "circle_only" })];
+    assert.deepEqual(await whoOpens(), ["owner", "inCircle"]);
+  });
+
+  it("the still picture of a highlight's video has the audience of the video", async () => {
+    const video = `${OWNER}/evening.mp4`;
+    w.tables.highlights = [highlight({ media_url: `post-media/${video}`, media_type: "video/mp4", visibility: "trip_only" })];
+    assert.deepEqual(await whoOpens(video), ["owner", "onTrip"]);
+    assert.deepEqual(await whoOpens(`${video}.poster.jpg`), ["owner", "onTrip"]);
+  });
+
+  it("both stored forms of the address count", async () => {
+    w.tables.highlights = [highlight({ visibility: "trip_only", media_url: publicUrlFor("post-media", PATH) })];
+    assert.deepEqual(await whoOpens(), ["owner", "onTrip"]);
+  });
+});
+
+describe("a story that was saved as a highlight", () => {
+  const story = (over: Record<string, unknown> = {}) => ({
+    id: randomUUID(), owner_id: OWNER, media_url: FILE, media_type: "image/jpeg", caption: null, state: "active", visibility: "circle_only", close_friends_only: false,
+    allowed_user_ids: [], hidden_user_ids: [], trip_id: null, saved_to_highlight_id: null, created_at: inHours(-2), expires_at: inHours(22), deleted_at: null, ...over,
+  });
+
+  it("the owner saves it, deletes it, restores it and posts it again: the highlight keeps its photo and its audience", async () => {
+    const s: Record<string, any> = story();
+    // The trigger of migration 2998: the clock runs while the story is deleted, and only then.
+    Object.defineProperty(s, "deleted_at", { enumerable: true, get: () => (s.state === "deleted" ? inHours(-1) : null), set() {} });
+    w.tables.stories = [s];
+    const saved = await call("owner", "POST", `/stories/${s.id}/save-to-highlight`, {});
+    assert.equal(saved.status, 201, JSON.stringify(saved.body));
+    const id = saved.body.highlightId as string;
+    const steps: Array<[state: string, method: string, path: string]> = [
+      ["saved", "GET", "/stories/archive"],
+      ["deleted", "DELETE", `/stories/${s.id}`],
+      ["expired", "POST", `/stories/${s.id}/recover`],
+      ["active", "POST", `/stories/${s.id}/repost`],
+    ];
+    for (const [state, method, path] of steps) {
+      const r = await call("owner", method, path);
+      assert.ok(r.status < 300, `${method} ${path}: ${r.status} ${JSON.stringify(r.body)}`);
+      assert.equal(s.state, state);
+      assert.deepEqual((await whoSees(id)).profile, ["owner", "inCircle"], `${state}: the list`);
+      assert.deepEqual(await whoOpens(), ["owner", "inCircle"], `${state}: the file`);
+    }
+    s.expires_at = inHours(-1);
+    assert.deepEqual(await whoOpens(), ["owner", "inCircle"], "posted again, and over: the file");
+  });
+
+  it("the story alone opens nothing in any of those states, and the highlight opens nothing once it is gone", async () => {
+    for (const over of [{ state: "deleted", deleted_at: inHours(-1) }, { state: "expired", expires_at: inHours(-1) }, { state: "saved" }, { expires_at: inHours(-1) }]) {
+      w.tables.stories = [story({ visibility: "public", saved_to_highlight_id: "h", ...over })];
+      w.tables.highlights = [];
+      assert.deepEqual(await whoOpens(), ["owner"], `${JSON.stringify(over)}: no highlight`);
+      for (const gone of [{ deleted_at: inHours(-1) }, { archived_at: inHours(-1) }, { expires_at: inHours(-1) }, { visibility: "private" }]) {
+        w.tables.highlights = [highlight(gone)];
+        assert.deepEqual(await whoOpens(), ["owner"], `${JSON.stringify(over)}: ${JSON.stringify(gone)}`);
+      }
+    }
+  });
+
+  it("a story that is up for a few does not close the highlight for the others", async () => {
+    w.tables.stories = [story({ visibility: "circle_only" })];
+    w.tables.highlights = [highlight({ visibility: "trip_only" })];
+    assert.deepEqual(await whoOpens(), ["owner", "inCircle", "onTrip"], "each opens it for its own people");
+  });
+
+  it("neither a highlight nor a trip cover opens the file of a story a moderator removed, whatever other story names it", async () => {
     w.tables.highlights = [highlight()];
-    await exactly(NOT_BLOCKED);
-  });
-
-  const CLOSED: Record<string, () => void> = {
-    "its media record was rejected": () => { w.tables.media_assets = [{ ...ASSET, moderation_status: "rejected" }]; },
-    "a post's copy of it was rejected": () => { w.tables.posts = [post()]; w.tables.post_media = [postMedia({ moderation_status: "rejected" })]; },
-    "a post's copy of it is flagged": () => { w.tables.posts = [post()]; w.tables.post_media = [postMedia({ moderation_status: "flagged" })]; },
-    "it was rejected on a post that is deleted now": () => {
-      w.tables.posts = [post({ deleted_at: inHours(-1) })]; w.tables.post_media = [postMedia({ deleted_at: inHours(-1) })];
-      w.tables.post_media_moderation_ledger = [{ storage_path: FILE, verdict: "rejected" }];
-    },
-    "it is not ready yet": () => { w.tables.posts = [post()]; w.tables.post_media = [postMedia({ processing_status: "processing" })]; },
-    "a moderator took down the story with it": () => { w.tables.stories = [story({ state: "removed" })]; },
-  };
-  for (const [what, make] of Object.entries(CLOSED)) {
-    it(`but the file stays closed to others when ${what}`, async () => {
-      w.tables.highlights = [highlight()];
-      assert.equal(await opens("follower"), true, "control");
-      make();
-      for (const who of ALL) if (who !== "owner") assert.equal(await opens(who), false, who);
-    });
-  }
-});
-
-describe("how long the address of the file may be kept", () => {
-  const until = () => mediaAccessDeadline(w.client, PEOPLE.follower, "post-media", FILE);
-  const over = { id: "s", owner_id: PEOPLE.owner, media_url: `post-media/${FILE}`, visibility: "public", expires_at: inHours(-1) };
-
-  it("a story that is over leaves it to the highlights: until the first of them ends", async () => {
-    for (const state of ["saved", "expired", "deleted", "active"]) {
-      w.tables.stories = [{ ...over, state }];
-      const first = highlight({ expires_at: inHours(1) });
-      w.tables.highlights = [
-        highlight({ expires_at: inHours(-1) }), highlight({ expires_at: inHours(0.5), deleted_at: inHours(-1) }), highlight({ expires_at: inHours(0.5), archived_at: inHours(-1) }),
-        highlight({ expires_at: inHours(9) }), highlight({ expires_at: null }), first,
-      ];
-      assert.equal(await until(), Date.parse(first.expires_at), state);
-      w.tables.highlights = [highlight({ expires_at: null })];
-      assert.equal(await until(), null, `${state}: a highlight without an end sets none`);
-      w.tables.highlights = [highlight({ expires_at: inHours(-1) })];
-      assert.ok((await until())! <= Date.now(), `${state}: nothing shows it any more`);
+    w.tables.trips![0]!.cover_url = FILE;
+    const removed = story({ state: "removed", visibility: "public" });
+    for (const other of [null, story({ visibility: "public" }), story({ state: "deleted", deleted_at: inHours(-1) }), story({ state: "expired" }), story({ state: "saved" })]) {
+      for (const rows of other ? [[removed, other], [other, removed]] : [[removed]]) {
+        w.tables.stories = rows;
+        assert.deepEqual(await whoOpens(), ["owner"], rows.map((r) => r.state).join(", "));
+      }
     }
   });
 
-  it("a story that still runs sets it, as before", async () => {
-    const running = { ...over, state: "active", expires_at: inHours(2) };
-    w.tables.stories = [running];
-    w.tables.highlights = [highlight({ expires_at: inHours(9) })];
-    assert.equal(await until(), Date.parse(running.expires_at));
+  it("its owner cannot delete it and so bring it back", async () => {
+    const s: Record<string, any> = story({ state: "removed", visibility: "public" });
+    w.tables.stories = [s];
+    w.tables.highlights = [highlight()];
+    const refused = await call("owner", "DELETE", `/stories/${s.id}`);
+    assert.equal(refused.status, 403, JSON.stringify(refused.body));
+    assert.equal(s.state, "removed");
+    s.state = "expired";
+    w.beforeWrite = (table) => { if (table === "stories") s.state = "removed"; }; // a moderator, between the question and the write
+    const late = await call("owner", "DELETE", `/stories/${s.id}`);
+    assert.ok(late.status >= 400, JSON.stringify(late));
+    assert.equal(s.state, "removed");
+    assert.deepEqual(await whoOpens(), ["owner"]);
+  });
+
+  it("a story that is over leaves the file to its highlight, and to nothing else", async () => {
+    w.tables.trips![0]!.cover_url = FILE;
+    for (const over of [{ state: "deleted", deleted_at: inHours(-1) }, { state: "expired", expires_at: inHours(-1) }]) {
+      w.tables.stories = [story({ visibility: "public", ...over })];
+      w.tables.highlights = [];
+      assert.deepEqual(await whoOpens(), ["owner"], `${over.state}: a cover does not bring it back`);
+      w.tables.highlights = [highlight({ visibility: "circle_only" })];
+      assert.deepEqual(await whoOpens(), ["owner", "inCircle"], over.state);
+    }
+    w.tables.stories = [story({ state: "saved" })];
+    w.tables.highlights = [];
+    assert.deepEqual(await whoOpens(), ["owner", "onTrip"], "a saved story leaves it to the cover too, as before");
+  });
+
+  it("of two stories on one file, one that is up shows it", async () => {
+    const up = story({ visibility: "public" }), gone = story({ state: "deleted", deleted_at: inHours(-1) });
+    for (const rows of [[up, gone], [gone, up]]) {
+      w.tables.stories = rows;
+      assert.deepEqual(await whoOpens(), NOT_BLOCKED, rows.map((r) => r.state).join(", "));
+    }
+  });
+
+  it("when the time to restore the story is over, the owner keeps the photo for as long as they have the highlight", async () => {
+    w.tables.stories = [story({ state: "deleted", saved_to_highlight_id: "h", expires_at: inHours(-24 * 41), deleted_at: inHours(-24 * 40) })];
+    assert.deepEqual(await whoOpens(), [], "the story alone is gone, for its owner too");
+    const never = { expires_at: null };
+    w.tables.highlights = [highlight({ ...never, visibility: "trip_only" })];
+    assert.deepEqual(await whoOpens(), ["owner", "onTrip"]);
+    w.tables.highlights = [highlight({ ...never, visibility: "private" })];
+    assert.deepEqual(await whoOpens(), ["owner"]);
+    w.tables.highlights = [highlight({ expires_at: inHours(-1), archived_at: inHours(-2) })];
+    assert.deepEqual(await whoOpens(), ["owner"], "in their archive of highlights");
+    for (const gone of [{ deleted_at: inHours(-1) }, { expires_at: inHours(-1) }, { owner_id: PEOPLE.stranger }]) {
+      w.tables.highlights = [highlight(gone)];
+      assert.deepEqual(await whoOpens(), [], JSON.stringify(gone));
+    }
+    w.tables.highlights = [highlight(never)];
+    w.readErrors.highlights = { code: "57014", message: "statement timeout" };
+    assert.deepEqual(await whoOpens(), [], "not known is not kept");
+  });
+
+  it("the address is kept for as long as the highlight lasts, not until the story ended", async () => {
+    const live = highlight({ visibility: "circle_only", expires_at: inHours(2) });
+    for (const over of [{ state: "deleted" }, { state: "expired" }, { state: "active" }]) {
+      w.tables.stories = [story({ saved_to_highlight_id: live.id, ...over, expires_at: inHours(-1) })];
+      w.tables.highlights = [live];
+      assert.equal(await mediaAccessDeadline(w.client, PEOPLE.inCircle, "post-media", PATH), Date.parse(live.expires_at as string), JSON.stringify(over));
+      w.tables.highlights = [];
+      assert.ok((await mediaAccessDeadline(w.client, PEOPLE.inCircle, "post-media", PATH))! <= Date.now(), JSON.stringify(over));
+    }
   });
 });
 
-/**
- * HOW THESE TESTS WERE SHOWN TO FAIL (2026-12-24)
- *
- * On the code before the change 42 of the 56 are red. The other 14 hold what was
- * there already and had to stay.
- *
- * Then the code was broken in one place at a time, 65 ways, in copies of the
- * tree: every refusal by a post, a chat, a story or a highlight made final again;
- * the filter on the owner, the order and the number of the rows that are read;
- * every way in which a highlight ends; every visibility and the direction of the
- * circle; every failed lookup taken for a yes; the owner's decisions; blocks;
- * moderation; the still picture of a video; the time an address may be kept. Each
- * of the 56 went red for at least one of them.
- *
- * Four breaks stay green, because a second check stands behind the first: the
- * archive and the deletion of a highlight (the query and the rule both ask), a
- * rejected copy (asked before the owner's own access and again in branch 3a), and
- * blocks (asked for the file and again for the highlight). With both checks gone
- * the tests are red.
- *
- * The person whose place on the trip is only a restored record was added after
- * that. Seven cases are red on the code that counted such a place.
- */
+describe("a decision that breaks", () => {
+  it("opens nothing, and says so", async () => {
+    w.tables.highlights = [highlight({ visibility: "travelers_nearby" })];
+    const said: string[] = [], warn = console.warn, from = w.client.from.bind(w.client);
+    console.warn = (...parts: unknown[]) => { said.push(JSON.stringify(parts)); };
+    (w.client as any).from = (table: string) => {
+      const query: any = from(table);
+      if (table === "highlights") query.select = () => { throw new Error("the decision broke"); };
+      return query;
+    };
+    try { assert.equal(await opens("stranger"), false); } finally { console.warn = warn; (w.client as any).from = from; }
+    assert.ok(said.some((line) => line.includes("3e highlight decision") && line.includes("the decision broke")), said.join("\n"));
+  });
+});
+
+describe("what the app asks for", () => {
+  it("the address of the picture is given to whoever has the highlight in the list, and to nobody else", async () => {
+    for (const [visibility, audience] of Object.entries(AUDIENCE)) {
+      w.tables.highlights = [highlight({ visibility })];
+      const given = await filter(async (who) => {
+        const r = await call(who, "POST", "/media/sign", { urls: [FILE] });
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+        assert.ok(FILE in r.body.signed);
+        return r.body.signed[FILE] !== null;
+      });
+      assert.deepEqual(given, audience, visibility);
+    }
+  });
+});

@@ -20,6 +20,7 @@ import { Platform } from 'react-native';
 import type { NotificationResponse } from 'expo-notifications';
 import { router } from 'expo-router';
 import {
+  ALERT_ACCOUNT,
   getLastNotificationResponseAsync,
   addNotificationResponseReceivedListener,
 } from '../lib/safeNotifications.ts';
@@ -68,6 +69,9 @@ export function useNotificationHandler(): void {
     function open(response: NotificationResponse) {
       if (!mounted) return;
       const { request, date } = response.notification;
+      // An alert that somebody else had set on this phone, still lying among the phone's notifications.
+      const owner = request.content.data?.[ALERT_ACCOUNT];
+      if (userId && typeof owner === 'string' && owner !== userId) return;
       const route = resolveRoute(request.content.data);
       if (!route) return;
       // The native listener and launch lookup can deliver the same tap.

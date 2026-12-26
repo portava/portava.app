@@ -39,7 +39,8 @@ jest.mock('../../../src/components/selectors/GlobalTimePicker', () => ({
         })
       : null,
 }));
-it('submits a flexible window with the original constraints and opens only its returned occurrences', async () => {
+it.each([['2.5', '12.50'], ['2,5', '12,50']])('submits a flexible window with the original constraints (%s km, at most %s) and opens only its returned occurrences', async (km, most) => {
+  jest.mocked(requestAppointmentInventory).mockClear();
   jest.mocked(appointmentCriteria).mockResolvedValue({ ok: true, data: { criteria: [] } });
   jest
     .mocked(requestAppointmentInventory)
@@ -58,6 +59,10 @@ it('submits a flexible window with the original constraints and opens only its r
   await fireEvent.press(screen.getByText('Request matching offers'));
   expect(requestAppointmentInventory).not.toHaveBeenCalled();
   await fireEvent.changeText(screen.getByLabelText('Minutes between possible starts'), '30');
+  // People type kilometers; the server keeps meters.
+  expect(screen.getByLabelText('Service radius in km').props.value).toBe('5');
+  await fireEvent.changeText(screen.getByLabelText('Service radius in km'), km);
+  await fireEvent.changeText(screen.getByLabelText('Maximum party total in USD (optional)'), most);
   await fireEvent.press(screen.getByText('Request matching offers'));
   expect(requestAppointmentInventory).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -69,7 +74,8 @@ it('submits a flexible window with the original constraints and opens only its r
       appointment: expect.objectContaining({
         party: 2,
         place_id: 'station',
-        radius_m: 5000,
+        radius_m: 2500,
+        budget_minor: 1250,
         market: 'Fixture',
       }),
     }),

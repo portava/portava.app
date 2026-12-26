@@ -92,8 +92,6 @@ interface State {
   blocksError?: boolean;
   tagsError?: boolean;
   crewError?: boolean;
-  /** Whose place on every trip is only a restored record. */
-  recordOnly?: string;
   itemsError?: boolean;
   /** The catalog place's own coordinates (lead ruling D-67's identity anchor); absent = the fixture's none. */
   placeCoords?: { lat: number | null; lng: number | null };
@@ -182,7 +180,6 @@ function makeClient(state: State = {}): Client {
   const db = fixture();
   if (state.placeCoords) db.discovery_places = db.discovery_places!.map((p) => ({ ...p, ...state.placeCoords }));
   const writes: Array<{ table: string; op: string }> = [];
-  if (state.recordOnly) db.trip_members = db.trip_members!.map((m) => (m.user_id === state.recordOnly ? { ...m, permissions: { access: "retained_record_only" } } : m));
   if (state.patch) db.memories = db.memories!.map((m) => (state.patch![m.id] ? { ...m, ...state.patch![m.id] } : m));
   if (state.precisionGate === "on" || state.precisionGate === "off") {
     db.feature_flags = [{ flag: "memory_location_precision_enabled", enabled: state.precisionGate === "on" }];
@@ -407,9 +404,6 @@ describe("§16 — Compass may not bypass privacy/visibility policy", () => {
 
     const member: any = await executeMemoryCompassTool(client, ALICE, "memory_get_trip_memories", { tripId: TRIP_ID });
     assert.deepEqual(member.memories.map((m: any) => m.memory_id), [M_TRIP_CREW]);
-
-    const record: any = await executeMemoryCompassTool(makeClient({ recordOnly: ALICE }).client, ALICE, "memory_get_trip_memories", { tripId: TRIP_ID });
-    assert.equal(record.authorized, false, "a place that is only a restored record");
 
     const broken = makeClient({ crewError: true });
     const degraded: any = await executeMemoryCompassTool(broken.client, ALICE, "memory_get_trip_memories", { tripId: TRIP_ID });

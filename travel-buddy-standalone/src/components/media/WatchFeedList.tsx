@@ -48,7 +48,7 @@ import { useWatchStamp } from '../../hooks/useWatchStamp.ts';
 import type { MediaFeedItem } from '../../types/media.ts';
 import { color, radius, avatar, dot} from '../../theme/tokens.ts';
 import { usePlanPicker } from '../PlanPickerController.tsx';
-import { Share } from 'react-native';
+import { ShareSheet } from '../ShareSheet.tsx'; import { recordMediaShare } from '../../services/mediaInteractions.ts';
 import { isPrivateMediaRefOf } from '../../services/playbackUri.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
 
@@ -226,13 +226,10 @@ const CellWrapper = React.memo(function CellWrapper({
     });
   }, [item, openPlanPicker]);
 
+  const [sendMounted, setSendMounted] = useState(false), [sendOpen, setSendOpen] = useState(false);
   const handleShareTelegraph = useCallback(() => {
-    Share.share({
-      message: item.caption
-        ? `${item.caption} — via Portava`
-        : 'Check this out on Portava!',
-    }).catch(() => {});
-  }, [item.caption]);
+    setSendMounted(true); setSendOpen(true);
+  }, []);
 
   const handleFindHere = useCallback(() => {
     const query = item.place?.name?.trim() || item.place?.city?.trim();
@@ -498,6 +495,8 @@ const CellWrapper = React.memo(function CellWrapper({
         onShareTelegraph={handleShareTelegraph}
         onFindHere={handleFindHere}
       />
+      {sendMounted ? <ShareSheet visible={sendOpen} postId={item.id} onClose={() => setSendOpen(false)}
+        onShareSuccess={(target) => { recordMediaShare(item.id, target === 'external' || target === 'copy_link' ? 'native' : 'telegraph').catch(() => {}); }} /> : null}
     </View>
   );
 });
@@ -661,7 +660,7 @@ export function WatchFeedList({
   return (
     <View style={s.root}>
       {/* Retire native minimumViewTime timers on feed switches only. */}
-      <FlatList
+      <FlatList keyboardShouldPersistTaps="handled"
         key={sessionId}
         initialScrollIndex={sessionId && start.index > 0 && start.index < items.length ? start.index : undefined}
         data={items}

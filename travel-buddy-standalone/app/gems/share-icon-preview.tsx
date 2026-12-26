@@ -62,7 +62,7 @@ export default function ShareIconPreviewScreen() {
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <Pressable
             onPress={() => router.back()}
@@ -75,7 +75,7 @@ export default function ShareIconPreviewScreen() {
           </Pressable>
           <View style={styles.headerCopy}>
             <Text style={styles.eyebrow}>INTERNAL PREVIEW</Text>
-            <Text style={styles.title}>Portava share icon</Text>
+            <Text style={styles.title}>Rumazi share icon</Text>
           </View>
         </View>
 

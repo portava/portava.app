@@ -279,7 +279,7 @@ const PP_OPENED: Needle = ['src/components/media/AddGemForm.tsx', '<GlobalPlaceP
 add({ id: 'placePicker.title', fg: color.ink, on: 'sheetPaper', kind: 'text', at: [PP_OPENED, PP_SHEET, [PP, 'title: { ...t.heading, color: color.ink, flex: 1 },']] });
 add({ id: 'placePicker.close', fg: color.mute, on: 'sheetPaper', kind: 'ui', at: [PP_SHEET, [PP, '<X size={18} color={color.mute} />']] });
 const PP_SEARCH: Needle = [PP, /searchRow: \{[^}]*backgroundColor: color\.paperRaised,/];
-add({ id: 'placePicker.search.text', fg: color.ink, on: 'sheetPaperRaised', kind: 'text', at: [PP_SEARCH, [PP, 'input: { flex: 1, ...t.body, color: color.ink },']] });
+add({ id: 'placePicker.search.text', fg: color.ink, on: 'sheetPaperRaised', kind: 'text', at: [PP_SEARCH, [PP, 'input: { flex: 1, ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink },']] });
 add({ id: 'placePicker.search.placeholder', fg: color.mute, was: color.faint, on: 'sheetPaperRaised', kind: 'text', at: [PP_SEARCH, [PP, "placeholder={placeholder ?? (cityMode ? 'Search cities…' : 'Search cities, hotels, landmarks…')}\n              placeholderTextColor={color.mute}"]] });
 add({ id: 'placePicker.search.icon', fg: color.mute, on: 'sheetPaperRaised', kind: 'decor', at: [PP_SEARCH, [PP, '<Search size={16} color={color.mute} />']] }); // beside the placeholder
 add({ id: 'placePicker.search.loading', fg: color.signal, on: 'sheetPaperRaised', kind: 'ui', at: [PP_SEARCH, [PP, '{(searching || googleLoading || assistLoading) && <ActivityIndicator size="small" color={color.signal} />}']] });

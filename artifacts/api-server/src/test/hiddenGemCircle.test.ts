@@ -78,7 +78,7 @@ const TRIP = id(800);
 const NOW = "2026-10-02T00:00:00Z";
 
 /** The gem's true point, and the approximate one the app shows, about 4 km apart. */
-const EXACT = { lat: 16.06, lng: 108.21 };
+const EXACT = { lat: 16.06, lng: 108.21 }; const untimed = (text: string) => text.replace(/T\d\d:\d\d:\d\d(\.\d+)?/g, "T"); // the time of an answer reads "16:06" or "16.061" once a day
 const APPROX = { lat: 16.09, lng: 108.23 };
 
 // ── the database double ───────────────────────────────────────────────────────
@@ -365,7 +365,7 @@ for (const surface of SURFACES) {
       it(`${level}: the circle does not open the exact point, the neighbourhood of a protected gem or the linked place`, async () => {
         useWorld([gem({ sensitivity_level: level, canonical_place_id: id(300) })], { places: [{ id: id(300), moderation_status: "visible", merged_into_place_id: null }] });
         const text = JSON.stringify(surface.gems(await surface.ask("friend")));
-        for (const secret of [String(EXACT.lat), String(EXACT.lng), id(300), ...(level === "protected" ? ["Son Tra"] : [])]) assert.ok(!text.includes(secret), `${secret}: ${text}`);
+        for (const secret of [String(EXACT.lat), String(EXACT.lng), id(300), ...(level === "protected" ? ["Son Tra"] : [])]) assert.ok(!untimed(text).includes(secret), `${secret}: ${text}`);
       });
     }
 
@@ -760,7 +760,7 @@ describe("copies of the gem outside its page", () => {
   const route = (owner: string, stops: Row[], over: Row = {}): Record<string, Row[]> => ({
     route_plans: [{ id: PLAN, owner_user_id: owner, trip_id: TRIP, title: "Day", status: "active", travel_mode: "walk" }], route_stops: stops, route_legs: [], ...over,
   });
-  const secret = (body: unknown) => [/Quiet cove/, new RegExp(GEM), new RegExp(String(EXACT.lat))].some((x) => x.test(JSON.stringify(body)));
+  const secret = (body: unknown) => ["Quiet cove", GEM, String(EXACT.lat)].some((x) => untimed(JSON.stringify(body)).includes(x));
   const named = async (who: string) => /Quiet cove/.test(JSON.stringify([(await call(who, `/trips/${TRIP}/plan`)).body, (await call(who, `/trips/${TRIP}/plan/map`)).body]));
 
   describe("changing a stop of a route", () => {
@@ -1132,7 +1132,7 @@ describe("the copy of a gem is judged by every reader of the plan", () => {
   const booking = (over: Row = {}): Row => copy({ id: BOOKING, title: "Hotel Sun", category: "accommodation", source_type: "place", source_id: id(300), location_name: "Hotel Sun", notes: "room 12", ...over });
   const operational = () => { world.tables.feature_flags!.push({ flag: "trip_operational_projections_enabled", enabled: true }); Object.assign(world.tables.trips![0]!, { version: 1 }); };
   const ask = (path: string, who = "friend") => call(who, `/trips/${TRIP}/${path}`);
-  const told = (body: unknown) => [/Quiet cove/, new RegExp(GEM), new RegExp(String(EXACT.lat))].some((x) => x.test(JSON.stringify(body)));
+  const told = (body: unknown) => ["Quiet cove", GEM, String(EXACT.lat)].some((x) => untimed(JSON.stringify(body)).includes(x));
   const item = (n: string) => world.tables.trip_plan_items!.find((r) => r.id === n)!;
 
   it("the trip map draws it for the submitter and the circle only, on no layer for anybody else", async () => {
@@ -1294,16 +1294,16 @@ describe("the copy of a gem is judged by every reader of the plan", () => {
     const kept = () => { const r = item(id(810)); return [r.title, r.category, r.location_name, r.lat, r.notes]; };
     const STORED = ["Quiet cove", "nature", "Quiet cove, Da Nang", EXACT.lat, "bring water"];
 
-    it("what is stored stays, for the person who added it and for the trip's owner; what they changed is saved", async () => {
+    it("what is stored stays, for the person who added it and for the trip's owner; what they changed is saved, unless it is somebody else's private plan", async () => {
       for (const who of ["friend", "stranger"]) for (const private_ of [false, true]) {
         useWorld([gem({ submitted_by: REVERSE })], { trip_plan_items: [copy({ location_is_private: private_ })], trips: [{ id: TRIP, owner_id: STRANGER, status: "active", destination_city: "Da Nang", plan_edit_permission: "all_members" }] });
         for (const m of world.tables.trip_members!) m.role = m.user_id === STRANGER ? "owner" : "member"; // the owner may edit everybody's items
         assert.equal((await form(who)).title, "Private plan");
         const answer = await patch(who, await form(who, { status: "confirmed", lat: null, lng: null }));
-        assert.equal(answer.status, 200, `${who}: ${JSON.stringify(answer.body)}`);
-        assert.deepEqual([kept(), item(id(810)).status], [STORED, "confirmed"], who);
+        const theirs = who === "stranger" && private_; assert.equal(answer.status, theirs ? 403 : 200, `${who}: ${JSON.stringify(answer.body)}`);
+        assert.deepEqual([kept(), item(id(810)).status], [STORED, theirs ? copy().status : "confirmed"], who);
         assert.equal(told(answer.body), false, JSON.stringify(answer.body));
-        assert.equal(answer.body.title, "Private plan");
+        if (!theirs) assert.equal(answer.body.title, "Private plan");
       }
     });
 
@@ -1645,7 +1645,7 @@ describe("a list of gems whose exact point waits for a save", () => {
   const points = async () => {
     const before = world.readsOf.filter((t) => t === "hidden_gem_saves").length;
     const answers = await applyGemPrivacyBatch(many, clientFor(), FRIEND);
-    return { exact: answers.filter((g) => g.coordsPrecision === "exact").map((g) => g.id), leaked: answers.filter((g) => g.coordsPrecision !== "exact" && JSON.stringify(g).includes(String(EXACT.lat))).length, reads: world.readsOf.filter((t) => t === "hidden_gem_saves").length - before };
+    return { exact: answers.filter((g) => g.coordsPrecision === "exact").map((g) => g.id), leaked: answers.filter((g) => g.coordsPrecision !== "exact" && untimed(JSON.stringify(g)).includes(String(EXACT.lat))).length, reads: world.readsOf.filter((t) => t === "hidden_gem_saves").length - before };
   };
 
   it("asks once for the page, opens the saved ones, and keeps all of them closed when it cannot ask", async () => {

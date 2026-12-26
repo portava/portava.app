@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Modal, ScrollView, Text, Pressable, StyleSheet } from 'react-native';
-import { getCaptionAsrStatus, requestCaptionAsr, revokeCaptionAsr, type CaptionSource, type CaptionAsrStatus } from '../../services/media/captions.ts';
+import { getCaptionAsrStatus, requestCaptionAsr, revokeCaptionAsr, type CaptionSource, type CaptionAsrStatus } from '../../services/media/captions.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 export function CaptionAsrSheet({ source, onClose, onRevoked }: { source: CaptionSource; onClose: () => void; onRevoked: () => void }) {
   const [status, setStatus] = useState<CaptionAsrStatus | null>(null);
@@ -70,7 +70,7 @@ export function CaptionAsrSheet({ source, onClose, onRevoked }: { source: Captio
       if (isCurrent()) {
         setConsent(false);
         setStatus(null);
-        setMessage(error instanceof Error ? error.message : 'Transcription action could not be confirmed. Reopen to refresh consent status.');
+        setMessage(errorCopy(error, 'Transcription action could not be confirmed. Reopen to refresh consent status.'));
       }
     } finally { if (action.current === controller) action.current = null; if (isCurrent()) { pending.current = false; setBusy(false); } }
   }
@@ -83,8 +83,8 @@ export function CaptionAsrSheet({ source, onClose, onRevoked }: { source: Captio
     <ScrollView contentContainerStyle={styles.sheet}>
       <Text accessibilityRole="header" style={styles.title}>Generate a caption draft</Text>
       <Text style={styles.copy}>{managed
-        ? "With your permission, Portava sends this video's audio to Deepgram for AI transcription, with model-improvement use disabled. Deepgram processes the audio and returns a private draft. Its usage metadata may be retained. The original video and published captions are unchanged."
-        : "Portava's self-hosted worker processes this video's audio for AI transcription. No managed transcription provider receives it. The original video and published captions are unchanged."}</Text>
+        ? "With your permission, Rumazi sends this video's audio to Deepgram for AI transcription, with model-improvement use disabled. Deepgram processes the audio and returns a private draft. Its usage metadata may be retained. The original video and published captions are unchanged."
+        : "Rumazi's self-hosted worker processes this video's audio for AI transcription. No managed transcription provider receives it. The original video and published captions are unchanged."}</Text>
       <Text style={styles.copy}>You must have permission from the people speaking. Review every cue before publishing; speech and language accuracy are not guaranteed.</Text>
       <Text accessibilityRole="alert" style={styles.copy}>{stale ? 'The video or captions changed. Close and reopen this video before requesting transcription.' : message}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={`Transcription language: ${language || 'Detect language'}`} disabled={busy || !status?.enabled} onPress={() => {

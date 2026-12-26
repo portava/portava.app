@@ -324,7 +324,7 @@ describe('YearbookScreen — renders only the server projection', () => {
     mockGetYearbook.mockResolvedValue({ ok: false, message: 'API 500' });
     await render(<YearbookScreen />);
     expect(await screen.findByText("Couldn't load your yearbook")).toBeTruthy();
-    expect(screen.getByText('API 500')).toBeTruthy();
+    expect(screen.queryByText(/API|500/)).toBeNull();
     expect(screen.getByText('Tap to retry')).toBeTruthy();
   });
 });

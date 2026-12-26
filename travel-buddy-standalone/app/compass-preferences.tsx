@@ -6,12 +6,12 @@
  *
  * Accessible from: Profile → Settings → Compass Preferences
  */
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View, Text, Pressable, ScrollView, StyleSheet, Switch,
-  ActivityIndicator, Alert, SafeAreaView,
+  ActivityIndicator, Alert,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, Sparkles, Eye, EyeOff, Bell, Shield, Zap,
@@ -25,7 +25,10 @@ import {
   putCompassSenseSettings,
   type CompassSenseSettings,
   type CompassSensePresence,
+  type CompassListKey,
 } from '../src/services/compass';
+import { AVOID_LABELS, AVOID_STYLES, BUDGET_STYLES, LOCATION_MODES, SAFETY_PREFERENCES, TRAVEL_STYLES } from '../src/lib/compassPreferenceOptions';
+import { showAgain } from '../src/services/hiddenChoices';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { PlainBottomFiller } from '../src/hooks/useBottomInset'; import { SenseNudgesPanel } from '../src/features/live/SenseNudgesPanel'; import { useRentABuddyFlag } from '../src/hooks/useRentABuddyFlag';
 
@@ -35,12 +38,6 @@ const INTEREST_OPTIONS = [
   'nightlife', 'food', 'beach', 'luxury', 'culture', 'adventure',
   'wellness', 'photography', 'backpacking', 'shopping', 'business',
   'events', 'nature', 'sports', 'art', 'music',
-];
-
-const BUDGET_STYLES = ['budget', 'mid_range', 'luxury', 'any'];
-
-const TRAVEL_STYLES = [
-  'solo', 'couple', 'group', 'family', 'digital_nomad', 'backpacker',
 ];
 
 const LANGUAGE_OPTIONS = [
@@ -54,18 +51,6 @@ const LANGUAGE_LABELS: Record<string, string> = {
   ko: '한국어', ar: 'العربية', ru: 'Русский', hi: 'हिन्दी',
   nl: 'Nederlands', pl: 'Polski', tr: 'Türkçe',
 };
-
-const SAFETY_PREFERENCES = [
-  { key: 'standard',    label: 'Standard'    },
-  { key: 'cautious',    label: 'Cautious'    },
-  { key: 'very_safe',   label: 'Very safe only' },
-];
-
-const LOCATION_MODES = [
-  { key: 'full_sharing', label: 'Full sharing' },
-  { key: 'city_only',    label: 'City only'    },
-  { key: 'private',      label: 'Private'      },
-];
 
 const NOTIFICATION_KEYS: { key: string; label: string }[] = [
   { key: 'new_recommendation',  label: 'New personalized recommendations' },
@@ -163,6 +148,36 @@ function ChipSelector({
   );
 }
 
+// ── One of several, each with what it does ────────────────────────────────────
+
+function OptionRows({ options, value, onChange }: {
+  options: { key: string; label: string; sub: string }[]; value: string; onChange: (key: string) => void;
+}) {
+  return (
+    <>
+      {options.map((option) => (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={option.label}
+          accessibilityHint={option.sub}
+          accessibilityState={{ selected: value === option.key }}
+          key={option.key}
+          style={s.radioRow}
+          onPress={() => onChange(option.key)}
+        >
+          <View style={[s.radio, value === option.key && s.radioActive]}>
+            {value === option.key && <View style={s.radioDot} />}
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.radioLabel}>{option.label}</Text>
+            <Text style={s.toggleSub}>{option.sub}</Text>
+          </View>
+        </Pressable>
+      ))}
+    </>
+  );
+}
+
 // ── Compass Sense section ─────────────────────────────────────────────────────
 
 const SENSE_PRESENCE_LEVELS: { key: CompassSensePresence; label: string; sub: string }[] = [
@@ -182,7 +197,7 @@ const SENSE_CATEGORY_ROWS: { key: string; label: string; sub: string }[] = [
 function SenseSection() {
   const [sense, setSense] = useState<CompassSenseSettings | null>(null);
   const [enabled, setEnabled] = useState(true);
-  const [busy, setBusy] = useState(false); const [loadFailed, setLoadFailed] = useState(false); const [reloadKey, setReloadKey] = useState(0); // TM-live COMP-F11: a failed settings read is said, with a retry
+  const stored = useRef<CompassSenseSettings | null>(null), newest = useRef(0), queue = useRef<Promise<unknown>>(Promise.resolve()); const [loadFailed, setLoadFailed] = useState(false); const [reloadKey, setReloadKey] = useState(0); // TM-live COMP-F11: a failed settings read is said, with a retry
 
   useEffect(() => {
     let mounted = true;
@@ -190,18 +205,18 @@ function SenseSection() {
       const r = await fetchCompassSenseSettings();
       if (!mounted) return;
       if (r.ok && r.compassEnabled === false) { setEnabled(false); return; }
-      if (r.ok && r.data) { setSense(r.data); setLoadFailed(false); } else setLoadFailed(true);
+      if (r.ok && r.data) { stored.current = r.data; setSense(r.data); setLoadFailed(false); } else setLoadFailed(true);
     })();
     return () => { mounted = false; };
   }, [reloadKey]);
 
-  const save = useCallback(async (patch: { presenceLevel?: CompassSensePresence; categories?: Record<string, boolean> }) => {
-    if (busy) return;
-    setBusy(true);
-    const r = await putCompassSenseSettings(patch);
-    if (r.ok && r.data) setSense(r.data); else sayNotConfirmed();
-    setBusy(false);
-  }, [busy]);
+  const save = useCallback((patch: { presenceLevel?: CompassSensePresence; categories?: Record<string, boolean> }) => { // Shown at once and saved one after the other: a second quick tap was lost before.
+    const mine = ++newest.current; setSense((prev) => prev && { ...prev, ...patch, categories: { ...prev.categories, ...patch.categories } });
+    queue.current = queue.current.then(async () => {
+      const r = await putCompassSenseSettings(patch);
+      if (r.ok && r.data) stored.current = r.data; else sayNotConfirmed(); if (mine === newest.current) setSense(stored.current);
+    });
+  }, []);
 
   if (enabled && !sense && loadFailed) return (<Section title="Compass Sense" Icon={Bell}><Text style={s.fieldSubLabel} testID="sense-settings-failed">Couldn't load your Compass Sense settings. This is not "off" — it could not be read.</Text><Pressable onPress={() => setReloadKey((k) => k + 1)} testID="sense-settings-retry"><Text style={s.fieldLabel}>Try again</Text></Pressable></Section>); if (!enabled || !sense) return null;
 
@@ -257,11 +272,17 @@ export default function CompassPreferencesScreen() {
 
 function ViewerPreferences() {
   const insets = useSafeAreaInsets();
-  const { prefs, loading, saving, update: send, reload } = useCompassPreferences();
+  const { prefs, loading, saving, update: send, reload, refresh } = useCompassPreferences();
+  // The location settings screen changes the same setting, and a card's menu the hidden content.
+  const seen = useRef(false);
+  useFocusEffect(useCallback(() => {
+    if (seen.current) refresh();
+    seen.current = true;
+  }, [refresh]));
   const update = useCallback(async (patch: Parameters<typeof send>[0]) => {
     if (!(await send(patch))) sayNotConfirmed();
   }, [send]);
-  const [boostExpanded, setBoostExpanded] = useState(false);
+  const [subsOpen, setSubsOpen] = useState(false);
   const navBarScrollHandler = useNavBarScrollHandler();
   // The Rent a Buddy section (discoverable toggle, "Edit Buddy profile &
   // pricing") is shown only while rent_buddy_enabled is on (off in production,
@@ -275,47 +296,9 @@ function ViewerPreferences() {
     [update],
   );
 
-  const toggleInterest = useCallback(async (interest: string) => {
-    const current = prefs?.interests ?? [];
-    const next = current.includes(interest)
-      ? current.filter((i) => i !== interest)
-      : [...current, interest];
-    await update({ interests: next });
-  }, [prefs, update]);
-
-  const toggleTravelStyle = useCallback(async (style: string) => {
-    const current = prefs?.travel_styles ?? [];
-    const next = current.includes(style)
-      ? current.filter((s) => s !== style)
-      : [...current, style];
-    await update({ travel_styles: next });
-  }, [prefs, update]);
-
-  const toggleLanguage = useCallback(async (lang: string) => {
-    const current = prefs?.preferred_languages ?? [];
-    const next = current.includes(lang)
-      ? current.filter((l) => l !== lang)
-      : [...current, lang];
-    await update({ preferred_languages: next });
-  }, [prefs, update]);
-
-  const toggleBudgetStyle = useCallback(async (style: string) => {
-    const current = prefs?.exclude_budget_styles ?? [];
-    const next = current.includes(style)
-      ? current.filter((s) => s !== style)
-      : [...current, style];
-    await update({ exclude_budget_styles: next });
-  }, [prefs, update]);
-
-  const toggleNotification = useCallback(async (key: string, value: boolean) => {
-    const current = prefs?.notification_preferences ?? {};
-    await update({ notification_preferences: { ...current, [key]: value } });
-  }, [prefs, update]);
-
-  const toggleVisibilitySub = useCallback(async (key: string, value: boolean) => {
-    const current = (prefs as any)?.visibility_sub_controls ?? {};
-    await update({ visibility_sub_controls: { ...current, [key]: value } } as any);
-  }, [prefs, update]);
+  /** Sends the one entry that was tapped: another phone may have changed the rest of the list. */
+  const toggleIn = (list: CompassListKey) => (entry: string) =>
+    update({ list_changes: { [list]: (prefs?.[list] ?? []).includes(entry) ? { remove: [entry] } : { add: [entry] } } });
 
   const handleBoostToggle = useCallback((enabled: boolean) => update({ boost_visibility_enabled: enabled }), [update]);
 
@@ -323,7 +306,7 @@ function ViewerPreferences() {
   // first tap on a chip replaced the stored list with that one entry.
   if (loading || !prefs) {
     return (
-      <SafeAreaView style={[s.root, { paddingTop: insets.top }]}>
+      <View style={[s.root, { paddingTop: insets.top }]}>
         <View style={s.header}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}>
             <ArrowLeft size={22} color={color.ink} />
@@ -334,7 +317,7 @@ function ViewerPreferences() {
           {loading ? <ActivityIndicator size="large" color={color.signal} />
             : <ErrorState message="Your Compass preferences could not be loaded. Nothing you saved was changed." onRetry={reload} />}
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
@@ -348,7 +331,8 @@ function ViewerPreferences() {
   const boostEnabled         = prefs?.boost_visibility_enabled ?? true; // on until somebody switches it off, as the ranking takes it
   const locationMode         = prefs?.location_privacy_mode ?? 'city_only';
   const delayedDefault       = prefs?.delayed_post_default ?? false;
-  const visibilitySubs       = (prefs as any)?.visibility_sub_controls ?? {};
+  const visibilitySubs       = prefs?.visibility_sub_controls ?? {};
+  const avoidStyles          = prefs?.avoid_styles ?? [];
   const safetyPref           = prefs?.safety_preference ?? 'standard';
   const buddyDiscoverable    = prefs?.rent_buddy_discoverable ?? true;
 
@@ -376,26 +360,35 @@ function ViewerPreferences() {
           <ChipSelector
             options={INTEREST_OPTIONS}
             selected={interests}
-            onToggle={toggleInterest}
+            onToggle={toggleIn('interests')}
           />
 
           <Text style={[s.fieldLabel, { marginTop: space.lg }]}>How you travel</Text>
+          <Text style={s.fieldSubLabel}>Styles you pick here are used only for your suggestions. Taking one off also removes it from your profile.</Text>
           <ChipSelector
-            options={TRAVEL_STYLES}
+            options={[...TRAVEL_STYLES, ...travelStyles.filter((style) => !TRAVEL_STYLES.includes(style))]}
             selected={travelStyles}
-            onToggle={toggleTravelStyle}
+            onToggle={toggleIn('travel_styles')}
           />
 
           <Text style={[s.fieldLabel, { marginTop: space.lg }]}>Budget styles to exclude from feed</Text>
           <ChipSelector
             options={BUDGET_STYLES}
             selected={excludeBudgetStyles}
-            onToggle={toggleBudgetStyle}
+            onToggle={toggleIn('exclude_budget_styles')}
+          />
+
+          <Text style={[s.fieldLabel, { marginTop: space.lg }]}>Leave out</Text>
+          <ChipSelector
+            options={AVOID_STYLES}
+            selected={avoidStyles}
+            onToggle={toggleIn('avoid_styles')}
+            labelMap={AVOID_LABELS}
           />
 
           <ToggleRow
             label="Use delayed posting by default"
-            sub="Hold new posts until you've left a location"
+            sub="A new post with a place waits until you have left. If we can’t tell when you leave, it waits 24 hours. Highlights cannot wait, so they go out without the place. When this is off, a post with an exact place may still wait."
             value={delayedDefault}
             onChange={(v) => toggle('delayed_post_default', v)}
           />
@@ -404,11 +397,11 @@ function ViewerPreferences() {
         {/* ── Language Preferences ── */}
         <Section title="Language Preferences" Icon={Globe}>
           <Text style={s.fieldLabel}>Preferred content languages</Text>
-          <Text style={s.fieldSubLabel}>Compass will surface content in these languages first</Text>
+          <Text style={s.fieldSubLabel}>Shows more in these languages near the top.</Text>
           <ChipSelector
             options={LANGUAGE_OPTIONS}
             selected={preferredLanguages}
-            onToggle={toggleLanguage}
+            onToggle={toggleIn('preferred_languages')}
             labelMap={LANGUAGE_LABELS}
           />
         </Section>
@@ -416,36 +409,26 @@ function ViewerPreferences() {
         {/* ── Safety & Visibility ── */}
         <Section title="Safety & Visibility" Icon={Shield}>
           <Text style={s.fieldLabel}>Safety preference</Text>
-          {SAFETY_PREFERENCES.map((sp) => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: Boolean(safetyPref === sp.key) }}
-              key={sp.key}
-              style={s.radioRow}
-              onPress={() => toggle('safety_preference', sp.key)}
-            >
-              <View style={[s.radio, safetyPref === sp.key && s.radioActive]}>
-                {safetyPref === sp.key && <View style={s.radioDot} />}
-              </View>
-              <Text style={s.radioLabel}>{sp.label}</Text>
-            </Pressable>
-          ))}
+          <OptionRows options={SAFETY_PREFERENCES} value={safetyPref} onChange={(key) => toggle('safety_preference', key)} />
+          <ToggleRow
+            label="Verified people only"
+            sub="Suggest only verified people"
+            value={prefs.verified_users_only === true}
+            onChange={(v) => toggle('verified_users_only', v)}
+          />
+          <ToggleRow
+            label="Public meetups only"
+            sub="Suggest only meetups that are open to everybody"
+            value={prefs.public_meetups_only === true}
+            onChange={(v) => toggle('public_meetups_only', v)}
+          />
 
           <Text style={[s.fieldLabel, { marginTop: space.md }]}>Location privacy mode</Text>
-          {LOCATION_MODES.map((m) => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: Boolean(locationMode === m.key) }}
-              key={m.key}
-              style={s.radioRow}
-              onPress={() => toggle('location_privacy_mode', m.key)}
-            >
-              <View style={[s.radio, locationMode === m.key && s.radioActive]}>
-                {locationMode === m.key && <View style={s.radioDot} />}
-              </View>
-              <Text style={s.radioLabel}>{m.label}</Text>
-            </Pressable>
-          ))}
+          <Text style={s.fieldSubLabel}>The same setting as in your location settings.</Text>
+          <OptionRows options={LOCATION_MODES} value={locationMode} onChange={(key) => toggle('location_privacy_mode', key)} />
+          <Pressable accessibilityRole="button" style={s.linkRow} onPress={() => router.push('/profile/edit/location' as any)}>
+            <Text style={s.linkLabel}>Open location settings →</Text>
+          </Pressable>
         </Section>
 
         {/* ── Hidden Content ── */}
@@ -453,7 +436,7 @@ function ViewerPreferences() {
           {hiddenCats.length === 0 && mutedHashtags.length === 0 ? (
             <Text style={s.emptyHint}>
               You haven't hidden any categories or muted any topics yet.
-              Use the ⋯ menu on any card to hide categories or mute topics.
+              Most suggestions have a ⋯ menu, also on the map. Use it to hide their category or mute a topic. You still find what you save, plan or search for.
             </Text>
           ) : (
             <>
@@ -463,9 +446,7 @@ function ViewerPreferences() {
                   <ChipSelector
                     options={hiddenCats}
                     selected={[]}
-                    onToggle={async (cat) => {
-                      await update({ hidden_categories: hiddenCats.filter((c) => c !== cat) });
-                    }}
+                    onToggle={(cat) => { showAgain('category', cat); void toggleIn('hidden_categories')(cat); }}
                   />
                   <Text style={s.fieldSubLabel}>Tap a chip to unhide that category</Text>
                 </>
@@ -476,9 +457,7 @@ function ViewerPreferences() {
                   <ChipSelector
                     options={mutedHashtags}
                     selected={[]}
-                    onToggle={async (tag) => {
-                      await update({ muted_hashtags: mutedHashtags.filter((tg) => tg !== tag) });
-                    }}
+                    onToggle={(tag) => { showAgain('topic', tag); void toggleIn('muted_hashtags')(tag); }}
                   />
                   <Text style={s.fieldSubLabel}>Tap a chip to unmute that topic</Text>
                 </>
@@ -507,12 +486,13 @@ function ViewerPreferences() {
 
         {/* ── Notification Preferences ── */}
         <Section title="Notification Preferences" Icon={Bell}>
+          <Text style={s.fieldSubLabel}>Extra notices: at most two a day, and never in your quiet hours. We are still switching these on, so you may not get any yet.</Text>
           {NOTIFICATION_KEYS.map((n) => (
             <ToggleRow
               key={n.key}
               label={n.label}
               value={notifPrefs[n.key] !== false}
-              onChange={(v) => toggleNotification(n.key, v)}
+              onChange={(v) => update({ notification_preferences: { [n.key]: v } })}
             />
           ))}
         </Section>
@@ -529,28 +509,30 @@ function ViewerPreferences() {
             onChange={handleBoostToggle}
           />
 
-          {boostEnabled && (
-            <>
-              <Pressable
-                style={s.expandRow}
-                onPress={() => setBoostExpanded((p) => !p)}
-              >
-                <Text style={s.expandLabel}>Sub-controls</Text>
-                {boostExpanded
-                  ? <ChevronUp size={16} color={color.mute} />
-                  : <ChevronDown size={16} color={color.mute} />}
-              </Pressable>
+          <Pressable
+            style={s.expandRow}
+            accessibilityRole="button"
+            accessibilityLabel="Where you can be shown"
+            accessibilityState={{ expanded: subsOpen }}
+            onPress={() => setSubsOpen((open) => !open)}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={s.expandLabel}>Where you can be shown</Text>
+              <Text style={s.toggleSub}>These count whether the boost is on or off.</Text>
+            </View>
+            {subsOpen
+              ? <ChevronUp size={16} color={color.mute} />
+              : <ChevronDown size={16} color={color.mute} />}
+          </Pressable>
 
-              {boostExpanded && VISIBILITY_SUB.map((vs) => (
-                <ToggleRow
-                  key={vs.key}
-                  label={vs.label}
-                  value={visibilitySubs[vs.key] !== false}
-                  onChange={(v) => toggleVisibilitySub(vs.key, v)}
-                />
-              ))}
-            </>
-          )}
+          {subsOpen && VISIBILITY_SUB.map((vs) => (
+            <ToggleRow
+              key={vs.key}
+              label={vs.label}
+              value={visibilitySubs[vs.key] !== false}
+              onChange={(v) => update({ visibility_sub_controls: { [vs.key]: v } })}
+            />
+          ))}
         </Section>
 
         {/* ── Compass Remembers (Phase 6) ── */}
@@ -672,11 +654,11 @@ const s = StyleSheet.create({
     gap: space.xs,
   },
   chip: {
-    flexDirection: 'row',
+    flexDirection: 'row', maxWidth: '100%', // a muted topic can be longer than the card
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: space.md,
-    paddingVertical: 7,
+    paddingVertical: 7, minHeight: 44, minWidth: 44, justifyContent: 'center',
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: color.haze,
@@ -687,7 +669,7 @@ const s = StyleSheet.create({
     borderColor: color.signal + '50',
   },
   chipLabel: {
-    ...t.small,
+    ...t.small, flexShrink: 1,
     color: color.deep,
     fontSize: 12,
     textTransform: 'capitalize',

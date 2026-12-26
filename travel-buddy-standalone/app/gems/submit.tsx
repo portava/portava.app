@@ -23,6 +23,8 @@ import { canNext as wizardCanNext, buildSubmitPayload } from '../../src/lib/gems
 import { GemLocationPreview } from '../../src/components/gems/GemLocationPreview';
 import { uploadMedia } from '../../src/services/media';
 import { avatar, icon } from '../../src/theme/tokens';
+import { codeWords } from '../../src/lib/codeWords.ts';
+import { gemLayoverWords, gemPriceWords, gemSharingWords } from '../../src/lib/gemWords.ts';
 // Global Input Intelligence — Phase 5 (Creation). Inline, NON-BLOCKING duplicate
 // detection (§20/§55) + §23 validation on the gem name. Degrades to nothing when
 // the (parallel-PR) endpoint is absent; never blocks or changes submit.
@@ -35,7 +37,7 @@ import {
 // Lead ruling PR-D2-9: the Gem location picker and the neighbourhood field are
 // the registered `hidden_gem_location` / `neighborhood_picker` fields (G136, G66).
 import { GEO_FIELD_IDS } from '../../src/platform/input-assistance/geographic/geoFields.ts';
-import { SmartInput } from '../../src/platform/input-assistance/components/SmartInput.tsx';
+import { SmartInput } from '../../src/platform/input-assistance/components/SmartInput.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts';
 import type { ApproximateAreaPick } from '../../src/platform/input-assistance/geographic/geoSuggestions.ts';
 import type { InputSuggestion } from '../../src/platform/input-assistance/types/inputSuggestion.ts';
 
@@ -205,7 +207,7 @@ function LocationStep({ form, update }: { form: FormState; update: (k: keyof For
       <Text style={styles.stepSub}>Tell us where the gem is located</Text>
 
       <TouchableOpacity
-        testID="gem-pick-place"
+        accessibilityRole="button" accessibilityLabel="Search for a place" testID="gem-pick-place"
         style={styles.pickPlaceBtn}
         onPress={() => setPlacePickerOpen(true)}
       >
@@ -331,7 +333,7 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
           {CATEGORIES.map((c) => (
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityState={{ selected: Boolean(form.category === c.key) }}
+              accessibilityLabel={c.label} accessibilityState={{ selected: Boolean(form.category === c.key) }}
               key={c.key}
               style={[styles.catBtn, form.category === c.key && styles.catBtnActive]}
               onPress={() => update('category', c.key)}
@@ -400,7 +402,7 @@ function DetailsStep({ form, update }: { form: FormState; update: (k: keyof Form
               style={[styles.priceBtn, form.priceRange === p && styles.priceBtnActive]}
               onPress={() => update('priceRange', form.priceRange === p ? '' : p)}
             >
-              <Text style={[styles.priceBtnText, form.priceRange === p && styles.priceBtnTextActive]}>{p}</Text>
+              <Text style={[styles.priceBtnText, form.priceRange === p && styles.priceBtnTextActive]}>{gemPriceWords(p)}</Text>
             </TouchableOpacity>
           ))}
         </View>
@@ -470,12 +472,12 @@ function PhotoStep({
 
       if (run !== uploadRun.current) return; // removed or replaced while it was pending
       if (!uploaded.ok || !uploaded.url) {
-        setUploadError(uploaded.message ?? 'Upload failed. Please try again.');
+        setUploadError(errorCopy(uploaded.message, 'Upload failed. Please try again.'));
       } else {
         update('imageUrl', uploaded.url);
       }
     } catch (e: any) {
-      if (run === uploadRun.current) setUploadError(e.message ?? 'Upload failed. Please try again.');
+      if (run === uploadRun.current) setUploadError(errorCopy(e, 'Upload failed. Please try again.'));
     } finally {
       if (run === uploadRun.current) setUploading(false);
     }
@@ -550,7 +552,7 @@ function PrivacyStep({ form, update }: { form: FormState; update: (k: keyof Form
       {SENSITIVITY_OPTIONS.map((opt) => (
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityState={{ selected: Boolean(form.sensitivityLevel === opt.key) }}
+          accessibilityLabel={`${opt.label}. ${opt.desc}`} accessibilityState={{ selected: Boolean(form.sensitivityLevel === opt.key) }}
           key={opt.key}
           style={[styles.privacyOption, form.sensitivityLevel === opt.key && styles.privacyOptionActive]}
           onPress={() => update('sensitivityLevel', opt.key)}
@@ -601,16 +603,16 @@ function ReviewStep({ form }: { form: FormState }) {
 
       <View style={styles.reviewCard}>
         <ReviewRow label="Name"        value={form.name} />
-        <ReviewRow label="Category"    value={form.category} />
+        <ReviewRow label="Category"    value={codeWords(form.category)} />
         <ReviewRow label="City"        value={[form.neighborhood, form.city, form.country].filter(Boolean).join(', ')} />
         {!hasCoords && form.gpsLabel && <ReviewRow label="Location detected" value={form.gpsLabel} />}
         {form.description    && <ReviewRow label="Description"  value={form.description} />}
         {form.bestTimeToGo   && <ReviewRow label="Best Time"    value={form.bestTimeToGo} />}
         {form.safetyNotes    && <ReviewRow label="Safety Notes" value={form.safetyNotes} />}
-        {form.priceRange     && <ReviewRow label="Price Range"  value={form.priceRange} />}
+        {form.priceRange     && <ReviewRow label="Price Range"  value={gemPriceWords(form.priceRange)} />}
         {form.vibeTags       && <ReviewRow label="Vibe Tags"    value={form.vibeTags} />}
-        {form.layoverSafe    && <ReviewRow label="Layover Safe" value={`Yes — ${form.minimumLayoverMinutes || '?'} min min`} />}
-        <ReviewRow label="Privacy"     value={form.sensitivityLevel} />
+        {form.layoverSafe    && <ReviewRow label="Layover Safe" value={Number(form.minimumLayoverMinutes) > 0 ? `Yes, from ${gemLayoverWords(Number(form.minimumLayoverMinutes))}` : 'Yes'} />}
+        <ReviewRow label="Privacy"     value={gemSharingWords(form.sensitivityLevel)} />
       </View>
 
       <View style={styles.submissionNote}>
@@ -675,7 +677,7 @@ export default function SubmitGemScreen() {
           [{ text: 'Back to Gems', onPress: () => router.dismissTo('/gems') }],
         );
       } catch (e: any) {
-        Alert.alert('Error', e.message ?? 'Failed to submit gem. Please try again.');
+        Alert.alert('Error', errorCopy(e, 'Failed to submit gem. Please try again.', UNCONFIRMED_CHANGE));
       } finally {
         setSub(false);
       }

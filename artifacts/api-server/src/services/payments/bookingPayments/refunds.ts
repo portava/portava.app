@@ -45,7 +45,7 @@ import { agreedFee, refundFeeInAllMinor, refundFeeMinor } from "./lossShare.js";
 import type { BookingForPayment, BookingPaymentRecord, BookingPaymentState, RefundCasKey, RefundRecord } from "./model.js";
 import { endBookingAttempts, endOpenAttempts, mayStillBeTaken } from "./openAttempts.js";
 import { payoutMayHaveLeft } from "./payouts.js";
-import { attemptOf, CLOCKS_MS, ended, fullRefundGivenUp, givenUp, heldForOutsideMinor, lastAttempts, othersSince, overtaken, refundDecidedMinor, standsInPlace, undecidedFailures } from "./refundAttempts.js";
+import { alreadyHasMinor, attemptOf, CLOCKS_MS, ended, failedAndHad, fullRefundGivenUp, givenUp, heldForOutsideMinor, lastAttempts, othersSince, overtaken, refundDecidedMinor, standsInPlace, undecidedFailures } from "./refundAttempts.js";
 import { returnRefundFee } from "./webhookProcessor.js";
 
 export type RefundTrigger = "provider_cancelled" | "service_unavailable" | "safety_issue_upheld" | "cancelled_before_service" | "support_decision" | "price_reduced";
@@ -236,7 +236,7 @@ export interface RefundRequest {
   readonly actorIsAdmin: boolean;
   readonly trigger: RefundTrigger;
   readonly amountMinor?: number;
-  /** support_decision only: how much the traveller already has of refunds that failed, repeated from the refusal `already_has_money`. */
+  /** support_decision only: how much the traveller already has of refunds that failed, as the list of payments (refundChoice.ts) and the refusal `already_has_money` name it. */
   readonly alreadyHasMinor?: number;
   /** The caller's Idempotency-Key bound to their party and hashed by the route (see checkout.ts ConfirmRequest). */
   readonly requestKey?: string;
@@ -248,7 +248,7 @@ export interface RefundRequest {
   /** This refund carries out the reviewed settlement of the booking: it returns the fee that review approved. */
   readonly reviewed?: true;
   /** No person is asking (rentBuddyRequestSweeper.ts): nothing is sent while a person has to decide about one that failed. */
-  readonly worker?: true;
+  readonly worker?: true; /** Whoever asked for this refund first has left. It goes on in their role and with their party, as its record has them. */ readonly inNameOf?: Pick<RefundRecord, "requestedByRole" | "requestedByPartyId">;
 }
 
 const READ_FAILED = refusal(503, "degraded_unavailable", "We couldn't load this booking's payment. Nothing was refunded. Please try again.");
@@ -450,7 +450,7 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
   if (!b.value) return refusal(404, "not_found", "Booking not found.");
   const booking = b.value;
   const role: RefundActorRole | null = req.actorIsAdmin
-    ? "admin"
+    ? "admin" : req.inNameOf ? req.inNameOf.requestedByRole
     : booking.travelerId === req.actorUserId ? "traveler"
     : booking.buddyUserId === req.actorUserId ? "buddy"
     : null;
@@ -471,8 +471,8 @@ export async function requestBookingRefund(deps: PaymentSliceDeps, req: RefundRe
   if (!ps.ok) return READ_FAILED;
   // Who asked is recorded by ROLE and, for a traveller or a buddy, by their
   // payment party — never by profile id (OD-PAY-8). Support is recorded as a role.
-  let requesterParty: string | null = null;
-  if (role !== "admin") {
+  let requesterParty: string | null = req.inNameOf?.requestedByPartyId ?? null;
+  if (role !== "admin" && !req.inNameOf) {
     const p = await deps.store.partyForProfile(req.actorUserId);
     if (!p.ok) return READ_FAILED;
     requesterParty = p.value;
@@ -623,8 +623,8 @@ async function refundCharge(deps: PaymentSliceDeps, req: RefundRequest, { bookin
   if (!full && req.amountMinor! > left) return moreThanLeft(left);
   // Support may decide this in place of a refund that failed, and the traveller may have the money of that one by bank transfer.
   // So it is said once, before anything is recorded or sent. A reviewed settlement cannot answer that: Finance ends the failed one first.
-  const has = prior.value.filter((r) => ended(r) && (r.hadTwiceMinor ?? 0) > 0), hadMinor = has.reduce((sum, r) => sum + r.hadTwiceMinor!, 0);
-  if (req.trigger === "support_decision" && hadMinor > 0 && req.alreadyHasMinor !== hadMinor) return alreadyHas(has.map((r) => r.id), hadMinor, left, captured.amount.currency);
+  const hadMinor = alreadyHasMinor(prior.value);
+  if (req.trigger === "support_decision" && hadMinor > 0 && req.alreadyHasMinor !== hadMinor) return alreadyHas(failedAndHad(prior.value).map((r) => r.id), hadMinor, left, captured.amount.currency);
   if (req.worker && undecidedFailures(captured, prior.value).length > 0) return UNDECIDED;
   const anew = refundedAnew(prior.value, idempotencyKey);
   if (anew) return anew;

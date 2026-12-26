@@ -1,7 +1,7 @@
 import { Router } from "express";
 import type { Response } from "express";
 import { auditServedResurfacing } from "../services/highlights/resurfacingSuppressionAudit.js";
-import { requireUser, sendError, resolveAccountRestriction } from "../lib/http"; import { isCurrentCrew } from "../lib/tripRetainedRecordGuard.js";
+import { requireUser, sendError } from "../lib/http";
 import { getServiceClient } from "../lib/supabase"; import { isExcluded, readBlockExclusions, readPairExclusion, readBlockDirections } from "../lib/exclusionSet.js";
 import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEngine.js";
 import {
@@ -44,7 +44,7 @@ import {
   readProjectionInputs,
   filterProjectable,
   consentEnforcement,
-} from "../services/highlights/highlightPublicProjection.js"; import { decideHighlightRecords, sharesAcceptedTrip, type HighlightViewRefusal, type HighlightViewVerdict } from "../services/highlights/highlightViewAccess.js"; // the decision lib/mediaAccess.ts shares; on this line so no line above the moved code moves
+} from "../services/highlights/highlightPublicProjection.js";
 import { probeHighlightObject } from "../services/highlights/highlightSchemaAvailability.js";
 import {
   HIGHLIGHT_LIFETIME_CLASSES,
@@ -75,7 +75,7 @@ import {
   type CommandOutcome,
 } from "../services/memory/MemoryDomainService.js";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity";
-import { z } from "zod";
+import { z } from "zod"; import { withoutPlaceWhileThere } from "../lib/delayedPosting.js";
 import { postMediaStorageRef } from '../lib/media/postMediaModerationHold.js'; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { presentPosters, storagePresence } from '../lib/media/storageBackedPostMedia.js';
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -391,9 +391,111 @@ function gateEngagement(
   return false;
 }
 
+/* ============================================================================
+ * Trip membership — the definition of record, not a local approximation.
+ *
+ * Every trip_only read on this surface used to compute "shares a trip" as
+ *
+ *     trip_members WHERE role IN ('owner','member')      -- and nothing else
+ *
+ * on BOTH sides of the join. That is not what the API means by a trip member.
+ * lib/http.ts requireTripMember (the definition of record, http.ts:430-478)
+ * accepts a viewer when a trip_members row exists with
+ *     role IN ('owner','co_host','member','viewer')
+ *     AND (status IS NULL OR status = 'accepted')
+ * and, when NO row exists, when trips.owner_id is the viewer. trip_members
+ * encodes "pending" in TWO columns — the legacy role='invited' and the current
+ * status='invited' — so a predicate reading only one of them is defective.
+ *
+ * The old predicate therefore ran wrong in both directions at once:
+ *   FAIL-OPEN   role='member', status='invited' (a PENDING invitee) and
+ *               role='member', status='removed' (REMOVED from the trip) both
+ *               passed, so they read the trip_only highlights of everyone on a
+ *               trip they had not joined or had been removed from.
+ *   FAIL-CLOSED co_host and viewer are accepted crew everywhere else and were
+ *               omitted; a trip owner holding no trip_members row was omitted.
+ *
+ * Migration 2337 measured the same defect in the RLS policy behind this table
+ * (highlights_select_active) and built authz.shares_accepted_trip(uuid) for it;
+ * migration 2530 applies it. This is the app-side half of that fix, and it is
+ * the ONLY place on this surface that decides trip membership.
+ *
+ * FAIL CLOSED. supabase-js RESOLVES on a database error, so an unchecked
+ * `.data` reads as an empty result. Every read here checks `.error` and
+ * returns { ok: false }; callers then withhold every trip_only highlight rather
+ * than serving one on the strength of a lookup that did not happen. That is the
+ * same answer a genuine "not shared" produces, so the response shape is
+ * unchanged — only the log line distinguishes them.
+ * ============================================================================ */
+const ACCEPTED_TRIP_ROLES = new Set(["owner", "co_host", "member", "viewer"]);
+
+function isAcceptedMembershipRow(r: { role?: string | null; status?: string | null }): boolean {
+  if (!r.role || !ACCEPTED_TRIP_ROLES.has(r.role)) return false;
+  return r.status == null || r.status === "accepted";
+}
+
+type SharesTripResult =
+  | { ok: true; shared: Set<string> }
+  | { ok: false; error: unknown };
+
 /**
- * The accepted crew of one trip, by the rule of sharesAcceptedTrip
- * (services/highlights/highlightViewAccess.ts): accepted rows plus the
+ * Which of `ownerIds` are accepted crew of a trip that `viewerId` is ALSO
+ * accepted crew of, by requireTripMember's rule applied to BOTH people.
+ * Four reads, each `.error`-checked: the viewer's membership rows and owned
+ * trips (to derive the viewer's accepted trips, owner fallback included), then
+ * the owners' rows and ownerships on exactly those trips.
+ */
+async function sharesAcceptedTrip(
+  sc: SupabaseClient,
+  viewerId: string,
+  ownerIds: string[],
+): Promise<SharesTripResult> {
+  const shared = new Set<string>();
+  const others = [...new Set(ownerIds.filter((id) => id && id !== viewerId))];
+  if (others.length === 0) return { ok: true, shared };
+
+  const [viewerRows, viewerOwned] = await Promise.all([
+    sc.from("trip_members").select("trip_id, role, status").eq("user_id", viewerId),
+    sc.from("trips").select("id").eq("owner_id", viewerId),
+  ]);
+  if (viewerRows.error) return { ok: false, error: viewerRows.error };
+  if (viewerOwned.error) return { ok: false, error: viewerOwned.error };
+
+  // requireTripMember consults the row when one exists and falls back to
+  // trips.owner_id ONLY when none does — an owner whose own row says
+  // status='removed' is denied. Same shape here.
+  const viewerRowTrips = new Set<string>();
+  const viewerTrips = new Set<string>();
+  for (const r of (viewerRows.data ?? []) as any[]) {
+    viewerRowTrips.add(r.trip_id as string);
+    if (isAcceptedMembershipRow(r)) viewerTrips.add(r.trip_id as string);
+  }
+  for (const t of (viewerOwned.data ?? []) as any[]) {
+    if (!viewerRowTrips.has(t.id as string)) viewerTrips.add(t.id as string);
+  }
+  if (viewerTrips.size === 0) return { ok: true, shared };
+  const tripIds = [...viewerTrips];
+
+  const [ownerRows, ownerOwned] = await Promise.all([
+    sc.from("trip_members").select("trip_id, user_id, role, status").in("trip_id", tripIds).in("user_id", others),
+    sc.from("trips").select("id, owner_id").in("id", tripIds).in("owner_id", others),
+  ]);
+  if (ownerRows.error) return { ok: false, error: ownerRows.error };
+  if (ownerOwned.error) return { ok: false, error: ownerOwned.error };
+
+  const ownerRowKeys = new Set<string>();
+  for (const r of (ownerRows.data ?? []) as any[]) {
+    ownerRowKeys.add(`${r.trip_id}:${r.user_id}`);
+    if (isAcceptedMembershipRow(r)) shared.add(r.user_id as string);
+  }
+  for (const t of (ownerOwned.data ?? []) as any[]) {
+    if (!ownerRowKeys.has(`${t.id}:${t.owner_id}`)) shared.add(t.owner_id as string);
+  }
+  return { ok: true, shared };
+}
+
+/**
+ * The accepted crew of one trip, by the same rule: accepted rows plus the
  * trips.owner_id fallback when the owner holds no row. Used only to scope the
  * `?tripId=` filter on /highlights/active; the per-highlight permission check
  * still runs on top of it.
@@ -403,7 +505,7 @@ async function acceptedMemberIdsOfTrip(
   tripId: string,
 ): Promise<{ ok: true; ids: Set<string> } | { ok: false; error: unknown }> {
   const [rows, trip] = await Promise.all([
-    sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId),
+    sc.from("trip_members").select("user_id, role, status").eq("trip_id", tripId),
     sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
   ]);
   if (rows.error) return { ok: false, error: rows.error };
@@ -412,7 +514,7 @@ async function acceptedMemberIdsOfTrip(
   const rowUsers = new Set<string>();
   for (const r of (rows.data ?? []) as any[]) {
     rowUsers.add(r.user_id as string);
-    if (isCurrentCrew(r)) ids.add(r.user_id as string);
+    if (isAcceptedMembershipRow(r)) ids.add(r.user_id as string);
   }
   const ownerId = (trip.data as any)?.owner_id as string | null | undefined;
   if (ownerId && !rowUsers.has(ownerId)) ids.add(ownerId);
@@ -462,6 +564,19 @@ async function resolveViewAccess(
  * callers that render a state rather than a 404 (the share card distinguishes
  * "blocked" from "could not check"); `code` and `message` are unchanged.
  */
+export type HighlightViewRefusal =
+  | "unreadable"          // the highlights row could not be read
+  | "missing"             // no such row
+  | "blocks_unreadable"   // the two-way blocks read failed — withheld
+  | "blocked"             // a block in either direction
+  | "invisible"           // canViewHighlight: inactive, or visibility not met
+  | "membership_unreadable" | "projection_unreadable" | OwnerRefusal // the last: the owner's account
+  | "withheld";           // a §10/§11 owner decision refuses public_projection
+
+export type HighlightViewVerdict =
+  | { ok: true; h: HighlightRecord; policies?: ProjectionPolicyRead }
+  | { ok: false; code: "db_error" | "not_found"; message: string; reason: HighlightViewRefusal };
+
 export async function decideHighlightViewAccess(
   sc: SupabaseClient,
   viewerId: string,
@@ -556,17 +671,17 @@ async function decideHighlightRecordAccess(
 
   if (!canViewHighlight(viewerId, record, { viewerFollowsOwner, sharesTrip })) return notFound("invisible");
 
-  // §10/§11 — the owner's stored decisions about OTHER people. Every route
-  // behind this gate (view, like, unlike, reply, report) is `public_projection`:
-  // the viewer came to a specific Highlight. Until 2026-09-18 none of it was
-  // consulted here, so KEEP_PRIVATE_FOREVER — which CONTROL_EFFECTS declares to
-  // suppress `public_projection` and highlightRevocation.ts promises the owner
-  // reaches it — held on the two feeds and on nothing a viewer could navigate
-  // to. Same answer as every other refusal above: not_found, so a control is
-  // indistinguishable from an absence. The owner is never refused their own
-  // record (see highlightPublicProjection.ts).
+  // The owner's account, and then §10/§11, the owner's stored decisions about
+  // OTHER people: every route behind this gate is `public_projection`, the viewer
+  // came to a specific Highlight. The account answers FIRST, so `withheld`, which
+  // the share card asks again for itself, never stands for a closed account.
+  // Same answer as every refusal above: not_found, indistinguishable from an
+  // absence. The owner is never refused their own record.
   if (viewerId !== ownerId) {
-    const inputs = await readProjectionInputs(sc, [ownerId], [highlightId]);
+    const [owners, inputs] = await Promise.all([
+      refusedOwners(sc, viewerId, [ownerId], log, "resolveViewAccess"), readProjectionInputs(sc, [ownerId], [highlightId])]);
+    const closed = owners.get(ownerId);
+    if (closed) return notFound(closed);
     if (strictReads && (inputs.controls.state === "unreadable" || inputs.policies.state === "unreadable")) return notFound("projection_unreadable");
     const projectable = filterProjectable([record], viewerId, "public_projection", inputs, log, "resolveViewAccess");
     if (projectable.length === 0) return notFound("withheld");
@@ -583,13 +698,10 @@ async function decideHighlightRecordAccess(
  * Highlight — a highlights read, two blocks reads, maybe a circle or trip
  * read and two §10/§11 reads, each awaited in turn, for up to a hundred rows
  * (census-highlights-memories §AE, verifier F5). This is the same ladder, rung
- * for rung, over the whole page: one highlights read here, and in
- * `decideHighlightRecords` (services/highlights/highlightViewAccess.ts) one
- * two-direction blocks read over the owner set, one circle read and one trip read
- * for the owners that need them, one §10/§11 read. The picture or video of a
- * highlight opens by that same function (lib/mediaAccess.ts, 3e).
- * `collectionsPreviewPrivacy.test.ts` holds it to the single verdict row by row
- * (§11/§10, trip_only, unreadable circle included).
+ * for rung, over the whole page: one highlights read, one two-direction blocks
+ * read over the owner set, one circle and one trip read for the owners that need
+ * them, one of the owners' accounts, one §10/§11. `collectionsPreviewPrivacy.test.ts`
+ * holds it to the single verdict row by row (accounts and unreadable reads included).
  *
  * A failed read refuses only the rows it decides: an unreadable highlights read
  * answers `unreadable` for every id, an unreadable blocks read `blocks_unreadable`
@@ -620,7 +732,70 @@ export async function decideHighlightViewAccessMany(
   for (const r of (rows ?? []) as HighlightRecord[]) byId.set(r.id, r);
   for (const id of ids) if (!byId.has(id)) out.set(id, notFound("missing"));
 
-  for (const [id, verdict] of await decideHighlightRecords(sc, viewerId, [...byId.values()], log)) out.set(id, verdict);
+  const records = [...byId.values()];
+  const others = [...new Set(records.map((r) => r.owner_id).filter((o) => o !== viewerId))];
+
+  // Blocks, both directions, ONE request each way over the owner set.
+  let blocksUnreadable = false;
+  const blocked = new Set<string>();
+  if (others.length > 0) {
+    // census-telegraph T220: the shared reader — the same two `.in()` reads
+    // over the owner set (chunked at BLOCK_AMONG_CHUNK); every failure is
+    // `ok: false`, where a thrown read used to escape the batch.
+    const read = await readBlockExclusions(sc, viewerId, { among: others });
+    if (!read.ok) {
+      blocksUnreadable = true;
+    } else {
+      // every counter-party of a block row between the viewer and these owners
+      for (const id of read.ids) blocked.add(id);
+    }
+  }
+
+  const circleOwners = [...new Set(records.filter((r) => r.owner_id !== viewerId && r.visibility === "circle_only").map((r) => r.owner_id))];
+  const tripOwners = [...new Set(records.filter((r) => r.owner_id !== viewerId && r.visibility === "trip_only").map((r) => r.owner_id))];
+  const circleMembers = new Set<string>();
+  let shared = new Set<string>();
+  const [circleRows, shares] = await Promise.all([
+    circleOwners.length > 0 && !blocksUnreadable
+      ? sc.from("circle_memberships").select("user_id").eq("other_id", viewerId).in("user_id", circleOwners)
+      : Promise.resolve(null),
+    tripOwners.length > 0 && !blocksUnreadable ? sharesAcceptedTrip(sc, viewerId, tripOwners) : Promise.resolve(null),
+  ]);
+  if (circleRows && circleRows.error) {
+    log?.error({ err: circleRows.error }, "highlights: circle membership lookup failed — withholding circle_only highlights");
+  } else if (circleRows) {
+    for (const r of (circleRows.data ?? []) as Array<{ user_id: string }>) circleMembers.add(r.user_id);
+  }
+  if (shares) {
+    if (shares.ok) shared = shares.shared;
+    else log?.error({ err: shares.error }, "highlights: trip membership lookup failed — withholding trip_only highlights");
+  }
+
+  const visibleToViewer: HighlightRecord[] = [];
+  for (const r of records) {
+    const mine = r.owner_id === viewerId;
+    if (!mine && blocksUnreadable) { out.set(r.id, notFound("blocks_unreadable")); continue; }
+    if (!mine && blocked.has(r.owner_id)) { out.set(r.id, notFound("blocked")); continue; }
+    const ok = canViewHighlight(viewerId, r, {
+      viewerFollowsOwner: mine || circleMembers.has(r.owner_id),
+      sharesTrip: mine || shared.has(r.owner_id),
+    });
+    if (!ok) { out.set(r.id, notFound("invisible")); continue; }
+    if (mine) { out.set(r.id, { ok: true, h: r }); continue; }
+    visibleToViewer.push(r);
+  }
+
+  if (visibleToViewer.length > 0) {
+    const ownerIds = [...new Set(visibleToViewer.map((r) => r.owner_id))];
+    const [owners, inputs] = await Promise.all([
+      refusedOwners(sc, viewerId, ownerIds, log, "decideHighlightViewAccessMany"),
+      readProjectionInputs(sc, ownerIds, visibleToViewer.map((r) => r.id)),
+    ]);
+    const projectable = new Set(
+      filterProjectable(visibleToViewer, viewerId, "public_projection", inputs, log, "decideHighlightViewAccessMany").map((r) => r.id),
+    );
+    for (const r of visibleToViewer) out.set(r.id, owners.has(r.owner_id) ? notFound(owners.get(r.owner_id)!) : projectable.has(r.id) ? { ok: true, h: r } : notFound("withheld"));
+  }
   return out;
 }
 
@@ -689,7 +864,7 @@ const createHighlightSchema = z.object({
   caption: z.string().max(500).nullable().optional(),
   locationName: z.string().max(200).nullable().optional(),
   locationCity: z.string().max(100).nullable().optional(),
-  locationCountry: z.string().max(100).nullable().optional(),
+  locationCountry: z.string().max(100).nullable().optional(), showPlaceNow: z.boolean().optional(), // lib/delayedPosting
   visibility: z
     .enum(["public", "travelers_nearby", "circle_only", "trip_only", "private"])
     .default("public"),
@@ -740,7 +915,7 @@ router.post("/highlights", async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload");
     return;
   }
-  const d = parsed.data; if (namesAnotherPersonsFile(d.mediaUrl, user.id) || namesAnotherPersonsFile(d.mediaThumbnailUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // before any write
+  const d = await withoutPlaceWhileThere(getServiceClient() ?? client, user.id, parsed.data); if (namesAnotherPersonsFile(d.mediaUrl, user.id) || namesAnotherPersonsFile(d.mediaThumbnailUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } // before any write
 
   // Reject video highlights longer than 10 seconds, or with missing duration
   if (d.mediaType.startsWith("video/")) {
@@ -1101,10 +1276,10 @@ router.get("/users/:userId/highlights", async (req, res) => {
     sharesTrip = true;
   }
 
-  // Filter by permission
-  const permitted = highlights.filter((h) =>
+  // Filter by permission, then by the owner's account
+  const permitted = await withoutRefusedOwners(getServiceClient(), user.id, highlights.filter((h) =>
     canViewHighlight(user.id, h as any, { viewerFollowsOwner, sharesTrip }),
-  );
+  ), req.log, "GET /users/:userId/highlights");
 
   // §10/§11 — the owner's stored decisions about OTHER people. A profile
   // visit is `public_projection`: nothing was resurfaced, the viewer came
@@ -1328,12 +1503,12 @@ router.get("/highlights/active", async (req, res) => {
   // survivable and exactly why it was dangerous: change the query and the two
   // silently disagree. canViewHighlight re-checks expiry, deletion and (new)
   // archive itself, so the guarantee no longer depends on the SELECT.
-  const permitted = unblocked.filter((h: any) =>
+  const permitted = await withoutRefusedOwners(sc, user.id, (unblocked as any[]).filter((h) =>
     canViewHighlight(user.id, h as HighlightRecord, {
       viewerFollowsOwner: followingSet.has(h.owner_id as string),
       sharesTrip: sharesTripSet.has(h.owner_id as string),
     }),
-  );
+  ), req.log, "GET /highlights/active");
 
   /* ------------------------------------------------------------------------
    * §12 RANKING — and this is the caller census H99 and H101 say the model
@@ -2911,12 +3086,12 @@ router.get("/highlights/following-feed", async (req, res) => {
   // gate both showed it. Reconciled onto canViewHighlight — the majority
   // behaviour, and one that can leak nothing, since the subject is the viewer's
   // own row. Private highlights stay out via the `.neq` on the query above.
-  const permitted = allHighlights.filter((h) =>
+  const permitted = await withoutRefusedOwners(sc, user.id, allHighlights.filter((h) =>
     canViewHighlight(user.id, h as HighlightRecord, {
       viewerFollowsOwner: circleApprovedSet.has(h.owner_id as string),
       sharesTrip: sharesTripSet.has(h.owner_id as string),
     }),
-  );
+  ), req.log, "GET /highlights/following-feed");
   // 5b. §11 resurfacing controls, BEFORE the page is cut.
   //
   // Order matters: suppressing after slicing would leave the page short by
@@ -3065,6 +3240,7 @@ router.get("/highlights/:id/actions", asyncHandler(async (req: Request, res: Res
 import { asyncHandler } from "../lib/asyncHandler.js";
 import type { Request } from "express";
 import { buildHighlightActionMenu } from "../services/highlights/highlightActions.js";
+import { refusedOwners, withoutRefusedOwners, type OwnerRefusal } from "../lib/contentOwnerAccounts.js";
 
 // Keep after all /highlights/<static> routes: a saved ID grants no read access.
 router.get("/highlights/:id", asyncHandler(async (req: Request, res: Response) => {
@@ -3083,16 +3259,14 @@ router.get("/highlights/:id", asyncHandler(async (req: Request, res: Response) =
   if (read.error) { unavailable(); return; }
   if (!read.data) { sendError(res, "not_found", "Highlight unavailable"); return; }
   const row = read.data as any;
-  const access = await decideHighlightRecordAccess(sc, auth.user.id, row, req.log, true);
+  // The file behind this highlight asks the same question (lib/mediaAccess.ts, 3e): the
+  // record's own gate, then the account of its owner. A question that could not be
+  // answered is not "there is no such highlight", so the two answers stay apart.
+  const access = await decideHighlightOpens(sc, auth.user.id, row, req.log, true);
   if (!access.ok) {
-    if (["unreadable", "blocks_unreadable", "membership_unreadable", "projection_unreadable"].includes(access.reason)) unavailable();
+    if (["unreadable", "blocks_unreadable", "membership_unreadable", "projection_unreadable", "owner_unreadable"].includes(access.reason)) unavailable();
     else sendError(res, "not_found", "Highlight unavailable");
     return;
-  }
-  const restriction = await resolveAccountRestriction(sc, row.owner_id);
-  if (restriction.state !== "ok") { unavailable(); return; }
-  if (restriction.accountStatus !== "active" || restriction.restriction.kind !== "none") {
-    sendError(res, "not_found", "Highlight unavailable"); return;
   }
   const [profile, views, likes, viewed, liked, policies] = await Promise.all([
     sc.from("profiles").select("id,handle,name,avatar_url").eq("id", row.owner_id).maybeSingle(),
@@ -3131,4 +3305,19 @@ async function repliesInExistingChat(sc: SupabaseClient, viewerId: string, owner
     log.error({ err }, "highlight reply: the permissions could not be read; the refusal stands");
     return false;
   }
+}
+
+/**
+ * May this person open the highlight itself: its page, and the photo or video
+ * behind it (lib/mediaAccess.ts, 3e)?
+ *
+ * One rule for both, the record's own gate. It also asks for the account of the
+ * owner: what somebody published who is now banned, suspended, deactivated or on
+ * the way out is not opened, and neither is it when that cannot be read.
+ */
+export async function decideHighlightOpens(
+  sc: SupabaseClient, viewerId: string, record: HighlightRecord,
+  log?: { error: (obj: unknown, msg: string) => void }, strictReads = false,
+): Promise<HighlightViewVerdict> {
+  return decideHighlightRecordAccess(sc, viewerId, record, log, strictReads);
 }

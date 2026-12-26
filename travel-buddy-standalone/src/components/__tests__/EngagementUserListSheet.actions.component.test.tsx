@@ -16,6 +16,7 @@
  *  - the named close button and the system back gesture only close the sheet.
  */
 import React from 'react';
+import { Alert } from 'react-native';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
@@ -177,12 +178,14 @@ describe('EngagementUserListSheet — separate Profile and Follow actions', () =
   });
 
   it('restores the previous state after a refused follow or unfollow', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     mockFollow.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'network' });
     await open();
     await fireEvent.press(screen.getByRole('button', { name: 'Follow Sam Rivera back' }));
     await waitFor(() => expect(samFollow().props.accessibilityState).toMatchObject({ busy: false, disabled: false }));
     expect(samFollow().props.accessibilityLabel).toBe('Follow Sam Rivera back');
     expect(screen.getByText('Follow back')).toBeTruthy();
+    expect(alert.mock.calls.map((call) => call[0])).toEqual(['Could not follow this person']);
 
     // After a refusal the control works again (followUser reports failures; it does not throw).
     mockFollow.mockResolvedValueOnce({ ok: true, data: { following: true } });
@@ -199,6 +202,8 @@ describe('EngagementUserListSheet — separate Profile and Follow actions', () =
     expect(screen.getByRole('button', { name: 'Unfollow @leetravels' }).props.accessibilityState).toMatchObject({ busy: false });
     expect(mockUnfollow).toHaveBeenCalledWith('synthetic-user-lee');
     expect(mockPush).not.toHaveBeenCalled();
+    expect(alert.mock.calls.map((call) => call[0])).toEqual(['Could not follow this person', 'Could not unfollow this person']);
+    alert.mockRestore();
   });
 
   it('the named close button and the back gesture only close the sheet', async () => {

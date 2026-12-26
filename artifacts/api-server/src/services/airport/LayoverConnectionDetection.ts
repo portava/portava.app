@@ -280,16 +280,16 @@ export interface TripConnectionView extends DetectedConnection {
 }
 
 export type DetectFromTripResult =
-  | { ok: true; connections: TripConnectionView[]; degradedReasons: string[] }
+  | { ok: true; connections: TripConnectionView[]; degradedReasons: string[]; /** The trip's flights they were found in, so that a caller does not read them again. */ segments: FlightSegment[] }
   | { ok: false; reason: "segments_unreadable" | "sessions_unreadable"; message: string };
 
 /** §18 detectFromTrip: the trip's connections, each with its risk and the traveller's session for it. */
 export async function detectFromTrip(db: SupabaseClient, userId: string, tripId: string): Promise<DetectFromTripResult> {
   const read = await readTripFlightSegments(db, tripId);
   if (!read.ok) return { ok: false, reason: "segments_unreadable", message: read.message };
-  const connections = detectConnections(read.segments);
   const sessions = await readLiveConnectionSessions(db, userId, read.segments.map((s) => s.id));
   if (!sessions.ok) return { ok: false, reason: "sessions_unreadable", message: sessions.message };
+  const connections = tripConnections(read.segments, sessions.connections);
   const cache = new Map<string, AirportRead>();
   const degraded = new Set<string>();
   const out: TripConnectionView[] = [];
@@ -319,15 +319,44 @@ export async function detectFromTrip(db: SupabaseClient, userId: string, tripId:
           basis: { arrival: c.arrival.basis, departure: c.departure.basis }, reasons: [hub.ok ? "connection_airport_unknown" : "airport_profiles_unreadable"] };
     out.push({ ...c, missedConnection, facts, session: session ? { sessionId: session.sessionId, status: session.status, state: session.state } : null });
   }
-  return { ok: true, connections: out, degradedReasons: [...degraded] };
+  return { ok: true, connections: out, degradedReasons: [...degraded], segments: read.segments };
+}
+
+/**
+ * The connections of a trip in which flights can be cancelled. PURE.
+ *
+ * `detectConnections` pairs flights that follow each other, and a cancelled one
+ * still stands in the itinerary: the flight before it is paired with it, and the
+ * flight the traveller was rebooked on is paired with nothing. So the trip is
+ * looked at twice. As it is entered, which keeps the connection that says a
+ * flight is cancelled; and without its cancelled flights, which finds the one
+ * the traveller is on now. `held` are the pairs their own live layovers are on:
+ * after a second cancellation neither look finds that one, and a layover must
+ * not stand on a connection its trip does not show. Each pair once, in the order
+ * the layovers begin by the schedule, and of two from the same flight the one
+ * that ends first.
+ */
+export function tripConnections(
+  segments: readonly FlightSegment[],
+  held: ReadonlyArray<Pick<SessionConnection, "arrivalSegmentId" | "departureSegmentId">> = [],
+): DetectedConnection[] {
+  const looks = [segments, segments.filter((s) => s.status !== "cancelled"), ...held.map((h) => segments.filter((s) => s.id === h.arrivalSegmentId || s.id === h.departureSegmentId))];
+  const byKey = new Map(looks.flatMap(detectConnections).map((c) => [c.key, c] as const));
+  const ms = (scheduled: string | null, known: string | null): number => {
+    const t = Date.parse(scheduled ?? known ?? "");
+    return Number.isFinite(t) ? t : Number.POSITIVE_INFINITY; // a time nobody knows: last
+  };
+  const begins = (c: DetectedConnection): number => ms(c.arrivalSegment.scheduledArrivalAt, c.arrival.at);
+  const ends = (c: DetectedConnection): number => ms(c.departureSegment.scheduledDepartureAt, c.departure.at);
+  const order = (a: number, b: number): number => (a === b ? 0 : a < b ? -1 : 1);
+  return [...byKey.values()].sort((a, b) => order(begins(a), begins(b)) || order(ends(a), ends(b)) || a.key.localeCompare(b.key));
 }
 
 export type StartConnectionRefusal =
-  | "segments_unreadable" | "not_a_connection" | "undetermined" | "airport_unknown" | "airport_unreadable"
-  | "already_departed" | "connection_missed" | "window_too_long" | "write_failed";
+  | "segments_unreadable" | "airport_unknown" | "airport_unreadable" | "trip_unreadable" | "trip_gone" | "write_failed" | LinkRefusal;
 
 export type StartConnectionResult =
-  | { ok: true; session: LayoverSession; existed: boolean; connection: TripConnectionView | DetectedConnection; facts: ConnectionFacts }
+  | { ok: true; session: LayoverSession; existed: boolean; connection: TripConnectionView | DetectedConnection; facts: ConnectionFacts; /** The connection's airport, for the caller that puts the layover in the trip's plan. */ airport: AirportProfile }
   | { ok: false; reason: StartConnectionRefusal; message: string; unknowns?: string[] };
 
 const REFUSE = (reason: StartConnectionRefusal, message: string, unknowns?: string[]): StartConnectionResult => ({ ok: false, reason, message, ...(unknowns ? { unknowns } : {}) });
@@ -347,7 +376,7 @@ export async function startConnectionSession(
   if (!pair.ok) return REFUSE("segments_unreadable", "This trip's flights could not be loaded. Please try again.");
   const inTrip = pair.segments.filter((s) => s.tripId === args.tripId);
   const c = detectConnections(inTrip).find((x) => x.arrivalSegment.id === args.arrivalSegmentId && x.departureSegment.id === args.departureSegmentId);
-  if (!c) return REFUSE("not_a_connection", "These two flights are not a connection: the first must land where the second leaves, within 24 hours.");
+  if (!c) return REFUSE("not_a_connection", notAConnection(inTrip));
   if (c.status !== "detected") return REFUSE("undetermined", "A time on one of these flights is unknown. Add it to the flight first.", c.unknowns);
 
   const existing = await readLiveSessionForConnection(db, args.userId, args.arrivalSegmentId, args.departureSegmentId);
@@ -364,13 +393,20 @@ export async function startConnectionSession(
     connection: hub.airport.countryCode ?? null,
     destination: destination.ok ? destination.airport?.countryCode ?? null : null,
   });
-  if (existing.session) return { ok: true, session: existing.session, existed: true, connection: c, facts };
+  if (existing.session) return { ok: true, session: existing.session, existed: true, connection: c, facts, airport: hub.airport };
 
-  const arrivalMs = Date.parse(c.arrival.at!);
-  const departureMs = Date.parse(c.departure.at!);
-  if (departureMs <= args.nowMs) return REFUSE("already_departed", "The onward flight of this connection has already left.");
-  if (departureMs <= arrivalMs) return REFUSE("connection_missed", "On the latest times, the first flight lands after the second one leaves.");
-  if (departureMs - arrivalMs > 48 * 3_600_000) return REFUSE("window_too_long", "A layover window cannot exceed 48 hours.");
+  // A new layover is refused what linking one to these flights is refused (POST /airport/sessions/:id/journey), in the same words.
+  const { data: trip, error: tripError } = await db.from("trips").select("status").eq("id", args.tripId).maybeSingle();
+  if (tripError) {
+    logger.warn({ err: tripError, tripId: args.tripId }, "whether this trip still exists could not be read: no layover is started on it");
+    return REFUSE("trip_unreadable", "Your trip could not be checked just now. Please try again.");
+  }
+  if (!trip || isDeletedTrip(trip.status)) return REFUSE("trip_gone", TRIP_GONE);
+  const link = proposeLink({
+    session: { arrivalTime: c.arrival.at!, departureTime: c.departure.at!, boardingTime: null },
+    iata: c.airport, arrival: c.arrivalSegment, departure: c.departureSegment, nowMs: args.nowMs,
+  });
+  if (!link.ok) return REFUSE(link.reason, link.message, link.unknowns);
 
   let airport = hub.airport;
   if (!airport.id) {
@@ -381,8 +417,8 @@ export async function startConnectionSession(
     userId: args.userId,
     airportId: airport.id ?? null,
     tripId: args.tripId,
-    arrivalTime: new Date(arrivalMs).toISOString(),
-    departureTime: new Date(departureMs).toISOString(),
+    arrivalTime: link.arrivalTime,
+    departureTime: link.departureTime,
     boardingTime: null,
     flightType: facts.flightType,
     immigrationRequired: facts.immigrationRequired,
@@ -396,9 +432,103 @@ export async function startConnectionSession(
   if (!created.ok || !created.session) {
     // A concurrent tap may have won the unique pair; its session is the answer.
     const again = await readLiveSessionForConnection(db, args.userId, args.arrivalSegmentId, args.departureSegmentId);
-    if (again.ok && again.session) return { ok: true, session: again.session, existed: true, connection: c, facts };
+    if (again.ok && again.session) return { ok: true, session: again.session, existed: true, connection: c, facts, airport };
     logger.warn({ tripId: args.tripId, reason: created.ok ? "no row" : created.message }, "connection session insert failed");
     return REFUSE("write_failed", "Your layover could not be started. Please try again.");
   }
-  return { ok: true, session: created.session, existed: false, connection: c, facts };
+  return { ok: true, session: created.session, existed: false, connection: c, facts, airport };
+}
+
+// ── what a layover may be linked to ──────────────────────────────────────────
+// One rule for starting a layover from a connection (above), for linking one that
+// exists, and for suggesting flights to it (LayoverJourney.ts).
+
+/** A deleted trip keeps its row, as `archived` (DELETE /trips/:tripId): it has left everybody's lists. */
+export const isDeletedTrip = (status: unknown): boolean => status === "archived";
+export const TRIP_GONE = "That trip was deleted, so this layover cannot be linked to it.";
+
+export type LinkRefusal =
+  | "wrong_airport" | "flight_cancelled" | "not_a_connection" | "undetermined"
+  | "already_departed" | "connection_missed" | "window_too_long";
+
+export type LinkProposal =
+  | { ok: true; connectionType: LayoverConnectionType | null; arrivalTime: string; departureTime: string; boardingTime: string | null }
+  | { ok: false; reason: LinkRefusal; message: string; unknowns?: string[] };
+
+export interface LinkInput {
+  session: Pick<LayoverSession, "arrivalTime" | "departureTime" | "boardingTime">;
+  /** The airport the layover is at. */
+  iata: string;
+  arrival: FlightSegment | null;
+  departure: FlightSegment | null;
+  nowMs: number;
+}
+
+const MAX_WINDOW_MS = 48 * 3_600_000;
+const isoInstant = (v: string): string | null => (Number.isFinite(Date.parse(v)) ? new Date(Date.parse(v)).toISOString() : null);
+const nameOf = (f: FlightSegment): string => f.designator ?? "This flight";
+function notAConnection(flights: readonly FlightSegment[]): string {
+  return new Set(flights.map((f) => f.createdBy)).size > 1
+    ? "These two flights were added by two different people, so they are not one traveller's connection."
+    : "These two flights are not a connection: the first must land where the second leaves, within 24 hours.";
+}
+/** A flight that has left: it is not the one this layover waits for. */
+const LEFT: ReadonlySet<string> = new Set(["departed", "landed", "diverted"]);
+
+/**
+ * May a layover at `iata` be linked to these flights, and which times would it
+ * then count with? PURE. Starting, linking and suggesting all go by it, so
+ * nothing is suggested that would be refused, and no door accepts what another
+ * refuses.
+ *
+ * A side with a flight takes the flight's best-known time. A side without one
+ * keeps the time the layover has.
+ */
+export function proposeLink(input: LinkInput): LinkProposal {
+  const { arrival, departure, iata } = input;
+  const refuse = (reason: LinkRefusal, message: string, unknowns?: string[]): LinkProposal =>
+    ({ ok: false, reason, message, ...(unknowns ? { unknowns } : {}) });
+
+  if (arrival && (arrival.arrivalAirport !== iata || arrival.status === "diverted")) {
+    return refuse("wrong_airport", arrival.status === "diverted"
+      ? `${nameOf(arrival)} was diverted, so it does not land at ${iata}.`
+      : `${nameOf(arrival)} lands at ${arrival.arrivalAirport ?? "an airport we do not know"}, and this layover is at ${iata}.`);
+  }
+  if (departure && departure.departureAirport !== iata) {
+    return refuse("wrong_airport", `${nameOf(departure)} leaves from ${departure.departureAirport ?? "an airport we do not know"}, and this layover is at ${iata}.`);
+  }
+  for (const f of [arrival, departure]) {
+    if (f?.status === "cancelled") return refuse("flight_cancelled", `${nameOf(f)} is cancelled, so a layover cannot count on it.`);
+  }
+
+  let connectionType: LayoverConnectionType | null = null;
+  if (arrival && departure) {
+    const pair = detectConnections([arrival, departure]).find((c) => c.arrivalSegment.id === arrival.id && c.departureSegment.id === departure.id);
+    if (!pair) return refuse("not_a_connection", notAConnection([arrival, departure]));
+    if (pair.status !== "detected") return refuse("undetermined", "A time on one of these flights is unknown. Add it to the flight first.", pair.unknowns);
+    connectionType = pair.connectionType;
+  }
+  const arrivalAt = arrival ? bestKnownArrival(arrival).at : isoInstant(input.session.arrivalTime);
+  const departureAt = departure ? bestKnownDeparture(departure).at : isoInstant(input.session.departureTime);
+  if (arrivalAt === null || departureAt === null) {
+    return refuse("undetermined", "A time on this flight is unknown. Add it to the flight first.",
+      [...(arrivalAt === null ? ["inbound_arrival_unknown"] : []), ...(departureAt === null ? ["onward_departure_unknown"] : [])]);
+  }
+
+  const startMs = Date.parse(arrivalAt);
+  const endMs = Date.parse(departureAt);
+  if (endMs <= input.nowMs || (departure && LEFT.has(departure.status))) {
+    return refuse("already_departed", departure ? "The onward flight of this layover has already left." : "This layover is already over.");
+  }
+  if (endMs <= startMs) {
+    return refuse("connection_missed", !departure ? "This flight lands after your layover ends."
+      : !arrival ? "This flight leaves before your layover begins."
+      : "On the latest times, the first flight lands after the second one leaves.");
+  }
+  if (endMs - startMs > MAX_WINDOW_MS) return refuse("window_too_long", "A layover window cannot exceed 48 hours.");
+
+  // A boarding time outside the new window is dropped: the countdown then runs to the departure, which is what the flight says.
+  const boardingMs = input.session.boardingTime ? Date.parse(input.session.boardingTime) : Number.NaN;
+  const boardingTime = boardingMs > startMs && boardingMs <= endMs ? new Date(boardingMs).toISOString() : null;
+  return { ok: true, connectionType, arrivalTime: arrivalAt, departureTime: departureAt, boardingTime };
 }

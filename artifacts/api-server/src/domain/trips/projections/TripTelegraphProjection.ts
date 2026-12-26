@@ -39,7 +39,7 @@ import { liveEnvelope, type TripProjectionEnvelope } from "../contracts/TripProj
 import { ok, unread, type Layer } from "./TripMapProjection.js";
 import { readTripAttention } from "../policies/TripAttentionFilter.js";
 import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { exactly, isUnderWay, type ItemTime } from "../services/PlanItemTime.js"; import { isEndedMembership } from "../invariants/tripMembership.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { exactly, isUnderWay, type ItemTime } from "../services/PlanItemTime.js"; import { isEndedMembership } from "../invariants/tripMembership.js"; import { layoversAmong, storedSpan } from "../policies/layoverInPlan.js"; import { currentLayover } from "../services/TripOperationalPhase.js";
 
 const log = logger.child({ mod: "tripTelegraphProjection" });
 
@@ -99,8 +99,8 @@ const TRIP_COLUMNS = "id, title, destination_city, destination_country, start_da
 /*
  * What is running and what is next go by exact times alone (services/PlanItemTime.ts). An hour that nobody can place,
  * or that is only the digits somebody typed on another clock, makes an item neither of the two; an item that somebody
- * marked as in progress is running whatever its hour says.
- */
+ * marked as in progress is running whatever its hour says. A layover is the exception (policies/layoverInPlan.ts): somebody
+ * else's is neither, and one's own is running exactly while it lasts, before anything else that is under way. */
 
 export const TELEGRAPH_CONTEXT_READING =
   "§1: the trip context a conversation may consume — the trip, the people in THIS conversation who are on it, " +
@@ -166,15 +166,15 @@ export async function buildTripTelegraphProjection(
     log.warn({ err: iErr.message, tripId }, "telegraph context: plan unreadable — refusing");
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" };
   }
-  const shown = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, (items ?? []) as any[]), await planItemAccessFor(sc, tripId, viewerId)); if (!shown) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" }; const plan = shown // census-trips §81
+  const stored = (items ?? []) as any[], layovers = layoversAmong(stored, viewerId); /* asked before anything is withheld */ const ofViewer = stored.filter((p) => layovers.get(String(p.id)) !== false); const shown = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, ofViewer), await planItemAccessFor(sc, tripId, viewerId)); if (!shown) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The plan could not be read" }; const plan = shown // census-trips §81
     .filter((p) => p.status !== "cancelled" && p.status !== "removed")
-    .map((p) => ({ row: p, begins: exactly((p.plan_time as ItemTime).start), item: {
+    .map((p) => ({ row: p, begins: layovers.has(String(p.id)) ? storedSpan(p)?.startMs ?? null : exactly((p.plan_time as ItemTime).start), item: {
       id: String(p.id), title: p.title ?? null, category: p.category ?? null, status: p.status ?? null,
       startsAt: p.starts_at ?? null, endsAt: p.ends_at ?? null, locationName: p.location_name ?? null,
     } as TelegraphPlanItem }));
-  const nowMs = now.getTime();
-  currentPlan = plan.find((p) => p.item.status === "in_progress")?.item
-    ?? plan.find((p) => isUnderWay(p.row, nowMs))?.item
+  const nowMs = now.getTime(), layover = currentLayover(ofViewer, viewerId, nowMs), noLayovers = plan.filter((p) => !layovers.has(p.item.id));
+  currentPlan = plan.find((p) => p.item.id === layover?.id)?.item ?? noLayovers.find((p) => p.item.status === "in_progress")?.item
+    ?? noLayovers.find((p) => isUnderWay(p.row, nowMs))?.item
     ?? null;
   nextPlan = plan
     .filter((p) => p.item.id !== currentPlan?.id)

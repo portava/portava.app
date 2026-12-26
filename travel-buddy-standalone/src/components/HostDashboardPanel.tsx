@@ -11,7 +11,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ScrollView,
   ActivityIndicator, Alert, TextInput,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { X, Check, X as XIcon, UserX, Crown, Shield, Clock, Sparkles } from 'lucide-react-native';
 import {
@@ -24,7 +24,8 @@ import { searchUsers, type TravelerSearchResult } from '../services/follows.ts';
 import { Avatar } from './ui.tsx';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
-import { GenerateHeaderSheet } from './events/GenerateHeaderSheet.tsx'; import { EventAttendancePanel } from './events/EventAttendancePanel.tsx'; import { EventCohostsPanel } from './events/EventCohostsPanel.tsx'; import { EventCancelControl } from './events/EventCancelControl.tsx';
+import { GenerateHeaderSheet } from './events/GenerateHeaderSheet.tsx'; import { EventAttendancePanel } from './events/EventAttendancePanel.tsx'; import { EventCohostsPanel } from './events/EventCohostsPanel.tsx'; import { EventCancelControl } from './events/EventCancelControl.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
+import { SmallButton } from './ui/SmallButton.tsx';
 
 interface Props {
   event: EventDetail;
@@ -136,7 +137,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
       const res = await reviewJoinRequest(event.id, userId, action);
       if (!mounted.current) return;
       if (!res.ok || res.data?.ok !== true || res.data.action !== action) {
-        Alert.alert('Decision not confirmed', res.message ?? 'Reopen the dashboard to check the request.');
+        Alert.alert('Decision not confirmed', errorCopy(res.message, 'Reopen the dashboard to check the request.'));
         return;
       }
       setRequests((prev) => prev.filter((r) => r.userId !== userId));
@@ -154,7 +155,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
       const res = await assignEventRole(event.id, userId, role);
       if (!mounted.current) return;
       if (!res.ok || res.data?.ok !== true || res.data.userId !== userId || res.data.role !== role) {
-        Alert.alert('Role change not confirmed', res.message ?? 'Reopen the dashboard to check this person’s role.');
+        Alert.alert('Role change not confirmed', errorCopy(res.message, 'Reopen the dashboard to check this person’s role.'));
         return;
       }
       if (role === 'banned') {
@@ -185,7 +186,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
 
   async function handleRemoveRole(userId: string) {
     const res = await removeEventRole(event.id, userId);
-    if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
+    if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'This role could not be removed. Please try again.', UNCONFIRMED_CHANGE));
     else onRefresh();
   }
 
@@ -194,7 +195,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
     setPosting(true);
     const res = await postEventUpdate(event.id, updateBody.trim(), true);
     setPosting(false);
-    if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
+    if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'Your update was not posted. Please try again.', UNCONFIRMED_CHANGE));
     else { setUpdateBody(''); Alert.alert('Posted!', 'Your pinned update has been sent to attendees.'); }
   }
 
@@ -212,7 +213,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
         style: newState === 'cancelled' ? 'destructive' : 'default',
         onPress: async () => {
           const res = newState === 'completed' ? await completeEvent(event.id) : await updateEvent(event.id, { state: newState }); // POST /complete awards attendance trust, stamps and review prompts; PATCH skipped them
-          if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
+          if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'The event could not be changed. Please try again.', UNCONFIRMED_CHANGE));
           else onRefresh();
         },
       },
@@ -226,7 +227,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
         text: 'Postpone',
         onPress: async () => {
           const res = await postponeEvent(event.id);
-          if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
+          if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'The event could not be postponed. Please try again.', UNCONFIRMED_CHANGE));
           else { Alert.alert('Postponed', 'Event moved to draft. Update the date and republish.'); onRefresh(); }
         },
       },
@@ -240,7 +241,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
         text: 'Archive', style: 'destructive',
         onPress: async () => {
           const res = await archiveEvent(event.id);
-          if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
+          if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'The event could not be archived. Please try again.', UNCONFIRMED_CHANGE));
           else onRefresh();
         },
       },
@@ -250,7 +251,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
   async function handleToggleRsvp() {
     const isOpen = !event.rsvpClosed;
     const res = isOpen ? await closeRsvps(event.id) : await reopenRsvps(event.id);
-    if (!res.ok) Alert.alert('Error', res.message ?? 'Failed');
+    if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'RSVPs could not be opened or closed. Please try again.', UNCONFIRMED_CHANGE));
     else onRefresh();
   }
 
@@ -267,7 +268,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
     setInviteSending(userId);
     const res = await inviteUserToEvent(event.id, userId);
     setInviteSending(null);
-    if (!res.ok) Alert.alert('Error', res.message ?? 'Could not send invite');
+    if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'Could not send invite'));
     else setInvitedIds((prev) => new Set([...prev, userId]));
   }
 
@@ -290,7 +291,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
           </View>
 
           {/* Tabs */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabs} contentContainerStyle={s.tabsContent}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={s.tabs} contentContainerStyle={s.tabsContent}>
             {TABS.map((tb) => (
               <Pressable
                 key={tb.key}
@@ -307,7 +308,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
             ))}
           </ScrollView>
 
-          <ScrollView contentContainerStyle={s.body}>
+          <FormScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
 
             {/* ── Requests tab ── */}
             {tab === 'requests' && (
@@ -316,7 +317,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
               ) : requestsFailed ? (
                 <View style={s.empty}>
                   <Text accessibilityRole="alert" style={s.emptyText}>Couldn't load join requests.</Text>
-                  <Pressable accessibilityRole="button" onPress={loadRequests}><Text>Retry join requests</Text></Pressable>
+                  <SmallButton centered label="Retry join requests" onPress={loadRequests} />
                 </View>
               ) : requests.length === 0 ? (
                 <View style={s.empty}>
@@ -325,7 +326,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
               ) : (
                 requests.map((r, index) => (
                   <View key={r.id} style={s.requestRow}>
-                    <Avatar uri={r.user?.avatarUrl ?? ''} size={40} />
+                    <Avatar uri={r.user?.avatarUrl ?? ''} user={r.user} size={40} />
                     <View style={{ flex: 1 }}>
                       <Text style={s.requestName}>{travelerLabel(r.user, index)}</Text>
                       {r.message ? <Text style={s.requestMsg} numberOfLines={2}>{r.message}</Text> : null}
@@ -357,7 +358,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 ) : (
                   event.goingAttendees.map((a, index) => (
                     <View key={a.id} style={s.attendeeRow}>
-                      <Avatar uri={a.avatarUrl ?? ''} size={36} />
+                      <Avatar uri={a.avatarUrl ?? ''} user={a} size={36} />
                       <Text style={s.attendeeName} numberOfLines={1}>
                         {travelerLabel(a, index)}
                       </Text>
@@ -397,7 +398,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
               ) : waitlistFailed ? (
                 <View style={s.empty}>
                   <Text accessibilityRole="alert" style={s.emptyText}>Couldn't load waitlist.</Text>
-                  <Pressable accessibilityRole="button" onPress={loadWaitlist}><Text>Retry waitlist</Text></Pressable>
+                  <SmallButton centered label="Retry waitlist" onPress={loadWaitlist} />
                 </View>
               ) : waitlist.length === 0 ? (
                 <View style={s.empty}><Text style={s.emptyText}>Waitlist is empty</Text></View>
@@ -414,7 +415,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                       <View style={s.waitlistPos}>
                         <Text style={s.waitlistPosText}>#{entry.position}</Text>
                       </View>
-                      <Avatar uri={entry.user?.avatarUrl ?? ''} size={36} />
+                      <Avatar uri={entry.user?.avatarUrl ?? ''} user={entry.user} size={36} />
                       <View style={{ flex: 1 }}>
                         <Text style={s.waitlistName} numberOfLines={1}>
                           {travelerLabel(entry.user, index)}
@@ -455,7 +456,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 )}
                 {inviteResults.map((u) => (
                   <View key={u.id} style={s.attendeeRow}>
-                    <Avatar uri={u.avatarUrl ?? ''} size={36} />
+                    <Avatar uri={u.avatarUrl ?? ''} user={u} size={36} />
                     <View style={{ flex: 1 }}>
                       <Text style={s.attendeeName} numberOfLines={1}>{u.displayName ?? u.username}</Text>
                       {u.username ? <Text style={s.requestMsg}>@{u.username}</Text> : null}
@@ -492,7 +493,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                   </Pressable>
                 )}
                 <Text style={s.controlsLabel}>Event state</Text>
-                <Text style={s.stateCurrent}>Current: <Text style={{ fontWeight: '700' }}>{event.state}</Text></Text>
+                <Text style={s.stateCurrent}>Current: <Text style={{ fontWeight: '700' }}>{event.state.charAt(0).toUpperCase() + event.state.slice(1)}</Text></Text>
 
                 <View style={s.stateButtons}>
                   {event.state === 'draft' && (
@@ -582,7 +583,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 </Pressable>
               </>
             )}
-          </ScrollView>
+          </FormScrollView>
         </View>
       </View>
       <GenerateHeaderSheet
@@ -605,7 +606,7 @@ const s = StyleSheet.create({
   panel:      { backgroundColor: color.paperRaised, borderTopLeftRadius: 20, borderTopRightRadius: 20, maxHeight: '85%' },
   head:       { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
   headTitle:  { ...t.title, color: color.ink, fontWeight: '800', flex: 1 },
-  tabs:       { borderBottomWidth: 1, borderBottomColor: color.haze, maxHeight: 44 },
+  tabs:       { borderBottomWidth: 1, borderBottomColor: color.haze, maxHeight: 44, flexShrink: 0 },
   tabsContent:{ paddingHorizontal: space.lg, gap: space.sm, alignItems: 'center' },
   tab:        { paddingHorizontal: space.md, paddingVertical: 10 },
   tabActive:  { borderBottomWidth: 2, borderBottomColor: color.signal },
@@ -638,7 +639,7 @@ const s = StyleSheet.create({
   stateBtn:   { backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, alignItems: 'center', borderWidth: 1, borderColor: color.haze },
   stateBtnDanger:{ borderColor: '#FCA5A5', backgroundColor: '#FEF2F2' },
   stateBtnText:{ ...t.body, color: color.ink, fontWeight: '600' },
-  updateInput:{ backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, ...t.body, color: color.ink, height: 90 },
+  updateInput:{ backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, ...t.body, lineHeight: undefined, color: color.ink, height: 90 },
   postBtn:        { backgroundColor: color.signal, borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center' },
   postBtnText:    { ...t.body, color: color.onInk, fontWeight: '700' },
   stateBtnActive: { backgroundColor: '#DBEAFE', borderColor: '#93C5FD' },

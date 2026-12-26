@@ -131,7 +131,7 @@ export const LOCATION_CHOICES: ReadonlyArray<{ mode: ComposerLocationMode; label
 ];
 
 function clock(at: Date): string {
-  return at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return (at > new Date() && at.toDateString() !== new Date().toDateString() ? 'tomorrow at ' : 'at ') + at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 /**
@@ -140,12 +140,13 @@ function clock(at: Date): string {
  */
 export function locationPrivacyHint(
   mode: unknown,
-  opts: { hasPlace: boolean; scheduledTime?: Date | null },
+  opts: { hasPlace: boolean; scheduledTime?: Date | null; /** False: the phone cannot tell when somebody has left this place (no position, or a whole country). */ watched?: boolean },
 ): string {
   const chosen = normalize(mode);
   const applied = effectiveMode(chosen, opts.hasPlace);
   const d = DISCLOSURE[applied];
   const kept = 'Your city and country stay on the post.';
+  if (d.release === 'after_exit' && opts.watched === false) return `We can't tell when you leave this place, so your post waits ${UNWATCHED_WAIT_HOURS} hours. Others may then see the place for up to ${RELEASED_PLACE_WINDOW_HOURS} hours — after that, only your city and country.`;
   if (chosen === 'none' && applied !== 'none') {
     return `A post with a place is held until you've left it. Others may then see the place for up to ${RELEASED_PLACE_WINDOW_HOURS} hours — after that, only your city and country. Sharing a place instantly isn't available yet.`; // "may": place pages, their rails and recaps, and Compass show only the city from release (census-media §50.7)
   }
@@ -155,7 +156,7 @@ export function locationPrivacyHint(
   }
   if (d.release === 'at_time') {
     return opts.scheduledTime
-      ? `Your post appears at ${clock(opts.scheduledTime)}, with the place.`
+      ? `Your post appears ${clock(opts.scheduledTime)}, with the place.`
       : 'Pick a time for your post to appear.';
   }
   if (applied === 'neighborhood_only') {
@@ -178,12 +179,12 @@ export function locationPrivacyHint(
  */
 export function locationRequestFields(
   mode: unknown,
-  scheduledTime: Date | null,
+  scheduledTime: Date | null, now = new Date(),
 ): { locationPrivacyMode: ComposerLocationMode | undefined; publishAfterTime: string | null } {
   const m = normalize(mode);
   return {
     locationPrivacyMode: m === 'none' ? undefined : m,
-    publishAfterTime: m === 'delayed_until_time' ? (scheduledTime?.toISOString() ?? null) : null,
+    publishAfterTime: m === 'delayed_until_time' ? (hourStillMeant(scheduledTime, now)?.toISOString() ?? null) : null,
   };
 }
 
@@ -213,4 +214,23 @@ export function locationChoices(opts: { neighborhoodOnly: boolean }): ReadonlyAr
     out.push(c);
   }
   return out;
+}
+
+/** How long a post waits whose place cannot be watched. Mirrors the server's WAIT_WITHOUT_POSITION_MS (lib/delayedPosting); its parity test compares them. */
+export const UNWATCHED_WAIT_HOURS = 24;
+
+/**
+ * The next moment at which the phone's clock shows this hour. Somebody who chooses 8:00 in the evening means tomorrow:
+ * taken as today, the hour has passed, and the post would appear at once, with the place they are still at.
+ */
+export function nextTimeAt(hour: Date, now = new Date()): Date {
+  const at = new Date(now);
+  at.setHours(hour.getHours(), hour.getMinutes(), 0, 0);
+  if (at.getTime() <= now.getTime()) at.setDate(at.getDate() + 1);
+  return at;
+}
+
+/** The hour as it is sent. More than an hour after it, the page lay open since, overnight for example: the next one is meant. */
+function hourStillMeant(at: Date | null, now: Date): Date | null {
+  return at && now.getTime() - at.getTime() > 60 * 60_000 ? nextTimeAt(at, now) : at;
 }

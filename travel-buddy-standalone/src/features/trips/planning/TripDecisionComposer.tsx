@@ -20,7 +20,7 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, Pressable, TextInput, ActivityIndicator, StyleSheet } from 'react-native';
 import { CheckCircle2, ListPlus } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
   addDecisionTask, addRisk, entryKey, DECISION_TASK_TYPES, RISK_LEVELS, ENTRY_TEXT_MAX,
   type DecisionTaskType, type RiskLevel, type EntryResult,
@@ -146,7 +146,7 @@ export function TripDecisionComposer({ tripId, onAdded, addTask = addDecisionTas
             <Text style={[s.detail, { color: color.signalStrong }]} testID="decision-compose-refused">Not added — {res.detail}</Text>
           ) : res?.state === 'unavailable' ? (
             <View testID="decision-compose-unavailable">
-              <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip — {res.detail}. Nothing was added.</Text>
+              <Text style={[s.detail, { color: color.signalStrong }]}>Couldn&apos;t reach the trip. Nothing was added. {errorCopy(res.detail, '')}</Text>
               <Pressable onPress={() => attempt && void send(attempt.mode, attempt.key)} style={s.button} testID="decision-compose-retry" accessibilityRole="button">
                 <Text style={s.buttonText}>Try again</Text>
               </Pressable>
@@ -168,6 +168,6 @@ const s = StyleSheet.create({
   buttonOn: { backgroundColor: color.deep, borderColor: color.deep },
   buttonText: { ...t.small, color: color.ink },
   buttonTextOn: { color: '#fff' },
-  input: { ...t.small, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs, marginTop: space.sm },
+  input: { ...t.small, lineHeight: undefined, minHeight: 44, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs, marginTop: space.sm },
   inline: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: space.xs },
 });

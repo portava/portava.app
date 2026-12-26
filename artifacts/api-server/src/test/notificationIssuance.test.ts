@@ -290,6 +290,25 @@ describe("RealtimeActivityService — the unread count is a real query", () => {
   });
 });
 
+describe("RealtimeActivityService — what an open app is told about a new notice", () => {
+  it("says that somebody asks for help, and nothing else of the private metadata", async () => {
+    const { activityBus } = await import("../services/notifications/RealtimeActivityService.js");
+    const seen: any[] = [];
+    const unsub = activityBus.subscribe((e) => { if (e.type === "notification.created") seen.push(e.payload); });
+    try {
+      const notice = (metadata: Record<string, unknown>) => ({
+        id: NOTIF_ID, userId: USER_ID, category: "telegraph", eventType: "telegraph.message", priority: "important", title: "Ana", body: "sent you a message",
+        actionUrl: "/messages/t1", imageUrl: null, sourceType: null, sourceId: null, actorId: null, metadata, privacyLevel: "private",
+        readAt: null, dismissedAt: null, expiresAt: null, createdAt: "2026-12-24T20:00:00.000Z",
+      }) as NotificationRow;
+      const stream = new RealtimeActivityService(realClient(() => []) as any);
+      for (const metadata of [{ cause: "SAFETY", senderId: "secret" }, { cause: "MESSAGE", senderId: "secret" }, {}]) stream.emitCreated(notice(metadata));
+      assert.deepEqual(seen.map((payload) => payload.cause), ["SAFETY", undefined, undefined]);
+      assert.ok(seen.every((payload) => !("metadata" in payload) && !JSON.stringify(payload).includes("secret")));
+    } finally { unsub(); }
+  });
+});
+
 describe("VACUITY GUARD", () => {
   it("the recorder observed real traffic — every count above is measured, not assumed", () => {
     assert.ok(

@@ -62,7 +62,7 @@ import { getServiceClient } from '../lib/supabase';
 import { resolveInteractionPermissions } from '../services/interactionPermissions.js';
 import { isKillSwitchEngaged } from '../lib/featureFlags.js';
 import { appStorageUrlInfo } from '../lib/mediaUrl.js'; import { whoLetsOthersSee } from '../services/location/locationSharingAllowed.js';
-import { findEarlierMedia, storedMediaAnswer } from '../services/telegraph/messageIdentity.js'; import { classifyMemoryMediaUrl } from '../services/memory/memoryMediaOrigin.js'; import { namesAnotherPersonsFile, storedFileAddress } from '../lib/mediaPathOwnership.js';
+import { findEarlierMedia, storedMediaAnswer } from '../services/telegraph/messageIdentity.js'; import { classifyMemoryMediaUrl } from '../services/memory/memoryMediaOrigin.js'; import { namesAnotherPersonsFile, storedFileAddress } from '../lib/mediaPathOwnership.js'; import { ONLY_AS_VOICE_MESSAGE, recordingOf, refuseRecordingByEdit } from '../services/telegraph/voiceRecordings.js';
 import { messagingStopUnknownRefusal, refuseSendOverRate, refuseRestrictedSend, refuseRetainedTripThreadSend, resolveClientDiscriminator, refuseByGroupControls, threadAcceptsWrites, THREAD_ARCHIVED_MESSAGE } from '../lib/telegraphThreadWrite.js';
 import { isUuid } from '../lib/followDecisions'; import { REPORT_REASON_CODES, reportSeverityFor, type ReportReasonCode } from '../lib/reportReasons'; import { refuseEditOnEncryptedThread } from '../services/telegraph/editE2eeGate';
 import {
@@ -3310,7 +3310,7 @@ router.post('/threads/:threadId/media', async (req, res) => {
   //                            appStorageUrlInfo has refused it above.
   // The refusal names no other user's id, so it is not an ownership oracle.
   for (const [field, url] of [['mediaUrl', mediaUrl], ['thumbnailUrl', thumbnailUrl]] as const) {
-    if (!url) continue;
+    if (!url) continue; if (recordingOf(url)) { sendError(res, 'invalid_payload', ONLY_AS_VOICE_MESSAGE); return; }
     const origin = classifyMemoryMediaUrl(storedFileAddress(url), user.id); // every address form of our storage, as one path
     if (origin.verdict === 'foreign_storage' || namesAnotherPersonsFile(url, user.id)) { // also an image the server made for a trip, event or place
       req.log.warn(
@@ -3624,7 +3624,7 @@ router.patch('/threads/:threadId/messages/:messageId', async (req, res) => {
   const m = msgRow as any;
   if (m.deleted_at) { sendError(res, 'invalid_payload', 'Cannot edit a deleted message'); return; }
   if (m.sender_id !== user.id) { sendError(res, 'forbidden', 'Only the sender can edit this message'); return; } if (await refuseEditOnEncryptedThread(sc, req, res, threadId, messageId)) return; // WP-08: never write an edit in the clear on an E2EE thread
-
+  if (refuseRecordingByEdit(res, newBody, m.body)) return;
   const now = new Date().toISOString();
 
   // ── §7.5 version history (T80) ────────────────────────────────────────────
@@ -4645,9 +4645,9 @@ function sendOpenRefusal(res: Response, pair: 'rejected' | 'unknown' | 'departed
   sendError(res, pair === 'rejected' ? 'db_error' : 'degraded_unavailable', 'Could not confirm this conversation');
 }
 
-/** The database answered that 4329's marker column is absent (its rollback drops it). Any other failure stays a failure. */
+/** 4329's marker column is absent (its rollback drops it): the database says so, or our own check of the ledger, which names no column. Any other failure stays a failure. */
 function tripExitMarkerMissing(err: any): boolean {
-  return ['42703', 'PGRST204'].includes(String(err?.code ?? '')) && String(err?.message ?? '').includes('trip_access_ended_at');
+  return err?.code === 'SCHEMA_MISSING' || (['42703', 'PGRST204'].includes(String(err?.code ?? '')) && String(err?.message ?? '').includes('trip_access_ended_at'));
 }
 
 /** Leaving a chat on a database without the marker: only an open interval can be closed, so an earlier exit keeps its time. */

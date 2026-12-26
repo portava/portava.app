@@ -41,7 +41,7 @@ import {
 } from '../state/myMediaStore.ts';
 import { clustersFromOwnMedia, type MediaMapCluster } from '../state/mediaMapStore.ts';
 import { MediaMapScreen } from './MediaMapScreen.tsx';
-import { MediaSearchScreen } from './MediaSearchScreen.tsx';
+import { MediaSearchScreen, type MediaSearchScreenProps } from './MediaSearchScreen.tsx';
 
 export interface MyWorldMediaScreenProps {
   mode: PresentationMode;
@@ -51,9 +51,12 @@ export interface MyWorldMediaScreenProps {
   /** Map mode: open one of your own places' perspectives (§14 Map entry). */
   onOpenCluster?: (cluster: MediaMapCluster) => void;
   onOpenPlace?: (placeId: string) => void;
+  onOpenGem?: MediaSearchScreenProps['onOpenGem'];
+  onOpenExperience?: MediaSearchScreenProps['onOpenExperience'];
+  onOpenPerson?: MediaSearchScreenProps['onOpenPerson'];
 }
 
-export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenCluster, onOpenPlace }: MyWorldMediaScreenProps) {
+export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenCluster, onOpenPlace, onOpenGem, onOpenExperience, onOpenPerson }: MyWorldMediaScreenProps) {
   const [my, dispatch] = useReducer(myMediaReducer, INITIAL_MY_MEDIA_STATE);
 
   const fetcher = useCallback((opts: { signal: AbortSignal }) => fetchMyWorld({ signal: opts.signal }), []);
@@ -87,14 +90,14 @@ export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenClu
             <X size={20} color={color.onInk} strokeWidth={2} />
           </Pressable>
         </View>
-        <MediaSearchScreen initialScope="me" fixedScope onOpenMedia={onOpenMedia} onOpenPlace={onOpenPlace} />
+        <MediaSearchScreen initialScope="me" fixedScope onOpenMedia={onOpenMedia} onOpenPlace={onOpenPlace} onOpenGem={onOpenGem} onOpenExperience={onOpenExperience} onOpenPerson={onOpenPerson} />
       </View>
     );
   }
 
   return (
     <View style={styles.wrap}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipBar} contentContainerStyle={styles.chips}>
         <Pressable
           style={styles.searchChip}
           onPress={() => dispatch({ type: 'open_search' })}
@@ -173,7 +176,7 @@ export function MyWorldMediaScreen({ mode, onOpenMedia, center = null, onOpenClu
 
 const styles = StyleSheet.create({
   wrap: { flex: 1 },
-  chips: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md },
+  chipBar: { flexGrow: 0, flexShrink: 0 }, chips: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.md },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',

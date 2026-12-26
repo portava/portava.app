@@ -39,6 +39,9 @@ jest.mock('../../../hooks/usePassport', () => ({
   usePassport: jest.fn(),
 }));
 
+let mockInFront = true;
+jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-navigation/native'), useIsFocused: () => mockInFront }));
+
 let mockAuthed = false;
 // NOTE: intentionally exhaustive — the screen only asks whether somebody is signed in.
 jest.mock('../../../context/SessionContext', () => ({ useSession: () => ({ isAuthed: mockAuthed }) }));
@@ -67,6 +70,7 @@ describe('PassportShareScreen', () => {
     jest.clearAllMocks();
     mockSheetProps.current = null;
     mockAuthed = false;
+    mockInFront = true;
   });
 
   it('builds the minimal QR projection and passes it + handle to the sheet', async () => {
@@ -125,6 +129,27 @@ describe('PassportShareScreen', () => {
     expect(screen.getByText('Your passport could not be loaded, so it cannot be shared right now.')).toBeTruthy();
     await fireEvent.press(screen.getByText('Try again'));
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['while the passport loads', { profile: null, stamps: [], loading: true }],
+    ['when it could not be read', { profile: null, stamps: [], loading: false, reload: () => {} }],
+  ])('has a title and a way back %s', async (_state, read) => {
+    mockAuthed = true;
+    mockUsePassport.mockReturnValue(read);
+    await render(<PassportShareScreen />);
+    expect(screen.getByText('Share Passport')).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Go back'));
+    expect(router.back).toHaveBeenCalledTimes(1);
+  });
+
+  it('its sheet does not lie over a page that is opened above it', async () => {
+    mockUsePassport.mockReturnValue({ profile: OWNER, stamps: [], loading: false, ...READ });
+    const view = await render(<PassportShareScreen />);
+    expect(mockSheetProps.current.visible).toBe(true);
+    mockInFront = false;
+    await view.rerender(<PassportShareScreen />);
+    expect(mockSheetProps.current.visible).toBe(false);
   });
 
   it.each([

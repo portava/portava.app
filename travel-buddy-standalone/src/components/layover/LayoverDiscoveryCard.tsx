@@ -39,11 +39,12 @@
  * collapses with the recommendations, the map and the people — the certified
  * posture decides whether exploration is the default answer, not this card.
  */
+import { gemLayoverWords } from '../../lib/gemWords.ts';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Gem, RefreshCw } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
-import { getLayoverDiscovery, type LayoverDiscoveryRead } from '../../services/layover.ts';
+import { getLayoverDiscovery, type LayoverDiscoveryRead } from '../../services/layover.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 interface Props {
   /**
@@ -98,7 +99,7 @@ export function LayoverDiscoveryCard({ availableMinutes, city, refreshKey = 0 }:
         <Header />
         {/* The server's sentence, quoted. Not a sentence written here about
             what might have gone wrong. */}
-        <Text style={styles.errorText}>{read.message}</Text>
+        <Text style={styles.errorText}>{errorCopy(read.message, 'This could not be loaded right now.')}</Text>
         {read.retryable ? (
           <Pressable
             accessibilityRole="button"
@@ -139,7 +140,7 @@ export function LayoverDiscoveryCard({ availableMinutes, city, refreshKey = 0 }:
             {/* The SERVER's figure for this gem, stated. Never compared with
                 `availableMinutes` here — see the header. */}
             {gem.minimumLayoverMinutes != null ? (
-              <Text style={styles.meta}>needs {gem.minimumLayoverMinutes} min</Text>
+              <Text style={styles.meta}>needs {gemLayoverWords(gem.minimumLayoverMinutes)}</Text>
             ) : (
               <Text style={styles.meta}>no minimum logged</Text>
             )}

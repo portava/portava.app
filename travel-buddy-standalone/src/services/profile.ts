@@ -191,7 +191,7 @@ export async function updateMyProfile(patch: UpdateProfileInput, layoutOwnerId?:
         ok: false,
         data,
         errorKind: 'partial_save',
-        message: data.warning ?? `Some fields could not be saved: ${data.unsavedFields.join(', ')}`,
+        message: `Some fields could not be saved: ${data.unsavedFields.map((field) => field.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()).join(', ')}.`, // the server's warning speaks of its database
         unsavedFields: data.unsavedFields,
       };
     }

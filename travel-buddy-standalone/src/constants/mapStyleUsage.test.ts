@@ -150,6 +150,14 @@ describe('the shared style module is the only place a style URL is written', () 
     );
   });
 
+  it('a map without the library\'s own credit button names its maker itself', () => {
+    const silent = FILES.filter((file) => {
+      const src = readFileSync(resolve(file), 'utf8');
+      return IMPORTS_MAPLIBRE.test(src) && /attribution=\{false\}/.test(src) && !/<MapCredit \/>|\{MAP_CREDIT\}/.test(src);
+    });
+    assert.deepEqual(silent, []);
+  });
+
   /**
    * Map surfaces that still lack onDidFailLoadingMap.
    *
@@ -243,7 +251,7 @@ describe('the shared style module is the only place a style URL is written', () 
     assert.match(
       src,
       /useState<string \| StyleSpecification>\(PORTAVA_DARK_MAP_STYLE\)/,
-      'the Map Shell must start on the Portava dark style object',
+      'the Map Shell must start on the Rumazi dark style object',
     );
     assert.match(
       src,

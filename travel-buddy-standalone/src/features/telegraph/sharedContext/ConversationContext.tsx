@@ -7,8 +7,9 @@ import { useSession } from '../../../context/SessionContext.tsx';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts'; import { captureObservedOwnerSnapshot } from '../../../services/observedOwnerSnapshot.ts'; import { signInMissing, signInUncheckedCopy } from '../../../services/signInMissing.ts';
 import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../../services/discoveryViewerScope.ts';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts';
-import { resolveShareProjections, type ShareRef } from '../sharing/shareApi.ts';
+import { resolveShareProjections, type ShareRef } from '../sharing/shareApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import type { SharedContextItem, TelegraphAction, TelegraphSharedContextProjection } from './types.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts'; import { eventClock, eventDay } from '../../../lib/eventDateTime.ts';
 
 interface Revealed<T> { revealed: boolean; value: T | null }
 interface ContextAnswer {
@@ -81,7 +82,7 @@ export function ConversationContext({ threadId, expanded, onExpanded, actions, o
         if (abort.signal.aborted) return; if (!owner.isCurrent()) throw new Error('This request ended.');
         setAnswer(value);
         timer = setTimeout(() => { if (owner.isCurrent()) setRefresh(n => n + 1); }, 60_000);
-      } catch (e) { if (!abort.signal.aborted) setError(signInMissing(e) || !owner.isCurrent() ? signInUncheckedCopy('loaded') : e instanceof Error ? e.message : 'Try again.'); }
+      } catch (e) { if (!abort.signal.aborted) setError(signInMissing(e) || !owner.isCurrent() ? signInUncheckedCopy('loaded') : errorCopy(e, 'Shared plans and suggestions could not be loaded. Try again.')); }
       finally { if (!abort.signal.aborted) setLoading(false); }
     })();
     return () => { if (timer) clearTimeout(timer); abort.abort(); owner.invalidate(); };
@@ -102,7 +103,7 @@ export function ConversationContext({ threadId, expanded, onExpanded, actions, o
       {live?.degraded && <Text style={text}>Some conversation information could not be updated.</Text>}
       {live && !projection && <Text style={text}>Shared plans are not available right now.</Text>}
       {projection && !items.length && <Text style={text}>{shared?.value?.incomplete ? 'Shared plans could not be fully loaded.' : 'No shared plans to show yet.'}</Text>}
-      {items.length > 0 && <ScrollView style={{ maxHeight: 240 }} nestedScrollEnabled>{items.map(item => <View key={`${item.objectType}:${item.objectId}`}>
+      {items.length > 0 && <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 240 }} nestedScrollEnabled>{items.map(item => <View key={`${item.objectType}:${item.objectId}`}>
         {button(item.title, () => { if (currentRequest.current?.isCurrent()) onOpenObject(item); })}
         <Text style={{ ...text, color: p.mute }}>{isCancelledItem(item) ? 'Cancelled' : item.orderBand.replace(/_/g, ' ').toLowerCase()}{startLabel(item)}</Text>
       </View>)}</ScrollView>}
@@ -150,9 +151,9 @@ function GroupContextContent({ threadId }: { threadId: string }) {
   </>;
 }
 
-/** A meetup's start is the day and hour its people chose; an event's or a trip's is a real moment. */
+/** A meetup's start is the day and hour its people chose; an event's is that of the clock at its place, a trip's a real moment. */
 function startLabel(item: SharedContextItem): string {
   const at = item.startsAt ? new Date(item.startsAt) : null;
-  const text = item.objectType === 'MEETUP' ? showMeetupDayTime(item.startsAt) : at && Number.isFinite(at.getTime()) ? at.toLocaleString() : '';
+  const text = item.objectType === 'MEETUP' ? showMeetupDayTime(item.startsAt) : !at || !Number.isFinite(at.getTime()) ? '' : item.objectType === 'EVENT' ? `${eventDay(item.startsAt, item.timezone, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}, ${eventClock(item.startsAt, item.timezone)}` : dayTime(at);
   return text && ` · ${text}`;
 }

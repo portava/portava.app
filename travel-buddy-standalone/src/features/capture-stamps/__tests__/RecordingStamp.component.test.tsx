@@ -16,9 +16,9 @@ it('shows the actual issued mark only after the live read and rechecks permissio
   await render(<RecordingStampBadge targetType="post" targetId="id" />);
   expect(screen.queryByText(stamp.code)).toBeNull();
   await act(async () => resolve(stamp));
-  await fireEvent.press(await screen.findByLabelText('Verify Portava recording stamp ' + stamp.code));
+  await fireEvent.press(await screen.findByLabelText('Verify Rumazi recording stamp ' + stamp.code));
   await waitFor(() => expect(alert).toHaveBeenCalledWith('Recording stamp unavailable'));
-  expect(screen.queryByLabelText('Verify Portava recording stamp ' + stamp.code)).toBeNull();
+  expect(screen.queryByLabelText('Verify Rumazi recording stamp ' + stamp.code)).toBeNull();
  } finally { alert.mockRestore(); }
 });
 
@@ -31,7 +31,7 @@ it('ends a pending inspection when the badge is removed and never alerts on the 
   const alert = jest.spyOn(Alert,'alert').mockImplementation(() => {});
   try {
     const view = await render(<RecordingStampBadge targetType="story" targetId="id" onInspectChange={inspect} />);
-    await fireEvent.press(await screen.findByLabelText('Verify Portava recording stamp ' + stamp.code));
+    await fireEvent.press(await screen.findByLabelText('Verify Rumazi recording stamp ' + stamp.code));
     await view.unmount();
     await act(async () => { finish(item); });
     expect(alert).not.toHaveBeenCalled();

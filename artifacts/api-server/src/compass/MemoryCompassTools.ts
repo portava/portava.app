@@ -398,9 +398,9 @@ async function loadOwnHistory(
     }
   }
 
-  const authorized: any[] = [];
+  const authorized: any[] = []; const owners = await askOwners(sc, viewerId, rows.map((r) => String(r.owner_id)), log, "memory tools, tagged"); if (owners.unreadable) return { ok: false, reason: "Memories the user is tagged in could not be read right now." };
   for (const r of rows) {
-    if (await canCompassReadMemory(sc, r, viewerId)) authorized.push(r);
+    if (await canCompassReadMemory(sc, r, viewerId, owners)) authorized.push(r);
   }
   authorized.sort((a, b) => String(b.starts_at ?? b.created_at ?? "").localeCompare(String(a.starts_at ?? a.created_at ?? "")));
   // The owner's controls, then §10, before any tool filters, scores or returns these rows.
@@ -630,7 +630,7 @@ async function toolMemoryGetTripMemories(sc: SupabaseClient, viewerId: string, a
     log.error({ err: crew.error, tripId, viewerId }, "memory tools: trip crew read failed — refusing");
     return refuse("The trip's membership could not be established, so its Memories are withheld.");
   }
-  if (!crew.ids.has(viewerId)) return refuse("The user is not a current member of that trip.");
+  if (!crew.ids.has(viewerId)) return refuse("The user is not an accepted member of that trip.");
 
   const { data, error } = await sc
     .from("memories")
@@ -654,14 +654,14 @@ async function toolMemoryGetTripMemories(sc: SupabaseClient, viewerId: string, a
   const read = (data as any[]) ?? [];
   const honoured = await honourOwnerControls(sc, read, viewerId);
   if (!honoured.ok) return refuse(honoured.reason);
-  const rows = honoured.rows;
+  const rows = honoured.rows; const owners = await askOwners(sc, viewerId, rows.map((r) => String(r.owner_id)), log, "memory tools, trip"); if (owners.unreadable) return refuse("That trip's Memories could not be read right now.");
   const out: MemoryFactPayload[] = [];
   let next = 0;
   while (out.length < MAX_RESULTS && next < rows.length) {
     const batch: any[] = [];
     while (batch.length < MAX_RESULTS - out.length && next < rows.length) {
       const r = rows[next++];
-      if (await canCompassReadMemory(sc, r, viewerId)) batch.push(r);
+      if (await canCompassReadMemory(sc, r, viewerId, owners)) batch.push(r);
     }
     for (const shown of await withPlaceLabelsForViewer(sc, batch, viewerId)) {
       if (shown?.owner_id !== viewerId && shown?.trip_id !== tripId) continue;
@@ -1111,3 +1111,5 @@ export async function executeMemoryCompassTool(
     default:                           return refuse(`Unknown Memory tool: ${name}`);
   }
 }
+
+import { askOwners } from "../lib/contentOwnerAccounts.js";

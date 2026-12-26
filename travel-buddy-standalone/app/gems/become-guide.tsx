@@ -102,14 +102,14 @@ export default function BecomeGuideScreen() {
   if (outcome) {
     const done = {
       active: { icon: 'ribbon', title: "You're a Local Guide", body: 'Your gems carry the guide badge, and your profile lists the cities you know.' },
-      pending: { icon: 'time-outline', title: 'Application sent', body: 'A Portava reviewer looks at every application. Keep adding gems in the meantime; they count toward your guide level.' },
-      paused: { icon: 'pause-circle-outline', title: 'Your guide profile is paused', body: 'Your Local Guide profile is not active right now, so it is not shown to travellers. A Portava reviewer can make it active again.' },
+      pending: { icon: 'time-outline', title: 'Application sent', body: 'A Rumazi reviewer looks at every application. Keep adding gems in the meantime; they count toward your guide level.' },
+      paused: { icon: 'pause-circle-outline', title: 'Your guide profile is paused', body: 'Your Local Guide profile is not active right now, so it is not shown to travellers. A Rumazi reviewer can make it active again.' },
     }[outcome];
     return (
       <DarkPage style={styles.root} edges={['top']}>
         {header}
         <View style={styles.center} testID={`guide-apply-${outcome}`}>
-          <Ionicons name={done.icon as any} size={48} color="#4C8BF5" />
+          <Ionicons accessible={false} name={done.icon as any} size={48} color="#4C8BF5" />
           <Text style={styles.doneTitle}>{done.title}</Text>
           <Text style={[styles.body, { textAlign: 'center' }]}>{done.body}</Text>
           {outcome === 'active' ? (
@@ -132,7 +132,7 @@ export default function BecomeGuideScreen() {
       <KeyboardSafeView style={{ flex: 1 }} contentContainerStyle={styles.scroll}>
         <Text style={styles.body}>
           Local Guides are travellers who know a city well. Their gems carry a guide badge, and their profile shows the
-          cities they know. A Portava reviewer looks at every application.
+          cities they know. A Rumazi reviewer looks at every application.
         </Text>
 
         <Text style={styles.label}>Cities you know well</Text>

@@ -193,7 +193,7 @@ function install(seed: Seed, o: { faults?: Fault[]; overrides?: Record<string, O
     // `.or()` narrows on columns the select list may not carry (blocks: select blocker_id, or on blocked_id),
     // so the statement is re-selected whole (its columns were already checked) and projected after the filter.
     const origSelect = b.select;
-    b.or = (expr: string) => { calls.push(["or", [expr]]); orPred = orPredicate(expr); origSelect("*"); return b; };
+    b.or = (expr: string) => { calls.push(["or", [expr]]); const before = orPred, one = orPredicate(expr); orPred = (r) => (!before || before(r)) && one(r); origSelect("*"); return b; };
     b.range = (lo: number, hi: number) => { calls.push(["range", [lo, hi]]); rng = [lo, hi]; return b; };
     b.limit = (n: number) => { calls.push(["limit", [n]]); lim = n; return b; };
     const origThen = b.then;

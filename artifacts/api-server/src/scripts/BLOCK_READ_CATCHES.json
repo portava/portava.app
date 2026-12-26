@@ -41,9 +41,9 @@
       "reads": [
         "readBlockDirections"
       ],
-      "fingerprint": "874bade556c4fe63",
+      "fingerprint": "6f8b2329503b32a9",
       "closedBy": "rethrows",
-      "why": "A REJECTED blocks read (allSettled status 'rejected') sets safetyListErrored and buildProfile throws 'block/mute safety-list load failed — failing closed'; no profile with an empty exclusion list is built. Re-judged 2026-10-17 (wave 3, CT-02): the two sibling trip reads in the same allSettled moved to Trips projections; the blocks read and its safetyListErrored → throw path are unchanged. Re-judged 2026-10-17 (wave 5, census-telegraph T220 part 2): the two private blocks reads in this allSettled are ONE readBlockDirections slot, which never rejects — every block-read failure (returned, thrown, a non-list answer, a row naming nobody) is `ok: false`, and `!blockDirs || !blockDirs.ok` throws the same \"safety-list load failed — failing closed\"; a rejection (it cannot reject) would leave blockDirs null and throw the same way. Still \"rethrows\". Re-judged 2026-10-17 (wave 5, census-telegraph T220c): the mute slot in the same allSettled is now readMuteExclusions (lib/exclusionSet.ts), which never rejects either — every mute-read failure (returned, thrown, a non-list answer, a row naming nobody, a cut read) is `ok: false`, and `!muteSet || !muteSet.ok` throws the same \"safety-list load failed — failing closed\" (`data ?? []` had read a non-list answer as \"nobody muted\"). The blocks slot is unchanged. Still \"rethrows\". Re-judged 2026-12-18: the block, mute, location and preference slots may now be handed in already read (audience, from readCompassAudience, which returns 'block_list_unavailable' when the block read is not ok); either way the slot holds the same result object, and safetyListErrored → throw still refuses a missing or not-ok one."
+      "why": "A REJECTED blocks read (allSettled status 'rejected') sets safetyListErrored and buildProfile throws 'block/mute safety-list load failed — failing closed'; no profile with an empty exclusion list is built. Re-judged 2026-10-17 (wave 3, CT-02): the two sibling trip reads in the same allSettled moved to Trips projections; the blocks read and its safetyListErrored → throw path are unchanged. Re-judged 2026-10-17 (wave 5, census-telegraph T220 part 2): the two private blocks reads in this allSettled are ONE readBlockDirections slot, which never rejects — every block-read failure (returned, thrown, a non-list answer, a row naming nobody) is `ok: false`, and `!blockDirs || !blockDirs.ok` throws the same \"safety-list load failed — failing closed\"; a rejection (it cannot reject) would leave blockDirs null and throw the same way. Still \"rethrows\". Re-judged 2026-10-17 (wave 5, census-telegraph T220c): the mute slot in the same allSettled is now readMuteExclusions (lib/exclusionSet.ts), which never rejects either — every mute-read failure (returned, thrown, a non-list answer, a row naming nobody, a cut read) is `ok: false`, and `!muteSet || !muteSet.ok` throws the same \"safety-list load failed — failing closed\" (`data ?? []` had read a non-list answer as \"nobody muted\"). The blocks slot is unchanged. Still \"rethrows\". Re-judged 2026-12-18: the block, mute, location and preference slots may now be handed in already read (audience, from readCompassAudience, which returns 'block_list_unavailable' when the block read is not ok); either way the slot holds the same result object, and safetyListErrored → throw still refuses a missing or not-ok one. Re-judged 2026-12-24: only the preferences slot selects more columns; the block and mute slots and the throw are unchanged."
     },
     {
       "key": "compass/CompassTools.ts::refreshHiddenUsers::catch#1",
@@ -516,6 +516,16 @@
       "fingerprint": "50e4838c5d8c05a0",
       "closedBy": "withholds",
       "why": "The reply quote in the sender's own 201 (POST /threads/:id/messages, added 2026-10-22). Any throw in the quote build — the two block-scoped helpers included — answers { replyContext: 'unavailable' }: no quoted body and no quoted sender name are served, the message itself is already written and acknowledged. Both helpers answer their own unreadable value (withhold) without throwing, so this catch is reached only by a throw they do not model."
+    },
+    {
+      "key": "services/notifications/buddyNotices.ts::tellWaiting::catch#1",
+      "kind": "catch",
+      "reads": [
+        "readBlockExclusions"
+      ],
+      "fingerprint": "c2a2f227663aa18b",
+      "closedBy": "denies",
+      "why": "A throw anywhere in the try, the block read included, lands here and ends the pass: the people of that read are neither claimed (notified_at stays) nor told of the Buddy. readBlockExclusions itself never rejects (every failure is `ok: false`, which isExcluded treats as excluded, so nobody of that read is told); those told before the throw were read as not blocked. Judged 2026-12-24 (what the Rent a Buddy pages promise to tell)."
     },
     {
       "key": "services/notifications/socialActivityNotifier.ts::deliverSocialNotification::catch#1",

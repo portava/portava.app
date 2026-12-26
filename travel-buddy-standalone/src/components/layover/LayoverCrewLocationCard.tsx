@@ -474,16 +474,16 @@ function lateMsOf(now: CrewNow): number {
 const NO_ANSWER_YET = 'Your request to share has no answer yet, so it may or may not have been saved.';
 /** Told once, when an answered read no longer shows my share, its time was not over and I did not press Stop here. */
 const ENDED_EARLY = 'The location share that was shown here has ended.';
-const BEFORE_START = 'If you asked to share just before Portava was closed, that request';
-const STAY = 'Portava can check only while this screen is open, so please stay until this message goes away, or come back and check.';
+const BEFORE_START = 'If you asked to share just before Rumazi was closed, that request';
+const STAY = 'Rumazi can check only while this screen is open, so please stay until this message goes away, or come back and check.';
 /** Told for as long as `ShareMemory` says so, beside whatever else there is to say. */
 const AFTER_STOP: Record<NonNullable<ReturnType<typeof afterStop>>, string> = {
   may_arrive: `Sharing was stopped. Your earlier request to share had no answer and may still arrive. ${STAY}`,
-  unchecked: 'Sharing was stopped, but your earlier request to share may have arrived after that. Portava could not check it yet. Please press Stop again.',
+  unchecked: 'Sharing was stopped, but your earlier request to share may have arrived after that. Rumazi could not check it yet. Please press Stop again.',
   arrived: 'You are sharing, although you pressed Stop. Your earlier request to share may have arrived after that. If you do not want to share, please press Stop again.',
   before_start: `${BEFORE_START} may still arrive. ${STAY}`,
   may_arrive_before_start: `Sharing was stopped. ${BEFORE_START} may still arrive. ${STAY}`,
-  unchecked_before_start: `Sharing was stopped. ${BEFORE_START} may have arrived after that. Portava could not check it yet. Please press Stop again.`,
+  unchecked_before_start: `Sharing was stopped. ${BEFORE_START} may have arrived after that. Rumazi could not check it yet. Please press Stop again.`,
 };
 /**
  * "Not available" while a share of mine runs or may still arrive. An older server says so too when it cannot read its

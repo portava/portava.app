@@ -2,14 +2,14 @@ import { EventMenuFlatList } from '../../features/eventMenu/EventMenuScrollView.
 import {VisibleRecommendation} from './VisibleRecommendation.tsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, RefreshControl, Switch, Animated,
+  View, Text, Pressable, ScrollView, StyleSheet, RefreshControl, Switch, Animated,
 } from 'react-native';
 import { Search } from 'lucide-react-native';
 import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import type { DiscoveryCategory, DiscoveryContextMode, DiscoveryFilters, DiscoveryPlace } from '../../services/discovery.ts';
 import { getDiscoveryPlaces, getCachedDiscoveryPlaces } from '../../services/discovery.ts'; import { listPartialNotice, listPartialEmptyTitle, LIST_PARTIAL_EMPTY_BODY } from '../../services/discoveryCoverageNotice.ts'; import { liveClaimsUnchecked, LIVE_UNCHECKED_NOTICE } from './liveUnchecked.ts';  // census-discovery §91 (A07)
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import PlaceCard from './PlaceCard.tsx';
+import PlaceCard from './PlaceCard.tsx'; import { fromPlace, isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts';
 import { PlaceSkeletonList } from './PlaceSkeleton.tsx';
 import { DiscoveryMapView } from './DiscoveryMapView';
 
@@ -26,7 +26,7 @@ import {
   shouldRefreshNearestOnMovement,
 } from './discoveryCategoryTabNearest.ts';
 import { usePopularCities } from '../../hooks/usePopularCities.ts';
-import { POPULAR } from '../selectors/GlobalPlacePicker.tsx';
+import { POPULAR } from '../selectors/GlobalPlacePicker.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
 
 // ── Sort labels ───────────────────────────────────────────────────────────────
@@ -159,7 +159,7 @@ export function FilterStrip({
       </View>
 
       {/* Sort order */}
-      <View style={fs.row2}>
+      <View style={[fs.row2, { flexWrap: 'wrap', gap: space.sm }]}>
         <Text style={fs.ratingLabel}>Sort:</Text>
         {Object.entries(SORT_LABELS).map(([key, label]) => {
           const isActive = filters.sortBy === key;
@@ -226,8 +226,10 @@ const fs = StyleSheet.create({
   },
   row2: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: space.lg,
+    columnGap: space.sm,
+    rowGap: space.sm,
   },
   toggleRow: {
     flexDirection: 'row',
@@ -252,8 +254,10 @@ const fs = StyleSheet.create({
     fontSize: 10,
   },
   chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: space.sm + 2,
-    paddingVertical: space.xs + 1,
+    paddingVertical: space.xs + 1, minHeight: 44, justifyContent: 'center',
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: color.haze,
@@ -307,47 +311,55 @@ const fs = StyleSheet.create({
 // GlobalPlacePicker, which is Bangkok-first. Removed as dead code, not as a
 // fix: it rendered nothing, so it caused nothing.
 
+/**
+ * What stands in for the list stands where the list would: below the rows that float above it, above the tab bar. Without
+ * that the "Featured" card and "Trails" lay on the cities to choose from. With little room left it scrolls.
+ */
+function InPlaceOfList({ top, bottom, testID, children }: { top: number; bottom: number; testID?: string; children: React.ReactNode }) {
+  return (
+    <ScrollView testID={testID} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+      contentContainerStyle={[styles.center, { paddingTop: top + space.lg, paddingBottom: bottom + space.lg }]}>
+      {children}
+    </ScrollView>
+  );
+}
+
 interface NoDestinationProps {
+  top: number;
+  bottom: number;
   onPickPlace: (place: Place) => void;
   userLat?: number;
   userLng?: number;
 }
 
-function NoDestinationView({ onPickPlace, userLat, userLng }: NoDestinationProps) {
+function NoDestinationView({ top, bottom, onPickPlace, userLat, userLng }: NoDestinationProps) {
   // Real activity ranking ("Popular on Portava"), proximity-biased when the
   // user's coords are known; falls back to the seed list offline.
   const { places } = usePopularCities({ lat: userLat, lng: userLng, limit: 10 });
   const chips = places.length > 0 ? places : POPULAR.slice(0, 10);
   return (
-    <View style={nd.wrap}>
+    <InPlaceOfList top={top} bottom={bottom} testID="discovery-no-destination">
       <Search size={32} color={color.faint} />
       <Text style={nd.title}>Pick a destination</Text>
       <Text style={nd.sub}>Tap the city bar above, or choose a popular one:</Text>
       <View style={nd.chips}>
         {chips.map((place) => (
-          <Pressable key={place.id} style={nd.chip} onPress={() => onPickPlace(place)}>
+          <Pressable key={place.id} accessibilityRole="button" style={nd.chip} onPress={() => onPickPlace(place)}>
             <Text style={nd.chipText}>{place.name}</Text>
           </Pressable>
         ))}
       </View>
-    </View>
+    </InPlaceOfList>
   );
 }
 
 const nd = StyleSheet.create({
-  wrap: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.md,
-    paddingHorizontal: space.xl,
-  },
   title: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
   sub: { ...t.small, color: color.mute, textAlign: 'center', lineHeight: 19 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'center' },
   chip: {
     paddingHorizontal: space.md,
-    paddingVertical: space.sm,
+    paddingVertical: space.sm, minHeight: 44, justifyContent: 'center',
     borderRadius: radius.pill,
     backgroundColor: color.paperRaised,
     borderWidth: 1,
@@ -365,7 +377,7 @@ const DEFAULT_FILTERS: DiscoveryFilters = { radiusKm: 10, openNow: false, minRat
 interface DiscoveryCategoryTabProps {
   category: DiscoveryCategory;
   destination: string;
-  onSelectPlace: (place: DiscoveryPlace) => void;
+  onSelectPlace: (place: DiscoveryPlace) => void; /** The place whose detail sheet the screen shows. Its card asks for the saved state again when that closes. */ openPlaceId?: string | null;
   onAddToPlan: (place: DiscoveryPlace) => void;
   onAddToRoute?: (draft: import('../RouteBuilderSheet.tsx').RouteStopDraft) => void;
   onPickDestination?: (place: Place) => void;
@@ -405,7 +417,7 @@ interface DiscoveryCategoryTabProps {
 export function DiscoveryCategoryTab({
   category,
   destination,
-  onSelectPlace,
+  onSelectPlace, openPlaceId,
   onAddToPlan,
   onAddToRoute,
   onPickDestination,
@@ -559,7 +571,7 @@ export function DiscoveryCategoryTab({
         return loadPage(1, currentFilters, true);
       }
       if (nextPage > 1) { setMoreRefused(true); return; }
-      setError(res.error);
+      setError(errorCopy(res.error, 'These places could not be loaded. Please try again.'));
       return;
     }
 
@@ -681,16 +693,17 @@ export function DiscoveryCategoryTab({
     onRefresh?.();
   };
 
-  const reachedEnd = walk.current === undefined ? places.length >= total : walk.current === null;
-  const handleLoadMore = () => {
+  const hidden = useHiddenChoices(); const shown = places.filter((place) => !isHiddenCard(hidden, fromPlace(place))); const reachedEnd = walk.current === undefined ? places.length >= total : walk.current === null;
+  const hidHere = places.length > 0 || hidden.category.has(category); const handleLoadMore = () => {
     if (loadingMore.current || reachedEnd) return;
     loadingMore.current = true;
     load(page + 1, filters, false);
   };
 
+  const place = { top: listTopInset, bottom: mapBottomInset ?? bottomInset ?? 0 };
   if (!destination) {
     return (
-      <NoDestinationView onPickPlace={(place) => onPickDestination?.(place)} />
+      <NoDestinationView {...place} onPickPlace={(place) => onPickDestination?.(place)} />
     );
   }
 
@@ -704,39 +717,39 @@ export function DiscoveryCategoryTab({
       )}
 
       {viewMode === 'map' ? (
-        <DiscoveryMapView key={destination} places={places} placesLoading={loading || refreshing} placesError={error} placesPartial={partial} onRetryPlaces={handleRefresh} onSelectPlace={onSelectPlace} fallbackLat={lat} fallbackLng={lng} userLat={userLat} userLng={userLng} fallbackZoom={fallbackZoom} topInset={listTopInset} bottomInset={mapBottomInset ?? bottomInset ?? 0} />
+        <DiscoveryMapView key={destination} places={shown} placesLoading={loading || refreshing} placesError={error} placesPartial={partial} onRetryPlaces={handleRefresh} onSelectPlace={onSelectPlace} fallbackLat={lat} fallbackLng={lng} userLat={userLat} userLng={userLng} fallbackZoom={fallbackZoom} topInset={listTopInset} bottomInset={mapBottomInset ?? bottomInset ?? 0} />
       ) : loading && places.length === 0 ? (
-        <PlaceSkeletonList count={6} />
+        <PlaceSkeletonList count={6} top={listTopInset} />
       ) : error && places.length === 0 ? (
-        <View style={styles.center}>
+        <InPlaceOfList {...place}>
           <Text style={styles.emptyTitle}>Couldn't load places</Text>
           <Text style={styles.emptyDesc}>{error}</Text>
           <Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}>
             <Text style={styles.retryText}>Try again</Text>
           </Pressable>
-        </View>
-      ) : places.length === 0 && partial ? (<View style={styles.center} testID="discovery-category-partial-empty"><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text><Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}><Text style={styles.retryText}>Try again</Text></Pressable></View>) : places.length === 0 ? (
-        <View style={styles.center}>
-          <Text style={styles.emptyTitle}>No places found</Text>
+        </InPlaceOfList>
+      ) : places.length === 0 && partial ? (<InPlaceOfList {...place} testID="discovery-category-partial-empty"><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text><Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}><Text style={styles.retryText}>Try again</Text></Pressable></InPlaceOfList>) : shown.length === 0 ? (
+        <InPlaceOfList {...place}>
+          <Text style={styles.emptyTitle}>{hidHere ? 'You hid these places' : 'No places found'}</Text>
           <Text style={styles.emptyDesc}>
-            Try increasing the search radius or adjust the filters.
+            {hidHere ? 'You can show them again in Compass Preferences, under Hidden Content.' : 'Try increasing the search radius or adjust the filters.'}
           </Text>
-        </View>
+        </InPlaceOfList>
       ) : (
         <EventMenuFlatList
           testID="main-scroll"
-          data={places} ListHeaderComponent={partial ? <Text style={styles.emptyDesc} testID="discovery-category-partial">{listPartialNotice('places')}</Text> : null}
+          data={shown} ListHeaderComponent={partial ? <Text style={styles.emptyDesc} testID="discovery-category-partial">{listPartialNotice('places')}</Text> : null}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
             <VisibleRecommendation item={item.id} token={item.recommendationId}><PlaceCard
-              place={item}
+              place={item} sheetOpen={item.id === openPlaceId}
               onPress={() => onSelectPlace(item)}
               onAddToPlan={() => onAddToPlan(item)}
               onAddToRoute={onAddToRoute}
               showDistance={filters.sortBy === 'nearest'}
               // Served by GET /discovery, whose impression rows are written
               // under surface 'discovery' (lib/rankLog.ts, lib/discoveryServeLog.ts).
-              rankSurface="discovery"
+              rankSurface="discovery" hideable={fromPlace(item)}
               // "Not interested". Reached only after the server ACCEPTED the
               // dismissal, so this removes a card that the next GET /discovery
               // will also leave out — `dismissGatedPlaces` applies the same
@@ -757,7 +770,7 @@ export function DiscoveryCategoryTab({
               }}
             /></VisibleRecommendation>
           )}
-          contentContainerStyle={listTopInset > 0 ? [styles.list, { paddingTop: listTopInset }] : styles.list}
+          contentContainerStyle={listTopInset > 0 ? [styles.list, { paddingTop: listTopInset + space.sm }] : styles.list}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -779,7 +792,7 @@ export function DiscoveryCategoryTab({
                 </Pressable>
               </View>
             ) : reachedEnd && places.length > 0 ? (
-              <Text style={styles.endText}>{places.length} places found</Text>
+              <Text style={styles.endText}>{shown.length} places found</Text>
             ) : null
           }
         />
@@ -790,7 +803,7 @@ export function DiscoveryCategoryTab({
 
 const styles = StyleSheet.create({
   center: {
-    flex: 1,
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.md,

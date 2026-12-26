@@ -13,7 +13,7 @@
  *   • Drag handle (≡) — long-press and drag to new position (primary UX).
  *   • Up/Down arrows — accessible fallback for keyboard/switch users.
  */
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator,
 } from 'react-native';
@@ -27,6 +27,7 @@ import { GlobalCalendarPicker } from '../selectors/GlobalCalendarPicker.tsx';
 import { CalendarDays, ClipboardPaste, X } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { formatDisplayDate, fromISODate } from '../../lib/dateTime/formatters.ts';
+import { notDone } from '../../lib/notDone.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
 import { addDestination, reorderDestinations, deleteDestination, patchDestination } from '../../services/tripDestinations.ts';
 import { PasteReviewSheet } from '../../platform/input-assistance/paste/PasteReviewSheet.tsx';
@@ -73,6 +74,9 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
   const [pasteOpen, setPasteOpen] = useState(false);
 
   const visible = destinations.filter((d) => !d.removed);
+  // What the list says when a server answers: other rows may have changed while it was asked.
+  const latest = useRef(destinations);
+  useEffect(() => { latest.current = destinations; }, [destinations]);
 
   const setBusyRow = (key: string, busy: boolean) => {
     setBusyRows((prev) => ({ ...prev, [key]: busy }));
@@ -109,17 +113,17 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
   }, [tripId, visible.length, destinations, onChange]);
 
   // ── Remove a row (optimistic) ────────────────────────────────────────────
-  const handleRemove = useCallback((key: string) => {
+  const handleRemove = useCallback(async (key: string) => {
     const entry = destinations.find((d) => d.key === key);
     if (!entry) return;
 
     // Hide instantly for immediate feedback.
     onChange(destinations.map((d) => d.key === key ? { ...d, removed: true } : d));
 
-    // In edit mode: fire DELETE in the background; best-effort (no rollback —
-    // a refresh will re-surface the row if the call failed).
-    if (tripId && entry.id) {
-      deleteDestination(tripId, entry.id).catch(() => {});
+    // In edit mode the server has it too. A stop it still has comes back into the list.
+    if (tripId && entry.id && !(await deleteDestination(tripId, entry.id).catch(() => false))) {
+      onChange(latest.current.map((d) => d.key === key ? { ...d, removed: false } : d));
+      notDone('remove this stop');
     }
   }, [destinations, onChange, tripId]);
 
@@ -130,6 +134,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
 
     const visibleIdx = visible.findIndex((d) => d.key === entryKey);
 
+    setPlacePickerKey(null);
     const updated: DestinationEntry = {
       ...entry,
       city: place.city ?? place.name,
@@ -139,27 +144,33 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
       placeId: place.id ?? null,
     };
 
-    if (tripId && !entry.id) {
+    if (entry.id && updated.placeId === entry.placeId && updated.city === entry.city) return;
+    if (tripId) {
       setBusyRow(entry.key, true);
-      try {
-        const saved = await addDestination(tripId, {
-          city: updated.city,
-          country: updated.country,
-          lat: updated.lat,
-          lng: updated.lng,
-          placeId: updated.placeId,
-          arrivalDate: updated.arrivalDate,
-          departureDate: updated.departureDate,
-          position: visibleIdx + 1,
-        });
-        if (saved) updated.id = saved.id;
-      } finally {
-        setBusyRow(entry.key, false);
-      }
+      const saved = await addDestination(tripId, {
+        city: updated.city,
+        country: updated.country,
+        lat: updated.lat,
+        lng: updated.lng,
+        placeId: updated.placeId,
+        arrivalDate: updated.arrivalDate,
+        departureDate: updated.departureDate,
+        position: visibleIdx + 1,
+      }).catch(() => null);
+      // The server cannot change the city of a stop it has: the new stop takes the place of the old one.
+      const done = saved && (!entry.id || await deleteDestination(tripId, entry.id).catch(() => false));
+      if (saved && !done) await deleteDestination(tripId, saved.id).catch(() => false);
+      setBusyRow(entry.key, false);
+      if (!saved || !done) { notDone('save this stop'); return; }
+      updated.id = saved.id;
+      const next = latest.current.map((d) => d.key === entryKey ? updated : d);
+      onChange(next);
+      const ids = next.filter((d) => !d.removed && d.id).map((d) => d.id!);
+      if (entry.id && ids.length > 1) await reorderDestinations(tripId, ids).catch(() => false); // it already asked for the same place in the list
+      return;
     }
 
     onChange(destinations.map((d) => d.key === entryKey ? updated : d));
-    setPlacePickerKey(null);
   }, [destinations, visible, onChange, tripId]);
 
   // ── Date change for a row ────────────────────────────────────────────────
@@ -167,19 +178,27 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
     const entry = destinations.find((d) => d.key === key);
     if (!entry) return;
 
+    setCalPickerKey(null);
+
     // In edit mode with a persisted server row: PATCH immediately.
     if (tripId && entry.id) {
       setBusyRow(key, true);
-      try {
-        await patchDestination(tripId, entry.id, { arrivalDate: start, departureDate: end });
-      } finally {
-        setBusyRow(key, false);
-      }
+      const saved = await patchDestination(tripId, entry.id, { arrivalDate: start, departureDate: end }).catch(() => null);
+      setBusyRow(key, false);
+      if (!saved) { notDone('save these dates'); return; }
     }
 
-    onChange(destinations.map((d) => d.key === key ? { ...d, arrivalDate: start, departureDate: end } : d));
-    setCalPickerKey(null);
+    onChange(latest.current.map((d) => d.key === key ? { ...d, arrivalDate: start, departureDate: end } : d));
   }, [destinations, onChange, tripId]);
+
+  /** The new order on the server. One it did not take goes back to the order it has. */
+  const saveOrder = useCallback(async (before: DestinationEntry[], order: DestinationEntry[]) => {
+    const ids = order.map((d) => d.id).filter(Boolean) as string[];
+    if (!tripId || ids.length === 0 || await reorderDestinations(tripId, ids).catch(() => false)) return;
+    const place = new Map(before.map((d, i) => [d.key, i]));
+    onChange([...latest.current].sort((a, b) => (place.get(a.key) ?? before.length) - (place.get(b.key) ?? before.length)));
+    notDone('save the new order');
+  }, [onChange, tripId]);
 
   // ── Reorder: arrow buttons (accessible fallback) ─────────────────────────
   const handleMove = useCallback(async (visibleIdx: number, direction: 'up' | 'down') => {
@@ -200,13 +219,8 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
 
     onChange(newFull);
 
-    if (tripId) {
-      const serverIds = newVis.map((d) => d.id).filter(Boolean) as string[];
-      if (serverIds.length > 0) {
-        await reorderDestinations(tripId, serverIds);
-      }
-    }
-  }, [visible, destinations, onChange, tripId]);
+    await saveOrder(destinations, newVis);
+  }, [visible, destinations, onChange, saveOrder]);
 
   // ── Reorder: drag-and-drop ───────────────────────────────────────────────
   const handleDragEnd = useCallback(async ({ data: newVis }: { data: DestinationEntry[] }) => {
@@ -218,13 +232,8 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
 
     onChange(newFull);
 
-    if (tripId) {
-      const serverIds = newVis.map((d) => d.id).filter(Boolean) as string[];
-      if (serverIds.length > 0) {
-        await reorderDestinations(tripId, serverIds);
-      }
-    }
-  }, [destinations, onChange, tripId]);
+    await saveOrder(destinations, newVis);
+  }, [destinations, onChange, saveOrder]);
 
   // ── Render a single destination row ─────────────────────────────────────
   const renderItem = useCallback(({ item: entry, drag, isActive, getIndex }: RenderItemParams<DestinationEntry>) => {
@@ -312,9 +321,9 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
             </View>
           </View>
 
-          {/* Remove button — always shown; fires DELETE in background (optimistic) */}
+          {/* Remove button — always shown; the row comes back if the server refused */}
           <Pressable
-            onPress={() => handleRemove(entry.key)}
+            onPress={() => { void handleRemove(entry.key); }}
             hitSlop={8}
             accessibilityLabel={`Remove stop ${visIdx + 1}`}
             style={({ pressed }) => [styles.removeBtn, pressed && { opacity: 0.6 }]}
@@ -331,7 +340,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
 
   return (
     <View style={styles.container}>
-      <DraggableFlatList
+      <DraggableFlatList keyboardShouldPersistTaps="handled"
         data={visible}
         keyExtractor={(item) => item.key}
         renderItem={renderItem}

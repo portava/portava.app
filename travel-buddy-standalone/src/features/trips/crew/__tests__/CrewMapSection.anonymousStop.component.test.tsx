@@ -12,6 +12,7 @@ import { useCrewSharing } from '../useCrewSharing.ts';
 import { freshToken } from '../../../../services/apiToken.ts';
 import { openDiscoveryLease, setDiscoveryViewerFromSession } from '../../../../services/discoveryViewerScope.ts';
 import { disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerAccessToken, observedOwnerSession, seedObservedOwnerSession } from '../../../../services/__tests__/observedOwnerSessionFixture.ts';
+import { clockTime } from '../../../../lib/dateTime/dayTime.ts';
 
 jest.mock('../../../../lib/supabase.ts', () => require('../../../../services/__tests__/observedAuthStub.ts'));
 jest.mock('../../../../services/apiToken.ts', () => ({ ...jest.requireActual('../../../../services/apiToken.ts'), freshToken: jest.fn() }));
@@ -114,6 +115,23 @@ afterEach(() => { global.fetch = realFetch; jest.useRealTimers(); disposeObserve
 
 const mate = { userId: 'mate', name: 'Mate', handle: 'mate', avatarUrl: null, statusLabel: 'not_shared', areaLabel: null, planCheckInStatus: null,
   safeReturnActive: false, liveShareActive: false, liveShareExpiresAt: null, ghostMode: false, updatedAt: null, canReceiveLiveShare: true };
+
+it('somebody who is only invited sees who is coming and that the areas come with joining; a member reads nothing of it', async () => {
+  mates = [{ ...mate, statusLabel: 'location_hidden' }]; sharing.delete('me');
+  const view = await open();
+  expect(screen.getByText('Location hidden')).toBeTruthy(); // control: Ghost Mode of the other person
+  expect(screen.getByText('Approximate area')).toBeTruthy();
+  expect(screen.queryByText(/^Join the trip/)).toBeNull();
+  await view.unmount();
+  reply('not_member');
+  await open();
+  expect(screen.getByText('Mate')).toBeTruthy();
+  expect(screen.getByText('After you join')).toBeTruthy();
+  expect(screen.getByText('Join the trip to see the areas that they share.')).toBeTruthy();
+  expect(screen.getByText('Location sharing is for people who have joined this trip.')).toBeTruthy();
+  expect(screen.queryByText('Location hidden')).toBeNull();
+  expect(screen.queryByText('Approximate area')).toBeNull(); // an empty map would say that nobody is anywhere
+});
 
 /** The section as it is after a Discovery request without a token. */
 async function anonymous() {
@@ -355,7 +373,7 @@ describe('somebody who is not a joined member', () => {
       if (way === 'the Stop') await press('Stop sharing'); else await setGhost(true);
       await pass(0);
     }
-    expect(screen.getByText(`You are no longer a member of this trip. Your share should have been stopped. It ends at ${new Date(ends).toLocaleTimeString()} at the latest.`)).toBeTruthy();
+    expect(screen.getByText(`You are no longer a member of this trip. Your share should have been stopped. It ends at ${clockTime(ends)} at the latest.`)).toBeTruthy();
     expect(screen.queryByLabelText('Ghost Mode')).toBeNull();
     if (way !== 'the Stop') { expect(screen.queryByText('It cannot be stopped here.')).toBeNull(); await press('Stop sharing'); await pass(0); }
     expect(screen.getByText('It cannot be stopped here.')).toBeTruthy();
@@ -367,7 +385,7 @@ describe('somebody who is not a joined member', () => {
     reply('not_member', all);
     ownShare = { sessionId: 'of-me', expiresAt: new Date(ends).toISOString(), secondsRemaining: 3_600 };
     if (was) await pass(30_000); else await open();
-    expect(screen.getByText(`You are not a member of this trip, but your location share is still running. It ends at ${new Date(ends).toLocaleTimeString()} at the latest.`)).toBeTruthy();
+    expect(screen.getByText(`You are not a member of this trip, but your location share is still running. It ends at ${clockTime(ends)} at the latest.`)).toBeTruthy();
     ownShare = null; // what the server says after the Stop
     await press('Stop sharing');
     await pass(0);

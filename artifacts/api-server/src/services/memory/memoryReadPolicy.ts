@@ -33,7 +33,7 @@
  *
  * `routes/memories.ts` imports every symbol here and re-derives none of them.
  */
-import { logger } from "../../lib/logger.js"; import { withoutBlockedMembers } from "../../lib/circleMembers.js"; import { isBlockedBetween } from "../../lib/blockGuard.js"; import { readBlockExclusions } from "../../lib/exclusionSet.js"; import { isCurrentCrew } from "../../lib/tripRetainedRecordGuard.js";
+import { logger } from "../../lib/logger.js"; import { withoutBlockedMembers } from "../../lib/circleMembers.js"; import { isBlockedBetween } from "../../lib/blockGuard.js"; import { readBlockExclusions } from "../../lib/exclusionSet.js";
 
 // ── Visibility helpers ─────────────────────────────────────────────────────────
 
@@ -85,7 +85,7 @@ export type MemoryReadSurface = "single" | "profile" | "trip" | "public_feed" | 
  * Spec v1 §23 `canReadMemory(userId, memoryId, surface)`.
  *
  * Determines whether `viewerId` can read a memory row given raw DB data, ON THE
- * NAMED SURFACE. Always returns true for the owner.
+ * NAMED SURFACE. Always returns true for the owner. For everybody else the owner's account decides too (lib/contentOwnerAccounts.ts); a list asks for all its owners at once and passes the answer as `owners`.
  */
 export async function canReadMemory(
   sc: any,
@@ -93,7 +93,7 @@ export async function canReadMemory(
   viewerId: string | null,
   surface: MemoryReadSurface,
   pageRelationships?: Map<string, Promise<boolean>>,
-  recapCrew?: { tripId: string; ids: ReadonlySet<string> },
+  recapCrew?: { tripId: string; ids: ReadonlySet<string> }, owners?: Pick<AskedOwners, "isOpen">,
 ): Promise<boolean> {
   if (viewerId === memory.owner_id) return true;
   if (memory.state !== "published") return false;
@@ -101,7 +101,7 @@ export async function canReadMemory(
   const vis: MemoryVisibility = memory.visibility ?? "only_me";
 
   if (vis === "only_me") return false;
-
+  if (owners ? !owners.isOpen(memory.owner_id) : (await refusedOwners(sc, viewerId, [memory.owner_id], undefined, `memory, ${surface}`)).size > 0) return false; // banned, suspended, deactivated, leaving, or unreadable
   // The public surface admits exactly one visibility class, before any
   // relationship is consulted. Everything below this line is the addressed-read
   // ladder and must not run for the feed.
@@ -224,8 +224,8 @@ async function readMemoryRelationship(
  * See the note in canReadMemory's trip_crew branch. The rule is duplicated
  * rather than imported because that is already this repo's shape for it
  * (lib/circleAccessGuard.ts, lib/mediaEligibility.ts, routes/geofence.ts,
- * and others). A seat restored only as a record, after the trip had ended, is no
- * current crew: that half is the shared `isCurrentCrew`, as for Stories.
+ * routes/highlights.ts, routes/stories.ts); one home for all of them is worth
+ * doing and is not this change.
  *
  * FAIL CLOSED: both reads check `.error` and the caller withholds.
  * ============================================================================ */
@@ -237,29 +237,29 @@ export function isAcceptedMembershipRow(r: { role?: string | null; status?: stri
 }
 
 /**
- * `ids`: the current crew of `tripId`, plus the trips.owner_id fallback when the
- * owner holds no row (the row wins when one exists). `seated`: also those restored
- * only as a record, for callers that must not miss anybody; it shows them nothing.
+ * The accepted crew of `tripId` — accepted trip_members rows, plus the
+ * trips.owner_id fallback when the owner holds no row (the row wins when one
+ * exists, so an owner whose own row says status='removed' is NOT crew).
  */
 export async function acceptedCrewOfTrip(
   sc: any,
   tripId: string,
-): Promise<{ ok: true; ids: Set<string>; seated: Set<string> } | { ok: false; error: unknown }> {
+): Promise<{ ok: true; ids: Set<string> } | { ok: false; error: unknown }> {
   const [rows, trip] = await Promise.all([
-    sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId),
+    sc.from("trip_members").select("user_id, role, status").eq("trip_id", tripId),
     sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
   ]);
   if (rows.error) return { ok: false, error: rows.error };
   if (trip.error) return { ok: false, error: trip.error };
-  const ids = new Set<string>(), records = new Set<string>();
+  const ids = new Set<string>();
   const rowUsers = new Set<string>();
   for (const r of (rows.data ?? []) as any[]) {
     rowUsers.add(r.user_id as string);
-    if (isAcceptedMembershipRow(r)) (isCurrentCrew(r) ? ids : records).add(r.user_id as string);
+    if (isAcceptedMembershipRow(r)) ids.add(r.user_id as string);
   }
   const ownerId = (trip.data as any)?.owner_id as string | null | undefined;
   if (ownerId && !rowUsers.has(ownerId)) ids.add(ownerId);
-  return { ok: true, ids, seated: new Set([...ids, ...records]) };
+  return { ok: true, ids };
 }
 
 /** Check blocks in both directions. Returns true if blocked. */
@@ -324,13 +324,13 @@ export async function blockedAmong(
 export async function canCompassReadMemory(
   sc: any,
   memory: any,
-  viewerId: string,
+  viewerId: string, owners?: AskedOwners,
 ): Promise<boolean> {
   const ownerId = memory?.owner_id as string | null | undefined;
   if (typeof ownerId === "string" && ownerId !== viewerId) {
     if (await isBlocked(sc, viewerId, ownerId)) return false;
   }
-  return canReadMemory(sc, memory, viewerId, "compass");
+  return canReadMemory(sc, memory, viewerId, "compass", undefined, undefined, owners);
 }
 
 /* ============================================================================
@@ -388,7 +388,7 @@ export const PUBLISH_REFUSAL_MESSAGE: Readonly<Record<PublishRefusalReason, stri
   not_owner: "Only the owner of a Memory may choose its audience.",
   unknown_audience: "That is not an audience this app can publish to.",
   trip_crew_without_trip: "This Memory is not attached to a trip, so there is no crew to share it with. Attach it to a trip, or choose another audience.",
-  trip_crew_owner_not_crew: "You are not a current member of that trip, so nobody on it would be able to see this Memory.",
+  trip_crew_owner_not_crew: "You are not an accepted member of that trip, so nobody on it would be able to see this Memory.",
   trip_crew_unreadable: "The trip's membership could not be checked just now, so this audience cannot be confirmed. Try again in a moment.",
   custom_without_allow_list: "A custom audience with nobody on the list shares this Memory with no one. Add at least one person, or choose another audience.",
 });
@@ -442,3 +442,5 @@ export async function canPublishMemory(
 
   return { ok: true, audience: vis };
 }
+
+import { refusedOwners, type AskedOwners } from "../../lib/contentOwnerAccounts.js";

@@ -30,7 +30,7 @@ import {
   ActivityIndicator,
   Switch,
   Alert,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { Video, ResizeMode } from 'expo-av';
 import { X, MapPin, CheckSquare, Square, ChevronDown, Gem, Camera, ImageIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -46,7 +46,7 @@ import { listMyTrips, type TripRow } from '../../services/trips.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
 // §16.1 DUPLICATE CHECK (census-media §21) — the same inline merge-or-create step /gems/submit runs.
 import { useCreationAssistance } from '../../hooks/useCreationAssistance.ts';
-import { CreationAssist, CREATION_FIELD_IDS, type DuplicateCandidate } from '../../platform/input-assistance/index.ts';
+import { CreationAssist, CREATION_FIELD_IDS, type DuplicateCandidate } from '../../platform/input-assistance/index.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -318,7 +318,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
       if (!mounted.current || !isCurrentDiscoveryScope(scope)) return;
       const imageUrl = media.uploadState === 'done' ? media.uploadedUrl : result?.ok ? result.url : null;
       if (!imageUrl) {
-        setGlobalError(result?.message ?? 'Media upload failed. Please try again.');
+        setGlobalError(errorCopy(result?.message, 'Media upload failed. Please try again.'));
         return;
       }
 
@@ -359,7 +359,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         onSuccess?.(gem.id);
       }, 3000);
     } catch (err: any) {
-      setGlobalError(err?.message ?? 'Could not publish your gem. Please try again.');
+      setGlobalError(errorCopy(err, 'Could not publish your gem. Please try again.', UNCONFIRMED_CHANGE));
     } finally {
       submitLock.current = false;
       setSubmitting(false);
@@ -516,10 +516,10 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         onBack={submitting ? undefined : () => setStep('media')}
       />
 
-      <ScrollView
+      <FormScrollView
         style={{ flex: 1 }}
         contentContainerStyle={styles.stepBody}
-        keyboardShouldPersistTaps="handled"
+        keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
       >
         {/* ── Required fields ─────────────────────────────────────────── */}
@@ -847,7 +847,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
             </View>
           ) : null;
         })()}
-      </ScrollView>
+      </FormScrollView>
 
       <View style={styles.footer}>
         <Pressable
@@ -1040,7 +1040,7 @@ const styles = StyleSheet.create({
     color: '#C43B23', // census-media §31.12: `signal` x 0.77
   },
   input: {
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
     backgroundColor: color.paperRaised,
     borderWidth: 1,

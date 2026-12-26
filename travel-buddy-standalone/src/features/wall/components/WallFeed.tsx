@@ -26,7 +26,7 @@ import {
 import { color, space, radius, type as typeScale } from '../../../theme/tokens.ts';
 import { WallObjectRenderer } from './WallObjectRenderer.tsx';
 import { CaughtUpState } from './CaughtUpState.tsx';
-import { NotInterestedControl } from './objects/wallItemShared.tsx';
+import { fromFeedback, isHiddenCard, useHiddenChoices } from '../../../services/hiddenChoices.ts'; import { NotInterestedControl } from './objects/wallItemShared.tsx';
 import { WallItemVisibilityProvider } from '../hooks/useWallItemVisibility.tsx';
 import { trackCaughtUp, trackImpression } from '../services/wallAnalytics.ts';
 import { formatCacheAge } from '../services/wallPrefetch.ts';
@@ -37,7 +37,7 @@ const EMPTY_VISIBLE: ReadonlySet<string> = new Set();
 const NO_FAILED_LANES: readonly string[] = [];
 
 export function WallFeed({
-  items,
+  items: served,
   mode,
   loading,
   refreshing,
@@ -73,7 +73,7 @@ export function WallFeed({
   ListHeaderComponent?: React.ReactElement | null;
 }) {
   // De-dup impressions across the session — record each projection once.
-  const seenImpressions = React.useRef<Set<string>>(new Set());
+  const hidden = useHiddenChoices(); const items = React.useMemo(() => served.filter((one) => !isHiddenCard(hidden, fromFeedback(one.feedback))), [served, hidden]); const seenImpressions = React.useRef<Set<string>>(new Set());
   // The set of currently-viewable projectionIds, shared with the item renderers
   // so inline video autoplays only while on-screen and pauses when scrolled away
   // (spec §11). `setVisibleIds` is a stable identity, so capturing it once in the
@@ -159,7 +159,7 @@ export function WallFeed({
 
   return (
     <WallItemVisibilityProvider visibleIds={visibleIds}>
-    <FlatList
+    <FlatList keyboardShouldPersistTaps="handled"
       testID="wall-feed"
       data={items}
       keyExtractor={(item) => item.projectionId}

@@ -74,7 +74,7 @@ function makeClient(store: Record<string, any[]>, failReads: Set<string>) {
     let mode: "insert" | "update" | "delete" | null = null;
     let payload: any = null, columns: string[] | null = null;
     const obj: any = {
-      select(c?: string, o?: any) { columns = (table === "trips" || table === "trip_members") && c ? c.split(",").map((x) => x.trim()) : null; if (o?.head) head = true; if (isWrite) selectedAfterWrite = true; return obj; },
+      select(c?: string, o?: any) { columns = table === "trips" && c ? c.split(",").map((x) => x.trim()) : null; if (o?.head) head = true; if (isWrite) selectedAfterWrite = true; return obj; },
       insert(d: any) { isWrite = true; mode = "insert"; payload = d; return obj; },
       update(d: any) { isWrite = true; mode = "update"; payload = d; return obj; },
       upsert(d: any) { isWrite = true; mode = "insert"; payload = d; return obj; },
@@ -118,7 +118,7 @@ function makeClient(store: Record<string, any[]>, failReads: Set<string>) {
           ? { data: single ? (matched[0] ?? null) : matched, error: null, count: matched.length }
           : { data: null, error: null, count: null };
       }
-      if (columns) matched = matched.map((r) => Object.fromEntries(columns!.map((c) => [c, r[c]]))); // a trip and its members answer with what was asked for
+      if (columns) matched = matched.map((r) => Object.fromEntries(columns!.map((c) => [c, r[c]]))); // a trip answers with what was asked for
       if (single) return { data: matched[0] ?? null, error: null, count: null };
       return { data: matched, error: null, count: head ? matched.length : null };
     }
@@ -352,15 +352,6 @@ describe("Trip Memory — current tag eligibility and moderation", () => {
       assert.deepEqual(app.store.memory_tags,[]);
     });
   }
-  it('does not tag a member whose place is only a restored record: they could not open it', async () => {
-    app=await startApp();
-    app.store.trip_members[1].permissions={access:'retained_record_only'};
-    const result=await call(app,'POST',path,OWNER);
-    assert.equal(result.status,201);
-    assert.equal(result.body.taggedCount,0);
-    assert.deepEqual(app.store.memory_tags,[]);
-    assert.deepEqual(app.store.notifications,[]);
-  });
   for (const [blocker_id, blocked_id] of [[OWNER,CREW],[CREW,OWNER]]) {
     it(`does not retag when ${blocker_id} has blocked the other traveler`, async () => {
       app=await startApp();

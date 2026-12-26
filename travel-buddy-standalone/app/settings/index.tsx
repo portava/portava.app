@@ -3,7 +3,7 @@ import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { fetchOwnedApi } from '../../src/services/ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { forThisAccount } from '../../src/services/forThisAccount.ts'; import { mayLogOut } from '../../src/features/trips/crew/ownShares.ts';
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, ScrollView, Pressable, Switch, StyleSheet, TextInput, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, Pressable, Switch, StyleSheet, TextInput, Alert, ActivityIndicator } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { Zap, Brain } from 'lucide-react-native';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
@@ -21,7 +21,7 @@ import { resolveAccountButton, applyReactivateResult } from '../../src/screens/s
 import { useRentABuddyFlag } from '../../src/hooks/useRentABuddyFlag';
 import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { InputAssistanceSettings } from '../../src/platform/input-assistance/components/InputAssistanceSettings';
-import { KILL_SWITCH_FLAGS } from '../../src/screens/admin/featureFlags.machine';
+import { KILL_SWITCH_FLAGS } from '../../src/screens/admin/featureFlags.machine'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts';
 
 export default function Settings() {
   const scope = usePrivateSurfaceKey();
@@ -130,10 +130,10 @@ function ViewerSettings() {
             const res = await deactivateAccount(owner);
             if (!current()) return;
             if (res.ok) {
-              await signOut();
+              await signOut('everywhere'); // the server ends no login itself, and another device would go on as before
               if (currentDiscoveryScope().viewer === ANONYMOUS_VIEWER) router.replace('/(auth)/sign-in');
             } else {
-              Alert.alert('Error', res.message ?? 'Could not deactivate. Try again.');
+              Alert.alert('Error', errorCopy(res.message, 'Could not deactivate. Try again.', UNCONFIRMED_CHANGE));
             }
           },
         },
@@ -189,7 +189,7 @@ function ViewerSettings() {
                 'Your profile is hidden. You can recover it here for 90 days while it remains available. It is retained until an admin permanently deletes it.',
               );
             } else {
-              Alert.alert('Error', res.message ?? 'Could not submit request. Try again.');
+              Alert.alert('Error', errorCopy(res.message, 'Could not submit request. Try again.', UNCONFIRMED_CHANGE));
             }
           },
         },
@@ -215,7 +215,7 @@ function ViewerSettings() {
               setSelfRecoverableUntil(null);
               Alert.alert('Profile recovered', 'Your profile has been restored to its previous state.');
             } else {
-              Alert.alert('Error', res.message ?? 'Could not cancel the deletion. Try again.');
+              Alert.alert('Error', errorCopy(res.message, 'Could not cancel the deletion. Try again.', UNCONFIRMED_CHANGE));
             }
           },
         },
@@ -237,7 +237,7 @@ function ViewerSettings() {
     if (!live) return;
     Alert.alert(
       'Reset learned preferences?',
-      'Portava will forget what it learned from your saves and dismissals. Your explicit preferences (interests, pace, avoid list) are kept.',
+      'Rumazi will forget what it learned from your saves and dismissals. Your explicit preferences (interests, pace, avoid list) are kept.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -364,7 +364,7 @@ function ViewerSettings() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <ScreenHeader title="Settings" back />
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: space.xxxl }}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: space.lg, gap: space.xl, paddingBottom: space.xxxl }}>
 
         {/* Telegraph suggestions section */}
         <View style={{ gap: space.sm }}>
@@ -434,7 +434,7 @@ function ViewerSettings() {
             {prefSaving && <ActivityIndicator size="small" color={color.mute} />}
           </View>
           <Text style={styles.sectionDesc}>
-            Portava learns from what you save, dismiss, and add to trips so suggestions get better over time.
+            Rumazi learns from what you save, dismiss, and add to trips so suggestions get better over time.
           </Text>
 
           {prefLoading ? (
@@ -727,7 +727,7 @@ function ViewerSettings() {
             </>
           )}
         </View>
-      </ScrollView>
+      </FormScrollView>
     </View>
   );
 }
@@ -776,7 +776,7 @@ const styles = StyleSheet.create({
   avoidField: {
     flex: 1, backgroundColor: color.paperRaised, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md,
-    paddingVertical: space.sm, ...t.body, color: color.ink, fontSize: 13,
+    paddingVertical: space.sm, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, fontSize: 13,
   },
   avoidAdd: {
     paddingHorizontal: space.md, paddingVertical: space.sm, backgroundColor: color.deep,

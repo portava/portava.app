@@ -107,7 +107,7 @@ export function ContributionCard({ data, testID }: ContributionCardProps) {
             </Text>
           ) : (
             <Text style={s.subtitle} numberOfLines={1}>
-              What you&apos;ve added to Portava
+              What you&apos;ve added to Rumazi
             </Text>
           )}
         </View>

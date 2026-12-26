@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { PostSharePreview } from './PostReferenceCard.tsx';
-import { useSession } from '../context/SessionContext.tsx';
+import { useSession } from '../context/SessionContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts';
 import type { MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import type { Memory } from '../services/memories.ts';
 import { capturePostDestinationOwner, listPostDestinationMemories, newPostDestinationOperation, savePostToDestination,
@@ -38,7 +38,7 @@ export function PostSaveDestinationPanel({ postId, destination, active, showTitl
       const items = result.data.memories.filter(m => m.ownerId === owner.ownerId && !['deleted', 'removed', 'archived'].includes(m.state));
       setMemories(previous => after ? [...previous, ...items.filter(m => !previous.some(p => p.id === m.id))] : items);
       setCursor(result.data.nextCursor);
-    } else setListError(result.message);
+    } else setListError(errorCopy(result.message, 'Your Memories could not be loaded. Please try again.'));
     setLoading(false);
   }
   useEffect(() => {
@@ -64,11 +64,11 @@ export function PostSaveDestinationPanel({ postId, destination, active, showTitl
     const result = await savePostToDestination(postId, { ...intent, operationId: operation.current.id }, owner);
     if (!owner.isCurrent() || ownerRef.current !== owner) return;
     busyRef.current = false; setBusy(false);
-    if (result.ok) onSaved(result.data); else setError(result.message);
+    if (result.ok) onSaved(result.data); else setError(errorCopy(result.message, 'This post was not saved. Please try again.', 'We could not confirm this. Check your connection and try again.'));
   }
   if (!active) return null;
   const memory = memories.find(m => m.id === selected);
-  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.container} testID="post-save-destination-panel">
+  return <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={s.container} testID="post-save-destination-panel">
     {showTitle && <Text style={s.title}>{destination === 'memory' ? 'Save to Memories' : destination === 'profile' ? 'Share to my profile' : 'Share to Highlights'}</Text>}
     <Text style={s.description}>The original author controls who can see this post.</Text>
     {destination === 'profile' && <PostSharePreview target={{ legacyPostId: postId }} />}
@@ -93,7 +93,7 @@ export function PostSaveDestinationPanel({ postId, destination, active, showTitl
       {busy ? <ActivityIndicator color="white" /> : <Text style={s.saveText}>{destination === 'memory' ? 'Save to Memory' : destination === 'profile' ? 'Publish repost' : 'Publish Highlight'}</Text>}
     </Pressable>
     <Pressable accessibilityRole="button" disabled={busy} onPress={onCancel} style={s.option}><Text style={s.label}>Back</Text></Pressable>
-  </ScrollView>;
+  </FormScrollView>;
 }
 const s = StyleSheet.create({ container: { padding: space.lg, gap: space.md }, title: { fontSize: 24, fontWeight: '700', color: color.ink },
   description: { fontSize: 14, lineHeight: 20, color: color.mute }, label: { fontSize: 16, color: color.ink },

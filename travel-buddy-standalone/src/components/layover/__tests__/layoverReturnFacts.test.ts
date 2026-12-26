@@ -148,6 +148,8 @@ test('the certification line states computedAt and versions, and claims nothing 
   assert.equal(c.versionLine, 'engine 2026.09.02-3 · feasibility 2026.09.05-1');
   assert.equal(c.qualityLine, 'confidence low · buffer p90');
   assert.equal(c.inputHashShort, 'a1b2c3d4');
+  // The server writes the method in front. Its name says nothing about these inputs.
+  assert.equal(summarizeCertification({ ...CERT, inputHash: 'sha256:9f8e7d6c5b4a' })!.inputHashShort, '9f8e7d6c');
   // No freshness word may appear — the server published an instant, not a claim.
   const all = `${c.versionLine} ${c.qualityLine}`;
   for (const forbidden of ['live', 'current', 'up to date', 'just now', 'fresh']) {

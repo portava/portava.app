@@ -8,6 +8,10 @@
  *  • Ensures Miami is live in rent_buddy_city_rollouts (public_mvp)
  *  • Ensures rent_buddy_enabled feature flag is ON
  *
+ * Only for a Supabase stack on this machine: it switches a feature on, and the
+ * passwords of its accounts are readable below. The first import refuses
+ * everything else with exit code 2.
+ *
  * Usage from artifacts/api-server:
  *   node --env-file-if-exists=.env --import tsx/esm src/scripts/seed-demo-buddies.ts
  *
@@ -19,6 +23,7 @@
  * profile id and a stable seed key. Re-runs skip rows that already exist.
  */
 
+import "../lib/localTargetGuard.mjs";
 import { createClient } from "@supabase/supabase-js";
 import { createHash } from "node:crypto";
 

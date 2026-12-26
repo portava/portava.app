@@ -10,6 +10,5 @@
   "routes/postcards.ts": 1,
   "routes/rentABuddyMarketplace.ts": 2,
   "services/passport/PassportStampService.ts": 1,
-  "services/phoneVerification/PhoneVerificationService.ts": 1,
   "services/rentBuddy/ReliabilityCounters.ts": 2
 }

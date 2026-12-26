@@ -30,6 +30,7 @@ const SCREENS: Array<{ path: string; title: string; detail: string; flow: string
   { path: '/admin/airports', title: 'Airports', detail: 'Airport profiles and caution zones for layover tests', flow: 'LAY-F16' },
   { path: '/admin/deletion-requests', title: 'Account deletions', detail: 'Run a pending deletion by hand and see every step', flow: 'PRIV-DEL' },
   { path: '/admin/trail-payments', title: 'Trail payments', detail: 'Payments that somebody has to settle: ask to cancel one, or close its case', flow: 'TRIP-PAY' },
+  { path: '/admin/returning-accounts', title: 'Back after a ban', detail: 'Decide about new accounts of people who were banned before', flow: 'TRUST-RETURN' },
 ];
 
 const API_ONLY = [

@@ -23,7 +23,8 @@ import { Modal, Pressable, Text, TextInput, View, ActivityIndicator, ScrollView 
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
 import { askConversation, type TelegraphSearchError } from '../services/telegraphSearch.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts';
 import type { SearchHit } from '../types/index.ts';
-import { useMessageActionSheet } from '../messageActions/sheetStyles.ts';
+import { useMessageActionSheet } from '../messageActions/sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 export interface AskConversationSheetProps {
   visible: boolean;
@@ -47,7 +48,7 @@ export function askErrorCopy(e: TelegraphSearchError | undefined): string {
 
 function when(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? '' : dayTime(d);
 }
 
 export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage }: AskConversationSheetProps) { const { palette, sheet } = useMessageActionSheet();
@@ -86,8 +87,8 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
   const empty = answer && answer.structured.length === 0 && answer.prose.length === 0;
 
   return (
-    <Modal visible animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={sheet.overlay} onPress={onClose} />
+    <Modal visible animationType="slide" transparent onRequestClose={onClose}><KeyboardSafeScrollView>
+      <Pressable accessible={false} style={sheet.overlay} onPress={onClose} />
       <View style={sheet.sheet} testID="telegraph-ask-sheet">
         <View style={sheet.handle} />
         <Text style={sheet.title}>Ask this conversation</Text>
@@ -126,7 +127,7 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
         ) : null}
 
         {answer ? (
-          <ScrollView style={{ marginTop: 8 }}>
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ marginTop: 8 }}>
             {answer.degraded ? (
               <Text style={sheet.error} testID="telegraph-ask-degraded">
                 We could not search all of this conversation, so this answer may be incomplete.
@@ -158,7 +159,7 @@ export function AskConversationSheet({ visible, threadId, onClose, onOpenMessage
           <Text style={sheet.secondaryLabel}>Close</Text>
         </Pressable>
       </View>
-    </Modal>
+    </KeyboardSafeScrollView></Modal>
   );
 }
 

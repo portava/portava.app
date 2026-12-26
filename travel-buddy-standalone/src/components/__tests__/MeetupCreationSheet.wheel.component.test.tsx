@@ -56,3 +56,10 @@ describe.each(['Europe/Istanbul', 'Asia/Colombo', 'Asia/Ho_Chi_Minh'])('on a pho
     expect(createMeetup).toHaveBeenCalledWith(expect.objectContaining({ startsAt: '2040-06-01T08:45:00' }));
   });
 });
+
+it('opened for a day, the form starts on that day', async () => {
+  zone = 'UTC'; globalThis.Date = phoneDate('UTC');
+  await render(<MeetupCreationSheet initialTitle="Meetup" initialDate="2040-06-01" onCreated={() => {}} onDismiss={() => {}} />);
+  await press('Create Meetup');
+  expect(createMeetup).toHaveBeenCalledWith(expect.objectContaining({ title: 'Meetup', approximateDate: '2040-06-01' }));
+});

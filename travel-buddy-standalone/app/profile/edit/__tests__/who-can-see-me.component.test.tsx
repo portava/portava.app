@@ -8,6 +8,7 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { Alert } from 'react-native';
+import { router } from 'expo-router';
 import WhoCanSeeMeScreen from '../who-can-see-me.tsx';
 
 jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: { push: jest.fn(), back: jest.fn() } }));
@@ -51,6 +52,12 @@ it('asks about the current trips and events, by their names', async () => {
   expect(await screen.findByText('Da Nang weekend')).toBeTruthy();
   expect(screen.getByText('Beach walk')).toBeTruthy();
   expect(mockWatchers.mock.calls).toEqual([['trip', 't1'], ['event', 'e1']]);
+});
+
+it('opens the profile of who can see', async () => {
+  await render(<WhoCanSeeMeScreen />);
+  await fireEvent.press((await screen.findAllByRole('button', { name: /@ana/ }))[0]!);
+  expect(router.push).toHaveBeenCalledWith('/u/ana');
 });
 
 it('reads every page of events', async () => {

@@ -8,7 +8,7 @@ import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet,
   Switch, Alert, ActivityIndicator, RefreshControl, TextInput,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { ArrowLeft, Shield, Globe, Users, Settings, FileText, ChevronRight, ChevronDown, ChevronUp, CheckCircle, XCircle, AlertCircle, Pause, Play, BarChart3 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, dot} from '../../../src/theme/tokens';
@@ -149,7 +149,7 @@ function CityBoard() {
         ]);
       } else {
         if (noReply(r)) { if (reason) unanswered.current.set(id, reason); await load(); } // a second press would move the city one status further
-        Alert.alert(...changeNotice(r, 'Error', undefined, 'Portava did not answer, so the city may or may not have moved to its next status. Look at its status before you advance it.'));
+        Alert.alert(...changeNotice(r, 'Error', undefined, 'Rumazi did not answer, so the city may or may not have moved to its next status. Look at its status before you advance it.'));
       }
     } else {
       await load();
@@ -220,7 +220,7 @@ function CityBoard() {
         <TextInput
           style={bStyles.addInput}
           placeholder="Add city…"
-          placeholderTextColor={color.haze}
+          placeholderTextColor={color.mute}
           value={newCity}
           onChangeText={setNewCity}
         />
@@ -236,7 +236,7 @@ function CityBoard() {
           <TextInput
             style={bStyles.overrideInput}
             placeholder="Enter override justification…"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             value={overrideReason}
             onChangeText={setOverrideReason}
             multiline
@@ -353,7 +353,7 @@ function CityBoard() {
 
 const bStyles = StyleSheet.create({
   addRow: { flexDirection: 'row', gap: space.sm, marginBottom: space.md },
-  addInput: { flex: 1, height: 40, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, ...t.body, color: color.ink },
+  addInput: { flex: 1, height: 40, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, ...t.body, lineHeight: undefined, color: color.ink },
   addBtn: { backgroundColor: color.signal, borderRadius: radius.md, paddingHorizontal: space.lg, justifyContent: 'center' },
   addBtnText: { ...t.small, fontWeight: '700', color: color.onInk },
   card: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, marginBottom: space.sm, overflow: 'hidden' },
@@ -437,8 +437,8 @@ function BetaManager() {
     <View>
       <View style={betaStyles.form}>
         <Text style={betaStyles.formTitle}>Grant Beta Access</Text>
-        <TextInput style={betaStyles.input} placeholder="User ID" placeholderTextColor={color.haze} value={userId} onChangeText={setUserId} />
-        <TextInput style={betaStyles.input} placeholder="City" placeholderTextColor={color.haze} value={city} onChangeText={setCity} />
+        <TextInput style={betaStyles.input} placeholder="User ID" placeholderTextColor={color.mute} value={userId} onChangeText={setUserId} />
+        <TextInput style={betaStyles.input} placeholder="City" placeholderTextColor={color.mute} value={city} onChangeText={setCity} />
         <Pressable style={[betaStyles.grantBtn, (!userId.trim() || !city.trim()) && { opacity: 0.4 }]} onPress={grant} disabled={granting || !userId.trim() || !city.trim()}>
           <Text style={betaStyles.grantBtnText}>{granting ? 'Granting…' : 'Grant Access'}</Text>
         </Pressable>
@@ -469,7 +469,7 @@ function BetaManager() {
 const betaStyles = StyleSheet.create({
   form: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, marginBottom: space.md, gap: space.sm },
   formTitle: { ...t.bodyStrong, color: color.ink },
-  input: { height: 40, backgroundColor: color.paper, borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, ...t.body, color: color.ink },
+  input: { height: 40, backgroundColor: color.paper, borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, ...t.body, lineHeight: undefined, color: color.ink },
   grantBtn: { backgroundColor: color.signal, borderRadius: radius.md, padding: space.sm, alignItems: 'center' },
   grantBtnText: { ...t.bodyStrong, color: color.onInk },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, backgroundColor: color.paperRaised, borderRadius: radius.sm, borderWidth: 1, borderColor: color.haze, marginBottom: space.sm },
@@ -538,7 +538,6 @@ function GlobalControlsPanel() {
     { field: 'nightlife_paused',      label: 'Pause nightlife category',  desc: 'Blocks nightlife bookings globally.' },
     { field: 'force_full_in_app',     label: 'Force full in-app payment', desc: 'All bookings must use full in-app payment.' },
     { field: 'force_public_meetup',   label: 'Force public meetup',       desc: 'All meetups must be at public locations.' },
-    { field: 'force_delayed_posting', label: 'Force delayed posting',     desc: 'All location-tagged posts during bookings are delayed.' },
   ] as const;
 
   return (
@@ -739,7 +738,7 @@ const auditStyles = StyleSheet.create({
   action: { ...t.small, fontWeight: '700', color: color.ink, textTransform: 'capitalize' },
   status: { ...t.small, color: color.mute, marginTop: 2 },
   override: { ...t.small, color: '#F59E0B', marginTop: 2 },
-  ts: { fontSize: 10, color: color.haze, marginTop: 2, fontFamily: 'Courier' },
+  ts: { fontSize: 10, color: color.mute, marginTop: 2, fontFamily: 'Courier' },
 });
 
 // ── Main Screen ───────────────────────────────────────────────────────────────
@@ -765,7 +764,7 @@ export default function AdminRolloutDashboard() {
     <View style={[s.page, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable style={s.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/admin/' as any)}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/admin/' as any)}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Shield size={18} color={color.signal} />
@@ -773,7 +772,7 @@ export default function AdminRolloutDashboard() {
       </View>
 
       {/* Tab bar */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.tabBar} contentContainerStyle={s.tabBarContent}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={s.tabBar} contentContainerStyle={s.tabBarContent}>
         {TABS.map(tb => {
           const Icon = tb.icon;
           const active = tab === tb.key;
@@ -787,7 +786,7 @@ export default function AdminRolloutDashboard() {
       </ScrollView>
 
       {/* Content */}
-      <ScrollView
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         style={s.content}
         contentContainerStyle={{ padding: space.lg, paddingBottom: 40 + insets.bottom }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); setRefreshing(false); }} />}
@@ -798,7 +797,7 @@ export default function AdminRolloutDashboard() {
         {tab === 'qa'       && <QAPanel />}
         {tab === 'controls' && <GlobalControlsPanel />}
         {tab === 'audit'    && <AuditLogPanel />}
-      </ScrollView>
+      </FormScrollView>
     </View>
   );
 }

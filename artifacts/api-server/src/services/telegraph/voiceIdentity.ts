@@ -38,14 +38,14 @@ export type EarlierVoice =
 /** The caller's own earlier message for this key, in this chat only. `sent` is what this request would write. */
 export async function findEarlierVoice(
   sc: any,
-  input: { threadId: string; senderId: string; clientId: string | null; sent: VoicePayloadInput },
+  input: { threadId: string; senderId: string; clientId: string | null; sent: VoicePayloadInput; /** Earlier uploads of this recording, as the app names them (voiceUploadNotes.ts): a try with one of them may have arrived. */ uploadedBefore?: unknown },
 ): Promise<EarlierVoice> {
-  const { sent } = input;
+  const { sent } = input, addresses: unknown[] = [sent.url, ...(Array.isArray(input.uploadedBefore) ? input.uploadedBefore : [])];
   // Deleted or unsent since: its body is empty, and it is still that recording. It is not written a second time.
   const payloadOf = (row: ReplayRow) => (row.deleted_at ? sent : (parseKindEnvelope(row.msg_type, row.body)?.payload as VoicePayloadInput | undefined));
   const earlier = await findEarlierMessage(sc, input, "voice message", (row) => {
     const stored = payloadOf(row);
-    return row.msg_type === "voice" && stored?.url === sent.url && stored.durationSeconds === sent.durationSeconds;
+    return row.msg_type === "voice" && stored !== undefined && addresses.includes(stored.url) && stored.durationSeconds === sent.durationSeconds;
   });
   if (earlier.kind !== "found") return earlier;
   const { row } = earlier;

@@ -7,7 +7,7 @@
  * certain to refuse, which a person meets as an error instead of learning it
  * from the menu.
  */
-import type { Message, MsgResult } from '../../../services/messaging.ts'; import { SIGN_IN_UNCHECKED } from '../../../services/signInMissing.ts';
+import type { Message, MsgResult } from '../../../services/messaging.ts'; import { SIGN_IN_UNCHECKED } from '../../../services/signInMissing.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 type EditableShape = Pick<Message, 'body' | 'deleted' | 'msgType' | 'subtype'> &
   Partial<Pick<Message, 'mediaUrl' | 'ciphertext' | 'clientId' | 'deliveryStatus'>>;
@@ -48,7 +48,7 @@ export function editErrorCopy(code: string | undefined, message: string | undefi
     // Without a message the edit had already left the phone (services/messaging.ts), so it may have been saved.
     case 'sign_in_unchecked': return message ? 'We could not check your sign-in, so your edit was not saved. Your message is unchanged. Try again.'
       : 'We could not confirm your edit. Check the message before you try again.';
-    default: return message ?? 'Your edit was not saved. The message is unchanged.';
+    default: return errorCopy(message, 'Your edit was not saved. The message is unchanged.', 'We could not confirm your edit. Check the message before you try again.');
   }
 }
 
@@ -61,11 +61,11 @@ export function editErrorCopy(code: string | undefined, message: string | undefi
  * declined the request — so it disappeared — whatever the block returned. A
  * block that failed looked exactly like one that worked, and the person who
  * believed they were safe could still be messaged. The copy says the one thing
- * that matters: nothing changed.
+ * that matters: nothing changed. An answer that does not confirm the block stands alone: then nobody knows.
  */
 export function blockFailedCopy(error: string | undefined): string {
   const base = 'Nothing was changed — they can still message you. Please try again.';
-  return error && error.trim().length > 0 ? `${error}. ${base}` : base;
+  const said = errorCopy(error, '').replace(/\.$/, ''); return !said ? base : /not confirmed/i.test(said) ? `${said}.` : `${said}. ${base}`;
 }
 
 /**
@@ -75,5 +75,5 @@ export function blockFailedCopy(error: string | undefined): string {
 export function leaveFailedCopy(left: Pick<MsgResult<unknown>, 'unconfirmed' | 'errorKind' | 'message'>, title: string, still: string): [title: string, text: string] {
   return left.unconfirmed || (left.errorKind === SIGN_IN_UNCHECKED && !left.message)
     ? ['Not confirmed', 'We could not confirm it. Check your conversations before you try again.']
-    : [title, left.message ?? `${still} Please try again.`];
+    : [title, errorCopy(left.message, `${still} Please try again.`)];
 }

@@ -69,7 +69,7 @@ import {
   voiceMessageRow,
   VOICE_MAX_DURATION_SECONDS,
   WAVEFORM_MAX_PEAKS,
-} from "../services/telegraph/voice.js"; import { findEarlierVoice } from "../services/telegraph/voiceIdentity.js"; import { isIdempotencyConflict } from "../services/telegraphReliability.js";
+} from "../services/telegraph/voice.js"; import { findEarlierVoice } from "../services/telegraph/voiceIdentity.js"; import { recordingOf } from "../services/telegraph/voiceRecordings.js"; import { dropVoiceUploadNote, noteVoiceUpload, recordingExpired, RECORDING_EXPIRED, RECORDING_EXPIRED_MESSAGE } from "../services/telegraph/voiceUploadNotes.js"; import { isIdempotencyConflict } from "../services/telegraphReliability.js";
 
 const log = rootLogger.child({ route: "telegraphVoice" });
 const router = Router();
@@ -174,7 +174,7 @@ router.post(
       log.info({ stripped, userId: user.id }, "voice note location metadata stripped");
     }
 
-    const path = `${user.id}/voice/${Date.now()}.${sniffed.ext}`;
+    const path = `${user.id}/voice/${Date.now()}.${sniffed.ext}`; await noteVoiceUpload(sc, user.id, path); // the file is noted before it is there, so that one whose message is never sent can be found again
     const { error: upErr } = await sc.storage
       .from(STORAGE_BUCKET)
       .upload(path, buffer, { contentType: sniffed.mime, upsert: false });
@@ -263,7 +263,7 @@ router.post(
         "voice: note points at one of our objects whose owner cannot be derived from its path — accepted, unattributed",
       );
     }
-
+    const recording = recordingOf(payload.url); if (recording) payload.url = recording.address; // stored as the upload gave it, however it was spelled here: voiceUploadNotes.ts looks for the message by it
     // The declared container must be one this server would have stored. A row
     // claiming `audio/ogg` could only have come from bytes this server never
     // accepted, so believing the field would make the row describe an object
@@ -277,7 +277,7 @@ router.post(
       return;
     }
 
-    const clientId = typeof req.body?.clientId === "string" ? req.body.clientId.slice(0, 64) : null; const again = () => findEarlierVoice(client, { threadId, senderId: user.id, clientId, sent: payload }); let looked: ReturnType<typeof again> | undefined; const look = () => (looked ??= again()); const guard = await guardTelegraphThreadWrite(client, threadId, user.id, { groupSend: { media: true }, isRepeat: async () => (await look()).kind !== "none" });
+    const clientId = typeof req.body?.clientId === "string" ? req.body.clientId.slice(0, 64) : null; const again = () => findEarlierVoice(client, { threadId, senderId: user.id, clientId, sent: payload, uploadedBefore: req.body?.uploadedBefore }); let looked: ReturnType<typeof again> | undefined; const look = () => (looked ??= again()); const guard = await guardTelegraphThreadWrite(client, threadId, user.id, { groupSend: { media: true }, isRepeat: async () => (await look()).kind !== "none" });
     if (!guard.ok) {
       sendThreadWriteRefusal(res, guard);
       return;
@@ -325,8 +325,8 @@ router.post(
       }
     }
 
-
-    const now = new Date().toISOString();
+    // Last, right before the message is written: an earlier try that did arrive is answered above, whatever its age.
+    const now = new Date().toISOString(); if (recording && await recordingExpired(client, recording, Date.parse(now))) { res.status(410).json({ error: RECORDING_EXPIRED, message: RECORDING_EXPIRED_MESSAGE }); return; }
     const { data: msg, error: msgErr } = await client
       .from("messages")
       .insert(voiceMessageRow({ threadId, senderId: user.id, payload, createdAt: now, replyToId, key: earlier.key }))
@@ -375,7 +375,7 @@ router.post(
       mediaDurationSeconds: m.media_duration_seconds,
       clientId,
     });
-
+    if (recording) void dropVoiceUploadNote(getServiceClient() ?? client, recording);
     void notifyNewMessage(getServiceClient() ?? client, { threadId, senderId: user.id, messageId: m.id, msgType: "voice", nowMs: Date.parse(now) }, { log }); /* census-telegraph T256: the voice door */ void publishMessageCreated(client, threadId, { // T154 (V-TR F1): the drainer owns message.created when fan-out is in force
       type: "message.created",
       payload: {

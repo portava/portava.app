@@ -28,7 +28,7 @@ import { useMediaPicker } from '../../hooks/useMediaPicker.ts';
 import { canOfferEventContribution } from '../../lib/eventCommunity.ts';
 import { ContentMedia } from '../ui/ContentMedia.tsx';
 import { Avatar } from '../ui.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
 
 type Tab = 'posts' | 'photos' | 'comments';
 type Load<T> = { status: 'idle' } | { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; items: T[] };
@@ -62,15 +62,15 @@ export function EventCommunitySection({ event }: Props) {
     if (which === 'posts') {
       setPosts({ status: 'loading' });
       const r = await getEventPosts(event.id);
-      setPosts(r.ok && Array.isArray(r.data?.posts) ? { status: 'ready', items: r.data!.posts } : { status: 'error', message: r.message ?? "We couldn't load posts." });
+      setPosts(r.ok && Array.isArray(r.data?.posts) ? { status: 'ready', items: r.data!.posts } : { status: 'error', message: errorCopy(r.message, "We couldn't load posts.") });
     } else if (which === 'photos') {
       setPhotos({ status: 'loading' });
       const r = await getEventMedia(event.id);
-      setPhotos(r.ok && Array.isArray(r.data?.media) ? { status: 'ready', items: r.data!.media } : { status: 'error', message: r.message ?? "We couldn't load photos." });
+      setPhotos(r.ok && Array.isArray(r.data?.media) ? { status: 'ready', items: r.data!.media } : { status: 'error', message: errorCopy(r.message, "We couldn't load photos.") });
     } else {
       setComments({ status: 'loading' });
       const r = await getEventComments(event.id);
-      setComments(r.ok && Array.isArray(r.data?.updates) ? { status: 'ready', items: r.data!.updates } : { status: 'error', message: r.message ?? "We couldn't load comments." });
+      setComments(r.ok && Array.isArray(r.data?.updates) ? { status: 'ready', items: r.data!.updates } : { status: 'error', message: errorCopy(r.message, "We couldn't load comments.") });
     }
   }, [event.id]);
 
@@ -86,7 +86,7 @@ export function EventCommunitySection({ event }: Props) {
     setSendError(null);
     const r = tab === 'posts' ? await createEventPost(event.id, body) : await postEventComment(event.id, body);
     setSending(false);
-    if (!r.ok) { setSendError(r.message ?? 'That did not post. Please try again.'); return; }
+    if (!r.ok) { setSendError(errorCopy(r.message, 'That did not post. Please try again.', UNCONFIRMED_CHANGE)); return; }
     setDraft('');
     loadTab(tab);
   }
@@ -104,12 +104,12 @@ export function EventCommunitySection({ event }: Props) {
     }, { surface: 'event' });
     if (!up.ok || !up.url) {
       setSending(false);
-      setSendError(up.message ?? 'The photo did not upload. Please try again.');
+      setSendError(errorCopy(up.message, 'The photo did not upload. Please try again.'));
       return;
     }
     const r = await addEventMedia(event.id, up.url, 'image');
     setSending(false);
-    if (!r.ok) { setSendError(r.message ?? 'The photo was not added. Please try again.'); return; }
+    if (!r.ok) { setSendError(errorCopy(r.message, 'The photo was not added. Please try again.', UNCONFIRMED_CHANGE)); return; }
     loadTab('photos');
   }
 
@@ -167,7 +167,7 @@ export function EventCommunitySection({ event }: Props) {
             const createdAt = 'createdAt' in it ? it.createdAt : it.created_at;
             return (
               <View key={it.id} style={s.item}>
-                <Avatar uri={it.author?.avatarUrl ?? ''} size={28} />
+                <Avatar uri={it.author?.avatarUrl ?? ''} user={it.author} size={28} />
                 <View style={{ flex: 1 }}>
                   <View style={s.itemHead}>
                     <Text style={s.author} numberOfLines={1}>{authorName(it.author)}</Text>

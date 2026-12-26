@@ -171,8 +171,8 @@ it('FINDING 4: a privacy check that could not be read is said with Try again —
 it('FINDING 4: each withheld reason is SAID (owner\'s precision, protected, ambiguous) — refusals, so no Try again', async () => {
   for (const [reason, msg] of [
     ['PLACE_WITHHELD_BY_OWNER', 'The owner shares this Memory\'s location at a coarser level than the place itself.'],
-    ['PLACE_PROTECTED', 'This place is protected, so Portava does not name it here.'],
-    ['PLACE_AMBIGUOUS', 'More than one place in Portava\'s catalog matches this Memory\'s location, so Portava cannot say which one it was.'],
+    ['PLACE_PROTECTED', 'This place is protected, so Rumazi does not name it here.'],
+    ['PLACE_AMBIGUOUS', 'More than one place in Rumazi\'s catalog matches this Memory\'s location, so Rumazi cannot say which one it was.'],
   ] as const) {
     mockGetMenu.mockResolvedValueOnce(menu({
       place: null,
@@ -188,11 +188,11 @@ it('FINDING 4: each withheld reason is SAID (owner\'s precision, protected, ambi
 it('FINDING 4: when one verb is a could-not-check and another a refusal, the could-not-check (with Try again) is what is said', async () => {
   mockGetMenu.mockResolvedValueOnce(menu({
     place: null,
-    actions: [d('DO_AGAIN', false, 'PLACE_CLOSED', 'This place has closed.'), d('TAKE_ME_BACK', false, 'PRIVACY_UNREADABLE', 'could not check'),
+    actions: [d('DO_AGAIN', false, 'PLACE_CLOSED', 'This place has closed.'), d('TAKE_ME_BACK', false, 'PRIVACY_UNREADABLE', 'This could not be checked right now.'),
       d('ADD_TO_TRIP', false, 'PLACE_CLOSED', 'This place has closed.'), d('VIEW_PLACE', false, 'PLACE_CLOSED', 'This place has closed.')],
   }));
   await render(<MemoryActionBar memoryId={MEM} />);
-  expect(await screen.findByText('could not check')).toBeTruthy();
+  expect(await screen.findByText('This could not be checked right now.')).toBeTruthy();
   expect(screen.getByTestId('memory-actions-retry')).toBeTruthy();
 });
 
@@ -228,7 +228,7 @@ it('Do this again shows the past and the present as separate claims, the engine\
   expect(mockDoAgain).toHaveBeenCalledWith(MEM, null, undefined);
   expect(await screen.findByTestId('do-again-sheet')).toBeTruthy();
   expect(screen.getByTestId('do-again-historical').props.children).toBe('This Memory records being at New Name Cafe on 2026-03-03.');
-  expect(screen.getByTestId('do-again-current').props.children).toBe('Portava can\'t say whether it is open right now.');
+  expect(screen.getByTestId('do-again-current').props.children).toBe('Rumazi can\'t say whether it is open right now.');
   expect(screen.getByText('On Back to Tokyo')).toBeTruthy();
   expect(screen.getAllByTestId('do-again-window')).toHaveLength(1);
   await press('do-again-add-to-trip');
@@ -313,7 +313,7 @@ it('Saved from that trip lists what is still waiting, says why the rest stayed b
   expect(await screen.findByText('picker:tsukiji')).toBeTruthy();
 });
 
-it('does not say of a save it cannot bring forward that Portava does not know the place', async () => {
+it('does not say of a save it cannot bring forward that Rumazi does not know the place', async () => {
   mockGetMenu.mockResolvedValueOnce(menu());
   mockBringForward.mockResolvedValueOnce({ ok: true, items: [], leftBehind: [{ placeName: 'Community Stall', reason: 'PLACE_NOT_IN_CATALOG' }] });
   await render(<MemoryActionBar memoryId={MEM} />);

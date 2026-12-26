@@ -12,8 +12,9 @@
  * shown as done (the server now checks its write).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TextInput, Button, FlatList, Pressable, Alert, RefreshControl, ActivityIndicator } from 'react-native';
+import { View, Text, FlatList, Pressable, Alert, RefreshControl, ActivityIndicator } from 'react-native';
 import { Star, Check, X } from 'lucide-react-native';
+import { TextBox } from '../../../src/components/ui/TextBox.tsx';
 import { color } from '../../../src/theme/tokens';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import {
@@ -23,6 +24,7 @@ import {
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
 import { RabAdminScaffold, adminListState, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
+import { SmallButton } from '../../../src/components/ui/SmallButton.tsx';
 
 const TABS: ReadonlyArray<{ key: ReviewModerationStatus; label: string }> = [
   { key: 'pending_moderation', label: 'Pending' },
@@ -96,7 +98,7 @@ export default function AdminReviews() {
     >
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
       {state ?? (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
           data={rows}
           keyExtractor={(r) => r.id}
           contentContainerStyle={c.list}
@@ -145,10 +147,10 @@ export default function AdminReviews() {
                 <Text style={c.pill}>{item.is_public ? 'Public' : 'Hidden'}</Text>
               )}
               {item.releasePolicy?.version === 'rab-review-v1.0' && item.moderation_status !== 'rejected' && <>
-                <TextInput accessibilityLabel="Reason for eligibility investigation" placeholder="Evidence or case reference"
+                <TextBox accessibilityLabel="Reason for eligibility investigation" placeholder="Evidence or case reference"
                   maxLength={2000} value={holdReasons[item.id] ?? ''} onChangeText={value => setHoldReasons(prev => ({...prev,[item.id]: value}))} />
                 {(['attendance','delivered_segment','eligibility'] as const).map(basis => (
-                  <Button key={basis} title={'Investigate ' + basis.replace(/_/g, ' ')}
+                  <SmallButton key={basis} label={'Investigate ' + basis.replace(/_/g, ' ')}
                     disabled={acting !== null || !holdReasons[item.id]?.trim()}
                     onPress={() => void act(item.id, () => holdServiceReview(item.id,basis,holdReasons[item.id]!.trim()), 'Eligibility hold recorded.')} />
                 ))}

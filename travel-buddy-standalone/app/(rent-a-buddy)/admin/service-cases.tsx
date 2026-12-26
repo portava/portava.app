@@ -2,7 +2,8 @@ import { bookingErrorCopy, changeNotice, noReply } from '../../../src/services/r
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Text, View } from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+import { TextBox } from '../../../src/components/ui/TextBox.tsx';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { useOneAtATime } from '../../../src/hooks/useOneAtATime';
 import { RabAdminScaffold, adminCard as c } from '../../../src/components/rentabuddy/RabAdminScaffold';
@@ -20,8 +21,9 @@ import {
   type SegmentCase,
   type ReviewAppealCase,
 } from '../../../src/services/rentABuddy';
+import { SmallButton } from '../../../src/components/ui/SmallButton.tsx';
 
-const REREAD = 'Portava did not answer, so this may or may not have been saved. The payment evidence is read again now. Check it before you save this again.';
+const REREAD = 'Rumazi did not answer, so this may or may not have been saved. The payment evidence is read again now. Check it before you save this again.';
 
 /** `locked`: the list is being read again, or could not be. Nothing is decided from cases that were read before. */
 function Appeal({ item, refresh, locked }: { item: ReviewAppealCase; refresh: () => void; locked: boolean }) {
@@ -42,15 +44,15 @@ function Appeal({ item, refresh, locked }: { item: ReviewAppealCase; refresh: ()
       <Text style={c.title}>Review {item.review_id}</Text>
       {item.hold_basis && <Text>Eligibility hold · {item.hold_basis.replace(/_/g, ' ')}</Text>}
       <Text>{item.reason}</Text>
-      <TextInput
-        accessibilityLabel="Decision reason"
+      <TextBox
+        label="Decision reason"
         placeholder="Decision reason"
         value={reason}
         onChangeText={setReason}
         maxLength={2000}
       />
-      <Button title="Keep review" disabled={locked || busy || !reason.trim()} onPress={() => decide(true)} />
-      <Button title="Remove review" disabled={locked || busy || !reason.trim()} onPress={() => decide(false)} />
+      <SmallButton label="Keep review" disabled={locked || busy || !reason.trim()} onPress={() => decide(true)} />
+      <SmallButton label="Remove review" disabled={locked || busy || !reason.trim()} onPress={() => decide(false)} />
     </View>
   );
 }
@@ -112,7 +114,7 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
         Alert.alert('Settlement status', r.data.state.replace(/_/g, ' '));
         refresh();
       } else {
-        Alert.alert(...changeNotice(r, 'Settlement needs attention', undefined, 'Portava did not answer, so this decision may or may not have been applied, and a refund may be under way. The cases are read again now. Decide only what is still listed.'));
+        Alert.alert(...changeNotice(r, 'Settlement needs attention', undefined, 'Rumazi did not answer, so this decision may or may not have been applied, and a refund may be under way. The cases are read again now. Decide only what is still listed.'));
         if (noReply(r)) refresh(); // the buttons of the cases stay shut until the list has been read
       }
     } finally {
@@ -132,22 +134,22 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
         <Text>Confidential hold. Neither person can see it, so do not mention it to them. Keeping the full amount releases it
           without a trace. Any other amount opens a case that both can see.</Text>
       )}
-      <Button
-        title="Read payment evidence"
+      <SmallButton
+        label="Read payment evidence"
         onPress={async () => {
           const r = await getPaymentCaseEvidence(item.id);
           if (r.ok) setEvidence(r.data);
           else Alert.alert('Evidence unavailable', bookingErrorCopy(r.error));
         }}
       />
-      <TextInput
+      <TextBox
         accessibilityLabel="Next Finance update (ISO date and time)"
         placeholder="Next update with time zone"
         value={deadline}
         onChangeText={setDeadline}
       />
-      <Button
-        title="Own case and set next update"
+      <SmallButton
+        label="Own case and set next update"
         disabled={!Number.isFinite(Date.parse(deadline))}
         onPress={() => void follow({ nextUpdate: deadline })}
       />
@@ -175,10 +177,10 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
             <Text key={d.revision}>Decision {d.revision} · {d.disposition.replace(/_/g, ' ')} · {d.reference}</Text>
           ))}
           {p.payoutId && p.payoutState === 'paid' && <>
-            <TextInput accessibilityLabel="Payout responsibility decision reference" placeholder="Payout decision reference"
+            <TextBox accessibilityLabel="Payout responsibility decision reference" placeholder="Payout decision reference"
               maxLength={500} value={payoutReference} onChangeText={setPayoutReference} />
             {(['unresolved','platform_funded','provider_responsibility'] as const).map(disposition => (
-              <Button key={disposition} title={'Record ' + disposition.replace(/_/g, ' ')}
+              <SmallButton key={disposition} label={'Record ' + disposition.replace(/_/g, ' ')}
                 disabled={savingPayout || !payoutReference.trim()}
                 onPress={() => void classify(p.paymentId,p.payoutId!,disposition)} />
             ))}
@@ -194,9 +196,9 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
         evidence.ledger
           .filter((l) => ['refund', 'chargeback', 'reversal'].includes(l.kind))
           .map((l) => (
-            <Button
+            <SmallButton
               key={l.id}
-              title={
+              label={
                 evidence.corrections?.includes(l.id)
                   ? 'Correction linked'
                   : 'Link posted ' + l.kind + ' ' + l.amountMinor + ' ' + l.currency
@@ -214,23 +216,23 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
         {recorded.taxReference ? ' · '+recorded.taxReference : ''}</Text>}
       {!recorded && evidence?.acceptedTerms && <View>
         <Text>Tip for the original Buddy · {evidence.acceptedTerms.tipMinor} {served.currency} minor units</Text>
-        {milestones.map(m=><Button key={m.id} title={(delivered.includes(m.id)?'Delivered':'Mark delivered')+' · '+m.label+' · '+m.amountMinor}
+        {milestones.map(m=><SmallButton key={m.id} label={(delivered.includes(m.id)?'Delivered':'Mark delivered')+' · '+m.label+' · '+m.amountMinor}
           onPress={()=>setDelivered(ids=>ids.includes(m.id)?ids.filter(id=>id!==m.id):[...ids,m.id])}/>)}
         {tax && tax.taxMinor>0 && <>
           <Text>Original tax · {tax.taxMinor} {served.currency} minor units · {tax.references.join(', ')}</Text>
-          <TextInput accessibilityLabel="Tax credit in minor units" placeholder="Tax credit in minor units" value={taxCredit} keyboardType="number-pad" onChangeText={setTaxCredit}/>
-          <TextInput accessibilityLabel="Tax credit receipt reference" placeholder="Tax credit receipt reference" value={taxReference} maxLength={500} onChangeText={setTaxReference}/>
+          <TextBox accessibilityLabel="Tax credit in minor units" placeholder="Tax credit in minor units" value={taxCredit} keyboardType="number-pad" onChangeText={setTaxCredit}/>
+          <TextBox accessibilityLabel="Tax credit receipt reference" placeholder="Tax credit receipt reference" value={taxReference} maxLength={500} onChangeText={setTaxReference}/>
         </>}
       </View>}
-      <TextInput
-        accessibilityLabel="Service amount due in minor units"
+      <TextBox
+        label="Service amount due in minor units"
         placeholder="Amount due in minor units"
         value={due}
         keyboardType="number-pad"
         editable={!recorded && !milestones.length && (served.agreed_minor == null || !!item.internal_hold)}
         onChangeText={setAmount}
       />
-      <TextInput
+      <TextBox
         accessibilityLabel="Finance decision reference"
         placeholder="Finance decision reference"
         value={recorded?.reference ?? reference}
@@ -238,8 +240,8 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
         onChangeText={setReference}
         maxLength={500}
       />
-      <Button
-        title="Review settlement decision"
+      <SmallButton
+        label="Review settlement decision"
         disabled={
           locked || busy || !!incomplete || !/^\d+$/.test(due) || Number(due) > item.reviewed_total_minor || !decisionReference
         }
@@ -317,7 +319,7 @@ export default function ServiceCases() {
       activeTab={tab}
       onTab={setTab}
     >
-      <ScrollView contentContainerStyle={c.list}>
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={c.list}>
         {/* The same words with and without such a case: they must not tell this person that there is one. */}
         {onlyAdmin && (
           <Text>
@@ -330,8 +332,8 @@ export default function ServiceCases() {
         {tab === 'appeals'
           ? appeals.map((item) => <Appeal key={item.id} item={item} refresh={refresh} locked={locked} />)
           : cases.map((item) => <Settlement key={item.id} item={item} refresh={refresh} locked={locked} />)}
-        <Button title="Refresh cases" onPress={refresh} />
-      </ScrollView>
+        <SmallButton label="Refresh cases" onPress={refresh} />
+      </FormScrollView>
     </RabAdminScaffold>
   );
 }

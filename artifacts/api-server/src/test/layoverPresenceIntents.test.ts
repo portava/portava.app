@@ -569,13 +569,10 @@ describe("D-PRESENCE-K — a count below 5 is never shown, and never beside a ro
     t.layover_sessions[0].trip_id = "trip-1";
     t.trips = [{ id: "trip-1", owner_id: VIEWER }];
     t.trip_members = [{ trip_id: "trip-1", user_id: G, role: "member", status: "accepted" }];
-    for (const permissions of [{}, { access: "retained_record_only" }]) { // a restored record withholds as well: when in doubt, no count
-      t.trip_members[0].permissions = permissions;
-      const r = await req("GET", I);
-      assert.equal(r.status, 200, r.raw);
-      assert.strictEqual(r.body.counts, null);
-      assert.equal(r.body.countsWithheld, "roster_visible");
-    }
+    const r = await req("GET", I);
+    assert.equal(r.status, 200, r.raw);
+    assert.strictEqual(r.body.counts, null);
+    assert.equal(r.body.countsWithheld, "roster_visible");
   });
 
   it("CONTROL: rosters that name nobody else — a solo trip, a crew the viewer is alone in — withhold nothing", async () => {

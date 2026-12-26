@@ -16,11 +16,11 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http.js"; import { isCurrentCrew } from "../lib/tripRetainedRecordGuard.js"; import { dispatchMemoryCommand } from "../services/memory/MemoryDomainService.js"; import { readMemoryCommandEnvelope, sendMemoryCommandRejection } from "../lib/memoryCommandBus.js"; // census H155/H156: save-to-highlight crosses the §17 boundary (one line, so no cited line moves)
+import { requireUser, sendError, isAcceptedMembership as isAcceptedMembershipRow } from "../lib/http.js"; import { dispatchMemoryCommand } from "../services/memory/MemoryDomainService.js"; import { readMemoryCommandEnvelope, sendMemoryCommandRejection } from "../lib/memoryCommandBus.js"; // census H155/H156: save-to-highlight crosses the §17 boundary (one line, so no cited line moves)
 import { getServiceClient } from "../lib/supabase.js";
 import { nameVisibilitySet } from "../lib/publicIdentity.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
-import { appStorageUrlInfo } from "../lib/mediaUrl.js";
+import { appStorageUrlInfo } from "../lib/mediaUrl.js"; import { withoutPlaceWhileThere } from "../lib/delayedPosting.js";
 import { ownerFromPath } from "../lib/mediaAccess.js"; import { answerPublication, cancelStoryPublication, pickColumns } from "../services/stories/storyPublication.js";
 import { excludesStoryViewer, resolveHighlightVisibilityForStory, PROMOTABLE_STORY_VISIBILITIES } from "../lib/storyHighlightVisibility.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
@@ -71,7 +71,7 @@ async function storiesEnabled(sc: any): Promise<boolean> {
  * This is the same defect migration 2530 repaired in the RLS policy behind
  * highlights (highlights_select_active), and the same one routes/highlights.ts
  * fixed app-side in sharesAcceptedTrip. Stories carried it untouched. The rule
- * uses the same rule as the Trips owner in lib/http.ts for a live audience.
+ * uses the same membership predicate as the Trips owner in lib/http.ts.
  *
  * FAIL CLOSED. supabase-js RESOLVES on a database error, so an unchecked
  * `.data` reads as an empty result. Every read below checks `.error` and
@@ -94,7 +94,7 @@ async function acceptedCrewOfTrip(sc: any, tripId: string): Promise<CrewRead> {
 /** The trips `userId` is accepted crew of, owner fallback included. */
 async function acceptedTripsOfUser(sc: any, userId: string): Promise<CrewRead> {
   const [rows, owned] = await Promise.all([
-    sc.from("trip_members").select("trip_id, role, status, permissions").eq("user_id", userId),
+    sc.from("trip_members").select("trip_id, role, status").eq("user_id", userId),
     sc.from("trips").select("id").eq("owner_id", userId),
   ]);
   if (rows.error) return { ok: false, error: rows.error };
@@ -103,7 +103,7 @@ async function acceptedTripsOfUser(sc: any, userId: string): Promise<CrewRead> {
   const ids = new Set<string>();
   for (const r of (rows.data ?? []) as any[]) {
     rowTrips.add(r.trip_id as string);
-    if (isCurrentCrew(r)) ids.add(r.trip_id as string);
+    if (isAcceptedMembershipRow(r)) ids.add(r.trip_id as string);
   }
   for (const t of (owned.data ?? []) as any[]) {
     if (!rowTrips.has(t.id as string)) ids.add(t.id as string);
@@ -189,7 +189,7 @@ export async function checkStoryAccess(sc: any, story: any, viewerId: string): P
   if (viewerId === story.owner_id) return ALLOW;
 
   if (excludesStoryViewer(story, viewerId) || await isBlocked(sc, story.owner_id, viewerId)) return DENY;
-
+  const closed = (await refusedOwners(sc, viewerId, [story.owner_id], undefined, "story")).get(story.owner_id); if (closed) return closed === "owner_unreadable" ? undecidable({ code: closed, message: "the account of the owner could not be read" }) : DENY; // the owner's account
   const vis: StoryVisibility = story.visibility;
 
   // A legacy close-friends flag can narrow an audience, never widen it.
@@ -277,7 +277,7 @@ const createStorySchema = z.object({
   closeFriendsOnly: z.boolean().optional().default(false),
   tripId:         z.string().uuid().nullable().optional(),
   eventId:        z.string().uuid().nullable().optional(),
-  placeId:        z.string().max(200).nullable().optional(),
+  placeId:        z.string().max(200).nullable().optional(), showPlaceNow: z.boolean().optional(), // lib/delayedPosting
   hideViewerList: z.boolean().optional().default(false), operationId: z.string().uuid().optional(), // one share across retries; app versions before 4410 send none
 });
 
@@ -296,7 +296,7 @@ router.post("/stories", asyncHandler(async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload");
     return;
   }
-  const d = parsed.data;
+  const d = await withoutPlaceWhileThere(sc, user.id, parsed.data);
 
   /**
    * mediaUrl must be OUR storage, and must be an object THIS user uploaded.
@@ -493,7 +493,7 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
   }
 
   // Filter by blocks + visibility
-  const visible = (storyRows ?? []).filter((s: any) => {
+  const admitted = (storyRows ?? []).filter((s: any) => {
     if (isExcluded(blockedIds, s.owner_id as string)) return false;
     if (s.owner_id === user.id) return true;
     if (excludesStoryViewer(s, user.id)) return false;
@@ -511,8 +511,8 @@ router.get("/stories/feed", asyncHandler(async (req, res) => {
       return Array.isArray(s.allowed_user_ids) && s.allowed_user_ids.includes(user.id);
     }
     return false;
-  });
-
+  }); const owners = await askOwners(sc, user.id, admitted.map((s: any) => s.owner_id as string), req.log, "stories/feed"); // each owner's account, in one read
+  if (owners.unreadable) { sendError(res, "degraded_unavailable", "We could not load your stories feed. Please try again."); return; } const visible = admitted.filter((s: any) => owners.isOpen(s.owner_id));
   // Group by owner
   const ownerMap = new Map<string, any[]>();
   for (const s of visible) {
@@ -635,7 +635,7 @@ router.delete("/stories/:id", asyncHandler(async (req, res) => {
     return;
   }
   if (!story) { sendError(res, "not_found", "Story not found"); return; }
-  if ((story as any).owner_id !== user.id) { sendError(res, "forbidden", "Only the owner can delete this story"); return; }
+  if ((story as any).owner_id !== user.id) { sendError(res, "forbidden", "Only the owner can delete this story"); return; } if ((story as any).state === "removed") { sendError(res, "forbidden", "This story was removed and can no longer be changed", { exposeDetail: true }); return; } // a moderator's decision: as `deleted` it could be restored and posted again
 
   // `.select("id")` is what makes this a real answer.
   //
@@ -650,7 +650,7 @@ router.delete("/stories/:id", asyncHandler(async (req, res) => {
     .from("stories")
     .update({ state: "deleted" })
     .eq("id", id)
-    .eq("owner_id", user.id)
+    .eq("owner_id", user.id).in("state", ["active", "expired", "saved", "deleted"]) // not `removed`, also when that happens in between
     .select("id");
 
   if (error) { req.log.error({ err: error }, "Failed to delete story"); sendError(res, "db_error", error.message); return; }
@@ -1150,9 +1150,11 @@ async function acceptedCrews(sc: any, tripIds: string[]): Promise<
     }
     for (const row of members.data) {
       if (row.user_id === owners.get(row.trip_id)) owners.delete(row.trip_id);
-      if (isCurrentCrew(row)) byTrip.get(row.trip_id)?.add(row.user_id);
+      if (isAcceptedMembershipRow(row) && row.permissions?.access !== "retained_record_only") byTrip.get(row.trip_id)?.add(row.user_id); // the record of an ended trip is no crew (isLiveTripMember)
     }
     for (const [id, owner] of owners) byTrip.get(id)!.add(owner);
   }
   return { ok: true, byTrip };
 }
+
+import { askOwners, refusedOwners } from "../lib/contentOwnerAccounts.js";

@@ -6,13 +6,14 @@
  */
 import { EventMenuScrollView } from '../../src/features/eventMenu/EventMenuScrollView.tsx';
 import { VisibleRecommendation } from '../../src/components/discovery/VisibleRecommendation.tsx';
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, type ReactNode } from 'react';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import {
   View, Text, StyleSheet,
   TouchableOpacity, ActivityIndicator, RefreshControl,
 } from 'react-native';
 import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
+import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { avatar } from '../../src/theme/tokens';
@@ -54,12 +55,29 @@ function StatTile({ label, value }: { label: string; value: string | number }) {
   );
 }
 
+function GuideHeader() {
+  return (
+    <View style={styles.header}>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(tabs)/discovery')} style={styles.headerBack}>
+        <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
+      </TouchableOpacity>
+      <Text style={styles.headerTitle}>Local Guide</Text>
+      <View style={{ width: 30 }} />
+    </View>
+  );
+}
+
+/** The page while it has no guide to show. */
+function GuideState({ children }: { children: ReactNode }) {
+  return <DarkPage style={styles.root} edges={['top']}><GuideHeader /><View style={styles.center}>{children}</View></DarkPage>;
+}
+
 // ── Main screen ───────────────────────────────────────────────────────────────
 
 export default function GuideProfileScreen() {
   const { userId } = useLocalSearchParams<{ userId: string }>();
   const scope = usePrivateSurfaceKey();
-  if (!userId || typeof userId !== 'string') return <Text>Guide not found</Text>;
+  if (!userId || typeof userId !== 'string') return <GuideState><Text style={styles.errorText}>Guide not found</Text></GuideState>;
   return <GuideForViewer key={JSON.stringify([userId, scope])} userId={userId} />;
 }
 
@@ -90,32 +108,19 @@ function GuideForViewer({ userId }: { userId: string }) {
   // Contributed gems (gems submitted by this user)
   const { gems: contributedGems, refresh: refreshGems } = useGemList({ submittedBy: userId });
 
-  if (loading) {
-    return (
-      <DarkPage style={styles.root} edges={['top']}>
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color="#4C8BF5" />
-        </View>
-      </DarkPage>
-    );
-  }
+  if (loading) return <GuideState><ActivityIndicator size="large" color="#4C8BF5" /></GuideState>;
 
   if (error || !guide) {
     return (
-      <DarkPage style={styles.root} edges={['top']}>
-        <View style={styles.center}>
-          <Ionicons name="alert-circle-outline" size={48} color="#FF6B6B" />
-          <Text style={styles.errorText}>{error ?? 'Guide not found'}</Text>
-          {error ? (
-            <TouchableOpacity onPress={() => { void load(); }} style={styles.backBtn} accessibilityRole="button">
-              <Text style={styles.backBtnText}>Try again</Text>
-            </TouchableOpacity>
-          ) : null}
-          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-            <Text style={styles.backBtnText}>Go Back</Text>
+      <GuideState>
+        <Ionicons accessible={false} name="alert-circle-outline" size={48} color="#FF6B6B" />
+        <Text style={styles.errorText}>{error ?? 'Guide not found'}</Text>
+        {error ? (
+          <TouchableOpacity onPress={() => { void load(); }} style={styles.backBtn} accessibilityRole="button">
+            <Text style={styles.backBtnText}>Try again</Text>
           </TouchableOpacity>
-        </View>
-      </DarkPage>
+        ) : null}
+      </GuideState>
     );
   }
 
@@ -135,14 +140,7 @@ function GuideForViewer({ userId }: { userId: string }) {
         onScroll={navBarScrollHandler}
         scrollEventThrottle={16}
       >
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.headerBack}>
-            <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Local Guide</Text>
-          <View style={{ width: 30 }} />
-        </View>
+        <GuideHeader />
 
         {/* Profile card */}
         <View style={styles.profileCard}>
@@ -176,7 +174,7 @@ function GuideForViewer({ userId }: { userId: string }) {
             {contributedGems.map((gem) => (
               <VisibleRecommendation key={gem.id} item={gem.id} token={gem.recommendationId}>
               <TouchableOpacity
-                style={styles.gemRow}
+                accessibilityRole="button" accessibilityLabel={`${gem.name}, ${gem.city}`} style={styles.gemRow}
                 onPress={() => router.push(`/gems/${gem.id}`)}
               >
                 <View style={{ flex: 1 }}>

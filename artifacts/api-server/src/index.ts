@@ -1,5 +1,5 @@
 import { startOutcomeRetention } from './lib/telegraphOutcomeRetention.js';
-import { startForwardMediaSweep } from './lib/telegraphForwardMediaSweep.js'; import { startTrailFareReleaseSweep } from './lib/trailFareReleaseSweep.js';
+import { startForwardMediaSweep } from './lib/telegraphForwardMediaSweep.js'; import { startVoiceUploadSweep } from './lib/voiceUploadSweep.js'; import { startTrailFareReleaseSweep } from './lib/trailFareReleaseSweep.js'; import { startReturningAccountsSweep } from './lib/returningAccountsSweep.js';
 import { startMapNavigationRetentionScheduler } from './lib/mapNavigationRetentionScheduler.js';
 import { startTripNearbyRetentionScheduler } from './lib/tripNearbyRetention.js';
 // Sentry must be the very first import so it can instrument the process before
@@ -16,7 +16,7 @@ import { initTelegraphBroadcast } from "./lib/telegraphBroadcast";
 import { startSafeReturnScheduler } from "./lib/safeReturnScheduler"; import { startSafetySignalRedriveScheduler } from "./lib/safetySignalRedriveScheduler.js"; // Fable pass 3 §1.1: the durable re-drive of a help request (on this line so no cited line moves)
 import { startDelayedPostPublisher } from "./lib/delayedPostPublisher";
 import { startCompassAbuseScanScheduler } from "./lib/compassAbuseScanScheduler";
-import { startCompassSenseScheduler } from "./lib/compassSenseScheduler";
+import { startCompassSenseScheduler } from "./lib/compassSenseScheduler"; import { startCompassNoticeScheduler } from "./lib/compassNoticeScheduler.js";
 import { startDiscoveryCacheWarmer } from "./lib/discoveryWarmup";
 import { startPushRetryWorker, queryPushRetryHealth } from "./lib/pushRetryWorker";
 import { startZombieTokenSweeper } from "./lib/zombieTokenSweeper";
@@ -132,7 +132,7 @@ app.listen(port, (err) => {
   // (aware/active) users even when the app is closed. Passive users are
   // never evaluated; all runSense gates (permissions, quiet hours, dedupe,
   // daily caps) apply unchanged.
-  startCompassSenseScheduler();
+  startCompassSenseScheduler(); startCompassNoticeScheduler(); // the personal notices of Compass: two flag reads a pass until compass_personal_notices_enabled is on
   startPushRetryWorker();
   startZombieTokenSweeper();
   startEventWaitlistSweeper();
@@ -309,7 +309,7 @@ app.listen(port, (err) => {
   // Near-duplicate media collapse worker — groups visually-similar post_media
   // images at the same canonical place using 64-bit pHash difference hashing.
   // Runs every 20 minutes; fail-soft (never affects uploads or post creation).
-  startMediaDedupWorker(); startMediaProcessingWorker(); startPendingUploadSweepScheduler(); startMessageMediaPartsSweepScheduler(); startForwardMediaSweep(); startTrailFareReleaseSweep(() => app.locals.trailFareOwners); startOutcomeRetention(); // census-media §30 (MD338): claims queued/failed media_assets and completes or fails each; one flag read a minute until media_processing_worker_enabled (3338, seeded FALSE). census-discovery §56 (DV-77): the abandoned-upload sweep — removes a postcard upload whose /complete never ran (its unstripped original, parts, poster, then row); hourly, one flag read a pass until media_pending_upload_sweep_enabled (3400, seeded FALSE)
+  startMediaDedupWorker(); startMediaProcessingWorker(); startPendingUploadSweepScheduler(); startMessageMediaPartsSweepScheduler(); startForwardMediaSweep(); startVoiceUploadSweep(); startReturningAccountsSweep(); startTrailFareReleaseSweep(() => app.locals.trailFareOwners); startOutcomeRetention(); // census-media §30 (MD338): claims queued/failed media_assets and completes or fails each; one flag read a minute until media_processing_worker_enabled (3338, seeded FALSE). census-discovery §56 (DV-77): the abandoned-upload sweep — removes a postcard upload whose /complete never ran (its unstripped original, parts, poster, then row); hourly, one flag read a pass until media_pending_upload_sweep_enabled (3400, seeded FALSE)
 
   // Place collections precompute worker — maintains place_best_of,
   // place_top_contributors, and place_living_cache so popular destination

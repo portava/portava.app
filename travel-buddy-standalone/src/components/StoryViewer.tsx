@@ -36,9 +36,9 @@ const QUICK_REACTIONS = ['❤️', '😂', '😮', '🔥', '👏'];
 import { useSession } from '../context/SessionContext.tsx';
 import { formatRelativeTime as formatRelative } from '../lib/dateTime/formatters.ts';
 import { primaryIdentityText } from '../lib/displayIdentity.ts';
-import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
+import { VerifiedStamp } from './ui/VerifiedStamp.tsx'; import { TryAgain } from './ui/TryAgain.tsx';
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
-import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx';
+import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 const STORY_DURATION_MS = 5000;
 /** setTimeout's ceiling; a later expiry is re-checked when this fires. */
@@ -342,10 +342,13 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
 
   async function openViewers() {
     if (!current || viewersOpen || closed.current || token !== seqRef.current) return;
-    const request = ++viewersRequest.current;
-    const storyId = current.id;
     hold('viewers', true);
     setViewersOpen(true);
+    await loadViewers(current.id);
+  }
+
+  async function loadViewers(storyId: string) {
+    const request = ++viewersRequest.current;
     setViewers([]);
     setViewersHidden(false);
     setLoadingViewers(true);
@@ -415,7 +418,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
     try {
       const res = await saveToHighlight(storyId);
       if (res.ok) onSaved(storyId, res.highlightId);
-      if (!res.ok) say(storyId, res.message);
+      if (!res.ok) say(storyId, errorCopy(res.message, 'This story could not be saved. Please try again.', UNCONFIRMED_CHANGE));
       else say(storyId, res.linked === false ? 'Highlight created. The story link could not be saved.' : 'Saved to your highlights');
     } finally {
       saves.end(storyId);
@@ -626,7 +629,10 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
               {loadingViewers ? (
                 <ActivityIndicator color={color.deep} style={{ marginVertical: 24 }} />
               ) : viewersError ? (
-                <Text style={s.emptyText}>Viewers could not be loaded.</Text>
+                <>
+                  <Text style={s.emptyText}>Viewers could not be loaded.</Text>
+                  <TryAgain onPress={() => { if (current) void loadViewers(current.id); }} />
+                </>
               ) : viewersHidden ? (
                 <View style={s.hiddenMsg}>
                   <Users size={24} color={color.mute} />

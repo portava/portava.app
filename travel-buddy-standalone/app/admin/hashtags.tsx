@@ -9,13 +9,13 @@ import {
   View, Text, TextInput, Pressable, FlatList, Modal,
   StyleSheet, ActivityIndicator, Alert,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { router } from 'expo-router';
 import { ArrowLeft, Search, ShieldOff, Shield, TrendingDown, TrendingUp, Edit2, GitMerge } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
 import { adminGet, adminPost, adminPatch } from '../../src/services/adminApi';
 import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -62,7 +62,7 @@ export default function AdminHashtagsScreen() {
     const res = await adminGet<{ hashtags: any[] }>(`/api/admin/hashtags${qs}`);
     setLoading(false);
     if (!res.ok) {
-      setError(res.error ?? 'Failed to load hashtags');
+      setError(staffErrorCopy(res.error, 'Failed to load hashtags'));
       return;
     }
     setHashtags((res.data.hashtags ?? []).map((h: any) => ({
@@ -94,7 +94,7 @@ export default function AdminHashtagsScreen() {
     const res = await adminPost(`/api/admin/hashtags/${encodeURIComponent(ht.slug)}/${action}`);
     setBusy(ht.id, false);
     if (!res.ok) {
-      Alert.alert(res.uncertain ? 'No reply yet' : 'Action failed', res.error ?? 'Please try again.');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Action failed', staffErrorCopy(res.error, 'Please try again.'));
       if (res.uncertain) void fetchHashtags(search.trim() || undefined);
       return;
     }
@@ -111,7 +111,7 @@ export default function AdminHashtagsScreen() {
     );
     setBusy(ht.id, false);
     if (!res.ok) {
-      Alert.alert(res.uncertain ? 'No reply yet' : 'Action failed', res.error ?? 'Please try again.');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Action failed', staffErrorCopy(res.error, 'Please try again.'));
       if (res.uncertain) void fetchHashtags(search.trim() || undefined);
       return;
     }
@@ -128,7 +128,7 @@ export default function AdminHashtagsScreen() {
     });
     setRenameBusy(false);
     if (!res.ok) {
-      Alert.alert(res.uncertain ? 'No reply yet' : 'Rename failed', res.error ?? 'Please try again.');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Rename failed', staffErrorCopy(res.error, 'Please try again.'));
       if (res.uncertain) void fetchHashtags(search.trim() || undefined);
       return;
     }
@@ -154,7 +154,7 @@ export default function AdminHashtagsScreen() {
     });
     setMergeBusy(false);
     if (!res.ok) {
-      Alert.alert(res.uncertain ? 'No reply yet' : 'Merge failed', res.error ?? 'Please try again.');
+      Alert.alert(res.uncertain ? 'No reply yet' : 'Merge failed', staffErrorCopy(res.error, 'Please try again.'));
       if (res.uncertain) void fetchHashtags(search.trim() || undefined);
       return;
     }
@@ -186,21 +186,21 @@ export default function AdminHashtagsScreen() {
             <ActivityIndicator size="small" color={color.signal} />
           ) : (
             <>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel="Rename"
                 style={s.actionBtn}
                 onPress={() => { setRenameTarget(ht); setRenameName(''); }}
                 hitSlop={8}
               >
                 <Edit2 size={16} color={color.mute} />
               </Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel="Merge"
                 style={s.actionBtn}
                 onPress={() => { setMergeSource(ht); setMergeTarget(''); }}
                 hitSlop={8}
               >
                 <GitMerge size={16} color={color.mute} />
               </Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel={ht.hideTrending ? 'Show in trending' : 'Hide from trending'}
                 style={[s.actionBtn, ht.hideTrending ? s.actionBtnActive : null]}
                 onPress={() => toggleTrending(ht)}
                 hitSlop={8}
@@ -209,7 +209,7 @@ export default function AdminHashtagsScreen() {
                   ? <TrendingUp size={16} color={color.signal} />
                   : <TrendingDown size={16} color={color.mute} />}
               </Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel={ht.isBlocked ? 'Unblock' : 'Block'}
                 style={[s.actionBtn, ht.isBlocked ? s.actionBtnDanger : null]}
                 onPress={() => toggleBlock(ht)}
                 hitSlop={8}
@@ -229,7 +229,7 @@ export default function AdminHashtagsScreen() {
     <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Hashtag Moderation</Text>
@@ -273,7 +273,7 @@ export default function AdminHashtagsScreen() {
           </Pressable>
         </View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={filtered}
           keyExtractor={(h) => h.id}
           renderItem={renderItem}
@@ -288,7 +288,7 @@ export default function AdminHashtagsScreen() {
       )}
 
       {/* ── Rename modal ── */}
-      <Modal visible={!!renameTarget} transparent animationType="fade" onRequestClose={() => setRenameTarget(null)}>
+      <Modal visible={!!renameTarget} transparent animationType="fade" onRequestClose={() => setRenameTarget(null)}><KeyboardSafeScrollView>
         <View style={s.modalOverlay}>
           <View style={s.modalCard}>
             <Text style={s.modalTitle}>Rename #{renameTarget?.slug}</Text>
@@ -317,10 +317,10 @@ export default function AdminHashtagsScreen() {
             </View>
           </View>
         </View>
-      </Modal>
+      </KeyboardSafeScrollView></Modal>
 
       {/* ── Merge modal ── */}
-      <Modal visible={!!mergeSource} transparent animationType="fade" onRequestClose={() => setMergeSource(null)}>
+      <Modal visible={!!mergeSource} transparent animationType="fade" onRequestClose={() => setMergeSource(null)}><KeyboardSafeScrollView>
         <View style={s.modalOverlay}>
           <View style={s.modalCard}>
             <Text style={s.modalTitle}>Merge #{mergeSource?.slug}</Text>
@@ -353,7 +353,7 @@ export default function AdminHashtagsScreen() {
             </View>
           </View>
         </View>
-      </Modal>
+      </KeyboardSafeScrollView></Modal>
     </View>
   );
 }
@@ -384,7 +384,7 @@ const s = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 30,
     color: color.ink,
     paddingVertical: 4,
   },
@@ -451,7 +451,7 @@ const s = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
   },
   modalActions: { flexDirection: 'row', gap: space.sm, justifyContent: 'flex-end' },

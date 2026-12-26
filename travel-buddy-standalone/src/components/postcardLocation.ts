@@ -13,5 +13,6 @@ import type { LayoverPostcardSource } from './layover/layoverPostcard.ts';
 
 export function postcardLocationFields(place: Place | null, layover: LayoverPostcardSource | null | undefined): CreatePostcardParams {
   if (layover) return { layoverSessionId: layover.sessionId };
-  return placeToLocationFields(place);
+  // What sort of place it is says how far away its author has left it.
+  return { ...placeToLocationFields(place), ...(place?.type ? { locationKind: place.type } : {}) };
 }

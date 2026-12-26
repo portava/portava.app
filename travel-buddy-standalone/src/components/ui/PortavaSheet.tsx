@@ -96,6 +96,8 @@ export function PortavaSheet({
       style={[
         s.sheet,
         { paddingBottom: insets.bottom + space.md, maxHeight: `${maxHeightPercent}%` },
+        // The wrapper lifts it with padding, and padding does not move an absolute box. What the keyboard leaves is little: all of it.
+        avoidKeyboard && { position: 'relative', maxHeight: undefined, flexShrink: 1 },
         style,
       ]}
     >
@@ -121,7 +123,7 @@ export function PortavaSheet({
         testID={testID ? `${testID}-backdrop` : undefined}
       />
       {avoidKeyboard
-        ? <KeyboardSafeScrollView style={s.keyboardWrap}>{sheet}</KeyboardSafeScrollView>
+        ? <KeyboardSafeScrollView pointerEvents="box-none" style={[s.keyboardWrap, { paddingTop: insets.top }]}>{sheet}</KeyboardSafeScrollView>
         : sheet}
     </Modal>
   );

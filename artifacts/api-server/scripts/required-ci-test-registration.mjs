@@ -179,7 +179,7 @@ export function requiredCiTestFiles(scripts, workflow) {
 export function requiredLocalDatabaseTestFiles(scripts, workflow, runner, files) {
   if (scripts["test:db-local"] !== "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh") throw new Error("Required SQL command changed");
   requiredSQLJob(workflow);
-  if (createHash("sha256").update(runner).digest("hex") !== "96dcd3f197384fee499ea9b24e1b262624a5fe25fa92148c232a71e2d04f0777") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
+  if (createHash("sha256").update(runner).digest("hex") !== "14445f4cae0117796353285b6b9b98c8883da451fc9a69dcce3156065f33f859") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
   requireEveryShard(workflow);
   if (!files.length || files.some(file => !/^src\/test\/db\/[A-Za-z0-9_.-]+\.db\.test\.ts$/.test(file))) throw new Error("Required SQL file inventory is invalid");
   return new Set(files);
@@ -200,7 +200,7 @@ export function requireEveryShard(workflow) {
 
 function requiredSQLJob(workflow) {
   const jobs = workflow.split(/(?=^  [a-zA-Z0-9_-]+:\s*$)/m).filter(job => job.startsWith("  api-server-local-db:\n"));
-  if (jobs.length !== 1 || createHash("sha256").update(jobs[0]).digest("hex") !== "c755a9b7d715fed685a871c80e4fbc28996a34c082a949a34fbc09f752946f24") throw new Error("Required SQL job changed; review unconditional fixture execution");
+  if (jobs.length !== 1 || createHash("sha256").update(jobs[0]).digest("hex") !== "65a87d60c4732f8eafdf8461b3c530f533becdbe5b08bb426b298bdbf03b346c") throw new Error("Required SQL job changed; review unconditional fixture execution");
   return jobs[0];
 }
 
@@ -238,8 +238,11 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     "src/test/db/trailMixedNativeConfirmedGeneration.db.test.ts",
     "src/test/db/trailRetiredReplacement.db.test.ts",
     // Recovery suites must remain present even if automatic discovery loses a file.
+    "src/test/db/accountDeletionGeneratedMedia.db.test.ts",
     "src/test/db/accountDeletionInterruption.db.test.ts",
+    "src/test/db/accountDeletionLeftoverFiles.db.test.ts",
     "src/test/db/accountDeletionTargetCheck.db.test.ts",
+    "src/test/db/accountDeletionWriteBlock.db.test.ts",
     "src/test/db/bookingOwnerBuddy.db.test.ts",
     "src/test/db/bookingOwnerLegacyGrants.db.test.ts",
     "src/test/db/bookingOwnerRelease.db.test.ts",
@@ -258,6 +261,7 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     "src/test/db/rabCancelledBookingStop.db.test.ts",
     "src/test/db/rabRefundRequests.db.test.ts",
     "src/test/db/trailPaymentCancellation.db.test.ts",
+    "src/test/db/trailCreditReturn.db.test.ts",
     "src/test/db/rabDisputeReconciliation.db.test.ts",
     "src/test/db/rabDisputedPayouts.db.test.ts",
     "src/test/db/rabFailedRefunds.db.test.ts",

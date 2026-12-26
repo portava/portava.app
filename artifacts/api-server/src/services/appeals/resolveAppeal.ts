@@ -293,7 +293,7 @@ export async function resolveAppeal(
         sourceId:   target_id,
       }).catch(() => {});
 
-      return { ok: true, action: "trust_event_dismissed" };
+      await undoDismissedEvent(sc, { userId: appellant_id, eventId: target_id, by: appeal.moderator_id ?? null }); return { ok: true, action: "trust_event_dismissed" }; // its limit goes, and the score is worked out again
     }
 
     // ── No-show reversal ────────────────────────────────────────────────────
@@ -533,7 +533,7 @@ export async function resolveAppeal(
   }
 }
 
-import { liftOwnRestrictionOnAppeal } from "../trust/TrustRestrictionService.js"; // foot: every cited line above keeps its number
+import { liftOwnRestrictionOnAppeal } from "../trust/TrustRestrictionService.js"; import { undoDismissedEvent } from "../trust/returningStart.js"; // foot: every cited line above keeps its number
 
 // ── trip_membership: the restore through ADMIN_RESTORE_PARTICIPANT ───────────
 // Appended below the foot so that no cited line above moves (census-trips §91).

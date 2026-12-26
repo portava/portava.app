@@ -49,7 +49,7 @@ import {
 } from "../services/TripSignals.js";
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
 import { readTripPlaceCatalogIds } from "../services/TripPlaceCatalogIds.js"; import { estimateTransportReliability, type ReliabilityEstimate } from "../services/tripTransportReliability.js";
-import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js";
+import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js"; import { isLayoverRow, isSomebodyElsesLayover } from "../policies/layoverInPlan.js";
 import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { readCrewPlaces } from "../../../services/hiddenGems/gemPlanItems.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { daysOf, momentsTold } from "../services/PlanItemTime.js"; import { goalsVisibleTo } from "../policies/tripGoalVisibility.js";
 
 const log = logger.child({ mod: "tripPulseProjection" });
@@ -167,8 +167,8 @@ export async function buildTripPulseProjection(
   if ("refused" in savedR) return savedR.refused;
   const plansR = await read<any>("trip_plan_items", sc.from("trip_plan_items").select("id, title, category, status, source_type, source_id, day_date, starts_at, ends_at, lat, lng, location_name, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`).eq("trip_id", tripId).is("removed_at", null));
   if ("refused" in plansR) return plansR.refused;
-  // §81: another member's private place is a slot here — no point, so it can never become the location band's centre.
-  const shownPlans = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, plansR.rows), await planItemAccessFor(sc, tripId, viewerId)); if (!shownPlans) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "trip_plan_items could not be read" }; plansR.rows = shownPlans;
+  // §81: another member's private place is a slot here — no point, so it can never become the location band's centre. TR425: somebody else's layover is no part of this person's trip; asked of the rows as stored.
+  const shownPlans = withholdDecidedPlanItems(await withPlanTimes(sc, tripId, plansR.rows.filter((p) => !isSomebodyElsesLayover(p, viewerId))), await planItemAccessFor(sc, tripId, viewerId)); if (!shownPlans) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "trip_plan_items could not be read" }; plansR.rows = shownPlans;
   const commitmentsR = await read<any>("trip_commitments", sc.from("trip_commitments").select("id, type, starts_at, required_arrival_at, place_id, source_ref").eq("trip_id", tripId));
   if ("refused" in commitmentsR) return commitmentsR.refused;
   const transportR = await read<any>("trip_transport_segments", sc.from("trip_transport_segments").select("id, mode, state, planned_departure_at, reliability").eq("trip_id", tripId));
@@ -184,7 +184,7 @@ export async function buildTripPulseProjection(
   }));
   const plans = plansR.rows.filter((p) => p.status !== "cancelled" && p.status !== "removed").map((p) => ({
     id: String(p.id), title: p.title ?? null, category: p.category ?? null, ...momentsTold(p), days: daysOf(p),
-    weatherSensitive: looksWeatherSensitive(p.title, p.category === "activity" ? p.location_name : null), point: point(p.lat, p.lng),
+    weatherSensitive: !isLayoverRow(p) && looksWeatherSensitive(p.title, p.category === "activity" ? p.location_name : null), point: point(p.lat, p.lng), // a layover is titled after its city: "Long Beach" says nothing about being outside
   }));
   const commitments = commitmentsR.rows.map((c) => ({
     id: String(c.id), type: String(c.type ?? ""), startsAt: c.starts_at ?? null, requiredArrivalAt: c.required_arrival_at ?? null,

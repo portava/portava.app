@@ -126,6 +126,9 @@ check-ins, never sold.
   identity verification."
 - NSPhotoLibraryUsageDescription: "Choose photos for your posts and
   profile."
+- NSPhotoLibraryAddUsageDescription: "Portava adds a photo or video to
+  your photo library when you choose to save it there." (the share sheet
+  offers it)
 - NSMicrophoneUsageDescription: "Record voice messages and make calls."
 - NSFaceIDUsageDescription (if biometric unlock added later): "Unlock
   Portava and protect your encrypted messages."

@@ -59,8 +59,8 @@ jest.mock('expo-av', () => {
 
 function latestPlayer() { return mockPlayers[mockPlayers.length - 1]; }
 async function ready() { await waitFor(() => expect(screen.queryByLabelText('Loading video segments')).toBeNull()); }
-async function draft() {
-  await fireEvent.changeText(screen.getByLabelText('Segment start in seconds'), '1.125');
+async function draft(start = '1.125') {
+  await fireEvent.changeText(screen.getByLabelText('Segment start in seconds'), start);
   await fireEvent.changeText(screen.getByLabelText('Segment end in seconds'), '4');
   await fireEvent.changeText(screen.getByLabelText('Segment label'), 'Arrival');
 }
@@ -78,12 +78,12 @@ beforeEach(() => {
 });
 afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers(); });
 
-it('lists, validates manual bounds, saves and removes only references', async () => {
+it.each([['1.125'], ['1,125']])('lists, validates manual bounds, saves and removes only references (a start typed as %s)', async (start) => {
   await render(<MemoryVideoSegments {...props} />); await ready();
   expect(screen.getByText('No segments yet.')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Save video segment'));
   expect(mockCreate).not.toHaveBeenCalled();
-  await draft();
+  await draft(start);
   mockList.mockResolvedValue({ ok: true, source, segments: [segment] });
   await fireEvent.press(screen.getByLabelText('Save video segment')); await ready();
   expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({ ownerId, itemId: props.itemId }), source,

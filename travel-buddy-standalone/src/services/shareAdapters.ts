@@ -1,4 +1,4 @@
-import { POST_REFERENCE_MEDIA_TYPE } from '../constants/postReference.ts';
+import { memoryCoverStill } from '../lib/media/memoryCover.ts';
 /**
  * shareAdapters — normalize each shareable domain object into ShareableEntity.
  *
@@ -300,7 +300,7 @@ export function toShareableMemory(memory: Memory): ShareableEntity {
     title: firstText(memory.title, memory.caption, where) ?? 'Memory',
     subtitle: where,
     description: firstText(memory.caption),
-    imageUrl: memory.cover?.mediaType === POST_REFERENCE_MEDIA_TYPE ? null : memory.cover?.mediaUrl ?? null,
+    imageUrl: memoryCoverStill(memory.cover?.mediaUrl, memory.cover?.mediaType).uri,
     creator: owner
       ? {
           id: memory.ownerId,
@@ -545,3 +545,33 @@ export function appRouteFor(entity: ShareableEntity): string | null {
 // that is the point of having one map per target.
 export { ENTITY_PATHS, APP_ROUTES, entityUrl };
 export type { PathKind };
+
+// ── A pin on the map ─────────────────────────────────────────────────────────
+
+/**
+ * What Share sends for a pin of the map, or null when no page shows the pin to anybody else: then
+ * Share is not offered.
+ *
+ * A pin carries the app's own route (`/trip/<id>`, sometimes with a query for this app only). The web
+ * path is not always the same, so it comes from ENTITY_PATHS.
+ *
+ * - The page of a place knows catalogue ids only. An id with a slash in it (`node/…`, `db/…`, encoded in
+ *   the route) is a key of the map data.
+ * - The page of a person is found by handle, never by id, and no handle has a hyphen.
+ * - A trip that is not public shows nothing to others; its own page sends an invitation instead. A
+ *   meeting point does not say whether its trip is public, so the text says who can open it.
+ */
+export function mapPinShare(title: string, route: string | null | undefined, payload?: unknown): { text: string; url: string } | null {
+  const [segment, routeId, ...more] = (route ?? '').split('?')[0].split('/').filter((part) => part && !part.startsWith('('));
+  const kind = (Object.keys(APP_ROUTES) as PathKind[]).find((k) => APP_ROUTES[k]('') === `/${segment}/`);
+  if (!kind || !routeId || more.length > 0) return null;
+  const { visibility, canonicalPlaceId } = (payload ?? {}) as { visibility?: string | null; canonicalPlaceId?: string | null };
+  const id = kind === 'place' && canonicalPlaceId ? canonicalPlaceId : routeId;
+  if ((kind === 'place' && /%2F/i.test(id)) || (kind === 'profile' && id.includes('-'))) return null;
+  if (kind === 'trip' && visibility && visibility !== 'public') return null;
+  const text = `Check out ${title} on Rumazi!`;
+  return {
+    text: kind === 'trip' && !visibility ? `${text}\nOnly people on this trip can open it.` : text,
+    url: canonicalUrl(ENTITY_PATHS[kind]('') + id),
+  };
+}

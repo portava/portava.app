@@ -1673,7 +1673,7 @@ describe("Intel → Trust: an upheld report is a finding", () => {
     assert.equal(r.penalised, true);
     assert.equal(r.authorId, AUTHOR);
     assert.equal(t.hidden_gems[0].status, "hidden");
-    assert.equal(t.hidden_gem_reports[0].status, "upheld");
+    assert.equal(t.hidden_gem_reports[0].status, "resolved");
 
     const ev = gemEvents(t, "gem_disputed");
     assert.equal(ev.length, 1);

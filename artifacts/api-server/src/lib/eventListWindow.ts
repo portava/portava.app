@@ -21,7 +21,25 @@ export function eventWindow(past: boolean, ownDrafts = false, now = Date.now()):
   const at = new Date(now).toISOString(), startedBy = new Date(now - HOURS_WITHOUT_AN_END * 3_600_000).toISOString();
   const over = `ends_at.lte.${at},and(ends_at.is.null,starts_at.lte.${startedBy})`;
   if (past) return ownDrafts ? `and(state.neq.draft,or(${over}))` : over;
-  return `ends_at.gt.${at},and(ends_at.is.null,starts_at.gt.${startedBy}),and(ends_at.is.null,starts_at.is.null)`;
+  return `and(ends_at.gt.${at},${upTo("ends_at")}),and(ends_at.is.null,starts_at.gt.${startedBy},${upTo("starts_at")}),and(ends_at.is.null,starts_at.is.null)`;
+}
+
+/** The same rule for an event that has been read. */
+export function eventIsOver(e: { starts_at?: string | null; ends_at?: string | null }, now = Date.now()): boolean {
+  if (e.ends_at) return Date.parse(e.ends_at) <= now;
+  return e.starts_at ? Date.parse(e.starts_at) + HOURS_WITHOUT_AN_END * 3_600_000 <= now : false;
+}
+
+/** How long after a page its next one may be asked for. The app gives up on the whole walk after 15 seconds. */
+const NEXT_PAGE_WITHIN_MS = 20_000;
+
+/**
+ * The same filter for the lists that are read by page number: what is over is left out. An event that ends between two
+ * pages would move the rest up by one, and the app would never see the one at the edge. So each page still counts what
+ * ended a little before the page in front of it was read. Nothing is skipped; at worst the last one comes twice.
+ */
+export function pagedEventWindow(page: number, now = Date.now()): string {
+  return eventWindow(false, false, now - (page - 1) * NEXT_PAGE_WITHIN_MS);
 }
 
 /** The order of every list: by start, the undated ones last, and by id where the start is the same. */
@@ -68,3 +86,31 @@ export function openPlace(cursor: string, past: boolean): { place: EventPlace } 
     return was === past ? { place: { startsAt, id } } : null;
   } catch { return null; }
 }
+
+/*
+ * What follows leaves every list as it is. It is there for the database, which looks a list up well only if it expects
+ * little to be found (events_not_over_idx). It does not count for each question: after five of them PostgreSQL keeps
+ * one plan for a query, whatever the city or the time, and then takes a value it does not know to match a third of the
+ * events, but one in two hundred between two such values.
+ */
+
+/** The upper end of "from this moment on": every date there is. */
+export function upTo(column: "starts_at" | "ends_at"): string {
+  return `${column}.lte.infinity`;
+}
+
+/**
+ * The western edge of a box, for `.or()`. With both edges of the longitude, next to both of the latitude, it expects
+ * seven events in any box and reads all that ever were there. No event without a longitude gets past the eastern edge.
+ */
+export function eastOf(lng: number): string {
+  return `location_lng.gte.${lng},location_lng.is.null`;
+}
+
+/**
+ * The first thing a list by city or by place is sorted by, in front of the start. No event has such a key (nothing
+ * writes the column), so it is null for all of them and the order stays the same. It is there for the database: with
+ * the start in front it expects to fill the page soon by walking all events from the oldest on, and first reads
+ * everything that is over. So it looks up what is still to come, in that city or place, and sorts that.
+ */
+export const SORT_WHAT_IS_FOUND = "recurring_config->none";

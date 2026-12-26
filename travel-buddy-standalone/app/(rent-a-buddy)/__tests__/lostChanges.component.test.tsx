@@ -9,11 +9,12 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 
+let mockHandedOver: Record<string, string> = {};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true },
   useRouter: () => ({ push: jest.fn(), back: jest.fn(), replace: jest.fn() }),
-  useLocalSearchParams: () => ({ requestId: 'req-1', id: 'bk-1', bookingId: 'bk-1', buddyId: 'buddy-77' }),
+  useLocalSearchParams: () => ({ requestId: 'req-1', id: 'bk-1', bookingId: 'bk-1', buddyId: 'buddy-77', ...mockHandedOver }),
   useFocusEffect: (effect: () => void | (() => void)) => require('react').useEffect(effect, [effect]),
 }));
 jest.mock('react-native-safe-area-context', () => ({
@@ -59,7 +60,7 @@ jest.mock('../../../src/services/rentABuddy', () => ({
   getBuddyProfile: jest.fn(), createBooking: jest.fn(), checkoutAppointmentOptions: jest.fn(), createRequest: jest.fn(), findSentRequest: jest.fn(), createBuddyOffer: jest.fn(), submitOffer: jest.fn(), getPricingSuggestion: jest.fn(), findSentOffer: jest.fn(),
   submitReview: jest.fn(), getReviewRight: jest.fn(), getRequest: jest.fn(), getRequestOffers: jest.fn(), acceptOffer: jest.fn(), declineOffer: jest.fn(),
   getDashboardRequests: jest.fn(), acceptBooking: jest.fn(), suggestChanges: jest.fn(), getBookingChangeRequests: jest.fn(), listMyBuddySessions: jest.fn(), startBooking: jest.fn(),
-  getDashboardPackages: jest.fn(), createPackage: jest.fn(), getMySavedBuddies: jest.fn(), unsaveBuddy: jest.fn(), getMyRequests: jest.fn(), feelUnsafe: jest.fn(),
+  getDashboardPackages: jest.fn(), createPackage: jest.fn(), updatePackage: jest.fn(), getMySavedBuddies: jest.fn(), unsaveBuddy: jest.fn(), getMyRequests: jest.fn(), feelUnsafe: jest.fn(),
   getDashboardAddons: jest.fn(), createAddon: jest.fn(), joinWaitlist: jest.fn(), updateOffer: jest.fn(), getAvailabilitySettings: jest.fn(), getMyBuddyProfile: jest.fn(), setAvailableNow: jest.fn(),
   endBookingEarly: jest.fn(), saveMatchPreferences: jest.fn(), searchBuddies: jest.fn(), getAvailableNow: jest.fn(), getLaunchStatus: jest.fn(),
 }));
@@ -223,14 +224,14 @@ describe('what the server would file twice', () => {
     on(find).mockResolvedValue(undefined);
     await open();
     await press(button());
-    expect(screen.getByTestId('sent-check')).toBeTruthy();
+    expect(StyleSheet.flatten(screen.getByTestId('sent-check').parent!.props.style)?.flexDirection).not.toBe('row'); // above the button: beside it, a phone has no room for both
     isShut(send, button);
     await press(button());
     expect(on(send)).toHaveBeenCalledTimes(1);
     on(find).mockResolvedValue(null);
     await press(screen.getByText('Check again'));
     await lookToTheEnd();
-    expect(screen.getByText(/Portava does not have your .*You can send it again/)).toBeTruthy();
+    expect(screen.getByText(/Rumazi does not have your .*You can send it again/)).toBeTruthy();
     expect(on(send)).toHaveBeenCalledTimes(1);
     expect(shut(button())).toBe(false);
     await press(button());
@@ -363,7 +364,7 @@ describe('what the server would file twice', () => {
     await press(screen.getAllByText(button)[1]!); if (!send) await press(screen.getByText('Other'));
     await fireEvent.changeText(screen.getByPlaceholderText(field), 'For the second one');
     await lookToTheEnd();
-    expect([alerts(), calls()[0]![2]]).toEqual([[expect.stringMatching(/^Suggestion not sent: .*That suggestion is kept\. Send or close this form first, then press “Suggest changes” on the request for Monday, Jun 1 at 10:00\. If you close the form, what you typed in it is lost\.$/)], undefined]);
+    expect([alerts(), calls()[0]![2]]).toEqual([[expect.stringMatching(/^Suggestion not sent: .*That suggestion is kept\. Send or close this form first, then press “Suggest changes” on the request for Monday, Jun 1 at 10:00.AM\. If you close the form, what you typed in it is lost\.$/)], undefined]);
     expect(screen.getByDisplayValue('For the second one')).toBeTruthy();
     if (!send) return;
     await press(screen.getByText(send));
@@ -390,13 +391,13 @@ describe('what the server would file twice', () => {
     await act(async () => { again[1]!(); });
     await act(async () => { again[0]!(); });
     expect(screen.getByDisplayValue('For the second one')).toBeTruthy();
-    expect(alerts().at(-1)).toMatch(/^Another form is open: That suggestion is kept\. Send or close this form first, .* the request for Monday, Jun 1 at 10:00\. If you close the form, what you typed in it is lost\.$/);
+    expect(alerts().at(-1)).toMatch(/^Another form is open: That suggestion is kept\. Send or close this form first, .* the request for Monday, Jun 1 at 10:00.AM\. If you close the form, what you typed in it is lost\.$/);
 
     await press(screen.getByText('Send suggestion')); // of the second; the first is opened while it is looked for
     await press(screen.getAllByText('Suggest changes')[0]!);
     on('getBookingChangeRequests').mockResolvedValue(stored({ ...on('suggestChanges').mock.calls[1]![1] }, Date.now() - 600_000));
     await lookToTheEnd();
-    expect([alerts().at(-1), calls().at(-1)![2]]).toEqual([expect.stringMatching(/^Not known yet: .* may be an earlier one\. Send or close this form first, .* the request for Tuesday, Jul 7 at 10:00\. If you close the form, what you typed in it is lost\.$/), undefined]);
+    expect([alerts().at(-1), calls().at(-1)![2]]).toEqual([expect.stringMatching(/^Not known yet: .* may be an earlier one\. Send or close this form first, .* the request for Tuesday, Jul 7 at 10:00.AM\. If you close the form, what you typed in it is lost\.$/), undefined]);
     expect(screen.getByDisplayValue('Rain in the morning')).toBeTruthy();
   });
 
@@ -421,7 +422,7 @@ describe('what the server would file twice', () => {
     for (const nth of [1, 2]) { await press(screen.getAllByText('Suggest changes')[nth]!); await press(screen.getByText('Send suggestion')); }
     await press(screen.getAllByText('Suggest changes')[0]!);
     await lookToTheEnd();
-    expect(alerts().map((a) => /on the request for (.*?)\. If you close the form/.exec(a)?.[1])).toEqual(['Monday, Jun 1 at 15:30', 'Monday, Jun 1']);
+    expect(alerts().map((a) => /on the request for (.*?)\. If you close the form/.exec(a)?.[1])).toEqual([expect.stringMatching(/^Monday, Jun 1 at 3:30.PM$/), 'Monday, Jun 1']);
   });
 
   it.each([['Not known yet', true], ['Suggestion not sent', false]] as const)('a page that was left with an open form does not speak of the form: %s', async (title, older) => {
@@ -511,7 +512,7 @@ describe('what the server would file twice', () => {
   });
 });
 
-it('an add-on that Portava does not have can be saved again, and one that could not be looked for is said to be unknown', async () => {
+it('an add-on that Rumazi does not have can be saved again, and one that could not be looked for is said to be unknown', async () => {
   on('getDashboardAddons').mockResolvedValueOnce(ok({ addons: [] }));
   on('createAddon').mockResolvedValue(unanswered);
   await render(<Addons />); await settle();
@@ -523,7 +524,7 @@ it('an add-on that Portava does not have can be saved again, and one that could 
   on('getDashboardAddons').mockResolvedValue(ok({ addons: [] }));
   await press(screen.getByText('Save add-on'));
   await lookToTheEnd();
-  expect(alerts().at(-1)).toMatch(/^No reply yet: Portava does not have this add-on/);
+  expect(alerts().at(-1)).toMatch(/^No reply yet: Rumazi does not have this add-on/);
   expect(on('createAddon')).toHaveBeenCalledTimes(2);
 });
 
@@ -536,6 +537,26 @@ describe('what the server takes once', () => {
     expect(alerts()).toEqual([expect.stringMatching(/^No reply yet/)]);
     expect(screen.queryByText("We'll find you a Buddy")).toBeNull();
     expect(on('joinWaitlist')).toHaveBeenCalledTimes(1);
+  });
+
+  it('the waitlist takes over what the Match quiz asked: city, budget and answers', async () => {
+    mockHandedOver = { city: 'Lisbon', budget: '40', notes: 'From Match quiz: food · slow' };
+    try {
+      on('joinWaitlist').mockResolvedValue({ ok: true, data: { ok: true } });
+      await render(<Waitlist />); await settle();
+      await press(screen.getByText('Notify me when a Buddy is matched'));
+      expect(on('joinWaitlist').mock.calls.at(-1)).toEqual(['Lisbon', undefined, undefined, expect.objectContaining({ budgetUsd: 40, notes: 'From Match quiz: food · slow' })]);
+    } finally { mockHandedOver = {}; }
+  });
+
+  it('the waitlist sends the budget that was chosen', async () => {
+    on('joinWaitlist').mockResolvedValue({ ok: true, data: { ok: true } });
+    await render(<Waitlist />); await settle();
+    await press(screen.getByText('Which city are you visiting?')); await press(screen.getByTestId('pick-place'));
+    await press(screen.getByText('$20–$40/hr'));
+    await press(screen.getByText('Notify me when a Buddy is matched'));
+    expect(on('joinWaitlist').mock.calls[0][3]).toMatchObject({ budgetUsd: 40 });
+    expect(screen.getByText(/You can leave the waitlist under My bookings/)).toBeTruthy();
   });
 
   it('the "available now" switch of the calendar shows what the server holds', async () => {
@@ -639,7 +660,7 @@ describe('safety', () => {
     await render(<Safety />); await settle();
     await press(screen.getByText('Emergency'));
     await answerAlert('Notify safety team');
-    expect(alerts().at(-1)).toMatch(/^No reply yet: Portava did not answer.*emergency services/);
+    expect(alerts().at(-1)).toMatch(/^No reply yet: Rumazi did not answer.*emergency services/);
     expect(on('feelUnsafe')).toHaveBeenCalledWith(null, 'Emergency button pressed from Safety Tools.');
   });
 });
@@ -685,4 +706,27 @@ it.each([
   const go = node.props.onPress ?? node.props.onClick;
   await act(async () => { go({ stopPropagation() {} }); go({ stopPropagation() {} }); });
   expect(on(create)).toHaveBeenCalledTimes(1);
+});
+
+describe('a package as the server reviews it', () => {
+  const kept = { id: 'p1', title: 'Night market', description: null, category: 'food', durationH: 2, maxGroup: 4, priceUsd: 60, isActive: true, stops: [], meetupRules: null };
+  it.each([['approved', 'ACTIVE'], ['pending', 'UNDER REVIEW'], ['disabled', 'TAKEN DOWN']])('%s is shown as %s', async (adminReviewStatus, label) => {
+    on('getDashboardPackages').mockResolvedValue(ok({ packages: [{ ...kept, adminReviewStatus }] }));
+    await render(<Packages />); await settle();
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.queryAllByText(/cannot see or book it/)).toHaveLength(adminReviewStatus === 'approved' ? 0 : 1);
+  });
+
+  it('another service is checked again: said before it is saved, and shown afterwards', async () => {
+    on('getDashboardPackages').mockResolvedValue(ok({ packages: [{ ...kept, adminReviewStatus: 'approved' }] }));
+    on('updatePackage').mockResolvedValue(ok({ ok: true, adminReviewStatus: 'pending' }));
+    await render(<Packages />); await settle();
+    await press(screen.getByLabelText('Edit Night market'));
+    expect(screen.queryByText(/checks a changed service again/)).toBeNull();
+    await press(screen.getByText('Nightlife'));
+    expect(screen.getByText(/checks a changed service again/)).toBeTruthy();
+    await press(screen.getByText('Save package'));
+    expect(on('updatePackage')).toHaveBeenCalledWith('p1', expect.objectContaining({ category: 'nightlife' }));
+    expect(screen.getByText('UNDER REVIEW')).toBeTruthy();
+  });
 });

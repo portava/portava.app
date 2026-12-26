@@ -48,7 +48,7 @@
 import type { NextFunction, Request, Response } from "express";
 
 import { getServiceClient } from "./supabase.js"; import { getGatedUser, sendSignInUnchecked, isAccountGateRefusal } from "./accountStateGate.js";
-import { sendError, isAcceptedMembership } from "./http.js";
+import { sendError } from "./http.js";
 import { RETAINED_RECORD_ONLY_MESSAGE } from "./tripTrustGate.js";
 
 const WRITE_METHODS: ReadonlySet<string> = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -148,7 +148,7 @@ export function tripRetainedRecordWriteGuard() {
       if (!sc) return next();
       // Preserve the provider error until the shared gate distinguishes an outage
       // from a rejected sign-in. Only a definitive rejection belongs to the route.
-      const identity = await getGatedUser(sc, token, { log: (req as { log?: unknown }).log });
+      const identity = await getGatedUser(sc, token, { log: (req as { log?: unknown }).log, req });
       // These existing safety exceptions need no retained-record lookup.
       // On timeout their mandatory requireUser still authenticates the request.
       if (identity.error?.status === 408 && req.method === "POST" &&
@@ -175,14 +175,4 @@ export function tripRetainedRecordWriteGuard() {
       sendError(res, "degraded_unavailable", "We could not check your access to this trip right now, so nothing was changed. Please try again shortly.");
     }
   };
-}
-
-/**
- * Whether this trip_members row makes the person part of the trip's current crew:
- * an accepted seat that is more than a restored record. The row must carry
- * `permissions`. It is requireTripMember's `liveAudience` rule (lib/http.ts) for
- * the readers that look at many rows at once.
- */
-export function isCurrentCrew(row: { role: string; status?: string | null; permissions?: unknown }): boolean {
-  return isAcceptedMembership(row) && retainedAccessOf(row) !== "retained_record_only";
 }

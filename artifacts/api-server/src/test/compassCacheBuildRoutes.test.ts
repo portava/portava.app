@@ -577,6 +577,8 @@ it("rechecks the current host even when the original public event retained its I
   const blocked = randomUUID();
   fake.tables.blocks = [{blocker_id:blocked,blocked_id:userId}];
   assert.deepEqual(preview(await invoke("frontload"),"top_events"),["event-0"]);
+  fake.tables.events![0]!.host_id = null;
+  assert.deepEqual(preview(await invoke("frontload"),"top_events"),[],"without a host an event is offered to nobody new");
   fake.tables.events![0]!.host_id = blocked;
   assert.deepEqual(preview(await invoke("frontload"),"top_events"),[]);
 });

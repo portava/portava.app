@@ -100,7 +100,7 @@ export default function EditSettingsHub() {
       <SettingsSection title="Help &amp; Navigation">
         <SettingsRow
           icon={<Map size={ICON} color={PP.ink} />}
-          title="Explore Portava"
+          title="Explore Rumazi"
           subtitle="Browse all features and screens in one place"
           onPress={go('/explore-portava')}
         />

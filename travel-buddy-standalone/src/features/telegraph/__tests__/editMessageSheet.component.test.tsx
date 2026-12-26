@@ -2,7 +2,7 @@
  * WP-08 / TEL-F07 — the edit sheet closes only when the server said yes, and
  * a refusal stays on screen with the text the person typed.
  */
-import React from 'react';
+import React from 'react'; import { StyleSheet } from 'react-native';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 
 // NOTE: intentional stub — TESTING.md Rule 6 (Modal replaced by a synchronous View).
@@ -50,4 +50,11 @@ it('an accepted edit sends the trimmed body and closes', async () => {
   await fireEvent.press(screen.getByTestId('telegraph-edit-save'));
   await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   expect(onSubmit).toHaveBeenCalledWith('meet at 8');
+});
+
+it('a long message scrolls inside its field, so that "Save edit" stays above the keyboard', async () => {
+  await render(<EditMessageSheet visible initialBody={'line\n'.repeat(200)} onClose={() => {}} onSubmit={async () => ({ ok: true })} />);
+  expect(StyleSheet.flatten(screen.getByTestId('telegraph-edit-input').props.style).flexShrink).toBe(1);
+  let above: any = screen.getByTestId('telegraph-edit-save'); while (above && above.type !== 'RCTScrollView') above = above.parent;
+  expect(above).toBeNull(); // no list around the sheet that would let it grow past the edge
 });

@@ -21,7 +21,8 @@ import {
 } from '../profileSaveFlow.ts';
 
 const FAKE_TOKEN = 'fake-test-token-save-flow';
-const WARNING = "Some fields couldn't be saved: travelPace, budgetStyle";
+const SENT = "Some fields could not be saved because the database is missing their columns (schema drift): travelPace, budgetStyle.";
+const WARNING = 'Some fields could not be saved: travel pace, budget style.';
 
 function mockFetch(status: number, body: unknown): typeof fetch {
   return async () =>
@@ -50,7 +51,7 @@ describe('resolveProfileSaveOutcome — partial save end-to-end', () => {
       id: 'u1',
       displayName: 'Ada',
       unsavedFields: ['travelPace', 'budgetStyle'],
-      warning: WARNING,
+      warning: SENT,
     });
 
     const res = await updateMyProfile({ displayName: 'Ada', travelPace: 'slow' });
@@ -82,7 +83,7 @@ describe('classifyIdentitySaveFailure — identity screen routing', () => {
     globalThis.fetch = mockFetch(200, {
       id: 'u1',
       unsavedFields: ['travelPace', 'budgetStyle'],
-      warning: WARNING,
+      warning: SENT,
     });
 
     const res = await updateMyProfile({ displayName: 'Ada' });
@@ -105,7 +106,7 @@ describe('classifyIdentitySaveFailure — identity screen routing', () => {
     );
     assert.deepEqual(
       classifyIdentitySaveFailure({ errorKind: 'invalid_payload', message: 'dateOfBirth invalid' }),
-      { field: 'dob', message: 'dateOfBirth invalid' },
+      { field: 'dob', message: 'Invalid date of birth' },
     );
     assert.deepEqual(
       classifyIdentitySaveFailure({ errorKind: 'db_error', message: undefined }),

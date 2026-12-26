@@ -257,9 +257,9 @@ describe("the guard is enforced, not merely tested", () => {
     );
   });
 
-  it("the subject has not vanished — 13 file entries, 15 sites", () => {
+  it("the subject has not vanished — 12 file entries, 14 sites", () => {
     // A scan that finds nothing passes `newViolations: []` trivially. The stale
-    // check already catches a fully broken walk (all 13 entries would read as
+    // check already catches a fully broken walk (all 12 entries would read as
     // stale), but not a walk that silently loses SOME of the tree. Pinning both
     // totals means a scanner that quietly stops seeing files fails here rather
     // than reporting a clean repository.
@@ -268,8 +268,8 @@ describe("the guard is enforced, not merely tested", () => {
     // baseline count because a site was genuinely fixed is expected — update
     // both numbers in the same commit, and never raise either.
     const b = baseline();
-    assert.equal(Object.keys(b).length, 13, "baseline file entries");
-    assert.equal(Object.values(b).reduce((a, n) => a + n, 0), 15, "baselined sites");
-    assert.equal(scanTree().length, 15, "sites actually found in the tree");
+    assert.equal(Object.keys(b).length, 12, "baseline file entries");
+    assert.equal(Object.values(b).reduce((a, n) => a + n, 0), 14, "baselined sites");
+    assert.equal(scanTree().length, 14, "sites actually found in the tree");
   });
 });

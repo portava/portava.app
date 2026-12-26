@@ -10,7 +10,7 @@ function client(){return {rpc:activeMediaAccountRead,from(table:string){const fi
  const query:any={select:()=>query,order:()=>query,
  contains:(key:string,value:Record<string,unknown>)=>{filters.push(row=>Object.entries(value).every(([k,v])=>row[key]?.[k]===v));return query;},
  overlaps:(field:string,values:string[])=>{filters.push(row=>Array.isArray(row[field]) && row[field].some((v:string)=>values.includes(v)));return query;},
- eq:(key:string,value:unknown)=>{filters.push(row=>row[key]===value);return query;},is:(key:string,value:unknown)=>{filters.push(row=>(row[key]??null)===value);return query;},in:(key:string,values:unknown[])=>{filters.push(row=>values.includes(row[key]));return query;},limit:(value:number)=>{max=value;return query;},
+ eq:(key:string,value:unknown)=>{filters.push(row=>row[key]===value);return query;},in:(key:string,values:unknown[])=>{filters.push(row=>values.includes(row[key]));return query;},limit:(value:number)=>{max=value;return query;},
  or:(expression:string)=>{assert.ok(expression.includes(viewer)||expression.includes(author));return query;},
  maybeSingle:async()=>{const r=result();return {...r,data:r.data[0]??null};},then:(resolve:any,reject:any)=>Promise.resolve(result()).then(resolve,reject)};return query;
  }};}

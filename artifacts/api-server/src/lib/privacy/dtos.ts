@@ -140,6 +140,8 @@ export interface AuthorizedEventView {
   locationLng: number | null;
   startsAt: string | null;
   endsAt: string | null;
+  /** The zone of the event's place, said also where the point is withheld (it tells no more than the city). */
+  timezone: string | null;
   coverUrl: string | null;
   coverMediaType: string | null;
   /** Who last set the cover image — used by the priority guard to prevent AI images from overwriting user uploads. */

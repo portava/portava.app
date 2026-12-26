@@ -53,8 +53,8 @@ interface Props {
   contextType: 'trip' | 'event';
   contextId: string;
   /** Turns off the check-in buttons, as while sharing is paused. Never the call for help: it shares no location. */
-  disabled?: boolean;
-  onCheckInComplete: (checkinType: CheckinType) => void;
+  disabled?: boolean; /** Only the call for help, for somebody whose circle sharing is off: a check-in is for the circle, the call goes to the host. */ helpOnly?: boolean;
+  onCheckInComplete?: (checkinType: CheckinType) => void;
   /** Opens Safe Return setup. */
   onNeedHelp: () => void;
   /**
@@ -71,7 +71,7 @@ interface Props {
 
 const NOT_ON_SCREEN = () => true;
 
-export function CheckInActions({ contextType, contextId, disabled, onCheckInComplete, onNeedHelp, isHost = false, onHostAlerted, hostAlert }: Props) {
+export function CheckInActions({ contextType, contextId, disabled, helpOnly = false, onCheckInComplete, onNeedHelp, isHost = false, onHostAlerted, hostAlert }: Props) {
   const [loading, setLoading] = useState<CheckinType | null>(null);
   const ownAlert = useHostAlert(NOT_ON_SCREEN);
   const { pending: alertPending, alerting, setAlerting } = hostAlert ?? ownAlert;
@@ -138,7 +138,7 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
     try {
       const res = await postCheckIn(contextType, contextId, { checkinType: type });
       if (res.ok) {
-        onCheckInComplete(type);
+        onCheckInComplete?.(type);
       } else {
         showAlert('Could not check in', res.error === 'forbidden' ? 'You are not a member of this context.' : 'Please try again.');
       }
@@ -196,8 +196,8 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
 
   return (
     <View style={s.wrap}>
-      <Text style={s.label}>Check in</Text>
-      <View style={s.row}>
+      {helpOnly ? null : <Text style={s.label}>Check in</Text>}
+      {helpOnly ? null : <View style={s.row}>
         {ACTIONS.map((action) => (
           <Pressable
             key={action.type}
@@ -219,7 +219,7 @@ export function CheckInActions({ contextType, contextId, disabled, onCheckInComp
             </Text>
           </Pressable>
         ))}
-      </View>
+      </View>}
       <Pressable
         style={s.helpBtn}
         onPress={handleNeedHelp}

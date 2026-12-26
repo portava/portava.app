@@ -17,10 +17,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, Alert, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Sparkles } from 'lucide-react-native';
-import { CachedImage } from '../../../components/CachedImage.tsx';
+import { CachedImage } from '../../../components/CachedImage.tsx'; import { MemoryCover } from '../../../components/ui/MemoryCover.tsx';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
 import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
-import { listMyTrips, type TripRow } from '../../../services/trips.ts';
+import { listMyTrips, type TripRow } from '../../../services/trips.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
 import {
   listMemoryCandidates, detectMemoryCandidates, confirmMemoryCandidate, rejectMemoryCandidate,
   type MemoryCandidate, type CandidatesFailure,
@@ -56,7 +56,7 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
     if (!access.isCurrent()) return;
     if (r.ok) setState({ s: 'ok', candidates: r.candidates });
     else if (r.kind === 'not_deployed') setState({ s: 'hidden' });
-    else setState({ s: 'error', message: r.message });
+    else setState({ s: 'error', message: errorCopy(r.message, 'Your suggestions could not be loaded right now.') });
   }, [access]);
 
   useEffect(() => { void load(); }, [load]);
@@ -77,7 +77,7 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
   const retire = useCallback((failure: CandidatesFailure, id?: string) => {
     if (failure.kind === 'not_deployed') setState({ s: 'hidden' });
     else if (failure.kind === 'access_lost') {
-      setState({ s: 'error', message: failure.message });
+      setState({ s: 'error', message: errorCopy(failure.message, 'Your suggestions could not be loaded right now.') });
       setTrips({ s: 'closed' });
       setFound(null);
     } else if (failure.kind === 'not_found' || failure.kind === 'conflict') {
@@ -94,7 +94,7 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
     if (!access.isCurrent()) return;
     inFlight.current = null;
     setBusy(null);
-    if (!r.ok) { retire(r); Alert.alert('Could not look through that trip', r.message); return; }
+    if (!r.ok) { retire(r); Alert.alert('Could not look through that trip', errorCopy(r.message, 'Please try again.')); return; }
     setTrips({ s: 'closed' });
     const fresh = r.report.candidates.filter((c) => c.created).length;
     const undated = r.report.capturesWithoutTime;
@@ -110,7 +110,7 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
     if (!access.isCurrent()) return;
     inFlight.current = null;
     setBusy(null);
-    if (!r.ok) { retire(r, c.id); Alert.alert('Could not keep this', r.message); return; }
+    if (!r.ok) { retire(r, c.id); Alert.alert('Could not keep this', errorCopy(r.message, 'Please try again.', UNCONFIRMED_CHANGE)); return; }
     setState(prev => prev.s === 'ok' ? { ...prev, candidates: prev.candidates.filter(x => x.id !== c.id) } : prev);
     router.push(`/memory/${r.memoryId}` as never);
   }, [access, retire]);
@@ -123,7 +123,7 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
     if (!access.isCurrent()) return;
     inFlight.current = null;
     setBusy(null);
-    if (!r.ok) { retire(r, c.id); Alert.alert('Could not dismiss this', r.message); return; }
+    if (!r.ok) { retire(r, c.id); Alert.alert('Could not dismiss this', errorCopy(r.message, 'Please try again.', UNCONFIRMED_CHANGE)); return; }
     setState((prev) => (prev.s === 'ok' ? { s: 'ok', candidates: prev.candidates.filter((x) => x.id !== c.id) } : prev));
   }, [access, retire]);
 
@@ -154,7 +154,7 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
           <Text style={s.note}>{[c.city, c.country].filter(Boolean).join(', ') || 'Place not known'} · {c.captureCount} photo{c.captureCount === 1 ? '' : 's'}</Text>
           {c.previewUrls.length > 0 ? (
             <View style={s.previews}>
-              {c.previewUrls.map((u) => <CachedImage key={u} source={{ uri: u }} style={s.thumb} resizeMode="cover" />)}
+              {c.previewUrls.map((u) => <MemoryCover key={u} uri={u} style={s.thumb} small><CachedImage source={{ uri: u }} style={s.thumb} resizeMode="cover" /></MemoryCover>)}
             </View>
           ) : null}
           <View style={s.row}>

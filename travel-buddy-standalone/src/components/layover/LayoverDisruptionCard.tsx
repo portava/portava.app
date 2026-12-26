@@ -42,7 +42,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AlertTriangle } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
-import { fmtClock, fmtDur } from './layoverFormat.ts';
+import { airportHourWords, fmtClock, fmtDur, returnStateWords } from './layoverFormat.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   readRememberedDisruption,
   rememberDisruption,
@@ -82,9 +82,9 @@ export function offeredReports(state: string | null): OfferedReports {
 
 /** The server's reasons a kind of help is absent, in a traveller's words. */
 const HELP_REASON: Record<string, string> = {
-  no_airline_integration: 'Portava has no connection to any airline, so it cannot rebook you',
-  no_airline_directory: 'Portava has no airline contact directory',
-  no_airport_help_directory: 'Portava has no directory of airport help desks',
+  no_airline_integration: 'Rumazi has no connection to any airline, so it cannot rebook you',
+  no_airline_directory: 'Rumazi has no airline contact directory',
+  no_airport_help_directory: 'Rumazi has no directory of airport help desks',
 };
 
 const HELP_ROWS: Array<{ key: 'rebooking' | 'airlineContact' | 'airportHelp'; label: string }> = [
@@ -178,12 +178,12 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
         // re-reads, because the schedule may have moved.
         setAnswer(out.answer);
         setRememberedAt(null);
-        setNotRecorded(out.message);
+        setNotRecorded(errorCopy(out.message, 'This was applied, but it could not be recorded.'));
         setDelayOpen(false);
         setConfirmCancel(false);
         onReported();
       } else {
-        setError(out.message);
+        setError(errorCopy(out.message, 'Your report could not be sent. Please try again.'));
       }
     } finally {
       if (mounted.current) setBusy(null);
@@ -221,7 +221,7 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
         <Text style={styles.title}>Flight delayed or cancelled?</Text>
       </View>
       <Text style={styles.sub}>
-        Tell us what the airline announced. Portava has no flight feed, so your report is the source, and your
+        Tell us what the airline announced. Rumazi has no flight feed, so your report is the source, and your
         layover is recomputed from it.
       </Text>
 
@@ -242,7 +242,7 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
           ) : null}
           <Text style={styles.line} testID="layover-disruption-source">
             {answer.source === 'traveller'
-              ? 'Source: your report. Portava has no flight feed.'
+              ? 'Source: your report. Rumazi has no flight feed.'
               : `Source: ${answer.source}.`}
           </Text>
           {view.from === 'phone' ? (
@@ -266,10 +266,10 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
             Usable time: {fmtDur(rc.before.usableMinutes)} → {fmtDur(rc.after.usableMinutes)} ({signedMin(rc.usableMinutesDelta)})
           </Text>
           <Text style={styles.line} testID="layover-disruption-hard-return">
-            Be back at the airport by: {fmtClock(rc.before.hardReturnTime, timezone)} → {rc.after.hardReturnLocal ?? fmtClock(rc.after.hardReturnTime, timezone)}
+            Be back at the airport by: {fmtClock(rc.before.hardReturnTime, timezone)} → {rc.after.hardReturnLocal ? airportHourWords(rc.after.hardReturnLocal) : fmtClock(rc.after.hardReturnTime, timezone)}
           </Text>
           <Text style={styles.line} testID="layover-disruption-return-state">
-            Return state: {rc.before.returnState} → {rc.after.returnState}
+            Way back: {returnStateWords(rc.before.returnState)} → {returnStateWords(rc.after.returnState)}
           </Text>
           <Text
             style={styles.line}
@@ -295,11 +295,11 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
               {helpSentence(row.label, recovery[row.key])}
             </Text>
           ))}
-          <Text style={styles.line}>Rebooking happens with your airline, not in Portava.</Text>
+          <Text style={styles.line}>Rebooking happens with your airline, not in Rumazi.</Text>
         </View>
       ) : answer && !answer.recovery && offered === 'rebooking' ? (
         <Text style={styles.line} testID="layover-disruption-recovery-unstated">
-          Portava did not say what recovery help exists, so none is shown.
+          Rumazi did not say what recovery help exists, so none is shown.
         </Text>
       ) : null}
 
@@ -324,7 +324,7 @@ export function LayoverDisruptionCard({ sessionId, canReport, timezone, departur
           {confirmCancel ? (
             <View style={styles.status} testID="layover-disruption-confirm">
               <Text style={styles.line}>
-                Report this flight as cancelled? Portava keeps a cancellation: a later delay or on-time report will not undo it.
+                Report this flight as cancelled? Rumazi keeps a cancellation: a later delay or on-time report will not undo it.
               </Text>
               <View style={styles.row}>
                 <ReportButton testID="layover-disruption-confirm-cancellation" label="Yes, it's cancelled" primary busy={busy === 'cancellation'} disabled={busy !== null} onPress={() => void send({ kind: 'cancellation' })} />
@@ -421,7 +421,7 @@ const styles = StyleSheet.create({
   controls:    { gap: space.sm },
   row:         { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   inputRow:    { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  input:       { ...t.small, flex: 1, color: color.ink, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.sm },
+  input:       { ...t.small, lineHeight: undefined, minHeight: 44, flex: 1, color: color.ink, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.sm },
   btn:         { borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised, borderRadius: radius.pill, paddingHorizontal: space.md, paddingVertical: space.sm, minWidth: 64, alignItems: 'center' },
   btnPrimary:  { backgroundColor: color.ink, borderColor: color.ink },
   btnDim:      { opacity: 0.4 },
@@ -445,12 +445,12 @@ function ServerDisruptionStatus({ member, timezone }: { member: KnownLedgerDisru
       </Text>
       <Text style={styles.line} testID="layover-disruption-server-recorded">
         {member.recordedAt
-          ? `Your last report, as Portava recorded it at ${fmtClock(member.recordedAt, timezone)} — from this phone or any other.`
-          : 'Your last report, as Portava recorded it — from this phone or any other.'}
+          ? `Your last report, as Rumazi recorded it at ${fmtClock(member.recordedAt, timezone)} — from this phone or any other.`
+          : 'Your last report, as Rumazi recorded it — from this phone or any other.'}
       </Text>
       <Text style={styles.line} testID="layover-disruption-source">
         {member.reportedBy === 'traveller'
-          ? 'Source: your report. Portava has no flight feed.'
+          ? 'Source: your report. Rumazi has no flight feed.'
           : `Source: ${member.reportedBy ?? 'not stated'}.`}
       </Text>
     </View>

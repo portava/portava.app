@@ -14,7 +14,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { color, radius, space, type as t, typography } from '../../theme/tokens.ts';
+import { color, radius, space, type as t, typography } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   dismissSharedMomentSuggestion, listMySharedMomentInvites, listSharedMomentSuggestions,
   type SharedMomentInvite, type SharedMomentSuggestion,
@@ -30,15 +30,15 @@ export function MomentInvitesAndSuggestions({ placeId }: { placeId: string | und
     setInvites({ kind: 'loading' });
     setSuggestions({ kind: 'loading' });
     const [inv, sug] = await Promise.all([listMySharedMomentInvites(), listSharedMomentSuggestions()]);
-    setInvites(inv.ok ? { kind: 'ready', items: inv.data.filter((i) => !placeId || i.moment.placeId === placeId) } : { kind: 'error', message: inv.message });
-    setSuggestions(sug.ok ? { kind: 'ready', items: sug.data } : { kind: 'error', message: sug.message });
+    setInvites(inv.ok ? { kind: 'ready', items: inv.data.filter((i) => !placeId || i.moment.placeId === placeId) } : { kind: 'error', message: errorCopy(inv.message, 'Your invitations could not be loaded.') });
+    setSuggestions(sug.ok ? { kind: 'ready', items: sug.data } : { kind: 'error', message: errorCopy(sug.message, 'The suggestions could not be loaded.') });
   }, [placeId]);
 
   useEffect(() => { void load(); }, [load]);
 
   const dismiss = async (s: SharedMomentSuggestion) => {
     const res = await dismissSharedMomentSuggestion(s.id);
-    if (!res.ok) { Alert.alert('Couldn’t dismiss the suggestion', res.message); return; }
+    if (!res.ok) { Alert.alert('Couldn’t dismiss the suggestion', errorCopy(res.message, 'Please try again.')); return; }
     setSuggestions((prev) => (prev.kind === 'ready' ? { kind: 'ready', items: prev.items.filter((x) => x.id !== s.id) } : prev));
   };
 
