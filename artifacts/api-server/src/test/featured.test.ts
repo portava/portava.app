@@ -106,6 +106,7 @@ function makePortavaPostRow(postId: string, likeCount: number): any {
     like_count:       likeCount,
     status:           "active",
     post_status:      "published",
+    visibility:       "public",
     post_media:       [],
     profiles: {
       id:        PORTAVA_UUID,
@@ -589,6 +590,7 @@ describe("H: fallback to Rumazi posts when portava_featured is empty", () => {
       like_count:       500,
       status:           "active",
       post_status:      "published",
+      visibility:       "public",
       post_media:       [],
       profiles: {
         id:        ALT_PORTAVA_ID,
@@ -948,4 +950,107 @@ describe("K: the fallback response emits bare bucket/path media references too",
       "fallback video posters must come from thumbnail_storage_path",
     );
   });
+});
+
+// ── L: a post is shown only while everybody may read it ───────────────────────
+//
+// The page is open without a sign-in, and a featured row outlives what its
+// author does to the post. src/test/db/featuredPostAudience.db.test.ts drives the
+// author's steps through the routes on a real database; this table holds each
+// state on its own, and an audience the app does not know yet.
+
+const NOT_FOR_EVERYBODY: Array<[what: string, state: Record<string, unknown>]> = [
+  ["private",                     { visibility: "private" }],
+  ["for followers",               { visibility: "followers_only" }],
+  ["for a trip",                  { visibility: "trip_only", trip_id: "aa000000-0000-0000-0000-000000000001" }],
+  ["for an audience added later", { visibility: "close_friends" }],
+  ["archived",                    { status: "hidden" }],
+  ["deleted",                     { status: "deleted" }],
+  ["deleted, status active",      { deleted_at: "2025-07-26T12:00:00.000Z" }],
+  ["waiting",                     { post_status: "pending_location_exit" }],
+];
+
+describe("L: a post that not everybody may read is not shown", () => {
+  const idsOf = (body: any): string[] => (body.groups ?? []).flatMap((g: any) => g.posts.map((p: any) => p.postId));
+
+  for (const [what, state] of NOT_FOR_EVERYBODY) {
+    it(`${what}: gone from the featured posts, the others stay`, async () => {
+      const [first, ...others] = SEEDED_ROWS;
+      const rows = [{ ...first, posts: { ...first.posts, visibility: "public", ...state } }, ...others];
+      _setTestServiceClient(makeFakeSc(rows) as any);
+      const { body } = await getReq("/api/featured");
+      assert.equal(body.isFallback, false);
+      assert.deepEqual(idsOf(body).sort(), others.map((r) => r.post_id).sort());
+      assert.ok(!JSON.stringify(body).includes(first.posts.content), "its caption must not be told either");
+    });
+
+    it(`${what}: gone from @Portava's own posts, the others stay`, async () => {
+      const [first, ...others] = PORTAVA_POST_ROWS;
+      _setTestServiceClient(makeFakeSc([], [{ ...first, ...state }, ...others]) as any);
+      const { body } = await getReq("/api/featured");
+      assert.equal(body.isFallback, true);
+      assert.deepEqual(idsOf(body), others.map((r) => r.id));
+    });
+  }
+
+  it("a featured row without its post is left out", async () => {
+    _setTestServiceClient(makeFakeSc([{ ...SEEDED_ROWS[0], posts: null }, SEEDED_ROWS[1]]) as any);
+    const { body } = await getReq("/api/featured");
+    assert.deepEqual(idsOf(body), [SEEDED_ROWS[1].post_id]);
+  });
+});
+
+// ── M: the account behind the post ────────────────────────────────────────────
+//
+// The rule is lib/postAuthorAudience's, which the post's own page asks as well.
+// The database suite named above takes accounts through every route that closes
+// and opens them; here is what each list does with the answer of that rule.
+
+describe("M: a post is shown only while its author's account stands", () => {
+  const idsOf = (body: any): string[] => (body.groups ?? []).flatMap((g: any) => g.posts.map((p: any) => p.postId));
+  /** The fake with this answer to a read of the authors' accounts. The lookup of @portava by handle stays as it is. */
+  function withAccounts(sc: any, answer: { data: any[] | null; error: any }): any {
+    const from = (table: string) => {
+      const real = sc.from(table);
+      if (table !== "profiles") return real;
+      return { ...real, select: (columns: string) => (columns.includes("account_status") ? { in: async () => answer } : real.select(columns)) };
+    };
+    return { ...sc, from };
+  }
+  const account = (id: string, over: Record<string, unknown> = {}) => ({ id, is_private: false, account_status: "active", user_account_states: [], ...over });
+  const [FIRST, OTHER] = SEEDED_ROWS;
+  const elsewhere = { ...OTHER, posts: { ...OTHER.posts, author_id: CREATOR_PRIV_ID, profiles: { ...BASE_PROFILE, id: CREATOR_PRIV_ID } } };
+
+  for (const [what, over] of [
+    ["deactivated", { account_status: "deactivated" }],
+    ["banned", { user_account_states: [{ state: "banned", expires_at: null }] }],
+    ["suspended", { user_account_states: [{ state: "suspended", expires_at: "2999-01-01T00:00:00.000Z" }] }],
+  ] as const) {
+    it(`${what}: gone from the featured posts, another author's stays`, async () => {
+      const answer = { data: [account(PORTAVA_USER_ID, over), account(CREATOR_PRIV_ID)], error: null };
+      _setTestServiceClient(withAccounts(makeFakeSc([FIRST, elsewhere]), answer));
+      const { body } = await getReq("/api/featured");
+      assert.deepEqual([body.isFallback, idsOf(body)], [false, [elsewhere.post_id]]);
+    });
+
+    it(`${what}: @Portava's own posts are not shown either`, async () => {
+      _setTestServiceClient(withAccounts(makeFakeSc([], PORTAVA_POST_ROWS), { data: [account(PORTAVA_UUID, over)], error: null }));
+      const { body } = await getReq("/api/featured");
+      assert.deepEqual([body.isFallback, body.total, body.groups], [true, 0, []]);
+    });
+  }
+
+  it("a suspension that is over does not count", async () => {
+    const over = { user_account_states: [{ state: "suspended", expires_at: "2020-01-01T00:00:00.000Z" }] };
+    _setTestServiceClient(withAccounts(makeFakeSc([FIRST]), { data: [account(PORTAVA_USER_ID, over)], error: null }));
+    assert.deepEqual(idsOf((await getReq("/api/featured")).body), [FIRST.post_id]);
+  });
+
+  for (const [what, rows, own] of [["the featured posts", [FIRST], []], ["@Portava's own posts", [], PORTAVA_POST_ROWS]] as Array<[string, any[], any[]]>) {
+    it(`accounts that cannot be read: ${what} are unavailable, not shown and not said to be none`, async () => {
+      _setTestServiceClient(withAccounts(makeFakeSc(rows, own), { data: null, error: { message: "synthetic outage" } }));
+      const { status, body } = await getReq("/api/featured");
+      assert.deepEqual([status, body.error, body.retryable, body.groups], [503, "degraded_unavailable", true, undefined]);
+    });
+  }
 });
