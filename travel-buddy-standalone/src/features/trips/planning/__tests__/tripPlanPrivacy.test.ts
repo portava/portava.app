@@ -185,4 +185,12 @@ describe('plan privacy scope on the client (TR116)', () => {
       assert.equal(signal?.aborted, true);
     } finally { mock.timers.reset(); }
   });
+
+  it('strangers find the names of a trip\'s plans only while the trip is public, shown in Discover and still to come or under way', () => {
+    const shown = { visibility: 'public', showInDiscovery: true };
+    assert.deepEqual(['draft', 'planning', 'upcoming', 'active', 'completed', 'cancelled', 'archived', null].map((status) => mod.foundInSearch(shown, status)), [false, true, true, true, false, false, false, false]);
+    for (const visibility of ['private', 'buddies', 'invite', null]) assert.equal(mod.foundInSearch({ ...shown, visibility }, 'upcoming'), false, String(visibility));
+    assert.equal(mod.foundInSearch({ ...shown, showInDiscovery: false }, 'upcoming'), false);
+    assert.equal(mod.foundInSearch(null, 'upcoming'), false);
+  });
 });

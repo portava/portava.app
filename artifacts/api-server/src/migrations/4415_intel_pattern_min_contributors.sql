@@ -1,5 +1,4 @@
--- intel_pattern_min_contributors.sql: a proposal without a number. The owner decides whether it gets one.
---
+-- 4415_intel_pattern_min_contributors.sql
 -- A typical pattern is stored only when at least 15 people are behind it.
 --
 -- 2279 asks for visits and dates. For three of its five kinds it asks for no
@@ -29,7 +28,7 @@ BEGIN;
 DO $pre$
 BEGIN
   IF to_regclass('public.intel_historical_patterns') IS NULL THEN
-    RAISE EXCEPTION 'PRECONDITION FAILED: public.intel_historical_patterns does not exist (migration 2279).';
+    RAISE EXCEPTION 'PRECONDITION FAILED (4415): public.intel_historical_patterns does not exist (migration 2279).';
   END IF;
 END $pre$;
 
@@ -40,7 +39,7 @@ ALTER TABLE public.intel_historical_patterns
   CHECK (is_invalidation OR distinct_contributors >= 15) NOT VALID;
 
 COMMENT ON CONSTRAINT intel_historical_patterns_min_contributors ON public.intel_historical_patterns IS
-  'At least 15 people behind every stored pattern (PRIVACY_THRESHOLD_V1.minUniqueActors). NOT VALID on purpose: rows from before this rule cannot be changed, and readers withhold them.';
+  'At least 15 people behind every stored pattern (PRIVACY_THRESHOLD_V1.minUniqueActors). NOT VALID on purpose: rows from before 4415 cannot be changed, and readers withhold them.';
 
 DO $post$
 BEGIN
@@ -51,7 +50,7 @@ BEGIN
        AND contype = 'c'
        AND pg_get_constraintdef(oid) LIKE '%distinct_contributors >= 15%'
   ) THEN
-    RAISE EXCEPTION 'POSTCONDITION FAILED: the minimum of 15 contributors is not in force';
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4415): the minimum of 15 contributors is not in force';
   END IF;
 END $post$;
 

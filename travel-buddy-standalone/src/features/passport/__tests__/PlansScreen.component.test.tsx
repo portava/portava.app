@@ -16,7 +16,8 @@
  * stays unbound and queries throw "render not called".
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { Alert } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import PlansScreen from '../PlansScreen.tsx';
 import { computeTripOverlap } from '../usePassportPlans.ts';
 import { getPassportProjection } from '../../../services/passportProjection.ts';
@@ -149,8 +150,11 @@ const bangkokMine: PlanProjection = {
 };
 
 beforeEach(() => {
+  jest.restoreAllMocks();
   jest.clearAllMocks();
 });
+/** The owner agrees to every question. */
+const agree = () => jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => { buttons?.[1]?.onPress?.(); });
 
 // ── Pure overlap ─────────────────────────────────────────────────────────────
 
@@ -170,12 +174,25 @@ describe('computeTripOverlap', () => {
     expect(computeTripOverlap([tokyo], [bangkokTheirs])).toHaveLength(0);
   });
 
+  it('does not say that people meet who are there on other days', () => {
+    const later: PlanProjection = { ...bangkokTheirs, startDate: '2026-11-01', endDate: '2026-11-05' };
+    expect(computeTripOverlap([bangkokMine], [later])[0].label).toBe('You both have a trip to Bangkok');
+  });
+
+  it('finds the common days behind a trip to the same city without dates, and shows one card', () => {
+    const hidden: PlanProjection = { ...bangkokTheirs, tripId: 'hidden', startDate: null, endDate: null };
+    for (const theirs of [[hidden, bangkokTheirs], [bangkokTheirs, hidden]]) {
+      const cards = computeTripOverlap([bangkokMine], theirs);
+      expect(cards.map((c) => [c.tripId, c.label])).toEqual([['trip-bkk-them', "You'll both be in Bangkok Sep 14–17"]]);
+    }
+  });
+
   it('reports a city overlap without dates when exact dates are hidden', () => {
     const hidden: PlanProjection = { ...bangkokTheirs, startDate: null, endDate: null };
     const overlaps = computeTripOverlap([bangkokMine], [hidden]);
     expect(overlaps).toHaveLength(1);
     expect(overlaps[0].startDate).toBeNull();
-    expect(overlaps[0].label).toBe("You'll both be in Bangkok");
+    expect(overlaps[0].label).toBe('You both have a trip to Bangkok');
   });
 });
 
@@ -197,7 +214,31 @@ describe('PlansScreen — own passport', () => {
     expect(screen.getByLabelText('Set visibility to Buddies')).toBeTruthy();
   });
 
+  it('says who can find a trip before one tap makes it public, and writes nothing until the owner agrees', async () => {
+    const ask = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockGetProjection.mockResolvedValueOnce({ ok: true, data: selfProjection([bangkokMine]) });
+    mockUpdateTrip.mockResolvedValue({ id: 'trip-bkk-me' });
+    await render(<PlansScreen targetUserId={null} viewerUserId="me" />);
+    await fireEvent.press(await screen.findByLabelText('Set visibility to Public'));
+    expect(ask).toHaveBeenCalledTimes(1);
+    const [title, message, buttons] = ask.mock.calls[0]!;
+    expect(title).toBe('Make "Thailand run" public?');
+    expect(message).toMatch(/Discover and search/);
+    expect(message).toMatch(/names of its plans/);
+    expect(message).toMatch(/Show this trip in discovery/);
+    expect(mockUpdateTrip).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Plan visibility: Private')).toBeTruthy();
+    expect(buttons!.map((b) => [b.text, b.style])).toEqual([['Cancel', 'cancel'], ['Make public', undefined]]);
+    await act(async () => { buttons![1]!.onPress!(); });
+    expect(mockUpdateTrip).toHaveBeenCalledWith('trip-bkk-me', { visibility: 'public' });
+    // Showing it to fewer people needs no question.
+    await fireEvent.press(screen.getByLabelText('Set visibility to Buddies'));
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(mockUpdateTrip).toHaveBeenLastCalledWith('trip-bkk-me', { visibility: 'buddies' });
+  });
+
   it('writes the new visibility for that plan when a different option is tapped', async () => {
+    agree();
     mockGetProjection.mockResolvedValueOnce({ ok: true, data: selfProjection([bangkokMine]) });
     mockUpdateTrip.mockResolvedValueOnce({ id: 'trip-bkk-me', visibility: 'public' });
 
@@ -217,6 +258,7 @@ describe('PlansScreen — own passport', () => {
   // error must surface, or the control would keep showing an un-saved value
   // while the server still stores the old visibility.
   it('reverts the optimistic visibility and surfaces an error when the write THROWS (offline)', async () => {
+    agree();
     mockGetProjection.mockResolvedValueOnce({ ok: true, data: selfProjection([bangkokMine]) });
     mockUpdateTrip.mockRejectedValueOnce(new Error('Network request failed'));
 

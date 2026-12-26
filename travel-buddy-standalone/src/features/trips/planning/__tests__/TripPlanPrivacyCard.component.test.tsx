@@ -33,6 +33,16 @@ it('reads the viewer\'s own plans with who can see each; an unread scope is "not
   expect(screen.queryByTestId('plan-privacy-set-p1-selected_participants')).toBeNull();
 });
 
+it('says that other travelers find the names of plans while the trip is shown in Discover, and only then', async () => {
+  const line = /Other travelers can find the names of plans marked "Trip crew" or "Public" in search/;
+  const load = jest.fn().mockResolvedValue(own);
+  const view = await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} foundInSearch />);
+  await waitFor(() => screen.getByTestId('plan-privacy-p1'));
+  expect(screen.getByText(line)).toBeTruthy();
+  await view.rerender(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={load} foundInSearch={false} />);
+  expect(screen.queryByText(line)).toBeNull();
+});
+
 it('setting a scope sends it for that plan and draws the scope the SERVER answered', async () => {
   const setScope = jest.fn().mockResolvedValue({ state: 'saved', scope: 'private' });
   await render(<TripPlanPrivacyCard tripId="t1" currentUserId="me" load={jest.fn().mockResolvedValue(own)} setScope={setScope} />);
