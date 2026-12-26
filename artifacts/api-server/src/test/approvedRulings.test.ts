@@ -246,7 +246,7 @@ describe('approved rulings of an account deletion', () => {
   it('does only what is marked at the first moment, and everything at the last one', async () => {
     const proposals = [proposal('late', 'g', 'remove', gone), first(proposal('link', 'g', 'remove', through('posts'))), proposal('trip', 'g', 'unname', alone('link'), unnamed), first(proposal('note', 'h', 'remove', gone)), first(proposal('kept', 'g', 'keep')), first(proposal('open', 'i', 'remove', gone))];
     assert.deepEqual([await order(proposals, ['g', 'h'], 'first'), await order(proposals, ['g'], 'first'), await order([proposals[0]!], ['g'], 'first')], [['link', 'note'], ['link'], []]);
-    assert.deepEqual(await order(proposals, ['g', 'h']), ['late', 'link', 'trip', 'note'], 'also what came in after the first moment');
+    assert.deepEqual(await order(proposals, ['g', 'h']), ['late', 'link', 'trip', 'note'], 'also what came in after the first moment'); const place = first(proposal('external_place_references', 'g', 'remove', gone)); assert.deepEqual([await order([place, proposals[1]!], ['g'], 'first'), await order([place], ['g'])], [['link'], ['external_place_references']], 'the posts still need to know which place they put on the shared list');
     const db = database({ late: 1, link: 2, note: 1, trip: 1, open: 9 }), given = { proposals, approvals: [yes('g', proposals), yes('h', proposals)] };
     assert.deepEqual(await whole(db, given), { ready: true, early: { link: 2, note: 1 }, touched: { late: 1, link: 0, trip: 1, note: 0 } }); assert.deepEqual(db.rows, { late: 0, link: 0, note: 0, trip: 0, open: 9 });
     const broken = database({ link: 1, note: 1 }, ({ args }) => (args.p_table === 'link' ? { data: null, error: { message: 'Synthetic refusal' } } : undefined));
