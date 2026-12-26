@@ -2059,7 +2059,7 @@ together, with no migration, no flag and no new table: `trip_members` and
 `shared_moment_memberships` are both in the committed production baseline
 (`artifacts/api-server/baseline/20260907_production_tables.txt`), and both
 already have readers inside the Media lane itself
-(`` `artifacts/api-server/src/services/media/MediaExperienceResolver.ts:311#.from("trip_members")` ``).
+(`` `artifacts/api-server/src/services/media/MediaExperienceResolver.ts:310#openTrips(` ``).
 
 **Why the two populations were not merely missing but unreachable.** The lens
 loaded `feedType: "following"` alone, and that feed type's per-item visibility

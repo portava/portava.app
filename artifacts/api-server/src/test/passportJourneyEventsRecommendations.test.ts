@@ -13,10 +13,10 @@
  *      from canonical event storage: `events.trip_id` (an event rooted to the
  *      Trip) and an accepted `event_rsvps` row for an event that happened INSIDE
  *      the trip's own date window. Neither invents storage (§34).
- *   B. IT NEVER WIDENS. A non-owner sees only what event visibility already
- *      permits them — `public` always, `friends_only` only with the same
- *      relationship `tripVisibleToViewer` already requires for a buddies trip,
- *      `invite_only` never. Dead states (draft/cancelled/archived) are not part
+ *   B. IT NEVER WIDENS. A non-owner sees only what the event's own page opens to
+ *      them, and of that `friends_only` only with a relationship to the
+ *      traveller as well, and `invite_only` never (the pages themselves:
+ *      tripPlacesFollowThePage.test.ts). Dead states (draft/cancelled/archived) are not part
  *      of anyone's journey.
  *   C. RECOMMENDATIONS GO THROUGH THE DATABASE'S OWN PREDICATE. The producer
  *      calls `mayDiscloseGemIdentity` — the shipped choke point that restates
@@ -56,6 +56,7 @@ function db() {
       { trip_id: T_VN, user_id: OWNER, role: "owner" },
       { trip_id: T_TH, user_id: OWNER, role: "owner" },
     ],
+    user_friendships: [{ user_a: OWNER, user_b: VIEWER }], // the page of a friends_only event asks for a friend of its host
     trips: [
       { id: T_VN, owner_id: OWNER, title: "30 Days in Vietnam", destination_city: "Da Nang", destination_country: "Vietnam", start_date: "2025-03-01", end_date: "2025-03-30", status: "completed", visibility: "public", show_on_profile: true, show_exact_dates: true },
       { id: T_TH, owner_id: OWNER, title: "Bangkok Weekend", destination_city: "Bangkok", destination_country: "Thailand", start_date: "2024-11-10", end_date: "2024-11-12", status: "completed", visibility: "public", show_on_profile: true, show_exact_dates: true },
@@ -164,7 +165,7 @@ describe("§14 P75 — events reach the journey", () => {
   it("B3: a related viewer gets friends_only too — and invite_only still never", async () => {
     const r = await buildJourneys(db(), OWNER, FRIEND);
     const ids = vnJourney(r).events.map((e) => e.id);
-    assert.ok(ids.includes("e-friends"), "a buddies-level viewer may see a friends_only event");
+    assert.ok(ids.includes("e-friends"), "a friend of the host, who is the traveller here, sees a friends_only event");
     assert.ok(!ids.includes("e-invite"), "invite_only is the owner's alone");
   });
 

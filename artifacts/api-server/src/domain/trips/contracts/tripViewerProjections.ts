@@ -44,7 +44,7 @@
  * status and the viewer's role — nothing about other members.
  */
 
-import { tripHasEnded } from '../invariants/tripStatus.js';
+import { tripHasEnded } from '../invariants/tripStatus.js'; import { retainedAccessOf } from "../../../lib/tripRetainedRecordGuard.js";
 import { planScopeAdmitsCrew } from "../policies/privateAnchorAccess.js";
 /** Bumped when a field is renamed, removed, or changes meaning. */
 export const TRIP_PLAN_ITEM_PROJECTION_SCHEMA_VERSION = 1;
@@ -168,7 +168,7 @@ export async function readViewerNextTrip(sc: any, viewerId: string): Promise<Tri
 
     const memberships = await sc
       .from("trip_members")
-      .select("trip_id, role")
+      .select("trip_id, role, permissions")
       .eq("user_id", viewerId)
       .eq("status", "accepted")
       .limit(NEXT_TRIP_READ_CAP);
@@ -176,7 +176,7 @@ export async function readViewerNextTrip(sc: any, viewerId: string): Promise<Tri
 
     const roleOf = new Map<string, string>();
     for (const m of (memberships.data ?? []) as any[]) {
-      if (typeof m.trip_id === "string") roleOf.set(m.trip_id, typeof m.role === "string" ? m.role : "member");
+      if (typeof m.trip_id === "string" && retainedAccessOf(m) !== "retained_record_only") roleOf.set(m.trip_id, typeof m.role === "string" ? m.role : "member");
     }
     const ownedRows = (owned.data ?? []) as any[];
     const ownedIds = new Set(ownedRows.map((r) => String(r.id)));

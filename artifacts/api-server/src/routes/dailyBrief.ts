@@ -31,7 +31,7 @@ import { z } from "zod";
 import { logger as rootLogger } from "../lib/logger.js";
 
 const briefLogger = rootLogger.child({ route: "dailyBrief" });
-import { requireUser, sendError, isAcceptedTripMember, TripAccessUnavailableError } from "../lib/http.js"; import { openMeetups, readMeetupTripPeople } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js";
+import { requireUser, sendError, isAcceptedTripMember, tripIdsThatStand, TripAccessUnavailableError } from "../lib/http.js"; import { openMeetups, readMeetupTripPeople } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js";
 import { resolveContext } from "../lib/privacyResolver.js";
 import {
   buildDailyBrief, possibleDays, unplannedDaysAhead,
@@ -253,11 +253,11 @@ async function fetchActiveTripForUser(
     // The trip_members table includes owners with role='owner', so this covers both.
     const { data: memberRows } = await client
       .from("trip_members")
-      .select("trip_id")
+      .select("trip_id, permissions")
       .eq("user_id", userId)
       .in("role", ["owner", "member"]).eq("status", "accepted");
 
-    const tripIds = (memberRows ?? []).map((r: any) => r.trip_id as string);
+    const tripIds = await tripIdsThatStand(client, memberRows ?? []);
     if (tripIds.length === 0) return null;
 
     // 1. In-progress trips (highest priority — user is there right now)

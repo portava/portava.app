@@ -455,10 +455,10 @@ export async function requireTripMember(
 ): Promise<{ role: string } | null> {
   const { status = "accepted" } = options;
 
-  const members = options.liveAudience
-    ? client.from("trip_members").select("role, status, permissions")
-    : client.from("trip_members").select("role, status");
-  const { data, error } = await members
+  // `permissions` says whether the place is a full one or only the record of an
+  // ended trip; both kinds of caller need to know (recordStands, end of file).
+  const { data, error } = await client
+    .from("trip_members").select("role, status, permissions")
     .eq("trip_id", tripId)
     .eq("user_id", userId)
     .maybeSingle();
@@ -485,7 +485,7 @@ export async function requireTripMember(
   }
 
   const row = data as { role: string; status?: string | null; permissions?: {access?:string} | null };
-  if (options.liveAudience && row.permissions?.access === "retained_record_only") return null;
+  if (row.permissions?.access === "retained_record_only" && (options.liveAudience || (status === "accepted" && !(await recordStands(client, tripId))))) return null;
 
   if (status === "accepted" && !isAcceptedMembership(row)) return null; if (["left", "declined", "removed"].includes(row.status ?? "")) return null;
 
@@ -755,3 +755,68 @@ export function requireIdempotencyKey(
 import { restrictedAccountMayUse } from "./restrictedAccountAccess.js";
 
 import { auditedLayoverClient, setLayoverAuditActor } from './layoverServiceAudit.js';
+
+// ── What a place on a trip is worth now ──────────────────────────────────────
+// Appended at the foot so every cited line keeps its number.
+import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
+
+type TripEnd = Parameters<typeof tripHasEnded>[0];
+
+/**
+ * A place that is only the record of an ended trip (owner's ruling of
+ * 2026-10-04) stands while that trip is over. A trip that got new dates is not
+ * the one the record is about: until it ends, its holder has no place on it.
+ * Not asked with `status: "any"`, whose callers ask whether there is a row at
+ * all, before they would make a second one.
+ */
+async function recordStands(client: SupabaseClient, tripId: string): Promise<boolean> {
+  const { data, error } = await client.from("trips").select("status, end_date, timezone").eq("id", tripId).maybeSingle();
+  if (error) throw new TripAccessUnavailableError("trips", describeReadError(error));
+  return data !== null && tripHasEnded(data as TripEnd);
+}
+
+/**
+ * requireTripMember for a list of trips that somebody has already read: the
+ * accepted role of `userId` on each. A trip that is not in the answer has no row
+ * for them; that they organize it is for the caller to see in `owner_id`.
+ * `live` is false for the record of an ended trip. Null: it could not be read.
+ */
+export async function readPlacesOnTrips(
+  client: SupabaseClient, userId: string, trips: ReadonlyArray<TripEnd & { id: string }>, now = new Date(),
+): Promise<ReadonlyMap<string, { role: string; live: boolean }> | null> {
+  const byId = new Map(trips.map((t) => [t.id, t]));
+  const ids = [...byId.keys()];
+  const places = new Map<string, { role: string; live: boolean }>();
+  try {
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data, error } = await client.from("trip_members").select("trip_id, role, status, permissions").eq("user_id", userId).in("trip_id", ids.slice(i, i + 100));
+      if (error || !Array.isArray(data)) return null;
+      for (const row of data as unknown as Array<{ trip_id: string; role: string; status?: string | null; permissions?: { access?: string } | null }>) {
+        const trip = byId.get(row.trip_id);
+        if (!trip || !isAcceptedMembership(row)) continue;
+        const live = row.permissions?.access !== "retained_record_only";
+        if (live || tripHasEnded(trip, now)) places.set(row.trip_id, { role: row.role, live });
+      }
+    }
+  } catch { return null; }
+  return places;
+}
+
+/**
+ * The trips of somebody's own list, from their accepted rows (`trip_id` and
+ * `permissions`): without a trip they only hold the record of and that has got
+ * new dates. The trips are read only when there is a record among the rows.
+ */
+export async function tripIdsThatStand(
+  client: SupabaseClient, rows: ReadonlyArray<{ trip_id: string; permissions?: unknown }>, now = new Date(),
+): Promise<string[]> {
+  const isRecord = (row: { permissions?: unknown }) => (row.permissions as { access?: string } | null | undefined)?.access === "retained_record_only";
+  const records = [...new Set(rows.filter(isRecord).map((row) => row.trip_id))];
+  const over = new Set<string>();
+  for (let i = 0; i < records.length; i += 100) {
+    const { data, error } = await client.from("trips").select("id, status, end_date, timezone").in("id", records.slice(i, i + 100));
+    if (error) throw new TripAccessUnavailableError("trips", describeReadError(error));
+    for (const trip of data ?? []) if (tripHasEnded(trip as TripEnd, now)) over.add(trip.id);
+  }
+  return rows.filter((row) => !isRecord(row) || over.has(row.trip_id)).map((row) => row.trip_id);
+}

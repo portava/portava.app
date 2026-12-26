@@ -988,8 +988,8 @@ describe("GET /api/users/:username/trips — profile tab", () => {
   it("returns trips for a public profile", async () => {
     const state = baseState();
     state.trips = [
-      { id: "t1", owner_id: ALICE, title: "Paris Trip", start_date: "2025-01-01", end_date: "2025-01-07", status: "past" },
-      { id: "t2", owner_id: ALICE, title: "Rome Trip",  start_date: "2025-02-01", end_date: "2025-02-07", status: "upcoming" },
+      { id: "t1", owner_id: ALICE, title: "Paris Trip", start_date: "2025-01-01", end_date: "2025-01-07", status: "completed", visibility: "public", show_on_profile: true },
+      { id: "t2", owner_id: ALICE, title: "Rome Trip",  start_date: "2025-02-01", end_date: "2025-02-07", status: "upcoming", visibility: "public", show_on_profile: true },
     ];
     setup(state);
     const r = await req("/users/alice_user/trips");

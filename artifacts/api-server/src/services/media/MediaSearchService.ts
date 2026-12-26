@@ -420,8 +420,8 @@ export async function searchMedia(
   // state the rest of this change is removing. So the two are separated: a null
   // is skipped, a rejection marks the list undetermined.
   const matchedIds = new Set(matched.map((m) => m.id));
-  const experiences: MediaExperienceProjection[] = [];
-  for (const t of tripIdsOf(candidates, matchedIds).slice(0, MAX_EXPERIENCES)) {
+  const experiences: MediaExperienceProjection[] = [], named = await tripsNamedInSearch(sc, viewer, tripIdsOf(candidates, matchedIds)); if (named === null) undetermined.push("experiences");
+  for (const t of (named ?? []).slice(0, MAX_EXPERIENCES)) {
     let exp: MediaExperienceProjection | null = null;
     try {
       exp = await resolveExperience(sc, viewer, t, nowMs);
@@ -514,19 +514,19 @@ export async function searchCanonicalEventsAndTrips(
 
   const candidates = async (table: "events" | "trips"): Promise<string[] | null> => {
     try {
+      // A trip is found by name by those who are on it, and by others only when
+      // its organizer lets it be found: the rule of the trip search in Discover
+      // (findableTripIds, end of file).
+      if (table === "trips") return await findableTripIds(sc, viewer, `%${term}%`, new Date(nowMs));
       const { data, error } =
-        table === "events"
-          ? await (sc as any)
-              .from("events")
-              .select("id")
-              .not("state", "in", '("draft","cancelled","archived")')
-              .ilike("title", `%${term}%`)
-              .limit(CANONICAL_CANDIDATE_LIMIT)
-          : await (sc as any)
-              .from("trips")
-              .select("id")
-              .ilike("title", `%${term}%`)
-              .limit(CANONICAL_CANDIDATE_LIMIT);
+        await (sc as any)
+          .from("events")
+          .select("id")
+          .not("state", "in", '("draft","cancelled","archived")')
+          .ilike("title", `%${term}%`)
+          .limit(CANONICAL_CANDIDATE_LIMIT);
+
+      // Not read is "undetermined" and never "none"; the caller says so.
       if (error || !Array.isArray(data)) return null;
       return (data as any[])
         .map((r) => (typeof r?.id === "string" ? r.id : null))
@@ -1120,3 +1120,67 @@ import {
   type MediaVisionProvider,
 } from "../../lib/media/vendors/mediaVisionProvider.js";
 import { isMediaVisionStageEnabled } from "../../lib/media/vendors/mediaVendorStages.js";
+
+// ── Which trips a search by name may find ────────────────────────────────────
+// Appended at the foot so every cited line keeps its number.
+import { fetchBlockedSet } from "../../lib/blocks.js";
+import { loadViewerTripIds } from "../../lib/mediaEligibility.js";
+import { fetchAgeRestrictedSet } from "../../lib/inputAssistance/searchCandidates.js";
+import { TRIP_DISCOVERY_EXCLUDED_STATUSES, currentTripPage } from "../../domain/trips/contracts/tripDiscoveryProjection.js";
+
+/**
+ * Trips whose title matches: first the reader's own, whatever their state, then
+ * those an organizer lets be found. For the second kind this is the predicate of
+ * the trip search in Discover (lib/inputAssistance/searchCandidates.ts
+ * searchTrips): public, shown in Discover, neither a draft nor over, and not of
+ * an organizer behind a block or with an age restriction. The account of the
+ * organizer is asked with the trip itself (readVisibleMediaTrip).
+ *
+ * Null when any of it could not be read: the caller answers "undetermined".
+ */
+async function findableTripIds(sc: SupabaseClient, viewer: ViewerResolved, pattern: string, now: Date): Promise<string[] | null> {
+  const own: string[] = [];
+  const mine = [...await loadViewerTripIds(sc, viewer.viewerId)]; // `viewer` carries them for the following feed only
+  for (let i = 0; i < mine.length && own.length < CANONICAL_CANDIDATE_LIMIT; i += 100) {
+    const { data, error } = await sc.from("trips").select("id").in("id", mine.slice(i, i + 100)).ilike("title", pattern).limit(CANONICAL_CANDIDATE_LIMIT);
+    if (error || !Array.isArray(data)) return null;
+    own.push(...data.map((t) => t.id));
+  }
+
+  const [found, blocked, ageRestricted] = await Promise.all([
+    currentTripPage(
+      sc.from("trips").select("id, owner_id, status, end_date, timezone")
+        .ilike("title", pattern)
+        .eq("visibility", "public")
+        .eq("show_in_discovery", true)
+        .not("status", "in", `(${TRIP_DISCOVERY_EXCLUDED_STATUSES.map((s) => `"${s}"`).join(",")})`)
+        .order("created_at", { ascending: false }),
+      0, CANONICAL_CANDIDATE_LIMIT, now,
+    ),
+    fetchBlockedSet(sc, viewer.viewerId),
+    fetchAgeRestrictedSet(sc),
+  ]);
+  if (found.error || !found.data || blocked === null || ageRestricted === null) return null;
+  const others = found.data.filter((t) => t.owner_id && !blocked.has(t.owner_id) && !ageRestricted.has(t.owner_id)).map((t) => String(t.id));
+  return [...new Set([...own, ...others])].filter((id) => UUID_RE.test(id));
+}
+
+/**
+ * Of the trips that found photos belong to, those the search names beside them: the reader's own, and those that are
+ * shown in Discover. "Discover and search do not show it" is what the switch says in the app, and the photo is found
+ * without its trip. Whether the reader may open the trip is asked after this (resolveExperience).
+ *
+ * Null when it could not be read: the caller answers "undetermined".
+ */
+async function tripsNamedInSearch(sc: SupabaseClient, viewer: ViewerResolved, tripIds: string[]): Promise<string[] | null> {
+  if (tripIds.length === 0) return [];
+  try {
+    const named = new Set(await loadViewerTripIds(sc, viewer.viewerId)), others = tripIds.filter((id) => !named.has(id));
+    for (let i = 0; i < others.length; i += 100) {
+      const { data, error } = await sc.from("trips").select("id").in("id", others.slice(i, i + 100)).eq("show_in_discovery", true);
+      if (error || !Array.isArray(data)) return null;
+      for (const t of data) named.add(t.id);
+    }
+    return tripIds.filter((id) => named.has(id));
+  } catch { return null; }
+}

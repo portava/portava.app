@@ -17,7 +17,7 @@
  * already entitled to.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { areSharedMomentsEnabled } from "../../lib/places/sharedMoments.js"; import { readStampPresenceView } from "./stampPresenceView.js";
+import { areSharedMomentsEnabled } from "../../lib/places/sharedMoments.js"; import { openTrips } from "../../domain/trips/policies/tripView.js"; import { readStampPresenceView } from "./stampPresenceView.js";
 import { loadOwnerFieldVisibility } from "./PassportPrivacyGuard.js"; import { ownerAvailabilityWithheld } from "../telegraph/availabilityInvisibility.js"; // lead ruling P-T1
 
 /** One explainable overlap fact. `detail` is safe, coarse, viewer-permitted. */
@@ -183,16 +183,16 @@ async function loadTripIds(sc: SupabaseClient, userId: string): Promise<Set<stri
   return ids;
 }
 
-/** Upcoming destination cities for a user (future/active trips). */
-async function loadUpcomingCities(sc: SupabaseClient, tripIds: Set<string>): Promise<Set<string>> {
+/** Upcoming destination cities for a user (future/active trips); with `reader`, only of trips this person may open and their owner shows. */
+async function loadUpcomingCities(sc: SupabaseClient, tripIds: Set<string>, reader?: string): Promise<Set<string>> {
   if (tripIds.size === 0) return new Set();
   try {
     const { data } = await sc
       .from("trips")
-      .select("destination_city, status")
+      .select("id, owner_id, destination_city, status, visibility, end_date, timezone, show_on_profile")
       .in("id", Array.from(tripIds))
       .in("status", ["planning", "upcoming", "active"]);
-    return new Set(((data as any[]) ?? []).map((r) => norm(r.destination_city)).filter(Boolean));
+    const trips = (data as any[]) ?? [], open = reader ? await openTrips(sc, reader, trips) : null; return new Set(trips.filter((t) => !open || (open.has(t.id) && (t.show_on_profile !== false || open.get(t.id) !== "visitor"))).map((r) => norm(r.destination_city)).filter(Boolean));
   } catch {
     return new Set();
   }
@@ -379,7 +379,7 @@ export async function buildSharedContext(
 
     // ── Both going to (future overlap) ────────────────────────────────────────
     const [ownerUpcoming, viewerUpcoming] = await Promise.all([
-      loadUpcomingCities(sc, ownerTrips),
+      loadUpcomingCities(sc, ownerTrips, viewerId),
       loadUpcomingCities(sc, viewerTrips),
     ]);
     const bothGoing = intersect(ownerUpcoming, viewerUpcoming);
