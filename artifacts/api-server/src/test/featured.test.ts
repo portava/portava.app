@@ -71,7 +71,7 @@ function makeRow(opts: {
     featured_at: "2025-07-25T12:00:00.000Z",
     status:      "live",
     posts: {
-      id:               opts.post_id,
+      id:               opts.post_id, status: "active", post_status: "published",
       content:          opts.postContent ?? `Post content for ${opts.category}`,
       location_city:    "Barcelona",
       location_country: "ES",
@@ -106,6 +106,7 @@ function makePortavaPostRow(postId: string, likeCount: number): any {
     like_count:       likeCount,
     status:           "active",
     post_status:      "published",
+    visibility:       "public",
     post_media:       [],
     profiles: {
       id:        PORTAVA_UUID,
@@ -418,7 +419,7 @@ function makeRowForCreator(opts: {
     featured_at: "2025-07-25T12:00:00.000Z",
     status:      "live",
     posts: {
-      id:               opts.post_id,
+      id:               opts.post_id, status: "active", post_status: "published",
       content:          `Post by ${opts.username}`,
       location_city:    "Madrid",
       location_country: "ES",
@@ -589,6 +590,7 @@ describe("H: fallback to Rumazi posts when portava_featured is empty", () => {
       like_count:       500,
       status:           "active",
       post_status:      "published",
+      visibility:       "public",
       post_media:       [],
       profiles: {
         id:        ALT_PORTAVA_ID,
@@ -680,7 +682,7 @@ function makeRowWithPrivacy(opts: {
     featured_at: "2025-07-25T12:00:00.000Z",
     status:      "live",
     posts: {
-      id:               opts.post_id,
+      id:               opts.post_id, status: "active", post_status: "published",
       content:          `Post from ${opts.isPrivate ? "private" : "public"} profile`,
       location_city:    "Rome",
       location_country: "IT",
@@ -774,7 +776,7 @@ function makeRowWithMedia(opts: { id: string; post_id: string; category: string;
     featured_at: "2025-07-25T12:00:00.000Z",
     status:      "live",
     posts: {
-      id:               opts.post_id,
+      id:               opts.post_id, status: "active", post_status: "published",
       content:          "media shape fixture",
       location_city:    "Porto",
       location_country: "PT",
@@ -947,5 +949,53 @@ describe("K: the fallback response emits bare bucket/path media references too",
       "post-media/u1/clip_poster.jpg",
       "fallback video posters must come from thumbnail_storage_path",
     );
+  });
+});
+
+// ── L: a post is shown only while everybody may read it ───────────────────────
+//
+// The page is open without a sign-in, and a featured row outlives what its
+// author does to the post. src/test/db/featuredPostAudience.db.test.ts drives the
+// author's steps through the routes on a real database; this table holds each
+// state on its own, and an audience the app does not know yet.
+
+const NOT_FOR_EVERYBODY: Array<[what: string, state: Record<string, unknown>]> = [
+  ["private",                     { visibility: "private" }],
+  ["for followers",               { visibility: "followers_only" }],
+  ["for a trip",                  { visibility: "trip_only", trip_id: "aa000000-0000-0000-0000-000000000001" }],
+  ["for an audience added later", { visibility: "close_friends" }],
+  ["archived",                    { status: "hidden" }],
+  ["deleted",                     { status: "deleted" }],
+  ["deleted, status active",      { deleted_at: "2025-07-26T12:00:00.000Z" }],
+  ["waiting",                     { post_status: "pending_location_exit" }],
+];
+
+describe("L: a post that not everybody may read is not shown", () => {
+  const idsOf = (body: any): string[] => (body.groups ?? []).flatMap((g: any) => g.posts.map((p: any) => p.postId));
+
+  for (const [what, state] of NOT_FOR_EVERYBODY) {
+    it(`${what}: gone from the featured posts, the others stay`, async () => {
+      const [first, ...others] = SEEDED_ROWS;
+      const rows = [{ ...first, posts: { ...first.posts, visibility: "public", ...state } }, ...others];
+      _setTestServiceClient(makeFakeSc(rows) as any);
+      const { body } = await getReq("/api/featured");
+      assert.equal(body.isFallback, false);
+      assert.deepEqual(idsOf(body).sort(), others.map((r) => r.post_id).sort());
+      assert.ok(!JSON.stringify(body).includes(first.posts.content), "its caption must not be told either");
+    });
+
+    it(`${what}: gone from @Portava's own posts, the others stay`, async () => {
+      const [first, ...others] = PORTAVA_POST_ROWS;
+      _setTestServiceClient(makeFakeSc([], [{ ...first, ...state }, ...others]) as any);
+      const { body } = await getReq("/api/featured");
+      assert.equal(body.isFallback, true);
+      assert.deepEqual(idsOf(body), others.map((r) => r.id));
+    });
+  }
+
+  it("a featured row without its post is left out", async () => {
+    _setTestServiceClient(makeFakeSc([{ ...SEEDED_ROWS[0], posts: null }, SEEDED_ROWS[1]]) as any);
+    const { body } = await getReq("/api/featured");
+    assert.deepEqual(idsOf(body), [SEEDED_ROWS[1].post_id]);
   });
 });

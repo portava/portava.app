@@ -1,8 +1,8 @@
 /**
  * Public Featured by Portava endpoint.
  *
- * No auth required — returns all live featured posts for consumer-facing
- * surfaces (Featured Hub screen, profile trophy deep-link).
+ * No auth required — returns the live featured posts that everybody may read,
+ * for the Featured Hub screen and the profile trophy deep-link.
  *
  * GET /featured
  *   Query params:
@@ -13,9 +13,8 @@
  *     groups:           FeaturedGroup[]   — per-category arrays
  *     thisWeeksWinners: FeaturedPost[]    — posts featured in the last 7 days
  *     total:            number
- *     isFallback:       boolean           — true when portava_featured has no
- *                                           live rows and we synthesise from
- *                                           @Portava's own posts instead
+ *     isFallback:       boolean           — true when no featured post can be
+ *                                           shown; @Portava's own come instead
  *   }
  */
 
@@ -24,6 +23,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js";
+import { canReadPost, isPostPublished } from "../lib/postVisibility.js";
 
 const router = Router();
 
@@ -112,7 +112,7 @@ router.get("/featured", asyncHandler(async (req, res) => {
   // String must be a literal directly in .select() so the column-drift checker can parse it.
   let query = sc
     .from("portava_featured")
-    .select("id, post_id, category, featured_at, posts!post_id(id, content, location_city, location_country, author_id, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private))")
+    .select("id, post_id, category, featured_at, posts!post_id(id, status, post_status, deleted_at, visibility, content, location_city, location_country, author_id, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private))")
     .eq("status", "live")
     .order("featured_at", { ascending: false })
     .limit(200);
@@ -136,11 +136,11 @@ router.get("/featured", asyncHandler(async (req, res) => {
     ? allRows.filter((r: any) => (r.posts as any)?.profiles?.id === creatorId || (r.posts as any)?.author_id === creatorId)
     : allRows;
 
-  // Privacy guard: the Featured endpoint is public (no auth), so any post
-  // from a private account must be excluded entirely — we cannot check
-  // whether an anonymous viewer follows the author. is_private is now
-  // included in the profiles join above.
-  const visible = filtered.filter((r: any) => (r.posts as any)?.profiles?.is_private !== true);
+  // A featured row outlives what its author does to the post afterwards: made
+  // private, limited to followers or a trip, archived, deleted. The row stays,
+  // and the post is shown only while everybody may read it — so one that is
+  // opened again comes back.
+  const visible = filtered.filter((r: any) => everybodyMayRead(r.posts));
 
   // ── Fallback: synthesise from @Portava's own posts when the table is empty ──
   //
@@ -255,10 +255,11 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
 
   const { data: portavaPosts, error } = await sc
     .from("posts")
-    .select("id, content, location_city, location_country, author_id, like_count, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private)")
+    .select("id, status, post_status, deleted_at, visibility, content, location_city, location_country, author_id, like_count, post_media(id, media_type, public_url, thumbnail_url, sort_order, processing_status, storage_path, storage_bucket, thumbnail_storage_path), profiles!author_id(id, username, display_name, name, full_name, avatar_url, verified, is_private)")
     .eq("author_id", portavaProfile.id)
     .eq("status", "active")
     .eq("post_status", "published")
+    .eq("visibility", "public")
     .order("like_count", { ascending: false })
     .limit(18);
 
@@ -268,10 +269,10 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
     return;
   }
 
-  const rawPosts = (portavaPosts ?? []) as any[];
+  const rawPosts = ((portavaPosts ?? []) as any[]).filter(everybodyMayRead);
 
   if (rawPosts.length === 0) {
-    // @Portava itself has no published posts — return a clean empty state.
+    // @Portava itself has no post that everybody may read — a clean empty state.
     res.json({ groups: [], thisWeeksWinners: [], total: 0, isFallback: true });
     return;
   }
@@ -340,6 +341,22 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
     total: fallbackPosts.length,
     isFallback: true,
   });
+}
+
+// ── Who may read it ───────────────────────────────────────────────────────────
+
+/** Whoever opens Featured, signed in or not. Not a uuid, so never the author of a post. */
+const NOBODY_IN_PARTICULAR = "featured:no-viewer";
+
+/**
+ * May everybody read this post? The rule of lib/postVisibility, asked for a
+ * stranger: it refuses every audience but `public`, also one added later. A post
+ * of a private account is out too: who follows it cannot be checked here.
+ */
+function everybodyMayRead(post: any): boolean {
+  return post?.status === "active" && post.deleted_at == null && isPostPublished(post)
+    && canReadPost(post, NOBODY_IN_PARTICULAR, false, false)
+    && post.profiles?.is_private !== true;
 }
 
 export default router;
