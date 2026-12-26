@@ -630,6 +630,25 @@ describe("no un-guarded signing site has appeared", () => {
     assert.ok(delivery.indexOf("authorizeMediaAccess(sc") < delivery.indexOf("(options.fetch ?? fetch)"));
     assert.ok(delivery.indexOf("authorizeMediaAccess(sc") > 0);
   });
+
+  // lib/reportPhotos.ts signs for whoever calls it, and deliverPrivateMedia streams after whichever question its caller
+  // names. So who calls them is part of what authorizes a file.
+  it("what signs or streams on another question than authorizeMediaAccess is called only from where that question is asked", () => {
+    const read = (file: string) => fs.readFileSync(path.join(SRC, file), "utf8");
+    const using = (word: RegExp, except: string) => walk(SRC).map((file) => path.relative(SRC, file).split(path.sep).join("/")).filter((file) => file !== except && word.test(read(file))).sort();
+    assert.deepEqual(using(/\bopenReportPhotos\(/, "lib/reportPhotos.ts"), ["lib/appealEvidence.ts", "routes/admin.ts"]);
+    const appeals = read("routes/appeals.ts");
+    for (const [path, opens] of [["evidence", "openAppealPhoto"], ["photos", "openAppealedPhotos"]] as const) {
+      assert.deepEqual(using(new RegExp(`\\b${opens}\\(`), "lib/appealEvidence.ts"), ["routes/appeals.ts"]);
+      const door = appeals.slice(appeals.indexOf(`router.get("/appeals/:id/${path}"`)).split("\n}));")[0]!;
+      const order = ["await requireAdmin(req, res)", "await refusedOwnAppeal(", `await ${opens}(`, "await logAdminAccess("].map((step) => door.indexOf(step));
+      assert.ok(order.every((at, i) => at > (order[i - 1] ?? 0)), `${path}: asked in this order: ${order}`);
+    }
+
+    assert.deepEqual(using(/\bdeliverPrivateMedia\(/, "lib/media/privateMediaDelivery.ts"), ["routes/mediaFile.ts"]);
+    assert.deepEqual(read("routes/mediaFile.ts").match(/\bauthorize:.*?\}/g), ["authorize: authorizeReviewPhoto }"]);
+    assert.match(read("routes/mediaFile.ts"), /\(ofReview \? \{ authorize: authorizeReviewPhoto \} : \{\}\)/);
+  });
 });
 
 describe('terminal moderation follows bytes into owner Memories and derivatives', () => {

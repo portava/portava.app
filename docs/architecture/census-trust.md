@@ -4812,7 +4812,7 @@ appellant-facing doors (`POST /api/appeals`, `GET /api/appeals/me`, `GET /api/ap
 restoration queue never embedded and were not affected. No Trust row rests on the admin list, so none moves.
 
 **What changed, with no migration.** The page of appeals is read with no embed
-(`artifacts/api-server/src/routes/appeals.ts:205#.select("id, appellant_id, target_type, target_id, reason, evidence_url, state, moderator_id, resolution_note, created_at, updated_at")`). Then ONE
+(`artifacts/api-server/src/routes/appeals.ts:205#.select("id, appellant_id, target_type, target_id, reason, evidence_url, state, moderator_id, resolution_note, created_at, updated_at"`). Then ONE
 batched `.in("id", ids)` read of `public.profiles` finds that page's appellants
 (`artifacts/api-server/src/routes/appeals.ts:216#const appellants = await readAppellantProfiles(sc, (data as any[]) ?? []);`,
 helper `artifacts/api-server/src/routes/appeals.ts:696#async function readAppellantProfiles(`). The appellant object is
