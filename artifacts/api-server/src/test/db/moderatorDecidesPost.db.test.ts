@@ -7,6 +7,7 @@
  *     again. The route once wrote a state that `delayed_post_status` does not
  *     have: PostgreSQL refused it, and the post stayed where it was.
  *   - A post that its author has cancelled is not published by an approval.
+ *   - An approved appeal takes a rejection back, and says so only then.
  *
  * EVERY ASSERTION READS THE RESULT (CONTRIBUTING.md, "verify the resulting
  * STATE"): the stored rows, and what other people are then shown. A case that
@@ -26,6 +27,7 @@ import { runDelayedPostPublisher } from "../../lib/delayedPostPublisher.js";
 import { openPressedLayoverDb, PRESSED_SKIP_REASON, watchRequests, type PressedDb, type PressedUser } from "./pressedLayoverDb.js";
 import { lit } from "./postgrestSqlBridge.js";
 import adminMediaRouter from "../../routes/adminMedia.js";
+import appealsRouter from "../../routes/appeals.js";
 import locationRouter from "../../routes/location.js";
 import passportRouter from "../../routes/passport.js";
 import postcardsRouter from "../../routes/postcards.js";
@@ -65,7 +67,7 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
     const app = express();
     app.use((req, _res, next) => { (req as any).log = logger; next(); });
     app.use(express.json());
-    for (const router of [postsRouter, postcardsRouter, passportRouter, profileTabsRouter, locationRouter, adminMediaRouter]) app.use(router);
+    for (const router of [postsRouter, postcardsRouter, passportRouter, profileTabsRouter, locationRouter, adminMediaRouter, appealsRouter]) app.use(router);
     server = createServer(app);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -84,7 +86,7 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
     await quiet();
     _resetRateLimit();
     await db.exec(`ALTER TABLE public.post_media DISABLE TRIGGER USER; DELETE FROM public.post_media; ALTER TABLE public.post_media ENABLE TRIGGER USER;
-      DELETE FROM public.posts; DELETE FROM public.moderation_actions`);
+      DELETE FROM public.posts; DELETE FROM public.moderation_actions; DELETE FROM public.appeals`);
   });
 
   // ── what people do ──────────────────────────────────────────────────────────
@@ -126,6 +128,17 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
     await ask(author, "POST", "/location/exit-geofence", { postId: id, lat: POINT.lat + 1, lng: POINT.lng });
     await ask(author, "POST", `/postcards/${id}/publish`);
     await later();
+  }
+  /** The author's cancellation arrives after the server has read the post, and before it writes it. */
+  async function whileCancelling<T>(id: string, press: () => Promise<T>): Promise<T> {
+    const rest = (db.client as any).rest, real = rest.fetch;
+    let met = false;
+    rest.fetch = async (input: any, init: any = {}) => {
+      const writesPosts = /\/rest\/v1\/posts\b/.test(String(input?.url ?? input)) && String(init.method ?? "GET").toUpperCase() === "PATCH";
+      if (writesPosts && !met) { met = true; await set(id, "post_status = 'canceled'"); }
+      return real(input, init);
+    };
+    try { return await press(); } finally { rest.fetch = real; assert.ok(met, "the post was not written, so nothing came in between"); }
   }
   const cancels = (id: string) => ask(author, "POST", `/posts/${id}/cancel-delayed-publish`);
   async function later(): Promise<void> {
@@ -263,15 +276,7 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
 
   it("nor one that its author cancels while the moderator presses", async () => {
     const id = await waiting();
-    const rest = (db.client as any).rest, real = rest.fetch;
-    let met = false;
-    rest.fetch = async (input: any, init: any = {}) => {
-      const writesPosts = /\/rest\/v1\/posts\b/.test(String(input?.url ?? input)) && String(init.method ?? "GET").toUpperCase() === "PATCH";
-      if (writesPosts && !met) { met = true; await set(id, "post_status = 'canceled'"); }
-      return real(input, init);
-    };
-    try { assert.equal((await decide(id, "approve")).status, 409); } finally { rest.fetch = real; }
-    assert.ok(met, "the approval wrote nothing, so nothing came in between");
+    assert.equal((await whileCancelling(id, () => decide(id, "approve"))).status, 409);
     assert.equal(await state(id), "canceled");
     await assertOthersSee(id, []);
     assert.deepEqual(await records(id), []);
@@ -284,6 +289,58 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
     assert.equal(await state(id), "private");
     await authorTriesEverything(id);
     await assertOthersSee(id, []);
+  });
+
+  // ── an appeal against "reject" ──────────────────────────────────────────────
+
+  /** Its author appeals, and a moderator is about to approve. What the queue says of the post, and the appeal. */
+  async function appeals(id: string): Promise<{ was: string | null; approve: () => Promise<{ status: number; body: any }>; appeal: string }> {
+    const made = await ask(author, "POST", "/appeals", { targetType: "post", targetId: id, reason: "synthetic appeal about a post" });
+    assert.ok(made.status < 300, JSON.stringify(made.body));
+    const { id: appeal } = await one<{ id: string }>(`SELECT id::text FROM public.appeals WHERE target_id::text = ${lit(id)}`);
+    const queue = await ask(moderator, "GET", "/appeals?state=submitted");
+    const entry = queue.body.appeals.find((a: any) => a.id === appeal);
+    assert.equal((await ask(moderator, "PATCH", `/appeals/${appeal}`, { state: "under_review" })).status, 200);
+    return { was: entry.about.status, appeal, approve: () => ask(moderator, "PATCH", `/appeals/${appeal}`, { state: "approved" }) };
+  }
+  async function appealed(id: string): Promise<{ was: string | null; restored: boolean; action: string }> {
+    const { was, approve } = await appeals(id), done = await approve();
+    assert.equal(done.status, 200, JSON.stringify(done.body));
+    return { was, restored: done.body.restored, action: done.body.reversalAction };
+  }
+
+  it("an approved appeal brings a rejected post back, and its author is told so", async () => {
+    const id = await posted();
+    await decided(id, "reject");
+    await assertOthersSee(id, []);
+    assert.deepEqual(await appealed(id), { was: "hidden", restored: true, action: "post_restored" });
+    assert.deepEqual(await row(id), { post_status: "published", status: "active", deleted: false });
+    await assertOthersSee(id, EVERYWHERE.alone);
+  });
+
+  it("what its author did with a rejected post stays: archived, deleted or cancelled", async () => {
+    const archived = await posted(), deleted = await posted(), cancelled = await posted();
+    for (const id of [archived, deleted, cancelled]) await decided(id, "reject");
+    assert.equal((await ask(author, "POST", `/posts/${archived}/archive`)).status, 200);
+    assert.equal((await ask(author, "DELETE", `/posts/${deleted}`)).status, 204);
+    await set(cancelled, "post_status = 'canceled'");
+    assert.deepEqual([(await appealed(archived)).restored, (await row(archived)).status], [true, "hidden"], "the rejection goes, the archive stays");
+    assert.deepEqual(await appealed(deleted), { was: "removed", restored: false, action: "decision_not_in_force" });
+    assert.deepEqual([(await appealed(cancelled)).restored, await state(cancelled)], [false, "canceled"]);
+    assert.deepEqual(await row(deleted), { post_status: "private", status: "deleted", deleted: true });
+    for (const id of [deleted, cancelled]) await assertOthersSee(id, []);
+    assert.equal((await ask(stranger, "GET", `/posts/${archived}`)).status, 404);
+  });
+
+  it("an appeal does not send out a rejected post that its author cancels while it is approved", async () => {
+    const id = await posted();
+    await decided(id, "reject");
+    const { appeal, approve } = await appeals(id);
+    const answer = await whileCancelling(id, approve);
+    assert.deepEqual([answer.status, answer.body.error], [422, "reversal_failed"]);
+    assert.equal(await state(id), "canceled");
+    await assertOthersSee(id, []);
+    assert.equal((await one<{ state: string }>(`SELECT state::text FROM public.appeals WHERE id = ${lit(appeal)}`)).state, "under_review", "it can still be decided");
   });
 
   // ── every state ─────────────────────────────────────────────────────────────
