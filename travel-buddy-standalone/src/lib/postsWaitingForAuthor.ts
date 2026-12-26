@@ -68,4 +68,4 @@ export function postAgainText(post: PendingPostRow, cannotTellExit: boolean): st
 }
 
 export const CANCEL_TEXT = "The post won't be published. You'll find it on this page under Cancelled, where you can edit it and post it again.";
-export const UNDER_REVIEW_TEXT = "We are checking this post, so you can't publish it yourself. It goes out only if it is approved.";
+export const UNDER_REVIEW_TEXT = "We are checking this post, so you can't publish it yourself. It goes out only if it is approved. You get a notice either way.";

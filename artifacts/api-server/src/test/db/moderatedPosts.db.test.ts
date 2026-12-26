@@ -10,6 +10,7 @@
  *   - "Approve" ends a review and publishes nothing else: not what its author
  *     cancelled, and not before its author has left the place.
  *   - Moderators find the posts that are under review.
+ *   - The author is told what was decided, once, and where to appeal.
  *
  * EVERY ASSERTION READS THE RESULT (CONTRIBUTING.md, "verify the resulting
  * STATE"): the stored rows, and what other people are then told.
@@ -31,6 +32,7 @@ import adminMediaRouter from "../../routes/adminMedia.js";
 import adminRouter from "../../routes/admin.js";
 import appealsRouter from "../../routes/appeals.js";
 import locationRouter from "../../routes/location.js";
+import notificationsRouter from "../../routes/notifications.js";
 import postsRouter from "../../routes/posts.js";
 import reportedContentRemovalRouter from "../../routes/reportedContentRemoval.js";
 
@@ -56,7 +58,7 @@ describe("a moderator's decision about a post", { skip: PRESSED_SKIP_REASON }, (
     const app = express();
     app.use((req, _res, next) => { (req as any).log = logger; next(); });
     app.use(express.json());
-    for (const router of [postsRouter, locationRouter, adminMediaRouter, adminRouter, appealsRouter, reportedContentRemovalRouter]) app.use(router);
+    for (const router of [postsRouter, locationRouter, adminMediaRouter, adminRouter, appealsRouter, notificationsRouter, reportedContentRemovalRouter]) app.use(router);
     server = createServer(app);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -74,7 +76,7 @@ describe("a moderator's decision about a post", { skip: PRESSED_SKIP_REASON }, (
   beforeEach(async () => {
     await quiet();
     _resetRateLimit();
-    await db.exec("DELETE FROM public.posts; DELETE FROM public.appeals; DELETE FROM public.reports; DELETE FROM public.moderation_actions");
+    await db.exec("ALTER TABLE public.post_media DISABLE TRIGGER USER; DELETE FROM public.post_media; ALTER TABLE public.post_media ENABLE TRIGGER USER; DELETE FROM public.posts; DELETE FROM public.appeals; DELETE FROM public.reports; DELETE FROM public.moderation_actions; DELETE FROM public.notifications");
   });
 
   async function ask(who: PressedUser, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: any }> {
@@ -201,11 +203,18 @@ describe("a moderator's decision about a post", { skip: PRESSED_SKIP_REASON }, (
     await done(author, "POST", `/posts/${both}/archive`);
     await decided(both, "reject");
     assert.equal((await authorSays(both, "active")).status, 403);
+    await decided(both, "reject");
     for (const id of [rejected, archived]) await decided(id, "approve");
     assert.deepEqual([await shown(rejected), await shown(archived)], [true, false]);
     assert.equal((await appealed(both)).restored, true);
     assert.equal(await state(both), "hidden/published", "back in the archive, where it was");
     assert.equal((await authorSays(both, "active")).status, 200);
+    const approved = await write();
+    await done(author, "POST", `/posts/${approved}/archive`);
+    await decided(approved, "reject");
+    await decided(approved, "approve");
+    assert.equal(await state(approved), "hidden/published", "an approval does not open the archive either");
+    assert.equal((await authorSays(approved, "active")).status, 200, "but it is its author's again");
   });
 
   it("a review that ends well lets the post go on where it was: at once, when its author has left, or at its time", async () => {
@@ -294,6 +303,68 @@ describe("a moderator's decision about a post", { skip: PRESSED_SKIP_REASON }, (
     };
     try { assert.equal((await decide(id, "approve")).status, 409); } finally { rest.fetch = real; }
     assert.deepEqual([met, await state(id)], [true, "deleted/pending_safety_review"]);
+  });
+
+  // ── what the author is told ─────────────────────────────────────────────────
+
+  /** The author's inbox, as the app reads it: title, text, and where a tap leads. The newest first. */
+  const inbox = async (who = author): Promise<string[][]> =>
+    (await done(who, "GET", "/me/notifications")).notifications.filter((n: any) => n.eventType.startsWith("pulse.post_")).map((n: any) => [n.title, n.body, n.actionUrl]);
+  const appealAt = (id: string) => `/appeals?targetType=post&targetId=${id}`;
+
+  it("the author is told how a review ended, and that a rejection can be appealed", async () => {
+    const out = await write(), leaving = await waiting(), refused = await write();
+    const timed = await write({ locationPrivacyMode: "delayed_until_time", publishAfterTime: new Date(Date.now() + 3_600_000).toISOString(), showPlaceNow: undefined });
+    for (const id of [out, leaving, timed, refused]) await decided(id, "flag");
+    assert.deepEqual(await inbox(), []);
+    for (const id of [out, leaving, timed]) await decided(id, "approve");
+    await decided(refused, "reject");
+    assert.deepEqual((await inbox()).reverse(), [
+      ["Your post was approved", "“paper lantern drift” is out now.", `/post/${out}`],
+      ["Your post was approved", "“paper lantern drift” goes out once you have left the place.", "/pending-posts"],
+      ["Your post was approved", "“paper lantern drift” goes out at its time.", "/pending-posts"],
+      ["Your post was not approved", "“paper lantern drift” will not go out. You can appeal this decision.", appealAt(refused)],
+    ]);
+    assert.deepEqual([await inbox(stranger), await inbox(moderator)], [[], []]);
+    const stored = JSON.stringify(await db.query("SELECT * FROM public.notifications"));
+    for (const secret of [moderator.id, moderator.handle, "synthetic"]) assert.equal(stored.includes(secret), false, "neither who decided nor what they noted");
+  });
+
+  it("a post that was out: taken down, and given back", async () => {
+    const id = await write({ content: "" , mediaUrls: [`post-media/${author.id}/${randomUUID()}.jpg`], mediaType: "image/jpeg" });
+    await decided(id, "reject");
+    await decided(id, "approve");
+    assert.deepEqual((await inbox()).reverse(), [
+      ["Your post was taken down", "Nobody else can see your post any more. You can appeal this decision.", appealAt(id)],
+      ["Your post is yours again", "A moderator looked again at your post, and it is no longer taken down.", null],
+    ]);
+  });
+
+  it("only a decision that changes something is told, and each of those is", async () => {
+    const id = await write();
+    await decided(id, "approve"); // it was out anyway
+    assert.deepEqual(await inbox(), []);
+    for (let n = 0; n < 2; n++) { await decided(id, "reject"); await decided(id, "reject"); await decided(id, "approve"); await decided(id, "approve"); }
+    assert.deepEqual((await inbox()).map(([title]) => title).reverse(), ["Your post was taken down", "Your post is yours again", "Your post was taken down", "Your post is yours again"]);
+  });
+
+  it("a moderator who decides about a post of their own is not told what they did", async () => {
+    const { id } = await done(moderator, "POST", "/posts", { content: "paper lantern drift", visibility: "public" });
+    await decided(id, "reject");
+    assert.deepEqual(await inbox(moderator), []);
+  });
+
+  it("a decision that cannot be recorded is taken back, and nobody is told", async () => {
+    const id = await write(), held = await waiting();
+    await decided(held, "flag");
+    await db.exec("ALTER TABLE public.moderation_actions ADD CONSTRAINT no_more_records CHECK (false) NOT VALID");
+    try { for (const [post, action] of [[id, "reject"], [held, "approve"], [held, "reject"]] as const) assert.equal((await decide(post, action)).status, 500); }
+    finally { await db.exec("ALTER TABLE public.moderation_actions DROP CONSTRAINT no_more_records"); }
+    assert.deepEqual([await state(id), await shown(id), await state(held)], ["active/published", true, "active/pending_safety_review"]);
+    assert.deepEqual(await inbox(), []);
+    await decided(id, "reject");
+    assert.equal(await shown(id), false);
+    assert.equal((await inbox()).length, 1);
   });
 
   it("moderators find what is under review, the oldest first, with the reason; nobody else does", async () => {

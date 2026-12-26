@@ -1409,3 +1409,43 @@ for (const notice of [
     body: ({ interest }) => `It matches your interest in ${interest}. Take a look at the details.`,
     actionUrl: ({ id }) => `/event/${id}` }),
 ]) { TEMPLATES.push(notice); TEMPLATE_MAP.set(notice.eventType, notice); }
+
+// What a moderator decided about a post (postDecisionNotifier.ts). Filed under `pulse`, not `admin`: quiet hours and a switched-off push hold. Appended to preserve all existing template indexes.
+for (const decision of [
+  tpl({
+    eventType: 'pulse.post_approved',
+    category: 'pulse',
+    defaultPriority: 'normal',
+    defaultChannels: ['in_app', 'push'],
+    title: () => 'Your post was approved',
+    body: ({ preview, what }) => `${preview ? `“${preview}”` : 'Your post'} ${
+      what === 'waits_for_leaving' ? 'goes out once you have left the place.' : what === 'waits_for_its_time' ? 'goes out at its time.' : 'is out now.'}`,
+    actionUrl: ({ postId, what }) => (postId && what === 'out' ? `/post/${postId}` : '/pending-posts'),
+  }),
+  tpl({
+    eventType: 'pulse.post_given_back',
+    category: 'pulse',
+    defaultPriority: 'normal',
+    defaultChannels: ['in_app', 'push'],
+    title: () => 'Your post is yours again',
+    body: ({ preview }) => `A moderator looked again at ${preview ? `“${preview}”` : 'your post'}, and it is no longer taken down.`,
+  }),
+  tpl({
+    eventType: 'pulse.post_not_approved',
+    category: 'pulse',
+    defaultPriority: 'important',
+    defaultChannels: ['in_app', 'push'],
+    title: () => 'Your post was not approved',
+    body: ({ preview }) => `${preview ? `“${preview}”` : 'Your post'} will not go out. You can appeal this decision.`,
+    actionUrl: ({ postId }) => (postId ? `/appeals?targetType=post&targetId=${postId}` : '/appeals'),
+  }),
+  tpl({
+    eventType: 'pulse.post_taken_down',
+    category: 'pulse',
+    defaultPriority: 'important',
+    defaultChannels: ['in_app', 'push'],
+    title: () => 'Your post was taken down',
+    body: ({ preview }) => `Nobody else can see ${preview ? `“${preview}”` : 'your post'} any more. You can appeal this decision.`,
+    actionUrl: ({ postId }) => (postId ? `/appeals?targetType=post&targetId=${postId}` : '/appeals'),
+  }),
+]) { TEMPLATES.push(decision); TEMPLATE_MAP.set(decision.eventType, decision); }

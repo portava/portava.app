@@ -31,7 +31,7 @@ import { sendError } from "../lib/http.js";
 import { requireAdmin } from "../lib/requireAdmin.js";
 import { listMemoryMediaBindings, reconcileMemoryMediaBinding, MemoryMediaBindingConflict } from "../services/memory/memoryMediaBinding.js";
 import { resolveStoragePath } from "../lib/storagePath.js";
-import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js"; import { syncPostPlace } from "../lib/places/postPlace.js"; import { decideOnPost } from "../lib/moderatedPosts.js";
+import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js"; import { syncPostPlace } from "../lib/places/postPlace.js"; import { decideOnPost } from "../lib/moderatedPosts.js"; import { notifyPostDecision } from "../services/notifications/postDecisionNotifier.js";
 import { logModerationAction, checkContentReportLink } from "../lib/moderationAudit.js"; import { UNRESOLVED_REPORT_STATUSES, exactListCount, listTotalRefusal, parseLegacyReportStatusFilter, parseListPage } from "../lib/moderationCounts.js"; import { moveLegacyReport, LEGACY_REPORT_CLOSE_READ } from "../lib/legacyReportClose.js";
 import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js";
 
@@ -753,7 +753,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
       sendError(res, decided.code, decided.message);
       return;
     }
-    postStatus = decided.postStatus;
+    postStatus = decided.postStatus; const tell = () => { if (decided.news && decided.news.authorId !== userId) void notifyPostDecision(sc, id, decided.news, req.log); };
     if (decided.released) await afterRelease(sc, id, req.log);
     await syncPostPlace(sc, id); // a post taken down takes the place it had added off the shared list; one approved adds it (lib/places/postPlace)
     // Audit against the post OWNER (fail-closed). Skip the user-scoped row only
@@ -765,9 +765,9 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
         sc, ownerId, userId, contentActionType, reason ?? null,
         { target: "post", target_type: "post", target_id: id, ...link.metadata, ...decided.record },
       );
-      if (!audit.ok) { sendError(res, "db_error", `Audit write failed: ${audit.error}`, { exposeDetail: true }); return; }
+      if (!audit.ok) { if (decided.undo) { await decided.undo(); await syncPostPlace(sc, id); } else tell(); sendError(res, "db_error", `Audit write failed: ${audit.error}`, { exposeDetail: true }); return; }
       auditOutcome = "recorded";
-    }
+    } tell();
 
   } else if (target === "post_media" && action === "delete") {
     const { data: row, error: readErr } = await sc.from("post_media")
