@@ -492,7 +492,13 @@ describe("the availability of a trip's crew", () => {
   const other = (who: Person): Person => (who === "crew" ? "organizer" : "crew");
 
   it("opens for who is on the trip now, and lists them", async () => {
-    await onlyForWhoIsOnTheTripNow("the list", async (who) => (await get(who, AVAILABILITY)).status === 200);
+    await onlyForWhoIsOnTheTripNow("the list", async (who) => {
+      const r = await get(who, AVAILABILITY);
+      // Somebody with only the record may open the trip's page. An empty list leaves the section out there; a refusal would say that it could not be loaded.
+      if (who !== "left" && !w.readErrors.trip_members) assert.equal(r.status, 200, said(who, r));
+      if (r.status === 200) assert.equal(r.body.bestDays.length > 0, r.body.members.length > 0, said(who, r));
+      return r.status === 200 && r.body.members.length > 0;
+    });
     await onlyForWhoIsOnTheTripNow("being in the list", async (who) => {
       const r = await get(other(who), AVAILABILITY);
       const listed = r.status === 200 && names(r.body.members.map((m: Row) => m.userId)).includes(who);
@@ -669,6 +675,7 @@ describe("the crew map of a trip, its live shares and who has arrived", () => {
       await onlyForWhoIsOnTheTripNow(label, async (who) => {
         const r = await get(who, `/trips/${TRIP}/${path}`);
         const card = r.body?.members?.find((m: Row) => m.userId === PEOPLE[other(who)]);
+        if (r.status === 403 && path === "crew/map") assert.match(r.body.message, who === "left" ? /^Only trip members/ : /^You have the record of this trip/, "the app shows this sentence");
         assert.equal(r.status === 200, card?.liveShareActive === true && card.areaLabel !== null, said(`${label}, ${who}`, r));
         return r.status === 200;
       });

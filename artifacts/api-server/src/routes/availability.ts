@@ -216,10 +216,10 @@ router.get("/trips/:tripId/availability", async (req, res) => {
   const { tripId } = req.params;
   if (!/^[0-9a-f-]{36}$/i.test(tripId)) { sendError(res, "invalid_payload", "Invalid tripId"); return; }
 
-  const member = await isLiveTripMember(client, tripId, user.id);
+  const member = await isAcceptedTripMember(client, tripId, user.id);
   if (!member) { sendError(res, "not_member", "You must be an accepted trip member to view availability"); return; }
-
-  // Get everybody who is on the trip now: the record of an ended trip, given back after an appeal, is no such place
+  // With only the record of an ended trip the list is empty: the app then leaves the section out, and a refusal would read as "could not load" on a page they may open. In the list is who is on the trip now.
+  if (!(await isLiveTripMember(client, tripId, user.id))) { res.json({ members: [], tripId, bestDays: [] }); return; }
   const { data: members, error: membersErr } = await client
     .from("trip_members")
     .select("user_id, permissions")

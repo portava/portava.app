@@ -82,7 +82,7 @@ const router = Router(); router.use("/trips/:tripId/crew", (_req, res, next) => 
  * the vocabulary this codebase already carries for exactly that (lib/http.ts).
  */
 type RoleRead<T extends string> =
-  | { readable: true; role: T | null }
+  | { readable: true; role: T | null; onlyTheRecord?: true }
   | { readable: false; role: null };
 
 const UNREADABLE = { readable: false, role: null } as const;
@@ -93,7 +93,7 @@ const UNREADABLE = { readable: false, role: null } as const;
  */
 function refuseUnlessMember(
   res: Parameters<typeof sendError>[0],
-  read: { readable: boolean; role: string | null },
+  read: { readable: boolean; role: string | null; onlyTheRecord?: true },
   notMemberMessage?: string, unread?: { reason: string },
 ): boolean {
   if (!read.readable) {
@@ -105,7 +105,7 @@ function refuseUnlessMember(
     return true;
   }
   if (!read.role) {
-    sendError(res, "not_member", notMemberMessage);
+    sendError(res, "not_member", read.onlyTheRecord ? "You have the record of this trip. Where the crew is, is only for people who are on the trip now." : notMemberMessage); // the app shows this sentence
     return true;
   }
   return false;
@@ -141,7 +141,7 @@ async function getMemberRole(
     // What it may not do is TELL THE MEMBER THEY ARE NOT ONE, and 403 is not
     // retryable. The error is now carried out so the route can answer 503.
     if (memberErr) return UNREADABLE;
-    if (what === "crew" && isOnlyTheRecord(member)) return { readable: true, role: null }; if (owns) return { readable: true, role: "owner" };
+    if (what === "crew" && isOnlyTheRecord(member)) return { readable: true, role: null, onlyTheRecord: true }; if (owns) return { readable: true, role: "owner" };
     const status = (member as any)?.status ?? "accepted";
     if (!["owner", "co_host", "member"].includes((member as any)?.role) || status !== "accepted") return { readable: true, role: null };
     return { readable: true, role: "member" };
@@ -208,7 +208,7 @@ async function getMemberRoleAny(
       .maybeSingle();
     // Same ruling as getMemberRole: still fail-closed, no longer mute.
     if (memberErr) return UNREADABLE;
-    if (isOnlyTheRecord(member)) return { readable: true, role: null }; if (owns) return { readable: true, role: "owner" };
+    if (isOnlyTheRecord(member)) return { readable: true, role: null, onlyTheRecord: true }; if (owns) return { readable: true, role: "owner" };
     if (!["owner", "co_host", "member", "invited"].includes((member as any)?.role) || !statusStillOnTrip(member)) return { readable: true, role: null };
     return { readable: true, role: (member as any).role as string };
   } catch {
