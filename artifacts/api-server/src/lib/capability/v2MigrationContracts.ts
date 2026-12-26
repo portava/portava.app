@@ -55,7 +55,7 @@ export const migrationContracts: readonly [string, string, readonly string[]][] 
   ["4256_roam_trip_member_deadline.sql", "b3d71c6e64c83247c3ae2cf3e719dd22500a9dedaf03f4f62ca9557f8d093c0a", ["roam_trip_action()"]],
   ["4258_roam_gem_place_key.sql", "87eb2f4f2636b6637cdb1f6b4a5726f0f7b6c578b7fbf420eac6df1a49c142de", ["hidden_gems.roam_gem_place_key"]],
   ["4259_rab_buddy_quote_revisions.sql", "3f5593bd60bf876cf2441d965a5a2557e91b944bbc6edb4d0b653a6001fec18c", ["rab_quote_action()", "rab_recovery_snapshot()"]],
-  ["4260_event_menu_owner_read.sql", "b25a8382ddbe9e1e2e4aea11a00f838f7fdeb35815bc91388c91bcbebab2bb6b", ["read_event_menu_shadow()"]],
+  ["4260_event_menu_owner_read.sql", "b25a8382ddbe9e1e2e4aea11a00f838f7fdeb35815bc91388c91bcbebab2bb6b", ["read_event_menu_shadow()", "event_menu_contexts", "event_menu_source_terms"]],
   ["4261_event_menu_publication.sql", "6e821387df66acc23b29537ca590838e60dd4d72bb2d05558baf3407c3fc3558", ["publish_event_menu()"]],
   ["4262_event_menu_session_editor.sql", "113367719f1d43e0b51a2aae4270a72ecedf7b1b68fc2f1ef90dcf4c350c2af5", ["event_menu_consent_editor()", "event_menu_session_editor()"]],
   ["4263_event_menu_legacy_evidence.sql", "1459f0a7a559d4ca6e9c9b27a5c2bb893fad4e7399a531606bc88501db259ef3", ["event_menu_kernel_add()", "event_menu_legacy_action()", "event_menu_legacy_add()", "event_menu_legacy_list()", "event_menu_owned_save()", "read_event_menu_shadow()"]],

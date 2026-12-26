@@ -6,6 +6,7 @@ import { sendError } from '../lib/http.js';
 import { checkRateLimit } from '../lib/rateLimit.js';
 import { invalidate as invalidateCompassCache } from '../compass/CompassCacheEngine.js';
 import { syncPostcardAfterMediaChange } from './postcards.js';
+import { syncPostPlace } from '../lib/places/postPlace.js';
 import { decideEventTransition } from '../lib/eventLifecycle.js';
 
 const router = Router();
@@ -104,6 +105,9 @@ router.post(path, asyncHandler(async (req, res) => {
         if (sync.unread || sync.cover === 'failed') { refusal(res); return; }
       }
     }
+    // The same for a removed post: the exact place that only it had added is on a
+    // list everybody sees. Never claim completion while it is still there.
+    if (input.type === 'post' && !(await syncPostPlace(admin.sc, input.id)).ok) { refusal(res); return; }
     if (input.type === 'post' || input.type === 'buddy_listing' || input.type === 'event' || input.type === 'media') {
       await invalidateCompassCache(admin.sc, ownerId, 'reported_content_removal');
     }
