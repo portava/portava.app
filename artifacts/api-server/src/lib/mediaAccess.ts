@@ -481,7 +481,7 @@ async function decide(
     }
   } catch { return false; }
   if (forwardMediaAllowed) return true;
-  if (owner === viewerId) return !(await ownerDeletedThisStory(sc, viewerId, bucket, path));
+  if (owner === viewerId && !(await ownerDeletedThisStory(sc, viewerId, bucket, path))) return true; // else a post or a message of theirs may still show it (3a to 3c)
 
   // 2. Blocks, both directions, fail-closed.
   if (owner) {
@@ -764,19 +764,19 @@ async function decide(
       // noteLookupFailure (which exists to make an undecidable branch
       // diagnosable). This branch decided.
       //
-      // Q6, AT THE MEDIA DOOR — AND IT IS A NO-OP HERE, WHICH IS WORTH
-      // SAYING RATHER THAN LEAVING A READER TO ASSUME OTHERWISE.
+      // Q6, AT THE MEDIA DOOR — IT DECIDES HERE FOR ONE FILE ONLY, WHICH IS
+      // WORTH SAYING RATHER THAN LEAVING A READER TO ASSUME OTHERWISE.
       //
       // This branch only ever holds messages whose sender is `owner`. Q6 only
       // fires when the VIEWER is that sender. The two together give
-      // `owner === viewerId` — and `decide()` returned true for exactly that
-      // four branches above, at "1. Owner always sees their own bytes"
-      // (`pathOwner === viewerId`). So the exception cannot change a decision
-      // here today. It is wired in regardless, because the alternative is
-      // leaving the one call site in the tree that spells the window rule
-      // differently, and because this is the branch that hands over BYTES
-      // from a PRIVATE bucket: if step 1 ever narrows, this door must already
-      // be carrying the same rule as every text reader.
+      // `owner === viewerId` — and `decide()` returned true for almost all of
+      // that above, at "1. Owner always sees their own bytes". What comes here
+      // is a file that was also a story which they deleted for good
+      // (ownerDeletedThisStory): their own message still shows it to them,
+      // from before their window as well, as every text reader shows the
+      // message. The rule is spelled as it is there, because this is the
+      // branch that hands over BYTES from a PRIVATE bucket.
+      //
       //
       // WHAT IS LOAD-BEARING HERE IS THE LIMIT, and it is unchanged: ANOTHER
       // member's protected attachment from before this member's window stays
@@ -796,7 +796,7 @@ async function decide(
       })) return true;
     }
   } catch { /* fall through */ }
-
+  if (owner === viewerId) return false; // their stories, highlights and memories were asked in ownerDeletedThisStory
   // 3d. Story media — whoever may open the story may open its file, by the rule
   //     of the story's own page (checkStoryAccess; storyOpens, at the tail).
   let storyRefuses = false; if (owner) try {

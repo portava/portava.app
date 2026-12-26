@@ -10360,10 +10360,32 @@ Found, not changed here, each one run against the stand-in database:
 
 - A public post, and a message for the people of its chat, open a file whose Story a moderator removed. Those branches come first and do not ask for the Story.
 - While `stories` cannot be read, a Highlight or a Memory opens a file whose Story was removed. No code writes that state today.
-- The clean-up of a Story deleted for good looks for the file in Highlights and Memories only (`artifacts/api-server/src/services/stories/storyRetention.ts:86#export const REFERENCE_SOURCES`). It removes the file also when a second Story that still runs, a post or a message holds it.
+- The clean-up of a Story deleted for good removed the file also when a second Story that still runs, a post or a message holds it. Closed the same day, see the next section.
 
 Evidence: 66 tests of the real file route, which ask for the bytes as nine people, in both orders of the rows (`artifacts/api-server/src/test/fileNamedByManyRows.test.ts:157#describe("posts that list one file"`). Twelve uses of a photo are asked one by one and in pairs, and the people of a pair are the people of both. The one pair left out is a Story for the circle beside a trip cover, for the reason above. 44 of the 66 fail on the code before. The other 22 hold what was right already, among them an ended and a running Story, whose file branch 3d opened since December 25. Fifty-four mutants, fifty-four killed. The database is the in-memory stand-in; nothing was run against PostgreSQL or on a phone.
 
 - NOT-GRADED: artifacts/api-server/src/test/fileNamedByManyRows.test.ts — the evidence of this section; no row here rests on it alone
 - NOT-GRADED: artifacts/api-server/src/migrations/4410_story_publication_receipts.sql — named to say when a file can have two Stories; no row here rests on it
-- NOT-GRADED: artifacts/api-server/src/services/stories/storyRetention.ts — named for a finding that is not changed here; no row here rests on it
+
+### December 26 the clean-up leaves a file that is still used — no verdict moves
+
+The hourly clean-up deletes a Story 30 days after its owner deleted it, or 365 days after it ended, and its file with it. Before that it looked for other uses in three places: `highlights`, `memory_items` and `passport_memories`. The file of a post, a message, a cover or a second Story from the same upload was deleted under it. Migration 2998 is in the list of what production has, so this was live.
+
+- The places are in one list now, 35 columns (`artifacts/api-server/src/lib/media/fileUses.ts:40#export const FILE_PLACES`): each column that a request can fill with an upload and that somebody is then shown, and the evidence of a report. A test holds the list against the ones account deletion keeps, so a new column needs a decision here too.
+- A row counts whoever made it and whatever its audience. The crew of a trip that was handed over keeps the first organiser's cover. A deleted message, post or postcard does not count, nor does a contribution taken out of a shared moment. A post leaves a postcard in its author's passport, which stays when the post is deleted, so the file stays until both are gone.
+- A post that a moderator removed counts (`artifacts/api-server/src/lib/media/fileUses.ts:151#async function inRemovedPosts(`), because an approved appeal gives it back. The removal writes the same words into the post as its author's own delete, so the record of the removal tells them apart: both carry the same moment. A post its author deletes after it came back no longer counts.
+- A second Story counts unless the clean-up is about to remove it as well (`artifacts/api-server/src/services/stories/storyRetention.ts:311#async function heldByAnotherStory(`). Two that are both due would otherwise keep the file for each other for good.
+- A place that cannot be read stops the deletion, and the next pass asks again. A table or a column that is not in the database holds nothing. An answer that may have been cut short is asked again in parts, because one file with many rows could hide the only row of another.
+- While the Story waits for the clean-up, its owner still opens the file in their own post or message (`artifacts/api-server/src/lib/mediaAccess.ts:484#if (owner === viewerId && !(await ownerDeletedThisStory(sc, viewerId, bucket, path))) return true;`), by the rules of those, as they did in a Highlight or a Memory. Their old message shows it from before the chat history they were given as well, as the message itself does. For a cover and the other places they wait for the clean-up, which comes every hour; once the Story is gone they open the file as the owner.
+
+What removes such a file later is what removes any file of that use. A second Story takes it along when its own time comes. Deleting a post or a message removes no file, for these as for all others; account deletion does.
+
+Left out: `intel_evidence.reference` is sealed and cannot be compared, and the app uploads anew for each report from the map.
+
+Found, not changed here: a video of a Story has a still picture beside it (`<file>.poster.jpg`), and the clean-up does not take that along. Nobody but the owner can open it.
+
+Evidence: 154 tests of what is left afterwards, the file, the rows and the ledger (`artifacts/api-server/src/test/fileUses.test.ts:130#describe("a story deleted for good, and its file"`). 92 fail on the code before. Eighty mutants, eighty killed. The same questions were asked of PostgreSQL 16 with all migrations, through PostgREST: 70 cases, one row in each place under a plain and an unusual file name, each with its control; two Stories; 2500 rows of another file; 150 Stories in one pass; a post removed by the function of migration 4004, left so, given back, and deleted again by its author. All were right. It ran on no hosted database.
+
+- NOT-GRADED: artifacts/api-server/src/lib/media/fileUses.ts — the file clean-up of Stories; no row here rests on it
+- NOT-GRADED: artifacts/api-server/src/services/stories/storyRetention.ts — the file clean-up of Stories; no row here rests on it
+- NOT-GRADED: artifacts/api-server/src/test/fileUses.test.ts — the evidence of this section; no row here rests on it alone

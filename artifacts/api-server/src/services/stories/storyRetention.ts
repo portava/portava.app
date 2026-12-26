@@ -9,9 +9,10 @@
  *   3. Viewer lists, reactions and story-specific private replies are purged at
  *      `expires_at + 30 days`, or earlier when the parent Story goes.
  *   6. A Story's media is NOT deleted while another feature still references
- *      the same bytes (a saved Highlight, a Memory item, a passport memory).
- *      The Story row is still purged; the bytes belong to the surviving
- *      reference. The reference does not restore audience access to the Story,
+ *      the same bytes: a saved Highlight, a Memory, a post, a message or any
+ *      other place in lib/media/fileUses.ts, or a second Story that is not
+ *      being purged itself. The Story row is still purged; the bytes belong to
+ *      the surviving reference. The reference does not restore audience access to the Story,
  *      because nothing here touches the expiry predicate that withholds it.
  *   7. Database and storage deletion are recoverable across partial failures.
  *
@@ -55,6 +56,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "../../lib/logger.js";
 import { appStorageUrlInfo } from "../../lib/mediaUrl.js"; import { isOwnStoredFile } from "../../lib/mediaPathOwnership.js";
+import { anyOf, askedFile, everyRow, findFileUses, portionsOf, type AskedFile, type FileUse } from "../../lib/media/fileUses.js";
 import {
   resolveStoryRetentionConfig,
   describeDivergence,
@@ -66,28 +68,6 @@ export const DEFAULT_BATCH_LIMIT = 200;
 
 /** Retry backoff for a ledger entry that could not be completed, by attempt count. */
 export const RETRY_BACKOFF_MINUTES = [5, 15, 60, 240, 720] as const;
-
-/**
- * Tables that may hold a second reference to the same bytes, and the column
- * that holds it. Taken from AccountDeletionService's inventory of storage
- * references (AccountDeletionService.ts:80-100), restricted to the ones a
- * Story's media can plausibly reach:
- *
- *   highlights.media_url        save-to-highlight copies the Story's media_url
- *                               verbatim (routes/stories.ts:909-920)
- *   memory_items.media_url      a Memory built from a Story
- *   passport_memories.photo_url the passport surface's own copy
- *
- * `memory_evidence` is deliberately absent: it has no migration in this tree
- * (services/memory/memoryDeletionLifecycle.ts:21) and does not exist in
- * production — verified 2026-09-22. It is not "checked and empty"; there is
- * nothing to check. If it is ever created, it belongs in this list.
- */
-export const REFERENCE_SOURCES: ReadonlyArray<{ table: string; column: string }> = [
-  { table: "highlights", column: "media_url" },
-  { table: "memory_items", column: "media_url" },
-  { table: "passport_memories", column: "photo_url" },
-];
 
 export interface RetentionReport {
   /** ISO time the pass started. */
@@ -120,7 +100,7 @@ export interface RetentionReport {
   objectsDeleted: number;
   /**
    * OBJECTS deliberately kept because a NAMED live reference points at THAT
-   * object — a Highlight, a Memory item, a passport memory — or because its path
+   * object — a Highlight, a post, a second Story — or because its path
    * does not name the Story's owner. Counted per file, like `objectsDeleted`, so the two can be read
    * side by side: one upload can have its original deleted and its `.feed.jpg`
    * kept, and that pass reports `objectsDeleted: 2, retained: 1`.
@@ -263,18 +243,13 @@ export function clientRoleClaim(sc: SupabaseClient): string | null {
  * that IS an establishable result — there are no references in a table that
  * does not exist — so it is not treated as a failure.
  */
-export type ReferenceVerdict =
-  /** A named live reference survives this media_url. Keeping the bytes is the approved outcome. */
-  | { kind: "referenced"; detail: string }
-  /** A source could not be read, so whether anything references it is UNKNOWN. Never a reason to delete. */
-  | { kind: "unverifiable"; detail: string };
+export type ReferenceVerdict = FileUse;
 
 export async function findSurvivingReferences(
   sc: SupabaseClient,
   mediaUrls: string[],
 ): Promise<Map<string, ReferenceVerdict>> {
-  const referenced = new Map<string, ReferenceVerdict>();
-  if (mediaUrls.length === 0) return referenced;
+  if (mediaUrls.length === 0) return new Map();
 
   // ── WHOSE EYES THIS READ USES ────────────────────────────────────────────
   // The correctness of everything below rests on a fact nothing in this
@@ -293,8 +268,7 @@ export async function findSurvivingReferences(
   // fact is what stands between a permanent Highlight and losing its media.
   //
   // So the realistic mistake — handing this pass a user or anon client — is
-  // refused rather than trusted, by the same posture as the drift assertion
-  // below: refuse to decide what is safe to delete.
+  // refused rather than trusted: refuse to decide what is safe to delete.
   //
   // WHAT THIS IS NOT, so it is not mistaken for a proof: a key is classifiable
   // only when it is a JWT carrying a `role` claim. A newer-style
@@ -309,65 +283,45 @@ export async function findSurvivingReferences(
     );
   }
 
-  // Each source is read through a literal `.from("…").select("…")` below rather
-  // than through `.from(table)` over REFERENCE_SOURCES. The loop read better,
-  // but check:write-path-columns could not resolve a dynamic table name, so
-  // these four reads were blind spots to the guard that compares every
-  // write/read site against the live schema — on the one code path whose whole
-  // job is deciding whether media is safe to destroy. The shared body stays in
-  // one place; only the builder is passed in.
-  const sources: ReadonlyArray<{ table: string; column: string; read: () => any }> = [
-    { table: "highlights", column: "media_url",
-      read: () => sc.from("highlights").select("media_url").in("media_url", mediaUrls) },
-    { table: "memory_items", column: "media_url",
-      read: () => sc.from("memory_items").select("media_url").in("media_url", mediaUrls) },
-    { table: "passport_memories", column: "photo_url",
-      read: () => sc.from("passport_memories").select("photo_url").in("photo_url", mediaUrls) },
-  ];
-
-  // The literal list above and REFERENCE_SOURCES must not drift: the const is
-  // what the docs and tests name, and a source dropped from one but not the
-  // other would silently stop protecting a feature's media. Cheap to assert,
-  // and an assertion is the only thing that makes "must not drift" true.
-  if (
-    sources.length !== REFERENCE_SOURCES.length ||
-    sources.some((s, i) => s.table !== REFERENCE_SOURCES[i].table || s.column !== REFERENCE_SOURCES[i].column)
-  ) {
-    throw new Error(
-      "storyRetention: the reference reads and REFERENCE_SOURCES disagree — refusing to decide what is safe to delete",
-    );
+  const files = [...new Set(mediaUrls)].map((url) => {
+    const ref = appStorageUrlInfo(url);
+    return ref ? askedFile(url, ref.bucket, ref.path, url) : { key: url, addresses: [url], path: null };
+  });
+  const uses = await findFileUses(sc, files);
+  const open = files.filter(({ key }) => uses.get(key)?.kind !== "referenced");
+  try {
+    for (const key of await heldByAnotherStory(sc, open)) uses.set(key, { kind: "referenced", detail: "referenced by stories.media_url" });
+  } catch (error) {
+    for (const { key } of open) if (!uses.has(key)) uses.set(key, { kind: "unverifiable", detail: `stories.media_url unreadable (${String((error as any)?.code ?? "") || "unknown"})` });
   }
+  return uses;
+}
 
-  for (const { table, column, read } of sources) {
-    const { data, error } = await read();
+const IDS_PER_READ = 100;
 
-    if (error) {
-      const code = String((error as any)?.code ?? "");
-      const missingRelation = code === "42P01" || code === "PGRST205" || code === "PGRST106";
-      if (missingRelation) continue; // Establishable: no such table, so no references in it.
-      // Anything else: we do not know, so we do not delete.
-      for (const url of mediaUrls) {
-        // Only when nothing has answered yet: a real reference found in another
-        // source is a settled answer and outranks this one, which is why the
-        // real-reference branch below sets unconditionally and this one does
-        // not. Both orderings of the sources give the same verdict.
-        if (!referenced.has(url)) {
-          referenced.set(url, {
-            kind: "unverifiable",
-            detail: `${table}.${column} unreadable (${code || "unknown"})`,
-          });
-        }
-      }
-      continue;
-    }
-    for (const row of (data ?? []) as any[]) {
-      const url = row?.[column];
-      if (typeof url === "string" && url) {
-        referenced.set(url, { kind: "referenced", detail: `referenced by ${table}.${column}` });
-      }
-    }
+/**
+ * The files that a Story outside this purge holds: one that runs, is in the
+ * archive, can still be restored, is saved, or was removed by a moderator.
+ *
+ * A Story in the ledger does not count. Two Stories of one upload that are both
+ * due would otherwise keep the file for each other, both rows would go, and
+ * nothing would ever delete it. One that is due but not in the ledger yet counts
+ * for now, and deletes the file when its own turn comes.
+ */
+async function heldByAnotherStory(sc: SupabaseClient, files: readonly AskedFile[]): Promise<Set<string>> {
+  const keysOf = new Map<string, string[]>();
+  for (const { key, addresses } of files) for (const address of addresses) keysOf.set(address, [...(keysOf.get(address) ?? []), key]);
+  const holders: Array<{ id: string; media_url: string }> = [];
+  for (const names of portionsOf([...keysOf.keys()])) {
+    holders.push(...await everyRow(() => anyOf(sc.from("stories").select("id, media_url"), "media_url", names)));
   }
-  return referenced;
+  const due = new Set<string>();
+  for (let at = 0; at < holders.length; at += IDS_PER_READ) {
+    const { data, error } = await sc.from("story_purge_queue").select("story_id").in("story_id", holders.slice(at, at + IDS_PER_READ).map(({ id }) => id));
+    if (error) throw error;
+    for (const row of (data ?? []) as any[]) due.add(String(row.story_id));
+  }
+  return new Set(holders.filter(({ id }) => !due.has(String(id))).flatMap(({ media_url }) => keysOf.get(media_url) ?? []));
 }
 
 /**
@@ -693,16 +647,9 @@ export async function processPurgeQueue(
               // delete. The entry defers whole rather than deleting the
               // original and leaving the question open on a file beside it.
               //
-              // UNREACHABLE TODAY, and deliberately kept. The primary and its
-              // siblings are resolved in ONE round against the same three
-              // sources, so an outage marks every one of them unverifiable —
-              // including `entry.media_url`, which already failed this entry in
-              // the branch above. There is therefore no test for this line:
-              // the state it guards cannot be produced without faking the map,
-              // and a test that fakes its own premise proves nothing. It stays
-              // because the day resolution becomes per-url or chunked, the
-              // absence of this branch would delete an original while a file
-              // beside it was still in question.
+              // It happens when the reads about the original answered and one
+              // about a file beside it did not: they are asked in portions, and
+              // the texts are searched for one file at a time.
               siblingBlocked = `cannot establish whether ${bucket}/${sib} is still referenced — ${v.detail}`;
               break;
             } else deletable.push(sib);

@@ -112,7 +112,10 @@ function matches(row: Row, filters: Array<[string, string, any]>): boolean {
     const v = row[col];
     switch (op) {
       case "eq": return v === val;
+      case "neq": return v !== val;
       case "in": return (val as any[]).includes(v);
+      // No row of this file has a list or a text to look into: fileUses.test.ts asks those questions.
+      case "ov": case "ilike": return false;
       case "isNull": return v === null || v === undefined;
       case "notNull": return v !== null && v !== undefined;
       case "lt": return v !== null && v !== undefined && String(v) < String(val);
@@ -239,6 +242,9 @@ function makeClient(db: FakeDb): any {
       },
       eq(c: string, v: any) { filters.push([c, "eq", v]); return builder; },
       in(c: string, v: any[]) { filters.push([c, "in", v]); return builder; },
+      neq(c: string, v: any) { filters.push([c, "neq", v]); return builder; },
+      overlaps(c: string, v: any) { filters.push([c, "ov", v]); return builder; },
+      ilike(c: string, v: any) { filters.push([c, "ilike", v]); return builder; },
       is(c: string, v: any) { filters.push([c, v === null ? "isNull" : "eq", v]); return builder; },
       not(c: string, op: string, v: any) {
         if (op === "is" && v === null) filters.push([c, "notNull", null]);
