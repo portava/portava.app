@@ -1014,7 +1014,7 @@
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "f674043cf636445866cbacfadacb1dcc08732c5b",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "1c5620a0f67b1e8032fce1682b9d7b496f8e2448",
-        "artifacts/api-server/package.json": "24e91447f9c003eb10cdbbc570028ed3fc9ee909",
+        "artifacts/api-server/package.json": "ce1f8938f3ef7a6146449b658ae4871f52478ae8",
         "travel-buddy-standalone/app/search.tsx": "87dcc306673170d2d6d5cf8277e7cbc660e36f83",
         "artifacts/api-server/src/routes/compass.ts": "ec61560b49a472effae857ed6297685a4866b5df",
         "artifacts/api-server/src/routes/discovery.ts": "b99aaad96bb6443b88c90e574ecba99ce7bc844a",
@@ -1051,8 +1051,8 @@
         "artifacts/api-server/src/test/db/trailsModeration.db.test.ts": "a974b96b25d5474cef54de76357258763db77791",
         "artifacts/api-server/src/test/discoveryTrailProvenance.test.ts": "c0770e39a0926a820b88457e914d79e906fae8ad",
         "artifacts/api-server/src/test/discoveryPlaceWriteBoundary.test.ts": "16d62760230f906c459fea9a79ef26a6c9e1214f",
-        "artifacts/api-server/src/services/tagging/TaggingService.ts": "395ad96b0a1ec527ab1d52b137e73b44f703d6cb",
-        "artifacts/api-server/src/test/fixtures/searchPlatformGolden.json": "1654c81bc8b6ec654fb41f76559816ff12785e84",
+        "artifacts/api-server/src/services/tagging/TaggingService.ts": "f20e63e6ddbcbeefae2f2480bf7e0dc09beb4359",
+        "artifacts/api-server/src/test/fixtures/searchPlatformGolden.json": "753c7ed118de7c55ce20bdb2b4e38abb1cbfa13e",
         "artifacts/api-server/src/services/hiddenGems/HiddenGemContributionService.ts": "f45722ea782c4f77817e6b9f42b0cd0eab42d21c",
         "artifacts/api-server/src/test/creatorLedgerProperties.test.ts": "1584d557ff6311b26218bf1a5d9df13a2dcd24c3"
       },
@@ -1153,7 +1153,8 @@
       "review20261225HighlightOwner": "The list of server tests holds the new test of a highlight whose owner is restricted beside the new test of the file of a highlight. No Discovery test or script changed. No verdict moves.",
       "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. The seeding script of the official account writes the new display name; its handle stays, because a row in the database holds it. No verdict moves.",
       "review20261225StoryMemoryOwnerAndFile": "The list of server tests gained src/test/storyMemoryOwnerAccount.test.ts and src/test/storyMemoryFileAudience.test.ts: a story and a memory are shown to nobody else while their owner is banned, suspended, deactivated or waiting for deletion, and their file opens for exactly the people their page opens for. lib/mediaAccess.ts changed in the branches of stories and memories, and where a post refuses a photo that a memory also shows; the branch a Discovery place or a generated picture takes is as it was. checkCensusFreshness.ts changed one path, of a renamed file. No Discovery code changed and no grade moves.",
-      "review20261226Join": "The name change, the repair of the photos and videos of stories and memories and the still pictures of memory videos in lists were joined. The joined files hold the changes of each side as they were reviewed, without a further edit; the list of server tests holds the new tests of each side. Each side's own entry says what it changed. No verdict moves by the join."
+      "review20261226Join": "The name change, the repair of the photos and videos of stories and memories and the still pictures of memory videos in lists were joined. The joined files hold the changes of each side as they were reviewed, without a further edit; the list of server tests holds the new tests of each side. Each side's own entry says what it changed. No verdict moves by the join.",
+      "review20261226TripRecordAudience": "The list of server tests gained src/test/tripRecordAudience.test.ts. services/tagging/TaggingService.ts: of the people mentioned in a post for a trip's people, or in a comment under one, those who only have the restored record of the ended trip are not told any more, because they cannot open it. Hashtags, the caps, the permission to tag and every other audience are unchanged. The recorded search answers (src/test/fixtures/searchPlatformGolden.json) ask one column more in the two reads of the searcher's trips for the people somebody may write to; what that case answers, and the other 40 cases, are the same. No Discovery verdict moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -2123,7 +2124,7 @@
         "artifacts/api-server/src/routes/notifications.ts": "9003e1e12bc2b381d1cdaf6e1b55fb2e89af9ce7",
         "artifacts/api-server/src/services/notifications/NotificationService.ts": "0b728f35f1aa82e473c2cf64d9770600f6b67aa6",
         "artifacts/api-server/src/services/notifications/NotificationDigestService.ts": "fb61e07fbe0b41ae2c54140364d1fec7aeb40ee4",
-        "artifacts/api-server/src/routes/events.ts": "fd35e0647d89391eee4774b8e5298f22ab03c614",
+        "artifacts/api-server/src/routes/events.ts": "4237efc6ce0d920b5dd3d3754b91e25b54ea8917",
         "travel-buddy-standalone/src/features/telegraph/requests/CancelRequestButton.tsx": "f9c936422bb692e3f1516228bc50bcf85e94c897",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestButton.component.test.tsx": "686da5447355cdf427c739543c48a7ec615c2387",
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestBanner.component.test.tsx": "42f1a909caa4993d8476d5b4296ce3ab84917f21",
@@ -2279,7 +2280,8 @@
       "review20261225CompassRepairs": "The inventory of messaging counts one migration more, 4423, which adds two indexes to events and touches no messaging table. The list of files that do is the same. No rating moves.",
       "review20261225HighlightOwnerAccount": "services/telegraph/shareables.ts, two lines of the highlight card: an owner's account that cannot be read is unknown, and a closed one is not_found, so the card does not name it. routes/highlights.ts: a reply, like every other action, is refused while the owner is banned, suspended, deactivated or waiting for deletion; the six send gates behind it are unchanged. No cited line moved and no row changes.",
       "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. In the conversation the tab and the menu section keep their value PORTAVA and show the new name. The check of links also knows rumazi.com as an own address and reports an imitation of it, as it did for the old address. In the shared-content drawer one tab reads RUMAZI while its value and its test label stay PORTAVA, as the API names it. No verdict moves.",
-      "review20261225StoryMemoryOwnerAndFile": "lib/mediaAccess.ts: the file of a message is decided as before; only stories and memories, and a post whose photo is also in a memory, are decided by the rule of their own page. mediaAccess.test.ts: its stand-in counts the rows of a trip, as the database does, and its public story has an end, as every story has. A reply or a reaction to a story, and the card of a memory in a chat, are refused while the owner is banned, suspended, deactivated or waiting for deletion. No send gate, no cited line and no row changes."
+      "review20261225StoryMemoryOwnerAndFile": "lib/mediaAccess.ts: the file of a message is decided as before; only stories and memories, and a post whose photo is also in a memory, are decided by the rule of their own page. mediaAccess.test.ts: its stand-in counts the rows of a trip, as the database does, and its public story has an end, as every story has. A reply or a reaction to a story, and the card of a memory in a chat, are refused while the owner is banned, suspended, deactivated or waiting for deletion. No send gate, no cited line and no row changes.",
+      "review20261226TripRecordAudience": "routes/events.ts: an event for a trip takes an answer, a seat or a place in the queue only from who is on the trip now; the restored record of an ended trip is no such place. The chat of an event is joined by the same rule as its page, which leaves such a record out too (lib/eventViewAccess.ts). No message, thread or command changes. No verdict moves."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -3368,6 +3370,7 @@
         "artifacts/api-server/src/test/mediaIndependentSources.test.ts",
         "artifacts/api-server/src/test/mediaPeopleLensPopulations.test.ts",
         "artifacts/api-server/src/lib/postLikersGate.ts",
+        "artifacts/api-server/src/lib/postVisibility.ts",
         "artifacts/api-server/src/routes/engagement.ts",
         "artifacts/api-server/src/test/engagementPostLikersReadGate.test.ts",
         "travel-buddy-standalone/src/components/ui/DisplayMediaImage.tsx",
@@ -3593,7 +3596,8 @@
         "artifacts/api-server/src/lib/media/storageAddressGuard.ts": "9fcc7806b936cfd71b8858e19588d02f5658287a",
         "artifacts/api-server/src/lib/media/purgePaths.ts": "6a894a13dc9ead6ff5f0fa44ee27dbed0b99e2f9",
         "artifacts/api-server/src/lib/media/objectRemoval.ts": "54c22514d7514cfbf3046595fe8a8a297bac2ee4",
-        "artifacts/api-server/src/services/tagging/TaggingService.ts": "395ad96b0a1ec527ab1d52b137e73b44f703d6cb",
+        "artifacts/api-server/src/services/tagging/TaggingService.ts": "f20e63e6ddbcbeefae2f2480bf7e0dc09beb4359",
+        "artifacts/api-server/src/lib/postVisibility.ts": "77eb9b20b40486a42c6b441d36846d5dfd2122af",
         "travel-buddy-standalone/src/components/media/__tests__/WatchStamp.webrender.test.tsx": "904b7605e115ba595c32ba3ee4baf1402bbf6f95",
         "travel-buddy-standalone/src/features/media/components/ForYouNowStrip.tsx": "6f9ab84d39414a739a53f4c0cb387d4cfde0a775",
         "artifacts/api-server/src/lib/hiddenGemState.ts": "4f386b631d0b5fcf0e1a62e199474ee1a5b89f42",
@@ -3801,7 +3805,8 @@
       "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. No verdict moves.",
       "review20261225StoryMemoryOwnerAndFile": "lib/mediaAccess.ts: the file of a story is opened by the rule of the story's page, the file of a memory by the rule of the memory's page, without a photo its owner has hidden. Moderation, blocks, the attachment of a post, messages, covers and generated pictures are decided as before; a post that was taken down or deleted still closes its photo. routes/stories.ts also asks for the owner's account, and a person who only holds the record of an ended trip is no crew. ownedFilesWorld.ts models the joined read of a photo with its memory. highlightFileAudience.test.ts: one expectation follows, a story for the circle opens for the circle. No cited line moved and no verdict changes.",
       "review20261225PassportMemoryFile": "lib/mediaAccess.ts: the file of a memory in the passport opens for the people the passport shows that memory to, asked only when no other object opens it: the owner's active memories, their choice for all of them, the audience of each one, friends only for a private profile, nobody for a closed account. The photo of a private passport memory stays closed, as the sweep's proof says. Every other object is decided as before. No cited line moved and no verdict changes.",
-      "review20261225MemoryVideoCovers": "app/destinations/[city].tsx: a memory whose file is a video shows the poster stored beside that video, with a play mark, or the marked grey tile without one; it handed the video file to an image before. The poster goes through the same signing as every other picture, so nobody sees more than before. The postcard list of this page, which the census names, is unchanged. No verdict moves."
+      "review20261225MemoryVideoCovers": "app/destinations/[city].tsx: a memory whose file is a video shows the poster stored beside that video, with a play mark, or the marked grey tile without one; it handed the video file to an image before. The poster goes through the same signing as every other picture, so nobody sees more than before. The postcard list of this page, which the census names, is unchanged. No verdict moves.",
+      "review20261226TripRecordAudience": "services/tagging/TaggingService.ts: a mention in a post for a trip's people is not announced to somebody who only has the restored record of the ended trip. The picture of such a post was closed to that person already (lib/mediaAccess.ts); now the post, its comments and the notice about it are closed as well. lib/postVisibility.ts changes one comment: the caller has to say whether the viewer is on the trip now. The decision itself is the same code. No media file, address or grade changes."
     },
     {
       "census": "census-sensing.md",
@@ -6831,7 +6836,7 @@
         "travel-buddy-standalone/src/platform/input-assistance/creation/duplicateDetection.ts": "d87a1715a6d7390d14fe6ff77d6b2923fcac7c5f",
         "artifacts/api-server/src/lib/countryCodes.ts": "82c5a2f82642cc15a187dcbde02bc5ca8a4b3883",
         "travel-buddy-standalone/src/platform/input-assistance/services/__tests__/localRecentsBlock.component.test.ts": "1a446c6fa1d10eec36f38910c440b189a211d280",
-        "artifacts/api-server/src/test/fixtures/searchPlatformGolden.json": "1654c81bc8b6ec654fb41f76559816ff12785e84"
+        "artifacts/api-server/src/test/fixtures/searchPlatformGolden.json": "753c7ed118de7c55ce20bdb2b4e38abb1cbfa13e"
       },
       "review20261216ChatSuggestions": "G320 still reports send results, regardless of AI availability. The picker uses authorized trip titles, and the composer supplies a confirmed message ID. No new free text collection. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217ClockAndWithdrawal": "The existing zone formatter map now bounds successful and unavailable zones together. Trip labels consume its parts without caching typed text, labels or instants. The message screen only forwards the status loading flag to the cancellation control. No change to suggestions, clipboard handling or user consent.",
@@ -6909,7 +6914,8 @@
       "review20261224PhoneFaults": "A refusal or a fault is told in plain words where a raw code or an English technical text could appear before; the server's own sentence for a person stays. This holds for the chat page, the search page and the form for a hidden gem. The choices of that form have names for a screen reader, and a button acts on the first touch while the keyboard is open. The suggestions, their actions, the fields and the telemetry are unchanged.",
       "review20261224CompassChoices": "The golden file only records the added or reordered preference reads; all response bodies and statuses are identical. No grade moves.",
       "review20261224PressedButtons": "Repairs from pressing every button of a built app, 2026-12-24, read file by file against this census. Field text stands in the middle of its box, found messages open where they stand, saving a message goes through one function, and submitting a gem says what is missing. Assistance, its kill switches and what is sent for it did not change.",
-      "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. No verdict moves."
+      "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. No verdict moves.",
+      "review20261226TripRecordAudience": "lib/inputAssistance/socialIdentity.ts offers as recipients the people of the trips somebody is on now: the restored record of an ended trip offers nobody, on either side. The recorded search answers (src/test/fixtures/searchPlatformGolden.json) ask one column more in the two reads of the searcher's trips; what that case answers, and the other 40 cases, are the same. No verdict moves."
     },
     {
       "review20261222RehearsalTests": "The event harness models a missing refund RPC and the waitlist fixture keeps the event in the future. These synthetic conditions do not verify the hosted routes or change the historical grade.",
@@ -7224,7 +7230,7 @@
         "travel-buddy-standalone/app/settings/index.tsx": "2f5f1eb7e915b09471feb151c1643783fc6078cb",
         "artifacts/api-server/src/lib/http.ts": "bf8c47913510ed64909c29168f15499fda3087db",
         "artifacts/api-server/src/test/helpers/failClosedSupabase.ts": "9495e965768ef6adbf3b613d220f78f861aa1e8c",
-        "artifacts/api-server/src/routes/events.ts": "fd35e0647d89391eee4774b8e5298f22ab03c614",
+        "artifacts/api-server/src/routes/events.ts": "4237efc6ce0d920b5dd3d3754b91e25b54ea8917",
         "artifacts/api-server/src/test/db/eventWaitlistSeatLock.db.test.ts": "3e2b396d417918dbfe67f7074d731d9f2544fd0d",
         "artifacts/api-server/src/test/eventFailedReads.test.ts": "4c55e732523af0196ffdb1d6b381513220c05570",
         "artifacts/api-server/src/test/eventsWaitlistAcceptAndHostSeat.test.ts": "a4704108011b9ae4d3a1b61da12858ac3e31c0d9",
@@ -7328,7 +7334,8 @@
       "review20261224TrailCreditGoesBack": "The screen for the state of an account says that an account is gone once its content is, and offers only to sign out. Before, it said that the account could not be verified. It shows the app to nobody whom it did not show it to before. No rule of trust changed and no grade moves.",
       "review20261225CompassSettings": "Join of the Compass settings with the version before it. routes/events.ts: the lists read what is not over in the order the index gives and sort what is found by the same start and id as before; who may see an event is asked unchanged. From the other side stay the zone of the event's place and the failed deletions that are told now. No rating rests on the order of the read.",
       "review20261225CompassRepairs": "routes/compass.ts: saving a hidden kind or topic also answers which of them were hidden before, from the row that is read anyway. No other request, right or rating changes.",
-      "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. The usernames rumazi and rumazi_official are reserved beside the two old ones, so nobody can pose as the official account. No verdict moves."
+      "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. The usernames rumazi and rumazi_official are reserved beside the two old ones, so nobody can pose as the official account. No verdict moves.",
+      "review20261226TripRecordAudience": "routes/events.ts: an event for a trip takes an answer, a seat or a place in the queue only from who is on the trip now; the restored record of an ended trip is no such place. The trust, age and verification gates of an event, and what they read, are unchanged. No verdict moves."
     },
     {
       "census": "census-wall.md",
