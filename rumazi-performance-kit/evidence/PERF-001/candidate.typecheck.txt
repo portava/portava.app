@@ -1,0 +1,3 @@
+# npx tsc -p tsconfig.json --noEmit (product sources; src/test is excluded by this config); exit=0
+# the new test file, compiled with tsconfig.test.json settings over this one file: exit=0, 0 diagnostics
+# pnpm run -s typecheck:tests: exit=0 but reports '0 diagnostics across 0 files' here, so it checks nothing in this setup

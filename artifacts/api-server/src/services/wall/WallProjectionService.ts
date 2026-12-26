@@ -563,8 +563,8 @@ export async function attachContextThreads(
     // PERF-001: a saturated window can carry no thread whatever is gathered —
     // selectContextThread folds windowSaturated into every candidate's
     // visualOverload and the §9 gate then refuses all of them — and gathering
-    // only reads (up to four round trips per item). So the reads are not
-    // issued, and the item is pushed exactly as the refused gather left it.
+    // only reads (four or more per item, in one to three round trips). So they
+    // are not issued; the item is pushed exactly as the refused gather left it.
     // wallContextThreadSaturation.test.ts holds this loop to an oracle that
     // gathers for every item, and pins the selector invariant it relies on.
     if (windowSaturated) {

@@ -1,0 +1,23 @@
+# candidate: working tree identical to commit f79f234e18 (run started on d29bc5e742 + the uncommitted change, committed unchanged afterwards)
+# started 2026-12-26T15:00:08Z, host load average at start 10.3 / 14.5 / 17.4, rising above 70 during the run
+# cmd: the api-server package.json "test" script, run directly from artifacts/api-server
+#      (SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy node --import tsx/esm --test <2,468 files>)
+# raw output is 19 MB and is not committed; the runner's own summary follows.
+
+ℹ tests 53294
+ℹ suites 10691
+ℹ pass 53294
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 797414.443417
+exit=0
+
+# top-level failure lines in the raw output: 0
+
+# this experiment's suites, as they ran inside the full list:
+✔ attachContextThreads — skipping a saturated window does not change the page (44.658708ms)
+✔ selectContextThread — a saturated window yields no thread, whatever the candidates (0.386333ms)
+✔ attachContextThreads — reads are issued for open windows only (1.057584ms)
+✔ Wall route — discovery insertion + context threads (99.046542ms)
