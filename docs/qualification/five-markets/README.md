@@ -12,7 +12,7 @@ The requirements come from the owner's planning brief "Payments and Data Protect
 | --- | --- |
 | Implemented | The code is written and switched off. Database changes are proposals without a number. They are installed nowhere. |
 | Tested | Proven on a separate local database with invented data, and the test fails when the rule is taken out. |
-| Independently verified | A second reviewer, who did not write the code and was not told what to expect, tried to break it. It found more than twenty groups of faults in the first version and proved most of them. They were repaired, and each repair has a test. **The repaired version was not reviewed a second time.** The reviewer was a program and no person, and it says nothing about the law. |
+| Independently verified | A second reviewer, who did not write the code and was not told what to expect, tried to break it. It looked twice. The first time it found 22 groups of faults and proved most of them. After the repairs it tried all of them again: 17 were closed, 5 partly, and it found 8 new ones. Those were repaired as well, and every repair has a test. **The last repairs were not reviewed again.** The reviewer was a program and no person, and it says nothing about the law. |
 | Awaiting legal approval | A lawyer has to confirm it. How many points are open is counted in the table. |
 | Awaiting provider approval | The payment provider has to confirm it in writing. |
 | Blocked | It cannot be done from here: it needs an authority, a contract, staff or the real database. |
@@ -20,7 +20,7 @@ The requirements come from the owner's planning brief "Payments and Data Protect
 
 ## The twelve questions in the five countries
 
-Each field: how far the code is, and then who still has to confirm something. **I** implemented, **T** tested, **V** independently verified, **v** reviewed once, with faults that were repaired afterwards. A small **i** or **t**: only in part (the notes say what is missing). **L** lawyer, **P** payment provider, **B** blocked by an authority or by our own team, each with the number of open points.
+Each field: how far the code is, and then who still has to confirm something. **I** implemented, **T** tested, **V** independently verified, **v** reviewed twice, with faults that were repaired afterwards. A small **i** or **t**: only in part (the notes say what is missing). **L** lawyer, **P** payment provider, **B** blocked by an authority or by our own team, each with the number of open points.
 
 <!-- BEGIN OPEN TABLE -->
 | Question | United States | Vietnam | Japan | Philippines | Thailand |
@@ -60,7 +60,7 @@ Open: whether this is allowed at all, in each country on its own ground. Vietnam
 
 ### 2. How long a ban may be matched
 
-90 days for spam, one year for repeated harm, two years for severe harm, counted from the decision. The database allows no longer period and no later start, also not when the account is deleted. A second person confirms each case with a written note, and somebody else than who proposed it looks again every six months. What once turned out to be wrong is not matched a second time. Every other ban that is in force is shown to the team for a new look after six months as well, matched or not. When a ban is lifted, an appeal is accepted or somebody was mistaken, the codes, the match and every restriction from it are gone in the same step, and not one minute later.
+90 days for spam, one year for repeated harm, two years for severe harm, counted from the decision. The database allows no longer period and no later start, also not when the account is deleted. A second person confirms each case with a written note, and somebody else than who proposed it looks again every six months. What once turned out to be wrong is not matched a second time. Every other ban that is in force is shown to the team for a new look after six months as well, matched or not. When a ban is lifted, an appeal is accepted or somebody was mistaken, the codes, the match and every restriction from it are gone in the same step, and not one minute later. An appeal that is still open pauses the matching.
 
 **For the owner to decide:** the brief says that every ban gets an end date. Here the matching ends by itself. The ban on the account itself does not, because letting somebody back in by a timer after severe harm is not a decision for a program.
 
@@ -68,7 +68,7 @@ Open: these periods stand in no law. The brief calls them a pilot. Whether they 
 
 ### 3. No automatic lower score
 
-The automatic scores of 40, 25 and 10 and the 90-day limit are taken out. Everybody starts at 50. A match changes no score, no ranking and no right. A person of the team decides, and needs corroboration and the earlier ruling. Before that the person is asked in the app and has 72 hours to answer, unless it is urgent. The database checks that they were asked: nobody can only tick a box for it.
+The automatic scores of 40, 25 and 10 and the 90-day limit are taken out. Everybody starts at 50. A match changes no score, no ranking and no right. A person of the team decides, and needs corroboration and the earlier ruling. Before that the person is asked in the app and has 72 hours to answer, unless it is urgent. The database checks that they were asked: nobody can only tick a box for it, and nobody can restrict somebody with an open match without naming it. What was lifted on a second look is not decided again for 30 days, except when it is urgent.
 
 This replaces what the owner decided on 25 December. Open: the rules on automated decisions of California (from 2027), Vietnam and the Philippines. The app makes no such decision, but a lawyer has to agree.
 
@@ -98,13 +98,13 @@ Unverified: the numbers of years were only compared with search results, because
 
 ### 8. Tax identity and forms
 
-The tax number of a Buddy is stored sealed, apart from the profile, tied to this Buddy and country, never comes back in an answer, and is closed to daily work after the last payment. There is no screen for it, because the provider may have to ask for it instead. The federal threshold of form 1099-K is over $20,000 **and** over 200 payments. Before somebody can be booked, a person has checked every service they offer in that country. In Thailand guiding is for Thai nationals, and in Vietnam it needs the guide card. There every service counts as guiding until an adviser has said otherwise, whatever it is called. A country is closed however it was typed: "th" is Thailand too.
+The tax number of a Buddy is stored sealed, apart from the profile, tied to this Buddy and country, never comes back in an answer, and is closed to daily work after the last payment. A corrected record keeps the earlier one, because a filed form rests on it. There is no screen for it, because the provider may have to ask for it instead. The federal threshold of form 1099-K is over $20,000 **and** over 200 payments. Before somebody can be booked, a person has checked every service they offer in that country. In Thailand guiding is for Thai nationals, and in Vietnam it needs the guide card. There every service counts as guiding until an adviser has said otherwise, whatever it is called. A country is closed however it was typed: "th" is Thailand too.
 
 Open: everything about the provider. No proposal was asked for and nothing is signed. The payout routes (ACH, NAPAS, Zengin, InstaPay and PESONet, PromptPay) are written down as facts to be confirmed. No code sends money through them.
 
 ### 9. Reports, alerts and messages
 
-30 days after a report was dismissed its words, places and pictures go, and after 180 days the decision goes, unless there is an appeal, a legal hold, a child safety check, or evidence with a later day of its own. This counts for both lists of reports. A legal hold names single records, a reason, an owner and an end, and is looked at every 90 days. It copies the records with their files, so the account can go on and also be deleted. It can never hold a whole account. Letting go needs two people, and nobody decides about records that are about themselves. Only people on a list can read a copy, and every reading is written down. What ends or is taken out is also written into the log of the server. After a backup was restored, these lines take it out again and end what was wrong again.
+30 days after a report was dismissed its words, places and pictures go, and after 180 days the decision goes, unless there is an appeal, a legal hold, a child safety check, or evidence with a later day of its own. This counts for both lists of reports. A legal hold names single records, a reason, an owner and an end, and is looked at every 90 days. It copies the records with their files, so the account can go on and also be deleted. What is held by a child safety check is never copied. It can never hold a whole account. Letting go needs two people, and nobody decides about records that are about themselves. Only people on a list can read a copy, and every reading is written down. What ends or is taken out is also written into the log of the server. After a backup was restored, a script (`replayAfterRestore.ts`) reads these lines, takes it out again and ends what was wrong again.
 
 Not built: the system logs that Vietnam, Thailand and the Philippines may require (sign-in, IP address, port). The rules for them are there, but the app does not write such logs, and starting to collect them is a decision for a lawyer. Not connected: the deletion at outside companies. Not checked: how long the log of the server and the backups really live.
 
@@ -126,10 +126,10 @@ In every table in which somebody decides about money, the database writes down w
 
 | What | Result |
 | --- | --- |
-| Five new files of database tests on a separate local database, everybody in them invented | 118 of 118 pass |
+| Five new files of database tests on a separate local database, everybody in them invented | 126 of 126 pass |
 | The whole list of server unit tests | <!-- SUITE --> |
-| The new and changed app screens | 28 of 28 pass |
-| Deliberate breakages: one rule taken out at a time, 163 times | 162 noticed by a test, 1 stopped by a second lock |
+| The new app screens | 28 of 28 pass |
+| Deliberate breakages: one rule taken out at a time, 186 times | each one noticed by a test |
 | Each country on its own | matching, notice, requests, child safety duties, bookings: all five, one by one |
 
 Not tested, and not possible from here:
