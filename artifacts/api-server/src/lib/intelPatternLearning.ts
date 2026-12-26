@@ -78,7 +78,7 @@ export interface DerivedPattern {
   patternKind: PatternKind;
   timeBand: string;    // 'hour_HH'
   dow: number;         // 0..6, UTC
-  valueJson: unknown;  // the modal/typical value
+  valueJson: unknown;  // the typical value: what most people reported last
   cohortSize: number;  // the kind's cohortMetric count (what the DB CHECK re-verifies)
   distinctContributors: number;
   distinctDates: number;
@@ -121,7 +121,8 @@ interface Bucket {
   actorDatePairs: Set<string>;      // independent qualifying visits
   actors: Set<string>;
   dates: Set<string>;
-  valueCounts: Map<string, { count: number; value: unknown }>;
+  lastWord: Map<string, { at: number; vk: string }>; // the value each person reported last
+  values: Map<string, unknown>;
 }
 
 const zk = (z: string | null | undefined): string => z ?? "";
@@ -157,16 +158,18 @@ export function derivePatterns(
       b = {
         subjectId: o.subjectId, zoneId: o.zoneId ?? null, claimType: o.claimType,
         hour: hd.hour, dow: hd.dow, reports: 0,
-        actorDatePairs: new Set(), actors: new Set(), dates: new Set(), valueCounts: new Map(),
+        actorDatePairs: new Set(), actors: new Set(), dates: new Set(), lastWord: new Map(), values: new Map(),
       };
       buckets.set(key, b);
     }
     b.reports += 1;
-    if (o.actorId) { b.actors.add(o.actorId); b.actorDatePairs.add(`${o.actorId}|${dk}`); }
     b.dates.add(dk);
     const vk = stableValueKey(o.value);
-    const vc = b.valueCounts.get(vk);
-    if (vc) vc.count += 1; else b.valueCounts.set(vk, { count: 1, value: o.value });
+    b.values.set(vk, o.value);
+    if (!o.actorId) continue; // nobody's word
+    b.actors.add(o.actorId); b.actorDatePairs.add(`${o.actorId}|${dk}`);
+    const last = b.lastWord.get(o.actorId);
+    if (!last || t > last.at || (t === last.at && vk < last.vk)) b.lastWord.set(o.actorId, { at: t, vk });
   }
 
   const out: DerivedPattern[] = [];
@@ -184,16 +187,20 @@ export function derivePatterns(
     if (min.minDates > 0 && distinctDates < min.minDates) continue;
     if (min.minContributors > 0 && distinctContributors < min.minContributors) continue;
 
-    // Modal (typical) value — deterministic tie-break by value key for replayability.
-    let best: { count: number; value: unknown; vk: string } | null = null;
-    for (const [vk, { count, value }] of b.valueCounts) {
-      if (!best || count > best.count || (count === best.count && vk < best.vk)) best = { count, value, vk };
+    // Typical value: one vote per person, for what they reported last, as in the live
+    // path (lib/intelProjectionAggregator) — somebody who comes every week does not
+    // outvote the others. Deterministic tie-break by value key for replayability.
+    const votes = new Map<string, number>();
+    for (const { vk } of b.lastWord.values()) votes.set(vk, (votes.get(vk) ?? 0) + 1);
+    let best: { count: number; vk: string } | null = null;
+    for (const [vk, count] of votes) {
+      if (!best || count > best.count || (count === best.count && vk < best.vk)) best = { count, vk };
     }
     if (!best) continue;
 
-    // Conservative confidence: how dominant the modal value is, damped by how far
-    // past the minimum the cohort reached. Bounded [0,1]; never overstated.
-    const dominance = best.count / (cohortSize > 0 ? Math.max(cohortSize, b.reports) : 1);
+    // Conservative confidence: the share of people behind the typical value, damped by
+    // how far past the minimum the cohort reached. Bounded [0,1]; never overstated.
+    const dominance = best.count / distinctContributors;
     const depth = Math.min(1, cohortSize / (min.minCohort * 2));
     const confidence = Math.max(0, Math.min(1, dominance * depth));
 
@@ -204,7 +211,7 @@ export function derivePatterns(
       patternKind: kind,
       timeBand: `hour_${String(b.hour).padStart(2, "0")}`,
       dow: b.dow,
-      valueJson: best.value,
+      valueJson: b.values.get(best.vk),
       cohortSize,
       distinctContributors,
       distinctDates,
@@ -438,6 +445,17 @@ export function patternWindowPassed(row: { computed_at?: unknown; window_days?: 
   const computedMs = Date.parse(String(row.computed_at));
   const windowDays = typeof row.window_days === "number" ? row.window_days : 0;
   return !(computedMs + windowDays * 24 * 60 * 60 * 1000 > nowMs);
+}
+
+/**
+ * The confidence a reader may return: rounded down to a step of 0.05. Unrounded it
+ * is a fraction like 11/17, which gives away how many people there are, and that is
+ * what the coarse cohort bucket beside it is there to hide. The steps meet every
+ * floor of CONFIDENCE_BAND_FLOOR, so the band is the same as before rounding.
+ */
+export function publishedConfidence(stored: unknown): number | null {
+  if (typeof stored !== "number" || !Number.isFinite(stored)) return null;
+  return Math.floor(stored * 20) / 20;
 }
 
 /** Scope keys (subject|zone|family) of derived patterns — for `deriveInvalidations`. */

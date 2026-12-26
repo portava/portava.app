@@ -49,7 +49,7 @@ import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { liveClaimReadFailed, liveLabelsServable, resolvePlaceIntelState, sourceCountBucket } from "../lib/liveClaimRead.js";
 import { confidenceBand, mayCountAsConsensus, PRIVACY_THRESHOLD_V1 } from "../lib/intelContracts.js";
-import { meetsKAnonymity } from "../lib/kAnonymity.js"; import { patternWindowPassed } from "../lib/intelPatternLearning.js";
+import { meetsKAnonymity } from "../lib/kAnonymity.js"; import { patternWindowPassed, publishedConfidence } from "../lib/intelPatternLearning.js";
 import { truthOfEnvelope, truthOfEnvelopes } from "../lib/liveEnvelopeTruth.js";
 import { computeNeighborhoodPulse, type PulseSnapshotInput } from "../lib/intelPulse.js";
 import { shouldPrompt, PROMPT_THROTTLE_WINDOW_MS, type RecentObservation } from "../lib/intelThrottle.js";
@@ -227,7 +227,7 @@ router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res)
 
   const { data, error } = await sc
     .from("intel_historical_patterns")
-    .select("id, zone_id, claim_family, pattern_kind, time_band, dow, value_json, confidence, cohort_size, distinct_contributors, window_days, is_invalidation, computed_at, source_label")
+    .select("id, zone_id, claim_family, pattern_kind, time_band, dow, value_json, confidence, distinct_contributors, window_days, is_invalidation, computed_at, source_label")
     .eq("subject_id", subjectId)
     .order("computed_at", { ascending: false })
     .limit(MAX_PATTERNS);
@@ -256,7 +256,7 @@ router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res)
     // withheld row would still tell the caller that somebody comes here regularly.
     const cms = Date.parse(String(row.computed_at));
     if (!Number.isNaN(cms) && cms > maxComputedMs) maxComputedMs = cms;
-    const confidence = typeof row.confidence === "number" ? row.confidence : null;
+    const confidence = publishedConfidence(row.confidence);
     patterns.push({
       claim_family: row.claim_family,
       pattern_kind: row.pattern_kind,
@@ -266,9 +266,9 @@ router.get("/v1/experiences/:id/typical-patterns", asyncHandler(async (req, res)
       confidence,
       band: confidenceBand(confidence),
       // A pattern is a many-contributor aggregate (consensus-eligible), so a coarse
-      // cohort bucket is honest; the exact count stays withheld.
+      // bucket of its PEOPLE is honest; the exact count stays withheld.
       cohort_bucket: mayCountAsConsensus("historical_pattern")
-        ? sourceCountBucket(typeof row.cohort_size === "number" ? row.cohort_size : 0)
+        ? sourceCountBucket(distinctContributors)
         : null,
       source_label: "historical_pattern",
     });
