@@ -131,7 +131,7 @@ async function memoriesOfFile(
 async function memoryOpens(sc: SupabaseClient, owner: string, viewerId: string, urlForms: string[], where: Record<string, unknown>): Promise<boolean> {
   try {
     const items = await memoriesOfFile(sc, owner, urlForms, ["published"], where);
-    if (items.length === 0) return false;
+    if (items.length === 0) return await passportMemoryOpens(sc, owner, viewerId, urlForms, where);
     const hidden = await hiddenItemKeys(sc, items.map((item) => item.memory_id));
     if (!hidden.ok) { noteLookupFailure("hidden memory photos", hidden.detail, where); return false; }
     const account = await askOwners(sc, viewerId, [owner], undefined, "memory photo");
@@ -139,7 +139,7 @@ async function memoryOpens(sc: SupabaseClient, owner: string, viewerId: string, 
       if (hidden.keys.has(itemKey(item.memory_id, item.position))) continue;
       if (await canReadMemory(sc, item.memories, viewerId, "single", undefined, undefined, account)) return true;
     }
-    return false;
+    return await passportMemoryOpens(sc, owner, viewerId, urlForms, where);
   } catch (err) { noteLookupFailure("memory photos", err, where); return false; }
 }
 
@@ -300,7 +300,7 @@ async function ownerDeletedThisStory(
     // Inside the disclosed recovery window the owner keeps their bytes: the
     // archive's Deleted tab shows them what they are about to restore. Once it closes they do not, whether or
     // not the hourly job has reached the row — unless the photo is still theirs as a highlight or in a memory, which stays.
-    return !retentionDatesFor(story, resolveStoryRetentionConfig()).recoverable && !(await ownerKeepsHighlight(sc, viewerId, urlForms, { bucket, path })) && (await memoriesOfFile(sc, viewerId, urlForms, OWN_MEMORY_STATES, { bucket, path })).length === 0;
+    return !retentionDatesFor(story, resolveStoryRetentionConfig()).recoverable && !(await ownerKeepsHighlight(sc, viewerId, urlForms, { bucket, path })) && (await memoriesOfFile(sc, viewerId, urlForms, OWN_MEMORY_STATES, { bucket, path })).length === 0 && (await passportMemoriesOfFile(sc, viewerId, urlForms, { bucket, path })).length === 0;
   } catch (err) {
     noteLookupFailure("owner deleted-story", err, { bucket, path });
     return true;
@@ -1285,3 +1285,24 @@ const postStands = (post: any): boolean => postVisible({ ...post, visibility: "p
 const OWN_MEMORY_STATES = ["draft", "published", "archived"];
 
 import { isHighlightActive, type HighlightRecord } from "./highlightPermissions.js";
+
+/** The file owner's memories in the passport (`passport_memories`, one photo each) that show this file. None when they cannot be read. */
+async function passportMemoriesOfFile(sc: SupabaseClient, owner: string, urlForms: string[], where: Record<string, unknown>) {
+  const { data, error } = await sc
+    .from("passport_memories")
+    .select("status, visibility")
+    .eq("user_id", owner).eq("status", "active").in("photo_url", urlForms)
+    .limit(MEMORY_ITEM_CAP);
+  noteLookupFailure("passport memory photos", error, where);
+  return error ? [] : ((data ?? []) as Array<Pick<MemoryRow, "status" | "visibility">>);
+}
+
+/** Whether the file owner's passport shows this file to `viewerId` with one of its memories, by the passport's own rule. Imported late for the reason above. */
+async function passportMemoryOpens(sc: SupabaseClient, owner: string, viewerId: string, urlForms: string[], where: Record<string, unknown>): Promise<boolean> {
+  const memories = await passportMemoriesOfFile(sc, owner, urlForms, where);
+  if (memories.length === 0) return false;
+  const { passportShowsMemory } = await import("../services/passport/PassportProjectionService.js");
+  return passportShowsMemory(sc, owner, viewerId, memories);
+}
+
+import type { MemoryRow } from "../services/passport/PassportPrivacyGuard.js";

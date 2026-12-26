@@ -453,3 +453,114 @@ describe("a read that fails", () => {
     assert.deepEqual(await whoOpens(), ["owner"], "the photos themselves");
   });
 });
+
+describe("the file of a memory in the passport has the audience of the passport", () => {
+  const VIDEO = `${OWNER}/1766700000000.mov`;
+  const entry = (over: Row = {}): Row => ({
+    id: randomUUID(), user_id: OWNER, status: "active", title: "Evening", description: null, country: null, city: "Cebu", neighborhood: null, category: "city",
+    visibility: "public", verification_level: "self", source_type: null, source_id: null, photo_url: FILE, media_type: "image", plan_id: null, trip_id: null,
+    place_id: null, suggestion_reason: null, earned_at: inHours(-2), created_at: inHours(-2), ...over,
+  });
+  const inPassport = (...entries: Row[]) => { w.tables.passport_memories = entries; };
+  /** Who finds this photo in the owner's passport. */
+  const whoSeesEntry = (file = FILE) => filter(async (who) => {
+    const passport = await buildPassportProjection(w.client, OWNER, PEOPLE[who]);
+    return passport!.memories.some((m) => m.photoUrl === file);
+  });
+  const ownersProfile = () => w.tables.profiles!.find((p) => p.id === OWNER)!;
+  beforeEach(() => { w.tables.user_friendships = [{ user_a: OWNER, user_b: PEOPLE.friend }]; }); // what the passport calls the circle
+
+  const AUDIENCES: Record<string, Person[]> = {
+    public: NOT_BLOCKED,
+    circle_only: ["owner", "friend"],
+    trip_crew: ["owner", "onTrip", "onlyTheTripsRecord"], // the passport counts the record of a trip as the trip
+    private: ["owner"],
+  };
+  for (const [visibility, people] of Object.entries(AUDIENCES)) {
+    it(`${visibility}: ${people === NOT_BLOCKED ? "everybody who is not blocked" : people.join(", ")}`, async () => {
+      inPassport(entry({ visibility }));
+      assert.deepEqual(await whoSeesEntry(), people, "the passport");
+      assert.deepEqual(await whoOpens(), people, "the file");
+      inPassport(entry({ visibility, photo_url: publicUrlFor("post-media", PATH) }));
+      assert.deepEqual(await whoOpens(), people, "the full address is the same photo");
+    });
+  }
+
+  it("a video and its poster picture have the same audience", async () => {
+    inPassport(entry({ visibility: "circle_only", photo_url: `post-media/${VIDEO}`, media_type: "video" }));
+    assert.deepEqual(await whoSeesEntry(`post-media/${VIDEO}`), ["owner", "friend"]);
+    assert.deepEqual(await whoOpens(VIDEO), ["owner", "friend"]);
+    assert.deepEqual(await whoOpens(`${VIDEO}.poster.jpg`), ["owner", "friend"]);
+  });
+
+  it("the owner's choice for all memories counts for the file as well", async () => {
+    inPassport(entry());
+    for (const [memories_visible, people] of Object.entries({ private: ["owner"], friends_only: ["owner", "friend", "onTrip", "onlyTheTripsRecord"], public: NOT_BLOCKED })) {
+      w.tables.passport_visibility_preferences = [{ user_id: OWNER, stamps_visible: "public", memories_visible }];
+      assert.deepEqual(await whoSeesEntry(), people, `${memories_visible}: the passport`);
+      assert.deepEqual(await whoOpens(), people, `${memories_visible}: the file`);
+    }
+  });
+
+  it("a suggestion, one that was turned down and one without this photo open nothing", async () => {
+    for (const over of [{ status: "suggested" }, { status: "dismissed" }, { photo_url: null }, { photo_url: `post-media/${OWNER}/morning.jpg` }]) {
+      inPassport(entry(over));
+      assert.deepEqual(await whoOpens(), ["owner"], JSON.stringify(over));
+    }
+  });
+
+  it("another person's passport with this file opens nothing", async () => {
+    inPassport(entry({ user_id: PEOPLE.follower }));
+    assert.deepEqual(await whoOpens(), ["owner"]);
+  });
+
+  it("a private profile keeps it to friends, a closed account to the owner", async () => {
+    inPassport(entry());
+    ownersProfile().is_private = true;
+    assert.deepEqual(await whoOpens(), ["owner", "friend"]);
+    ownersProfile().is_private = false;
+    ownersProfile().passport_visibility = "followers_only";
+    assert.deepEqual(await whoOpens(), NOT_BLOCKED.filter((who) => who !== "stranger"), "a profile for followers");
+    ownersProfile().passport_visibility = "public";
+    for (const state of ["banned", "suspended", "deactivated", "deleted"]) {
+      w.tables.user_account_states = [{ user_id: OWNER, state, expires_at: null }];
+      assert.deepEqual(await whoOpens(), ["owner"], state);
+    }
+    w.tables.user_account_states = [{ user_id: OWNER, state: "banned", expires_at: inHours(-1) }];
+    assert.deepEqual(await whoOpens(), NOT_BLOCKED, "a ban that is over");
+  });
+
+  it("a read that fails opens nothing", async () => {
+    inPassport(entry({ visibility: "circle_only" }));
+    assert.deepEqual(await whoOpens(), ["owner", "friend"], "control");
+    for (const table of ["passport_memories", "passport_visibility_preferences", "user_friendships", "profiles", "user_account_states"]) {
+      w.readErrors[table] = { code: "57014", message: "statement timeout" };
+      assert.deepEqual(await filter((who) => authorizeMediaAccess(w.client, PEOPLE[who], "post-media", PATH)), ["owner"], table);
+      delete w.readErrors[table];
+    }
+  });
+
+  it("a memory with items and one in the passport each open the photo for their own people", async () => {
+    remember(memory({ visibility: "circle_only" }));
+    inPassport(entry({ visibility: "circle_only" }));
+    assert.deepEqual(await whoOpens(), ["owner", "friend", "inCircle"]);
+  });
+
+  it("the owner keeps the photo of a story deleted long ago while their passport has it", async () => {
+    w.tables.stories = [story({ state: "deleted", deleted_at: inHours(-24 * 400), expires_at: inHours(-24 * 401) })];
+    assert.deepEqual(await whoOpens(), [], "control");
+    inPassport(entry({ visibility: "private" }));
+    assert.deepEqual(await whoOpens(), ["owner"]);
+    inPassport(entry({ status: "dismissed" }));
+    assert.deepEqual(await whoOpens(), [], "one they turned down keeps nothing");
+  });
+
+  it("a story that is over leaves the photo to the passport, and sets no end to it", async () => {
+    w.tables.stories = [story({ state: "expired", expires_at: inHours(-1) })];
+    inPassport(entry({ visibility: "circle_only" }));
+    assert.deepEqual(await whoOpens(), ["owner", "friend"]);
+    assert.equal(await mediaAccessDeadline(w.client, PEOPLE.friend, "post-media", PATH), null);
+  });
+});
+
+import { buildPassportProjection } from "../services/passport/PassportProjectionService.js";
