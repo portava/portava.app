@@ -5328,6 +5328,10 @@
         "artifacts/api-server/src/test/db/proposals/voice_upload_notes.rollback.sql",
         "artifacts/api-server/src/test/db/voiceUploadNotes.db.test.ts",
         "artifacts/api-server/src/test/db/eventListsLookup.db.test.ts",
+        "artifacts/api-server/src/test/db/intelPromotionWeeklyIds.db.test.ts",
+        "artifacts/api-server/src/test/db/proposals/intel_promotion_weekly_ids.sql",
+        "artifacts/api-server/src/test/db/proposals/intel_promotion_weekly_ids.rollback.sql",
+        "artifacts/api-server/src/test/db/proposals/intel_promotion_weekly_ids.report.sql",
         "db/rollback/2026-12-25-4423-event-lists-lookup-rollback.sql",
         "artifacts/api-server/src/migrations/4423_event_lists_lookup.sql",
         "artifacts/api-server/src/lib/intelContracts.ts"
@@ -5856,6 +5860,10 @@
         "artifacts/api-server/src/test/db/proposals/voice_upload_notes.rollback.sql": "d0f313173967ba6a08ac865da6ffd170b7396b2e",
         "artifacts/api-server/src/test/db/voiceUploadNotes.db.test.ts": "d43d0402f0d26d686dadb06e034b448c5992ba1c",
         "artifacts/api-server/src/test/db/eventListsLookup.db.test.ts": "df07c7ef9bb551734827bd392a8ef003859362d6",
+        "artifacts/api-server/src/test/db/intelPromotionWeeklyIds.db.test.ts": "24887ad52a296ef57b7d9ed8cdf3235db6c399c3",
+        "artifacts/api-server/src/test/db/proposals/intel_promotion_weekly_ids.sql": "0afca945f9ebd5da80cd566e6456065742f74a17",
+        "artifacts/api-server/src/test/db/proposals/intel_promotion_weekly_ids.rollback.sql": "679b8cf3a8ec8e9697eb4e01a3e25179d2b4d755",
+        "artifacts/api-server/src/test/db/proposals/intel_promotion_weekly_ids.report.sql": "f77ff10da48917f6411ebef9a3684635e397f288",
         "db/rollback/2026-12-25-4423-event-lists-lookup-rollback.sql": "87c4b1880bace1ac6cb0c0a1eff5f7de2dbe0331",
         "artifacts/api-server/src/migrations/4423_event_lists_lookup.sql": "7acdfe4ce8680aede3093e33bc49487cfc272357",
         "artifacts/api-server/src/lib/intelContracts.ts": "f7bb77241e3e7e3bc205eb7f0a5367ead5c223bc"
@@ -6054,7 +6062,8 @@
       "review20261225CompassSettings": "Join of the Compass settings with the version before it. src/services/compass.ts: a place and an event of an answer may carry what their card offers to hide, and the zone of the event's place from the other side stays. Both are optional fields of a type; no request and no session rule changed.",
       "review20261225CompassRepairs": "routes/compass.ts: saving a hidden kind or topic also answers which of them were hidden before, from the row that is read anyway. The app's Undo then leaves an older choice alone. The two indexes for the lists of events have the number 4423; their test reads them from there and is otherwise the same. No other request, right or rating changes.",
       "review20261224Overlaps": "A plan is compared with what is on each day that it runs into, and not only with what is on its first day, so the timeline and the plan also mark the overlap of a plan that began the day before. A stay is compared on its first day only, as going out during a stay is no conflict; so is what may be a journey but lasts two days or longer, a hired car for example. Two plans that share several days are compared once and are one conflict. A layover keeps its own rule and meets each plan once. What a time means, and whether it is known exactly, is unchanged. No verdict moves.",
-      "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. No verdict moves."
+      "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. No verdict moves.",
+      "review20261226IntelPromotion": "Four new files under src/test/db, which this census counts as a folder: a prepared change of the database that has no number and is applied nowhere, its way back, a query that only reads, and their suite. The change replaces one function, system_promote_admissible_intel_claims, which turns reports about places into claims. No Trips table, command, route, projection or policy is read or written by it, and the suite works on its own copy of the database. No verdict moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
