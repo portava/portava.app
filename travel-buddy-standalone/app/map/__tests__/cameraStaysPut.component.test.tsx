@@ -14,6 +14,7 @@ import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { CameraRef } from '@maplibre/maplibre-react-native';
 import FullScreenMapScreen from '../index.tsx';
+import { WISH_LASTS_MS } from '../../../src/features/map/live/mapLivePosition.ts';
 import { point, type MapObject } from '../../../src/types/mapObjects.ts';
 import { mapObjectsToEntities } from '../../../src/types/mapTypes.ts';
 import { gemObject } from '../../../src/__fixtures__/mapEntities.ts';
@@ -42,12 +43,12 @@ jest.mock('@maplibre/maplibre-react-native', () => {
   };
 });
 
-const mockGps: { send?: (fix: unknown) => void } = {};
+const mockGps: { send?: (fix: unknown) => void; fail?: (reason: string) => void } = {};
 // NOTE: intentionally exhaustive — the phone's GPS.
 jest.mock('expo-location', () => ({
   Accuracy: { High: 4 },
   getForegroundPermissionsAsync: async () => ({ granted: true }),
-  watchPositionAsync: async (_: unknown, send: (fix: unknown) => void) => { mockGps.send = send; return { remove: () => {} }; },
+  watchPositionAsync: async (_: unknown, send: (fix: unknown) => void, fail: (reason: string) => void) => { mockGps.send = send; mockGps.fail = fail; return { remove: () => {} }; },
 }));
 
 jest.mock('expo-router', () => {
@@ -96,18 +97,22 @@ jest.mock('../../../src/services/livePulse', () => ({
   getLivePulseItems: jest.fn().mockResolvedValue({ ok: true, items: [] }),
 }));
 
-const mockPosition = { known: true };
+const mockPosition: { known: boolean; source: string; permission: string; asked: jest.Mock } = {
+  known: true, source: 'last_known', permission: 'granted', asked: jest.fn(),
+};
 const ME = { lat: 14.6, lng: 120.98 };
-// NOTE: intentional stub — a precise position of this device, which the screen may use.
+// NOTE: intentional stub — the position of this device: a precise one, or only the one saved before.
 jest.mock('../../../src/context/LocationContext', () => {
+  const R = require('react');
   const coords = { lat: 14.6, lng: 120.98 };
-  const value = (source: string) => ({
-    locationState: { coords, place: null, permissionStatus: 'granted', source },
-    resolvedLocation: { place: null, coords, source: 'gps', freshness: 'live' },
-    requireLocation: async () => {},
-  });
-  const known = value('gps'), old = value('last_known');
-  return { useLocationContext: () => (mockPosition.known ? known : old) };
+  return { useLocationContext: () => {
+    const source = mockPosition.known ? 'gps' : mockPosition.source;
+    return R.useMemo(() => ({
+      locationState: { coords, place: null, permissionStatus: mockPosition.permission, source },
+      resolvedLocation: { place: null, coords, source, freshness: 'live' },
+      requireLocation: async () => {}, refreshLocation: () => mockPosition.asked(),
+    }), [source, mockPosition.permission]);
+  } };
 });
 
 // NOTE: intentional stub — sheet reads AsyncStorage at import; not under test.
@@ -122,8 +127,8 @@ jest.mock('../../../src/components/map/LayersSheet', () => ({
 }));
 // NOTE: intentional stub — the bar draws nothing here, and hands over what a search found.
 jest.mock('../../../src/components/map/AskCompassBar', () => {
-  const bar: { found?: (results: unknown, query: string) => void } = {};
-  return { __bar: bar, AskCompassBar: ({ onResults }: { onResults: typeof bar.found }) => { bar.found = onResults; return null; } };
+  const bar: { found?: (results: unknown, query: string) => void; clear?: () => void } = {};
+  return { __bar: bar, AskCompassBar: ({ onResults, onClear }: { onResults: typeof bar.found; onClear: () => void }) => { bar.found = onResults; bar.clear = onClear; return null; } };
 });
 jest.mock('../../../src/context/FeatureFlagsContext', () => ({
   ...jest.requireActual('../../../src/context/FeatureFlagsContext'),
@@ -195,7 +200,8 @@ const settle = (lat: number, lng: number, userInteraction: boolean) => act(async
 });
 
 beforeEach(() => {
-  mockPosition.known = true;
+  Object.assign(mockPosition, { known: true, source: 'last_known', permission: 'granted' });
+  mockPosition.asked.mockReset().mockResolvedValue(undefined);
   jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask', 'setImmediate'] });
   mockLayers.current = {};
   mockParams.current = {};
@@ -348,5 +354,170 @@ describe('a kind of place is hidden among the results of a search', () => {
     await settle(ME.lat, ME.lng, false);
     await hide();
     expect(sentTo()).toEqual([]);
+  });
+});
+
+describe('leaving a search, searching on an empty map, and the zoom buttons', () => {
+  const bar = () => (jest.requireMock('../../../src/components/map/AskCompassBar') as { __bar: { found: (results: unknown, query: string) => void; clear: () => void } }).__bar;
+  const FOUND = [{ id: 'r1', type: 'event', title: 'Found', lat: 14.7, lng: 121.05 }];
+  const search = async () => {
+    await act(async () => { bar().found(FOUND, 'ramen'); });
+    await act(async () => { jest.advanceTimersByTime(1000); });
+  };
+
+  it('closing a search does not take the map from where a hand put it', async () => {
+    await open();
+    await search();
+    expect(sentTo().at(-1)).toEqual([121.05, 14.7]);
+    await settle(14.8, 121.2, true);
+    mockCamera.easeTo.mockClear();
+    await act(async () => { bar().clear(); });
+    expect(sentTo()).toEqual([]);
+  });
+
+  it('closing a search nobody touched leaves the map with what was found', async () => {
+    await open();
+    await settle(14.8, 121.2, true);
+    await search();
+    mockCamera.easeTo.mockClear();
+    await act(async () => { bar().clear(); });
+    expect(sentTo()).toEqual([]);
+  });
+
+  it('closing a search does not take the map from the person', async () => {
+    await open();
+    await search();
+    await fireEvent.press(screen.getByLabelText('Recenter map'));
+    await settle(ME.lat, ME.lng, false);
+    mockCamera.easeTo.mockClear();
+    await act(async () => { bar().clear(); });
+    await act(async () => { mockGps.send!({ coords: { latitude: 14.605, longitude: 120.985, accuracy: 5, speed: 1.4, heading: 45 } }); });
+    expect(sentTo()).toEqual([[120.985, 14.605]]);
+  });
+
+  it('a search goes to its first result also after a drag on a map that opened without pins', async () => {
+    pins();
+    await open();
+    await settle(14.8, 121.2, true);
+    mockCamera.easeTo.mockClear();
+    await search();
+    expect(sentTo()).toEqual([[121.05, 14.7]]);
+  });
+
+  it.each(['Zoom out', 'Reset orientation to north'])('other pins do not undo "%s"', async (label) => {
+    await open();
+    mockCamera.easeTo.mockClear();
+    await fireEvent.press(screen.getByLabelText(label));
+    pins(event('nearer', 14.601, 120.981));
+    await act(async () => { mockSource.draw!(); });
+    expect(sentTo()).toEqual([]);
+  });
+});
+
+describe('Recenter after a relaunch, when the app has only the position it saved', () => {
+  const fix = (lat: number, lng: number, accuracy = 5) => act(async () => {
+    mockGps.send!({ coords: { latitude: lat, longitude: lng, accuracy, speed: 1.4, heading: 45 } });
+  });
+  const relaunched = async (state: Partial<typeof mockPosition> = {}) => {
+    Object.assign(mockPosition, { known: false }, state);
+    mockGps.send = undefined;
+    await open();
+    mockCamera.easeTo.mockClear();
+  };
+  const recenter = async () => {
+    await fireEvent.press(screen.getByLabelText('Recenter map'));
+    await act(async () => { jest.advanceTimersByTime(600); });
+    mockCamera.easeTo.mockClear();
+  };
+  const dot = () => screen.queryByTestId('user-position-marker');
+
+  it('takes no position by itself', async () => {
+    await relaunched();
+    expect(mockGps.send).toBeUndefined();
+    expect(dot()).toBeNull();
+  });
+
+  it('starts live GPS for this map, draws the person, goes there and keeps to them', async () => {
+    await relaunched();
+    await recenter();
+    await fix(14.605, 120.985);
+    expect(dot()).toBeTruthy();
+    expect(mockCamera.easeTo.mock.calls).toEqual([[{ center: [120.985, 14.605], zoom: 14, duration: 500 }]]);
+    await act(async () => { jest.advanceTimersByTime(500); });
+    await fix(14.606, 120.986);
+    expect(mockCamera.easeTo.mock.calls.at(-1)).toEqual([{ center: [120.986, 14.606], duration: 500 }]);
+  });
+
+  it('changes nothing of the app, also when no position comes: only the map asks, and the map stays', async () => {
+    await relaunched();
+    await recenter();
+    await act(async () => { mockGps.fail!('no position'); });
+    expect(mockPosition.asked).not.toHaveBeenCalled(); // the request of the whole app
+    expect(screen.getByLabelText('Recenter map')).toBeTruthy();
+    expect(sentTo()).toEqual([]);
+    await act(async () => { jest.advanceTimersByTime(5000); }); // it tries again by itself
+    await fix(14.605, 120.985);
+    expect(sentTo()).toEqual([[120.985, 14.605]]);
+  });
+
+  it('keeps the zoom that somebody chose while waiting', async () => {
+    await relaunched();
+    await recenter();
+    await fireEvent.press(screen.getByLabelText('Zoom out'));
+    await act(async () => { jest.advanceTimersByTime(600); });
+    await fix(14.605, 120.985);
+    expect(mockCamera.easeTo.mock.calls).toEqual([[{ center: [120.985, 14.605], duration: 500 }]]);
+  });
+
+  it('does not cut off the way there when the next position comes at once', async () => {
+    await relaunched();
+    await recenter();
+    await fix(14.605, 120.985);
+    await fix(14.606, 120.986);
+    expect(sentTo()).toEqual([[120.985, 14.605]]);
+    await act(async () => { jest.advanceTimersByTime(500); });
+    expect(sentTo()).toEqual([[120.985, 14.605], [120.986, 14.606]]);
+  });
+
+  it.each([[false], [true]])('draws the person and leaves the map when the first position comes too late (zoomed meanwhile: %s)', async (zoomed) => {
+    await relaunched();
+    await recenter();
+    if (zoomed) await fireEvent.press(screen.getByLabelText('Zoom out'));
+    await act(async () => { jest.advanceTimersByTime(WISH_LASTS_MS); });
+    await fix(14.605, 120.985);
+    expect(dot()).toBeTruthy();
+    expect(sentTo()).toEqual([]);
+  });
+
+  it('waits for a position that is precise enough', async () => {
+    await relaunched();
+    await recenter();
+    await fix(14.9, 121.3, 4000);
+    expect(sentTo()).toEqual([]);
+    expect(dot()).toBeNull();
+  });
+
+  it('does not go there when a hand moved the map meanwhile, and does on the next tap', async () => {
+    await relaunched();
+    await recenter();
+    await settle(14.8, 121.2, true);
+    mockCamera.easeTo.mockClear();
+    await fix(14.605, 120.985);
+    expect(sentTo()).toEqual([]);
+    await fireEvent.press(screen.getByLabelText('Recenter map'));
+    expect(mockCamera.easeTo.mock.calls).toEqual([[{ center: [120.985, 14.605], zoom: 14, duration: 600 }]]);
+  });
+
+  it('leaves a city that somebody chose by hand', async () => {
+    await relaunched({ source: 'manual_city' });
+    await recenter();
+    expect(mockGps.send).toBeUndefined();
+  });
+
+  it('starts nothing on a named place without permission', async () => {
+    mockParams.current = { lat: '14.6', lng: '120.98' };
+    await relaunched({ permission: 'undetermined' });
+    await recenter();
+    expect(mockGps.send).toBeUndefined();
   });
 });

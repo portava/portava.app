@@ -254,6 +254,20 @@ describe('Edit trip — join requests and discovery', () => {
     expect(screen.queryByLabelText('Show this trip in discovery')).toBeNull();
   });
 
+  it('a private trip made public weeks later: before saving, the form says who finds it, and the setting that is on already is sent only as shown', async () => {
+    mockGetTrip.mockResolvedValue({ ...TRIP, visibility: 'private', showHeaderPublicly: false });
+    await renderLoaded();
+    expect(screen.queryByText(/Discover and search/)).toBeNull();
+    await act(async () => { fireEvent.press(screen.getByText('Public')); });
+    expect(screen.getByLabelText('Show this trip in discovery').props.value).toBe(true);
+    expect(screen.getByText('Anyone can open this trip. Other travelers can find it, and the names of its plans, in Discover and search.')).toBeTruthy();
+    expect(screen.getByText(/names of its plans, when they browse and search/)).toBeTruthy();
+    await act(async () => { fireEvent(screen.getByLabelText('Show this trip in discovery'), 'valueChange', false); });
+    expect(screen.getByText('Anyone can open this trip. Discover and search do not show it.')).toBeTruthy();
+    await act(async () => { fireEvent.press(screen.getByText('Save changes')); });
+    expect(mockUpdateTrip.mock.calls[0]![1]).toMatchObject({ visibility: 'public', showInDiscovery: false });
+  });
+
   it("a co-host sees neither (they are the owner's switches) and saving does not send them", async () => {
     mockUserId = 'cohost-1';
     mockGetTrip.mockResolvedValue(TRIP);

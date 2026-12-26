@@ -67,6 +67,11 @@ jest.mock('../../../hooks/useMapTravelers', () => ({ useMapTravelers: () => ({ t
 // NOTE: intentionally exhaustive — TravelerPreviewCard is never opened here and is not safe under jest.
 jest.mock('../../discovery/TravelerPreviewCard', () => ({ TravelerPreviewCard: () => null }));
 
+// NOTE: intentional stub — the position is not asked for here: the screen has one, or may not ask.
+jest.mock('../../../context/LocationContext', () => ({
+  useLocationContext: () => ({ locationState: { permissionStatus: 'denied', source: 'none' } }),
+}));
+
 // ── Imports under test (after mocks) ─────────────────────────────────────────
 
 import { MapStoreProvider } from '../../../stores/mapStore.tsx';

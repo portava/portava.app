@@ -1,8 +1,8 @@
 /**
- * Proposal without a number: the table itself refuses a typical pattern with fewer than 15
+ * Migration 4415: the table itself refuses a typical pattern with fewer than 15
  * people behind it, whatever writes it.
  *
- * Executed on an in-process PostgreSQL: the real 2279, then the proposal, then
+ * Executed on an in-process PostgreSQL: the real 2279, then the real 4415, then
  * its real rollback. A row stored between the two shows what NOT VALID means here:
  * it stays, unchanged, and only new rows are held to the rule.
  *
@@ -16,14 +16,13 @@ import { PGlite } from "@electric-sql/pglite";
 import { PRIVACY_THRESHOLD_V1 } from "../lib/intelContracts.js";
 import { PATTERN_MINIMUMS } from "../lib/intelPatternLearning.js";
 
-const FILE = "intel_pattern_min_contributors.sql";
+const FILE = "4415_intel_pattern_min_contributors.sql";
 const K = PRIVACY_THRESHOLD_V1.minUniqueActors;
 const migration = (name: string) => readFileSync(new URL(`../migrations/${name}`, import.meta.url), "utf8");
-const proposal = () => readFileSync(new URL(`./db/proposals/${FILE}`, import.meta.url), "utf8");
-const rollback = () => readFileSync(new URL("./db/proposals/intel_pattern_min_contributors.rollback.sql", import.meta.url), "utf8");
+const rollback = () => readFileSync(new URL("../../../../db/rollback/2026-12-24-4415-intel-pattern-min-contributors-rollback.sql", import.meta.url), "utf8");
 const PLACE = "91111111-1111-4111-8111-111111111111";
 
-describe("at least 15 people behind every stored pattern", () => {
+describe("4415 — at least 15 people behind every stored pattern", () => {
   let db: PGlite;
   /** One row at the visits and dates 2279 asks of its kind, with this many people. */
   const store = (kind: string, people: number, tombstone = false) => {
@@ -58,7 +57,7 @@ describe("at least 15 people behind every stored pattern", () => {
     await store("typical_crowd_by_weekday_hour", 1);
     assert.deepEqual(await people(), [1], "2279 alone lets one person's routine in");
 
-    await db.exec(proposal());
+    await db.exec(migration(FILE));
     for (const kind of Object.keys(PATTERN_MINIMUMS)) {
       await assert.rejects(store(kind, K - 1), /intel_historical_patterns_min_c/, `${kind} with ${K - 1} people`);
     }
@@ -72,7 +71,7 @@ describe("at least 15 people behind every stored pattern", () => {
   });
 
   it("can be applied again, and its rollback leaves 2279's own minimums and the stored rows", async () => {
-    await db.exec(proposal());
+    await db.exec(migration(FILE));
     await db.exec(rollback());
     const before = await people();
     await assert.rejects(store("typical_crowd_mix", 4), /intel_historical_patterns_min_cohort/);
