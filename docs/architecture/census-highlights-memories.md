@@ -10337,6 +10337,8 @@ Evidence: 22 tests of the account (`artifacts/api-server/src/test/storyMemoryOwn
 
 A file can be in several rows of its owner, and the byte check asked one of them. With a private and a public post, a chat of others and a chat of the viewer's own, or an ended and a running Story, the answer was that of the row the database gave first. Every row of the owner is asked now, up to a limit, and one that opens the file is enough. Each row is judged by itself: the audience of one and the life of another never count together.
 
+**Uses of different kinds. Owner decision 2026-12-26: any use may open the file.** A private post or a message to a chat closed the photo of a public Story or Highlight to everybody else, because the branches are asked in turn and the first that knew the file decided. A post or a message that is not for the viewer now leaves the decision to the owner's other uses. What closes the file itself still closes it, whatever else would open it: a rejected, flagged or unready file, a Story a moderator removed, and a post of the owner that was taken down, deleted or is not released yet. So does an attachment whose post cannot be read. A Story that is not shown to somebody still leaves only a Highlight or a Memory, and no trip cover, to open it.
+
 **Can the app make such rows?**
 
 - Messages: yes. The media route takes any upload of the sender (`artifacts/api-server/src/routes/messaging.ts:3170#router.post('/threads/:threadId/media',`), so one upload goes to two chats, or twice into one. The app itself sends it into a chat again after "Send again".
@@ -10346,7 +10348,8 @@ A file can be in several rows of its owner, and the byte check asked one of them
 **What changed in `artifacts/api-server/src/lib/mediaAccess.ts`.**
 
 - Branches 3b (`artifacts/api-server/src/lib/mediaAccess.ts:629#3b. Regular post media`) and 3c (`artifacts/api-server/src/lib/mediaAccess.ts:672#3c. Message media`) ask the 50 newest rows, and only rows of the file's owner. Another person's row that named the file used to stand in front of the owner's. A message is judged by the viewer's seat in its own thread, with that seat's history limit.
-- A post that was taken down keeps the photo closed in a Memory, whichever post comes first. With more posts than are read, the Memory stays closed.
+- A post that was taken down keeps the photo closed in a Memory, and now in every other use, whichever post comes first. The same holds with more posts than are read.
+- A Story a moderator removed closes the photo in a Memory beside a private post as well. The Memory used to be asked before the Story there.
 - Branch 3d asked 25 Stories in no order. The ones that run come first now, and when there are 25 or more a second read asks whether a moderator removed one of them (`artifacts/api-server/src/lib/mediaAccess.ts:1292#async function hasRemovedStory(`); before, such a Story could be missed and the file stayed open.
 - The owner keeps the file of a Story deleted for good while they still have another Story with it.
 - The time the app may keep the address follows the running Story that ends first (`artifacts/api-server/src/lib/mediaAccess.ts:1300#const firstToEnd =`). It followed the first row, so an ended Story in front of a running one gave one second.
@@ -10355,11 +10358,11 @@ As before: rejected, flagged and unready files stay closed, a block counts both 
 
 Found, not changed here, each one run against the stand-in database:
 
-- Between two kinds of use the order of the branches still decides. A private post or a message to a chat closes the file of a public Story or Highlight to everybody else, and a public post opens a file whose Story a moderator removed. Which use should win is the owner's question.
+- A public post, and a message for the people of its chat, open a file whose Story a moderator removed. Those branches come first and do not ask for the Story.
 - While `stories` cannot be read, a Highlight or a Memory opens a file whose Story was removed. No code writes that state today.
 - The clean-up of a Story deleted for good looks for the file in Highlights and Memories only (`artifacts/api-server/src/services/stories/storyRetention.ts:86#export const REFERENCE_SOURCES`). It removes the file also when a second Story that still runs, a post or a message holds it.
 
-Evidence: 47 tests of the real file route, which ask for the bytes as nine people, in both orders of the rows (`artifacts/api-server/src/test/fileNamedByManyRows.test.ts:152#describe("posts that list one file"`). 35 fail on the code before. The other 12 hold what was right already, among them an ended and a running Story, whose file branch 3d opened since December 25. Forty-eight mutants, forty-eight killed. The database is the in-memory stand-in; nothing was run against PostgreSQL or on a phone.
+Evidence: 66 tests of the real file route, which ask for the bytes as nine people, in both orders of the rows (`artifacts/api-server/src/test/fileNamedByManyRows.test.ts:157#describe("posts that list one file"`). Twelve uses of a photo are asked one by one and in pairs, and the people of a pair are the people of both. The one pair left out is a Story for the circle beside a trip cover, for the reason above. 44 of the 66 fail on the code before. The other 22 hold what was right already, among them an ended and a running Story, whose file branch 3d opened since December 25. Fifty-four mutants, fifty-four killed. The database is the in-memory stand-in; nothing was run against PostgreSQL or on a phone.
 
 - NOT-GRADED: artifacts/api-server/src/test/fileNamedByManyRows.test.ts — the evidence of this section; no row here rests on it alone
 - NOT-GRADED: artifacts/api-server/src/migrations/4410_story_publication_receipts.sql — named to say when a file can have two Stories; no row here rests on it

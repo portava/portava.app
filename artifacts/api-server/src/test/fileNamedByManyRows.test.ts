@@ -8,8 +8,13 @@
  * row that happened to come first. Every case here is asked in both orders,
  * over the real file route: the bytes themselves, 200 or 403.
  *
+ * The same holds for uses of different kinds (owner decision 2026-12-26): a
+ * private post or a message to a chat used to close the photo of a public
+ * story. Now each use opens it for its own people.
+ *
  * Each row is judged by itself. The other half of the suite holds that: the
- * audience of one row and the life of another never open a file together.
+ * audience of one row and the life of another never open a file together, and
+ * what closes the file for everybody closes it whatever else would open it.
  *
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/fileNamedByManyRows.test.ts
@@ -73,9 +78,9 @@ const highlight = (over: Row = {}): Row => ({
   id: randomUUID(), owner_id: OWNER, media_url: FILE, visibility: "public", created_at: inHours(-1), expires_at: inHours(5), deleted_at: null, archived_at: null, ...over,
 });
 /** A published memory of the owner with this photo. */
-const remember = (visibility: string) => {
+const remember = (visibility: string, allowed_user_ids: string[] = []) => {
   const id = randomUUID();
-  w.tables.memories = [{ id, owner_id: OWNER, state: "published", visibility, trip_id: null, allowed_user_ids: [], hidden_user_ids: [] }];
+  w.tables.memories = [{ id, owner_id: OWNER, state: "published", visibility, trip_id: null, allowed_user_ids, hidden_user_ids: [] }];
   w.tables.memory_items = [{ id: randomUUID(), memory_id: id, media_url: FILE, position: 0, visibility: null, created_at: inHours(-2) }];
 };
 const seat = (thread_id: string, who: Person, over: Row = {}): Row => ({ thread_id, user_id: PEOPLE[who], role: "member", left_at: null, visible_from_at: null, trip_return_from_at: null, ...over });
@@ -409,6 +414,117 @@ describe("how long the app may keep the address", () => {
     const [own, theirs] = [story({ media_url: `post-media/${path}`, owner_id: PEOPLE.inCircle, expires_at: inHours(1) }), story({ media_url: `post-media/${path}`, expires_at: at })];
     await inBothOrders("stories", [own, theirs], async (order) => assert.equal(await untilFor(), Date.parse(at), order));
     await inBothOrders("stories", [own], async () => assert.equal(await untilFor(), null, "one's own story ends nothing"));
+  });
+});
+
+/** The ways the owner can use the photo, each with the people it shows it to. */
+const USES: Record<string, { put(): void; people: Person[] }> = {
+  "a private post that lists it": { put: () => { (w.tables.posts ??= []).push(post({ visibility: "private" })); }, people: ["owner"] },
+  "a private post it is attached to": { put: () => attach({ visibility: "private" }), people: ["owner"] },
+  "a trip's post that lists it": { put: () => { (w.tables.posts ??= []).push(post({ visibility: "trip_only", trip_id: TRIP })); }, people: ["owner", "onTrip"] },
+  "a trip's post it is attached to": { put: () => attach({ visibility: "trip_only", trip_id: TRIP }), people: ["owner", "onTrip"] },
+  "a message": { put: () => { w.tables.messages = [{ ...message(CHAT_A), created_at: inHours(-2) }]; }, people: ["owner", "inChatA"] },
+  "a public story": { put: () => { (w.tables.stories ??= []).push(story()); }, people: NOT_BLOCKED },
+  "a story for the circle": { put: () => { (w.tables.stories ??= []).push(story({ visibility: "circle_only" })); }, people: ["owner", "inCircle"] },
+  "a public highlight": { put: () => { (w.tables.highlights ??= []).push(highlight()); }, people: NOT_BLOCKED },
+  "a highlight for the circle": { put: () => { (w.tables.highlights ??= []).push(highlight({ visibility: "circle_only" })); }, people: ["owner", "inCircle"] },
+  "a memory for one person": { put: () => remember("custom", [PEOPLE.stranger]), people: ["owner", "stranger"] },
+  "a memory in the passport": { put: () => { w.tables.passport_memories = [{ id: randomUUID(), user_id: OWNER, status: "active", visibility: "public", photo_url: FILE }]; }, people: NOT_BLOCKED },
+  "the cover of a trip": { put: () => { w.tables.trips![0]!.cover_url = FILE; }, people: ["owner", "onTrip"] },
+};
+/** A post of the owner that holds the file as the app stores it today: an attachment, and nothing in the list. */
+function attach(over: Row = {}, on: Row = {}): void {
+  const p = post({ media_urls: [], ...over });
+  (w.tables.posts ??= []).push(p);
+  (w.tables.post_media ??= []).push({ id: randomUUID(), post_id: p.id, user_id: OWNER, storage_bucket: "post-media", storage_path: PATH, public_url: FILE, moderation_status: "approved", processing_status: "ready", deleted_at: null, ...on });
+}
+const unused = () => {
+  for (const table of ["posts", "post_media", "messages", "stories", "highlights", "memories", "memory_items", "passport_memories", "media_assets"]) w.tables[table] = [];
+  w.tables.trips![0]!.cover_url = null;
+};
+const names = Object.keys(USES);
+
+describe("uses of different kinds", () => {
+  it("each alone opens it for its own people", async () => {
+    for (const name of names) {
+      unused();
+      USES[name]!.put();
+      assert.deepEqual(await whoGets(), USES[name]!.people, name);
+    }
+  });
+
+  for (const [i, one] of names.entries()) {
+    it(`${one}: together with any other use, for the people of both`, async () => {
+      for (const other of names.slice(i + 1)) {
+        // A story that is not shown to somebody has always closed the cover to them (highlightFileAudience.test.ts).
+        if (one === "a story for the circle" && other === "the cover of a trip") continue;
+        unused();
+        USES[one]!.put(); USES[other]!.put();
+        const people = EVERYONE.filter((who) => USES[one]!.people.includes(who) || USES[other]!.people.includes(who));
+        assert.deepEqual(await whoGets(), people, `and ${other}`);
+      }
+    });
+  }
+
+  it("a use that cannot be read opens nothing, and leaves the others to decide", async () => {
+    for (const other of ["a story for the circle", "a highlight for the circle"]) {
+      unused();
+      USES["a message"]!.put(); USES[other]!.put();
+      assert.deepEqual(await whoGets(), ["owner", "inChatA", "inCircle"], `control: ${other}`);
+      w.readErrors.message_thread_members = DOWN;
+      assert.deepEqual(await whoGets(), ["owner", "inCircle"], other);
+      delete w.readErrors.message_thread_members;
+    }
+  });
+
+  const everyOther = () => { for (const name of names) if (!name.includes("post")) USES[name]!.put(); };
+
+  it("a post that was taken down, deleted or not released yet closes every other use", async () => {
+    unused(); everyOther();
+    assert.deepEqual(await whoGets(), NOT_BLOCKED, "control");
+    for (const over of [{ status: "removed" }, { deleted_at: inHours(-1) }, { post_status: "pending_delay" }]) {
+      for (const hold of [() => { w.tables.posts!.push(post(over)); }, () => attach(over)]) {
+        unused(); everyOther(); hold();
+        assert.deepEqual(await whoGets(), ["owner"], `${JSON.stringify(over)}, ${w.tables.post_media!.length ? "attached" : "listed"}`);
+        USES["a private post that lists it"]!.put(); USES["a private post it is attached to"]!.put();
+        assert.deepEqual(await whoGets(), ["owner"], `${JSON.stringify(over)}, beside private posts`);
+      }
+    }
+  });
+
+  it("a post it is attached to that cannot be read closes every other use: it may have been taken down", async () => {
+    unused(); everyOther(); attach({ visibility: "private" });
+    w.readErrors.posts = DOWN;
+    assert.deepEqual(await whoGets(), ["owner"]);
+    delete w.readErrors.posts;
+    assert.deepEqual(await whoGets(), NOT_BLOCKED, "control");
+  });
+
+  it("more posts than are read close every other use: one of the rest may have been taken down", async () => {
+    unused(); everyOther();
+    w.tables.posts = Array.from({ length: 60 }, () => post({ visibility: "private" }));
+    assert.deepEqual(await whoGets(), ["owner"]);
+  });
+
+  it("a story a moderator removed closes the highlight, the memory and the cover beside a private post too", async () => {
+    for (const held of ["a private post that lists it", "a private post it is attached to"]) {
+      unused(); everyOther();
+      w.tables.messages = [];
+      USES[held]!.put();
+      w.tables.stories = [story({ state: "removed" })];
+      assert.deepEqual(await whoGets(), ["owner"], held);
+    }
+  });
+
+  it("a rejected, flagged or unready file is closed in every use at once", async () => {
+    const all = () => { unused(); for (const name of names) USES[name]!.put(); };
+    all();
+    assert.deepEqual(await whoGets(), NOT_BLOCKED, "control");
+    for (const [over, left] of [[{ moderation_status: "rejected" }, []], [{ moderation_status: "flagged" }, ["owner"]], [{ processing_status: "processing" }, ["owner"]]] as Array<[Row, Person[]]>) {
+      all();
+      attach({ visibility: "private" }, over);
+      assert.deepEqual(await whoGets(), left, JSON.stringify(over));
+    }
   });
 });
 

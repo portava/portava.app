@@ -573,7 +573,7 @@ async function decide(
       // through to the other branches (it may be legitimately reachable as e.g. a
       // generated_visual, and if not, §4 denies). This is the trap branches 3d/3e
       // already guard against.
-      let decidable = false, allStand = true; // allStand: each of them could still be shown to somebody (postStands)
+      let allStand = true; // each of the owner's own posts could still be shown to somebody (postStands)
       for (const pm of pmRows) {
         const { data: post, error: postErr } = await sc
           .from("posts")
@@ -585,7 +585,7 @@ async function decide(
         noteLookupFailure("3a parent post", postErr, { bucket, path, postId: (pm as any).post_id });
         if (!post) return false;
         if (!(owner && owner === (post as any).author_id)) continue;
-        decidable = true; allStand &&= postStands(post);
+        allStand &&= postStands(post);
         if (!(await mayReadAuthorPosts())) continue;
         const v = postVisible(post, viewerId);
         if (v !== "allow" && v !== "trip") continue;
@@ -615,14 +615,14 @@ async function decide(
         ))) continue;
         return true;
       }
-      // At least one row was the object owner's own post and none of them
-      // authorized this viewer — that is a decision, not a miss. Only a memory
-      // with the same photo has an audience of its own (POST /memories/:id/items/from-post).
+      // None of the object owner's own posts authorized this viewer. Any other
+      // use the owner made of the file may (owner decision 2026-12-26), so the
+      // branches below are asked. Not when one of these posts was taken down,
+      // deleted or is not released yet: that closes the file for every use.
       // `continue`, not `return false`, above: one attachment being narrowed by
       // an override is not authority over a SECOND attachment of the same
-      // object that carries none. The loop's own `decidable` gate still denies
-      // once every owner-post row has been asked and refused.
-      if (decidable) return allStand && owner !== null && await memoryOpens(sc, owner, viewerId, urlForms, { bucket, path });
+      // object that carries none.
+      if (!allStand) return false;
     }
   } catch { /* fall through */ }
 
@@ -663,15 +663,15 @@ async function decide(
         tripContext,
       )) return true;
     }
-    // As in 3a: the posts have decided, and only a memory has an audience of its
-    // own. Not when one of them was taken down, nor when there are more than
-    // were read, because then one that was taken down could be among the rest.
-    if (listing.length > 0) return listing.length < LISTED_POST_ROW_CAP && listing.every(postStands) && await memoryOpens(sc, owner, viewerId, urlForms, { bucket, path });
+    // As in 3a: the owner's other uses are asked, but not when one of these posts
+    // was taken down, nor when there are more than were read, because then one
+    // that was taken down could be among the rest.
+    if (listing.length >= LISTED_POST_ROW_CAP || !listing.every(postStands)) return false;
   } catch { /* fall through */ }
 
   // 3c. Message media → the SENDER owns the object, AND the viewer is in the thread.
-  //     One upload can be sent to several chats, and twice into one. Each of
-  //     those messages is asked, and one that opens the file is enough.
+  //     One upload can be sent to several chats, and twice into one. Each message
+  //     is asked. One that opens the file is enough; else the branches below decide.
   if (owner) try {
     const { data: msgs, error: msgsErr } = await sc
       .from("messages")
@@ -756,8 +756,8 @@ async function decide(
         .in("thread_id", threadIds)
         .eq("user_id", viewerId)
         .is("left_at", null));
-      // Decided here and not by a later branch: an unreadable membership table
-      // denies a member's own thread media exactly as it denies a non-member's.
+      // An unreadable membership table opens nothing here, for a member exactly
+      // as for a non-member.
       noteLookupFailure("3c thread membership", seatsErr, { bucket, path, threadIds });
       const seatIn = new Map(((seats as any[]) ?? []).map((seat) => [String(seat.thread_id), seat]));
       // A POLICY deny, not a lookup failure, so it does not go through
@@ -790,10 +790,10 @@ async function decide(
       //
       // Each message is judged by the seat in ITS OWN thread: the seat of one
       // chat and the date of a message in another never open a file together.
-      return sent.some((msg) => {
+      if (sent.some((msg) => {
         const seat = seatIn.get(String(msg.thread_id));
         return seat !== undefined && withinWindow(msg.created_at, visibleFromOf(seat, boundOn), { senderId: msg.sender_id, viewerId });
-      });
+      })) return true;
     }
   } catch { /* fall through */ }
 
