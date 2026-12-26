@@ -528,6 +528,24 @@ describe('selected post mentions across publication and a fresh read', () => {
     assert.deepEqual(spans.map((s: any) => [s.type, s.startChar]), [['place',16],['user',29]]);
   });
 
+  it('a publication retry cannot reinterpret saved place or event spans as matching user handles', async () => {
+    const db = fixture();
+    const resend = (entityMentions?: typeof mentions) => call(posts.base, 'POST', '/posts', id(20), {
+      composerPublicationOperationId: id(29), content, entityMentions, addToPassport: false,
+    });
+    const first = await resend(mentions);
+    assert.equal(first.body.entityMentionsSaved, true);
+    for (const refs of [undefined, mentions.slice(1), mentions.slice(0, 1)]) {
+      const reply = await resend(refs);
+      assert.equal(reply.status, 201);
+      assert.equal(reply.body.id, first.body.id);
+      assert.deepEqual(db._store.tags, []);
+      assert.deepEqual(db._store.notifications, []);
+    }
+    assert.equal(db._store.posts!.length, 1);
+    assert.equal(db._store.post_entity_mentions!.length, 2);
+  });
+
   it('acknowledges only the original links on publication replay and never reinserts', async () => {
     const db = fixture();
     const resend = (refs = mentions) => call(posts.base, 'POST', '/posts', id(20), {

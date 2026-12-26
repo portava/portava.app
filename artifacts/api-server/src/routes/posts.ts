@@ -631,11 +631,11 @@ router.post("/posts", async (req, res) => {
   const { content, mediaUrls, tripId, visibility, composerUploadOperationId, composerPublicationOperationId } = parsed.data;
   const replayPublication = async (row: any) => {
     const original = await withPostMediaOne(flagSc, row);
-    const refs = parsed.data.entityMentions; await tellMentioned(flagSc!, row, { authorId: user.id, content, refs, city: parsed.data.locationCity, country: parsed.data.locationCountry }, req.log);
-    if (!refs?.length) return original;
-    const entityMentionsSaved = row.content === content &&
-      await savedMentionReceipt(client, row.id, refs).catch(() => false);
-    return { ...original, entityMentionsSaved };
+    const refs = parsed.data.entityMentions ?? [];
+    // A retry that omits a saved entity span must not notify the matching @handle.
+    const sameLinks = row.content === content && ((!refs.length && !content.includes('@')) || await savedMentionReceipt(client, row.id, refs).catch(() => false));
+    if (sameLinks) await tellMentioned(flagSc!, row, { authorId: user.id, content, refs, city: parsed.data.locationCity, country: parsed.data.locationCountry }, req.log);
+    return refs.length ? { ...original, entityMentionsSaved: sameLinks } : original;
   };
   if (composerPublicationOperationId) {
     const previous = await flagSc!.from('posts').select(POST_COLUMNS).eq('author_id', user.id).eq('composer_publication_operation_id', composerPublicationOperationId).maybeSingle();
