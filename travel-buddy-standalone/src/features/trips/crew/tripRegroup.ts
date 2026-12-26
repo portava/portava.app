@@ -17,7 +17,7 @@
  * same action is retried after a failure, so a retry is one command, not two
  * (the kernel's receipt returns `duplicate: true`). See `actionKey`.
  */
-import { liveRequest, type LiveCall } from '../../live/liveApi.ts';
+import { liveRequest, type LiveCall } from '../../live/liveApi.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 type Failure = Exclude<LiveCall<unknown>, { kind: 'ok' }>;
 
@@ -84,19 +84,19 @@ export async function closeCheckpoint(tripId: string, checkpointId: string, outc
 
 /** The server's refusal reasons for these routes, in words. */
 export const REGROUP_REFUSAL_WORDS: Record<string, string> = {
-  TRIP_KERNEL_UNAVAILABLE: "Not written: regroups are recorded only through the trip kernel, which isn't on in this build.",
-  TRIP_MEETING_NOT_PARTICIPANT: "You're not one of the people this checkpoint is for.",
+  TRIP_KERNEL_UNAVAILABLE: 'Nothing was changed. Calling the crew together from here is not available yet.',
+  TRIP_MEETING_NOT_PARTICIPANT: 'This meeting is for other people of the crew.',
   TRIP_AUTH_NOT_HOST: 'Only the person who called it, or the trip host, can close it.',
   TRIP_AUTH_NOT_CREW: 'Only accepted crew can do that.',
-  TRIP_MEETING_INVALID_TRANSITION: 'That checkpoint has already moved on — refresh to see where it is.',
+  TRIP_MEETING_INVALID_TRANSITION: 'This meeting has changed in the meantime. Open the trip again to see it.',
   TRIP_MEETING_NO_CANDIDATE: 'No meeting point could be worked out for the crew right now.',
-  TRIP_MEETING_NOT_FOUND: 'That checkpoint no longer exists.',
-  TRIP_VERSION_CONFLICT: 'The trip changed under you — refresh and try again.',
-  feature_disabled: "Regroups aren't switched on in this build.",
+  TRIP_MEETING_NOT_FOUND: 'This meeting no longer exists.',
+  TRIP_VERSION_CONFLICT: 'The trip has changed in the meantime. Try again.',
+  feature_disabled: 'Calling the crew together is not available yet.',
 };
 
 export function refusalLine(f: Extract<RegroupWrite<never>, { ok: false }>): string {
-  return REGROUP_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? `Couldn't reach Portava — nothing was written${f.detail ? ` (${f.detail})` : ''}.` : `Refused (${f.reason}${f.detail ? `: ${f.detail}` : ''}).`);
+  return REGROUP_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? `Couldn't reach Rumazi — nothing was written. ${errorCopy(f.detail.replace(/^\w+ — /, ''), 'Try again.')}` : `That was not accepted. ${errorCopy(f.detail, 'Refresh and try again.')}`);
 }
 
 export const ARRIVAL_WORDS: Record<string, string> = { pending: 'not yet', en_route: 'on the way', arrived: 'arrived', late: 'running late', no_show: "didn't come" };

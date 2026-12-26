@@ -162,9 +162,9 @@ describe('TV-7c — limited privacy information, not a published policy', () => 
 // asked first, because the reference that lets anyone ask is deleted with the
 // row (census-trust TV-7a) — was unpinned. Appended so no line above moves.
 describe('TV-7c — the stated erasure order of the identity-check data flow', () => {
-  it('says the verification service is asked to delete its copy BEFORE Portava deletes its records, and where deletion is requested', async () => {
+  it('says the verification service is asked to delete its copy BEFORE Rumazi deletes its records, and where deletion is requested', async () => {
     const screen = await render(<PrivacyInformationScreen />);
-    expect(screen.getByText(/asking the verification service to delete its copy before\s+deleting Portava.s verification records/)).toBeTruthy();
+    expect(screen.getByText(/asking the verification service to delete its copy before\s+deleting Rumazi.s verification records/)).toBeTruthy();
     expect(screen.getByText(/Settings → Account → Delete account/)).toBeTruthy();
   });
 });

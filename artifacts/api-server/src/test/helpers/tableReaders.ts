@@ -23,7 +23,8 @@ const under = (dir: string) => readdirSync(join(SRC, dir), { recursive: true }) 
 
 /** The server's code by file, without tests, scripts and the generated types. */
 export function serverCode(): Map<string, string> {
-  const files = under(".").filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !/^(test|scripts)\//.test(f) && f !== "lib/database.types.ts");
+  // The proposals for account deletion name every table for the owner and read none.
+  const files = under(".").filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && !/^(test|scripts|lib\/deletion\/proposals)\//.test(f) && f !== "lib/database.types.ts");
   return new Map(files.map((f) => [f, readFileSync(join(SRC, f), "utf8")]));
 }
 

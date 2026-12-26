@@ -167,7 +167,7 @@ describe("live share start tells the recipient", () => {
     assert.equal(notes[0].body, "Live location active — open the app to view.");
   });
 
-  it("a contact with no Portava account is not notified, and the response says so", async () => {
+  it("a contact with no Rumazi account is not notified, and the response says so", async () => {
     const c = makeFake(tables({
       safe_return_contacts: [{ id: CONTACT_ID, session_id: SESSION_ID, contact_user_id: null, can_receive_live_location: true }],
     }));

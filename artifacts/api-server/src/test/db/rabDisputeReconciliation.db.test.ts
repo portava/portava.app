@@ -300,7 +300,7 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
   });
 
   // Next, while no decision is on record: the decision would be named before the share.
-  it("the rollback refuses while Portava's share of a loss is booked", async () => {
+  it("the rollback refuses while Rumazi's share of a loss is booked", async () => {
     const c = await opened(await paid("share_only"), HALF);
     w.processor.control.resolveDispute(c.dispute, "lost");
     await hear();
@@ -380,10 +380,10 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
     assert.deepEqual([await journal(c), (await row(c))["state"]], [books, "partially_refunded"], "its event adds nothing");
   });
 
-  it("a false loss whose fee never went back: nothing is given up, and Portava's share leaves the books with the loss", async () => {
+  it("a false loss whose fee never went back: nothing is given up, and Rumazi's share leaves the books with the loss", async () => {
     feeReturns = false;
     const c = await contradicted(await paid("fee_not_back"), "lost", "won"), was = await everything(c);
-    assert.deepEqual([was.row["adjustment"], was.row["fee_back"], await findings(c.payment)], [800, 0, []], "premise: Portava's share is in the books alone, and nobody is told to return a fee for a loss that is in doubt");
+    assert.deepEqual([was.row["adjustment"], was.row["fee_back"], await findings(c.payment)], [800, 0, []], "premise: Rumazi's share is in the books alone, and nobody is told to return a fee for a loss that is in doubt");
     const no = await settle(c, { acceptFeeLossMinor: 800 });
     assert.deepEqual([no.httpStatus, no.body["error"], no.body["feeGivenUpMinor"], await everything(c)], [409, "fee_given_up", 0, was], "there is no fee to give up");
     const answer = await settle(c), [made, ...more] = await decisions(c);
@@ -585,7 +585,7 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
   it("a settlement that does not book what it says is taken back whole", async () => {
     const c = await contradicted(await paid("not_booked_whole"), "won", "lost"), was = await everything(c), real = finance;
     for (const keep of [0, 1]) {
-      finance = { ...real, settleDispute: (d) => { assert.equal(d.postings.length, 2, "premise: the loss, and Portava's share of it"); return real.settleDispute({ ...d, postings: d.postings.slice(0, keep) }); } };
+      finance = { ...real, settleDispute: (d) => { assert.equal(d.postings.length, 2, "premise: the loss, and Rumazi's share of it"); return real.settleDispute({ ...d, postings: d.postings.slice(0, keep) }); } };
       const no = await settle(c);
       assert.deepEqual([no.httpStatus, no.body["error"]], [409, "journal_differs"], `${keep} of 2 postings`);
     }
@@ -795,13 +795,13 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
     assert.deepEqual([lostAnswer.httpStatus, lostAnswer.body["error"]], [503, "outcome_unknown"]);
     finance = real;
     const made = await decisions(c), was = await row(c), before = await journal(c);
-    assert.deepEqual([made.length, was["state"], was["adjustment"], was["fee_back"]], won ? [1, "succeeded", 0, 800] : [1, "reversed", 800, 0], "premise: it was decided, and the fee Portava owes for a loss is not back yet");
+    assert.deepEqual([made.length, was["state"], was["adjustment"], was["fee_back"]], won ? [1, "succeeded", 0, 800] : [1, "reversed", 800, 0], "premise: it was decided, and the fee Rumazi owes for a loss is not back yet");
     for (const over of [{ acceptFeeLossMinor: cost }, {}, { operatorUserId: fin2 }]) {
       const again = await settle(c, over);
       assert.deepEqual([again.httpStatus, again.body["outcome"], again.body["state"]], [200, truth, was["state"]]);
     }
     const now = await row(c);
-    assert.deepEqual([await decisions(c), await journal(c)], [made, before], "Portava's share was booked with the decision, so its fee going back books nothing more");
+    assert.deepEqual([await decisions(c), await journal(c)], [made, before], "Rumazi's share was booked with the decision, so its fee going back books nothing more");
     assert.deepEqual([now["adjustment"], now["fee_back"], await standing(c), await accounts(c)], won ? [0, 800, [], [-WHOLE, WHOLE, -400, 400]] : [0, 800, [WHOLE], [0, 0, -400, 400]]);
   });
 
@@ -991,7 +991,7 @@ describe("Finance settles a contradictory dispute and writes a debt off", { skip
     assert.deepEqual([made!["kind"], made!["amount"], made!["currency"], made!["evidence"].dispute, made!["previous"]], ["fare_loss_written_off", 60, "USD", f.dispute("dp"), { status: "owed" }]);
     assert.ok(!JSON.stringify(made).includes(payer), "the decision does not name the payer");
     const booked = async () => w.all<Json>("SELECT a.account_type AS account, e.amount_minor::int AS minor FROM public.payment_transactions t JOIN public.payment_ledger_entries e ON e.transaction_id=t.id JOIN public.payment_accounts a ON a.id=e.account_id WHERE t.idempotency_key=$1 ORDER BY 1", [`decision:${made!["id"]}`]);
-    assert.deepEqual(await booked(), [{ account: "platform_revenue", minor: -60 }, { account: "processor_clearing", minor: 60 }], "Portava bears it");
+    assert.deepEqual(await booked(), [{ account: "platform_revenue", minor: -60 }, { account: "processor_clearing", minor: 60 }], "Rumazi bears it");
 
     const run = await recoverFareChargebacks(deps.ledger, true);
     assert.deepEqual([run.found, run.posted, run.refused, run.after.owed, run.held.filter((h) => h.fare === f.id)], [0, 0, {}, 0, []]);

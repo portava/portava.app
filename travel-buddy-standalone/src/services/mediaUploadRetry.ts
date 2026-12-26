@@ -94,6 +94,6 @@ export function retryErrorCopy(error: UploadRetryError): string {
     case 'not_found': return 'This upload could not be found.';
     case 'rate_limited': return 'Too many retries — wait a minute and try again.';
     case 'unauthenticated': return 'Sign in again to retry.';
-    default: return 'Portava could not retry this upload right now. Please try again.';
+    default: return 'Rumazi could not retry this upload right now. Please try again.';
   }
 }

@@ -18,7 +18,7 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, MapPin, Plane, CalendarClock, Bookmark, Sparkles } from 'lucide-react-native';
-import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx';
+import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx'; import { sayReminderHasNoAlert } from '../../src/lib/reminderWithoutAlert.ts';
 import { DatePickerField } from '../../src/components/DateTimePickerField.tsx';
 import { ReminderSession } from '../../src/components/ReminderSession.tsx';
 import { useSession } from '../../src/context/SessionContext';
@@ -63,6 +63,8 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   const [targetLabel, setTargetLabel] = useState<string | null>(params.targetLabel ?? null);
 
   const [title, setTitle] = useState(params.targetLabel ?? '');
+  /** The title follows what is chosen until somebody writes their own. */
+  const nameAfter = (name: string) => { if (!title.trim() || title === targetLabel) setTitle(name); };
   const [note, setNote] = useState('');
   const [date, setDate] = useState<Date | null>(null);
   const [time, setTime] = useState<Date | null>(null);
@@ -71,35 +73,42 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   // ── Attachment pickers (only loaded when relevant) ────────────────────────
   const [trips, setTrips] = useState<TripRow[]>([]);
   const [tripsLoading, setTripsLoading] = useState(false);
+  const [tripsUnread, setTripsUnread] = useState(false);
   const [planItems, setPlanItems] = useState<TripPlanItem[]>([]);
   const [planItemsLoading, setPlanItemsLoading] = useState(false);
+  const [planUnread, setPlanUnread] = useState(false);
   const [places, setPlaces] = useState<BookmarkedPlace[]>([]);
   const [placesLoading, setPlacesLoading] = useState(false);
 
   const locked = !!presetTargetType; // came in preselected from a contextual entry point
 
+  const loadTrips = useCallback(() => {
+    setTripsLoading(true);
+    listMyTrips()
+      .then((rows) => { setTrips(rows); setTripsUnread(false); }, () => setTripsUnread(true))
+      .finally(() => setTripsLoading(false));
+  }, []);
+
   useEffect(() => {
     if (!current() || locked) return;
-    if (targetType === 'trip' || targetType === 'plan_item') {
-      setTripsLoading(true);
-      listMyTrips().then(setTrips).catch(() => setTrips([])).finally(() => setTripsLoading(false));
-    }
+    if (targetType === 'trip' || targetType === 'plan_item') loadTrips();
     if (targetType === 'saved_place') {
       setPlacesLoading(true);
       listSaved().then(setPlaces).catch(() => setPlaces([])).finally(() => setPlacesLoading(false));
     }
-  }, [targetType, locked, current]);
+  }, [targetType, locked, current, loadTrips]);
 
   const loadPlanItems = useCallback((forTripId: string) => {
     setPlanItemsLoading(true);
     fetchTripPlan(forTripId)
-      .then((res) => setPlanItems(res.items ?? []))
-      .catch(() => setPlanItems([]))
+      .then((res) => { setPlanItems(res.items ?? []); setPlanUnread(false); })
+      .catch(() => { setPlanItems([]); setPlanUnread(true); })
       .finally(() => setPlanItemsLoading(false));
   }, []);
 
   function selectTargetType(newType: ReminderTargetType) {
     setTargetType(newType);
+    if (title === targetLabel) setTitle('');
     setTargetId(null);
     setTripId(null);
     setTargetLabel(null);
@@ -112,7 +121,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
     if (targetType === 'trip') {
       setTargetId(trip.id);
       setTargetLabel(trip.title);
-      if (!title) setTitle(trip.title);
+      nameAfter(trip.title);
     } else {
       // plan_item: picking the trip just scopes the plan-item list next.
       setTargetId(null);
@@ -123,14 +132,14 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   function selectPlanItem(item: TripPlanItem) {
     setTargetId(item.id);
     setTargetLabel(item.title);
-    if (!title) setTitle(item.title);
+    nameAfter(item.title);
   }
 
   function selectPlace(place: BookmarkedPlace) {
     setTargetId(place.id);
     setSavedPlaceKind(place.type === 'hidden_gem' ? 'hidden_gem' : 'place');
     setTargetLabel(place.name);
-    if (!title) setTitle(place.name);
+    nameAfter(place.name);
   }
 
   const creating = React.useRef(false);
@@ -173,7 +182,8 @@ function OpenedScreen({ current }: { current: () => boolean }) {
       });
       if (!current()) return;
       if (!saved.notificationId) {
-        Alert.alert('Reminder saved without an alert', 'Check notification permissions and choose a future time.');
+        await sayReminderHasNoAlert(current); // it stays above the list this page goes back to
+        if (!current()) return;
       }
       router.back();
     } catch {
@@ -196,7 +206,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle}>New reminder</Text>
@@ -225,6 +235,8 @@ function OpenedScreen({ current }: { current: () => boolean }) {
               return (
                 <Pressable
                   key={type}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
                   style={[styles.typeChip, active && styles.typeChipActive]}
                   onPress={() => selectTargetType(type)}
                 >
@@ -242,6 +254,10 @@ function OpenedScreen({ current }: { current: () => boolean }) {
             <Text style={styles.subLabel}>{targetType === 'trip' ? 'Which trip?' : 'Which trip is the plan item in?'}</Text>
             {tripsLoading ? (
               <ActivityIndicator color={color.signal} />
+            ) : trips.length === 0 && tripsUnread ? (
+              <Pressable accessibilityRole="button" onPress={loadTrips}>
+                <Text style={styles.emptyText}>Your trips could not be loaded. Tap to try again.</Text>
+              </Pressable>
             ) : trips.length === 0 ? (
               <Text style={styles.emptyText}>No trips yet.</Text>
             ) : (
@@ -249,6 +265,8 @@ function OpenedScreen({ current }: { current: () => boolean }) {
                 {trips.map((trip) => (
                   <Pressable
                     key={trip.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: tripId === trip.id }}
                     style={[styles.pickChip, tripId === trip.id && styles.pickChipActive]}
                     onPress={() => selectTrip(trip)}
                   >
@@ -268,6 +286,10 @@ function OpenedScreen({ current }: { current: () => boolean }) {
             <Text style={styles.subLabel}>Which plan item?</Text>
             {planItemsLoading ? (
               <ActivityIndicator color={color.signal} />
+            ) : planUnread ? (
+              <Pressable accessibilityRole="button" onPress={() => loadPlanItems(tripId)}>
+                <Text style={styles.emptyText}>The plan could not be loaded. Tap to try again.</Text>
+              </Pressable>
             ) : planItems.length === 0 ? (
               <Text style={styles.emptyText}>No plan items in this trip yet.</Text>
             ) : (
@@ -275,6 +297,8 @@ function OpenedScreen({ current }: { current: () => boolean }) {
                 {planItems.map((item) => (
                   <Pressable
                     key={item.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: targetId === item.id }}
                     style={[styles.pickChip, targetId === item.id && styles.pickChipActive]}
                     onPress={() => selectPlanItem(item)}
                   >
@@ -301,6 +325,8 @@ function OpenedScreen({ current }: { current: () => boolean }) {
                 {places.map((place) => (
                   <Pressable
                     key={place.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: targetId === place.id }}
                     style={[styles.pickChip, targetId === place.id && styles.pickChipActive]}
                     onPress={() => selectPlace(place)}
                   >
@@ -370,7 +396,7 @@ const styles = StyleSheet.create({
   label: { ...t.bodyStrong, color: color.ink, fontWeight: '700', marginTop: space.md },
   subLabel: { ...t.small, color: color.mute, fontWeight: '600', marginBottom: space.xs },
   input: {
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
     borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.md, paddingVertical: space.sm + 2,
   },

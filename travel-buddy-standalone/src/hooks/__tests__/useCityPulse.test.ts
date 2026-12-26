@@ -17,19 +17,17 @@
  * Run:
  *   node --import tsx/esm --test src/hooks/__tests__/useCityPulse.test.ts
  *
- * TIME BLOCKS ARE DEVICE-LOCAL (2026-08-29)
- * -----------------------------------------
- * cityPulseUtils.blockOf() is `new Date(iso).getHours()`, which reads the
- * VIEWER'S device timezone. The block fixtures below used to be UTC literals
+ * TIME BLOCKS ARE THOSE OF THE EVENT'S PLACE
+ * ------------------------------------------
+ * Without a zone from the server, blockOf() falls back to the VIEWER'S device
+ * timezone, and most fixtures here name none. They used to be UTC literals
  * with comments like "19:00 UTC -> evening", which is only true when the device
  * is on UTC. CI runs UTC, so the suite was green there and red on every
  * developer machine in another zone — 30 pass / 5 fail at UTC-4. A suite that
  * is green only in CI trains people to ignore it.
  *
  * Fixtures are now built with localIso(), which pins the LOCAL hour, so these
- * pass in any timezone. That is a test fix, not an endorsement: see the
- * "DEFECT" test at the end of the mapper block — classifying a CITY's events by
- * the VIEWER's clock is a product bug, and it is pinned rather than papered over.
+ * pass in any timezone.
  */
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,7 +44,7 @@ import {
 /**
  * An ISO instant that falls on `hour`:00 in the DEVICE's timezone.
  *
- * blockOf() classifies with getHours() (device-local), so a fixture has to pin
+ * Without a zone blockOf() reads the device's clock, so a fixture has to pin
  * the local hour to mean the same thing everywhere. A UTC literal does not:
  * '2026-06-20T19:00:00Z' is evening in London and morning in Cebu.
  */
@@ -143,34 +141,11 @@ describe('mapApiEvent — response shape mapper', () => {
     assert.equal(mapApiEvent(raw, 'Bangkok', 'bangkok').capacity, undefined);
   });
 
-  /**
-   * DEFECT PIN — asserts the CURRENT behaviour, which is wrong.
-   *
-   * Live Pulse renders whatever city the user picked (LocationContext exposes
-   * setManualCity, and the picker is a canonical city search), but blockOf()
-   * reads the VIEWER's clock. So the same instant is bucketed identically no
-   * matter which city the event is in.
-   *
-   * Cebu is UTC+8 and Lima UTC-5 — thirteen hours apart, so one instant cannot
-   * be the same part of the day in both. It should therefore be possible for
-   * these two blocks to DIFFER. They cannot.
-   *
-   * Consequence: from New York, picking Cebu City puts a 20:00 Cebu event at
-   * 08:00 EDT, so blockOf returns 'morning' and PulseFits.tsx:116's "Tonight"
-   * filter (block === 'evening' || 'late') drops it entirely.
-   *
-   * When the product is fixed to classify in the CITY's timezone, this test
-   * SHOULD fail — invert it then. It is here so the bug cannot go quiet again.
-   */
-  test('DEFECT: the block ignores the event city and uses the viewer timezone', () => {
-    const instant = localIso(20);
-    const inCebu = mapApiEvent({ id: 'a', title: 'x', start_time: instant }, 'Cebu City', 'cebu');
-    const inLima = mapApiEvent({ id: 'b', title: 'x', start_time: instant }, 'Lima', 'lima');
-
-    assert.equal(
-      inCebu.block, inLima.block,
-      'documents the defect: city is ignored when assigning the time block',
-    );
+  /** The page shows whatever city was picked, so one instant is another part of the day in each of them. */
+  test('the block follows the clock of the event\'s place, not that of the viewer', () => {
+    const instant = '2026-06-20T12:00:00Z'; // 20:00 in Cebu, 07:00 in Lima
+    const blockIn = (timezone: string) => mapApiEvent({ id: 'a', title: 'x', start_time: instant, timezone }, 'x', 'x').block;
+    assert.deepEqual([blockIn('Asia/Manila'), blockIn('America/Lima')], ['evening', 'morning']);
   });
 });
 

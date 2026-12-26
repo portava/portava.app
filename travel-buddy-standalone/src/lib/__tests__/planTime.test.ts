@@ -34,7 +34,7 @@ describe('plan times', () => {
   it('shows a written hour as its digits on every phone, and a moment on the clock of its zone', () => everywhere((phone) => {
     assert.equal(planTimeText(dinner), '07:00 PM');
     assert.equal(planDateTimeText(dinner), 'Sat, May 10, 2031, 07:00 PM');
-    const note = phone === HANOI ? '' : ' · Asia/Ho Chi Minh time';
+    const note = phone === HANOI ? '' : ' · Ho Chi Minh time';
     assert.equal(planTimeText(event), `01:30 AM${note}`);
     assert.equal(planDateTimeText(event), `Sun, May 11, 2031, 01:30 AM${note}`);
     assert.equal(planDay(event), '2031-05-11');
@@ -178,7 +178,7 @@ describe('the edit form', () => {
     const unknown = { ...event, timeZone: null };
     for (const read of [null, { zone: null, either: '' }, { zone: null, unknown: true as const }]) assert.deepEqual(planWhenPatch(unknown, planWhen(unknown), to, read), { dayDate: '2031-05-12', startsAt: '2031-05-12T20:15:00', readIn: null }, 'never on the clock of the phone');
     assert.equal(planWhenNote(unknown), "Times are in your phone's time zone.");
-    assert.equal(planWhenNote(event), phone === HANOI ? null : 'Times are in Asia/Ho Chi Minh.');
+    assert.equal(planWhenNote(event), phone === HANOI ? null : 'Times are in Ho Chi Minh time.');
   }));
 
   it('names the zone in which an hour is read before it is saved, also on the same day: another stage can have another one', () => everywhere(() => {
@@ -194,10 +194,10 @@ describe('the edit form', () => {
       const now = { day: opened.day, hour: hour(hours, minutes) }; const read = planHourZone(now, zones);
       return [planWhenNote(of, opened, now, read), planWhenPatch(of, opened, now, read).readIn];
     };
-    assert.deepEqual(said(23), ['This hour is read in Asia/Tokyo.', 'Asia/Tokyo'], 'the same day, but no longer in Hanoi: its offset would have shown 01:30 of the next day');
-    assert.deepEqual(said(20), ['This hour is read in Asia/Ho Chi Minh.', HANOI]);
+    assert.deepEqual(said(23), ['This hour is read in Tokyo time.', 'Asia/Tokyo'], 'the same day, but no longer in Hanoi: its offset would have shown 01:30 of the next day');
+    assert.deepEqual(said(20), ['This hour is read in Ho Chi Minh time.', HANOI]);
     assert.match(said(21)[0]!, /^We cannot tell which time zone this hour is in\. Choose another hour\.$/, 'nobody saw 21:30 that day');
-    assert.deepEqual(said(20, { ...tripZones, stages: [{ ...tripZones.stages[0], from: null }] }), ['This hour is read in Asia/Ho Chi Minh.', HANOI], 'a stage without dates is left out, as in the plan');
+    assert.deepEqual(said(20, { ...tripZones, stages: [{ ...tripZones.stages[0], from: null }] }), ['This hour is read in Ho Chi Minh time.', HANOI], 'a stage without dates is left out, as in the plan');
     assert.match(said(20, { base: null, stages: [] })[0]!, /^We do not know the trip's time zone at this hour, so it cannot be saved\.$/);
     assert.equal(said(20, tripZones, { ...concert, sourceType: 'manual' })[0], 'This hour is kept as you write it.', 'a booking');
     assert.match(said(20, tripZones, { ...concert, sourceType: 'manual', locationWithheld: true })[0]!, /local time where the trip is/, 'which nobody else is told');
@@ -255,7 +255,7 @@ describe('reservations', () => {
     assert.equal(bookingTimeText(stay, 'startsAt', HANOI), 'May 10');
     for (const b of [zoned, typed]) {
       assert.equal(bookingTimeText(b, 'startsAt', HANOI), 'May 10, 03:00 PM');
-      assert.equal(bookingZoneNote(b, HANOI), phone === HANOI ? null : 'Asia/Ho Chi Minh time');
+      assert.equal(bookingZoneNote(b, HANOI), phone === HANOI ? null : 'Ho Chi Minh time');
       assert.equal(bookingZoneNote(b, null), "your phone's time");
     }
     assert.equal(bookingTimeKind(gone, 'startsAt'), 'unsettled');
@@ -291,12 +291,12 @@ describe('reservations', () => {
     const b: BookingTimes = { ...flight, endsAt: null, extraction: { startsAt: '2031-05-10T15:00' }, timeZone: HANOI, tripZones };
     const start = (startsAt: string, of = b) => { const r = reviewedTimes(of, { startsAt, endsAt: '' }, HANOI); return r.ok && r.startsAt; };
     assert.equal(start('2031-05-13 18:00'), '2031-05-13T09:00:00.000Z', '18:00 in Tokyo');
-    assert.match(bookingDraftNote(b, HANOI, '2031-05-13 18:00'), /read in Asia\/Tokyo\./);
+    assert.match(bookingDraftNote(b, HANOI, '2031-05-13 18:00'), /read in Tokyo time\./);
     assert.equal(start('2031-05-11 18:00'), '2031-05-11T11:00:00.000Z', 'outside the stage: the trip\'s own');
-    assert.match(bookingDraftNote(b, HANOI, '2031-05-1'), /read in Asia\/Ho Chi Minh\./, 'not typed to the end yet');
+    assert.match(bookingDraftNote(b, HANOI, '2031-05-1'), /read in Ho Chi Minh time\./, 'not typed to the end yet');
     assert.equal(start('2031-05-13 18:00', { ...b, startsAt: null, extraction: {} }), '2031-05-13T09:00:00.000Z', 'it had no start');
     assert.equal(start('2031-05-13 18:00', { ...b, tripZones: undefined }), '2031-05-13T11:00:00.000Z', 'an older server');
-    assert.equal(bookingDraftNote({ ...typed, tripZones }, HANOI, '2031-05-13 18:00'), 'Times are in Asia/Ho Chi Minh. Those you change are read in Asia/Tokyo.');
+    assert.equal(bookingDraftNote({ ...typed, tripZones }, HANOI, '2031-05-13 18:00'), 'Times are in Ho Chi Minh time. Those you change are read in Tokyo time.');
     // An untouched end with an offset stays the instant it is, though the new start is on another clock.
     const both: BookingTimes = { ...typed, endsAt: '2031-05-13T12:00:00+00:00', tripZones };
     assert.deepEqual(reviewedTimes(both, { startsAt: '2031-05-13 18:00', endsAt: '2031-05-13 19:00' }, HANOI), { ok: true, startsAt: '2031-05-13T09:00:00.000Z', endsAt: '2031-05-13T12:00:00.000Z' });
@@ -461,16 +461,16 @@ describe('reservations', () => {
     const review = (b: BookingTimes, edit: object, zone: string | null = BANGKOK) => { const { ok: _, ...r } = reviewedTimes(b, drafted(b, edit, zone), zone); return r; };
     const note = (b: BookingTimes, zone: string | null = BANGKOK) => bookingDraftNote(b, zone, drafted(b, {}, zone).startsAt, drafted(b, {}, zone));
     assert.equal(drafted(both, {}).endsAt, '2031-05-10 16:00');
-    assert.equal(note(both), 'Times are in Asia/Bangkok.');
+    assert.equal(note(both), 'Times are in Bangkok time.');
     const [S0, E0] = ['2031-05-10T03:00:00.000Z', '2031-05-10T09:00:00.000Z'];
     assert.deepEqual(review(both, { endsAt: '2031-05-10 16:30' }), { startsAt: S0, endsAt: '2031-05-10T09:30:00.000Z', exact: ['endsAt'] });
     assert.deepEqual(review(both, { startsAt: '2031-05-10 10:30' }), { startsAt: '2031-05-10T03:30:00.000Z', endsAt: E0, exact: ['startsAt'] });
     assert.deepEqual(review(both, { startsAt: '2031-05-10 10:30', endsAt: '2031-05-10 16:30' }), { startsAt: '2031-05-10T03:30:00.000Z', endsAt: '2031-05-10T09:30:00.000Z', exact: ['startsAt', 'endsAt'] });
     // One exact and one written: each is what it was.
-    assert.equal(note(start), 'The start is in Asia/Bangkok. The end is kept as it is written.');
+    assert.equal(note(start), 'The start is in Bangkok time. The end is kept as it is written.');
     assert.deepEqual(review(start, { endsAt: '2031-05-10 18:30' }), { startsAt: S0, endsAt: '2031-05-10T18:30:00.000Z', written: ['endsAt'] });
     assert.deepEqual(review(start, { startsAt: '2031-05-10 10:30', endsAt: '2031-05-10 18:30' }), { startsAt: '2031-05-10T03:30:00.000Z', endsAt: '2031-05-10T18:30:00.000Z', written: ['endsAt'], exact: ['startsAt'] });
-    assert.equal(note(end), 'The end is in Asia/Bangkok. The start is kept as it is written.');
+    assert.equal(note(end), 'The end is in Bangkok time. The start is kept as it is written.');
     assert.deepEqual(review(end, { startsAt: '2031-05-10 10:30', endsAt: '2031-05-10 17:30' }), { startsAt: '2031-05-10T10:30:00.000Z', endsAt: '2031-05-10T10:30:00.000Z', written: ['startsAt'], exact: ['endsAt'] });
     // Without a zone it is shown on the clock of the phone, and never read there.
     const nowhere = { ...both, timeZone: null, tripZones: { base: null, stages: [] } };
@@ -524,7 +524,7 @@ describe('reservations', () => {
   it('reads a changed start in the trip\'s zone, and then the end too', () => everywhere(() => {
     const r = reviewedTimes(flight, { startsAt: '2031-05-10 16:00', endsAt: '2031-05-10 17:30' }, HANOI);
     assert.deepEqual(r, { ok: true, startsAt: '2031-05-10T09:00:00.000Z', endsAt: '2031-05-10T10:30:00.000Z' });
-    assert.match(bookingDraftNote(flight, HANOI), /A start you change is read in Asia\/Ho Chi Minh\./);
+    assert.match(bookingDraftNote(flight, HANOI), /A start you change is read in Ho Chi Minh time\./);
     assert.match(bookingDraftNote(flight, null), /We do not know the trip's time zone, so the hours cannot be changed here\.$/, 'an older server cannot keep an hour as it was written');
     // Only the end changed: it means what the start means.
     assert.deepEqual(reviewedTimes(flight, { startsAt: '2031-05-10 15:00', endsAt: '2031-05-10 18:00' }, HANOI),

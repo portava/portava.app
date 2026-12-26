@@ -53,7 +53,7 @@ import {
   WINDOW_AUDIENCE_LABEL,
   type UseAvailabilityEditorResult,
 } from './useAvailabilityEditor.ts';
-import { trackAvailabilitySet, trackOpenToPlansEnabled } from './passportTelemetry.ts';
+import { trackAvailabilitySet, trackOpenToPlansEnabled } from './passportTelemetry.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import type {
   IntentType,
   GroupPreference,
@@ -258,7 +258,7 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
     const wasOpenToPlans = currentWindow?.openToPlans === true;
     const res = await save();
     if (!res.ok) {
-      setSavedNote(res.message ?? 'Could not save — try again');
+      setSavedNote(errorCopy(res.message, 'Could not save — try again'));
       return;
     }
     // §32 telemetry — the EXPLICIT answer was persisted (§7). Ids/enums/counts
@@ -315,7 +315,7 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
           <View style={s.privacyNote}>
             <ShieldCheck size={icon.s14} color={color.success} />
             <Text style={s.privacyText}>
-              Only what you set here is shared. Portava never turns a guess into a
+              Only what you set here is shared. Rumazi never turns a guess into a
               public status.
             </Text>
           </View>

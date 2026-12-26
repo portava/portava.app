@@ -353,6 +353,14 @@ describe('D: fallbacks', () => {
     );
   });
 
+  it('a memory previews its photo, the poster of its video, and nothing for a shared post', () => {
+    const image = (mediaUrl: string, mediaType: string) => toShareableMemory({ ...memory, cover: { mediaUrl, mediaType } } as typeof memory).imageUrl;
+    assert.equal(toShareableMemory(memory).imageUrl, 'https://cdn/m.jpg');
+    assert.equal(image('post-media/u/a.mov', 'video/quicktime'), 'post-media/u/a.mov.poster.jpg');
+    assert.equal(image(`portava-post-reference:${ID}`, 'application/vnd.portava.post-reference+json'), null);
+    assert.equal(toShareableMemory({ ...memory, cover: null } as typeof memory).imageUrl, null);
+  });
+
   it('places have no creator; events and memories carry theirs', () => {
     assert.equal(toShareablePlace(place).creator, null);
     assert.equal(toShareableEvent(event).creator?.username, 'ana');

@@ -103,7 +103,7 @@ it('lets a screen reader replace or remove an attachment independently without o
   expect(mockPostCreate).not.toHaveBeenCalled();
 });
 
-it.each(['Portava trip', ''])('retries only stamp issuance after the Media post has been published (prefill %j)', async initialText => {
+it.each(['Rumazi trip', ''])('retries only stamp issuance after the Media post has been published (prefill %j)', async initialText => {
  tagCameraResult(); jest.mocked(issueRecordingStamp).mockRejectedValueOnce(new Error('offline'));
  const done = jest.fn();
  await render(<UnifiedPostComposer onClose={done} initialText={initialText} />);

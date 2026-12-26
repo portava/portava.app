@@ -32,7 +32,7 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { ChevronDown, ChevronRight, Layers } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   useHighlightSources,
   type HighlightSourcesState,
@@ -48,7 +48,7 @@ import type { HighlightErrorKind, HighlightSourceProvenance } from '../../servic
  */
 const PROVENANCE_LABEL: Record<HighlightSourceProvenance, string> = {
   USER_ASSERTED: 'You said so',
-  SYSTEM_OBSERVED: 'Observed by Portava',
+  SYSTEM_OBSERVED: 'Observed by Rumazi',
   MUTUALLY_CONFIRMED: 'Confirmed by everyone involved',
   INFERRED: 'Inferred',
   UNKNOWN: 'Source recorded without a provenance',
@@ -74,7 +74,7 @@ function refusalText(kind: HighlightErrorKind | null, message: string | null): s
     case 'config_error':
       return 'Highlight sources aren’t available on this build.';
     default:
-      return message ?? 'We couldn’t check what this was built from.';
+      return errorCopy(message, 'We couldn’t check what this was built from.');
   }
 }
 

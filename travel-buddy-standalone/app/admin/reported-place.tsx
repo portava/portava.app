@@ -1,12 +1,13 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Text, TextInput, StyleSheet } from 'react-native';
+import { ActivityIndicator, Text, StyleSheet } from 'react-native';
+import { TextBox } from '../../src/components/ui/TextBox.tsx';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { useSession } from '../../src/context/SessionContext';
 import { SettingsScreen, SettingsRow, SettingsSection } from '../../src/components/settings/SettingsUI';
 import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
-import { onDiscoveryScopeChange } from '../../src/services/discoveryViewerScope';
+import { onDiscoveryScopeChange } from '../../src/services/discoveryViewerScope'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 import { placeTarget, getPlaceGovernanceContext, pendingPlaceGovernance, confirmPlaceGovernance, submitPlaceGovernance,
   type PlaceGovernanceContext, type PlaceGovernanceRequest, type PlaceGovernanceIntent } from '../../src/services/placeGovernance';
 
@@ -45,7 +46,7 @@ export default function ReportedPlaceScreen() {
     else {
       setBusy(true);
       void getPlaceGovernanceContext(current).then(value => { if (current.isCurrent()) setContext(value); })
-        .catch(cause => { if (current.isCurrent()) setError(cause instanceof Error ? cause.message : 'Context unavailable.'); })
+        .catch(cause => { if (current.isCurrent()) setError(staffErrorCopy(cause, 'Context unavailable.')); })
         .finally(() => { if (current.isCurrent()) setBusy(false); });
     }
     const clear = () => { controller.abort(); owner.invalidate(); request.current = null; busyRef.current = false; };
@@ -60,7 +61,7 @@ export default function ReportedPlaceScreen() {
       await submitPlaceGovernance(current, pending);
       if (current.isCurrent()) { setDone(true); setIntent(null); setContext(null); }
     } catch (cause) {
-      if (current.isCurrent()) { setError(cause instanceof Error ? cause.message : 'Result unavailable.'); setIntent(pendingPlaceGovernance(current)); setContext(null); }
+      if (current.isCurrent()) { setError(staffErrorCopy(cause, 'Result unavailable.')); setIntent(pendingPlaceGovernance(current)); setContext(null); }
     } finally { if (current.isCurrent()) { busyRef.current = false; setBusy(false); } }
   }
   const chosenAction=intent?.action??action;
@@ -68,7 +69,7 @@ export default function ReportedPlaceScreen() {
   return <SettingsScreen title="Review canonical place">
     <SettingsSection title="Choose action">
       {!intent && !busy ? <>{(['withhold','restore','merge','unmerge'] as const).map(value=><SettingsRow key={value} title={value} onPress={()=>setAction(value)} />)}
-        {action==='merge'?<TextInput accessibilityLabel="Surviving canonical place ID" placeholder="Surviving canonical place UUID" value={intoId} onChangeText={setIntoId} autoCapitalize="none" />:null}</>:null}
+        {action==='merge'?<TextBox accessibilityLabel="Surviving canonical place ID" placeholder="Surviving canonical place UUID" value={intoId} onChangeText={setIntoId} autoCapitalize="none" />:null}</>:null}
     </SettingsSection>
     <SettingsSection title="Review before acting">
       <Text style={styles.body}>Withholding removes this canonical place and its merged aliases from public place results. Its business opening status and retained reports are separate.</Text>
@@ -90,7 +91,7 @@ export default function ReportedPlaceScreen() {
         const current = request.current;
         if (!current?.isCurrent() || !context) return;
         try { void submit(current, confirmPlaceGovernance(current, context, reason)); }
-        catch (cause) { setError(cause instanceof Error ? cause.message : 'Confirmation unavailable.'); }
+        catch (cause) { setError(staffErrorCopy(cause, 'Confirmation unavailable.')); }
       }} />
   </SettingsScreen>;
 }

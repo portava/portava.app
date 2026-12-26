@@ -57,7 +57,7 @@ export function AcousticSensingSection({ captureAllowed }: { captureAllowed: boo
           title="Use a coarse sound level"
           subtitle={
             acousticOn
-              ? 'On — Portava takes a coarse loudness and rhythm reading when area capture is allowed.'
+              ? 'On — Rumazi takes a coarse loudness and rhythm reading when area capture is allowed.'
               : acousticPurposeOn
                 ? acousticPending ? 'Waiting for your explicit microphone choice and saved permission.' : 'Purpose permission is on, but OS microphone permission is not granted. You can still turn this purpose off.'
                 : 'Off for sound-level sensing. Granting the microphone for a call does not turn this on.'
@@ -66,9 +66,9 @@ export function AcousticSensingSection({ captureAllowed }: { captureAllowed: boo
           onValueChange={toggleAcoustic}
           disabled={acoustic === undefined || (!acousticPurposeOn && (!captureAllowed || acousticPending))}
         />
-        {acousticPending ? <FieldHint>Updating sound-level permission…</FieldHint> : null}
+        {acousticPending ? <FieldHint inRow>Updating sound-level permission…</FieldHint> : null}
         {acoustic?.persistence === 'failed' ? (
-          <FieldHint tone="error">
+          <FieldHint inRow tone="error">
             {acoustic.intent === 'withdraw'
               ? "Sound-level permission is off for this run, but couldn't be saved. Your prior saved setting may return after an app restart. Retry saving withdrawal."
               : "Couldn't save the sound-level grant. Sound-level permission stays off for this run. Your prior saved setting may return after an app restart. Turn it on again only if you still want to grant it."}
@@ -77,7 +77,7 @@ export function AcousticSensingSection({ captureAllowed }: { captureAllowed: boo
         {acoustic?.persistence === 'failed' && acoustic.intent === 'withdraw' ? (
           <SettingsRow title="Retry saving withdrawal" onPress={() => { void toggleAcoustic(false); }} chevron={false} />
         ) : null}
-        <FieldHint>
+        <FieldHint inRow>
           Sound-level sensing uses a temporary microphone recording to measure loudness and rhythm. This sensing path sends coarse summaries, not the recording. Temporary files may remain if cleanup fails or the app exits.
         </FieldHint>
       </SettingsSection>

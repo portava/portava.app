@@ -207,7 +207,7 @@ router.post("/trips/:tripId/commands", asyncHandler(async (req, res) => {
 
   if (body.correlation_id !== undefined && body.correlation_id !== null && asTripCorrelationId(body.correlation_id) === null) { sendError(res, "invalid_payload", "correlation_id must be a uuid"); return; } const membership = await requireTripMember(sc, tripId, user.id); // census-trips hotfix 2026-10-24: a non-uuid correlation_id is refused at the door
   if (!membership) { sendError(res, "forbidden", "Not a trip member"); return; } if (type === "CREATE_PROPOSAL" ? await refuseTripActionIfRestricted(res, sc, tripId, user.id, "create_proposal") : !SAFETY_COMMANDS.has(type) && await refuseIfRetainedRecordOnly(res, sc, tripId, user.id)) return; if (type === "ACCEPT_PROPOSAL" && await refuseStaleVenue(res, sc, tripId, payload)) return; // census-trips §84 / TRV2-08; §85 (R5): a retained-record-only member changes nothing but a safety path
-
+  if (await refusePlanItemCommand(res, sc, { tripId, userId: user.id, type, payload })) return; const transport = await openTransportDoor(res, sc, { tripId, userId: user.id, tripRole: membership.role, type, payload }); if (!transport) return; // a leg or stage of another trip, and a flight that is not this person's to change, are refused before anything is issued
   const result = await executeTripCommand(sc, {
     commandId: randomUUID(),
     tripId,
@@ -228,7 +228,7 @@ router.post("/trips/:tripId/commands", asyncHandler(async (req, res) => {
       version: result.version,
       eventId: result.eventId,
       sequence: result.sequence,
-      result: result.result,
+      result: await planResultForViewer(sc, tripId, user.id, type, await closeTransportDoor(sc, transport, { tripId, userId: user.id, type, idempotencyKey, result })), // the caller's layovers on a changed flight follow it; and nobody is shown a row they may not see because they changed it
       contractVersion: result.contractVersion,
     });
     return;
@@ -367,7 +367,7 @@ async function snapshotForViewer(sc: any, tripId: string, viewerId: string, snap
   for (const [id, plan] of Object.entries(plans as Record<string, unknown>)) {
     const item = byId.get(id) as Record<string, unknown> | undefined;
     const visible = !!item && canSeePlanItemLocation(access, item); if (item ? !planScopeAdmitsViewer(access, item) : (plan as { creator_id?: unknown } | null)?.creator_id !== viewerId) continue; // §96 (OD-1012-PRIV-5): a plan its scope keeps from the viewer — or whose row could not be read — leaves the snapshot, slot included
-    out[id] = visible || !plan || typeof plan !== "object" ? plan : { ...(plan as Record<string, unknown>), title: WITHHELD_PLAN_TITLE };
+    out[id] = visible || !plan || typeof plan !== "object" ? plan : { ...(plan as Record<string, unknown>), title: WITHHELD_PLAN_TITLE, ...((plan as { plan_scope?: unknown }).plan_scope ? { plan_scope: "all_crew" } : {}) }; // 2770's default: only a layover's row is written "solo", so the scope would say what the title withholds
   }
   return { ...(snapshot as Record<string, unknown>), plans: out };
 }
@@ -390,4 +390,27 @@ async function refuseStaleVenue(res: Response, sc: any, tripId: string, payload:
   if (check.unread) res.status(503).json({ ok: false, error: "degraded_unavailable", reason: "TRIP_PROPOSAL_VENUE_UNREAD", detail: check.detail });
   else res.status(409).json({ ok: false, error: "conflict", reason: "TRIP_PROPOSAL_VENUE_CHANGED", detail: check.detail });
   return true;
+}
+import { closeTransportDoor, openTransportDoor } from "./flightSegmentRoute.js"; // the typed flight routes' rules, asked at this door too
+import { planPatchAnswer } from "./planItemAudience.js"; import { refusePlanItemCommand } from "./planItemCommands.js";
+
+/**
+ * START_PLAN and SKIP_PLAN answer with the stored row, whoever's plan it is. The trip's owner, who finishes a "Private
+ * plan" that somebody left behind, was told its title, its place and what it was made from. They get what the timeline shows
+ * them, by the rule of PATCH /trips/:id/plan/items/:itemId (planPatchAnswer), and the neutral scope beside the neutral
+ * title. The command has committed: a row that cannot be judged is answered by its id and new status alone.
+ */
+async function planResultForViewer(sc: any, tripId: string, viewerId: string, type: string, result: unknown): Promise<unknown> {
+  if ((type !== "START_PLAN" && type !== "SKIP_PLAN") || !result || typeof result !== "object") return result;
+  const row = result as Record<string, unknown>;
+  try {
+    const answer = await planPatchAnswer(sc, row, {
+      isAuthor: row.creator_id === viewerId, itemId: String(row.id), tripId, withheld: false, audienceWritten: null, loadAccess: () => planItemAccessFor(sc, tripId, viewerId),
+    });
+    if (answer.kind === "body") return answer.body;
+    return answer.row.location_withheld === true && answer.row.plan_scope ? { ...answer.row, plan_scope: "all_crew" } : answer.row;
+  } catch (err) {
+    log.warn({ err, tripId, type }, "a changed plan could not be judged for the person who changed it — only its id and status are answered");
+    return { id: row.id, status: row.status };
+  }
 }

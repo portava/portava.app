@@ -11,13 +11,14 @@ import {
   FlatList,
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   Switch,
   Text,
   TextInput,
   View,
-} from 'react-native';
+} from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+import { notDone } from '../../../src/lib/notDone';
+import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { useFocusEffect } from 'expo-router';
 import { Plus, X, ShieldCheck } from 'lucide-react-native';
 import {
@@ -183,7 +184,7 @@ function CountrySelectorModal({ visible, onSelect, onClose }: CountrySelectorPro
       animationType="slide"
       presentationStyle="pageSheet"
       onRequestClose={onClose}
-    >
+    ><ClockRoom sheet />
       <View style={cs.root}>
         {/* Header */}
         <View style={cs.header}>
@@ -246,7 +247,7 @@ const cs = StyleSheet.create({
   },
   searchRow: { paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: PP.borderLight },
   searchInput: {
-    ...t.body, color: PP.ink,
+    ...t.body, lineHeight: undefined, color: PP.ink,
     backgroundColor: PP.paperDeep,
     borderWidth: 1, borderColor: PP.border,
     borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.md,
@@ -274,7 +275,7 @@ interface PassportFormProps {
 }
 
 function PassportFormModal({ visible, initial, editingId, onSave, onClose }: PassportFormProps) {
-  const [form, setForm] = useState<FormState>(initial);
+  const insets = useSafeAreaInsets(); const [form, setForm] = useState<FormState>(initial);
   const [showCountrySelector, setShowCountrySelector] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>('idle');
 
@@ -312,7 +313,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
         animationType="slide"
         presentationStyle="pageSheet"
         onRequestClose={onClose}
-      >
+      ><ClockRoom sheet />
         <View style={fm.root}>
           {/* Header */}
           <View style={fm.header}>
@@ -322,7 +323,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={fm.body} keyboardShouldPersistTaps="handled">
+          <FormScrollView sheetTop={insets.top} contentContainerStyle={fm.body} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
             {/* Privacy note */}
             <View style={fm.privacyNote} testID="privacy-note">
               <ShieldCheck size={16} color={color.success} />
@@ -410,7 +411,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
                 testID="passport-form-save-btn"
               />
             </View>
-          </ScrollView>
+          </FormScrollView>
         </View>
 
         {/* Inside the form, and drawn only while open: iOS shows no sheet beside an open one. */}
@@ -654,7 +655,7 @@ export default function PassportManagerScreen() {
           text: 'Delete',
           style: 'destructive',
           onPress: async () => {
-            await deletePassport(passport.id);
+            if (!(await deletePassport(passport.id))) notDone('delete this passport');
             await load();
           },
         },
@@ -699,7 +700,7 @@ export default function PassportManagerScreen() {
           <View style={scr.emptyWrap}>
             <TravelEmptyState
               title="No passports yet"
-              sub="Add a passport so Portava can show visa requirements for your trips."
+              sub="Add a passport so Rumazi can show visa requirements for your trips."
               action="Add passport"
               onAction={openAdd}
             />

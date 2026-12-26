@@ -11,6 +11,7 @@ import { supabase } from '../../../src/lib/supabase';
 import { adminPost } from '../../../src/services/adminApi';
 import { answerWithin, READ_ANSWER_MS } from '../../../src/lib/answerWithin';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
+import { dollarsText } from '../../../src/lib/currencyDigits.ts';
 
 interface PendingPackage {
   id: string;
@@ -31,7 +32,7 @@ async function fetchPendingPackagesDirect(): Promise<PendingPackage[]> {
     .select('id, title, category, city, price_usd, max_group, duration_h, admin_review_status, created_at, buddy_id')
     .eq('admin_review_status', 'pending')
     .order('created_at', { ascending: true })
-    .abortSignal(signal), { data: null, error: new Error('Portava did not answer. Please try again.') });
+    .abortSignal(signal), { data: null, error: new Error('Rumazi did not answer. Please try again.') });
 
   if (error) throw error;
   return (data ?? []).map((p: any) => ({
@@ -67,7 +68,7 @@ function PackageItem({ pkg, onApprove, onDisable, actioning }: {
 
       <View style={item.meta}>
         <Text style={item.metaText}>{pkg.category} · {pkg.city}</Text>
-        <Text style={item.metaText}>${pkg.priceUsd} · {pkg.durationH}h · Group {pkg.maxGroup}</Text>
+        <Text style={item.metaText}>{dollarsText(pkg.priceUsd)} · {pkg.durationH}h · Group {pkg.maxGroup}</Text>
       </View>
 
       {(needsNightlife || isGroup) && (
@@ -154,7 +155,7 @@ export default function PackageQueue() {
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.backBtn}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <View>

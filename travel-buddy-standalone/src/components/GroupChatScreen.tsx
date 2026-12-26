@@ -27,13 +27,14 @@ import {
   TextInput,
   Animated,
 } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { useThreadReadState } from '../features/telegraph/lifecycle/useThreadReadState.ts'; // §7.2/§7.3: seen + receipts (replaced a direct message_thread_members read)
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion } from '../services/tagging.ts';
 import { useThreadPreferences } from '../features/telegraph/translation/useThreadPreferences.ts';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
+import { KeyboardSafeScrollView, KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import {
   ArrowLeft, Send, Users, Globe, Info, VolumeX, Languages, Paperclip,
@@ -61,7 +62,7 @@ import { GroupSharedContext } from '../features/telegraph/sharedContext/Conversa
 import { PortavaObjectMessage } from '../features/telegraph/sharing/PortavaObjectMessage.tsx';
 import { TelegraphConnectionBanner } from '../features/telegraph/connection/TelegraphConnectionBanner.tsx'; import { OwnMessageStatusRow, MessageMetadata, MessageTimeActions } from '../features/telegraph/lifecycle/OwnMessageStatusRow.tsx'; import { useReaderAvatars } from '../features/telegraph/lifecycle/useReaderAvatars.ts'; import { failedSendCopy, type OwnMessageStatus, type SendFailure } from '../features/telegraph/lifecycle/readState.ts'; import { SafetyModeBar } from '../features/telegraph/safety/SafetyModeBar.tsx'; import { senderLabelFor } from '../features/telegraph/layers/SemanticLayersStrip.tsx'; // §15.2 on the group surface too
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
-import { localDateKey, localTodayKey } from '../utils/localDate.ts';
+import { localDateKey, localTodayKey } from '../utils/localDate.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 
 function formatDayLabel(isoDay: string): string {
@@ -139,7 +140,7 @@ function LongPressActionSheet({
     const label = REPORT_MSG_REASONS.find((r) => r.code === reportReason)?.label ?? 'Something else';
     const reasonText = (detail ? `${label}: ${detail}` : label).slice(0, 200);
     const sent = await reportMessage(message.id, reasonText, reportReason as MessageReportReasonCode);
-    const result = sent.ok ? { ok: true as const } : { ok: false as const, error: sent.message ?? 'Could not submit report' };
+    const result = sent.ok ? { ok: true as const } : { ok: false as const, error: errorCopy(sent.message, 'Could not submit report') };
     setReportSending(false);
     if (result.ok) {
       setShowReport(false);
@@ -163,7 +164,7 @@ function LongPressActionSheet({
   ];
   if (showReport) {
     return (
-      <Modal visible animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}>
+      <Modal visible animationType="slide" transparent onRequestClose={onCancel} onDismiss={onDismiss}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
         <Pressable style={las.overlay} accessibilityRole="button" accessibilityLabel="Close message actions" onPress={onCancel} />
         <View style={las.sheet} onAccessibilityEscape={onCancel}>
           <View style={las.handle} />
@@ -205,7 +206,7 @@ function LongPressActionSheet({
             <Text style={las.backLabel}>Back</Text>
           </Pressable>
         </View>
-      </Modal>
+      </KeyboardSafeView></Modal>
     );
   }
   return (
@@ -551,7 +552,8 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
   [readState, readerAvatarUrl]);
 
   const handleDeleteForMe = useCallback(async (msgId: string) => {
-    await deleteMessage(msgId);
+    const res = await deleteMessage(msgId);
+    if (!res.ok) notDone('delete this message', res.message);
     reload();
   }, [reload]);
 
@@ -645,11 +647,11 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         <Pressable
           hitSlop={8}
           style={styles.headerIconBtn}
-          accessibilityLabel={threadMuted ? 'Unmute thread' : 'Mute thread'}
+          accessibilityRole="button" accessibilityLabel={threadMuted ? 'Unmute thread' : 'Mute thread'}
           onPress={async () => {
             const next = !threadMuted; const tid = thread?.id; // the THREAD id: `id` is the trip/circle id, so this used to mute nothing
             const res = tid ? await muteThread(tid, next) : { ok: false as const, message: 'This conversation is not open yet.' };
-            if (res.ok) setThreadMuted(next); else Alert.alert(next ? 'Could not mute' : 'Could not unmute', res.message ?? 'Nothing was changed. Please try again.');
+            if (res.ok) setThreadMuted(next); else Alert.alert(next ? 'Could not mute' : 'Could not unmute', errorCopy(res.message, 'Nothing was changed. Please try again.', UNCONFIRMED_CHANGE));
           }}
         >
           <VolumeX size={18} color={threadMuted ? palette.operational : palette.mute} />
@@ -740,7 +742,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           failed. */}
       {thread?.id ? <SafetyModeBar threadId={thread.id} refreshKey={messages[messages.length - 1]?.id ?? null} senderLabel={(uid) => senderLabelFor(messages, uid, userId ?? null)} onModeChange={(m) => setSafetyQuiet(m.deprioritizeEntertainment)} onUnconfirmed={() => { void reload(); }} /> : null}{thread?.id ? <GroupSharedContext threadId={thread.id} /> : null}<TelegraphConnectionBanner />{/* §30A.15 */}
 
-      <FlatList
+      <FlatList keyboardShouldPersistTaps="handled"
         viewabilityConfig={CONVERSATION_VIEWABILITY}
         onViewableItemsChanged={viewport.onViewableItemsChanged}
         onScroll={viewport.onScroll}
@@ -876,6 +878,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           );
         }}
         onContentSizeChange={viewport.onContentSizeChange}
+        onLayout={viewport.onLayout}
         ItemSeparatorComponent={() => <View style={{ height: space.sm }} />}
       />
 
@@ -968,7 +971,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
         animationType="slide"
         onRequestClose={() => setShowMediaPickerSheet(false)}
       >
-        <Pressable style={styles.pickerOverlay} onPress={() => setShowMediaPickerSheet(false)} />
+        <Pressable accessible={false} style={styles.pickerOverlay} onPress={() => setShowMediaPickerSheet(false)} />
         <View style={[styles.pickerSheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
           <View style={styles.pickerHandle} />
           <Text style={styles.pickerTitle}>Attach media</Text>
@@ -1069,7 +1072,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
           saveMessage(tid, msg.id).then((r) => {
             if (r.ok) Alert.alert('Saved', 'Message saved to your collection.', [{ text: 'OK' }, { text: 'View saved', onPress: () => router.push('/messages/saved' as never) }]);
             // A failed save used to be silent here; the person believed it was kept.
-            else Alert.alert('Not saved', r.message ?? 'We could not save that message. Please try again.');
+            else Alert.alert('Not saved', errorCopy(r.message, 'We could not save that message. Please try again.'));
           });
         }}
         // Trip and circle chats are never end-to-end encrypted (only direct threads can be).

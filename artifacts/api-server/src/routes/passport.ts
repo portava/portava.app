@@ -563,8 +563,8 @@ router.get("/users/:username/passport/postcards", async (req, res) => {
     } catch { /* fail-open: missing media is better than a 500 */ }
   }
 
-  const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, postIds, viewerId); res.status(200).json({ // census-media §43: the postcard's venue is a copy made at create; whether a non-owner may see it is decided NOW, from its post's current mode
-    postcards: (postcards ?? []).map((r) => ({
+  const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, postIds, viewerId); const notOut = isMe ? new Set<string>() : await postcardPostIdsNotOut(sc, postIds); res.status(200).json({ // census-media §43: the postcard's venue is a copy made at create; whether a non-owner may see it is decided NOW, from its post's current mode
+    postcards: (postcards ?? []).filter((r: any) => !notOut.has(r.post_id)).map((r) => ({
       ...(isMe ? mapPostcard(r, false) : postcardForViewer(mapPostcard(r, false), placeWithheldPostIds)),
       media: buildMediaArray(publicMediaByPostId[r.post_id] ?? []),
     })),
@@ -739,7 +739,7 @@ router.patch("/passport/postcards/:id", async (req, res) => {
 /* ===========================================================================
  * PATCH /passport/postcards/:id/remove — remove from passport (owner only)
  * ===========================================================================
- * Sets status to removed_from_passport — does NOT delete the original post.
+ * The postcard is marked as deleted; the original post stays. The person's own client may not write `status` (2152).
  */
 router.patch("/passport/postcards/:id/remove", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -758,9 +758,11 @@ router.patch("/passport/postcards/:id/remove", async (req, res) => {
   if (!existing) { sendError(res, "not_found", "Postcard not found"); return; }
   if (existing.user_id !== user.id) { sendError(res, "forbidden", "Not your postcard"); return; }
 
-  const { error } = await client
+  const sc = getServiceClient();
+  if (!sc) { sendError(res, "db_error", "The postcard could not be removed."); return; }
+  const { error } = await sc
     .from("passport_postcards")
-    .update({ status: "removed_from_passport", pinned_at: null })
+    .update({ status: "deleted", pinned_at: null })
     .eq("id", postcardId)
     .eq("user_id", user.id);
 
@@ -962,7 +964,7 @@ function buildPassportOgSvg(card: OgCardData | null): string {
   const goldSoft = "#E3C566";
   const cream = "#F5EFE0";
 
-  const name = card?.displayName?.trim() || "Portava Passport";
+  const name = card?.displayName?.trim() || "Rumazi Passport";
   const handle = card?.username ? `@${card.username}` : null;
   const statsLine = card
     ? `${card.tripCount} ${card.tripCount === 1 ? "trip" : "trips"}  ·  ${card.stampCount} ${card.stampCount === 1 ? "stamp" : "stamps"}`
@@ -999,7 +1001,7 @@ function buildPassportOgSvg(card: OgCardData | null): string {
     <text y="12" text-anchor="middle" font-family="Georgia, serif" font-size="40" font-weight="bold" fill="${cream}">TB</text>
   </g>
   <!-- header -->
-  <text x="96" y="122" font-family="Georgia, serif" font-size="30" letter-spacing="12" fill="${gold}">TRAVEL BUDDY</text>
+  <text x="96" y="122" font-family="Georgia, serif" font-size="30" letter-spacing="12" fill="${gold}">RUMAZI</text>
   <text x="96" y="162" font-family="Georgia, serif" font-size="22" letter-spacing="8" fill="${cream}" opacity="0.7">·  PASSPORT  ·</text>
   ${avatar}
   <circle cx="216" cy="315" r="124" fill="none" stroke="${gold}" stroke-width="4"/>
@@ -1211,7 +1213,7 @@ function buildStampOgSvg(card: StampOgCardData): string {
   <!-- hero: whole composited stamp -->
   ${art}
   <!-- header -->
-  <text x="${TX}" y="132" font-family="${F}" font-size="26" font-weight="700" letter-spacing="14" fill="${accent}">PORTAVA</text>
+  <text x="${TX}" y="132" font-family="${F}" font-size="26" font-weight="700" letter-spacing="14" fill="${accent}">RUMAZI</text>
   <text x="${TX}" y="168" font-family="${F}" font-size="19" font-weight="500" letter-spacing="7" fill="${paper}" opacity="0.6">PASSPORT STAMP</text>
   <!-- stamp label -->
   <text x="${TX}" y="${subLine ? 318 : 336}" font-family="${F}" font-size="${label.length > 18 ? 52 : 66}" font-weight="700" fill="${paper}">${escapeXml(label)}</text>
@@ -2108,3 +2110,15 @@ async function signedOutContext(sc: SupabaseClient, ownerId: string, viewerId: s
 }
 import { isRestrictionRowInForce } from "../lib/accountStateGate.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
+
+/**
+ * The postcards that nobody but the owner may see yet: the copy is written when
+ * the post is made, also when that post still waits until its author has left,
+ * or was made private while it waited. Unreadable: all of them.
+ */
+async function postcardPostIdsNotOut(sc: any, postIds: readonly string[]): Promise<Set<string>> {
+  if (postIds.length === 0) return new Set();
+  const { data, error } = await sc.from("posts").select("id, post_status, visibility").in("id", [...new Set(postIds)]);
+  if (error) return new Set(postIds);
+  return new Set(((data as any[]) ?? []).filter((post) => (post.post_status ?? "published") !== "published" || post.visibility === "private").map((post) => String(post.id)));
+}

@@ -6,6 +6,8 @@
  * festival, food-event, sports-event, generic-event, …).
  * The card is NEVER a blank grey rectangle.
  */
+import { HideCardMenu } from '../compass/HideCardMenu.tsx';
+import type { HideableCard } from '../../services/hiddenChoices.ts';
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { CalendarClock, MapPin, Users, Bookmark } from 'lucide-react-native';
@@ -15,11 +17,14 @@ import { useHydratedMedia } from '../../services/mediaUrl.ts';
 import { usePlaceImage } from '../../hooks/usePlaceImage.ts';
 import { ImageSourceBadge } from '../visuals/ImageSourceBadge.tsx';
 import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
+import { eventWhen } from '../../lib/eventDateTime.ts';
 
 export interface EventCardProps {
   id: string;
   title: string;
   startsAt: string | null;
+  /** The zone of the event's place. */
+  timezone?: string | null;
   locationName?: string | null;
   city?: string | null;
   coverUrl?: string | null;
@@ -29,6 +34,8 @@ export interface EventCardProps {
   state?: string;
   myRsvp?: string | null;
   isSaved?: boolean;
+  /** The viewer hosts it: nobody answers their own invitation. */
+  hosting?: boolean;
   /** Whether the cover image requires a provenance disclaimer (AI/illustrative) */
   coverDisclaimerRequired?: boolean | null;
   /** Disclaimer copy to show when coverDisclaimerRequired is true */
@@ -36,16 +43,8 @@ export interface EventCardProps {
   onPress: () => void;
   onRsvp?: () => void;
   onToggleSave?: () => void;
-}
-
-function formatDate(iso: string | null): string {
-  if (!iso) return 'Date TBD';
-  const d = new Date(iso);
-  return (
-    d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) +
-    ' · ' +
-    d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  );
+  /** For a suggested event: its ⋯ menu hides the category or mutes a topic. */
+  hideable?: HideableCard;
 }
 
 const STATE_COLOR: Record<string, string> = {
@@ -58,9 +57,9 @@ const STATE_COLOR: Record<string, string> = {
 };
 
 export function EventCard({
-  title, startsAt, locationName, city, coverUrl, goingCount, maxAttendees,
-  category, state, myRsvp, isSaved, coverDisclaimerRequired, coverDisclaimerText,
-  onPress, onRsvp, onToggleSave,
+  title, startsAt, timezone, locationName, city, coverUrl, goingCount, maxAttendees,
+  category, state, myRsvp, isSaved, hosting, coverDisclaimerRequired, coverDisclaimerText,
+  onPress, onRsvp, onToggleSave, hideable,
 }: EventCardProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const stateColor = (state && STATE_COLOR[state]) ?? color.signal;
@@ -129,7 +128,7 @@ export function EventCard({
 
           <View style={styles.metaRow}>
             <CalendarClock size={11} color={color.mute} />
-            <Text style={styles.meta} numberOfLines={1}>{formatDate(startsAt)}</Text>
+            <Text style={styles.meta} numberOfLines={2}>{eventWhen(startsAt, timezone)}</Text>
           </View>
 
           {location ? (
@@ -138,15 +137,15 @@ export function EventCard({
               <Text style={styles.meta} numberOfLines={1}>{location}</Text>
             </View>
           ) : null}
-        </Pressable>
-        <View style={styles.footer}>
+
+          {/* Its own line: beside the buttons of a narrow card there is no room for it. */}
           <View style={styles.metaRow}>
             <Users size={11} color={color.mute} />
-            <Text style={styles.meta}>
-              {goingCount} going{maxAttendees ? `/${maxAttendees}` : ''}
-            </Text>
+            <Text style={styles.meta} numberOfLines={1}>{maxAttendees ? `${goingCount}/${maxAttendees}` : goingCount} going</Text>
           </View>
-          <View style={{ flex: 1 }} />
+        </Pressable>
+        <View style={styles.footer}>
+          {hideable ? <HideCardMenu card={hideable} label={`Hide or mute from ${title}`} /> : null}
           {onToggleSave ? (
             <Pressable
               style={({ pressed }) => [styles.saveBtn, pressed && { opacity: 0.6 }]}
@@ -162,7 +161,9 @@ export function EventCard({
               />
             </Pressable>
           ) : null}
-          {isOpen && !myRsvp && onRsvp ? (
+          {hosting ? (
+            <Text style={[styles.footMetaText, { fontWeight: '700' }]}>You host this</Text>
+          ) : isOpen && !myRsvp && onRsvp ? (
             <Pressable
               style={({ pressed }) => [styles.rsvpBtn, pressed && { opacity: 0.7 }]}
               onPress={() => { onRsvp(); }}
@@ -172,7 +173,7 @@ export function EventCard({
               <Text style={styles.rsvpBtnText}>RSVP</Text>
             </Pressable>
           ) : isOpen && myRsvp ? (
-            <Text style={[styles.meta, { color: stateColor, fontWeight: '700' }]}>
+            <Text style={[styles.footMetaText, { color: stateColor, fontWeight: '700' }]}>
               {myRsvp === 'going' ? 'Going ✅' : 'Maybe 🤔'}
             </Text>
           ) : null}
@@ -201,8 +202,8 @@ const styles = StyleSheet.create({
   category: { ...typography.metadata, color: color.mute, textTransform: 'uppercase' },
   title: { ...typography.cardTitle, color: color.ink },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  meta: { ...typography.caption, color: color.mute, flex: 1 },
-  footer: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 2 },
+  meta: { ...typography.caption, color: color.mute, flex: 1 }, footMetaText: { ...typography.caption, color: color.mute, flexShrink: 1 },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: space.sm, marginTop: 2 },
   saveBtn: {
     padding: 2,
     marginRight: 4,

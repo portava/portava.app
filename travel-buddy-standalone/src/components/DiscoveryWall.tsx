@@ -1,7 +1,8 @@
-import { EventMenuScrollView } from '../features/eventMenu/EventMenuScrollView.tsx';
+import { HideCardMenu } from './compass/HideCardMenu.tsx'; import { EventMenuScrollView } from '../features/eventMenu/EventMenuScrollView.tsx';
 import { VisibleRecommendation } from './discovery/VisibleRecommendation.tsx';
 import React, { useState, useEffect } from 'react';
 import { View, Text, Pressable, ScrollView, StyleSheet, Alert } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { Avatar } from './ui/Avatar.tsx';
 import { CachedImage } from './CachedImage.tsx';
 import { useEntityHeaderImage } from '../hooks/useEntityHeaderImage.ts';
@@ -176,7 +177,7 @@ export function DiscoveryHeader({
         </View>
       </View>
       <View style={h.controls}>
-        <Pressable style={h.iconBtn} onPress={onSearch} hitSlop={6}><Search size={20} color={color.ink} /></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Search" style={h.iconBtn} onPress={onSearch} hitSlop={6}><Search size={20} color={color.ink} /></Pressable>
         <Pressable style={h.filterBtn} onPress={onFilter} hitSlop={6}>
           <SlidersHorizontal size={18} color={color.ink} />
           <Text style={h.filterText}>Filter</Text>
@@ -207,7 +208,7 @@ export function CompassPickBlock({ pick, side }: { pick: DiscoveryItem; side: Di
   const planPicker = usePlanPicker();
   return (
     <View style={cp.wrap}>
-      <Pressable style={cp.hero} onPress={() => router.push('/(tabs)/ai')}>
+      <Pressable accessible={false} style={cp.hero} onPress={() => router.push('/(tabs)/ai')}>
         <View style={cp.heroMedia}>
           <View style={cp.labelDark}><Text style={cp.labelDarkText}>COMPASS PICK</Text></View>
         </View>
@@ -270,7 +271,7 @@ export function CategoryChips({ active, onPick, categories }: { active: string; 
 /* ── Featured experience card (horizontal) ── */
 export function FeaturedCard({ item, onAdd }: { item: DiscoveryItem; onAdd?: () => void }) {
   return (
-    <Pressable style={fc.card} onPress={() => router.push('/(tabs)/ai')}>
+    <Pressable accessible={false} style={fc.card} onPress={() => router.push('/(tabs)/ai')}>
       <View style={fc.media}>
         <View style={fc.sparkle}><Sparkles size={14} color={color.onInk} /></View>
       </View>
@@ -457,7 +458,7 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
               onPress={() => showReportSheet(gem.id, () => setReported(true))}
             >
               <Flag size={13} color={reported ? color.mute : color.mute} />
-            </Pressable>
+            </Pressable><HideCardMenu card={gem.hideable ?? {}} label={`Hide or mute from ${gem.name}`} style={g.reportBtn} />
           </View>
         </View>
       </View>
@@ -579,7 +580,7 @@ export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; o
           onPress={() => showReportSheet(pick.id, () => setReported(true))}
         >
           <Flag size={13} color={color.mute} />
-        </Pressable>
+        </Pressable><HideCardMenu card={pick.hideable ?? {}} label={`Hide or mute from ${pick.place}`} style={tpk.reportBtn} />
       </View>
     </View>
   );
@@ -623,7 +624,7 @@ export function SavedIdeasSection({ items }: { items: SavedDiscoveryItem[] }) {
                 onPress={() => planPicker.open({ id: it.id, type: 'place', title: it.name, city: it.neighborhood, category: it.type })}>
                 <Plus size={13} color={color.signal} /><Text style={sv.addText}>Add to Plan</Text>
               </Pressable>
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${it.name} from saved`}
                 hitSlop={layout.hitSlop}
                 onPress={() => {
                   setRemoved((prev) => new Set([...prev, it.id]));
@@ -853,7 +854,7 @@ function useCommunityBookmark(id: string, count?: number | null) {
       if (result.ok && generation === savedGeneration) {
         savedPlaceIds.add(id);
         setAdded({ id, generation });
-      }
+      } else if (!result.ok && generation === savedGeneration) notDone('save this place', result.error);
     } finally {
       if (generation === savedGeneration) {
         pendingSaves.delete(id);

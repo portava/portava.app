@@ -80,3 +80,10 @@ it('offers Block after a report only where the caller supplies it', async () => 
   await fireEvent.press(screen.getByTestId('telegraph-message-report-block'));
   expect(onBlock).toHaveBeenCalledTimes(1);
 });
+
+it('only the reasons give way to the keyboard: the text field and "Send report" stand outside the list', async () => {
+  await render(<MessageReportSheet visible messageId="m-7" onClose={() => {}} />);
+  await fireEvent.press(screen.getByTestId('telegraph-message-report-reason-other'));
+  const inList = (testID: string) => { let n: any = screen.getByTestId(testID); while (n && n.type !== 'RCTScrollView') n = n.parent; return !!n; };
+  expect(['telegraph-message-report-reason-other', 'telegraph-message-report-detail', 'telegraph-message-report-submit'].map(inList)).toEqual([true, false, false]);
+});

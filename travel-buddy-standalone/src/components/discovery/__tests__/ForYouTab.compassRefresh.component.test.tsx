@@ -2,7 +2,7 @@
  * For You, with the real card, detail sheet and feedback menu.
  *
  *   - Save on a Compass place uses the id the saves service knows, on the card
- *     and on the sheet; a pick that is not a place offers no place bookmark;
+ *     and on the sheet; a pick that is not a place offers no place bookmark and no trip;
  *   - a background answer with the same picks and new receipts keeps the cards:
  *     an open menu stays open and sends the new receipt, and screen reader focus
  *     still finds the next card after a hide;
@@ -153,11 +153,12 @@ describe('saving a Compass place', () => {
     ['an event', pick(A, 'event', 'Pick')],
     ['a hidden gem', pick('gem:' + A, 'hidden_gem', 'Pick')],
     ['a place with no id of its own', pick('place:editorial-1', 'place', 'Pick')],
-  ])('offers no place bookmark on %s', async (_name, item) => {
+  ])('offers no place bookmark and no trip on %s', async (_name, item) => {
     const { view } = await open([item]);
     expect(screen.getByText('Pick')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save Pick' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Stamp this place' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add Pick to a trip wishlist' })).toBeNull();
     expect(mockCollections.checkSaved).not.toHaveBeenCalled();
     await view.unmount();
   });

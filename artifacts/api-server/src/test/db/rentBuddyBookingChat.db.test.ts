@@ -761,12 +761,12 @@ describe("migration 4405 and its rollback", { skip }, () => {
   });
 
   it("runs twice, and back and forth, to the same definitions", () => {
-    const before = exec(defs);
-    const r = undone(`${noChats} ${up} ${up} ${down} ${down}\n${defs}\n${up}\n${defs}`);
+    const later = body("../../../../../db/rollback/2026-12-24-4421-account-table-doors-rollback.sql"); // 4421 changed one of the two checks, so it goes back first
+    const r = undone(`${noChats} ${later}\n${defs}\n${up} ${up} ${down} ${down}\n${defs}\n${up}\n${defs}`);
     assert.equal(r.status, 0, r.stderr);
-    const lines = r.stdout.split("\n").filter((l) => /^(chk_|message_threads_)/.test(l));
-    assert.deepEqual(lines.slice(2), before);
-    assert.ok(lines.slice(0, 2).every((l) => !l.includes("rent_buddy_booking") && l.includes("|true|")));
+    const lines = r.stdout.split("\n").filter((l) => /^(chk_|message_threads_)/.test(l)), [before, without, again] = [lines.slice(0, 2), lines.slice(2, 4), lines.slice(4)];
+    assert.ok(before.length === 2 && before.every((l) => l.includes("rent_buddy_booking")) && again.join("\n") === before.join("\n"), lines.join("\n"));
+    assert.ok(without.every((l) => !l.includes("rent_buddy_booking") && l.includes("|true|")));
   });
 
   it("refuses unexpected definitions and changes nothing", () => {

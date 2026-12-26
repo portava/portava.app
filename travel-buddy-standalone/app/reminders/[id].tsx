@@ -14,7 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, Trash2, CheckCircle2, RotateCcw, Clock, MapPin, Plane, CalendarClock, Bookmark, Sparkles,
 } from 'lucide-react-native';
-import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx';
+import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView.tsx'; import { sayReminderHasNoAlert } from '../../src/lib/reminderWithoutAlert.ts';
 import { DatePickerField } from '../../src/components/DateTimePickerField.tsx';
 import { lookupSavedPlaceKind } from '../../src/services/savedPlaces.ts';
 import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey.ts';
@@ -114,7 +114,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
       setReminder(result);
       setEditing(false);
       if (result.status === 'upcoming' && !result.notificationId) {
-        Alert.alert('Reminder saved without an alert', 'Check notification permissions and choose a future time.');
+        await sayReminderHasNoAlert(current);
       }
     } catch {
       if (current()) Alert.alert('Could not update reminder', 'Check the reminder and try again.');
@@ -218,7 +218,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
     return (
       <View style={[styles.container, { paddingTop: insets.top }]}>
         <View style={styles.header}>
-          <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <Text style={styles.headerTitle}>Reminder</Text>
@@ -234,11 +234,11 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle} numberOfLines={1}>{reminder.title}</Text>
-        <Pressable style={styles.deleteBtn} onPress={confirmDelete} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Delete reminder" style={styles.deleteBtn} onPress={confirmDelete} hitSlop={8}>
           <Trash2 size={20} color={color.signal} />
         </Pressable>
       </View>
@@ -326,7 +326,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
               )}
             </Pressable>
 
-            <Text style={styles.disclaimer}>Device-local reminder — not synced to your account.</Text>
+            <Text style={styles.disclaimer}>This reminder is kept on this phone only, not in your account.</Text>
           </>
         )}
       </KeyboardSafeView>
@@ -363,7 +363,7 @@ const styles = StyleSheet.create({
   noteText: { ...t.body, color: color.mute, marginTop: space.xs },
   label: { ...t.bodyStrong, color: color.ink, fontWeight: '700', marginTop: space.md },
   input: {
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
     borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.md, paddingVertical: space.sm + 2,
   },

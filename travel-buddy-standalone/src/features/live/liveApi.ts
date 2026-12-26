@@ -1,4 +1,4 @@
-import { withServiceRequest, type ServiceResponse } from '../../services/serviceRequest.ts';
+import { withServiceRequest, type ServiceResponse } from '../../services/serviceRequest.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 /**
  * TM-live (WP-11) — the one request helper every live decision surface uses.
  *
@@ -90,6 +90,6 @@ export function failureLine(call: Exclude<LiveCall<unknown>, { kind: 'ok' }>, wh
   if (call.kind === 'off') {
     return call.reason === 'feature_disabled' ? `This isn't switched on in this build (${what}).` : `Sign in to see ${what}.`;
   }
-  if (call.kind === 'refused') return `The server refused ${what} (${call.reason ?? call.error}${call.detail ? `: ${call.detail}` : ''}).`;
-  return `Couldn't load ${what} — ${call.detail}. This is not an empty answer; it could not be read.`;
+  const said = errorCopy(call.kind === 'refused' ? call.detail : call.detail.replace(/^\w+ — /, ''), '').replace(/\.$/, ''); // the code stays with the call, for whoever compares it
+  return call.kind === 'refused' ? `The server refused ${what}${said ? `: ${said}` : ''}.` : `Couldn't load ${what}${said ? ` — ${said}` : ''}. This is not an empty answer; it could not be read.`;
 }

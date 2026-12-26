@@ -5,7 +5,7 @@ import { getExperiencePlan, changeExperiencePlan, experienceRequestId, experienc
 import { fmtClock } from './layoverFormat.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { prepareExperienceOffline } from '../../lib/layoverExperienceCache.ts';
-import { LayoverExperienceGeometry } from './LayoverExperienceGeometry.tsx';
+import { LayoverExperienceGeometry } from './LayoverExperienceGeometry.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 export interface ExperienceStartReadiness { ok: boolean; reason?: string }
 interface Props {
@@ -38,8 +38,8 @@ function SessionExperiencePlanCard({ sessionId, stops, timezone, canStart, refre
       if (operation === 'start' && plan) {
         const ready = beforeStart ? await beforeStart(plan) : await prepareExperienceOffline(sessionId, plan);
         if (!mounted.current) return;
-        if (!ready.ok) { setMessage(ready.reason ?? 'The return plan could not be saved for offline use.'); return; }
-        offlineMessage = ready.reason;
+        if (!ready.ok) { setMessage(errorCopy(ready.reason, 'The return plan could not be saved for offline use.')); return; }
+        offlineMessage = errorCopy(ready.reason, '') || undefined;
       }
       if (request.current?.operation !== operation) request.current = { operation, id: experienceRequestId() };
       const result = await changeExperiencePlan(sessionId, operation, { requestId: request.current.id, expectedStopIds: stops.map(s => s.id), ...(operation === 'start' && plan ? { selectedPlanId: plan.id } : {}) });

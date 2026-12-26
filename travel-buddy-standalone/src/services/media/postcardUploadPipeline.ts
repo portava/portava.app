@@ -94,7 +94,7 @@ export interface PostcardUploadJob {
   localDraftPending?: boolean;
   localAssetPending?: boolean;
   pendingOutcomes?: ComposerOutcomeEvent[];
-  result?: { stampOverlayApplied?: boolean; stampOverlayError?: string };
+  result?: { stampOverlayApplied?: boolean; stampOverlayError?: string; /** 'pending_…': the server holds it. */ postStatus?: string };
 }
 
 /**
@@ -137,7 +137,7 @@ export interface PipelineDeps {
   finishLocalDraft?(job: PostcardUploadJob): Promise<void>;
   releaseUploadAsset?(job: PostcardUploadJob): Promise<void>;
   recordOutcome?(event: ComposerOutcomeEvent): Promise<boolean>;
-  publish?(postId: string): Promise<ApiResult<Record<string, never>>>;
+  publish?(postId: string): Promise<ApiResult<{ postStatus?: string }>>;
   discardShell(postId: string): Promise<void>;
   persist(job: PostcardUploadJob): Promise<void>;
   now(): number;
@@ -372,7 +372,7 @@ export async function runPostcardUpload(
     if (cancelled()) { await cancel(); return job; }
     if (deps.isCurrent?.() === false) { await pause('Sign in again to resume this upload.'); return job; }
     if (!published.ok) { await (published.retryable ? pause(published.message) : fail(published.message)); return job; }
-    await save({ stage: 'done', localDraftPending: !!job.input.draftKey, localAssetPending: !!job.input.retainedDraftAssetUri });
+    await save({ stage: 'done', result: { ...job.result, ...published.data }, localDraftPending: !!job.input.draftKey, localAssetPending: !!job.input.retainedDraftAssetUri });
     if (cancelled()) { await cancel(); return job; }
     if (job.localDraftPending) { await deps.finishLocalDraft?.(job); await save({ localDraftPending: false }); }
     await releaseUploadAsset();

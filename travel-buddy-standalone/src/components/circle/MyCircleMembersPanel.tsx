@@ -26,7 +26,7 @@ import {
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { Avatar } from '../ui/Avatar.tsx';
 import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
 
 type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ok'; data: T };
 
@@ -68,7 +68,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
     if (res.ok && res.data && Array.isArray(res.data.members)) {
       setMembers({ state: 'ok', data: res.data.members });
     } else {
-      setMembers({ state: 'error', message: res.message ?? "Couldn't load your circle members." });
+      setMembers({ state: 'error', message: errorCopy(res.message, "Couldn't load your circle members.") });
     }
   }, [ownerId]);
 
@@ -78,7 +78,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
     if (res.ok && res.data && Array.isArray(res.data.friends)) {
       setFriends({ state: 'ok', data: res.data.friends });
     } else {
-      setFriends({ state: 'error', message: res.message ?? "Couldn't load your friends." });
+      setFriends({ state: 'error', message: errorCopy(res.message, "Couldn't load your friends.") });
     }
   }, []);
 
@@ -116,7 +116,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
       void loadMembers();
       return;
     }
-    showAlert('Could not remove', res.message ?? 'They are still in your circle. Please try again.');
+    showAlert('Could not remove', errorCopy(res.message, 'They are still in your circle. Please try again.', UNCONFIRMED_CHANGE));
   }
 
   async function invite(user: FriendRow) {
@@ -127,7 +127,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
     if (res.ok) {
       setInvited((prev) => new Set(prev).add(user.id));
     } else {
-      showAlert('Invite not sent', res.message ?? 'Please try again.');
+      showAlert('Invite not sent', errorCopy(res.message, 'Please try again.'));
     }
   }
 
@@ -200,7 +200,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
           ) : (() => {
             const candidates = friends.data.filter((f) => !memberIds.has(f.id) && !hidden(f.id));
             if (candidates.length === 0) {
-              return <Text style={s.stateText}>Every friend you have is already in your circle — or you have no friends on Portava yet.</Text>;
+              return <Text style={s.stateText}>Every friend you have is already in your circle — or you have no friends on Rumazi yet.</Text>;
             }
             return candidates.map((f) => (
               <Row

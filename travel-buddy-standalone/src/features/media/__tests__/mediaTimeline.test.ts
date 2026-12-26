@@ -29,6 +29,7 @@ import {
   renderClassColor,
   confidenceChipLabel,
   confidenceBandLabel,
+  itemWords,
   nowIsLive,
   nowStateLabel,
 } from '../state/timeBands.ts';
@@ -129,7 +130,7 @@ function fullPayload() {
             renderClass: 'predicted',
             intelSourceClass: 'portava_prediction',
             observedAt: '2026-08-31T11:00:00.000Z',
-            label: 'Portava prediction · busyness',
+            label: 'Rumazi prediction · busyness',
             claimType: 'busyness',
             value: { confidence: 0.66 },
             media: null,
@@ -260,7 +261,7 @@ test('confidenceBandLabel never says "live" for a forecast band (§46.2)', () =>
 test('nowStateLabel is live only for a genuinely-live Now band', () => {
   const t = mapTimeline(fullPayload());
   assert.equal(nowIsLive(t.bands.now), true);
-  assert.equal(nowStateLabel(t.bands.now), 'Busy');
+  assert.equal(nowStateLabel(t.bands.now), 'Busyness: Busy');
 
   // No live claim → neutral, never fabricated (§46.2).
   const p = fullPayload();
@@ -269,6 +270,31 @@ test('nowStateLabel is live only for a genuinely-live Now band', () => {
   const t2 = mapTimeline(p);
   assert.equal(nowIsLive(t2.bands.now), false);
   assert.equal(nowStateLabel(t2.bands.now), 'No current read');
+});
+
+test('a weak or disputed claim is said, but never as live', () => {
+  const said = (notLive: string) => {
+    const p = fullPayload();
+    Object.assign(p.bands.now, { live: false });
+    Object.assign(p.bands.now.items[0], { live: false, notLive, claimType: 'crowd.level', value: { level: 'busy' } });
+    const now = mapTimeline(p).bands.now;
+    assert.equal(nowIsLive(now), false);
+    return nowStateLabel(now);
+  };
+  assert.equal(said('disputed'), 'Crowd: Busy · Reports differ');
+  assert.equal(said('emerging'), 'Crowd: Busy · Emerging');
+});
+
+test('a claim is said in words, never by its code', () => {
+  const item = (raw: object) => {
+    const p = fullPayload();
+    Object.assign(p.bands.typical.items[0], raw);
+    return itemWords(mapTimeline(p).bands.typical.items[0]);
+  };
+  assert.equal(item({ label: 'Historical pattern · crowd.level', claimType: 'crowd.level', value: 'very_busy' })?.startsWith('Crowd: '), true);
+  assert.equal(item({ label: 'Historical pattern · queue.wait', claimType: 'queue.wait', value: { minMinutes: 5, maxMinutes: 15 } }), 'Queue: 5–15 min');
+  assert.equal(item({ label: 'Historical pattern · queue.wait', claimType: 'queue.wait', value: {} }), 'Queue');
+  assert.equal(item({ label: 'An Thuong', claimType: null }), 'An Thuong');
 });
 
 // ── Degrade path ──────────────────────────────────────────────────────────────

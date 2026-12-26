@@ -65,7 +65,7 @@ import groupChatRouter from "../routes/groupChat.js";
 import express from "express";
 import { createServer } from "node:http";
 
-import { globalErrorHandler } from "../lib/errorEnvelope.js";
+import { globalErrorHandler } from "../lib/errorEnvelope.js"; import { withV2SchemaCapability } from "../lib/capability/v2SchemaCapability.js"; import { migrationContracts } from "../lib/capability/v2MigrationContracts.js"; import { makeOracle } from "./helpers/postgrestOracle.js";
 import {
   makeFakeClient,
   resetFakeIds,
@@ -658,5 +658,43 @@ describe("POST /threads/:id/leave on a database without trip_access_ended_at", (
     const r = await req(messagingHarness.base, "POST", `/threads/${DM}/leave`, A);
     assert.equal(r.status, 500, JSON.stringify(r.body));
     assert.equal(seat(s, DM).left_at, null);
+  });
+
+  // Without 4329 in the ledger the server never asks the database: the client's own check
+  // refuses the statement, with its own code and without the column's name.
+  /** The real client and check over `state`. `ledger` null: it cannot be read. */
+  function checked(state: Record<string, any[]>, ledger: ReadonlyArray<{ filename: string; checksum: string }> | null) {
+    use(state);
+    const real = makeOracle({ tables: state, around: (database) => withV2SchemaCapability("http://oracle.invalid", async (input, init) =>
+      !String(input).includes("/schema_migration_ledger?") ? database(input, init) : ledger ? Response.json(ledger) : Response.json({ message: "no" }, { status: 500 })) });
+    _setTestServiceClient(real.client);
+    /** The changes of a seat that reached the database. */
+    return () => real.log.filter((r) => r.method === "PATCH" && r.url.includes("/message_thread_members?")).map((r) => Object.keys(JSON.parse(r.body ?? "{}")));
+  }
+  const receipts = migrationContracts.map(([filename, checksum]) => ({ filename, checksum }));
+  const without4329 = receipts.filter((row) => !row.filename.startsWith("4329_"));
+  for (const [kind, thread] of [["trip", TRIP_DM], ["direct", DM], ["circle", CIRCLE_DM]] as const) {
+    it(`4329 is not in the ledger: the person leaves the ${kind} thread, and nobody else's seat moves`, async () => {
+      assert.equal(without4329.length, receipts.length - 1);
+      const s = store(), changes = checked(s, without4329);
+      const r = await req(messagingHarness.base, "POST", `/threads/${thread}/leave`, A);
+      assert.equal(r.status, 200, JSON.stringify(r.body));
+      assert.ok(seat(s, thread).left_at);
+      assert.equal(s.message_thread_members!.filter((m) => m.left_at !== null).length, 1);
+      assert.deepEqual(changes(), [["left_at"]]);
+    });
+  }
+  it("4329 is not in the ledger: an exit already recorded keeps its time", async () => {
+    const s = store(); seat(s, DM).left_at = T0;
+    checked(s, without4329);
+    assert.equal((await req(messagingHarness.base, "POST", `/threads/${DM}/leave`, A)).status, 200);
+    assert.equal(seat(s, DM).left_at, T0);
+  });
+  it("a ledger that cannot be read says nothing about 4329, and is still a failure", async () => {
+    const s = store(), changes = checked(s, null);
+    const r = await req(messagingHarness.base, "POST", `/threads/${DM}/leave`, A);
+    assert.equal(r.status, 500, JSON.stringify(r.body));
+    assert.equal(seat(s, DM).left_at, null);
+    assert.deepEqual(changes(), []);
   });
 });

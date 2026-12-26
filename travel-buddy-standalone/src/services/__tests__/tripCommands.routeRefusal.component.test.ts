@@ -34,6 +34,11 @@ it('a 4xx the route answered with an error code is a refusal carrying that code 
   expect(await send()).toMatchObject({ kind: 'refused', reason: 'forbidden', detail: 'Not a trip member' });
 });
 
+it('a refusal of the whole account names a reason and keeps the sentence that explains it', async () => {
+  answer(403, { error: 'forbidden', message: 'This account is being deleted, so nothing new can be saved.', reason: 'account_deletion_started' });
+  expect(await send()).toEqual({ ok: false, kind: 'refused', status: 403, reason: 'account_deletion_started', detail: 'This account is being deleted, so nothing new can be saved.', currentVersion: null, expectedVersion: null });
+});
+
 it('the kernel\'s own refusal keeps its reason code', async () => {
   answer(409, { ok: false, error: 'conflict', reason: 'TRIP_STAGE_INVALID_TRANSITION', detail: null, currentVersion: 7, expectedVersion: null });
   expect(await send()).toEqual({ ok: false, kind: 'refused', status: 409, reason: 'TRIP_STAGE_INVALID_TRANSITION', detail: null, currentVersion: 7, expectedVersion: null });

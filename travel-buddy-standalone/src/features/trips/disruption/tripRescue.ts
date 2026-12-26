@@ -69,9 +69,18 @@ export async function requestRescue(tripId: string, problem: RescueProblem): Pro
   }
 }
 
-/** One line on whether the disruption was declared, in the server's words — never "declared" on the client's own authority. */
+const ESCALATE_TO: Record<string, string> = {
+  airline: 'the airline', airport: 'the airport', rail_or_transit_operator: 'the train or bus company', property: 'the place where you are staying',
+  embassy_consulate: 'your embassy or consulate', local_emergency: 'the local emergency number', human_support: 'the support of the company you booked with', trip_crew: 'your crew', trusted_circle: 'people you trust',
+};
+const ESCALATE_WHEN: Record<string, string> = { now: 'Contact', if_unresolved: 'If that does not help, contact', if_unsafe: 'If somebody is in danger, contact' };
+
+/** Whom to contact, when and why. A target this version does not know keeps its own name. */
+export function escalationLine(e: RescueEscalation): string {
+  return `${ESCALATE_WHEN[e.when] ?? 'Contact'} ${ESCALATE_TO[e.to] ?? e.to.replace(/_/g, ' ')}. ${e.why}`;
+}
+
+/** Whether the trip shows the problem to the crew. Only the server knows, so a refusal of any kind says that it does not. */
 export function declaredLine(r: RescueResponse): string {
-  if (r.declared.ok) return r.declared.duplicate ? 'Disruption already declared — the crew is on the same page' : 'Disruption declared — the trip is now under attention';
-  if (r.declared.skipped) return `Disruption not declared: ${r.declared.skipped}`;
-  return `Disruption not declared: ${r.declared.reason ?? 'refused'}`;
+  return r.declared.ok ? 'This is noted on the trip, where your crew can see it.' : 'This could not be noted on the trip. Tell your crew yourself.';
 }

@@ -31,7 +31,7 @@ import {
 } from '../../../src/components/settings/SettingsUI';
 import { SettingsLoadFailed } from '../../../src/components/settings/SettingsLoadFailed';
 import { useMediaComposer } from '../../../src/hooks/useMediaComposer.ts';
-import { MediaSourceSheet } from '../../../src/components/ui/MediaSourceSheet.tsx';
+import { MediaSourceSheet } from '../../../src/components/ui/MediaSourceSheet.tsx'; import { errorCopy } from '../../../src/lib/errorCopy.ts';
 
 type PhotoPhase = 'idle' | 'optimizing' | 'uploading';
 
@@ -126,7 +126,7 @@ export default function PhotosScreen() {
         try {
           rendered = await renderAvatarImage(avatarUri);
         } catch (err) {
-          setSaveError(err instanceof ImageStripFailedError ? err.message : 'Photo upload failed. Try again.');
+          setSaveError(err instanceof ImageStripFailedError ? errorCopy(err, 'Photo upload failed. Try again.') : 'Photo upload failed. Try again.');
           setSaveState('error');
           saveLockRef.current = false;
           return;
@@ -135,7 +135,7 @@ export default function PhotosScreen() {
         const upRes = await uploadAvatar(rendered.uri, rendered.mimeType);
         setPhotoPhase('idle');
         if (!upRes.ok) {
-          setSaveError(upRes.message ?? 'Photo upload failed. Try again.');
+          setSaveError(errorCopy(upRes.message, 'Photo upload failed. Try again.'));
           setSaveState('error');
           saveLockRef.current = false;
           return;
@@ -152,7 +152,7 @@ export default function PhotosScreen() {
         try {
           rendered = await renderCoverImage(coverUri, coverOriginalWidthRef.current);
         } catch (err) {
-          setSaveError(err instanceof ImageStripFailedError ? err.message : 'Photo upload failed. Try again.');
+          setSaveError(err instanceof ImageStripFailedError ? errorCopy(err, 'Photo upload failed. Try again.') : 'Photo upload failed. Try again.');
           setSaveState('error');
           saveLockRef.current = false;
           return;
@@ -161,7 +161,7 @@ export default function PhotosScreen() {
         const upRes = await uploadCover(rendered.uri, rendered.mimeType);
         setPhotoPhase('idle');
         if (!upRes.ok) {
-          setSaveError(upRes.message ?? 'Photo upload failed. Try again.');
+          setSaveError(errorCopy(upRes.message, 'Photo upload failed. Try again.'));
           setSaveState('error');
           saveLockRef.current = false;
           return;

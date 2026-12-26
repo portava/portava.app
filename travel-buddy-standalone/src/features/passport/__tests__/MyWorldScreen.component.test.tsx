@@ -149,7 +149,7 @@ describe('MyWorldScreen', () => {
     expect(screen.getByText('Not on a trip')).toBeTruthy();
     expect(screen.getByTestId('my-world-trip-untripped')).toBeTruthy();
     // A distinct Trip count reaches the world stats and the country line.
-    expect(screen.getByText('Trips')).toBeTruthy();
+    expect(screen.getByText('Trip')).toBeTruthy();
   });
 
   it('stops cleanly at City when the server sends no deeper levels (P126)', async () => {

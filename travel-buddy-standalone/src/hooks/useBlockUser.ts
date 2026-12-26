@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { blockUser, unblockUser } from '../services/blocks.ts';
-import { useBlockedIds } from '../context/BlockedIdsContext.tsx';
+import { useBlockedIds } from '../context/BlockedIdsContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts';
 
 export function useBlockUser() {
   const { addBlock, removeBlock } = useBlockedIds();
@@ -12,7 +12,7 @@ export function useBlockUser() {
     const res = await blockUser(userId);
     setLoading(false);
     if (res.ok) { addBlock(userId); return true; }
-    setError(res.error ?? 'Failed to block');
+    setError(errorCopy(res.error, 'Failed to block'));
     return false;
   }
 
@@ -21,7 +21,7 @@ export function useBlockUser() {
     const res = await unblockUser(userId);
     setLoading(false);
     if (res.ok) { removeBlock(userId); return true; }
-    setError(res.error ?? 'Failed to unblock');
+    setError(errorCopy(res.error, 'Failed to unblock'));
     return false;
   }
 

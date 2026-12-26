@@ -12,7 +12,7 @@ import {
   View, Text, Pressable, FlatList, StyleSheet,
   ActivityIndicator,
 } from 'react-native';
-import { CachedImage } from '../../src/components/CachedImage';
+import { CachedImage } from '../../src/components/CachedImage'; import { MemoryCover } from '../../src/components/ui/MemoryCover.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, MapPin, BookImage } from 'lucide-react-native';
@@ -22,7 +22,7 @@ import { MemoryCollection } from '../../src/features/memories/social/MemoryColle
 import { readMemoryPlaceTarget, type MemoryPlaceTarget } from '../../src/features/memories/memoryPlaceTarget.ts';
 import type { MemoryDetailAccess } from '../../src/services/memoryOwnerRequest.ts';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -41,7 +41,7 @@ function MemoryRow({ memory }: { memory: Memory }) {
       onPress={() => router.push(`/memory/${memory.id}` as any)}
     >
       {memory.cover?.mediaType === POST_REFERENCE_MEDIA_TYPE ? <View style={row.thumb}><PostReferenceCover uri={memory.cover?.mediaUrl} /></View> : memory.cover?.mediaUrl ? (
-        <CachedImage source={{ uri: memory.cover.mediaUrl }} style={row.thumb} fallbackLabel="" />
+        <MemoryCover uri={memory.cover.mediaUrl} mediaType={memory.cover.mediaType} style={row.thumb} small><CachedImage source={{ uri: memory.cover.mediaUrl }} style={row.thumb} fallbackLabel="" /></MemoryCover>
       ) : (
         <View style={[row.thumb, row.thumbFallback]}>
           <BookImage size={20} color={color.onInk} />
@@ -158,7 +158,7 @@ function PlaceFeed({ target, access }: { target: MemoryPlaceTarget | null; acces
     } else {
       // Whatever was shown may no longer be allowed: a failed read retires it.
       setMemories([]); setCursor(null); setHasMore(false);
-      setError(res.message);
+      setError(errorCopy(res.message, 'These Memories could not be loaded. Please try again.'));
     }
   }, [target, access]);
 

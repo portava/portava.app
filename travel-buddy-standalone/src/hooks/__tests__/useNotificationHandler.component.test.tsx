@@ -54,6 +54,16 @@ for (const mode of ['cold', 'warm']) {
   });
 }
 
+it('an alert that another account had set on this phone opens nothing; ones of this account and unmarked ones open', async () => {
+  await renderHook(useNotificationHandler);
+  await act(async () => {
+    deliver(tap({ actionUrl: '/layover/old', forAccount: 'somebody-else' }, 'a'));
+    deliver(tap({ actionUrl: '/layover/mine', forAccount: 'owner' }, 'b'));
+    deliver(tap({ actionUrl: '/layover/plain' }, 'c'));
+  });
+  expect(jest.mocked(router.push).mock.calls).toEqual([['/layover/mine'], ['/layover/plain']]);
+});
+
 const FEATURED = { eventType: 'featured.permission_request', notificationId: 'note1', actionUrl: '/post/p1?featured_permission=1' };
 for (const mode of ['cold', 'warm']) {
   it(mode + ' Featured permission tap opens the decision entry, not the post, from the notice id alone', async () => {

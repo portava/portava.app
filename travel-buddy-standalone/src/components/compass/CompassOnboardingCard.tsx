@@ -32,7 +32,9 @@ import {
   postCompassAnalyticsEvent,
   COMPASS_ENGINE_VERSION,
   type CompassPreferences,
+  type CompassPreferencesPatch,
 } from '../../services/compass.ts';
+import { VERY_SAFE } from '../../lib/compassPreferenceOptions.ts';
 import { captureMessagingLogin, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -42,11 +44,14 @@ const INTERESTS = [
   'wellness', 'photography', 'shopping', 'luxury', 'nature',
 ];
 
-type TravelStyle = 'solo' | 'groups' | 'mixed';
+type TravelStyle = 'solo' | 'group' | 'both';
+/** The words of the preferences page. */
+const STYLES_OF: Record<TravelStyle, string[]> = { solo: ['solo'], group: ['group'], both: ['solo', 'group'] };
+const answerOf = (styles: string[] = []): TravelStyle | null => { const solo = styles.includes('solo'), group = styles.includes('group'); return solo && group ? 'both' : solo ? 'solo' : group ? 'group' : null; };
 const TRAVEL_STYLES: { value: TravelStyle; label: string }[] = [
   { value: 'solo',   label: 'Solo'   },
-  { value: 'groups', label: 'Groups' },
-  { value: 'mixed',  label: 'Both'   },
+  { value: 'group',  label: 'Groups' },
+  { value: 'both',   label: 'Both'   },
 ];
 
 // ── Chip ──────────────────────────────────────────────────────────────────────
@@ -85,6 +90,9 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
   // What was stored before the card came: only what differs from it is sent.
   const [stored, setStored] = useState<CompassPreferences>({});
 
+  // "Very safe only" means verified people already. It is taken back on the preferences page, not by a switch here.
+  const verySafe = stored.safety_preference === VERY_SAFE;
+
   // Collected answers (persisted on finish; partial skips are omitted)
   const [interests,    setInterests]    = useState<Set<string>>(new Set());
   const [travelStyle,  setTravelStyle]  = useState<TravelStyle | null>(null);
@@ -104,8 +112,8 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
       const before = prefs.data ?? {};
       setStored(before);
       setInterests(new Set(before.interests ?? []));
-      setTravelStyle(TRAVEL_STYLES.find((style) => before.travel_styles?.includes(style.value))?.value ?? null);
-      setVerifiedOnly(before.safety_preference === 'strict');
+      setTravelStyle(answerOf(before.travel_styles));
+      setVerifiedOnly(before.verified_users_only === true || before.safety_preference === VERY_SAFE);
       // Show for genuine cold-start: not completed AND (no interests OR no city).
       // An answer that could not be read says nothing about that.
       if (settings.ok && prefs.ok && !alreadyCompleted && (!hasInterests || lacksCity)) setShow(true);
@@ -135,37 +143,29 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
   }
 
   /**
-   * What was changed on this card, put into what is stored `now`. The lists are replaced whole, so choices that the card
-   * cannot show, and those made on the preferences page while it was open, stay in them.
+   * What was changed on this card, as single entries: choices that the card cannot show, and those made on the
+   * preferences page while it was open, stay.
    */
-  function changes(now: CompassPreferences, lastAnswered: boolean) {
-    const patch: Partial<CompassPreferences> = {};
+  function changes(lastAnswered: boolean) {
+    const patch: CompassPreferencesPatch = {}, lists: NonNullable<CompassPreferencesPatch['list_changes']> = {};
     const before = stored.interests ?? [];
-    const added = Array.from(interests).filter((one) => !before.includes(one)), removed = before.filter((one) => !interests.has(one));
-    if (interests.size > 0 && added.length + removed.length > 0) {
-      patch.interests = Array.from(new Set([...(now.interests ?? []).filter((one) => !removed.includes(one)), ...added]));
+    const add = Array.from(interests).filter((one) => !before.includes(one)), remove = before.filter((one) => !interests.has(one));
+    if (interests.size > 0 && add.length + remove.length > 0) lists.interests = { add, remove };
+    if (travelStyle && travelStyle !== answerOf(stored.travel_styles)) {
+      lists.travel_styles = { add: STYLES_OF[travelStyle], remove: STYLES_OF.both.filter((one) => !STYLES_OF[travelStyle].includes(one)) };
     }
-    if (travelStyle && !stored.travel_styles?.includes(travelStyle)) {
-      patch.travel_styles = [...(now.travel_styles ?? []).filter((one) => !TRAVEL_STYLES.some((style) => style.value === one)), travelStyle];
-    }
-    if (lastAnswered && [stored, now].every((one) => verifiedOnly !== (one.safety_preference === 'strict'))) patch.safety_preference = verifiedOnly ? 'strict' : 'standard';
+    if (Object.keys(lists).length > 0) patch.list_changes = lists;
+    if (lastAnswered && !verySafe && verifiedOnly !== (stored.verified_users_only === true)) patch.verified_users_only = verifiedOnly;
     return patch;
-  }
-
-  async function saveChanges(login: MessagingOwnerRequest, lastAnswered: boolean): Promise<boolean> {
-    const now = await fetchCompassPreferences(login);
-    if (!now.ok || !now.data) return false;
-    const patch = changes(now.data, lastAnswered);
-    return Object.keys(patch).length === 0 || (await patchCompassPreferences(patch, login)).ok;
   }
 
   /** False when the answers were not saved: the card stays, with them. */
   async function finish(lastAnswered: boolean): Promise<boolean> {
     const login = ownLogin();
     if (!login) return false;
-    const changed = Object.keys(changes(stored, lastAnswered)).length > 0;
+    const patch = changes(lastAnswered), changed = Object.keys(patch).length > 0;
     setSaving(true);
-    if (changed && !(await saveChanges(login, lastAnswered))) {
+    if (changed && !(await patchCompassPreferences(patch, login)).ok) {
       setSaving(false);
       if (login.isCurrent()) Alert.alert('Not saved', 'Your answers could not be saved. Try again.');
       return false;
@@ -284,11 +284,14 @@ export function CompassOnboardingCard({ onDismiss }: Props) {
         <View style={s.toggleRow}>
           <View style={s.toggleText}>
             <Text style={s.toggleLabel}>Verified users only</Text>
-            <Text style={s.toggleDesc}>Compass will prioritise ID-verified profiles in buddy and people suggestions.</Text>
+            <Text style={s.toggleDesc}>{verySafe
+              ? 'Included in your safety preference “Very safe only”. You can change that in Compass Preferences.'
+              : 'Compass will suggest only verified people. You can change this in Compass Preferences.'}</Text>
           </View>
           <Switch
             accessibilityLabel="Verified users only"
             value={verifiedOnly}
+            disabled={verySafe}
             onValueChange={setVerifiedOnly}
             trackColor={{ false: color.haze, true: color.signal + 'AA' }}
             thumbColor={color.paper}

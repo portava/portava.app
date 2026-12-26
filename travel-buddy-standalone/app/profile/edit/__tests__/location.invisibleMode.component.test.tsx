@@ -151,6 +151,7 @@ describe('T29 / P-T1 — the Pause sharing switch says it hides your availabilit
     mockGetPrivacy.mockResolvedValue(prefs());
     await openScreen();
     expect(screen.getByText(PAUSE_SHARING_SUBTITLE)).toBeTruthy();
+    expect(screen.getByText(PAUSE_SHARING_SUBTITLE).props.numberOfLines).toBeUndefined(); // cut after two lines, it never said that Safe Return goes on
     expect(PAUSE_SHARING_SUBTITLE).toMatch(/availability is hidden from everyone, crew included/);
     expect(screen.queryByText('Temporarily stop all location sharing')).toBeNull();
   });

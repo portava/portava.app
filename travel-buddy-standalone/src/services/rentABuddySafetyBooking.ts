@@ -140,7 +140,7 @@ export function dayOf(date: string): string {
 /** "your session with Ana on 10 October 2026, which is running now". Always the person, the date and what it is. */
 export function describeSafetyBooking({ booking, kind }: NamedBooking): string {
   if (!kind) return `your booking ${whoAndWhen(booking)}`;
-  const about = whoAndWhen(booking), at = booking.startTime ? ` at ${booking.startTime.slice(0, 5)}` : '';
+  const about = whoAndWhen(booking), at = booking.startTime ? ` at ${new Date(`2000-01-01T${booking.startTime.slice(0, 5)}:00`).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : '';
   if (kind === 'open') return `your session ${about}, which was never closed`;
   if (kind === 'running') return `your session ${about}, ${booking.status === 'disputed' ? 'which has a dispute open and no end' : booking.status === 'no_show_pending' ? 'for which a no-show was reported' : 'which is running now'}`;
   if (kind === 'ended' || kind === 'today') {

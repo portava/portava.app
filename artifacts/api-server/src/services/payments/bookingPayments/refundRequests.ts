@@ -47,7 +47,7 @@ export const REFUND_REQUEST_WINDOW_HOURS = 72;
 export interface RefundRequestRow {
   readonly id: string;
   readonly bookingId: string;
-  readonly reporterId: string;
+  /** Null once this person has deleted the account. */ readonly reporterId: string | null;
   readonly details: string | null;
   readonly status: "open" | "in_review" | "resolved" | "closed";
   /** Never sent to the traveller. */
@@ -57,8 +57,8 @@ export interface RefundRequestRow {
 }
 
 export interface RefundRequestStore {
-  /** This person's refund requests on this booking, newest first. */
-  list(bookingId: string, reporterId: string): Promise<Read<readonly RefundRequestRow[]>>;
+  /** This person's refund requests on this booking, newest first. Null: those that have no name any more, whoever sent them. */
+  list(bookingId: string, reporterId: string | null): Promise<Read<readonly RefundRequestRow[]>>;
   /** With its notes. `conflict: true` when a request with this id is stored already. */
   insert(row: RefundRequestRow): Promise<Write>;
   /** Only while it is open and its notes are as they were read: `conflict: true` when somebody changed it. */
@@ -91,7 +91,7 @@ const untouched = (r: RefundRequestRow, now: Date) => r.notes === null && now.ge
 const needsPerson = (r: RefundRequestRow, now: Date) => !isAutomatic(r) || untouched(r, now) || r.notes?.startsWith(`${AUTOMATIC},`) === true;
 
 /** In the support queue without a request of the traveller. */
-const BY_THE_SYSTEM = "Added by Portava: this booking was cancelled, and money was taken for it.";
+const BY_THE_SYSTEM = "Added by Rumazi: this booking was cancelled, and money was taken for it.";
 /** Also after the traveller has added to it. */
 const addedBySystem = (r: RefundRequestRow) => r.details?.startsWith(BY_THE_SYSTEM) === true;
 
@@ -357,7 +357,7 @@ export async function submitRefundRequest(
 export async function handToSupport(deps: PaymentSliceDeps, requests: RefundRequestStore, { booking: b, why }: ForSupport): Promise<void> {
   const list = async () => { const r = await requests.list(b.bookingId, b.travelerId); if (!r.ok) throw new Error(r.detail); return r.value; };
   const before = await list();
-  if (before.some((r) => unfinished(r) || addedBySystem(r))) return;
+  if (before.some((r) => (unfinished(r) && r.reporterId !== null) || addedBySystem(r))) return; // one without a name can be anybody's
   const at = deps.now().toISOString(), blank: RefundRequestRow = { id: requestId(b, before[0]?.id ?? null), bookingId: b.bookingId, reporterId: b.travelerId, status: "open", notes: null, createdAt: at, updatedAt: at, details: BY_THE_SYSTEM };
   const row = { ...blank, notes: decision(whyPerson(b, blank, why, deps.now())) };
   let w = await requests.insert(row);
@@ -394,8 +394,8 @@ export async function retryRefundRequests(deps: PaymentSliceDeps, requests: Refu
         if (traveller === r.reporterId || !isAutomatic(r)) continue;
         const b = traveller ? null : await deps.store.loadBooking(r.bookingId);
         if (b && !b.ok) continue;
-        if (b?.value?.travelerId === r.reporterId) { done.set(r.bookingId, r.reporterId); await work(deps, requests, b.value, { ...r, updatedAt }); }
-        // The support queue also takes this category from a Buddy, who has no payment to ask back.
+        if (r.reporterId !== null && b?.value?.travelerId === r.reporterId) { done.set(r.bookingId, r.reporterId); await work(deps, requests, b.value, { ...r, updatedAt }); }
+        // The support queue also takes this category from a Buddy, who has no payment to ask back. And one without a name can be anybody's.
         else await requests.note(r, { notes: "Needs a decision: this was not asked by the traveller of the booking.", updatedAt: later(updatedAt, deps.now()) });
       } catch (err) { logger.warn({ err, bookingId: r.bookingId }, "refund request awaits the next try"); }
     }
@@ -425,7 +425,7 @@ export function supabaseRefundRequestStore(sc: any): RefundRequestStore {
     } catch { return { ok: false, conflict: false, detail: "refund request write threw" }; }
   };
   return {
-    list: (bookingId, reporterId) => many(table().select(COLUMNS).eq("booking_id", bookingId).eq("reporter_id", reporterId).eq("category", "refund_request").order("created_at", { ascending: false })),
+    list: (bookingId, reporterId) => many((reporterId === null ? table().select(COLUMNS).is("reporter_id", null) : table().select(COLUMNS).eq("reporter_id", reporterId)).eq("booking_id", bookingId).eq("category", "refund_request").order("created_at", { ascending: false })),
     insert: (r) => written(table().insert({
       id: r.id, booking_id: r.bookingId, reporter_id: r.reporterId, category: "refund_request", details: r.details, status: r.status, admin_notes: r.notes, created_at: r.createdAt, updated_at: r.updatedAt,
     }).select("id")),

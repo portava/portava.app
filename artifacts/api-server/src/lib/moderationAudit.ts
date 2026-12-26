@@ -21,7 +21,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export async function logModerationAction(
   sc: any,
   targetUserId: string,
-  adminUserId: string,
+  adminUserId: string | null,
   actionType: string,
   reason: string | null,
   metadata?: ModerationMetadata,

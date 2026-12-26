@@ -130,8 +130,8 @@ function SettingRow({
           <TouchableOpacity
             style={[styles.saveBtn, saving && styles.saveBtnDisabled]}
             onPress={() => {
-              const n = Number(draft);
-              if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(draft.trim()) || !Number.isFinite(n)) { Alert.alert('Error', 'Please enter a valid number'); return; }
+              const typed = draft.trim().replace(',', '.'), n = Number(typed); // a keypad has one of the two, by its region
+              if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(typed) || !Number.isFinite(n)) { Alert.alert('Error', 'Please enter a valid number'); return; }
               onSave(n);
             }}
             disabled={blocked}
@@ -214,7 +214,7 @@ function SettingsEditor({context}: {context: Required<OwnedApiContext>}) {
   return (
     <KeyboardSafeView style={{ paddingTop: insets.top }} scrollViewProps={{ style: styles.container }} contentContainerStyle={{ paddingBottom: 48 }}>
         <View style={styles.header}>
-          <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
             <ArrowLeft size={20} color="#111827" />
           </Pressable>
           <Text style={styles.title}>Trust Settings</Text>

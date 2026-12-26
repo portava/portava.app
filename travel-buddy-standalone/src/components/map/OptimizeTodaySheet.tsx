@@ -159,7 +159,7 @@ export function OptimizeTodaySheet({
 
       {unchanged ? (
         <Text style={styles.emptyNote}>
-          Nothing worth moving right now. Your current order already accounts for what Portava can
+          Nothing worth moving right now. Your current order already accounts for what Rumazi can
           see.
         </Text>
       ) : (
@@ -249,7 +249,7 @@ export function OptimizeTodaySheet({
 }
 
 const styles = StyleSheet.create({
-  sheet: {
+  sheet: { zIndex: 40, // in front of the card of nearby places (10), the buttons and the header (30) of the map
     backgroundColor: SHEET_BG,
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,

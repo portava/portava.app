@@ -21,7 +21,7 @@ function view(over: Partial<LifetimeClassesView> = {}): LifetimeClassesView {
       { cls: 'DAY', example: 'Day 4 in Da Nang', defaultBehavior: 'Expires after recent context unless pinned.', mayNotBeStorable: false },
       { cls: 'TRIP', example: 'Japan 2026', defaultBehavior: 'Lives through Trip and may remain as curated recap.', mayNotBeStorable: false },
       { cls: 'SEASONAL', example: 'Summer in Asia', defaultBehavior: 'Dynamic collection over multiple Trips/Memories.', mayNotBeStorable: false },
-      { cls: 'PERMANENT', example: 'First Portava Trip', defaultBehavior: 'Explicit or milestone-driven durable Highlight.', mayNotBeStorable: true },
+      { cls: 'PERMANENT', example: 'First Rumazi Trip', defaultBehavior: 'Explicit or milestone-driven durable Highlight.', mayNotBeStorable: true },
     ],
     reason: null,
     ...over,
@@ -49,7 +49,7 @@ describe('HighlightLifetimePicker', () => {
     await findByTestId('highlight-lifetime-picker');
     expect(getByText('Tonight with the crew')).toBeTruthy();
     expect(getByText('Day 4 in Da Nang')).toBeTruthy();
-    expect(getByText('First Portava Trip')).toBeTruthy();
+    expect(getByText('First Rumazi Trip')).toBeTruthy();
   });
 
   it('preselects NOTHING — "no class" is a real state', async () => {

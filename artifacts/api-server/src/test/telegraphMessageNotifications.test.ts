@@ -331,7 +331,7 @@ describe("T256 — the send doors produce it", () => {
     assert.equal(notified(c).filter((n: Row) => n.metadata?.causal_event_id === `MESSAGE:${loc.body.id}`).length, 0, "a LOCATION filed as MESSAGE");
   });
 
-  it("the share door: sharing a Portava object is a message, and is told", async () => {
+  it("the share door: sharing a Rumazi object is a message, and is told", async () => {
     const c = use();
     const r = await call(share.base, "POST", `/threads/${THREAD}/share`, ALICE, { objectType: "PROFILE", objectId: BOB });
     assert.equal(r.status, 201, JSON.stringify(r.body));

@@ -5,10 +5,10 @@
  * via onResults so the map can filter its visible markers.
  *
  * Prompt chips appear when the input is empty (idle state).
- * Keyboard-aware via KeyboardAvoidingView so the bar lifts above the keyboard
+ * Keyboard-aware via KeyboardSafeScrollView so the bar lifts above the keyboard
  * without resizing the map itself.
  */
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -17,11 +17,11 @@ import {
   ScrollView,
   StyleSheet,
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
+  Platform, Keyboard,
   Animated,
 } from 'react-native';
 import { Compass, Send, X } from 'lucide-react-native';
+import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import {
   fetchCompassRecommendations,
@@ -86,7 +86,9 @@ export interface AskCompassBarProps {
   /** User's current longitude — used for result coordinate fallback. */
   userLng?: number | null;
   /** Bottom inset so the bar clears the safe area. */
-  bottomInset?: number;
+  bottomInset?: number; /** Told when its text field comes into use, and when it no longer is. */ onAsking?: (asking: boolean) => void;
+  /** Only the text field, without the suggestions above it. */
+  compact?: boolean;
 }
 
 export function AskCompassBar({
@@ -95,14 +97,14 @@ export function AskCompassBar({
   city,
   userLat,
   userLng,
-  bottomInset = 0,
+  bottomInset = 0, onAsking, compact = false,
 }: AskCompassBarProps) {
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const inputRef = useRef<TextInput>(null);
-
+  const inputRef = useRef<TextInput>(null); // Android's "back" closes the keyboard and leaves the field in use, so nobody would hear that the asking is over.
+  useEffect(() => { if (Platform.OS !== 'android') return; const s = Keyboard.addListener('keyboardDidHide', () => inputRef.current?.blur()); return () => s.remove(); }, []);
   // §35 telemetry context. Optional store: this bar renders inside the map
   // screen's MapStoreProvider, but the hook fails soft so a stray mount (or a
   // test) can never crash on a missing provider.
@@ -209,24 +211,20 @@ export function AskCompassBar({
   }
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={0}
-      pointerEvents="box-none"
-    >
+    <KeyboardSafeScrollView hangsAtBottom>
       <View style={[s.container, { paddingBottom: Math.max(bottomInset, space.md) }]}>
         {/* Error toast */}
         {errorMsg && !loading && (
           <View style={s.errorToast}>
             <Text style={s.errorText} numberOfLines={1}>{errorMsg}</Text>
-            <Pressable onPress={handleClearError} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={handleClearError} hitSlop={8}>
               <X size={13} color={color.onInk} />
             </Pressable>
           </View>
         )}
 
-        {/* Prompt chips — only shown when idle (no query typed) */}
-        {!query && !loading && (
+        {/* Prompt chips — only shown when idle (no query typed) and there is room */}
+        {!query && !loading && !compact && (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -260,7 +258,7 @@ export function AskCompassBar({
             onChangeText={setQuery}
             placeholder="Ask Compass…"
             placeholderTextColor="rgba(255,255,255,0.5)"
-            onSubmitEditing={() => submit(query)}
+            onSubmitEditing={() => submit(query)} onFocus={() => onAsking?.(true)} onBlur={() => onAsking?.(false)}
             returnKeyType="search"
             maxLength={500}
             multiline={false}
@@ -270,7 +268,7 @@ export function AskCompassBar({
 
           {/* Send / clear */}
           {query.length > 0 ? (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityLabel="Send"
               style={[s.sendBtn, loading && { opacity: 0.4 }]}
               onPress={() => submit(query)}
               disabled={loading}
@@ -281,7 +279,7 @@ export function AskCompassBar({
           ) : null}
         </View>
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardSafeScrollView>
   );
 }
 
@@ -289,7 +287,7 @@ export function AskCompassBar({
 
 // Portava navy/teal brand palette:  deep = '#0A3D4A'  (teal-ink)
 const BRAND_BG  = '#0A3D4A';   // deep navy
-const CHIP_BG   = 'rgba(255,255,255,0.13)';
+const CHIP_BG   = 'rgba(10,61,74,0.92)'; // the names on the map must not show through
 const CHIP_BORDER = 'rgba(255,255,255,0.22)';
 
 const s = StyleSheet.create({
@@ -358,7 +356,7 @@ const s = StyleSheet.create({
   },
   input: {
     flex: 1,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 22,
     color: '#fff',
     fontSize: 14,
     paddingVertical: 0,

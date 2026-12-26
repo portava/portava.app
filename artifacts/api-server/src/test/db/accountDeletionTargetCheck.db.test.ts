@@ -1,10 +1,10 @@
 /** The read-only target check names every leftover that makes a database unsafe
  * for the current deletion worker. Each world is built inside one transaction
  * and rolled back, so nothing here survives. */
-import { describe, it } from 'node:test';
+import { describe, it } from 'node:test'; import '../helpers/withoutRulings.js';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs'; import { RECEIPT_CAVEATS } from '../../services/accountDeletion/receiptEvidence.js';
 import { HAVE_DB, exec, psql } from './localDb.js';
 
 const script = readFileSync(new URL('../../../../../docs/qualification/claude-erasure-reconciliation/target-check.sql', import.meta.url), 'utf8');
@@ -65,6 +65,16 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
       'DROP FUNCTION public.account_trail_payment_needs_operator(uuid);', 'REVOKE EXECUTE ON FUNCTION public.account_trail_payment_needs_operator(uuid) FROM service_role;', 'ALTER TABLE public.user_deletion_requests DISABLE TRIGGER refuse_claim_while_operator_needed;', 'DROP TRIGGER refuse_identity_deletion_while_operator_needed ON public.user_deletion_requests;', 'CREATE OR REPLACE FUNCTION public.account_trail_payment_needs_operator(p_user uuid) RETURNS boolean LANGUAGE sql STABLE AS $$SELECT NULL::boolean$$;']) {
       const lax = check(world); assert.deepEqual([lax.verdict, lax.worker_gate_ready], ['blocked', false], world);
     }
+  });
+  it('is blocked while the app itself could write a table past the server, whichever right that is', () => {
+    const right = (world: string) => { const { verdict, tables_the_app_key_can_write: n } = check(world); return [verdict, n]; };
+    assert.deepEqual(right(''), ['clear', 0], '4399 is installed here');
+    // What the app had before 4399: every right on every table, and a policy for each row.
+    const [verdict, open] = right('GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated;'); assert.equal(verdict, 'blocked'); assert.ok(open > 400, String(open));
+    for (const world of ['GRANT INSERT ON public.posts TO authenticated;', 'GRANT DELETE ON public.messages TO anon;', 'GRANT UPDATE (handle) ON public.profiles TO authenticated;', 'GRANT TRUNCATE ON public.trips TO authenticated;', 'GRANT INSERT ON public.posts TO PUBLIC;']) assert.deepEqual(right(world), ['blocked', 1], world);
+    assert.deepEqual(right('GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon, authenticated;'), ['clear', 0], 'reading writes nothing');
+    assert.deepEqual(right('CREATE TABLE IF NOT EXISTS public.site_waitlist(email text); GRANT INSERT ON public.site_waitlist TO anon;'), ['clear', 0], 'the list of the launch page stays open, as 4399 leaves it');
+    assert.deepEqual(right('ALTER ROLE anon RENAME TO synthetic_a; ALTER ROLE authenticated RENAME TO synthetic_b;'), ['clear', 0], 'a database without the two roles is answered as well');
   });
   it('is blocked by the rollback of 4402, which takes its receipt along and keeps a reference, and clear once it is back', () => {
     const file = '4402_account_deletion_owner_rules.sql', body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/^(BEGIN|COMMIT);$/gm, '');
@@ -134,6 +144,22 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     for (const [gone, says] of [['trail_fare_open_case(uuid)', /4411 needs the 4395 in which an operator can close a case/], ['trail_fare_return_owed(uuid)', /4411 needs the 4395 in which an operator can record money that was sent back by hand/], ['refuse_deletion_while_held()', /4411 needs 4395 and 4403/]] as const) {
       const refused = psql(`BEGIN; DROP FUNCTION public.${gone} CASCADE; ${down}${up} ROLLBACK;`); assert.notEqual(refused.status, 0, gone); assert.match(refused.stderr, says); }
   });
+  // Only the former rollback of 4403 leads here. The guard of 4411 is the one that is left, and the question of 4403 that it asks as well is gone.
+  it('lets no claim and no last step through while 4403 is undone and 4411 is still there, and both once 4403 is back', () => {
+    const base = readFileSync(new URL('../../migrations/4403_account_deletion_open_ends.sql', import.meta.url), 'utf8').replace(/^(BEGIN|COMMIT);$/gm, ''), off = legacyRollback4403();
+    const lease = "now()+interval '1 hour'", on = (name: string) => `(SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND tgrelid='public.user_deletion_requests'::regclass AND tgfoid=to_regprocedure('public.${name}()'))`;
+    const guards = (held: number) => `DO $$ BEGIN IF ${on('refuse_deletion_while_held')}<>${held} OR ${on('refuse_deletion_while_operator_needed')}<>2 THEN RAISE EXCEPTION 'synthetic: other guards than expected'; END IF; END $$;`;
+    // Nobody here has a payment. So nothing but the missing question can stop them.
+    for (const [when, request, step] of [
+      ['the claim', row('pending'), `UPDATE user_deletion_requests SET status='executing',execution_token=gen_random_uuid(),execution_started_at=now(),execution_lease_expires_at=${lease} WHERE status='pending'`],
+      ['the last step', row('executing', claimed(lease)), "UPDATE user_deletion_requests SET execution_subject_id=user_id,failure_code='auth_delete_dispatched' WHERE status='executing'"],
+    ] as const) {
+      const attempt = (world: string) => psql(`BEGIN; ${request} ${world} ${step} RETURNING 'went through'; ROLLBACK;`);
+      for (const [told, world] of [['with both', guards(2)], ['with 4403 back', `${off}${base}${guards(2)}`]] as const) { const done = attempt(world); assert.equal(done.status, 0, `${when} ${told}: ${done.stderr}`); assert.equal(done.stdout.match(/went through/g)?.length, 1, `${when} ${told}`); }
+      const refused = attempt(`${off}${guards(0)}`); assert.notEqual(refused.status, 0, `${when} without 4403`); assert.doesNotMatch(refused.stdout, /went through/);
+      assert.match(refused.stderr, /function public\.account_trail_payment_open\(uuid\) does not exist[^]*refuse_deletion_while_operator_needed\(\)/, `${when} without 4403`);
+    }
+  });
   it('refuses preflight and rollback of 4395 when 4403 was removed before 4411', () => {
     const body = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
       .replace(/^(BEGIN(?: TRANSACTION READ ONLY)?|COMMIT|ROLLBACK);$/gm, '');
@@ -159,7 +185,7 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
     const kept = "INSERT INTO public.identity_copies_unconfirmed(provider,reference) VALUES('stripe','vs_synthetic_target_check');";
     const closed = "INSERT INTO public.account_deletion_receipt_checks(deletion_request_id,reason) SELECT deletion_request_id,'SYNTHETIC' FROM public.user_deletion_requests;";
     for (const [worker, needs] of [['2026-12-18.6+identity-copy-unconfirmed', 'finished_with_unconfirmed_copies'], ['2026-12-18.5+identity-copy-unconfirmed', 'finished_with_unconfirmed_copies'],
-      ['2026-12-19.1+storage-unconfirmed', 'finished_with_unconfirmed_copies'], ['2026-12-19.1+earlier-counts-unknown', 'finished_with_unknown_counts'], ['2026-12-17.2', 'finished_before_outcomes_were_recorded']]) {
+      ['2026-12-19.1+storage-unconfirmed', 'finished_with_unconfirmed_copies'], ['2026-12-19.1+earlier-counts-unknown.generated-copy-unconfirmed', 'finished_with_unconfirmed_copies'], ['2026-12-19.1+earlier-counts-unknown', 'finished_with_unknown_counts'], ['2026-12-17.2', 'finished_before_outcomes_were_recorded']]) {
       const found = check(`${done(worker!)} ${kept}`); assert.deepEqual([found.verdict, found.identity_copies_never_confirmed, found.receipts_needing_review], ['review_receipts', 1, { [needs!]: 1 }], worker);
       assert.doesNotMatch(JSON.stringify(found), /vs_synthetic/);
       const after = check(`${done(worker!)} ${closed}`); assert.deepEqual([after.verdict, after.receipts_needing_review], ['clear', {}], `${worker}, closed`);
@@ -190,8 +216,8 @@ describe('account deletion target check', { skip: !HAVE_DB }, () => {
   it('trusts a stamp exactly as the worker does', () => {
     const of = (status: 'failed' | 'completed', worker: string) => check(status === 'failed' ? row('failed', { retry_count: '1', worker_version: `'${worker}'` })
       : row('completed', { user_id: 'NULL', failure_code: "'auth_delete_confirmed'", worker_version: `'${worker}'` }));
-    const caveats = ['storage-unconfirmed', 'identity-copy-unconfirmed', 'identity-requests-unrecorded', 'identity-requests-unrecorded.storage-unconfirmed'];
-    for (const caveat of caveats) assert.deepEqual(of('failed', `2026-12-18.3+${caveat}`).receipts_needing_review, { failed_with_unconfirmed_copies: 1 }, caveat);
+    const caveats = RECEIPT_CAVEATS.filter(caveat => caveat !== 'earlier-counts-unknown');
+    for (const caveat of [...caveats, 'identity-requests-unrecorded.storage-unconfirmed', caveats.join('.')]) assert.deepEqual(of('failed', `2026-12-18.3+${caveat}`).receipts_needing_review, { failed_with_unconfirmed_copies: 1 }, caveat);
     for (const stamp of ['2027-01-01.1+new-unknown', '2026-12-18.3+made-up', '2026-12-18.3+a+storage-unconfirmed', '2026-12-18.2+made-up', 'worker']) {
       assert.deepEqual(of('failed', stamp).receipts_needing_review, { earlier_removals_unknown: 1 }, stamp);
       assert.deepEqual(of('completed', stamp).receipts_needing_review, { [stamp.includes('storage-unconfirmed') ? 'finished_with_unconfirmed_copies' : 'finished_before_outcomes_were_recorded']: 1 }, stamp);

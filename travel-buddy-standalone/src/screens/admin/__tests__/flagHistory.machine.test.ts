@@ -145,9 +145,9 @@ describe('applyHistoryLoadResult — fetch failure', () => {
   it('returns the server error message', () => {
     const { error } = applyHistoryLoadResult({
       ok: false,
-      error: 'Unauthorized',
+      error: 'This page is for staff.',
     });
-    assert.equal(error, 'Unauthorized');
+    assert.equal(error, 'This page is for staff.');
   });
 
   it('returns a non-empty fallback error when the server provides no message', () => {

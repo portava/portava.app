@@ -21,6 +21,7 @@ import { Modal, Pressable, Text, View, ActivityIndicator, ScrollView } from 'rea
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
 import { getMessageEditHistory, type MessageEditHistory } from '../../../services/messaging.ts';
 import { useMessageActionSheet } from './sheetStyles.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 export interface EditHistorySheetProps {
   visible: boolean;
@@ -32,7 +33,7 @@ export interface EditHistorySheetProps {
 function when(iso: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString();
+  return Number.isNaN(d.getTime()) ? '' : dayTime(d);
 }
 
 /** The copy for a failed read. Exported so the rule is testable on its own. */
@@ -71,7 +72,7 @@ export function EditHistorySheet({ visible, threadId, messageId, onClose }: Edit
 
   return (
     <Modal visible animationType="slide" transparent onRequestClose={onClose}>
-      <Pressable style={sheet.overlay} onPress={onClose} />
+      <Pressable accessible={false} style={sheet.overlay} onPress={onClose} />
       <View style={sheet.sheet} testID="telegraph-edit-history">
         <View style={sheet.handle} />
         <Text style={sheet.title}>Edit history</Text>

@@ -244,7 +244,7 @@ test('a lost planned stop is named and RECOMMENDATION_EXPIRED is surfaced', asyn
 
   fireEvent.press(screen.getByTestId('flight-shift--15'));
   await waitFor(() => screen.getByTestId('replan-recommendation-expired'));
-  expect(screen.getByText('1 planned stop(s) no longer fit your window.')).toBeTruthy();
+  expect(screen.getByText('1 planned stop no longer fits your window.')).toBeTruthy();
   expect(screen.getByText('You must head back 60 minutes earlier.')).toBeTruthy();
 });
 

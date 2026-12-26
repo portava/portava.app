@@ -9,7 +9,8 @@ import { CachedImage } from '../CachedImage.tsx';
 import { Users, Star, BadgeCheck } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { LayoverPresenceIntents } from './LayoverPresenceIntents.tsx';
 import type { LayoverBuddiesAnswer, LayoverBuddy, LayoverBuddySafetyGate, LayoverBuddyTrustRequirement, LayoverPresenceAnswer } from '../../services/layover.ts';
-import { primaryIdentityText } from '../../lib/displayIdentity.ts';
+import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { dollarsText } from '../../lib/currencyDigits.ts';
 
 /**
  * census-layover L127 / L128 / L294 — the presence ANSWER, not just its count.
@@ -168,7 +169,7 @@ export function LayoverPeopleSection({
         <>
           <Text style={styles.buddyHead}>Layover specialists</Text>
           <Text style={styles.buddySub}>Your booking must finish before your certified return deadline. The chosen slot is checked at checkout.</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buddyRow}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buddyRow}>
             {buddies.buddies.map((b) => (
               <Pressable key={b.id} style={styles.buddyCard} accessibilityRole="button" accessibilityLabel={`Book ${primaryIdentityText(b)} for this layover`} disabled={!sessionId || !buddies.safetyGate?.passed || !buddies.safetyGate?.bookingStartsAt || !buddies.safetyGate?.bookingEndsBy || !buddies.safetyGate?.timezone} onPress={() => { const gate = buddies.safetyGate; if (sessionId && gate?.passed && gate.bookingStartsAt && gate.bookingEndsBy && gate.timezone) onOpenBuddy(b, { layoverSessionId: sessionId, bookingStartsAt: gate.bookingStartsAt, bookingEndsBy: gate.bookingEndsBy, timezone: gate.timezone }); }}>
                 {b.coverPhotoUrl
@@ -191,7 +192,7 @@ export function LayoverPeopleSection({
                         <Text style={styles.metaStamp}>{Number(b.averageRating).toFixed(1)} ({b.reviewCount})</Text>
                       </View>
                     )}
-                    {b.hourlyRateUsd != null && <Text style={styles.metaStamp}>${b.hourlyRateUsd}/hr</Text>}
+                    {b.hourlyRateUsd != null && <Text style={styles.metaStamp}>{dollarsText(b.hourlyRateUsd)}/hr</Text>}
                   </View>
                 </View>
               </Pressable>
@@ -213,8 +214,8 @@ function gateSentence(gate: LayoverBuddySafetyGate | null): string {
   if (gate && gate.returnState && gate.returnState !== 'NORMAL') {
     return "It's time to head back to the airport, so local buddies aren't offered right now.";
   }
-  if (gate?.verdict === 'no') {
-    return "There's not enough time to leave the airport and get back, so local buddies aren't offered.";
+  if (gate?.verdict === 'no') { // the clock, a refused border or an open question: the gate does not say which
+    return "Leaving the airport is not on for this layover, so local buddies aren't offered. The answer at the top of this page says why.";
   }
   if (gate?.verdict === 'stay_airside') {
     return "You're staying airside this time, so local buddies aren't offered.";
@@ -245,7 +246,7 @@ function BuddiesNotice({ answer }: { answer: LayoverBuddiesAnswer | null }) {
   let text: string;
   if (!answer.ok) {
     id = 'layover-buddies-unavailable';
-    text = answer.message;
+    text = errorCopy(answer.message, 'The buddies here could not be loaded right now.');
   } else if (answer.refusal === 'rent_buddy_not_enabled') {
     // Rent-a-Buddy is off for launch. Explore, the AI tab and Compass
     // preferences draw nothing for it while rent_buddy_enabled is off; a

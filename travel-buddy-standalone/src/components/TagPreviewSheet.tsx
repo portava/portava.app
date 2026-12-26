@@ -13,6 +13,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Modal, View, Text, Pressable, StyleSheet, ActivityIndicator, Image, Alert,
 } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { Avatar } from './ui/Avatar.tsx';
 import {
   X, Hash, User, Plane, Users, Calendar, MapPin, Flag,
@@ -24,7 +25,7 @@ import {
   type HashtagMeta, type UserPreview,
 } from '../services/hashtag.ts';
 import type { RichTextEntityType } from './RichText.tsx';
-import { errorCopy } from '../lib/errorCopy.ts'; import { forThisAccount } from '../services/forThisAccount.ts';
+import { errorCopy } from '../lib/errorCopy.ts'; import { TryAgain } from './ui/TryAgain.tsx'; import { forThisAccount } from '../services/forThisAccount.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -122,7 +123,7 @@ function HashtagCard({
     const res = await reportHashtag(data.slug, reason);
     setReportBusy(false);
     if (res.ok) {
-      Alert.alert('Report submitted', 'Thanks for helping keep Portava safe.');
+      Alert.alert('Report submitted', 'Thanks for helping keep Rumazi safe.');
     } else {
       Alert.alert('Could not submit report', errorCopy(res.error, 'Please try again.'));
     }
@@ -210,6 +211,7 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [hashtagData, setHashtagData] = useState<HashtagMeta | null>(null);
   const [userData, setUserData] = useState<UserPreview | null>(null);
   const [following, setFollowing] = useState(false);
@@ -229,7 +231,7 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
           setHashtagData(res.data);
           setFollowing(res.data.isFollowing);
         } else {
-          setError(res.error ?? 'Could not load hashtag');
+          setError(errorCopy(res.error, 'This hashtag could not be loaded.'));
         }
       });
     } else if (type === 'user') {
@@ -240,18 +242,19 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
           setUserData(res.data);
           setFollowing(res.data.isFollowing ?? false);
         } else {
-          setError(res.error ?? 'Could not load user');
+          setError(errorCopy(res.error, 'This profile could not be loaded.'));
         }
       });
     }
     // other types use minimal cards — no fetch required
-  }, [visible, type, id]);
+  }, [visible, type, id, attempt]);
 
   async function handleFollow() {
     if (followBusy || type !== 'hashtag') return;
     setFollowBusy(true);
     const res = following ? await unfollowHashtag(id) : await followHashtag(id);
     if (res.ok) setFollowing((v) => !v);
+    else notDone(following ? 'unfollow this tag' : 'follow this tag', res.error);
     setFollowBusy(false);
   }
 
@@ -273,6 +276,7 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
       return (
         <View style={s.center}>
           <Text style={s.errorText}>{error}</Text>
+          <TryAgain onPress={() => setAttempt((n) => n + 1)} />
         </View>
       );
     }
@@ -362,7 +366,7 @@ export function TagPreviewSheet({ visible, type, id, label, onClose, onNavigate 
       animationType="slide"
       onRequestClose={onClose}
     >
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
       <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 20) }]}>
         <View style={s.grab} />
         <View style={s.header}>

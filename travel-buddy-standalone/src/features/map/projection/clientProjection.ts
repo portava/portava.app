@@ -44,6 +44,7 @@ import {
   type PrivacyClass,
 } from '../../../types/mapObjects.ts';
 import type { ToggleableEntityType } from '../../../types/mapTypes.ts';
+import { shownDigits } from '../../../lib/planTime.ts';
 
 // ── The place_intel cache identity (§28, §33) ───────────────────────────
 //
@@ -510,7 +511,7 @@ export function projectGemLocal(gem: any): MapObject | null {
       opensSheet: true,
       contributable: true,
     },
-    // The server's five fields, not the whole HiddenGem. "Mirrors the server's
+    // The server's fields, not the whole HiddenGem. "Mirrors the server's
     // projectGem" is only true if `payload` mirrors it too — a wider payload
     // here is what let a gem card render vibe tags and a save count with the
     // flag OFF and nothing with it ON. Enforced by serverMirror.test.ts.
@@ -524,6 +525,7 @@ export function projectGemLocal(gem: any): MapObject | null {
       // in the hidden_gems id space, not places'. Carried here so the rollback
       // path cannot lose a subject the gateway path has.
       canonicalPlaceId: gem.canonicalPlaceId ?? null,
+      vibeTags: gem.vibeTags ?? [],
     },
   };
 }
@@ -542,7 +544,7 @@ export function projectEventLocal(ev: any, now: number = Date.now()): MapObject 
     kind: 'event',
     geometry: point(Number(lat), Number(lng)),
     title: ev.title ?? 'Event',
-    subtitle: joinParts([ev.locationName, ev.startsAt ? String(ev.startsAt).slice(0, 10) : null], ' · '),
+    subtitle: joinParts([ev.locationName, shownDigits('moment', ev.startsAt, ev.timezone)?.slice(0, 10) ?? null], ' · '),
     expiresAt: ev.endsAt ? String(ev.endsAt) : undefined,
     privacyClass: 'place_level',
     renderingPriority: active
@@ -554,15 +556,18 @@ export function projectEventLocal(ev: any, now: number = Date.now()): MapObject 
       opensSheet: true,
       contributable: true,
     },
-    // The server's five fields. `hasStarted` is the projector's own verdict on
+    // The server's fields. `hasStarted` is the projector's own verdict on
     // its own clock — a card reading it does not re-derive "is this live now",
     // which spec §19 puts server-side.
     payload: {
       locationName: ev.locationName ?? null,
       startsAt: ev.startsAt ?? null,
+      timezone: ev.timezone ?? null,
       coverUrl: ev.coverUrl ?? null,
       visibility: ev.visibility ?? null,
       hasStarted: active,
+      category: ev.category ?? null,
+      tags: ev.tags ?? [],
     },
   };
 }

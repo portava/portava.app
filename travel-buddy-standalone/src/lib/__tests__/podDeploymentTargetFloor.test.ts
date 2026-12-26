@@ -23,7 +23,7 @@ const GENERATED = `platform :ios, podfile_properties['ios.deploymentTarget'] || 
 
 prepare_react_native_project!
 
-target 'Portava' do
+target 'Rumazi' do
   use_expo_modules!
 
   post_install do |installer|
@@ -64,7 +64,7 @@ describe('applyPodDeploymentTargetFloor', () => {
   });
 
   it("leaves a Podfile without Expo's anchor alone rather than guessing where post_install is", () => {
-    const foreign = "platform :ios, '15.1'\ntarget 'Portava' do\nend\n";
+    const foreign = "platform :ios, '15.1'\ntarget 'Rumazi' do\nend\n";
     assert.equal(applyPodDeploymentTargetFloor(foreign), foreign);
   });
 });

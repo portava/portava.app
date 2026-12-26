@@ -103,7 +103,7 @@ jest.mock('@maplibre/maplibre-react-native', () => {
 
 import { MemoriesTab } from '../MemoriesTab.tsx';
 import type { PassportMemory } from '../../services/passportStamps.ts';
-import type { TripRow } from '../../services/trips.ts';
+import type { TripRow } from '../../services/trips.ts'; jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }) }));
 
 function mem(over: Partial<PassportMemory>): PassportMemory {
   return {

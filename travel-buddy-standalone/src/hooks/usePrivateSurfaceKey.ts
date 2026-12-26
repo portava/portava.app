@@ -2,7 +2,7 @@ import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts';
-import { captureMessagingLogin, captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts'; import { useAccountKey } from './useAccountKey.ts';
+import { captureMessagingLogin, captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts'; import { useAccountKey } from './useAccountKey.ts'; import { useUnderShareSheet } from './useUnderShareSheet.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
 
 /** Remount private screens on account, session or privacy-scope replacement. `loginOnly`: not for the last, for a form that
@@ -27,7 +27,7 @@ export function usePrivateSurfaceKey(loginOnly = false): string {
     }).data.subscription : null;
     return () => { mounted = false; subscription?.unsubscribe(); };
   }, []);
-  return `${loginOnly ? account : scope}:${revision}`;
+  return useUnderShareSheet(`${loginOnly ? account : scope}:${revision}`);
 }
 
 /** Navigation focus can outlive a background transition. Retire the read

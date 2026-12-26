@@ -20,10 +20,10 @@ import { View, Text, Pressable, ActivityIndicator, StyleSheet } from 'react-nati
 import { Compass, Activity, Clock, MapPin, Footprints } from 'lucide-react-native';
 
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { failureLine } from './liveApi.ts';
+import { failureLine } from './liveApi.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   fetchCompassDecision, fetchLiveState, fetchTypicalPatterns, fetchNeighborhoodPulse, fetchPlaceOpportunity,
-  fetchOpenSession, startSessionFromOpportunity, closeSession, decisionCaveat, typicalLines, scalarOf,
+  fetchOpenSession, startSessionFromOpportunity, closeSession, decisionCaveat, typicalLines, claimLine, truthWords,
   DECISION_WORDS, DECISION_REASON_WORDS, OPPORTUNITY_WORDS, OPPORTUNITY_REFUSAL_WORDS, SESSION_OUTCOMES, SESSION_REFUSAL_WORDS,
   type Read, type CompassDecisionView, type LiveStateView, type TypicalPattern, type PulseView, type OpportunityAnswer, type SessionView,
 } from './placeLive.ts';
@@ -89,7 +89,7 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
     setBusy(true);
     const r = await startSessionFromOpportunity(placeId);
     setBusy(false);
-    if (!r.ok) { setNote(SESSION_REFUSAL_WORDS[r.refusal] ?? `No session was opened (${r.refusal}${r.detail ? `: ${r.detail}` : ''}).`); return; }
+    if (!r.ok) { setNote(SESSION_REFUSAL_WORDS[r.refusal] ?? `No session was opened. ${errorCopy(r.detail, '')}`.trim()); return; }
     setNote('Enjoy it — tell Compass how it was when you leave.');
     setSession({ state: 'ok', value: r.value });
   }, [busy, placeId]);
@@ -99,7 +99,7 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
     setBusy(true);
     const r = await closeSession(sessionId, outcome);
     setBusy(false);
-    if (!r.ok) { setNote(SESSION_REFUSAL_WORDS[r.refusal] ?? `That wasn't recorded (${r.refusal}${r.detail ? `: ${r.detail}` : ''}).`); return; }
+    if (!r.ok) { setNote(SESSION_REFUSAL_WORDS[r.refusal] ?? `That wasn't recorded. ${errorCopy(r.detail, '')}`.trim()); return; }
     setNote('Thanks — recorded.');
     setSession({ state: 'ok', value: null });
     void loadOpp();
@@ -121,12 +121,8 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
                 <Text style={s.decision} testID="place-decision-word">{DECISION_WORDS[decision.value.decision] ?? decision.value.decision}</Text>
                 {decisionCaveat(decision.value) ? <Text style={s.error} testID="place-decision-caveat">{decisionCaveat(decision.value)}</Text> : null}
                 <Text style={s.sub} testID="place-decision-summary">{decision.value.summary}</Text>
-                {decision.value.reasons.map((r) => <Text key={r} style={s.meta}>• {DECISION_REASON_WORDS[r] ?? r}</Text>)}
-                {decision.value.grounding ? (
-                  <Text style={s.meta} testID="place-decision-grounding">
-                    Based on: {decision.value.grounding.truthClass} · {decision.value.grounding.freshness} · {decision.value.grounding.coverage} coverage
-                  </Text>
-                ) : null}
+                {decision.value.reasons.filter((r) => DECISION_REASON_WORDS[r]).map((r) => <Text key={r} style={s.meta}>• {DECISION_REASON_WORDS[r]}</Text>)}
+                {truthWords(decision.value.grounding) ? <Text style={s.meta} testID="place-decision-grounding">{`Based on: ${truthWords(decision.value.grounding)}`}</Text> : null}
                 {decision.value.confirmation?.required ? <Text style={s.meta}>Switching leaves where you are now — only you can decide that.</Text> : null}
                 <Pressable onPress={() => void loadDecision()} testID="place-decision-again"><Text style={s.action}>Ask again</Text></Pressable>
               </>
@@ -151,7 +147,7 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
                 {live.value.state === 'unknown' && !live.value.liveReadFailed ? <Text style={s.sub}>No current reports here — that isn't the same as quiet.</Text> : null}
                 {live.value.claims.map((c, i) => (
                   <Text key={`${c.claimType}-${i}`} style={s.sub}>
-                    {c.claimType.replace(/\./g, ' ')}: {scalarOf(c.value) ?? '—'}{c.truth ? ` (${c.truth.truthClass}, ${c.truth.freshness})` : ''}
+                    {claimLine(c.claimType, c.value)}{truthWords(c.truth) ? ` (${truthWords(c.truth)})` : ''}
                   </Text>
                 ))}
                 {live.value.validUntil ? <Text style={s.meta}>Good until {hhmm(live.value.validUntil)}</Text> : null}
@@ -221,7 +217,7 @@ export function PlaceLivePanel({ placeId, neighborhood, pos }: Props) {
                 </Pressable>
               </View>
             ) : opp.state === 'ok' && !opp.value.found ? (
-              <Text style={s.sub} testID="place-opportunity-none">{OPPORTUNITY_REFUSAL_WORDS[opp.value.reason] ?? `No opportunity here (${opp.value.reason}).`}</Text>
+              <Text style={s.sub} testID="place-opportunity-none">{OPPORTUNITY_REFUSAL_WORDS[opp.value.reason] ?? 'No live opportunity here right now.'}</Text>
             ) : null}
           {note ? <Text style={s.meta} testID="place-session-note">{note}</Text> : null}
         </View>

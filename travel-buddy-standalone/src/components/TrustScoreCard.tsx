@@ -19,7 +19,7 @@ export function TrustScoreCard({ score, label = 'Trusted Traveler', onInfoPress 
     <View style={s.card}>
       <View style={s.headerRow}>
         <Text style={s.title}>TRUST SCORE</Text>
-        <Pressable onPress={onInfoPress} hitSlop={10} disabled={!onInfoPress}>
+        <Pressable accessibilityRole="button" accessibilityLabel="About the trust score" onPress={onInfoPress} hitSlop={10} disabled={!onInfoPress}>
           <Info size={12} color="rgba(250,249,246,0.35)" />
         </Pressable>
       </View>

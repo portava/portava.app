@@ -14,7 +14,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, TextInput, ActivityIndicator } from 'react-native';
 import { UserCheck } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   answerDiscovery, endDiscovery, getDiscovery, requestDiscovery,
   type DiscoveryPerson, type DiscoveryRead,
@@ -53,7 +53,7 @@ export function LayoverMutualDiscoveryCard({ sessionId, refreshKey = 0 }: Props)
     setBusy(key); setNotice(null);
     const out = await op();
     setBusy(null);
-    setNotice(out.message);
+    setNotice(out.message && errorCopy(out.message, 'That did not work. Please try again.'));
     await refresh();
   }, [refresh]);
 
@@ -66,7 +66,7 @@ export function LayoverMutualDiscoveryCard({ sessionId, refreshKey = 0 }: Props)
         <Text style={styles.heading}>Travellers you agreed to see</Text>
       </View>
       {!read.ok ? (
-        <Text style={styles.body} testID="layover-mutual-discovery-failed">{read.message}</Text>
+        <Text style={styles.body} testID="layover-mutual-discovery-failed">{errorCopy(read.message, 'This could not be loaded right now.')}</Text>
       ) : !read.sharing ? (
         <Text style={styles.body} testID="layover-mutual-discovery-not-sharing">{SHARING_REASON_TEXT[read.reason] ?? SHARING_REASON_TEXT.sharing_off}</Text>
       ) : (
@@ -129,7 +129,7 @@ const styles = StyleSheet.create({
   bodyStrong: { ...t.small, color: color.ink, fontWeight: '600' },
   sub: { ...t.small, color: color.mute, fontSize: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  input: { flex: 1, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingVertical: space.sm, paddingHorizontal: space.md, minHeight: 40, color: color.ink, ...t.small },
+  input: { flex: 1, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingVertical: space.sm, paddingHorizontal: space.md, minHeight: 40, color: color.ink, ...t.small, lineHeight: undefined },
   primaryBtn: { backgroundColor: color.deep, borderRadius: radius.pill, paddingVertical: space.sm, paddingHorizontal: space.lg, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
   primaryBtnText: { ...t.small, color: color.onInk, fontWeight: '700' },
   secondaryBtn: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingVertical: space.sm, paddingHorizontal: space.md, minHeight: 36, alignItems: 'center', justifyContent: 'center' },

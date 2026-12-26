@@ -71,7 +71,7 @@ export function StampAdmirersSheet({ visible, admirers, onClose }: Props) {
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <Pressable style={s.backdrop} onPress={onClose} />
+      <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
       <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, space.xl) }]}>
         {/* Grab bar */}
         <View style={s.grabBar} />

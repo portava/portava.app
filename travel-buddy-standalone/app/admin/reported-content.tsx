@@ -6,7 +6,7 @@ import { useSession } from '../../src/context/SessionContext';
 import { SettingsScreen, SettingsRow, SettingsSection } from '../../src/components/settings/SettingsUI';
 import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest';
-import { onDiscoveryScopeChange } from '../../src/services/discoveryViewerScope';
+import { onDiscoveryScopeChange } from '../../src/services/discoveryViewerScope'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 import { removalTarget, getContentRemovalContext, pendingContentRemoval, confirmContentRemoval, submitContentRemoval,
   type ContentRemovalContext, type ContentRemovalRequest, type ContentRemovalIntent } from '../../src/services/reportedContentRemoval';
 
@@ -42,7 +42,7 @@ export default function ReportedContentScreen() {
     else {
       setBusy(true);
       void getContentRemovalContext(current).then(value => { if (current.isCurrent()) setContext(value); })
-        .catch(cause => { if (current.isCurrent()) setError(cause instanceof Error ? cause.message : 'Context unavailable.'); })
+        .catch(cause => { if (current.isCurrent()) setError(staffErrorCopy(cause, 'Context unavailable.')); })
         .finally(() => { if (current.isCurrent()) setBusy(false); });
     }
     const clear = () => { controller.abort(); owner.invalidate(); request.current = null; busyRef.current = false; };
@@ -57,7 +57,7 @@ export default function ReportedContentScreen() {
       await submitContentRemoval(current, pending);
       if (current.isCurrent()) { setDone(true); setIntent(null); setContext(null); }
     } catch (cause) {
-      if (current.isCurrent()) { setError(cause instanceof Error ? cause.message : 'Result unavailable.'); setIntent(pendingContentRemoval(current)); setContext(null); }
+      if (current.isCurrent()) { setError(staffErrorCopy(cause, 'Result unavailable.')); setIntent(pendingContentRemoval(current)); setContext(null); }
     } finally { if (current.isCurrent()) { busyRef.current = false; setBusy(false); } }
   }
   const listing = params.subjectType === 'buddy_listing';
@@ -84,7 +84,7 @@ export default function ReportedContentScreen() {
         const current = request.current;
         if (!current?.isCurrent() || !context) return;
         try { void submit(current, confirmContentRemoval(current, context, reason)); }
-        catch (cause) { setError(cause instanceof Error ? cause.message : 'Confirmation unavailable.'); }
+        catch (cause) { setError(staffErrorCopy(cause, 'Confirmation unavailable.')); }
       }} />
   </SettingsScreen>;
 }

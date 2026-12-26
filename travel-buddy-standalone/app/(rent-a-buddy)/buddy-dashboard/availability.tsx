@@ -165,21 +165,20 @@ export default function BuddyAvailabilityScreen() {
     }
   }
 
-  if (loading) return <TravelLoadingState label="Loading availability…" />;
-
   const header = (
     <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-      <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
         <ArrowLeft size={20} color={color.onInk} />
       </Pressable>
       <Text style={s.headerTitle}>Availability</Text>
     </View>
   );
-  if (error) {
+  if (loading || error) {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         {header}
-        <TravelErrorState title="Couldn't load your availability" sub={error} onRetry={() => { void load(); }} />
+        {loading ? <TravelLoadingState label="Loading availability…" />
+          : <TravelErrorState title="Couldn't load your availability" sub={error ?? undefined} onRetry={() => { void load(); }} />}
       </View>
     );
   }
@@ -212,44 +211,46 @@ export default function BuddyAvailabilityScreen() {
         <Text style={s.sectionTitle}>Weekly schedule</Text>
         <Text style={s.sectionSub}>Tap cells to mark available time blocks. Tap a day name to toggle the whole day.</Text>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: space.xl }}>
-          <View>
-            {/* Day headers */}
-            <View style={grid_.headerRow}>
-              <View style={grid_.blockCol} />
+        {/* All seven days fit: scrolled sideways, Sunday lay hidden. */}
+        <View style={grid_.wrap}>
+          {/* Day headers */}
+          <View style={grid_.headerRow}>
+            <View style={grid_.blockCol} />
+            {DAYS.map((d) => {
+              const dayOn = TIME_BLOCKS.every((b) => grid[d]?.[b.key]);
+              return (
+                <Pressable
+                  key={d}
+                  style={grid_.dayHeader}
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={`${d}, the whole day`}
+                  accessibilityState={{ checked: dayOn }}
+                  onPress={() => setDayAll(d, !dayOn)}
+                >
+                  <Text style={[grid_.dayText, dayOn && grid_.dayTextOn]}>{d}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {TIME_BLOCKS.map((block) => (
+            <View key={block.key} style={grid_.row}>
+              <View style={grid_.blockCol}>
+                <Text style={grid_.blockLabel}>{block.label}</Text>
+                <Text style={grid_.blockSub}>{block.sub}</Text>
+              </View>
               {DAYS.map((d) => {
-                const dayOn = TIME_BLOCKS.every((b) => grid[d]?.[b.key]);
+                const on = grid[d]?.[block.key] ?? false;
                 return (
-                  <Pressable
+                  <Pressable accessibilityRole="checkbox" accessibilityLabel={`${d}, ${block.label}`} accessibilityState={{ checked: on }}
                     key={d}
-                    style={grid_.dayHeader}
-                    onPress={() => setDayAll(d, !dayOn)}
-                  >
-                    <Text style={[grid_.dayText, dayOn && grid_.dayTextOn]}>{d}</Text>
-                  </Pressable>
+                    style={[grid_.cell, on && grid_.cellOn]}
+                    onPress={() => toggleSlot(d, block.key)}
+                  />
                 );
               })}
             </View>
-            {TIME_BLOCKS.map((block) => (
-              <View key={block.key} style={grid_.row}>
-                <View style={grid_.blockCol}>
-                  <Text style={grid_.blockLabel}>{block.label}</Text>
-                  <Text style={grid_.blockSub}>{block.sub}</Text>
-                </View>
-                {DAYS.map((d) => {
-                  const on = grid[d]?.[block.key] ?? false;
-                  return (
-                    <Pressable
-                      key={d}
-                      style={[grid_.cell, on && grid_.cellOn]}
-                      onPress={() => toggleSlot(d, block.key)}
-                    />
-                  );
-                })}
-              </View>
-            ))}
-          </View>
-        </ScrollView>
+          ))}
+        </View>
 
         {/* Minimum notice */}
         <Text style={s.sectionTitle}>Minimum notice</Text>
@@ -272,14 +273,14 @@ export default function BuddyAvailabilityScreen() {
         {/* Max bookings */}
         <Text style={[s.sectionTitle, { marginTop: space.xl }]}>Max bookings per day</Text>
         <View style={stepper.wrap}>
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityLabel="One booking less per day"
             style={stepper.btn}
             onPress={() => setMaxPerDay((v) => Math.max(1, v - 1))}
           >
             <Minus size={16} color={color.ink} />
           </Pressable>
           <Text style={stepper.val}>{maxPerDay}</Text>
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityLabel="One booking more per day"
             style={stepper.btn}
             onPress={() => setMaxPerDay((v) => Math.min(10, v + 1))}
           >
@@ -365,16 +366,17 @@ const s = StyleSheet.create({
 });
 
 const grid_ = StyleSheet.create({
+  wrap: { marginBottom: space.xl, maxWidth: 480 },
   headerRow: { flexDirection: 'row', marginBottom: 2 },
   row: { flexDirection: 'row', marginBottom: 2 },
-  blockCol: { width: 90, justifyContent: 'center', paddingRight: space.sm },
+  blockCol: { width: 76, justifyContent: 'center', paddingRight: space.sm },
   blockLabel: { ...t.small, color: color.ink, fontWeight: '600', fontSize: 11 },
-  blockSub: { fontFamily: 'Courier', fontSize: 8, color: color.haze, letterSpacing: 0.3 },
-  dayHeader: { width: 42, alignItems: 'center', paddingBottom: 4 },
+  blockSub: { fontFamily: 'Courier', fontSize: 8, color: color.mute, letterSpacing: 0.3 },
+  dayHeader: { flex: 1, margin: 1, alignItems: 'center', paddingBottom: 4 },
   dayText: { ...t.stamp, color: color.mute },
   dayTextOn: { color: color.signal },
   cell: {
-    width: 42, height: 42, borderRadius: radius.sm,
+    flex: 1, height: 42, borderRadius: radius.sm,
     borderWidth: 1, borderColor: color.haze,
     backgroundColor: color.paperRaised, margin: 1,
   },
@@ -403,5 +405,5 @@ const fi = StyleSheet.create({
     backgroundColor: color.paperRaised, justifyContent: 'center',
   },
   inputText: { ...t.body, color: color.ink },
-  inputPlaceholder: { ...t.body, color: color.haze },
+  inputPlaceholder: { ...t.body, color: color.mute },
 });

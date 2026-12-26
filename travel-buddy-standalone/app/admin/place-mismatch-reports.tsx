@@ -23,7 +23,7 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 import {
   listPlaceMismatchReports,
   resolvePlaceMismatchReport,
@@ -95,7 +95,7 @@ function ReportRow({ item, tab, onAccept, onReject, actioning }: RowProps) {
 
         <Text style={s.footer}>
           Reporter&nbsp;
-          <Text style={s.mono}>{item.reporter_id.slice(0, 8)}…</Text>
+          <Text style={s.mono}>{item.reporter_id ? `${item.reporter_id.slice(0, 8)}…` : 'unknown'}</Text>
           {'  ·  '}
           {new Date(item.created_at).toLocaleDateString()}
           {item.resolved_at
@@ -169,7 +169,7 @@ export default function PlaceMismatchReportsScreen() {
       setCursor(last?.id);
       setHasMore(data.reports.length === PAGE_SIZE);
     } catch (e: any) {
-      setError(e?.message ?? 'Failed to load reports');
+      setError(staffErrorCopy(e, 'Failed to load reports'));
     }
   }, [isAuthed, tab]);
 
@@ -238,7 +238,7 @@ export default function PlaceMismatchReportsScreen() {
                 setReports((prev) => prev.filter((r) => r.id !== reportId));
                 setTotal((t) => Math.max(0, t - 1));
               } catch (e: any) {
-                Alert.alert('Error', e?.message ?? 'Failed to resolve report');
+                Alert.alert('Error', staffErrorCopy(e, 'Failed to resolve report'));
               } finally {
                 setActioning(null);
               }

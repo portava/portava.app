@@ -101,6 +101,7 @@ import type { ConflictState } from "./intelConflict.js";
 import { buildExperienceState } from "./mapExperienceState.js";
 import { canonicalCityKey } from "./canonicalLocations.js";
 import type { CityGeography } from "./mapProducers/cityModelProducer.js";
+import { timezoneForCoords } from "./inputAssistance/geoResolver.js";
 
 // ── Traveler (spec §23 aggregate social presence) ─────────────────────────────
 
@@ -217,8 +218,8 @@ export function projectGem(g: any, distanceKm: number | null = null): MapObject 
       // was already being selected at the call site
       // (HiddenGemDiscoveryService.ts:106) — it just was not used. Null when a
       // gem has not been reconciled to a canonical place, in which case it
-      // correctly has no live subject rather than a mismatched one.
-      canonicalPlaceId: g.canonical_place_id ?? null,
+      canonicalPlaceId: g.canonical_place_id ?? null, // no live subject rather than a mismatched one
+      vibeTags: g.vibe_tags ?? [], // the topics a card offers to mute
     },
   };
 }
@@ -232,16 +233,15 @@ export function projectEvent(ev: any, now: number = Date.now()): MapObject | nul
 
   const startsAtMs = ev.starts_at ? new Date(ev.starts_at).getTime() : NaN;
   const active = Number.isFinite(startsAtMs) && startsAtMs <= now;
+  const zone = timezoneForCoords(Number(ev.location_lat), Number(ev.location_lng)); // an event's hour is that of its place
 
   return {
     id: `event:${ev.id}`,
     kind: "event",
     geometry: point(Number(ev.location_lat), Number(ev.location_lng)),
     title: ev.title ?? "Event",
-    subtitle: joinParts([ev.location_name, ev.starts_at ? String(ev.starts_at).slice(0, 10) : null], " · ") ?? undefined,
-    // An event's schedule is a fact about the event, not an observation of
-    // current conditions — so no freshness/confidence is asserted here.
-    expiresAt: ev.ends_at ? String(ev.ends_at) : undefined,
+    subtitle: joinParts([ev.location_name, ev.starts_at ? new Date(ev.starts_at).toLocaleDateString("en-CA", { timeZone: zone ?? "UTC" }) : null], " · ") ?? undefined,
+    expiresAt: ev.ends_at ? String(ev.ends_at) : undefined, // a schedule is no observation: no freshness or confidence is asserted
     privacyClass: "place_level",
     // §31: an event that has actually started outranks one merely scheduled.
     renderingPriority: active
@@ -256,9 +256,12 @@ export function projectEvent(ev: any, now: number = Date.now()): MapObject | nul
     payload: {
       locationName: ev.location_name ?? null,
       startsAt: ev.starts_at ?? null,
+      timezone: zone,
       coverUrl: ev.cover_url ?? null,
       visibility: ev.visibility ?? null,
       hasStarted: active,
+      category: ev.category ?? null, // what a card offers to hide, and the topics to mute
+      tags: ev.tags ?? [],
     },
   };
 }

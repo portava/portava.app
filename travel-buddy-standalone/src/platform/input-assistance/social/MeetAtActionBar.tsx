@@ -56,7 +56,7 @@ export function MeetAtActionBar({ draft, allowed, onPick, locator = expoDeviceLo
     if (state.phase !== 'ready') return [];
     return state.candidates.filter((c) => !c.object || !!onShareObject).map((c) =>
       c.requires === 'device_location' && permission === 'denied'
-        ? { ...c, eligible: false, ineligibleReason: 'Location access is off for Portava.' }
+        ? { ...c, eligible: false, ineligibleReason: 'Location access is off for Rumazi.' }
         : c,
     );
   }, [state, permission, onShareObject]);
@@ -79,7 +79,7 @@ export function MeetAtActionBar({ draft, allowed, onPick, locator = expoDeviceLo
       const granted = permission === 'granted' || (await locator.request());
       if (!granted) {
         setPermission('denied');
-        setHereError('Location access is off for Portava.');
+        setHereError('Location access is off for Rumazi.');
         return;
       }
       const label = await locator.currentLabel();
@@ -168,6 +168,6 @@ const styles = StyleSheet.create({
   chipText: { ...t.small, color: color.deep, fontWeight: '600' },
   chipTextOff: { color: color.mute },
   note: { ...t.small, color: color.mute },
-  bad: { ...t.small, color: color.ink, fontWeight: '600' },
+  bad: { ...t.small, color: color.ink, fontWeight: '600', flexShrink: 1 },
   link: { ...t.small, color: color.deep, fontWeight: '700' },
 });

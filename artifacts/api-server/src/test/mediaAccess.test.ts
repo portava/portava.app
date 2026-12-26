@@ -226,7 +226,7 @@ function makeClient(state: FakeState = {}) {
         if (unknownColumn) return Promise.resolve(undefinedColumn(table, unknownColumn)).then(onF, onR);
         const injected = state.tableErrors?.[table] ?? columnError;
         if (injected) return Promise.resolve({ data: null, error: injected }).then(onF, onR);
-        return Promise.resolve({ data: rows(), error: null }).then(onF, onR);
+        return Promise.resolve({ data: rows(), count: rows().length, error: null }).then(onF, onR); // the count a trip roster is checked against
       },
     };
     return b;
@@ -309,7 +309,7 @@ describe("authorizeMediaAccess — bare-key column values (post-2081)", () => {
 
   it("3d stories.media_url — bare key authorizes a public story", async () => {
     const sc = makeClient({
-      stories: [{ owner_id: OWNER, state: "active", visibility: "public", close_friends_only: false, expires_at: null, media_url: bare }],
+      stories: [{ owner_id: OWNER, state: "active", visibility: "public", close_friends_only: false, expires_at: new Date(Date.now() + 60_000).toISOString(), media_url: bare }],
     });
     assert.equal(await authorizeMediaAccess(sc, VIEWER, "post-media", path), true);
   });
@@ -2007,5 +2007,29 @@ describe('media account snapshot is required before cached or path-owner authori
     assert.equal(await authorizeMediaAccess(sc,VIEWER,'profile-media',path),true);
     sc.rpc=async()=>{throw new Error('Synthetic account snapshot unavailable');};
     assert.equal(await authorizeMediaAccess(sc,VIEWER,'profile-media',path),false);_clearMediaAccessCache();
+  });
+});
+
+describe("the cover drawn for a trip whose organizer deleted the account", () => {
+  const COVERED = "b2000000-0000-4000-a000-000000000002";
+  const hero = `generated-visuals/trip/${COVERED}/e3000000-0000-4000-a000-000000000002/hero.webp`;
+  const asks = (viewer: string, owner_id: string | null, over: FakeState = {}) => authorizeMediaAccess(makeClient({
+    generatedVisuals: [{ hero_path: hero, entity_type: "trip", entity_id: COVERED, owner_user_id: owner_id, status: "ready" }],
+    trips: [{ id: COVERED, owner_id }],
+    tripMembers: [{ trip_id: COVERED, user_id: VIEWER, role: "member", status: "accepted" }],
+    ...over,
+  }), viewer, "post-media", hero);
+  // The question who hid whom names two people. The database refuses it when one of them is null.
+  const refused = { columnErrors: { "circle_member_visibility_overrides.target_user_id": { code: "22P02", message: 'invalid input syntax for type uuid: "null"' } } };
+
+  it("still opens to the people on the trip, and to nobody else", async () => {
+    assert.equal(await asks(VIEWER, null, refused), true);
+    assert.equal(await asks("a1000000-0000-4000-a000-000000000009", null, refused), false);
+  });
+
+  it("with the organizer it is as before: it opens to the people on the trip, unless one of the two hid the other", async () => {
+    const hidden = { user_id: OWNER, target_user_id: VIEWER, context_type: "trip", context_id: COVERED, direction: "hide_me_from", hidden: true };
+    assert.equal(await asks(VIEWER, OWNER), true);
+    assert.equal(await asks(VIEWER, OWNER, { visibilityOverrides: [hidden] }), false);
   });
 });

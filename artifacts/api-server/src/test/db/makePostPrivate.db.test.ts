@@ -225,12 +225,15 @@ describe("\"Make private\" keeps a waiting post to its author", { skip: PRESSED_
       await assertOnlyTheAuthorHasIt(id);
     });
 
-    it(`a post held back for a review, which the same screen lists — ${app}`, async () => {
+    it(`a post held back for a review stays held: its author can neither publish it nor take it out of the review — ${app}`, async () => {
       const id = await waitingPost();
       await db.exec(`UPDATE public.posts SET post_status = 'pending_safety_review' WHERE id = ${lit(id)}`);
-      await makePrivate(id, body);
+      const before = await stored(id);
+      await makePrivate(id, body, 403);
       await quiet();
-      await assertOnlyTheAuthorHasIt(id);
+      assert.deepEqual(await stored(id), before);
+      assert.deepEqual(await passportCopy(id), ["public"], "and its copy is as it was");
+      assert.deepEqual(await shownAt(id), []);
     });
   }
 
@@ -290,6 +293,19 @@ describe("\"Make private\" keeps a waiting post to its author", { skip: PRESSED_
     assert.deepEqual([...new Set(moments)], ["pending_location_exit/public", "published/private"]);
   });
 
+  it("somebody it mentions is told when it is released, and is not told when it is made private", async () => {
+    const told = async (id: string) => (await db.query<{ who: string }>(`SELECT user_id AS who FROM public.notifications WHERE event_type = 'pulse.user_tagged' AND source_id = ${lit(id)}`)).map((row) => row.who);
+    const content = `paper lantern drift with @${stranger.handle}`;
+    const released = await waitingPost({ content });
+    await release(released);
+    assert.deepEqual(await told(released), [stranger.id], "CONTROL: the mention is one");
+    const kept = await waitingPost({ content });
+    await makePrivate(kept, INSTALLED_APP);
+    await quiet();
+    assert.deepEqual(await stored(kept), { visibility: "private", post_status: "published", location_privacy_mode: "hidden", status: "active" });
+    assert.deepEqual(await told(kept), []);
+  });
+
   it("nobody is told about it, and it opens no day at a place", async () => {
     const id = await waitingPost({ tripId });
     const told = () => db.query(`SELECT id FROM public.notifications WHERE user_id <> ${lit(author.id)}`);
@@ -319,8 +335,7 @@ describe("\"Make private\" keeps a waiting post to its author", { skip: PRESSED_
       });
       assert.deepEqual(await stored(id), { visibility: "public", post_status: "pending_location_exit", location_privacy_mode: "delayed_until_exit", status: "active" });
       assert.deepEqual((await call(author, "GET", "/posts/pending", undefined, 200)).posts.map((p: any) => p.id), [id]);
-      // (a waiting post's public passport copy is met there already, before anybody asks for anything: not this repair)
-      assert.deepEqual((await shownAt(id)).filter((place) => !place.includes("passport")), []);
+      assert.deepEqual(await shownAt(id), []);
       await makePrivate(id, INSTALLED_APP);
       await quiet();
       await assertOnlyTheAuthorHasIt(id);

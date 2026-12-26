@@ -90,13 +90,13 @@ describe('TelegraphConnectionBanner', () => {
     expect(screen.toJSON()).toBeNull();
   });
 
-  it("THE POINT: two unanswered requests say Portava can't be reached — a silent inbox is not a quiet one", async () => {
+  it("THE POINT: two unanswered requests say Rumazi can't be reached — a silent inbox is not a quiet one", async () => {
     await render(<TelegraphConnectionBanner />);
     await act(async () => { stream('open'); });
     failNetwork();
     await act(async () => { await getMyThreads(); await getMyThreads(); });
     expect(screen.getByTestId('telegraph-connection-OFFLINE')).toBeTruthy();
-    expect(screen.getByText(/Can't reach Portava/)).toBeTruthy();
+    expect(screen.getByText(/Can't reach Rumazi/)).toBeTruthy();
   });
 
   it('then RECONNECTING once requests are answered again, then nothing once the stream is back', async () => {
@@ -139,8 +139,8 @@ describe('TelegraphConnectionBanner', () => {
     answer(503);
     await act(async () => { await getMyThreads(); await getMyThreads(); });
     expect(screen.getByTestId('telegraph-connection-POOR_CONNECTION')).toBeTruthy();
-    expect(screen.getByText(/Portava is having trouble/)).toBeTruthy();
-    expect(screen.queryByText(/Can't reach Portava/)).toBeNull();
+    expect(screen.getByText(/Rumazi is having trouble/)).toBeTruthy();
+    expect(screen.queryByText(/Can't reach Rumazi/)).toBeNull();
   });
 
   // Every transport verb reports — not only reads. A send that cannot reach the
@@ -167,6 +167,6 @@ describe('TelegraphConnectionBanner', () => {
     expect(screen.toJSON()).toBeNull();
     answer(503);
     await act(async () => { await call(); await call(); });
-    expect(screen.getByText(/Portava is having trouble/)).toBeTruthy();
+    expect(screen.getByText(/Rumazi is having trouble/)).toBeTruthy();
   });
 });

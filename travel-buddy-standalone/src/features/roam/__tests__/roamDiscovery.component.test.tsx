@@ -1,4 +1,5 @@
 import React from "react";
+import { Alert } from "react-native";
 import {
   act,
   fireEvent,
@@ -94,6 +95,21 @@ it("lists the next set of communities and refreshes after a follow", async () =>
   expect(request.mock.calls[2][1]).toEqual(
     expect.objectContaining({ method: "POST", body: { action: "follow" } }),
   );
+});
+
+it("asks before a community stops publishing, because its followers are lost", async () => {
+  const ask = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  const group = { id: "mine", name: "Harbour walkers", owned: true, published: true, following: false };
+  request.mockResolvedValue(response({ communities: [group] }));
+  await render(<Communities />);
+  await act(async () => fireEvent.press(await screen.findByText("Stop publishing and remove subscriptions")));
+  expect(request).toHaveBeenCalledTimes(1); // only the list so far
+  const [title, , choices] = ask.mock.calls[0]!;
+  expect(title).toBe("Stop publishing Harbour walkers?");
+  expect(choices!.map((c) => c.text)).toEqual(["Keep it", "Stop publishing"]);
+  await act(async () => { choices![1]!.onPress!(); });
+  expect(request.mock.calls[1]).toEqual(["/api/roam/communities/mine", expect.objectContaining({ body: { action: "disable" } })]);
+  ask.mockRestore();
 });
 
 it("can continue past an Activity page whose notices were all withdrawn", async () => {

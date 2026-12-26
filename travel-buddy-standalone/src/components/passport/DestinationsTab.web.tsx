@@ -227,7 +227,7 @@ function DestinationCallout({ group, activeFilter, onClose, onOpen }: CalloutPro
       <Pressable onPress={onOpen} style={s.calloutOpen}>
         <Text style={s.calloutOpenText}>View</Text>
       </Pressable>
-      <Pressable onPress={onClose} hitSlop={8} style={s.calloutClose}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={8} style={s.calloutClose}>
         <Text style={s.calloutCloseText}>✕</Text>
       </Pressable>
     </View>

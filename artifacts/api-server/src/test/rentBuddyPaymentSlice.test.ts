@@ -752,7 +752,7 @@ describe("disputes: opened, won, lost (chargeback) — explicit and booked", () 
     w.fake.control.resolveDispute(d.disputeRef, "lost");
     await deliverAll(w);
     assert.equal(w.store.payments.get(p.id)?.state, "reversed");
-    assert.equal(w.ledger.balance("user_payable", BUDDY_PARTY, "USD"), 0, "the Buddy loses the 3600 they earned; Portava bears its 800 (owner, 2026-12-18)");
+    assert.equal(w.ledger.balance("user_payable", BUDDY_PARTY, "USD"), 0, "the Buddy loses the 3600 they earned; Rumazi bears its 800 (owner, 2026-12-18)");
     assert.equal(w.store.payments.get(p.id)?.platformFeeRefundedMinor, 800, "and gives it back at the provider, which took all 4400 from the Buddy");
     assert.equal(w.store.payments.get(p.id)?.lossAdjustmentMinor, 0);
     assert.equal([...w.ledger.postings.values()].filter((x) => x.kind === "chargeback").length, 1);
@@ -1010,7 +1010,7 @@ describe("dispute events in any order: each dispute's closed outcome stands", ()
     }
   });
 
-  it("a loss changes the state and Portava's returned fee, and nothing else: amounts, tax, commission, tip, payout link and booking history stay", async () => {
+  it("a loss changes the state and Rumazi's returned fee, and nothing else: amounts, tax, commission, tip, payout link and booking history stay", async () => {
     const { paymentId, closure, opening } = await closedDispute("lost");
     const before = w.store.payments.get(paymentId)!;
     const bookingWrites = w.store.bookingStatusWrites.length;

@@ -30,7 +30,7 @@ const ALL_STATUSES = ['open', 'in_review', 'resolved', 'dismissed'] as const;
 
 const snapshotState = z.enum(['ok', 'not_found', 'unsupported', 'unavailable']);
 const displayFacts = z.object({
-  category: z.string(), subject_type: z.string(), subject_id: z.string().nullable(), details: z.string().nullish(),
+  category: z.string(), subject_type: z.string(), subject_id: z.string().nullable(), details: z.string().nullish(), photos: z.number().int().nonnegative().optional(),
   subject_snapshot: z.object({ state: snapshotState }),
   captured_content: z.union([
     z.object({ state: z.enum(['none', 'unavailable', 'not_deployed']) }),
@@ -156,7 +156,7 @@ export interface ModerationReport {
   resolved_at: string | null;
   subject_snapshot: ModerationSubjectSnapshot;
   /** Absent on a server without the capture build. */
-  captured_content?: ModerationCapturedContent;
+  captured_content?: ModerationCapturedContent; /** How many photos the reporter attached. Absent on an older server. */ photos?: number;
 }
 
 export interface ModerationReportsResult {
@@ -319,4 +319,18 @@ export async function removeReportedReview(request: ReportedReviewRequest, inten
     throw new ReportedReviewRemovalError(503);
   }
   return result.data;
+}
+
+/** lib/reportPhotos.ts on the server. `not_opened`: not a file that the reporter uploaded. */
+const reportPhotos = z.object({ photos: z.array(z.discriminatedUnion('state', [
+  z.object({ state: z.literal('ok'), url: z.string().regex(/^https:\/\//i) }),
+  z.object({ state: z.enum(['gone', 'unavailable', 'not_opened']) }),
+])) });
+export type ReportPhoto = z.infer<typeof reportPhotos>['photos'][number];
+
+/** GET /api/admin/moderation/reports/:id/photos — each address lives for a minute, and every call is noted. */
+export async function fetchReportPhotos(id: string, context: OwnedApiContext = {}): Promise<ReportPhoto[]> {
+  const response = await fetchOwnedApi(`/api/admin/moderation/reports/${encodeURIComponent(id)}/photos`, context);
+  if (!response.ok) throw new Error('Unable to load the photos of this report.');
+  return reportPhotos.parse(await response.json()).photos;
 }

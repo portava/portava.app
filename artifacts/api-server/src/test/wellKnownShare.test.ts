@@ -18,6 +18,8 @@
  *      render the identical generic card at 200; never 404, never 500.
  *   H. /invite/:token — the trip invite landing page: same card for every
  *      token, no lookup, noindex, not cached, deep link carries the token.
+ *   J. /trip/:id — the app's own path for a trip: the same page as /trips/:id
+ *      for every trip, public or not.
  *
  * Run: node --import tsx/esm --test src/test/wellKnownShare.test.ts
  */
@@ -248,7 +250,7 @@ describe("C: GET /u/:username for a public profile", () => {
     assert.match(headers["content-type"] ?? "", /text\/html/);
     assert.match(headers["cache-control"] ?? "", /max-age=300/);
 
-    assert.match(text, /<meta property="og:title" content="Wan Derer · Portava Passport"\/>/);
+    assert.match(text, /<meta property="og:title" content="Wan Derer · Rumazi Passport"\/>/);
     assert.match(text, /<meta property="og:description" content="Chasing sunsets\."\/>/);
     assert.match(text, /og:image" content="[^"]*\/api\/users\/wanderer\/og-image\.png"/);
     assert.match(text, /href="travelbuddy:\/\/passport\/@wanderer"/, "deep-link button present");
@@ -263,7 +265,7 @@ describe("C: GET /u/:username for a public profile", () => {
 
     const { status, text } = await getReq("/u/wanderer");
     assert.equal(status, 200);
-    assert.match(text, /og:title" content="@wanderer · Portava Passport"/);
+    assert.match(text, /og:title" content="@wanderer · Rumazi Passport"/);
     assert.ok(!text.includes("Wan Derer"), "real name must not leak without opt-in");
   });
 
@@ -291,7 +293,7 @@ describe("C: GET /u/:username for a public profile", () => {
 
     const { status, text } = await getReq("/passport/wanderer");
     assert.equal(status, 200);
-    assert.match(text, /og:title" content="@wanderer · Portava Passport"/);
+    assert.match(text, /og:title" content="@wanderer · Rumazi Passport"/);
   });
 });
 
@@ -321,7 +323,7 @@ describe("D: unknown and non-public profiles", () => {
 
     const { status, text } = await getReq("/u/wanderer");
     assert.equal(status, 200, "private profiles must not 404 (that would leak account state)");
-    assert.match(text, /og:title" content="Portava Passport"/, "generic title");
+    assert.match(text, /og:title" content="Rumazi Passport"/, "generic title");
     assert.ok(!text.includes("Wan Derer"), "name must not leak");
     assert.ok(!text.includes("Chasing sunsets"), "bio must not leak");
     assert.match(text, /noindex/, "generic pages are noindex'd");
@@ -336,7 +338,7 @@ const EID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 /** The generic card, asserted the same way everywhere it must appear. */
 function assertGenericCard(status: number, text: string, secret?: string) {
   assert.equal(status, 200, "entity pages never 404 — that would leak existence");
-  assert.match(text, /<meta property="og:title" content="Portava"\/>/, "generic og:title");
+  assert.match(text, /<meta property="og:title" content="Rumazi"\/>/, "generic og:title");
   assert.match(text, /noindex/, "generic cards are noindex'd");
   assert.match(text, /\/api\/users\/_\/og-image\.png/, "generic brand og:image");
   if (secret) assert.ok(!text.includes(secret), `must not leak: ${secret}`);
@@ -357,7 +359,7 @@ describe("E: entity share landing pages", () => {
     assert.equal(status, 200);
     assert.match(headers["content-type"] ?? "", /text\/html/);
     assert.match(headers["cache-control"] ?? "", /max-age=300/);
-    assert.match(text, /og:title" content="Sunrise over Batad rice terraces\. · Portava"/);
+    assert.match(text, /og:title" content="Sunrise over Batad rice terraces\. · Rumazi"/);
     assert.match(text, /og:description" content="Sunrise over Batad rice terraces\."/);
     assert.match(text, /<meta property="og:type" content="website"\/>/);
     assert.ok(!text.includes("noindex"), "a public entity page is indexable");
@@ -373,8 +375,8 @@ describe("E: entity share landing pages", () => {
 
     const { status, text } = await getReq(`/trips/${EID}`);
     assert.equal(status, 200);
-    assert.match(text, /og:title" content="Luzon loop · Portava"/);
-    assert.match(text, /og:description" content="A trip to Manila, Philippines on Portava\."/);
+    assert.match(text, /og:title" content="Luzon loop · Rumazi"/);
+    assert.match(text, /og:description" content="A trip to Manila, Philippines on Rumazi\."/);
     // Web path is plural (/trips/:id), the expo-router screen is app/trip/[id].
     assert.match(text, new RegExp(`href="travelbuddy://trip/${EID}"`), "deep link uses the app segment");
     assert.match(text, new RegExp(`og:url" content="http[^"]*/trips/${EID}"`), "og:url keeps the web segment");
@@ -385,28 +387,28 @@ describe("E: entity share landing pages", () => {
       events: [{ id: EID, title: "Jazz Night", description: "Live sets until 2am.", visibility: "public", state: "open", city: "Lisbon", country: "PT" }],
     }) as any);
     let r = await getReq(`/event/${EID}`);
-    assert.match(r.text, /og:title" content="Jazz Night · Portava"/);
+    assert.match(r.text, /og:title" content="Jazz Night · Rumazi"/);
     assert.match(r.text, /og:description" content="Live sets until 2am\."/);
 
     _setTestServiceClient(makeEntitySc({
       places: [{ id: EID, name: "Time Out Market", city: "Lisbon", country_code: "PT", status: "active", merged_into_place_id: null }],
     }) as any);
     r = await getReq(`/place/${EID}`);
-    assert.match(r.text, /og:title" content="Time Out Market · Portava"/);
-    assert.match(r.text, /og:description" content="Lisbon, PT — on Portava\."/);
+    assert.match(r.text, /og:title" content="Time Out Market · Rumazi"/);
+    assert.match(r.text, /og:description" content="Lisbon, PT — on Rumazi\."/);
 
     _setTestServiceClient(makeEntitySc({
       memories: [{ id: EID, title: "First night out", caption: "We got lost twice.", visibility: "public", state: "published", location_city: "Lisbon", location_country: "PT" }],
     }) as any);
     r = await getReq(`/memory/${EID}`);
-    assert.match(r.text, /og:title" content="First night out · Portava"/);
+    assert.match(r.text, /og:title" content="First night out · Rumazi"/);
 
     _setTestServiceClient(makeEntitySc({
       user_stamps: [{ id: EID, user_id: USER_ID, title_override: null, visibility: "public", is_revoked: false, city: "Lisbon", country: "PT", stamp_definition_id: "def-1" }],
       stamp_definitions: [{ id: "def-1", name: "Lisbon Explorer" }],
     }) as any);
     r = await getReq(`/stamp/${EID}`);
-    assert.match(r.text, /og:title" content="Lisbon Explorer · Portava Passport"/, "falls back to the catalog name");
+    assert.match(r.text, /og:title" content="Lisbon Explorer · Rumazi Passport"/, "falls back to the catalog name");
   });
 
   // ── private entities ──────────────────────────────────────────────────────
@@ -457,7 +459,7 @@ describe("E: entity share landing pages", () => {
     }) as any);
     const { status, text } = await getReq(`/trips/${EID}`);
     assert.equal(status, 200);
-    assert.match(text, /og:title" content="Luzon loop · Portava"/, "the title is still public");
+    assert.match(text, /og:title" content="Luzon loop · Rumazi"/, "the title is still public");
     assert.ok(!text.includes("Manila"), "show_destination_city=false must be honoured");
   });
 
@@ -590,7 +592,7 @@ describe("F: hidden gem share pages", () => {
     _setTestServiceClient(makeEntitySc({ hidden_gems: [gem()] }) as any);
     const { status, text } = await getReq(`/gems/${EID}`);
     assert.equal(status, 200);
-    assert.match(text, /og:title" content="The stairwell bar · Portava"/);
+    assert.match(text, /og:title" content="The stairwell bar · Rumazi"/);
     assert.match(text, /og:description" content="Third floor, no sign\."/);
     assert.match(text, new RegExp(`href="travelbuddy://gems/${EID}"`));
     assert.ok(!text.includes("noindex"));
@@ -644,7 +646,7 @@ describe("F: buddy profile share pages", () => {
     }) as any);
     const { status, text } = await getReq(`/buddy/${EID}`);
     assert.equal(status, 200);
-    assert.match(text, /og:title" content="Ana Sousa · Portava Buddy"/);
+    assert.match(text, /og:title" content="Ana Sousa · Rumazi Buddy"/);
     assert.match(text, /og:description" content="Fado and food tours"/);
     assert.match(text, new RegExp(`href="travelbuddy://buddy/${EID}"`));
   });
@@ -655,7 +657,7 @@ describe("F: buddy profile share pages", () => {
     }) as any);
     const { status, text } = await getReq(`/buddy/${EID}`);
     assert.equal(status, 200);
-    assert.match(text, /og:title" content="Lisbon, PT · Portava Buddy"/);
+    assert.match(text, /og:title" content="Lisbon, PT · Rumazi Buddy"/);
     assert.ok(!text.includes("Ana Sousa"), "real name must not leak without opt-in");
   });
 
@@ -702,7 +704,7 @@ describe("F: shared moment share pages", () => {
     const { status, text } = await getReq(`/shared-moments/${EID}`);
     assert.equal(status, 200);
     assert.match(text, new RegExp(`href="travelbuddy://shared-moments/${EID}"`));
-    assert.match(text, /Open in Portava/);
+    assert.match(text, /Open in Rumazi/);
   });
 
   it("makes no database call at all", async () => {
@@ -726,8 +728,8 @@ describe("G: plan share pages", () => {
     _setTestServiceClient(makeEntitySc({ trips: [trip()] }) as any);
     const { status, text } = await getReq(`/plan/${EID}`);
     assert.equal(status, 200);
-    assert.match(text, /og:title" content="Plan for Luzon loop · Portava"/);
-    assert.match(text, /og:description" content="The day-by-day plan for Luzon loop on Portava\."/);
+    assert.match(text, /og:title" content="Plan for Luzon loop · Rumazi"/);
+    assert.match(text, /og:description" content="The day-by-day plan for Luzon loop on Rumazi\."/);
     assert.match(text, new RegExp(`href="travelbuddy://plan/${EID}"`));
     assert.ok(!text.includes("noindex"));
   });
@@ -802,7 +804,7 @@ describe("E: the Memory preview's place words take the §10 precision gate", () 
     for (const label of ["hidden", null, "EXACT"]) {
       _setTestServiceClient(makeEntitySc({ memories: [mem({ location_precision: label })], feature_flags: gate(true) }) as any);
       const r = await getReq(`/memory/${MID}`);
-      assert.match(r.text, /og:title" content="First night out · Portava"/);
+      assert.match(r.text, /og:title" content="First night out · Rumazi"/);
       assert.doesNotMatch(r.text, /Lisbon|PT\./, `label ${JSON.stringify(label)}`);
     }
   });
@@ -810,8 +812,8 @@ describe("E: the Memory preview's place words take the §10 precision gate", () 
   it("gate UNREADABLE (the flag read throws): no place at all — never read as 'off'", async () => {
     _setTestServiceClient(makeEntitySc({ memories: [mem()] }, "feature_flags") as any);
     const r = await getReq(`/memory/${MID}`);
-    assert.match(r.text, /og:title" content="First night out · Portava"/);
-    assert.match(r.text, /og:description" content="A memory on Portava\."/);
+    assert.match(r.text, /og:title" content="First night out · Rumazi"/);
+    assert.match(r.text, /og:description" content="A memory on Rumazi\."/);
     assert.doesNotMatch(r.text, /Lisbon/);
   });
 });
@@ -826,9 +828,9 @@ describe("H: trip invite landing page", () => {
     assert.equal(status, 200);
     assert.match(headers["content-type"] ?? "", /text\/html/);
     assert.match(text, new RegExp(`href="travelbuddy://invite/${TOKEN}"`));
-    assert.match(text, /Open in Portava/);
+    assert.match(text, /Open in Rumazi/);
     assert.match(text, /TRIP INVITE/);
-    assert.match(text, /og:title" content="You&#39;re invited to a trip · Portava"/);
+    assert.match(text, /og:title" content="You&#39;re invited to a trip · Rumazi"/);
   });
 
   it("never looks the token up, so it says nothing about the trip", async () => {
@@ -935,5 +937,49 @@ describe("I: the app button keeps an event's share token", () => {
     assert.ok(text.includes(TOKEN));
     assert.equal(logged.length, 1);
     assert.ok(!inspect(logged, { depth: 5 }).includes(TOKEN));
+  });
+});
+
+describe("J: a trip at the app's own path", () => {
+  const trip = {
+    id: EID, title: "Luzon loop", visibility: "public", status: "planning",
+    destination_city: "Manila", destination_country: "Philippines", show_destination_city: true,
+  };
+
+  it("is the same page as /trips/:id, whatever the trip lets others see", async () => {
+    const rows: Record<string, any[]> = {
+      "a public trip": [trip],
+      "a public trip that keeps its place to itself": [{ ...trip, show_destination_city: false }],
+      "for buddies": [{ ...trip, visibility: "buddies" }],
+      "by invitation": [{ ...trip, visibility: "invite" }],
+      "a private trip": [{ ...trip, visibility: "private" }],
+      "a draft": [{ ...trip, status: "draft" }],
+      "a cancelled trip": [{ ...trip, status: "cancelled" }],
+      "an archived trip": [{ ...trip, status: "archived" }],
+      "no such trip": [],
+    };
+    for (const [name, trips] of Object.entries(rows)) {
+      _setTestServiceClient(makeEntitySc({ trips }) as any);
+      const [page, own] = [await getReq(`/trips/${EID}`), await getReq(`/trip/${EID}`)];
+      assert.equal(own.status, 200, name);
+      assert.equal(own.text, page.text, name);
+      for (const header of ["content-type", "cache-control"]) assert.equal(own.headers[header], page.headers[header], `${name}: ${header}`);
+      assert.equal(own.text.includes("Luzon loop"), name.startsWith("a public trip"), name);
+    }
+  });
+
+  it("opens the trip in the app and names /trips/:id as its address", async () => {
+    _setTestServiceClient(makeEntitySc({ trips: [trip] }) as any);
+    const { text } = await getReq(`/trip/${EID}`);
+    assert.match(text, new RegExp(`href="travelbuddy://trip/${EID}"`));
+    assert.match(text, new RegExp(`og:url" content="http[^"]*/trips/${EID}"`));
+  });
+
+  it("is the generic card for a malformed id and when the lookup fails", async () => {
+    _setTestServiceClient(makeEntitySc({}, "trips") as any);
+    for (const id of ["not-a-uuid", EID]) {
+      const { status, text } = await getReq(`/trip/${id}`);
+      assertGenericCard(status, text);
+    }
   });
 });

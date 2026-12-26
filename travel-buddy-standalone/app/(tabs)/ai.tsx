@@ -1,10 +1,10 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import {
   View, Text, TextInput, Pressable, StyleSheet,
-  ActivityIndicator, ScrollView, RefreshControl,
+  ActivityIndicator, Platform, ScrollView, RefreshControl,
 } from 'react-native';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
-import { useNavBarScrollHandler, NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse'; import { useBottomInset, useKeyboardVisible } from '../../src/hooks/useBottomInset.ts'; import { useIsDesktop } from '../../src/hooks/useBreakpoint.ts';
 import { Sparkles, Send, Plane, MessageCircle, Map, PlusCircle, Wand2 } from 'lucide-react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -17,7 +17,7 @@ import { passportDispatch, reviewPassportPlan, takePassportPlan, type PassportPl
 import { sensingZoneHint } from '../../src/services/sensing/sensingZoneHint';
 import { currentDiscoveryScope, isCurrentDiscoveryScope, onDiscoveryScopeChange, type DiscoveryScope } from '../../src/services/discoveryViewerScope';
 import type { CompassAskResponse, CompassPendingProposal, CompassUiPlace } from '../../src/services/compass';
-import { CompassChatBlocks, usePlaceNavigation } from '../../src/components/compass/CompassChatBlocks'; import { solePlaceCard, soleEventCard } from '../../src/lib/compassActionTarget.ts';
+import { CompassChatBlocks, usePlaceNavigation } from '../../src/components/compass/CompassChatBlocks'; import { solePlaceCard, soleEventCard } from '../../src/lib/compassActionTarget.ts'; import { shownBlocks } from '../../src/lib/compassShownBlocks.ts'; import { choicesSent, hiddenNow, useHiddenChoices, type HiddenSets } from '../../src/services/hiddenChoices.ts';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { LayoverModeSheet } from '../../src/components/layover/LayoverModeSheet';
 import { usePlanPicker } from '../../src/components/PlanPickerController';
@@ -32,12 +32,12 @@ import {
   COMPASS_FIELD_IDS,
 } from '../../src/platform/input-assistance';
 import { useInputAssistance } from '../../src/platform/input-assistance/hooks/useInputAssistance.ts';
-import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens';
+import { color, space, radius, type as t, shadow, avatar } from '../../src/theme/tokens'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 type ChatEntry =
   | { kind: 'user';    id: string; text: string }
   | { kind: 'ai_text'; id: string; text: string }
-  | { kind: 'rec';     id: string; rec: CompassAskResponse }
+  | { kind: 'rec';     id: string; rec: CompassAskResponse; /** What was hidden when it was asked. */ hiddenThen: HiddenSets }
   | { kind: 'typing';  id: string }
   // Failed request (timeout, network, server error) — always offers a retry
   // of the exact prompt that failed, so a slow or stalled reply never leaves
@@ -76,7 +76,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
   const social = useSocialVersion();
   const [history, setEntries] = useState<Array<ChatEntry & { passportScope?: number }>>([]);
   const entries = history.filter(e => e.passportScope == null || e.passportScope === social);
-  const [input, setInput]           = useState('');
+  const [input, setInput]           = useState(''); const hidden = useHiddenChoices();
   const [loading, setLoading]       = useState(false);
   const [checkingPlan, setCheckingPlan] = useState(false);
   const [layoverOpen, setLayoverOpen] = useState(false);
@@ -109,6 +109,9 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
   React.useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const scroll = useRef<ScrollView>(null);
   const navScrollHandler = useNavBarScrollHandler();
+  // The row for the question stands above the floating tab bar (the shared room for lists, without their 20 points of air).
+  // With the keyboard open that room must go: an iPhone counts it into the room for the keyboard (`offset`), so nothing jumps.
+  const underBar = useBottomInset() - 20, barRoom = useIsDesktop() ? 0 : underBar, typing = useKeyboardVisible();
 
   // Auto-follow the newest text while a reply streams. Pauses when the user
   // scrolls up mid-stream; resumes once they return near the bottom.
@@ -218,7 +221,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
     if (plan && thread.current.id) thread.current.passportScope = plan.social;
     const passportScope = plan?.social ?? thread.current.passportScope;
     const stillPermitted = () => passportScope == null || passportScope === currentSocialVersion();
-    const pendingId = 'reply_' + Date.now();
+    const pendingId = 'reply_' + Date.now(), hiddenThen = hiddenNow();
     const questionLabel = plan ? 'Make a plan from Passport' : text;
     setEntries((prev) => [
       ...(retryId ? prev.filter(e => e.id !== retryId) : [...prev, { kind: 'user' as const, id: 'u_' + Date.now(), text: questionLabel, passportScope }]),
@@ -232,7 +235,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
       if (!mounted.current || !stillPermitted()) return;
       setEntries(prev => prev.map(e => e.id === pendingId ? { ...entry, passportScope } : e));
     }
-    try {
+    try { await choicesSent(); if (!mounted.current || !stillPermitted()) return; // the answer must know what was hidden a moment ago
       const result = await postCompassAskStream(text, { currentCity, mediaId: mediaIdOverride, conversationId: thread.current.id, ...(includeArea ? { sensingZoneIds: [includeArea] } : {}) }, {
         ...(guard ? { guard } : {}),
         onDelta: (messageSoFar) => (!plan || plan.owner.isCurrent()) && finish({ kind: 'stream', id: pendingId, text: messageSoFar }),
@@ -240,9 +243,9 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
       if (!mounted.current || !stillPermitted() || (plan && !plan.owner.isCurrent())) return;
       if (result.data?.conversationId) thread.current = { id: result.data.conversationId, passportScope };
       if (result.ok && result.data?.message?.trim() && !result.data.fallback) {
-        finish({ kind: 'rec', id: pendingId, rec: result.data });
+        finish({ kind: 'rec', id: pendingId, rec: result.data, hiddenThen });
       } else {
-        const message = result.data?.message || (
+        const message = errorCopy(result.data?.message,
           result.error === 'timeout' ? "Compass took too long to reply. Try again." :
           result.error === 'http_401' ? "Sign in to ask Compass a question." :
           result.error === 'http_429' ? "Compass has reached its request limit. Try again shortly." :
@@ -365,13 +368,13 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
   }
 
   return (
-    <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
+    <KeyboardSafeScrollView style={{ backgroundColor: color.paper }} offset={-barRoom}>
       <AppHeader
         variant="detail"
         title="AI Buddy"
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any))}
       />
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         ref={scroll}
         contentContainerStyle={{ padding: space.lg, gap: space.md }}
         onScroll={onChatScroll}
@@ -454,18 +457,17 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
               </View>
             );
           }
-          return (
+          const rec = { ...e.rec, uiBlocks: shownBlocks(e.rec.uiBlocks, hidden, e.hiddenThen) }; return (
             <RecCard
               onAddPlaceToPlan={addPlaceToPlan}
               key={e.id}
-              rec={e.rec}
+              rec={rec}
               proposalStates={resolvedProposals}
               onProposal={(proposal, decision) => resolveProposal(e.rec, proposal, decision, e.passportScope)}
-              onAction={(kind) => handleAction(e.rec, kind)}
+              onAction={(kind) => handleAction(rec, kind)}
             />
           );
         })}
-        <NavBarFiller />
       </ScrollView>
 
       {/* Phase 7 (§56): compass-prompt assistance above the input bar.
@@ -542,7 +544,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
         </Pressable>
         <TextInput
           style={styles.input}
-          placeholder="Ask about Cebu, your saves, or a plan…"
+          placeholder="Ask about a place or a plan…"
           placeholderTextColor={color.faint}
           value={input}
           onChangeText={setInput}
@@ -551,15 +553,17 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
           editable={!loading}
         />
         <Pressable
-          style={[styles.sendBtn, loading && styles.sendBtnDisabled]}
+          style={[styles.sendBtn, (loading || !input.trim()) && styles.sendBtnDisabled]}
           onPress={() => send()}
           accessibilityLabel="Send message"
           accessibilityRole="button"
-          disabled={loading}
+          accessibilityState={{ disabled: loading || !input.trim() }}
+          disabled={loading || !input.trim()}
         >
           <Send size={18} color={color.onInk} />
         </Pressable>
       </View>
+      {Platform.OS === 'ios' || !typing ? <View testID="tab-bar-room" style={{ height: barRoom }} /> : null}
 
       <LayoverModeSheet
         visible={layoverOpen}
@@ -734,7 +738,7 @@ const styles = StyleSheet.create({
   aiOptInBtn:    { flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', gap: 5, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze, backgroundColor: color.paperRaised },
   aiOptInText:   { ...t.small, fontWeight: '700', color: color.signal },
   inputBar:      { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderTopWidth: 1, borderTopColor: color.haze, backgroundColor: color.paper },
-  input:         { flex: 1, ...t.body, color: color.ink, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.md },
+  input:         { flex: 1, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.pill, paddingHorizontal: space.lg, paddingVertical: space.md },
   sendBtn:       { width: avatar.s44, height: avatar.s44, borderRadius: avatar.s44 / 2, backgroundColor: color.signal, alignItems: 'center', justifyContent: 'center' },
   sendBtnDisabled: { opacity: 0.45 },
   layoverBtn:    { width: avatar.s36, height: avatar.s36, borderRadius: avatar.s36 / 2, backgroundColor: '#1565C0', alignItems: 'center', justifyContent: 'center' },

@@ -122,7 +122,7 @@ describe("what the coverage count says", () => {
    * fails because a scheduler gained health reporting, that is good news and
    * the number moves DOWN; update it and say so.
    */
-  it("pins today's real coverage: 79 started, 28 reported, 13 durable, 49 invisible", () => {
+  it("pins today's real coverage: 82 started, 31 reported, 14 durable, 49 invisible", () => {
     const cov = schedulerCoverage();
     // 59 -> 60 and 12 -> 13 on 2026-10-07 (lane R, census-layover L163):
     // startLayoverAuditRetentionScheduler deletes pseudonymised layover_events
@@ -145,15 +145,16 @@ describe("what the coverage count says", () => {
     // startTrailFareReleaseSweep (4395) reports as `trailFareRelease`, so the invisible count holds.
     // 77 -> 78 and 27 -> 28 with 4406: startEndingNoticeScheduler reports as `rentBuddyEndingNotices`.
     // 78 -> 79 and 48 -> 49: startDepartureNotices (trip departure notices) neither reports nor writes job_health.
-    assert.equal(cov.started, 79);
-    assert.equal(cov.reported, 28);
-    assert.equal(cov.persisted, 13);
+    // 79 -> 80, 28 -> 29 and 13 -> 14: startCompassNoticeScheduler reports as `compassNotices` and writes job_health.
+    assert.equal(cov.started, 82); // 80 -> 81 and 29 -> 30: startReturningAccountsSweep reports as `returningAccounts`; 81 -> 82 and 30 -> 31: startVoiceUploadSweep reports as `voiceUploadSweep`
+    assert.equal(cov.reported, 31);
+    assert.equal(cov.persisted, 14);
     assert.equal(cov.unobservable.length, 49);
     for (const start of ["startDepartureNotices", "startRoamCoordinator", "startRoamDeliveryWorker", "startRoamSlateRetention"]) {
       assert.ok(cov.unobservable.includes(start));
     }
     assert.ok(cov.unobservable.includes("startMapNavigationRetentionScheduler"));
-    assert.equal(cov.started, cov.unobservable.length + 30, "28 reported + 13 durable overlap on 11 schedulers");
+    assert.equal(cov.started, cov.unobservable.length + 33, "31 reported + 14 durable overlap on 12 schedulers");
   });
 
   /**

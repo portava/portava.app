@@ -133,10 +133,10 @@ export class HiggsfieldProvider {
     const raw = kind === "image" ? (reply.images?.length === 1 ? reply.images[0]?.url : null) : reply.video?.url;
     return { state: "completed", outputUrl: validateOutputUrl(raw, configuration(this.env).outputHosts) };
   }
-  async remove(receipt: ProviderReceipt): Promise<void> {
+  async remove(receipt: ProviderReceipt): Promise<void> { // returns only for a clear yes, which is the answer for one that was deleted before, too. A 404 is none: there is no such request, or it belongs to another account
     validateStatusUrl(receipt.statusUrl, receipt.requestId);
-    try { await this.json(`${API}/requests/${receipt.requestId}`, "DELETE"); }
-    catch (error) { if (!(error instanceof GenerationError && error.code === "provider_http_404")) throw error; }
+    const reply = await this.json(`${API}/requests/${receipt.requestId}`, "DELETE");
+    if (reply?.request_id !== receipt.requestId || reply.status !== "deleted") throw new GenerationError("provider_deletion_unconfirmed");
   }
   async download(url: string, kind: GenerationKind) {
     return boundedResponse(validateOutputUrl(url, configuration(this.env).outputHosts), { method: "GET", headers: { "Accept-Encoding": "identity" } }, kind === "image" ? 20 * 1024 * 1024 : 80 * 1024 * 1024, 45000, this.transport);

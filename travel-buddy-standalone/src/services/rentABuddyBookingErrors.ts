@@ -114,8 +114,8 @@ export function bookingRefusalAction(
  *
  * Unknown codes fall back to generic copy rather than being echoed: apiFetch
  * yields either a server error code (`snake_case`, no spaces), an `HTTP <status>`
- * placeholder, or a caught network-error message. Only the last is human text,
- * so anything without a space is treated as a code and never shown raw.
+ * placeholder, or the text of a request without an answer ("Load failed").
+ * None of them is written for a person: errorCopy() finds and replaces them.
  *
  * `fallback` is the caller's own sentence for "no usable copy from the server".
  * Many call sites already had one — `'Could not accept booking.'`, and in the
@@ -173,7 +173,7 @@ export function classifyBookingRefusal(
   if (action) return { kind: 'actionable', body: bookingErrorCopy(code), action };
   if (isBookingUnavailable(code)) return { kind: 'unavailable', body: bookingErrorCopy(code) };
   if (isBookingIneligible(code)) return { kind: 'ineligible', body: bookingErrorCopy(code) };
-  return { kind: 'failure', body: bookingErrorCopy(code, fallback) };
+  return { kind: 'failure', body: (code && REQUEST_REFUSED_COPY[code]) || bookingErrorCopy(code, fallback) };
 }
 
 // ── The fourth class: a requirement this account does not meet ───────────────
@@ -219,7 +219,7 @@ export function bookingFailureCode(body: unknown, status: number): string {
 const BOOKING_FAILURE_COPY: Record<string, string> = {
   rescue_review_required: 'Nothing was cancelled. The reported delay needs to be resolved before you can cancel.',
   cancel_refused: 'Nothing was cancelled. Check the updated booking before trying again.',
-  no_answer: 'Portava did not answer, so this may or may not have gone through. Check it here before you try again.', unauthenticated: 'Could not check your sign-in, so nothing was changed. Please try again.',
+  no_answer: 'Rumazi did not answer, so this may or may not have gone through. Check it here before you try again.', unauthenticated: 'Could not check your sign-in, so nothing was changed. Please try again.',
   booking_start_blocked: 'Check the payment status and resolve any pending booking changes before starting.',
   booking_no_show_blocked: 'Resolve the pending booking change before reporting a no-show.',
   booking_no_show_report_saved: 'Your report was saved. The grace period could not start while a booking change is pending.',
@@ -269,10 +269,10 @@ export function noReply(res: { ok: boolean; error?: string; transportFailed?: bo
 }
 
 /** After no reply, for a change that the server makes only once however often it arrives. */
-export const REPEAT_IS_SAFE = 'Portava did not answer, so this may or may not have been saved. You can do it again: it is only saved once.';
+export const REPEAT_IS_SAFE = 'Rumazi did not answer, so this may or may not have been saved. You can do it again: it is only saved once.';
 
 /** After no reply, where the form closed so that the list can be seen. It opens again with what was entered. */
-export const ENTRY_KEPT = 'Portava did not answer, so this may or may not have been saved. Check it here before you try again. What you entered is still there when you do.';
+export const ENTRY_KEPT = 'Rumazi did not answer, so this may or may not have been saved. Check it here before you try again. What you entered is still there when you do.';
 
 /** What an alert says about a change that did not succeed, title and text. Without an answer it was neither made nor refused. */
 export function changeNotice(res: Parameters<typeof noReply>[0], title: string, fallback?: string, unanswered = bookingErrorCopy('no_answer')): [string, string] {
@@ -304,3 +304,62 @@ export async function findLate<T>(find: () => Promise<T | null | undefined>, gav
     await new Promise<void>((done) => { setTimeout(done, LOOK_AGAIN_MS); });
   }
 }
+
+/**
+ * Why a request for a new booking was refused, as the checkout says it. Each of these was told as "Something went wrong on
+ * our side ... Please try again", although trying again cannot help. For a note with forbidden words it did harm: the
+ * server counts every try, and limits the account of whoever goes on.
+ *
+ * Only for a new request: elsewhere the same code can be about something else, and the caller has its own words.
+ */
+const REQUEST_REFUSED_COPY: Record<string, string> = {
+  policy_violation: "Your note has words that the rules of Rent a Buddy don't allow, so nothing was sent. Change the note first. Sending it again as it is can limit your account.",
+  access_limited: "Your account has a limit that this booking goes over, so nothing was sent. The limit can be about booking at all, paying in cash, the length of a booking or nightlife. If you think this is wrong, contact support.",
+  duration_exceeded: "That's more hours than this Buddy can take in one booking for now. Choose a shorter time.",
+  invalid_group_size: "That's more people than this Buddy can take. Choose a smaller group.",
+  group_bookings_unavailable: "Bookings for a group aren't open yet. You can book for one person.",
+  buddy_unavailable: "This Buddy isn't taking bookings at the moment. You can choose another one.",
+  category_not_approved: "This Buddy can't take bookings of this kind yet. Choose another kind of help, or another Buddy.",
+  category_not_available: "Bookings of this kind aren't open yet. Choose another kind of help.",
+  nightlife_disabled: "Nightlife bookings aren't open yet. Choose another kind of help.",
+  packages_unavailable: "Packages can't be booked yet. You can book this Buddy by the hour.",
+  layover_specialist_required: 'A visit during a layover needs a Buddy who is approved for layovers. Choose one from your layover.',
+  invalid_location: 'The first meeting has to be at a public place, such as a hotel lobby, an airport or a café. Choose another place.',
+  private_meetup_unavailable: 'The meeting has to be at a public place for now. Choose another place.',
+  public_meetup_required: 'Here the meeting has to start at a public place, such as a hotel lobby, a landmark or the entrance of a venue. Choose another place.',
+  cash_payment_unavailable: "Paying in cash isn't possible here. Choose to pay in the app.",
+  payment_mode_required: 'Here everything is paid in the app. Choose that way to pay.',
+  location_unavailable: "Rent a Buddy isn't open for this place or this kind of help yet.",
+  verification_unsupported_market: "Bookings aren't open here yet, because we can't check identity papers for this place.",
+  verification_market_unknown: "Bookings here are paused for now, because we couldn't confirm that identity papers can be checked for this place.",
+  self_booking: "This is your own Buddy page, so you can't book it.",
+  blocked: "You can't book this Buddy.",
+  nightlife_not_approved: "This Buddy isn't approved for nightlife bookings. Choose another kind of help, or another Buddy.",
+  account_restricted: "Your account can't make this kind of booking at the moment. You can ask for a review under Appeals.",
+  cash_balance_paused: "Paying part of it in cash isn't open at the moment. Choose to pay everything in the app.",
+  full_payment_required: 'For now everything is paid in the app. Choose that way to pay.',
+  trip_time_conflict: "This overlaps something in your trip's plan, so nothing was sent. Choose another time.",
+  trip_fit_unverified: "This doesn't clearly fit your trip's plan, so nothing was sent. Check the times there, or choose another time.",
+  invalid_appointment_time: 'Choose a time that is still ahead, in the time zone of the meeting.',
+  invalid_appointment: 'Something about the meeting is missing or not valid. Check the place, the length and the number of people.',
+  invalid_settlement_terms: 'The way of paying does not fit this booking any more. Open the Buddy again and start a new request.',
+  booking_terms_changed: 'The price or the details changed while you were looking. Check them, then send the request again.',
+  inventory_refresh_required: 'The free times or the price changed. Go back to the search and choose again.',
+  invalid_market_offer: 'This offer is not valid any more. Go back to your offers and choose again.',
+  market_offer_changed: 'This offer changed or was taken back. Go back to your offers and look at it again.',
+  offers_unavailable: "Offers can't be accepted yet.",
+  offer_already_replaced: 'A newer offer has already taken the place of this one. Open the newest one.',
+  cannot_reissue_quote: "This offer can't be renewed. Ask for a new one.",
+  rescue_changed: 'The search for another Buddy changed meanwhile. Open the booking again to see where it stands.',
+  booking_party_unavailable: "This booking isn't possible between these two accounts at the moment. Nothing was sent.",
+  party_eligibility_changed: "One of the two accounts can't take part in bookings at the moment. Nothing was sent.",
+  invalid_appointment_key: 'This page is out of date. Open the Buddy again and start a new request.',
+  action_key_conflict: 'A request was already sent from this page, with other details. Look at your bookings before you send another one.',
+  city_not_available: "Rent a Buddy isn't open in this city yet. Join the waitlist to hear when it is.",
+  city_paused: 'Rent a Buddy is paused in this city at the moment. Bookings that are already confirmed stay.',
+  not_open_for_bookings: "Rent a Buddy isn't open for bookings in this city yet. Join the waitlist to hear when it is.",
+  internal_testing: "Rent a Buddy isn't open for bookings in this city yet. Join the waitlist to hear when it is.",
+  city_beta_access_required: 'Rent a Buddy is only open by invitation in this city. Join the waitlist to be considered.',
+  beta_access_required: 'Rent a Buddy is only open by invitation at the moment.',
+  admin_only: "Rent a Buddy isn't open yet.",
+};

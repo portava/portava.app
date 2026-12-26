@@ -19,7 +19,7 @@ import {
   Switch,
   TextInput,
 } from 'react-native';
-import { closeThenNavigate } from '../../src/lib/deferredNavigate.ts';
+import { closeThenNavigate, closeThenRun } from '../../src/lib/deferredNavigate.ts';
 import { Avatar } from '../../src/components/ui/Avatar';
 import { localDateKey, localTodayKey } from '../../src/utils/localDate';
 import { useThreadPreferences } from '../../src/features/telegraph/translation/useThreadPreferences.ts';
@@ -119,7 +119,7 @@ import { RentABuddyThreadHeader } from '../../src/components/rentabuddy/BookingT
 import { MessageEntrance, useMessageEntranceGate } from '../../src/components/MessageEntrance';
 import { BookingMilestoneMessage } from '../../src/components/rentabuddy/BookingMilestoneMessage'; import { latestBookingTransitionKey } from '../../src/features/telegraph/booking/bookingTransition.ts'; // census-telegraph T320
 import { E2EE_VERIFICATION_UI_ENABLED, E2EE_CLAIM_UI_ENABLED } from '../../src/lib/e2ee/verificationGate';
-import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../src/lib/errorCopy.ts';
 
 // ── Day label helpers ─────────────────────────────────────────────────────────
 
@@ -250,7 +250,7 @@ function LongPressActionSheet({
                 // Read back from the server, not asserted here.
                 Alert.alert('Saved to Memory', draftSavedMessage(r.data.draft));
               } else {
-                Alert.alert('Not saved', r.message ?? 'We could not save that. Nothing was created.');
+                Alert.alert('Not saved', errorCopy(r.message, 'We could not save that. Nothing was created.', UNCONFIRMED_CHANGE));
               }
             }}
           >
@@ -288,7 +288,7 @@ function LongPressActionSheet({
                 else {
                   Alert.alert(
                     'Not unsent',
-                    r.message ?? 'That message could no longer be unsent.',
+                    errorCopy(r.message, 'That message could no longer be unsent.', UNCONFIRMED_CHANGE),
                   );
                 }
               }}
@@ -353,6 +353,14 @@ const makeSheetStyles = (p: TelegraphPalette) => StyleSheet.create({ // census T
 });
 
 // ── Message bubble ────────────────────────────────────────────────────────────
+
+/** Puts a message into the saved ones and says so, with the way to them. */
+function keepMessage(threadId: string, messageId: string) {
+  void saveMessage(threadId, messageId).then((r) => {
+    if (r.ok) Alert.alert('Saved', 'Message saved to your collection.', [{ text: 'OK' }, { text: 'View saved', onPress: () => router.push('/messages/saved' as never) }]);
+    else Alert.alert('Error', errorCopy(r.message, 'Could not save message.'));
+  });
+}
 
 function MessageBubble({
   item,
@@ -587,11 +595,11 @@ function MessageBubble({
                 })}
               onSave={() => {
               sendFeedback(recPayload.id ?? '', recPayload.category ?? '', 'save').catch(() => {});
-              Alert.alert('Saved', `"${recPayload.title}" saved to your ideas.`);
+              if (threadId) keepMessage(threadId, item.id);
             }}
             onShare={() => {
               sendFeedback(recPayload.id ?? '', recPayload.category ?? '', 'share').catch(() => {});
-              Share.share({ message: `${recPayload.title} — ${recPayload.reason ?? ''}` }).catch(() => {});
+              Share.share({ message: [recPayload.title, recPayload.reason].filter(Boolean).join(' — ') }).catch(() => {});
             }}
             onNotInterested={() => {
               sendFeedback(recPayload.id ?? '', recPayload.category ?? '', 'not_for_me').catch(() => {});
@@ -820,7 +828,7 @@ function AddToPlanSheet({
 
   return (
     <Modal visible={intent.isCurrent()} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={sheetStyles.overlay} onPress={onClose} />
+      <Pressable accessible={false} style={sheetStyles.overlay} onPress={onClose} />
       <View style={[sheetStyles.sheet, { paddingBottom: plainInsetForSheets }]}>
         <View style={sheetStyles.handle} />
         <Text style={sheetStyles.title}>Add to Trip Plan</Text>
@@ -1196,8 +1204,8 @@ function ThreadContent({ params, userId, sessionRevision }: {
     if (index < 0 || !listRef.current) return unavailable();
     listRef.current.scrollToIndex({index, animated:true, viewPosition:0.5});
   }
+  /** Once the sheet it was chosen in is away: iOS drops a notice shown while one is closing. */
   function openDrawerMessage(messageId: string) {
-    setShowContentDrawer(false);
     requestedJump.current = {messageId, retried:false};
     jumpToDrawerMessage(messageId);
   }
@@ -1343,7 +1351,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
 
   // Handle delete for me from the action sheet
   const handleDeleteForMe = useCallback(async (msgId: string) => {
-    const deleted = await deleteMessage(msgId); if (!deleted.ok) Alert.alert('Not deleted', deleted.message ?? 'That message could not be deleted. Everyone in this conversation can still see it.'); // a refused delete used to close the sheet in silence, as if it had worked
+    const deleted = await deleteMessage(msgId); if (!deleted.ok) Alert.alert('Not deleted', errorCopy(deleted.message, 'That message could not be deleted. Everyone in this conversation can still see it.', UNCONFIRMED_CHANGE)); // a refused delete used to close the sheet in silence, as if it had worked
     reload();
   }, [reload]);
 
@@ -1459,8 +1467,10 @@ function ThreadContent({ params, userId, sessionRevision }: {
     );
   }, []);
 
-  // Shared back + title header element (used in loading/error states too)
-  function ThreadHeader({ compact }: { compact?: boolean }) {
+  // Shared back + title header (used in loading/error states too). Called, not used
+  // as an element: a component made in here is a new one on every update of the
+  // page, and a touch on one of its buttons at that moment is lost.
+  function threadHeader(compact = false) {
     const displayName = isDirect
       ? (dmProfile?.name ?? headerTitle)
       : headerTitle;
@@ -1635,13 +1645,13 @@ function ThreadContent({ params, userId, sessionRevision }: {
             <Pressable
               hitSlop={8}
               style={styles.headerIconBtn}
-              accessibilityLabel={threadIsMuted ? 'Unmute thread' : 'Mute thread'}
+              accessibilityRole="button" accessibilityLabel={threadIsMuted ? 'Unmute thread' : 'Mute thread'}
               accessibilityHint="Long press for notification options"
               onLongPress={() => setShowNotificationSheet(true)}
               onPress={async () => {
                 const next = !threadIsMuted;
                 const r = await muteThread(id ?? '', next); // the icon shows what the server holds, not what was asked
-                if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? 'Could not mute' : 'Could not unmute', r.message ?? 'Nothing was changed. Please try again.');
+                if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? 'Could not mute' : 'Could not unmute', errorCopy(r.message, 'Nothing was changed. Please try again.', UNCONFIRMED_CHANGE));
               }}
             >
               <VolumeX size={18} color={threadIsMuted ? palette.operational : palette.mute} />
@@ -1656,7 +1666,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   }
 
   // Quick-action bar shown below the header for trip / circle threads
-  function QuickActionBar() {
+  function quickActionBar() {
     if (threadType === 'trip' && contextId) {
       return (
         <View style={styles.quickBar}>
@@ -1689,7 +1699,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   if (loading) {
     return (
       <View style={{ flex: 1, backgroundColor: palette.surface }}>
-        <ThreadHeader compact />
+        {threadHeader(true)}
         <View style={styles.center}><ActivityIndicator color={palette.operational} /></View>
       </View>
     );
@@ -1698,7 +1708,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
   if (error) {
     return (
       <View style={{ flex: 1, backgroundColor: palette.surface }}>
-        <ThreadHeader compact />
+        {threadHeader(true)}
         <View style={styles.center}>
           <Text style={styles.errText}>{error}</Text>
           <Pressable
@@ -1719,7 +1729,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
 
   return (
     <KeyboardSafeScrollView style={styles.screen}>
-      <ThreadHeader />
+      {threadHeader()}
       {!telegraphHeader.loading && !threadType && (
         <Pressable accessibilityRole="button" accessibilityLabel="Retry conversation details"
           onPress={telegraphHeader.retry} style={styles.waitingBanner}>
@@ -1733,7 +1743,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           onTranslateToggle={v => preferences.save('autoTranslate', v)}
         />
       )}
-      <QuickActionBar />
+      {quickActionBar()}
 
       {/* Telegraph §2.2 / §3: the Shared Context Rail sits between the header
           and the message stream. It renders nothing when there is no mutual
@@ -1915,6 +1925,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           );
         }}
         onContentSizeChange={viewport.onContentSizeChange}
+        onLayout={viewport.onLayout}
       />
       </ThreadSharePlaybackContext.Provider>
 
@@ -2104,12 +2115,13 @@ function ThreadContent({ params, userId, sessionRevision }: {
         }}
       />
 
-      <ThreadActionSheets threadId={id ?? ''} editing={editingMsg} onCloseEdit={() => setEditingMsg(null)} onEdited={() => { void reload(); }} history={historyMsg} onCloseHistory={() => setHistoryMsg(null)} askVisible={showAsk} onCloseAsk={() => setShowAsk(false)} /><ContentDrawerSheet
+      <ThreadActionSheets threadId={id ?? ''} editing={editingMsg} onCloseEdit={() => setEditingMsg(null)} onEdited={() => { void reload(); }} history={historyMsg} onCloseHistory={() => setHistoryMsg(null)} askVisible={showAsk} onCloseAsk={() => setShowAsk(false)}
+        onOpenAskHit={openDrawerMessage} /><ContentDrawerSheet
         key={showContentDrawer ? 'open' : 'closed'}
-        onOpenMessage={openDrawerMessage}
+        onOpenMessage={(messageId) => closeThenRun(() => setShowContentDrawer(false), () => openDrawerMessage(messageId))}
         visible={showContentDrawer}
         threadId={id ?? ''}
-        onClose={() => setShowContentDrawer(false)} onAsk={() => { setShowContentDrawer(false); setShowAsk(true); }}
+        onClose={() => setShowContentDrawer(false)} onAsk={() => closeThenRun(() => setShowContentDrawer(false), () => setShowAsk(true))}
       />
 
       {/* Startup checks availability only. Opening Recap reads its current content. */}
@@ -2248,7 +2260,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         onToggleMute={async () => {
           const next = !threadIsMuted;
           const r = await muteThread(id ?? '', next); // the toggle shows what the server holds, not what was asked
-          if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? 'Could not mute' : 'Could not unmute', r.message ?? 'Nothing was changed. Please try again.');
+          if (r.ok) setThreadIsMuted(next); else Alert.alert(next ? 'Could not mute' : 'Could not unmute', errorCopy(r.message, 'Nothing was changed. Please try again.', UNCONFIRMED_CHANGE));
         }}
         hideAiSuggestions={hideAiSuggestions}
         onToggleHideAi={toggleHideAiSuggestions}
@@ -2280,7 +2292,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           if (left.ok) router.replace('/messages'); else Alert.alert(...leaveFailedCopy(left, 'Could not delete', 'The conversation is still in your inbox.'));
         } : undefined}
         onReport={async (reason: string) => {
-          const r = await reportThread(id ?? '', reason); Alert.alert(r.ok ? 'Report submitted' : 'Report not sent', r.ok ? 'Thank you — our team will review this conversation.' : (r.message ?? 'Nothing was filed. Please try again.'));
+          const r = await reportThread(id ?? '', reason); Alert.alert(r.ok ? 'Report submitted' : 'Report not sent', r.ok ? 'Thank you — our team will review this conversation.' : errorCopy(r.message, 'Nothing was filed. Please try again.', UNCONFIRMED_CHANGE));
         }}
       />
 
@@ -2299,10 +2311,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
         onReply={(msg) => { setReplyingTo(msg); setActionMsg(null); }}
         onSave={(msg) => {
           if (!id) return;
-          saveMessage(id, msg.id).then((r) => {
-            if (r.ok) Alert.alert('Saved', 'Message saved to your collection.', [{ text: 'OK' }, { text: 'View saved', onPress: () => router.push('/messages/saved' as never) }]);
-            else Alert.alert('Error', r.message ?? 'Could not save message.');
-          });
+          keepMessage(id, msg.id);
         }}
         onUnsent={() => { void reload(); }} onEdit={(m) => setEditingMsg(m)} onHistory={(m) => setHistoryMsg(m)} canEdit={canEditMessage(actionMsg, actionMsgMine, treatAsE2eeForEdit(conversationProjection))} blockLabel={isDirect && otherUserId ? 'Block this person' : undefined} onBlockSender={isDirect && otherUserId ? () => { void (async () => { if (!telegraphHeader.isCurrent()) return; setBlockingUser(true); const blocked = await blockUser(otherUserId); if (!activeRoute.current) return; setBlockingUser(false); if (blocked.ok) router.replace('/messages'); else Alert.alert('Could not block', blockFailedCopy(blocked.error)); })(); } : undefined}
         onForward={flagEnabled('telegraph_forwarding_enabled') && actionMsg && !actionMsg.deleted && actionMsg.deliveryStatus !== 'sending' && actionMsg.deliveryStatus !== 'failed' && !isE2ee ? (msg) => closeThenNavigate(() => setActionMsg(null), { pathname: '/messages/conversation-tools', params: { threadId: id, messageId: msg.id, mode: 'forward' } } as never) : undefined}

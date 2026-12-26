@@ -6,6 +6,7 @@ import { fetchOwnedApi } from '../../../services/ownedApiRequest.ts';
 import { useInputAccountEpoch } from '../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { formatMinorUnits } from '../../../lib/currencyDigits.ts';
 import { ds } from '../shared/discoveryStyles.ts';
+import { dayTime } from '../../../lib/dateTime/dayTime.ts';
 
 const id = z.string().uuid();
 const reviewsSchema = z.object({
@@ -76,7 +77,7 @@ function SessionReviews({ trailId }: { trailId: string; }) {
   return <View>
     {reviews.map(choice => <View key={choice.version}>
       <Text style={ds.body}>{choice.stops.map(s => s.name).join(' → ')}</Text>
-      <Text style={ds.detail}>{choice.surface === 'pulse' ? 'Pulse' : 'Trips/Plan'} · Return by {new Date(choice.deadline * 1000).toLocaleString()}</Text>
+      <Text style={ds.detail}>{choice.surface === 'pulse' ? 'Pulse' : 'Trips/Plan'} · Return by {dayTime(choice.deadline * 1000)}</Text>
       <Text style={ds.detail}>Party of {choice.party} · Your approved share {approvedShare(choice)}</Text>
       <Pressable style={ds.button} accessibilityRole="button" disabled={loading} onPress={() => void select(choice)}>
         <Text style={ds.buttonText}>Check whole Trail in Trips</Text>

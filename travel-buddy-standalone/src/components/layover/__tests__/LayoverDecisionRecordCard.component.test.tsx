@@ -139,7 +139,7 @@ describe('L189 — explain the stored answer on screen', () => {
     await mount();
     await fireEvent.press(screen.getByTestId('layover-decision-explain'));
     await waitFor(() => expect(screen.getByTestId('layover-decision-explain-not_explained')).toBeTruthy());
-    expect(screen.getByText(/will not explain this stored answer.*\(hard_return_time\)/)).toBeTruthy();
+    expect(screen.getByText(/will not explain this stored answer.*\(hard return time\)/)).toBeTruthy();
     expect(screen.queryByTestId('layover-decision-explanation')).toBeNull();
   });
 
@@ -147,7 +147,7 @@ describe('L189 — explain the stored answer on screen', () => {
     answers.push({ status: 404, body: { error: 'not_found', message: 'Snapshot not found' } });
     await mount();
     await fireEvent.press(screen.getByTestId('layover-decision-explain'));
-    await waitFor(() => expect(screen.getByText('Portava has no stored record of this answer.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Rumazi has no stored record of this answer.')).toBeTruthy());
 
     answers.push({ status: 503, body: { error: 'degraded_unavailable', message: "Your layover's decision history could not be read. Please try again.", retryable: true } });
     await fireEvent.press(screen.getByTestId('layover-decision-explain'));
@@ -155,7 +155,7 @@ describe('L189 — explain the stored answer on screen', () => {
 
     answers.push({ status: 0, reject: true });
     await fireEvent.press(screen.getByTestId('layover-decision-explain'));
-    await waitFor(() => expect(screen.getByText('Could not reach Portava. Nothing was checked.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Could not reach Rumazi. Nothing was checked.')).toBeTruthy());
   });
 
   it('a new answer on screen (new snapshot) clears what was said about the old one', async () => {
@@ -188,7 +188,7 @@ describe('L191 — re-check every stored answer of this layover', () => {
 
     expect(calls[0].url).toBe(`/api/airport/sessions/sess-1/decisions/replay?engineVersion=${encodeURIComponent(ENGINE)}`);
     expect(calls[0].init.headers.Authorization).toBe('Bearer test-token');
-    expect(screen.getByText('Portava re-ran 4 stored answers for this layover: 2 came out exactly as stored.')).toBeTruthy();
+    expect(screen.getByText('Rumazi re-ran 4 stored answers for this layover: 2 came out exactly as stored.')).toBeTruthy();
     expect(screen.getByText('1 did not — re-run from the facts it was given, it comes out differently.')).toBeTruthy();
     expect(screen.getByText('1 could not be re-run here (made by different rules).')).toBeTruthy();
     expect(screen.getByText('Only the newest 4 were checked.')).toBeTruthy();
@@ -199,7 +199,7 @@ describe('L191 — re-check every stored answer of this layover', () => {
     await mount();
     await fireEvent.press(screen.getByTestId('layover-decision-replay'));
     await waitFor(() => expect(screen.getByTestId('layover-decision-replay-not_replayed')).toBeTruthy());
-    expect(screen.getByText(/different version of Portava's engine \(this server runs 2026\.10\.01-1\)/)).toBeTruthy();
+    expect(screen.getByText(/different version of Rumazi's engine \(this server runs 2026\.10\.01-1\)/)).toBeTruthy();
   });
 
   it('a NAMED refusal (flag_unreadable) is said — never an all-clear count', async () => {

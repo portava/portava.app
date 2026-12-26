@@ -162,10 +162,10 @@ router.post("/me/preferences/events", async (req, res) => {
   if (row) {
     const inferred = (() => { try { return JSON.parse(row.inferred_preferences_json); } catch { return defaultInferred(); } })();
     const updated = applyEvent(inferred, { userId: user.id, recommendationId, category, signal, createdAt: now, tripId });
-    await client
+    { const { error: refused } = await client
       .from("user_preference_profiles")
       .update({ inferred_preferences_json: JSON.stringify(updated), updated_at: now })
-      .eq("user_id", user.id);
+      .eq("user_id", user.id); if (refused) req.log?.error({ err: refused }, "learned preferences could not be saved"); }
   }
 
   res.status(201).json({ ok: true, signal, category });

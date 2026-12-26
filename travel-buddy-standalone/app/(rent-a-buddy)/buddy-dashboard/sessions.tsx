@@ -17,9 +17,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, FlatList, Pressable, StyleSheet, Alert, RefreshControl, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
+import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import { ArrowLeft, Play, CheckCircle, ChevronRight } from 'lucide-react-native';
 import { color, space, radius, type as t, layout } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
+import { countOf } from '../../../src/features/trips/shared/tripWords.ts';
+import { formatISODay } from '../../../src/lib/dateTime/formatters.ts';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../../src/components/primitives';
 import {
   listMyBuddySessions, startBooking, completeBooking, bookingErrorCopy, type BuddyBooking,
@@ -30,6 +34,7 @@ import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingEr
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { describeGateRefusal, type GateRefusal } from '../../../src/services/rentABuddyGates';
 import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateRefusalState';
+import { showClock } from '../../../src/lib/meetupTime.ts';
 
 export default function BuddySessions() {
   const insets = useSafeAreaInsets();
@@ -59,6 +64,7 @@ export default function BuddySessions() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+  useReadAfterLeaving(useCallback(() => { void load(true); }, [load]));
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -86,7 +92,7 @@ export default function BuddySessions() {
       if (g) { setGate(g); return; }
       if (noReply(res)) await load(true); // both happen only once; the list says what the server holds
       Alert.alert(...changeNotice(res, "That didn't go through", kind === 'start' ? 'Could not start the session.' : 'Could not complete the session.',
-        `Portava did not answer, so the session may or may not have ${kind === 'start' ? 'started' : 'been completed'}. If its button is still here, you can press it again.`));
+        `Rumazi did not answer, so the session may or may not have ${kind === 'start' ? 'started' : 'been completed'}. If its button is still here, you can press it again.`));
     } finally {
       lock.current = false;
       setActing(null);
@@ -108,7 +114,7 @@ export default function BuddySessions() {
 
   const header = (
     <View style={[s.header, { paddingTop: insets.top + space.md }]}><FrontStatusBar style="light" />
-      <Pressable onPress={() => (router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/buddy-dashboard' as any))} hitSlop={10}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => (router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/buddy-dashboard' as any))} hitSlop={10}>
         <ArrowLeft size={20} color={color.onInk} />
       </Pressable>
       <Text style={s.headerTitle}>My sessions</Text>
@@ -151,8 +157,8 @@ export default function BuddySessions() {
                 onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: item.id } })}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={s.date}>{item.bookingDate}{item.startTime ? ` · ${item.startTime.slice(0, 5)}` : ''}</Text>
-                  <Text style={s.meta}>{item.category} · {item.city} · {item.durationH}h · {item.groupSize} pax</Text>
+                  <Text style={s.date}>{formatISODay(item.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })}{item.startTime ? ` · ${showClock(item.startTime, 'numeric')}` : ''}</Text>
+                  <Text style={s.meta}>{buddyServiceName(item.category)} · {item.city} · {item.durationH}h · {countOf(item.groupSize, 'person', 'people')}</Text>
                 </View>
                 <Text style={s.status}>{bookingStatusLabel(item.status)}</Text>
                 <ChevronRight size={16} color={color.mute} />

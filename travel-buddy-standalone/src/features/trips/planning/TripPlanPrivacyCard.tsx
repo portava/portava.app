@@ -31,7 +31,7 @@ import { color, space, radius, type as t, shadow } from '../../../theme/tokens.t
 import { useLatestRead } from '../shared/latestRead.ts';
 import type { ApiRead } from '../shared/tripApi.ts';
 import { answerWithin } from '../../../lib/answerWithin.ts';
-import { freshToken, isCurrentSessionToken } from '../../../services/apiToken.ts';
+import { freshToken, isCurrentSessionToken } from '../../../services/apiToken.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
   readOwnPlanScopes, setPlanItemPrivacyScope, isOvertaken, SCOPE_WRITE_LIMIT_MS, OFFERED_PRIVACY_SCOPES, PRIVACY_SCOPE_LABEL,
   type OwnPlanItem, type ScopeWrite, type SharedPlanRead, type TripPlanPrivacyScope,
@@ -260,7 +260,7 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, load = read
           ) : read.state !== 'ok' ? (
             <View testID="plan-privacy-read-failed">
               <Text style={[s.detail, { color: color.signalStrong }]}>
-                Couldn&apos;t read this trip&apos;s plan — {read.state === 'off' ? 'not signed in' : read.detail}
+                Couldn&apos;t read this trip&apos;s plan — {read.state === 'off' ? 'not signed in' : errorCopy(read.detail, 'the server gave no usable answer')}
               </Text>
               <Pressable onPress={() => { setRead(undefined); void reload(); }} style={s.button} testID="plan-privacy-reread" accessibilityRole="button" accessibilityLabel="Read your plans again">
                 <Text style={s.buttonText}>Try again</Text>

@@ -65,7 +65,7 @@ export function ImageDiscoveryCard({
           <Pressable style={({ pressed }) => [idc.addBtn, pressed && { opacity: layout.pressedOpacity }]} onPress={onAdd}>
             <Text style={idc.addText}>Add to Plan</Text>
           </Pressable>
-          <Pressable onPress={onSave} hitSlop={layout.hitSlop}><Bookmark size={16} color={color.mute} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Save ${name}`} onPress={onSave} hitSlop={layout.hitSlop}><Bookmark size={16} color={color.mute} /></Pressable>
         </View>
       </View>
     </View>

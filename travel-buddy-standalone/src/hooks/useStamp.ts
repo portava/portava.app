@@ -7,6 +7,7 @@
  * Shared between StampButton and any custom stamp surface.
  */
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { notDone } from '../lib/notDone.ts';
 import { stampEntity, unstampEntity } from '../services/stamps.ts'; import { stepCount } from '../lib/unreadCount.ts';
 
 export interface UseStampOptions {
@@ -74,10 +75,10 @@ export function useStamp({
           if (current()) { setIsStamped(result.data.isStamped); setCount(result.data.count); }
           return result.data;
         }
-        if (current()) { setIsStamped(wasStamped); setCount(prevCount); }
+        if (current()) { setIsStamped(wasStamped); setCount(prevCount); notDone(wasStamped ? 'remove your stamp' : 'stamp this'); }
         return { isStamped: wasStamped, count: prevCount };
       } catch {
-        if (current()) { setIsStamped(wasStamped); setCount(prevCount); }
+        if (current()) { setIsStamped(wasStamped); setCount(prevCount); notDone(wasStamped ? 'remove your stamp' : 'stamp this'); }
         return { isStamped: wasStamped, count: prevCount };
       } finally {
         if (current()) { setIsLoading(false); inFlight.current = null; }

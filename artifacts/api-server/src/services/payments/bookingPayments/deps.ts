@@ -22,7 +22,7 @@ export interface PaymentSliceDeps {
   /** services/payments/readiness.ts — payment, key, certification, markets and tax, all at once. */
   readonly paymentsOperational: () => { readonly operational: boolean; readonly reason: string };
   /** Both people: current REAL identity, adult, not restricted (lib/rentBuddyIdentityEligibility.ts). */
-  readonly bookingParties: (booking: BookingForPayment) => Promise<BookingPartyEligibility>;
+  readonly bookingParties: (booking: BookingForPayment & { readonly travelerId: string }) => Promise<BookingPartyEligibility>;
   /** Current identity verification of one person, for payout eligibility. */
   readonly personVerified: (userId: string) => Promise<"verified" | "not_verified" | "unreadable">;
   /**

@@ -11,7 +11,7 @@ import { Clock } from 'lucide-react-native';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon';
 import { uploadAvatar, uploadCover } from '../../src/services/profile';
 import { useMediaPicker } from '../../src/hooks/useMediaPicker.ts';
-import { getPendingPosts } from '../../src/services/posts';
+import { getPendingPosts } from '../../src/services/posts'; import { decisionNeeded, phoneCannotTellExit } from '../../src/lib/postsWaitingForAuthor';
 import { FEED_FOCUS_TTL_MS } from '../../src/hooks/usePosts';
 import { usePassport, isProfileStaleSince } from '../../src/hooks/usePassport';
 import { usePostcardActions } from '../../src/hooks/usePostcardActions';
@@ -66,7 +66,8 @@ import { useAvailabilityStore } from '../../src/context/AvailabilityStore';
 import { usePassportProjection } from '../../src/hooks/usePassportProjection.ts';
 import { openAvailabilityEditor } from '../../src/features/passport/passportNav.ts'; import { mayLogOut } from '../../src/features/trips/crew/ownShares.ts';
 import { usePassportViewedTelemetry } from '../../src/features/passport/usePassportViewedTelemetry.ts';
-import { useScreenTiming } from '../../src/hooks/useScreenTiming';
+import { closeThenRun } from '../../src/lib/deferredNavigate.ts';
+import { useScreenTiming } from '../../src/hooks/useScreenTiming'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 export default function PassportScreen() {
   // A retained tab must retire its open sheets, page callbacks and local
@@ -141,8 +142,7 @@ function ViewerPassport() {
 
   const handleAddHighlightFromViewer = useCallback(() => {
     composerFromViewer.current = true;
-    setHighlightViewerOpen(false);
-    setHighlightComposerOpen(true);
+    closeThenRun(() => setHighlightViewerOpen(false), () => setHighlightComposerOpen(true));
   }, []);
 
   const handleChangeAvatarViaCamera = useCallback(async () => {
@@ -158,7 +158,7 @@ function ViewerPassport() {
     const mime = uri.endsWith('.png') ? 'image/png' : uri.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
     const res = await uploadAvatar(uri, mime);
     if (!res.ok) {
-      Alert.alert('Upload failed', res.message ?? 'Could not update your display photo.');
+      Alert.alert('Upload failed', errorCopy(res.message, 'Could not update your display photo.'));
       return;
     }
     reload();
@@ -178,11 +178,9 @@ function ViewerPassport() {
   const handleHighlightSuccess = useCallback(() => {
     if (ownUserId) invalidateHighlightCache(ownUserId);
     setHighlightRefreshKey((k) => k + 1);
-    setHighlightComposerOpen(false);
-    if (composerFromViewer.current) {
-      composerFromViewer.current = false;
-      setHighlightViewerOpen(true);
-    }
+    // iOS shows no sheet that comes while another one leaves.
+    closeThenRun(() => setHighlightComposerOpen(false), composerFromViewer.current ? () => setHighlightViewerOpen(true) : undefined);
+    composerFromViewer.current = false;
   }, [ownUserId]);
 
   const handleHighlightDeleted = useCallback(() => {
@@ -468,7 +466,7 @@ function PassportContent({
     () => groupByDestination(memories, stamps, postcards, trips).length,
     [memories, stamps, postcards, trips],
   );
-  const [pendingCount, setPendingCount] = useState(0);
+  const [pendingCount, setPendingCount] = useState(0); const [undecidedCount, setUndecidedCount] = useState(0);
   const [coverUploading, setCoverUploading] = useState(false);
   const [buddyProfile, setBuddyProfile] = useState<BuddyProfile | null | undefined>(undefined);
   const [trustSheetOpen, setTrustSheetOpen] = useState(false);
@@ -507,7 +505,7 @@ function PassportContent({
     const res = await uploadCover(uri, mime);
     setCoverUploading(false);
     if (!res.ok) {
-      Alert.alert('Upload failed', res.message ?? 'Could not update your cover photo.');
+      Alert.alert('Upload failed', errorCopy(res.message, 'Could not update your cover photo.'));
       return;
     }
     reload();
@@ -533,8 +531,8 @@ function PassportContent({
     // and revalidates, so this never blanks the chip.
     refreshAvailability().catch(() => {});
     projection.reload();
-    getPendingPosts().then((r) => {
-      if (r.ok && r.data) setPendingCount(r.data.length);
+    Promise.all([getPendingPosts(), phoneCannotTellExit()]).then(([r, blind]) => {
+      if (r.ok && r.data) { setPendingCount(r.data.length); setUndecidedCount(r.data.filter((p) => decisionNeeded(p, blind)).length); }
     }).catch(() => {});
     getMyBuddyProfile().then(res => {
       setBuddyProfile(res.ok ? (res.data.profile ?? null) : null);
@@ -797,7 +795,7 @@ function PassportContent({
           <Pressable
             style={s.pendingRow}
             onPress={() => router.push('/pending-posts' as any)}
-            accessibilityLabel={`${pendingCount} pending post${pendingCount === 1 ? '' : 's'}`}
+            accessibilityLabel={`${pendingCount} pending post${pendingCount === 1 ? '' : 's'}${undecidedCount > 0 ? `, ${undecidedCount} waiting for you` : ''}`}
             accessibilityRole="button"
           >
             <View style={s.pendingIcon}>
@@ -805,7 +803,7 @@ function PassportContent({
             </View>
             <View style={{ flex: 1 }}>
               <Text style={s.pendingTitle}>Pending posts</Text>
-              <Text style={s.pendingSub}>Posts waiting to be shared</Text>
+              <Text style={s.pendingSub}>{undecidedCount > 0 ? `${undecidedCount === 1 ? '1 post is' : `${undecidedCount} posts are`} waiting for you: post now or cancel` : 'Posts waiting to be shared'}</Text>
             </View>
             <View style={s.pendingBadge}>
               <Text style={s.pendingBadgeText}>{pendingCount}</Text>

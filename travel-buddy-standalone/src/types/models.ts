@@ -750,9 +750,9 @@ export interface CityEvent {
   title: string;
   citySlug: string;
   city: string;
-  startAt: ISODate;
-  block: TimeBlock;        // which time block it falls in
-  category: Interest;
+  startAt: ISODate; /** The zone of its place, named by the server. Without one the phone's zone stands in. */ timezone?: string | null;
+  block: TimeBlock;        // which time block it falls in, on the clock of its place
+  category: Interest; /** What its card offers to hide or mute. `category` is made up for an event without one. */ hideable?: import('./hideableCard.ts').HideableCard;
   host?: User;
   attendeeCount?: number;
   capacity?: number;
@@ -1032,7 +1032,7 @@ export type TripPlanCategory =
   | 'dining'
   | 'transport'
   | 'free_time'
-  | 'meeting_point'
+  | 'meeting_point' | 'layover' // written by the server alone, for a layover that is part of the trip
   | 'other';
 
 export type TripPlanItemStatus =
@@ -1083,7 +1083,7 @@ export interface TripPlanItem {
   locationName: string | null;
   notes: string | null;
   sortOrder: number;
-  visibility: 'members' | 'public';
+  visibility: 'members' | 'public'; /** Who may see the plan (tripPlanPrivacy.ts has the values). Null: not read. An older server does not send it. */ privacyScope?: string | null; /** Only of somebody else's private plan: whether this person may finish or remove it (lib/privatePlan.ts). */ mayChange?: boolean;
   /** Public-safe latitude. null when locationIsPrivate=true or not set. */
   lat: number | null;
   /** Public-safe longitude. null when locationIsPrivate=true or not set. */

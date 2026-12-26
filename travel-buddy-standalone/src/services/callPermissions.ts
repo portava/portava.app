@@ -46,7 +46,7 @@ export function showMicDeniedAlert(): void {
   }
   Alert.alert(
     'Microphone needed',
-    'Calls need microphone access. Enable microphone permission for Portava to make and receive calls.',
+    'Calls need microphone access. Enable microphone permission for Rumazi to make and receive calls.',
     buttons,
   );
 }

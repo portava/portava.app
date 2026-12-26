@@ -4,12 +4,14 @@ import {
   RefreshControl,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useReadAfterLeaving } from '../../src/hooks/useRefreshOnReturn.ts';
 import { ArrowLeft, Calendar, Trash2, Star, MessageSquarePlus } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import {
   TravelEmptyState, TravelErrorState, TravelLoadingState,
 } from '../../src/components/primitives';
 import { Stamp } from '../../src/components/ui';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts';
 import {
   getMySavedBuddies, unsaveBuddy, type BuddyProfile,
 } from '../../src/services/rentABuddy';
@@ -17,6 +19,7 @@ import { isTemporaryFailure } from '../../src/lib/refreshFailure';
 import { StaleNote } from '../../src/components/rentabuddy/StaleNote';
 import { bookingErrorCopy, changeNotice, noReply } from '../../src/services/rentABuddyBookingErrors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { dollarsText } from '../../src/lib/currencyDigits.ts';
 
 function SavedBuddyRow({ buddy, onBook, onCustom, onViewHistory, onRemove }: {
   buddy: BuddyProfile;
@@ -39,7 +42,7 @@ function SavedBuddyRow({ buddy, onBook, onCustom, onViewHistory, onRemove }: {
           <Text style={styles.city}>{buddy.city}{buddy.country ? `, ${buddy.country}` : ''}</Text>
           <View style={styles.tagsRow}>
             {buddy.categories.slice(0, 2).map(cat => (
-              <Stamp key={cat} label={cat} tone="deep" rotate={0} />
+              <Stamp key={cat} label={buddyServiceName(cat)} tone="deep" rotate={0} />
             ))}
           </View>
           <View style={styles.ratingRow}>
@@ -51,7 +54,7 @@ function SavedBuddyRow({ buddy, onBook, onCustom, onViewHistory, onRemove }: {
               <Text style={styles.ratingCount}>({buddy.reviewCount} reviews)</Text>
             )}
             {buddy.hourlyRateUsd != null && (
-              <Text style={styles.price}>· From ${buddy.hourlyRateUsd}/hr</Text>
+              <Text style={styles.price}>· From {dollarsText(buddy.hourlyRateUsd)}/hr</Text>
             )}
           </View>
         </View>
@@ -114,6 +117,7 @@ export default function RentABuddySaved() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useReadAfterLeaving(useCallback(() => { void load(true); }, [load]));
 
   const handleRemove = (buddy: BuddyProfile) => {
     Alert.alert(
@@ -136,7 +140,7 @@ export default function RentABuddySaved() {
   return (
     <View style={styles.page}>
       <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle}>Saved Buddies</Text>
@@ -205,7 +209,7 @@ const styles = StyleSheet.create({
   avatarInitial: { fontSize: 22, fontWeight: '700', color: color.onInk },
   name: { ...t.bodyStrong, color: color.ink },
   city: { ...t.small, color: color.mute, marginTop: 2 },
-  tagsRow: { flexDirection: 'row', gap: space.xs, marginTop: space.xs },
+  tagsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.xs },
   ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: space.xs },
   rating: { ...t.small, fontWeight: '700', color: color.ink },
   ratingCount: { ...t.small, color: color.mute },

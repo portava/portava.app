@@ -58,7 +58,8 @@ function makeFakeClient(posts: any[]) {
           update: (patch: any) => ({
             eq: (_col: string, id: string) => {
               updates.push({ table, patch, id });
-              return Promise.resolve({ data: null, error: null });
+              const written: any = Promise.resolve({ data: [{ id }], error: null });
+              return Object.assign(written, { eq: () => written, select: () => written });
             },
           }),
         };
@@ -140,7 +141,7 @@ function makePendingDelayPost(overrides: Record<string, unknown> = {}) {
 
 // ── A: past-eligible @Portava post is published ───────────────────────────────
 
-describe("A: past-eligible @Portava pending_delay post is published", () => {
+describe("A: past-eligible Rumazi pending_delay post is published", () => {
   it("transitions post_status to 'published' and records published_at", async () => {
     const post = makePendingDelayPost();
     const client = makeFakeClient([post]);
@@ -212,7 +213,7 @@ describe("A: past-eligible @Portava pending_delay post is published", () => {
 
 // ── B: future-eligible @Portava post is NOT published ────────────────────────
 
-describe("B: future-eligible @Portava pending_delay post is NOT published", () => {
+describe("B: future-eligible Rumazi pending_delay post is NOT published", () => {
   it("returns published=0 and issues no post update when publish_eligible_at is in the future", async () => {
     const post = makePendingDelayPost({ publish_eligible_at: FUTURE_ISO });
     const client = makeFakeClient([post]);

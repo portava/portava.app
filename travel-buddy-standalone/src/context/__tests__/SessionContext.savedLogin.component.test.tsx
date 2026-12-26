@@ -12,6 +12,7 @@ import { Text } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { SessionProvider, useSession } from '../SessionContext.tsx';
+import { dropAlertsOfEndedLogin } from '../../lib/endedLoginAlerts.ts';
 
 /** The real client of one run of the app: each case is its own start. */
 let mockRun: undefined | (Pick<typeof import('../../lib/supabase.ts'), 'supabase'> & Pick<typeof import('../../lib/secureStore.ts'), 'SecureStoreAdapter'>);
@@ -34,6 +35,10 @@ jest.mock('../../services/savedPostsCache.ts', () => ({ clearForUser: jest.fn(),
 jest.mock('../../services/postEngagement.ts', () => ({ fetchMySavedPostIds: jest.fn().mockResolvedValue([]) }));
 // NOTE: intentionally exhaustive — see the note above.
 jest.mock('../../services/compass.ts', () => ({ clearCachedFeed: jest.fn().mockResolvedValue(undefined) }));
+
+// NOTE: intentionally exhaustive — only whether the alerts of the ended login are taken back matters here.
+jest.mock('../../lib/endedLoginAlerts.ts', () => ({ dropAlertsOfEndedLogin: jest.fn(async () => undefined) }));
+const dropped = () => jest.mocked(dropAlertsOfEndedLogin).mock.calls.map(([id]) => id);
 
 const API = 'https://saved-login.invalid';
 const LOGIN = 'sb-saved-login-auth-token';
@@ -73,6 +78,7 @@ afterAll(() => {
 
 beforeEach(async () => {
   jest.useFakeTimers();
+  jest.mocked(dropAlertsOfEndedLogin).mockClear();
   jest.spyOn(console, 'error').mockImplementation(() => {});
   network = 'offline';
   for (const id of ['first', 'second']) await SecureStore.setItemAsync(slot(id), 'pending');
@@ -112,6 +118,7 @@ it('is cleared when it is refused later while the app runs', async () => {
   network = 'refused';
   await pass(NEXT_REFRESH);
   expect(await kept()).toEqual([null, null]);
+  expect(dropped()).toEqual(['first']);
   expect(await SecureStore.getItemAsync(slot('second'))).toBe('pending');
 });
 
@@ -122,6 +129,7 @@ it('is cleared when another account signs in instead', async () => {
   await pass(1);
   expect(screen.getByText('second')).toBeTruthy();
   expect(await kept()).toEqual([null, null]);
+  expect(dropped()).toEqual(['first']);
   expect(await SecureStore.getItemAsync(slot('second'))).toBe('pending');
 });
 
@@ -131,4 +139,5 @@ it('is kept when it can be renewed after all', async () => {
   await pass(NEXT_REFRESH);
   expect(screen.getByText('first')).toBeTruthy();
   expect(await kept()).toEqual(['pending', '["stop-1"]']);
+  expect(dropped()).toEqual([]); // "head back" still rings for somebody who only had no network
 });

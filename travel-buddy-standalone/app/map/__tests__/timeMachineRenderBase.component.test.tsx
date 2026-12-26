@@ -37,7 +37,7 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  *     'prediction' and carries no live freshness.
  */
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 // timeMachine BEFORE the screen: importing the screen first pulls the whole map
 // graph in, and this module comes back undefined through that cycle.
 import { NOW_OFFSET, type TimeOffset } from '../../../src/features/map/time/timeMachine.ts';
@@ -293,6 +293,7 @@ jest.mock('../../../src/hooks/useTemporalEntities', () => ({
   }),
 }));
 
+const mockSetTimeOffset = jest.fn();
 // The map store, with ONLY `timeOffset` overridden — the §15 control's position
 // is what this suite varies, and everything else must stay the real reducer so
 // the screen runs its production pipeline.
@@ -305,7 +306,7 @@ jest.mock('../../../src/stores/mapStore.tsx', () => {
   return {
     get MapStoreProvider() { return real().MapStoreProvider; },
     get deriveMapCapabilities() { return real().deriveMapCapabilities; },
-    useMapStore: () => ({ ...real().useMapStore(), timeOffset: knobs.timeOffset }),
+    useMapStore: () => ({ ...real().useMapStore(), timeOffset: knobs.timeOffset, setTimeOffset: mockSetTimeOffset }),
   };
 });
 
@@ -400,6 +401,22 @@ describe('FullScreenMapScreen — §15 a non-NOW offset draws the temporal paylo
     await mount();
 
     await waitFor(() => expect(markerKinds()).toEqual(['prediction:none']));
+  });
+});
+
+describe('FullScreenMapScreen — §15 where the Time Machine has no room', () => {
+  it('the map says which hour it shows, and one tap leads back to now', async () => {
+    knobs.timeOffset = YESTERDAY;
+    knobs.temporalObjects = [HISTORICAL];
+    await mount();
+    expect(screen.queryByText('NOW')).toBeNull(); // the control itself is not there
+    await fireEvent.press(await screen.findByText(/^Showing −24h · Back to now$/));
+    expect(mockSetTimeOffset).toHaveBeenCalledWith(NOW_OFFSET);
+  });
+
+  it('nothing of it at NOW', async () => {
+    await mount();
+    expect(screen.queryByTestId('map-back-to-now')).toBeNull();
   });
 });
 

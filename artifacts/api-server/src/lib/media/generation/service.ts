@@ -6,7 +6,7 @@ import sharp from "sharp";
 import { isFlagEnabled } from "../../featureFlags.js";
 import { approvedProviderModel } from "../../providerVersions.js";
 import { resolveAccountRestriction } from "../../accountStateGate.js";
-import { runMediaTool } from "../adaptive/encoder.js";
+import { runMediaTool } from "../adaptive/encoder.js"; import { removeObjects } from "../objectRemoval.js"; import { generationJobGone } from "./lease.js";
 import { configuration, GENERATION_BUCKET, GENERATION_POLICY, GenerationError, HiggsfieldProvider, modelInput, models, type GenerationInput, type GenerationKind, type ProviderReceipt, type ProviderStatus } from "./higgsfield.js";
 
 type Env = Record<string, string | undefined>;
@@ -24,7 +24,7 @@ export async function generationAvailability(sc: any, env: Env = process.env) {
   const enabled = configuration(env).ready && await isFlagEnabled(sc, "higgsfield_generation_enabled");
   return { enabled, image: enabled, video: enabled && videoConfigured(env), policyVersion: GENERATION_POLICY,
     provider: "Higgsfield", models, retentionDays: 7,
-    disclosure: "Your prompt is sent to Higgsfield (and ByteDance for video) to create an AI draft. It is private in Portava until you choose to share it. Generated scenes are not evidence of a real place or visit. Drafts expire after 7 days." };
+    disclosure: "Your prompt is sent to Higgsfield (and ByteDance for video) to create an AI draft. It is private in Rumazi until you choose to share it. Generated scenes are not evidence of a real place or visit. Drafts expire after 7 days." };
 }
 export async function reserveGeneration(sc: any, ownerId: string, input: GenerationInput, env: Env = process.env): Promise<GenerationJob> {
   const available = await generationAvailability(sc, env);
@@ -114,14 +114,14 @@ export async function processGenerationJob(sc: any, job: GenerationJob, env: Env
     const r = await sc.from("media_generation_jobs").select("*").eq("id", job.id).eq("lease_token", job.lease_token).maybeSingle();
     if (r.error || !r.data) throw new GenerationError("generation_lease_lost", true);
     return r.data;
-  };
+  }; const { askToDelete, cleanUp } = providerCleanup(provider, update); let gone = false;
   try {
     job = await readCurrent();
     if (job.state === "deleted") return;
     const expired = Date.now() - Date.parse(job.created_at) > 7 * 86400000;
     const removing = job.delete_requested || expired;
-    if (removing && !job.provider_receipt && !job.submission_started_at) {
-      await update({ state: "deleted", delete_requested: false, provider_cleaned: true, provider_input: {} }); return;
+    if (removing && !job.provider_receipt) { // never sent (again), not even to learn how the provider calls it. submission_started_at stays: it says that a request may have arrived
+      await update({ state: "deleted", delete_requested: false, provider_cleaned: !job.submission_started_at, provider_input: {} }); return;
     }
     // Duplicate events must not revive a rejected draft or repeat completed cleanup.
     if (!removing && ["ready", "failed", "blocked"].includes(job.state) && job.provider_cleaned) return;
@@ -130,10 +130,10 @@ export async function processGenerationJob(sc: any, job: GenerationJob, env: Env
       if (!await isFlagEnabled(sc, "higgsfield_generation_enabled") && !job.submission_started_at) return;
       const account = await resolveAccountRestriction(sc, job.owner_user_id);
       if (account.state !== "ok") throw new GenerationError("generation_owner_unavailable", true);
-      if (account.accountStatus !== "active" || account.restriction.kind !== "none") throw new GenerationError("generation_owner_restricted");
-      await update({ state: "running", submission_started_at: job.submission_started_at ?? new Date(Date.now()).toISOString() });
-      job.provider_receipt = await provider.submit(job.id, job.kind, job.provider_input, job.model);
-      await update({ provider_receipt: job.provider_receipt });
+      if (account.accountStatus !== "active" || account.noProfile || account.restriction.kind !== "none") throw new GenerationError("generation_owner_restricted");
+      const before = job.submission_started_at; await update({ state: "running", submission_started_at: new Date(Date.now()).toISOString() }); // the latest try: while its answer is missing, an account deletion counts from here how long the provider may have a copy
+      job.provider_receipt = await provider.submit(job.id, job.kind, job.provider_input, job.model).catch(async error => { if (madeNothing(error)) await update({ submission_started_at: before }); throw error; });
+      await update({ provider_receipt: job.provider_receipt, provider_cleaned: false });
     }
     if (removing) {
       if (job.storage_path) {
@@ -142,20 +142,20 @@ export async function processGenerationJob(sc: any, job: GenerationJob, env: Env
       }
       // 409 means generation is still running. Keep the tombstone; its completion
       // event resumes deletion without a status-check loop.
-      try { if (!job.provider_cleaned) await provider.remove(job.provider_receipt); }
-      catch (error) { if (error instanceof GenerationError && error.code === "provider_http_409") return; throw error; }
-      await update({ state: "deleted", delete_requested: false, storage_path: null, provider_cleaned: true, provider_input: {} }); return;
+      const answer = job.provider_cleaned ? "deleted" : await askToDelete(job.provider_receipt);
+      if (answer === "running") return;
+      await update({ state: "deleted", delete_requested: false, storage_path: null, provider_cleaned: answer === "deleted", provider_input: {} }); return;
     }
     // Ready/failed drafts only need provider cleanup; do not regenerate on errors.
     if (!removing && ["ready", "failed", "blocked"].includes(job.state)) {
-      await provider.remove(job.provider_receipt);
-      await update({ provider_cleaned: true, provider_input: {} }); return;
+      await cleanUp(job.provider_receipt);
+      return;
     }
     const status = (await readCurrent()).completion;
     if (!status) return; // Completion arrives through a signed webhook, never a polling loop.
     if (status.state !== "completed") {
       await update({ state: status.state === "nsfw" ? "blocked" : "failed", failure_code: `provider_${status.state}` });
-      await provider.remove(job.provider_receipt); await update({ provider_cleaned: true, provider_input: {} }); return;
+      await cleanUp(job.provider_receipt); return;
     }
     const source = await provider.download(status.outputUrl!, job.kind);
     const output = await normalize(source.bytes, source.mime, job.kind, env);
@@ -163,16 +163,16 @@ export async function processGenerationJob(sc: any, job: GenerationJob, env: Env
     if (current.delete_requested) return;
     const account = await resolveAccountRestriction(sc, job.owner_user_id);
     if (account.state !== "ok") throw new GenerationError("generation_owner_unavailable", true);
-    if (account.accountStatus !== "active" || account.restriction.kind !== "none") throw new GenerationError("generation_owner_restricted");
+    if (account.accountStatus !== "active" || account.noProfile || account.restriction.kind !== "none") throw new GenerationError("generation_owner_restricted");
     const path = `${job.owner_user_id}/${job.id}/output.${job.kind === "image" ? "webp" : "mp4"}`;
     // Bucket privacy is checked on every upload, not assumed from a migration.
     const bucket = await sc.storage.getBucket(GENERATION_BUCKET);
     if (bucket.error || bucket.data?.public !== false) throw new GenerationError("generation_storage_not_private");
     await update({ storage_path: path });
     const uploaded = await sc.storage.from(GENERATION_BUCKET).upload(path, output.bytes, { contentType: output.mime, upsert: true, cacheControl: "60" });
-    if (uploaded.error) throw new GenerationError("generation_storage_failed", true);
+    gone = await generationJobGone(sc, job.id); if (gone) { await takeBack(sc, path); return; } if (uploaded.error) throw new GenerationError("generation_storage_failed", true);
     await update({ state: "ready", storage_path: path, mime_type: output.mime });
-    await provider.remove(job.provider_receipt); await update({ provider_cleaned: true, provider_input: {} });
+    await cleanUp(job.provider_receipt);
   } catch (error) {
     const safe = error instanceof GenerationError ? error : new GenerationError("generation_processing_failed", true);
     const current = await readCurrent();
@@ -180,11 +180,37 @@ export async function processGenerationJob(sc: any, job: GenerationJob, env: Env
     await update({ failure_code: safe.code, attempts: job.attempts + 1,
       ...((!safe.retryable || job.attempts >= 11) && !current.delete_requested && !["ready", "blocked", "deleted"].includes(current.state) ? { state: "failed", provider_cleaned: !current.provider_receipt } : {}) });
     if (!safe.retryable && current.provider_receipt && !current.provider_cleaned) {
-      await provider.remove(current.provider_receipt);
-      await update({ provider_cleaned: true, provider_input: {} });
+      await cleanUp(current.provider_receipt);
     }
     if (safe.retryable) throw safe; // The event consumer retries this delivery with backoff.
   } finally {
-    await update({ lease_until: null, lease_token: null, next_attempt_at: new Date(Date.now() + Math.min(60000, 5000 * 2 ** Math.min(job.attempts, 4))).toISOString() });
+    if (!gone) await update({ lease_until: null, lease_token: null, next_attempt_at: new Date(Date.now() + Math.min(60000, 5000 * 2 ** Math.min(job.attempts, 4))).toISOString() });
   }
+}
+
+/** What a submit says that made nothing: it was refused as it stood, or never left this
+ * server. A limit, a fault of the provider and silence do not prove that. */
+const NOTHING_MADE = new Set(["provider_not_configured", "provider_invalid_request", ...[400, 401, 402, 403, 413, 415, 422].map(status => `provider_http_${status}`)]);
+const madeNothing = (error: unknown) => error instanceof GenerationError && NOTHING_MADE.has(error.code);
+
+/** Asking the provider to delete its copy. An outage is tried again with the delivery. Every
+ * other answer that is no yes ends it: asking again would not change it, and a delivery that
+ * fails to the end stops the consumer for everybody. Then provider_cleaned stays false, and
+ * an account deletion asks once more. */
+function providerCleanup(provider: HiggsfieldProvider, update: (values: Record<string, unknown>) => Promise<void>) {
+  const askToDelete = async (receipt: ProviderReceipt): Promise<"deleted" | "running" | "unconfirmed"> => {
+    try { await provider.remove(receipt); return "deleted"; }
+    catch (error) {
+      if (!(error instanceof GenerationError) || error.retryable) throw error;
+      return error.code === "provider_http_409" ? "running" : "unconfirmed";
+    }
+  };
+  return { askToDelete, cleanUp: async (receipt: ProviderReceipt) => update({ provider_cleaned: await askToDelete(receipt) === "deleted", provider_input: {} }) };
+}
+
+/** The account was deleted while its draft was being stored, and the row went with it. No
+ * row leads to this file, so nobody comes back for it: it is tried three times here. */
+async function takeBack(sc: any, path: string): Promise<void> {
+  for (let tries = 0; tries < 3; tries++) if ((await removeObjects(sc, GENERATION_BUCKET, [path])).inDoubt.length === 0) return;
+  console.error('{"event":"generation_file_left","recovery":"remove_by_hand"}');
 }

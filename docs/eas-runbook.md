@@ -656,7 +656,7 @@ PORTAVA_PERSONAL_TEAM=1 SENTRY_DISABLE_AUTO_UPLOAD=true npx expo run:ios --devic
 
 If the build stops at "requires a development team" or "No Accounts", add your Apple ID under
 Xcode → Settings → Accounts (the sign-in must show "<your name> (Personal Team)" under Teams),
-then run again; or open `ios/Portava.xcworkspace`, choose your Personal Team under Signing &
+then run again; or open `ios/Rumazi.xcworkspace`, choose your Personal Team under Signing &
 Capabilities, and Product → Run with the phone selected. After the first install, trust the app
 under Settings → General → VPN & Device Management ("Apple Development: <your Apple ID>" →
 Trust); until then iOS refuses to launch it. Rebuild the same way whenever the 7 days run out.
@@ -681,11 +681,11 @@ identifier comes from the first command.
 ```bash
 cd travel-buddy-standalone
 xcrun devicectl list devices                     # the iPhone's Identifier (plugged in, unlocked, trusted)
-PORTAVA_PERSONAL_TEAM=1 SENTRY_DISABLE_AUTO_UPLOAD=true xcodebuild -workspace ios/Portava.xcworkspace -scheme Portava -configuration Release \
+PORTAVA_PERSONAL_TEAM=1 SENTRY_DISABLE_AUTO_UPLOAD=true xcodebuild -workspace ios/Rumazi.xcworkspace -scheme Rumazi -configuration Release \
   -destination "id=<IDENTIFIER>" -derivedDataPath ios/build \
   -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
   CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM=<TEAM_ID> build
-xcrun devicectl device install app --device <IDENTIFIER> ios/build/Build/Products/Release-iphoneos/Portava.app
+xcrun devicectl device install app --device <IDENTIFIER> ios/build/Build/Products/Release-iphoneos/Rumazi.app
 xcrun devicectl device process launch --device <IDENTIFIER> com.passporttravelbuddy.app
 ```
 

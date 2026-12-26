@@ -14,7 +14,7 @@ import { ImageSourceBadge } from '../visuals/ImageSourceBadge.tsx';
 import { usePlaceImage } from '../../hooks/usePlaceImage.ts';
 import { checkSaved, saveItem, unsaveItem } from '../../services/collections.ts';
 import { onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
-import { getSavedListIds } from '../../services/discoveryBookmarks.ts'; import { tripPlaceIds } from '../../lib/tripPlaceId.ts';
+import { getSavedListIds } from '../../services/discoveryBookmarks.ts'; import { bookmarkPlaceId, tripPlaceIds } from '../../lib/tripPlaceId.ts'; import { useMapPlaceBookmark } from '../../hooks/useMapPlaceBookmark.ts';
 import { usePlanPicker } from '../PlanPickerController.tsx';
 import { useRankOutcome, type RankSurface } from '../../hooks/useRankOutcome.ts';
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
@@ -22,7 +22,7 @@ import { color, space, radius, type as t, shadow, layout, avatar } from '../../t
 import { TripWishlistPicker } from './TripWishlistPicker.tsx';
 import { DisplayMediaImage, MediaFallback } from '../ui/DisplayMediaImage.tsx';
 import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
-import { DiscoveryCandidateChips } from './DiscoveryCandidateChips.tsx';
+import { DiscoveryCandidateChips } from './DiscoveryCandidateChips.tsx'; import { HideCardMenu } from '../compass/HideCardMenu.tsx'; import type { HideableCard } from '../../services/hiddenChoices.ts';
 
 /** Raw OpenStreetMap node/way/relation IDs (e.g. "osm:node/123") are internal
  * data and must never be shown to users — filter them out of the tags list.
@@ -31,7 +31,7 @@ function isInternalTag(tag: string): boolean {
   return /^osm[:/]/i.test(tag);
 }
 
-const HEADER_HEIGHT = 140;
+const HEADER_HEIGHT = 140, ACTION_GAP = 6, ACTION_HIT = { top: 8, bottom: 8, left: ACTION_GAP / 2, right: ACTION_GAP / 2 }; // six actions fit an iPhone in one row
 
 interface PlaceCardProps {
   place: DiscoveryPlace;
@@ -66,11 +66,11 @@ interface PlaceCardProps {
    * owner of the screen is the only thing that knows which case it is in — the
    * same rule `rankSurface` already follows.
    */
-  onDismissed?: (placeId: string) => void; /** Id to bookmark, when it is not `place.id`. Null: this is no place to bookmark, so there is no such control. */ saveId?: string | null; /** The answer this card came from, and whether its detail sheet is open: see useReadSavedAgain. */ answer?: unknown; sheetOpen?: boolean;
+  onDismissed?: (placeId: string) => void; /** Id to bookmark, when it is not the place's own. Null: this is no place, so there is nothing to bookmark or to put into a trip. */ saveId?: string | null; /** The answer this card came from, and whether its detail sheet is open: see useReadSavedAgain. */ answer?: unknown; sheetOpen?: boolean; /** What can be hidden from here; absent where the card is no suggestion. */ hideable?: HideableCard;
 }
 
-export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDistance = true, rankSurface, onDismissed, saveId = place.id, answer, sheetOpen = false }: PlaceCardProps) {
-  const [saved, setSaved]               = useState(false);
+export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDistance = true, rankSurface, onDismissed, saveId = bookmarkPlaceId(place.id), answer, sheetOpen = false, hideable }: PlaceCardProps) {
+  const listed = useMapPlaceBookmark(saveId), itemId = listed ? null : saveId; /* collections refuse an id of the map data */ const [itemSaved, setSaved] = useState(false); const saved = listed?.saved ?? itemSaved;
   const [pickerVisible, setPickerVisible] = useState(false);
   const [savedCount, setSavedCount]     = useState(0);
   // The header spans the card, so it never needs more pixels than the window
@@ -162,21 +162,21 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
 
   const revision = useRef(0);
   const saving = useRef(false);
-  const [savePending, setSavePending] = useState(false);
-  const [saveError, setSaveError] = useState(false);
+  const [itemPending, setSavePending] = useState(false); const savePending = listed?.busy ?? itemPending;
+  const [itemError, setSaveError] = useState(false); const saveError = listed?.failed ?? itemError;
   const itemGeneration = useRef(0);
 
-  const readSaved = useCallback(async (ticket: number, again = false) => { if (saveId === null) return;
+  const readSaved = useCallback(async (ticket: number, again = false) => { if (itemId === null) return;
     try {
-      const answer = await checkSaved('place', saveId);
+      const answer = await checkSaved('place', itemId);
       if (ticket === revision.current && answer.ok !== false) { setSaved(answer.saved); if (again) setSaveError(false); }
     } catch { /* An unreadable result cannot replace the last confirmed state. */ }
-  }, [saveId]);
+  }, [itemId]);
 
   const refreshSavedCount = useCallback(() => {
     const ticket = itemGeneration.current;
     Promise.all(tripPlaceIds(place.id).map(id => getSavedListIds(id))).then(found => {
-      if (ticket === itemGeneration.current) setSavedCount(new Set(found.flatMap(lists => [...lists])).size);
+      if (ticket === itemGeneration.current) setSavedCount(new Set(found.flatMap(lists => [...lists]).filter(list => list !== 'global')).size); // the general list is no trip
     }).catch(() => {});
   }, [place.id]);
 
@@ -198,13 +198,13 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
   }, [readSaved, refreshSavedCount]); useReadSavedAgain(answer, sheetOpen, () => { if (!saving.current) void readSaved(++revision.current, true); });
 
   const toggleSaved = async () => {
-    if (saving.current || saveId === null) return;
+    if (listed) { if (await listed.toggle(place)) reportSave(place.id, place.recommendationId); return; } if (saving.current || itemId === null) return;
     saving.current = true;
     const ticket = ++revision.current;
     const next = !saved;
     setSavePending(true); setSaveError(false); setSaved(next);
     try {
-      const ok = await (next ? saveItem('place', saveId) : unsaveItem('place', saveId));
+      const ok = await (next ? saveItem('place', itemId) : unsaveItem('place', itemId));
       if (revision.current !== ticket) return;
       if (!ok) throw new Error('unacknowledged bookmark');
       if (next) reportSave(place.id, place.recommendationId);
@@ -299,7 +299,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
         )}
         {/* Rating overlay on image */}
         {place.rating != null && (
-          <View pointerEvents="none" style={styles.ratingOverlay}>
+          <View pointerEvents="none" testID={`place-card-rating-${place.id}`} style={[styles.ratingOverlay, saveId !== null && styles.ratingBesideStamp]}>
             <Text style={styles.ratingOverlayStar}>★</Text>
             <Text style={styles.ratingOverlayValue}>{place.rating.toFixed(1)}</Text>
           </View>
@@ -430,7 +430,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               </View>
             )}
 
-            {saveError && <Text accessibilityRole="alert" style={styles.actionText}>Bookmark update could not be confirmed. Tap to try again.</Text>}
+            {saveError && <Text accessibilityRole="alert" style={styles.actionText}>Bookmark update could not be confirmed. Tap to try again.</Text>}{listed?.waiting && <Text style={[styles.actionText, { color: color.mute }]}>Waiting to sync</Text>}
             {/* Saved-to-trips badge */}
             {savedCount > 0 && (
               <View style={styles.savedBadge}>
@@ -456,7 +456,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               ]}
               onPress={alreadyAdded ? undefined : onAddToPlan}
               disabled={alreadyAdded}
-              hitSlop={6}
+              hitSlop={ACTION_HIT}
               accessibilityRole="button"
               // "Added ✓" is the only signal that the press already happened,
               // and the tick is a glyph inside a Text. The state says it too.
@@ -484,7 +484,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                   sourceId:   place.id,
                   category:   place.category ?? null,
                 })}
-                hitSlop={6}
+                hitSlop={ACTION_HIT}
                 accessibilityRole="button"
                 testID={`place-card-route-${place.id}`}
               >
@@ -497,7 +497,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               <Pressable
                 style={({ pressed }) => [styles.actionBtn, pressed && { opacity: 0.7 }]}
                 onPress={openDirections}
-                hitSlop={6}
+                hitSlop={ACTION_HIT}
                 accessibilityRole="button"
                 testID={`place-card-directions-${place.id}`}
               >
@@ -506,6 +506,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               </Pressable>
             )}
 
+            <View style={styles.iconActions}>
             {/*
               A TOGGLE whose only visual state was the glyph's fill colour, and
               which announced as an unnamed button in both states. Role, a label
@@ -516,7 +517,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               style={({ pressed }) => [styles.saveBtn, saved && styles.saveBtnActive, pressed && { opacity: 0.7 }]}
               onPress={toggleSaved}
               disabled={savePending}
-              hitSlop={6}
+              hitSlop={ACTION_HIT}
               accessibilityRole="button"
               accessibilityLabel={saved ? `Remove ${place.name} from saved` : `Save ${place.name}`}
               accessibilityState={{ selected: saved, busy: savePending }}
@@ -525,17 +526,17 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               <Bookmark size={14} color={saved ? color.signal : color.faint} fill={saved ? color.signal : 'none'} />
             </Pressable>}
 
-            {/* Unnamed until V4's sweep, and it writes to a trip. */}
-            <Pressable
+            {/* It writes to a trip, whose list takes places only. */}
+            {saveId !== null && <Pressable
               style={({ pressed }) => [styles.wishlistBtn, pressed && { opacity: 0.7 }]}
               onPress={() => setPickerVisible(true)}
-              hitSlop={6}
+              hitSlop={ACTION_HIT}
               accessibilityRole="button"
               accessibilityLabel={`Add ${place.name} to a trip wishlist`}
               testID={`place-card-wishlist-${place.id}`}
             >
               <ListPlus size={14} color={color.deep} />
-            </Pressable>
+            </Pressable>}
 
             {/*
               "Not interested". Rendered only when the owner passed BOTH a
@@ -566,7 +567,7 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
                     });
                 }}
                 disabled={dismissing}
-                hitSlop={6}
+                hitSlop={ACTION_HIT}
                 accessibilityRole="button"
                 accessibilityLabel={`Not interested in ${place.name}`}
                 // `disabled` already stops the second press and told nobody: the
@@ -576,7 +577,8 @@ export function PlaceCard({ place, onPress, onAddToPlan, onAddToRoute, showDista
               >
                 <ThumbsDown size={14} color={dismissFailed ? color.signal : color.faint} />
               </Pressable>
-            ) : null}
+            ) : null}{hideable ? <HideCardMenu card={hideable} label={`Hide or mute from ${place.name}`} style={styles.hideMenu} face={styles.wishlistBtn} tint={color.deep} /> : null}
+            </View>
           </View>
           {dismissFailed ? (
             /*
@@ -714,6 +716,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: radius.pill,
   },
+  ratingBesideStamp: { top: 13, right: 8 + avatar.s30 + space.sm }, // the stamp button lay on it
   ratingOverlayStar: {
     fontSize: 10,
     color: '#F59E0B',
@@ -828,15 +831,18 @@ const styles = StyleSheet.create({
   },
   actionRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: space.md,
+    gap: ACTION_GAP,
     marginTop: space.xs,
   },
+  // Stays together: with little room it goes to a row of its own, where "Not interested" was cut off by the card's edge.
+  iconActions: { flexDirection: 'row', alignItems: 'center', gap: ACTION_GAP, marginLeft: 'auto' },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: space.sm,
+    paddingHorizontal: ACTION_GAP,
     paddingVertical: 4,
     borderRadius: radius.sm,
     backgroundColor: color.haze,
@@ -849,8 +855,8 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
   },
+  hideMenu: { margin: -8, marginLeft: -5 }, // the gap on its left is narrower, and the button beside it keeps its own area
   saveBtn: {
-    marginLeft: 'auto',
     width: avatar.s28, height: avatar.s28,
     borderRadius: avatar.s28 / 2,
     backgroundColor: color.haze,

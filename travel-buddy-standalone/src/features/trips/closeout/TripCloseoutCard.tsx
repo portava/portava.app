@@ -14,7 +14,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Pressable } from 'react-native';
 import { CheckCircle2, CloudOff, HelpCircle } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
   fetchTripCloseout, answerCloseoutQuestion, closeoutSummary, ANSWER_LABEL,
   type CloseoutRead, type CloseoutAnswer, type AnswerResult,
@@ -64,7 +64,7 @@ export function TripCloseoutCard({ tripId, load = fetchTripCloseout, record = an
           <CloudOff size={16} color={color.mute} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>Closeout unavailable</Text>
-            <Text style={s.detail}>{read.detail}. Nothing was asked and nothing is answered.</Text>
+            <Text style={s.detail}>Nothing was asked and nothing is answered. {errorCopy(read.detail, '')}</Text>
           </View>
         </View>
       </View>
@@ -77,8 +77,8 @@ export function TripCloseoutCard({ tripId, load = fetchTripCloseout, record = an
       <View style={s.row}>
         <HelpCircle size={16} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={s.title}>{c.questions.length === 0 ? 'Nothing left to reconcile' : c.questions.length === 1 ? 'One thing to confirm' : `${c.questions.length} things to confirm`}</Text>
-          <Text style={s.detail}>{closeoutSummary(c)}</Text>
+          <Text style={s.title}>{c.questions.length === 0 ? 'Nothing left to confirm' : c.questions.length === 1 ? 'One thing to confirm' : `${c.questions.length} things to confirm`}</Text>
+          {closeoutSummary(c) ? <Text style={s.detail}>{closeoutSummary(c)}</Text> : null}
         </View>
       </View>
       {c.questions.map((q) => {

@@ -3,14 +3,17 @@ import {
   View, Text, ScrollView, StyleSheet, Pressable, RefreshControl, Alert,
 } from 'react-native';
 import { router } from 'expo-router';
+import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { DarkTop } from '../../../src/components/ui/DarkPage.tsx';
-import { ArrowLeft, AlertCircle, DollarSign, Clock, TrendingUp, Flag } from 'lucide-react-native';
+import { ArrowLeft, AlertCircle, ChevronRight, DollarSign, Clock, TrendingUp, Flag } from 'lucide-react-native';
 import {
   TravelCard, TravelSectionHeader, TravelLoadingState, TravelErrorState,
   TravelEmptyState,
 } from '../../../src/components/primitives';
 import { Stamp } from '../../../src/components/ui';
 import { color, space, radius, type as t, shadow } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
+import { bookingStatusLabel } from '../../../src/services/rentABuddyLifecycle';
 import * as rentABuddy from '../../../src/services/rentABuddy';
 import type { BuddyEarnings, BuddyBooking } from '../../../src/services/rentABuddy';
 import { bookingErrorCopy, changeNotice } from '../../../src/services/rentABuddyBookingErrors';
@@ -48,23 +51,22 @@ function BookingRow({ booking }: { booking: BuddyBooking }) {
     completed: color.success,
     in_progress: color.deep,
     disputed: color.signal,
-    cancelled: color.haze,
-    pending: color.warn,
-    confirmed: color.warn,
+    requested: color.warn,
+    scheduled: color.warn,
   };
   return (
-    <View style={bk.row}>
+    <Pressable style={bk.row} accessibilityRole="button" accessibilityHint="Opens the booking" onPress={() => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: booking.id } })}>
       <View style={{ flex: 1 }}>
         <Text style={bk.date}>{date}</Text>
-        <Text style={bk.meta}>{booking.category} · {booking.durationH}h · {booking.city}</Text>
+        <Text style={bk.meta}>{buddyServiceName(booking.category)} · {booking.durationH}h · {booking.city}</Text>
       </View>
       <View style={{ alignItems: 'flex-end' }}>
         <Text style={bk.amount}>${booking.totalUsd.toFixed(2)}</Text>
         <Text style={[bk.status, { color: statusColor[booking.status] ?? color.mute }]}>
-          {booking.status.toUpperCase()}
+          {bookingStatusLabel(booking.status).toUpperCase()}
         </Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -104,15 +106,13 @@ function EarningsView() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useReadAfterLeaving(useCallback(() => { void load(true); }, [load]));
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await load(true);
     setRefreshing(false);
   }, [load]);
-
-  if (loading) return <TravelLoadingState label="Loading earnings…" />;
-  if (error) return <TravelErrorState title="Couldn't load earnings" sub={error} onRetry={() => load()} />;
 
   // Completed list honors the date-range filter chips (previously a no-op).
   const filterCutoff = (() => {
@@ -144,7 +144,7 @@ function EarningsView() {
     >
       {/* Header */}
       <View style={[s.header, { paddingTop: insets.top + space.md }]}>
-        <Pressable onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <ArrowLeft size={20} color={color.onInk} />
         </Pressable>
         <View style={{ flex: 1 }}>
@@ -152,6 +152,9 @@ function EarningsView() {
           <Text style={s.headerTitle}>Earnings</Text>
         </View>
       </View>
+      {loading ? <TravelLoadingState label="Loading earnings…" />
+        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title="Couldn't load earnings" sub={error} onRetry={() => load()} /></View>
+        : <>
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
 
       {/* Payout warning banner */}
@@ -184,6 +187,18 @@ function EarningsView() {
           sub="bookings"
         />
       </View>
+
+      <Pressable
+        style={({ pressed }) => [s.ledgerRow, pressed && { opacity: 0.85 }]}
+        onPress={() => router.push('/(rent-a-buddy)/buddy-dashboard/earnings-ledger' as any)}
+        accessibilityRole="button"
+      >
+        <View style={{ flex: 1 }}>
+          <Text style={{ ...t.bodyStrong, color: color.ink }}>All transactions</Text>
+          <Text style={{ ...t.small, color: color.mute }}>Fees, tips and what is still to be paid out</Text>
+        </View>
+        <ChevronRight size={16} color={color.mute} />
+      </Pressable>
 
       {/* Pending earnings */}
       <TravelSectionHeader title="Pending clearance" kicker="AWAITING" />
@@ -274,7 +289,7 @@ function EarningsView() {
                         onPress: async () => {
                           const res = await rentABuddy.reportBooking(b.id, { reason: 'Earnings dispute', details: 'Flagged from the earnings screen.' });
                           if (res.ok) Alert.alert('Sent for review', 'Our team will look at this booking.');
-                          else Alert.alert(...changeNotice(res, 'Could not send', 'Please try again.', 'Portava did not answer, so this may or may not have arrived. If you send it again, our team may see it twice. That does no harm.'));
+                          else Alert.alert(...changeNotice(res, 'Could not send', 'Please try again.', 'Rumazi did not answer, so this may or may not have arrived. If you send it again, our team may see it twice. That does no harm.'));
                         },
                       },
                     ]);
@@ -308,7 +323,7 @@ function EarningsView() {
             </TravelCard>
           </View>
         </>
-      )}
+      )}</>}
     </ScrollView><DarkTop /></View>
   );
 }
@@ -321,6 +336,10 @@ const s = StyleSheet.create({
   headerTitle: { ...t.heading, color: color.onInk },
   grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: space.lg, marginTop: space.xl, gap: space.sm },
   cardList: { paddingHorizontal: space.lg, gap: space.sm, marginBottom: space.sm },
+  ledgerRow: {
+    flexDirection: 'row', alignItems: 'center', gap: space.md, marginHorizontal: space.lg, marginTop: space.lg,
+    padding: space.md, backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze,
+  },
 });
 
 const stat = StyleSheet.create({
@@ -332,7 +351,7 @@ const stat = StyleSheet.create({
   },
   label: { fontFamily: 'Courier', fontSize: 9, color: color.mute, letterSpacing: 1, marginBottom: 4 },
   value: { ...t.heading, color: color.ink, fontSize: 22 },
-  sub: { ...t.small, color: color.haze, marginTop: 2 },
+  sub: { ...t.small, color: color.mute, marginTop: 2 },
 });
 
 const banner = StyleSheet.create({

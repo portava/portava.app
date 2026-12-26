@@ -78,8 +78,20 @@
  *
  *   node --import tsx/esm src/scripts/checkDeletionCoverage.ts
  *   node --import tsx/esm src/scripts/checkDeletionCoverage.ts --json
+ *   node --import tsx/esm src/scripts/checkDeletionCoverage.ts --leftovers
+ *   node --import tsx/esm src/scripts/checkDeletionCoverage.ts --proposals ../../docs/qualification/deletion-table-rulings
+ *
+ * ── THE PROPOSALS (2026-12-24) ───────────────────────────────────────────────
+ * lib/deletion/proposals/ says for each undecided table what could happen to it.
+ * This check prints that list under the undecided tables and beside them: a
+ * proposal is no decision, both dated backlogs stay as they are, and
+ * lib/deletion/approvals.ts holds what the owner said yes to. It fails for a
+ * proposal that names a table or a column that is not there, that does not do
+ * what its words say, that contradicts the measurement (lib/deletion/tableFates.ts),
+ * or whose approval no longer fits it.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { BASELINE_PATH } from "./parseBaselineSchema.js";
 import { classifyUserLinks, userLinkCounts } from "../lib/deletion/userLink.js";
 import type { UserLinkFact } from "../lib/deletion/types.js"; import { GENERAL_NAMES, LEFTOVER_IDS, RULINGS, type LeftoverId } from "../lib/deletion/leftoverIds.js"; import { replayTables, schemaSources, unkeyedPersonColumns, type PersonColumn } from "../lib/deletion/personColumns.js";
@@ -93,6 +105,10 @@ import {
   DENOMINATOR_CORRECTION_BACKLOG,
   POST_BASELINE_TABLES,
 } from "../lib/deletionDispositions.js";
+import { approvedProposals, APPROVALS, GROUP_NAME } from "../lib/deletion/approvals.js";
+import { ACTS, FATES, PROPOSAL_GROUPS, TABLE_PROPOSALS, takesEveryRow, type RulingStep } from "../lib/deletion/proposals/index.js";
+import { proposalFiles, proposalText, standings, type Proposed } from "../lib/deletion/proposals/report.js";
+import { evidenceProblems, readFates } from "../lib/deletion/tableFates.js";
 
 /**
  * FLOORS. A denominator that shrinks is the failure mode this whole change
@@ -276,6 +292,8 @@ export function denominatorProblems(links: Map<string, UserLinkFact>): CoverageP
 }
 
 function main(): void { if (process.argv.includes("--leftovers")) { console.log(leftoverTable()); return; }
+  const proposed: Proposed = { groups: PROPOSAL_GROUPS, proposals: TABLE_PROPOSALS, approvals: APPROVALS };
+  if (process.argv.includes("--proposals")) { writeProposalFiles(process.argv[process.argv.indexOf("--proposals") + 1], proposed); return; }
   const sql = readFileSync(BASELINE_PATH, "utf8");
   const links = userLinkFacts(sql);
   const counts = userLinkCounts(links);
@@ -288,6 +306,7 @@ function main(): void { if (process.argv.includes("--leftovers")) { console.log(
           counts,
           floors: { TOTAL_TABLE_FLOOR, NAME_HEURISTIC_FLOOR, GOVERNED_FLOOR, DIRECT_FLOOR },
           tables: [...links.values()],
+          proposals: { undecided: UNDECIDED_TABLES, groups: standings(proposed).map(({ tables: own, ...each }) => ({ ...each, tables: own.length })), tables: TABLE_PROPOSALS },
         },
         null,
         1,
@@ -329,7 +348,8 @@ function main(): void { if (process.argv.includes("--leftovers")) { console.log(
       `\n   Per-table reasons: node --import tsx/esm src/scripts/checkDeletionCoverage.ts --json\n`,
   );
 
-  const { tables: replayed, columns, problems: ids } = personIdProblems(BASELINE_PATH); const problems = [...denominatorProblems(links), ...computeProblems(tables), ...ids];
+  console.log(`${proposalText(proposed, UNDECIDED_TABLES)}\n`);
+  const { tables: replayed, columns, every, problems: ids } = personIdProblems(BASELINE_PATH); const problems = [...denominatorProblems(links), ...computeProblems(tables), ...ids, ...proposalProblems(every, proposed), ...(TABLE_PROPOSALS.length > 0 ? evidenceProblems(TABLE_PROPOSALS, readFates(), [...LEFTOVER_IDS, ...GENERAL_NAMES]) : [])];
   console.log(`   ${columns.length} columns in ${replayed} tables of the dump AND the migrations can keep a person's id with no foreign key to clear it:\n   ${RULINGS.map((ruling) => `${LEFTOVER_IDS.filter((entry) => entry.ruling === ruling).flatMap((entry) => entry.columns).length} ${ruling}`).join(", ")}. The last three are proposals (--leftovers prints them).\n`);
   if (problems.length > 0) {
     console.error(`✖ check-deletion-coverage FAILED — ${problems.length} problem(s):\n`);
@@ -351,9 +371,9 @@ export function personColumnsOf(baseline: string, migrations = new URL("../migra
 }
 
 /** Everything that is wrong with the two lists of ids, over the dump and the migrations. */
-export function personIdProblems(baseline: string, migrations?: string): { tables: number; columns: PersonColumn[]; problems: CoverageProblem[] } {
+export function personIdProblems(baseline: string, migrations?: string): { tables: number; columns: PersonColumn[]; every: Map<string, boolean>; problems: CoverageProblem[] } {
   const { tables, columns, every } = personColumnsOf(baseline, migrations);
-  return { tables, columns, problems: [...leftoverProblems(columns, LEFTOVER_IDS, tables), ...generalProblems(every)] };
+  return { tables, columns, every, problems: [...leftoverProblems(columns, LEFTOVER_IDS, tables), ...generalProblems(every)] };
 }
 
 /** A new column that keeps a person's id needs a ruling, and a ruling needs its column. */
@@ -379,6 +399,69 @@ export function generalProblems(every: ReadonlyMap<string, boolean>, rulings: re
   const listed = new Set(LEFTOVER_IDS.flatMap(({ table, columns }) => columns.map((column) => `${table}.${column}`)));
   return rulings.flatMap(({ table, columns }) => columns.map((column) => `${table}.${column}`)).filter((key) => every.get(key) !== false || listed.has(key))
     .map((key) => ({ kind: "STALE RULING", table: key, detail: "is under GENERAL_NAMES in leftoverIds.ts, and has a key now, is gone, or is in the other list as well. Remove it." }));
+}
+
+/** The tables of both dated backlogs. An approval does not take one off them: what a yes
+ * covers is in approvals.ts, and the lists stay the record of what was found. */
+export const UNDECIDED_TABLES: readonly string[] = [...UNCLASSIFIED_BACKLOG, ...DENOMINATOR_CORRECTION_BACKLOG];
+/** What the evidence of a `remove` or `unname` without steps has to say, one of the three, with how it is known. The deletion: a step of the service. */
+export const DONE_WITHOUT_STEPS = /\b(the (database|deletion) does it|it names nobody)\b/i;
+/** Every column a step names, in its own table and in the ones it looks at. */
+const columnsOf = ({ column, empty = [], only, through, alone = [] }: RulingStep, table: string): string[] => [
+  ...[column, ...empty, ...(only ? [only.column] : []), ...alone.map(({ of = "id" }) => of)].map((name) => `${table}.${name}`),
+  ...[...(through ? [through] : []), ...alone].flatMap((other) => [`${other.table}.${other.key}`, `${other.table}.${other.by}`]),
+];
+
+/** What is wrong with the proposals. They decide nothing, but the owner says yes to them as
+ * they are: each has to name what exists, and to do what its words say. `every` has all
+ * columns of the replayed schema (personColumnsOf). */
+export function proposalProblems(every: ReadonlyMap<string, unknown>, { groups, proposals, approvals = APPROVALS }: Proposed, undecided: readonly string[] = UNDECIDED_TABLES): CoverageProblem[] {
+  const problems: CoverageProblem[] = [], say = (kind: string, table: string, detail: string) => { problems.push({ kind, table, detail }); };
+  const known = new Set([...every.keys()].map((key) => key.split(".")[0]!)), named = new Set(proposals.map(({ table }) => table)), blank = (...words: Array<string | undefined>) => words.some((text) => text !== undefined && !text.trim());
+
+  for (const [at, { id, title, suggestion, why }] of groups.entries()) {
+    const own = proposals.filter(({ group }) => group === id), asks = own.filter(({ fate }) => fate === "ask").length;
+    if (!GROUP_NAME.test(id)) say("UNREADABLE GROUP", id, "needs a name of small letters, digits and hyphens.");
+    if (groups.findIndex((group) => group.id === id) !== at) say("GROUP TWICE", id, "is in the list of groups more than once.");
+    if (blank(title, suggestion, why)) say("EMPTY WORDS", id, "is a group without a title, a suggestion or a reason. The owner decides by these words.");
+    if (own.length === 0) say("EMPTY GROUP", id, "is a group with no table, so it asks the owner about nothing.");
+    if (asks > 0 && asks < own.length) say("MIXED GROUP", id, `has ${asks} of ${own.length} tables with the fate "ask". A group with one can never be approved, so the others would wait with it. Give them a group of their own.`);
+  }
+
+  for (const [at, { table, group, fate, steps, holds, why, evidence, others, lawyer, needs, doubt, after = [] }] of proposals.entries()) {
+    if (proposals.findIndex((proposal) => proposal.table === table) !== at) say("PROPOSED TWICE", table, "has more than one proposal. Keep one.");
+    if (!groups.some(({ id }) => id === group)) say("UNKNOWN GROUP", table, `is proposed for the group "${group}", which does not exist.`);
+    if (!known.has(table) && !undecided.includes(table)) say("UNKNOWN TABLE", table, "has a proposal, and neither a backlog nor the replayed schema knows it.");
+    if (blank(holds, why, evidence, others, lawyer, needs, doubt)) say("EMPTY WORDS", table, "needs what it holds, a reason that can be shown, and the evidence. A field that has nothing to say is left out.");
+    for (const step of steps) {
+      if (!ACTS.includes(step.act) || [step.empty, step.only?.in, step.alone, step.prefix].some((given) => given?.length === 0)) say("UNREADABLE STEP", table, `has a step on ${step.column} that nobody can carry out: an unknown act, or an empty list or prefix.`);
+      for (const column of new Set(columnsOf(step, table))) if (!every.has(column)) say("UNKNOWN COLUMN", column, `is named by a step for ${table}, and the replayed schema has no such column.`);
+    }
+    const deletes = steps.some(({ act }) => act === "delete"), all = steps.some(takesEveryRow);
+    if (!FATES.includes(fate)) say("UNREADABLE FATE", table, `has the fate "${fate}". It has to be one of ${FATES.join(", ")}.`);
+    else if (fate !== "remove" && fate !== "unname") { if (steps.length > 0) say("NOT WHAT IT SAYS", table, `has the fate "${fate}", which changes nothing, and has steps.`); }
+    else if (steps.length === 0) { if (!needs && !DONE_WITHOUT_STEPS.test(evidence)) say("NO STEPS", table, `has the fate "${fate}" and no steps. Add them, write in its evidence that the database or the deletion does it, and how, or say in \`needs\` what is missing.`); }
+    // The rows of the person can go by themselves, and the steps are only about traces of them in the rows of others.
+    else if (fate === "remove" ? !deletes && !DONE_WITHOUT_STEPS.test(evidence) : all) say("NOT WHAT IT SAYS", table, fate === "remove" ? "is to be removed, and no step deletes a row. Add one, or write in its evidence that the database or the deletion does it, and how." : "is to stay without the person, and a step deletes every row of theirs. Say with `alone` or `only` which ones.");
+    // One group can get a yes without the other. Then half of these numbers would be new ones, or a row would refuse to let the other one go.
+    for (const { number } of steps) if (number && proposals.some((other) => other.group !== group && other.steps.some((step) => step.number === number))) say("ACROSS GROUPS", table, `uses the number "${number}" together with a table of another group. Both have to stand in the same group.`);
+    for (const name of after) {
+      const other = proposals.find((proposal) => proposal.table === name);
+      if (!other || other.steps.length === 0) say("WAITS FOR NOTHING", table, `is to come after "${name}", which has no steps.`);
+      else if (other.group !== group) say("ACROSS GROUPS", table, `is to come after "${name}", which belongs to another group. Both have to stand in the same group.`);
+    }
+  }
+
+  // The list is empty until the measurement is sorted. From its first proposal on it has to be complete, or a table is forgotten in silence.
+  if (proposals.length > 0) for (const table of undecided) if (!named.has(table)) say("UNDECIDED WITHOUT A PROPOSAL", table, "is in a backlog, and nothing is proposed for it. Say what should happen, or use the fate \"ask\" and say why.");
+  for (const problem of approvedProposals(proposals, approvals).problems) say("APPROVAL THAT DOES NOT COUNT", "approvals.ts", `has a line that carries out nothing: ${problem}`);
+  return problems;
+}
+
+/** The files for the owner, into a folder that is there. */
+function writeProposalFiles(folder: string | undefined, proposed: Proposed): void {
+  if (!folder || !existsSync(folder)) { console.error("✖ --proposals needs the folder for the files, and it has to be there."); process.exit(1); }
+  for (const [name, text] of Object.entries(proposalFiles(proposed, UNDECIDED_TABLES))) { mkdirSync(dirname(join(folder, name)), { recursive: true }); writeFileSync(join(folder, name), text); console.log(name); }
 }
 
 /** The list as a table for whoever decides. */

@@ -4,20 +4,27 @@
  *
  * Auth token is obtained internally by the intelligence service.
  */
+import { useHideRows } from './compass/useHideRows.ts';
+import type { HideableCard } from '../services/hiddenChoices.ts';
 import React, { useState } from 'react';
 import {
   View, Text, Pressable, Modal, StyleSheet,
 } from 'react-native';
-import { MoreHorizontal, ThumbsUp, ThumbsDown, X, EyeOff } from 'lucide-react-native';
+import { BellOff, MoreHorizontal, ThumbsUp, ThumbsDown, X, EyeOff } from 'lucide-react-native';
 import { StampIcon } from './stamps/StampIcon.tsx';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
 import { sendFeedback, type FeedbackSignal } from '../services/intelligence.ts';
+import { closeThenRun } from '../lib/deferredNavigate.ts';
+import { notDone } from '../lib/notDone.ts';
 
 interface FeedbackMenuProps {
   recommendationId: string;
   category: string;
+  /** Adds "Hide this category" and "Mute #topic". */
+  hideable?: HideableCard;
   tripId?: string;
   onDismiss?: () => void;
+  /** Keeps the advice where the person finds it again. Without it there is no "Save": the answer alone keeps nothing. */
   onSave?: () => void;
 }
 
@@ -37,21 +44,25 @@ const OPTIONS: FeedbackOption[] = [
 ];
 
 export function TelegraphFeedbackMenu({
-  recommendationId, category, tripId, onDismiss, onSave,
+  recommendationId, category, hideable, tripId, onDismiss, onSave,
 }: FeedbackMenuProps) {
   const [open, setOpen] = useState(false);
   const [sent, setSent] = useState<FeedbackSignal | null>(null);
+  const { rows, choosing } = useHideRows(hideable ?? {}, open);
 
   async function handleSelect(option: FeedbackOption) {
-    setOpen(false);
     setSent(option.signal);
-    await sendFeedback(recommendationId, category, option.signal, tripId);
-    if (option.signal === 'dismiss' || option.signal === 'not_for_me') {
-      onDismiss?.();
-    }
     if (option.signal === 'save') {
-      onSave?.();
+      closeThenRun(() => setOpen(false), onSave); // it opens a sheet of its own
+      void sendFeedback(recommendationId, category, option.signal, tripId);
+      return;
     }
+    setOpen(false);
+    const { ok } = await sendFeedback(recommendationId, category, option.signal, tripId);
+    if (onDismiss && (option.signal === 'dismiss' || option.signal === 'not_for_me')) {
+      setSent(null); // the list takes the advice away; where that fails, the menu is still here
+      onDismiss();
+    } else if (!ok) { setSent(null); notDone('save your answer'); }
   }
 
   if (sent && (sent === 'dismiss' || sent === 'not_for_me')) return null;
@@ -66,7 +77,7 @@ export function TelegraphFeedbackMenu({
         <Pressable accessible={false} style={s.overlay} onPress={() => setOpen(false)}>
           <View style={s.sheet}>
             <Text style={s.sheetTitle}>Feedback</Text>
-            {OPTIONS.map((opt) => {
+            {!choosing && OPTIONS.filter((opt) => opt.signal !== 'save' || onSave).map((opt) => {
               const Icon = opt.icon;
               return (
                 <Pressable
@@ -79,6 +90,13 @@ export function TelegraphFeedbackMenu({
                 </Pressable>
               );
             })}
+            {rows.map((row) => (
+              <Pressable key={row.key} accessibilityRole="button" style={({ pressed }) => [s.row, pressed && { opacity: 0.7 }]}
+                onPress={() => { if (row.choose) { row.choose(); return; } setOpen(false); void row.hide!(); }}>
+                {row.key === 'hide-category' ? <EyeOff size={15} color={color.deep} /> : <BellOff size={15} color={color.deep} />}
+                <Text style={[s.rowLabel, { color: color.deep }]}>{row.label}</Text>
+              </Pressable>
+            ))}
             <Pressable accessibilityRole="button" style={s.cancelBtn} onPress={() => setOpen(false)}>
               <Text style={s.cancelText}>Cancel</Text>
             </Pressable>

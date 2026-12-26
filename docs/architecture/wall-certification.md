@@ -85,7 +85,7 @@ close to a judgement call.
 
 | Measure | Value | Evidence |
 | --- | --- | --- |
-| Client object renderers | **7 / 7** | `components/WallObjectRenderer.tsx:92-108` — a `case` for every member of the union, plus `default: return null` so an unknown type never crashes the feed. |
+| Client object renderers | **7 / 7** | `components/WallObjectRenderer.tsx:89-105` — a `case` for every member of the union, plus `default: return null` so an unknown type never crashes the feed. |
 | **Server-emittable** object types | **6 / 7** | `routes/wall.ts classifyObjectType:303-308` emits `discovery`/`video`/`social_post`/`social_update`; `WallCandidateLoaders.ts` emits `postcard` (`services/wall/WallCandidateLoaders.ts:504#objectType: "postcard",`), `video` (`services/wall/WallCandidateLoaders.ts:634#const objectType: WallObjectType = proj.mediaType === "video" ? "video" : "social_post";`), `shared_moment` (`services/wall/WallCandidateLoaders.ts:773#objectType: "shared_moment",`). **Nothing emits `contextual_opportunity`.** — *pointer refresh only, see the note under this table.* |
 | Rollout phases (TABLE 7) | **6 built + 1 partial** | Phases 1–5 and 7 built; Phase 6 partial (buddy thread built, Dispatch producer absent). §7. |
 | §40 non-negotiables | **7 / 7 PASS** | §8. |
@@ -128,7 +128,7 @@ The two-clock contract is structurally complete and functionally inert.
 (`WallCandidate.experienceAt`, `services/wall/WallProjectionService.ts:72`); the
 pass-through in `projectOne` (`:253`, `experienceAt: c.experienceAt ?? undefined`);
 five client consumers — `PostcardWallItem` (date stamp), `SharedMomentWallItem`,
-`VideoWallItem`, `ActorByline` (`components/objects/wallItemShared.tsx:236-312`,
+`VideoWallItem`, `ActorByline` (`components/objects/wallItemShared.tsx:236-313`,
 which shows "Happened …" only when `experienceAt !== publishedAt`, `:232`) and the
 two `WallObjectRenderer` inline items.
 
@@ -158,7 +158,7 @@ delayed-location post's capture time), **with tests proving `publishedAt` and
 (`CANDIDATE_TYPE_RANK.contextual_opportunity = 6`, `:341`); diversity
 classification — `isSocialObject` (`WallDiversityService.ts:98-99`) treats it as
 an *insertion*, so the discovery-cap prune already governs it; the client type
-and the `ContextualOpportunityWallItem` renderer (`WallObjectRenderer.tsx:104`).
+and the `ContextualOpportunityWallItem` renderer (`WallObjectRenderer.tsx:101`).
 
 *Absent:* any candidate source. Nothing anywhere constructs a `WallCandidate`
 with `objectType: "contextual_opportunity"` — the only occurrence of that
@@ -191,7 +191,7 @@ ahead of the scroll.
 
 This should not be credited as an implementation of the specified behaviour. The
 codebase demonstrates it knows the difference —
-`components/media/WatchFeedList.tsx:494-501` implements real poster prefetch
+`components/media/WatchFeedList.tsx:491-500` implements real poster prefetch
 ("preload upcoming items", next 2 on active-index change via `Image.prefetch`).
 The Wall does not use it.
 
@@ -325,11 +325,11 @@ piece absent. **MISSING** = absent. *No section is MISSING.*
 | § | Topic | Verdict | Evidence (file · symbol · line at `8f186410d`) |
 | --- | --- | --- | --- |
 | 1–2 | Product definition / Wall jobs | BUILT | `components/WallScreen.tsx:103-137` composes QuickMedia→LiveForYou→Header→FeedMode→Feed; `WallFeed.tsx` renders projections with no dependency on intelligence (header is an optional `ListHeaderComponent`, `:56,101`). |
-| 3 | Primary screen architecture | BUILT | `WallScreen.tsx`; bottom nav is the app tab bar (`travel-buddy-standalone/app/(tabs)/_layout.tsx:446#name="wall"`, registered hidden behind `wall_enabled`; corrected 2026-09-27 from 423, where it sat at a739137a9 with `href: null`, and its `href` now follows the flag). |
-| 4 | Live For You | BUILT | `services/wall/LiveForYouService.ts` · `MAX_LIVE_FOR_YOU = 4` (`:42`, clamped `:117`), `MAX_SUBJECT_PROBES = 16` (`:46,129`), feed dedup; `LiveForYouStrip.tsx:55` renders `null` when empty. Test: `wallLiveForYou.test.ts:100,115`. |
+| 3 | Primary screen architecture | BUILT | `WallScreen.tsx`; bottom nav is the app tab bar (`travel-buddy-standalone/app/(tabs)/_layout.tsx:448#name="wall"`, registered hidden behind `wall_enabled`; corrected 2026-09-27 from 423, where it sat at a739137a9 with `href: null`, and its `href` now follows the flag). |
+| 4 | Live For You | BUILT | `services/wall/LiveForYouService.ts` · `MAX_LIVE_FOR_YOU = 4` (`:42`, clamped `:117`), `MAX_SUBJECT_PROBES = 16` (`:46,129`), feed dedup; `LiveForYouStrip.tsx:70` renders `null` when empty. Test: `wallLiveForYou.test.ts:100,115`. |
 | 5 | Feed modes | BUILT | For You `WallRankingService.rankForYou:273`; Following `FollowingFeedService.buildFollowing:105` (strict reverse-chron); `FeedModeSwitcher.tsx` (`WallScreen.tsx:128#/><WallMomentsStrip liveItems={live.items} />{/* TM-live WALL-F13:`). |
 | 6 | Feed object model | BUILT | `lib/wallProjection.ts:224-231` · `WallObjectType` 7-member union + `WallProjection` base. *See §3 for the 6/7 emittable caveat.* |
-| 7 | Social-first composition | BUILT | `WallProjectionService.buildActions:204-244` adds actions only when the object warrants; `ContextualActionChips` (`wallItemShared.tsx:308-309`) renders only non-`open_object` actions; person is visually primary (`ActorByline`). |
+| 7 | Social-first composition | BUILT | `WallProjectionService.buildActions:204-244` adds actions only when the object warrants; `ContextualActionChips` (`wallItemShared.tsx:309-310`) renders only non-`open_object` actions; person is visually primary (`ActorByline`). |
 | 8 | Context Thread | BUILT | `services/wall/ContextThreadService.ts` — one compact attachment; readers for live (`:231`), trip, social (`:384`), gem, buddy (`:572`). |
 | 9 | Context Thread eligibility gate | BUILT | `ContextThreadService.shouldAttachContextThread:103-117` — the 8-condition boolean ANDed, default false. Test: `wallContextThread.test.ts:152-176`. |
 | 10 | Postcards | BUILT | `objects/PostcardWallItem.tsx` distinct paper frame + date stamp; producer `loadPostcardCandidates` (`services/wall/WallCandidateLoaders.ts:380#export async function loadPostcardCandidates(`); never a Post with a badge. Test: `wallCandidateLoaders.test.ts:116`. |
@@ -353,7 +353,7 @@ piece absent. **MISSING** = absent. *No section is MISSING.*
 | 28 | Cursor & pagination | BUILT | Following cursor `publishedAt`+id tiebreak (`FollowingFeedService.decodeFollowingCursor:56`); For You cursor carries session+version+`snapshotAt`, which freezes the candidate set (`routes/wall.ts:338,364,675`) **and, since `#346`, is the ranker's evaluation instant** (`WallRankingService.ts:292-293,319`). Tests: `wallForYouCursor.test.ts` (9), `wallFollowingFeed.test.ts` (6). |
 | 29 | Client architecture | BUILT | `src/features/wall/` matches the spec tree (components/objects/hooks/services/types). Naming variance: `ContextThreadView.tsx` for the spec's `ContextThread.tsx`. `wallPrefetch.ts` absent — scored under §31. |
 | 30 | State ownership | BUILT | Rank score = Wall Ranking; cursor = Wall; intent = `wall_session_intents` (migration 2271, deleted with the account since `#342`); everything else read from its canonical owner. |
-| **31** | **Caching & prefetch** | **PARTIAL** | Live strip short-TTL (`hooks/useLiveForYou.ts:23`) + degrade-when-stale (`isValid:43-44`); feed keeps items on failure. **No explicit prefetch layer exists. §4.3.** |
+| **31** | **Caching & prefetch** | **PARTIAL** | Live strip short-TTL (`hooks/useLiveForYou.ts:24`) + degrade-when-stale (`isValid:43-44`); feed keeps items on failure. **No explicit prefetch layer exists. §4.3.** |
 | 32 | Analytics | BUILT | `services/wallAnalytics.ts:72-202` full event set; ids + enums + counts only, never raw text (`services/wallApi.ts:250-265`). Test: `WallFeedAnalytics.component.test.tsx:105-166`. |
 | **33** | **Performance targets** | **BUILT (construction)** *(was PARTIAL)* | Construction obligations met: `CANDIDATE_FETCH = 150` (`routes/wall.ts:99`), `LOADER_FETCH = 60` (`WallCandidateLoaders.ts:52`), live strip independent + probe-bounded (`LiveForYouService.ts:46`), lazy media. **Runtime targets unmeasured — §13, not a construction gap.** |
 | 34 | Failure modes | BUILT | Every subsystem call in `routes/wall.ts` wrapped: live→empty strip (`buildLiveStrip:555-571`), projection→empty (`:700-705`), each loader→empty (`:677-689`), context→unannotated (`:774-782`); ranking→input order (`WallRankingService.ts:324-327`). Test: `wallRouteDegradation.test.ts:208-252`. |
@@ -388,11 +388,11 @@ piece absent. **MISSING** = absent. *No section is MISSING.*
 | # | Test | Result | Why (file:line at `8f186410d`) |
 | --- | --- | --- | --- |
 | a | Enjoyable as **pure social media** | **PASS** | `components/WallFeed.tsx:96-103` renders projections in order with zero dependency on live strip or context threads; the header is an optional `ListHeaderComponent` (`:56`). A plain text post renders as a plain post (`objects/SocialPostWallItem.tsx`). Test: `WallScreen.liveDegrades.component.test.tsx:59` ("keeps a working social feed when the live strip fails"). |
-| b | Live For You **ignorable** | **PASS** | `components/LiveForYouStrip.tsx:55` returns `null` when empty; it is a header fragment (`WallScreen.tsx:107,137`), never gating scroll. `hooks/useLiveForYou.ts:51,65` idles when disabled. Server bounds it to ≤4 (`LiveForYouService.ts:42,117`). Tests: `LiveForYouStrip.boundedIgnorable.component.test.tsx:41,53`. |
+| b | Live For You **ignorable** | **PASS** | `components/LiveForYouStrip.tsx:70` returns `null` when empty; it is a header fragment (`WallScreen.tsx:107,137`), never gating scroll. `hooks/useLiveForYou.ts:52,65` idles when disabled. Server bounds it to ≤4 (`LiveForYouService.ts:42,117`). Tests: `LiveForYouStrip.boundedIgnorable.component.test.tsx:43,55`. |
 | c | **Strict chronological Following** exists | **PASS** | `FollowingFeedService.buildFollowing:105-140` orders `publishedAt` DESC + `canonicalObjectId` DESC tiebreak, **no relevance reordering** (TABLE 1; header `:11-14` "never experienceAt"); `FeedModeSwitcher` always rendered (`WallScreen.tsx:128#/><WallMomentsStrip liveItems={live.items} />{/* TM-live WALL-F13:`). Tests: `wallFollowingFeed.test.ts:27`; `wallRouteDegradation.test.ts:221`; `WallScreen.modeSwitch.component.test.tsx:63`. |
-| d | Postcards/videos **native + distinct** | **PASS** | Distinct renderers `objects/PostcardWallItem.tsx` (paper/rotation/date-stamp) and `objects/VideoWallItem.tsx` (inline); dispatched by `WallObjectRenderer.tsx:92-108` on discriminated `objectType`; never one card template. Since `#334` both are server-produced (`WallCandidateLoaders.ts:216,329`). Tests: `WallScreen.objectTypes.component.test.tsx:55`; `wallCandidateLoaders.test.ts:116,252`. |
+| d | Postcards/videos **native + distinct** | **PASS** | Distinct renderers `objects/PostcardWallItem.tsx` (paper/rotation/date-stamp) and `objects/VideoWallItem.tsx` (inline); dispatched by `WallObjectRenderer.tsx:89-105` on discriminated `objectType`; never one card template. Since `#334` both are server-produced (`WallCandidateLoaders.ts:216,329`). Tests: `WallScreen.objectTypes.component.test.tsx:55`; `wallCandidateLoaders.test.ts:116,252`. |
 | e | Contextual intelligence **only when useful** | **PASS** | `ContextThreadService.shouldAttachContextThread:103-117` defaults false and requires all 8 conditions; at most one thread per object (`selectContextThread:149-160`); `attachContextThreads` reads `wall_context_threads_enabled` once, fail-closed (`WallProjectionService.ts:417`); flag seeded OFF (2272). Tests: `wallContextThread.test.ts:152-176,406`; `wallDiscoveryRoute.test.ts:193,208`. |
-| f | Social object → Map/Trip/Compass/Gem/Buddy **without forced transition** | **PASS** | Actions are additive & optional (`buildActions:204-244`; `ask_compass` only behind its flag `:220-222`); the client renders chips only when present (`ContextualActionChips`, `wallItemShared.tsx:308-309`). Handoffs route to canonical surfaces on tap (`resolveActionRoute`, `wallItemShared.tsx:101`; `services/wallCompass.ts:44-73`), never auto-navigate; a missing route never crashes the feed (`wallCompass.ts:63-73`). Tests: `WallCompassHandoff.component.test.tsx:95,122`; `WallFeedAnalytics.component.test.tsx:114`. |
+| f | Social object → Map/Trip/Compass/Gem/Buddy **without forced transition** | **PASS** | Actions are additive & optional (`buildActions:204-244`; `ask_compass` only behind its flag `:220-222`); the client renders chips only when present (`ContextualActionChips`, `wallItemShared.tsx:309-310`). Handoffs route to canonical surfaces on tap (`resolveActionRoute`, `wallItemShared.tsx:101`; `services/wallCompass.ts:44-73`), never auto-navigate; a missing route never crashes the feed (`wallCompass.ts:63-73`). Tests: `WallCompassHandoff.component.test.tsx:95,122`; `WallFeedAnalytics.component.test.tsx:114`. |
 | g | All intelligence fails → **safe social feed remains** (§34) | **PASS** | Route wraps every subsystem: rank→input order (`WallRankingService.ts:324-327`), projection→empty (`routes/wall.ts:700-705`), each loader→empty (`:677-689`), live→empty strip (`buildLiveStrip:562-571`), context→unannotated (`:774-782`). Tests: `wallRouteDegradation.test.ts:208` ("returns a safe social feed when the live subsystem fails"), `:231`; `wallLiveForYou.test.ts:141,156`; `WallScreen.liveDegrades.component.test.tsx:59`. |
 
 ---
@@ -558,7 +558,7 @@ postcondition that raises `POSTCONDITION FAILED: … seeded ON — … must ship
 if `on_count <> 0` (`2270:85-86`, `2272:72-73`). `wall_enabled` is the master
 gate and every route checks it before any canonical read (§9 #1);
 `isFlagEnabled` treats an unreadable flag as off. The client tab is registered
-but hidden (`travel-buddy-standalone/app/(tabs)/_layout.tsx:446#name="wall"`; corrected 2026-09-27 from 423: it is hidden while `wall_enabled` is off, because its `href` now follows the flag).
+but hidden (`travel-buddy-standalone/app/(tabs)/_layout.tsx:448#name="wall"`; corrected 2026-09-27 from 423: it is hidden while `wall_enabled` is off, because its `href` now follows the flag).
 
 **Migrations 2270 / 2271 / 2272 are present in the repository.**
 

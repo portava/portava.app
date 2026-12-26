@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
-import { Button, Text, TextInput, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { TextBox } from '../ui/TextBox.tsx';
 import { router } from 'expo-router';
 import { recurringDates } from '../../lib/rentBuddyRecurrence.ts';
-import { appointmentCivilTime } from '../../lib/rentBuddyAppointmentTime.ts';
+import { appointmentCivilTime, appointmentDay } from '../../lib/rentBuddyAppointmentTime.ts';
+import { showClock, zoneWords } from '../../lib/meetupTime.ts';
 import type { BuddyBooking } from '../../services/rentABuddy.ts';
+import { SmallButton } from '../ui/SmallButton.tsx';
 
 export function RecurringDatesPanel({
   anchor,
@@ -46,21 +49,21 @@ export function RecurringDatesPanel({
   return (
     <View style={{ gap: 8 }}>
       <Text>
-        Recurring service · {civil.time} in {zone}
+        Recurring service · {showClock(civil.time, 'numeric')} ({zoneWords(zone)})
       </Text>
-      <Button
-        title={unit === 'week' ? 'Repeat by week' : 'Repeat by day'}
+      <SmallButton
+        label={unit === 'week' ? 'Repeat by week' : 'Repeat by day'}
         onPress={() => setUnit(unit === 'week' ? 'day' : 'week')}
       />
       <Text>Repeat every {unit === 'week' ? 'number of weeks' : 'number of days'}</Text>
-      <TextInput
+      <TextBox
         accessibilityLabel="Recurrence interval"
         value={step}
         keyboardType="number-pad"
         onChangeText={setStep}
       />
-      <Text>Number of dates, including {civil.date}</Text>
-      <TextInput
+      <Text>Number of dates, including {appointmentDay(civil.date)}</Text>
+      <TextBox
         accessibilityLabel="Number of service dates"
         value={count}
         keyboardType="number-pad"
@@ -69,12 +72,12 @@ export function RecurringDatesPanel({
       {items.map(({ date, offers, picked }) => (
         <View key={date}>
           <Text>
-            {date} · {civil.time}
+            {appointmentDay(date)} · {showClock(civil.time, 'numeric')}
           </Text>
           {offers.map((b) => (
-            <Button
+            <SmallButton
               key={b.id}
-              title={
+              label={
                 (picked?.id === b.id ? 'Selected · ' : '') +
                 ('Buddy ' + b.buddyId) +
                 ' · USD ' +
@@ -84,8 +87,8 @@ export function RecurringDatesPanel({
             />
           ))}
           {offers.length === 0 && (
-            <Button
-              title={'Find an exact offer for ' + date}
+            <SmallButton
+              label={'Find an exact offer for ' + date}
               onPress={() =>
                 router.push({
                   pathname: '/(rent-a-buddy)/checkout',
@@ -106,8 +109,8 @@ export function RecurringDatesPanel({
           )}
         </View>
       ))}
-      <Button
-        title="Review these dated offers"
+      <SmallButton
+        label="Review these dated offers"
         disabled={!items.length || items.some((x) => !x.picked)}
         onPress={() => onSelect(items.map((x) => x.picked!.id))}
       />

@@ -16,8 +16,8 @@
  *
  * home-base.tsx uses useUnsavedGuard + useSavedThenBack with text fields.
  * These tests confirm the dirty/clean state drives the SaveBar correctly,
- * that a successful save reaches the 'Saved' state, and that the beforeRemove
- * guard fires when there are unsaved changes.
+ * that a successful save reaches the 'Saved' state, and that the guard asks
+ * when there are unsaved changes (leavingUnsaved.component has the real stack).
  */
 
 import React from 'react';
@@ -36,18 +36,17 @@ import { router } from 'expo-router';
 
 // ── expo-router ───────────────────────────────────────────────────────────────
 
-// Capture the beforeRemove handler so the guard test can trigger it directly.
-let capturedBeforeRemoveHandler: ((e: { preventDefault: () => void; data: { action: object } }) => void) | null = null;
+// What the guard told the navigation library: whether the page may refuse to go, and what asks then.
+let guard: { unsaved: boolean; ask: (refused: { data: { action: object } }) => void } | null = null;
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   router: { push: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) },
-  useNavigation: () => ({
-    addListener: (event: string, handler: (e: any) => void) => {
-      if (event === 'beforeRemove') capturedBeforeRemoveHandler = handler;
-      return jest.fn();
-    },
-  }),
+}));
+
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  usePreventRemove: (unsaved: boolean, ask: () => void) => { guard = { unsaved, ask }; },
 }));
 
 // ── react-native-safe-area-context ────────────────────────────────────────────
@@ -131,7 +130,7 @@ function makeProfile(overrides: Record<string, unknown> = {}) {
 afterEach(() => {
   cleanup();
   jest.clearAllMocks();
-  capturedBeforeRemoveHandler = null;
+  guard = null;
 });
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -200,12 +199,12 @@ describe('HomeBaseScreen — dirty/save/guard', () => {
       );
     });
 
-    // The beforeRemove handler must have been registered by now.
-    expect(capturedBeforeRemoveHandler).not.toBeNull();
+    // The library knows before the person tries to leave.
+    expect(guard?.unsaved).toBe(true);
 
     // Simulate a back-navigation attempt with unsaved changes.
     await act(async () => {
-      capturedBeforeRemoveHandler!({ preventDefault: jest.fn(), data: { action: {} } });
+      guard!.ask({ data: { action: {} } });
     });
 
     expect(alertSpy).toHaveBeenCalledWith(

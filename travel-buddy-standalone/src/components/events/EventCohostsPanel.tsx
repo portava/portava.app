@@ -20,7 +20,7 @@ import {
   type EventCohost, type EventDetail,
 } from '../../services/events.ts';
 import { Avatar } from '../ui.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 interface Props {
   event: Pick<EventDetail, 'id' | 'hostId' | 'isHost' | 'myRole' | 'goingAttendees'>;
@@ -45,7 +45,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
     setError(null);
     const res = await getEventCohosts(event.id);
     if (res.ok && Array.isArray(res.data?.cohosts)) setCohosts(res.data!.cohosts);
-    else { setCohosts(null); setError(res.message ?? "We couldn't load the co-hosts."); }
+    else { setCohosts(null); setError(errorCopy(res.message, "We couldn't load the co-hosts.")); }
     setLoading(false);
   }, [event.id]);
 
@@ -57,7 +57,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
     setActionError(null);
     const res = await addEventCohost(event.id, userId);
     setBusyId(null);
-    if (!res.ok) { setActionError(res.message ?? 'Could not add this co-host.'); return; }
+    if (!res.ok) { setActionError(errorCopy(res.message, 'Could not add this co-host.')); return; }
     await load();
     onChanged?.();
   }
@@ -68,7 +68,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
     setActionError(null);
     const res = await removeEventCohost(event.id, userId);
     setBusyId(null);
-    if (!res.ok) { setActionError(res.message ?? 'Could not remove this co-host.'); return; }
+    if (!res.ok) { setActionError(errorCopy(res.message, 'Could not remove this co-host.')); return; }
     setCohosts((prev) => (prev ?? []).filter((c) => c.user_id !== userId));
     onChanged?.();
   }
@@ -96,7 +96,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
         <Text style={s.emptyText}>No co-hosts yet</Text>
       ) : cohosts.map((c) => (
         <View key={c.user_id} style={s.row}>
-          <Avatar uri={c.avatarUrl ?? ''} size={36} />
+          <Avatar uri={c.avatarUrl ?? ''} user={c} size={36} />
           <Crown size={14} color="#D97706" />
           <Text style={s.name} numberOfLines={1}>{label(c)}</Text>
           {isHost && (busyId === c.user_id ? <ActivityIndicator size="small" color={color.signal} /> : (
@@ -120,7 +120,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
             <Text style={s.note}>Everyone going is already a co-host, or nobody else is going yet.</Text>
           ) : candidates.map((a) => (
             <View key={a.id} style={s.row}>
-              <Avatar uri={a.avatarUrl ?? ''} size={36} />
+              <Avatar uri={a.avatarUrl ?? ''} user={a} size={36} />
               <Text style={s.name} numberOfLines={1}>{label(a)}</Text>
               {busyId === a.id ? <ActivityIndicator size="small" color={color.signal} /> : (
                 <Pressable
