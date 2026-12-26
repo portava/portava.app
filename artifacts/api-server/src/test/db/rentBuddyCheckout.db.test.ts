@@ -380,6 +380,8 @@ describe("the meeting place", { skip }, () => {
     for (const status of ["confirmed", "in_progress", "completed"]) {
       set(id, `status='${status}', started_at=${status === "confirmed" ? "NULL" : "now()"}`);
       assert.deepEqual([stored(id).place, (await shown(id)).buddy], [PLACE, PLACE], status);
+      const list = await call(buddy, "GET", `/me/buddy-requests?status=${status}&limit=50`); // the Buddy's own list of sessions
+      assert.deepEqual(list.body.requests.map((b: Row) => [b.id, b.meeting_place]), [[id, PLACE]], status);
     }
   });
 

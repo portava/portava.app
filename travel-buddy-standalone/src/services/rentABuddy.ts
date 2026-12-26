@@ -2207,7 +2207,7 @@ function mapBuddyBookingRow(r: Record<string, any>): BuddyBooking {
     startTime: r.start_time ?? null,
     durationH: Number(r.duration_h ?? 0),
     groupSize: Number(r.group_size ?? 1),
-    city: r.city,
+    city: r.city, meetingPlace: r.meeting_place ?? undefined,
     category: r.category,
     notes: r.notes ?? null,
     totalUsd: Number(r.total_usd ?? 0),

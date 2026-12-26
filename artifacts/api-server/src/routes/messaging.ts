@@ -1453,23 +1453,21 @@ router.get('/me/unread-counts', async (req, res) => {
     if (circleErr) {
       req.log.warn({ err: circleErr }, 'unread-counts: circle membership unreadable — newHighlights reported as 0'); degraded.push('newHighlights');
     }
-    const inCircle = (circleRows ?? []).map((r: any) => r.other_id as string).filter((id: string) => !isExcluded(blockSet, id));
-    const closed = await refusedOwners(sc, user.id, inCircle, req.log, 'GET /me/unread-counts'); if ([...closed.values()].includes('owner_unreadable')) degraded.push('newHighlights');
-    const circleIds = inCircle.filter((id: string) => !closed.has(id)); // banned, suspended, deactivated or being deleted: in no list, so not in the number either
+    const circleIds = (circleRows ?? []).map((r: any) => r.other_id as string).filter((id: string) => !isExcluded(blockSet, id));
 
     if (circleIds.length > 0) {
       // 3. Count active highlights from circle members posted after last view.
-      let q = (sc as any)
-        .from('highlights')
-        .select('id', { count: 'exact', head: true })
-        .in('owner_id', circleIds)
-        .is('deleted_at', null).is('archived_at', null)
-        .or(`expires_at.is.null,expires_at.gt.${now}`) // census H98: NULL is a §4 PERMANENT Highlight (2975) and is live; `.gt` alone dropped it
-        .in('visibility', ['public', 'travelers_nearby', 'circle_only']);
-      if (highlightsViewedAt) {
-        q = q.gt('created_at', highlightsViewedAt);
-      }
-      const { count: hCount, error: hCountErr } = await q; // T344: the last unbound read in this block; its two neighbours above already log.
+      const countOf = (owners: string[]) => {
+        const q = (sc as any).from('highlights').select('id', { count: 'exact', head: true }).in('owner_id', owners)
+          .in('visibility', ['public', 'travelers_nearby', 'circle_only'])
+          .is('deleted_at', null).is('archived_at', null) // an archived one is in no list
+          .or(`expires_at.is.null,expires_at.gt.${now}`); // census H98: NULL is a §4 PERMANENT Highlight (2975) and is live; `.gt` alone dropped it
+        return highlightsViewedAt ? q.gt('created_at', highlightsViewedAt) : q;
+      };
+      // Whose account closes their highlights to others is asked only when there is something to count: the app polls this route.
+      const all = await countOf(circleIds); const closed = all.count ? await refusedOwners(sc, user.id, circleIds, req.log, 'GET /me/unread-counts') : null;
+      if (closed && [...closed.values()].includes('owner_unreadable')) degraded.push('newHighlights');
+      const { count: hCount, error: hCountErr } = closed?.size ? await countOf(circleIds.filter((id) => !closed.has(id))) : all; // T344: the last unbound read in this block; its two neighbours above already log.
       if (hCountErr) req.log.warn({ err: hCountErr }, 'unread-counts: highlights count unreadable — newHighlights reported as 0'); else newHighlights = hCount ?? 0; if (hCountErr) degraded.push('newHighlights');
     }
   } catch (e) {

@@ -15,7 +15,7 @@ import { TRAINING_CHECKLIST_ITEMS } from "./rentABuddy.js";
 import { isKillSwitchEngaged, engagedRabBookingKillSwitch } from "../lib/featureFlags.js";
 import { checkRentBuddyAccess } from "./rentABuddyRollout.js";
 import { loadTravelerIdentity } from "../lib/travelerVerification.js";
-import { isPrivatePlace, privatePlaceRefusal } from "../lib/rentBuddyPublicPlace.js"; import { LONGEST_PLACE, insertWithPlace, placeIn } from "../lib/rentBuddyMeetingPlace.js";
+import { isPrivatePlace, privatePlaceRefusal } from "../lib/rentBuddyPublicPlace.js"; import { LONGEST_PLACE, insertWithPlace, placeIn, placeOf } from "../lib/rentBuddyMeetingPlace.js";
 import { normalizeLaunchControlKey, upsertLaunchControlRow } from "../lib/rentBuddyLaunchControls.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
@@ -2609,7 +2609,7 @@ const PARTY_BOOKING_COLUMNS: readonly string[] = [
   "rab_settlement_hold", "rab_settlement_terms", "rab_experience_receipt", "rab_gap_receipt",
 ];
 function toPartyBookingRow(row: any) {
-  return pick(row, PARTY_BOOKING_COLUMNS);
+  return row && { ...pick(row, PARTY_BOOKING_COLUMNS), meeting_place: placeOf(row) ?? null };
 }
 
 /** A Buddy's own profile row. Not here: the risk review, its note, risk_hold, admin_status, trust_score_override. */

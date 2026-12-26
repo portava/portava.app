@@ -358,12 +358,13 @@ describe("an account that cannot be read", () => {
   });
 });
 
-describe("the number of new highlights on the tab bar", () => {
-  const badge = async (): Promise<{ newHighlights: number; degraded: boolean }> => {
+describe("the number of new highlights on the inbox badge", () => {
+  const badge = async (): Promise<{ newHighlights: number; degraded: string[] }> => {
     const r = await call(VIEWER, "GET", "/me/unread-counts");
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    return { newHighlights: r.body.newHighlights, degraded: (r.body.degraded ?? []).includes("newHighlights") };
+    return { newHighlights: r.body.newHighlights, degraded: r.body.degraded ?? [] };
   };
+  const counts = (n: number) => ({ newHighlights: n, degraded: [] as string[] });
   let theirs: Row;
   beforeEach(() => {
     w.tables.circle_memberships = [OWNER, NEIGHBOUR].map((id) => ({ user_id: VIEWER, other_id: id }));
@@ -372,42 +373,64 @@ describe("the number of new highlights on the tab bar", () => {
   });
 
   for (const [name, restriction] of Object.entries(RESTRICTIONS)) {
-    it(`${name}: the highlight is not counted, and is again when it ends`, async () => {
+    it(`${name}: is the number the feed shows, during the restriction and after it`, async () => {
       restriction.begin();
-      assert.deepEqual(await badge(), { newHighlights: 1, degraded: false });
+      assert.deepEqual(await listed(VIEWER, "/highlights/active"), [theirs.id]);
+      assert.deepEqual(await badge(), counts(1), `while the owner is ${name}`);
       restriction.end();
-      assert.deepEqual(await badge(), { newHighlights: 2, degraded: false });
+      assert.equal((await listed(VIEWER, "/highlights/active")).length, 2);
+      assert.deepEqual(await badge(), counts(2), `when the owner is no longer ${name}`);
     });
   }
 
-  it("says what the list shows when everybody in the circle is restricted", async () => {
-    for (const id of [OWNER, NEIGHBOUR]) w.tables.profiles!.find((p) => p.id === id)!.user_account_states = [{ state: "banned", expires_at: null }];
-    assert.deepEqual(await badge(), { newHighlights: 0, degraded: false });
-    assert.deepEqual(await listed(VIEWER, "/highlights/following-feed"), []);
+  it("leaves an archived highlight out, and counts it when it is back", async () => {
+    H.archived_at = inHours(-0.5);
+    assert.deepEqual(await listed(VIEWER, "/highlights/active"), [theirs.id]);
+    assert.deepEqual(await badge(), counts(1));
+    H.archived_at = null;
+    assert.deepEqual(await badge(), counts(2));
   });
 
-  it("does not count an archived highlight, which no list shows", async () => {
-    theirs.archived_at = inHours(-0.5);
-    assert.deepEqual(await listed(VIEWER, "/highlights/following-feed"), [H.id]);
-    assert.deepEqual(await badge(), { newHighlights: 1, degraded: false });
-    theirs.archived_at = null;
-    assert.deepEqual(await badge(), { newHighlights: 2, degraded: false }, "control");
+  it("is nothing when everybody with a new highlight is restricted", async () => {
+    w.tables.highlights = [H];
+    RESTRICTIONS.banned.begin();
+    assert.deepEqual(await badge(), counts(0));
+    w.tables.circle_memberships = [{ user_id: VIEWER, other_id: OWNER }];
+    assert.deepEqual(await badge(), counts(0), "nor when nobody else is in the circle");
   });
 
-  it("an account that cannot be read is not counted, and the number says that it is not complete", async () => {
+  it("still counts only what came after the last visit and has not ended", async () => {
+    w.tables.profiles!.find((p) => p.id === VIEWER)!.highlights_last_viewed_at = inHours(-3);
+    w.tables.highlights!.push(
+      highlight(NEIGHBOUR, { created_at: inHours(-5) }),
+      highlight(NEIGHBOUR, { created_at: inHours(-2), expires_at: inHours(-1) }),
+      highlight(NEIGHBOUR, { created_at: inHours(-2), expires_at: null }),
+      highlight(NEIGHBOUR, { created_at: inHours(-2), deleted_at: inHours(-1) }),
+      highlight(NEIGHBOUR, { created_at: inHours(-2), visibility: "private" }),
+    );
+    assert.deepEqual(await badge(), counts(3), "control: nobody is restricted");
+    RESTRICTIONS.deactivated.begin();
+    assert.deepEqual(await badge(), counts(2));
+  });
+
+  it("an account that cannot be read is not counted, and the number says that it is not whole", async () => {
+    ownerRow().user_account_states = null;
+    assert.deepEqual(await badge(), { newHighlights: 1, degraded: ["newHighlights"] });
+    assert.equal(logged.filter((l) => l.includes("account") && l.includes("withheld")).length, 1, logged.join("\n"));
     ownersUnreadable = true;
-    assert.deepEqual(await badge(), { newHighlights: 0, degraded: true });
+    assert.deepEqual(await badge(), { newHighlights: 0, degraded: ["newHighlights"] });
     ownersUnreadable = false;
-    delete ownerRow().user_account_states;
-    assert.deepEqual(await badge(), { newHighlights: 1, degraded: true }, "only the account it could not read");
+    ownerRow().user_account_states = [];
+    assert.deepEqual(await badge(), counts(2), "control");
   });
 
-  it("asks for all accounts of the circle at once, and for none when there is nobody", async () => {
+  it("reads the accounts once for the whole circle, and not at all when there is nothing new", async () => {
     await badge();
     assert.equal(ownerReads.length, 1, ownerReads.map(String).join("\n"));
+    assert.deepEqual(ownerReads[0]!.searchParams.get("id")!.slice(4, -1).split(",").sort(), [OWNER, NEIGHBOUR].sort());
     ownerReads = [];
-    w.tables.circle_memberships = [];
-    assert.deepEqual(await badge(), { newHighlights: 0, degraded: false });
-    assert.deepEqual(ownerReads.map(String), []);
+    w.tables.profiles!.find((p) => p.id === VIEWER)!.highlights_last_viewed_at = new Date().toISOString();
+    assert.deepEqual(await badge(), counts(0));
+    assert.deepEqual(ownerReads.map(String), [], "the app asks this route again and again");
   });
 });
