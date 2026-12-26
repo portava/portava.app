@@ -47,9 +47,9 @@ export interface KycGateResult {
  * the mock under node --test). There is no override (owner, 2026-10-04: no tester
  * bypass).
  */
-export async function checkBookingKycGate(_sc: any, market?: BookingMarket, probes: KycGateProbes = {}): Promise<KycGateResult> {
+export async function checkBookingKycGate(sc: any, market?: BookingMarket, probes: KycGateProbes = {}): Promise<KycGateResult> {
   const status = probes.status ? probes.status() : identityProviderStatus();
-  if (status.operational && verificationIsBookingGrade()) return market === MARKET_DECIDED_LATER ? { allowed: true } : marketCoverageGate(status.provider, market, probes); // then market coverage (foot of file); P-1 deferral at the foot
+  if (status.operational && verificationIsBookingGrade()) return market === MARKET_DECIDED_LATER ? { allowed: true } : marketLaunchGate(sc, market, marketCoverageGate(status.provider, market, probes)); // then market coverage (foot of file); P-1 deferral at the foot
 
   // Not operational, or operational only on a SANDBOX key. Nothing lets this
   // through: the owner ruled (2026-10-04) that first-release bookings require
@@ -208,3 +208,16 @@ import { identityMarketAvailability, type MarketAvailability } from "../services
 // door-level test (an excluded market is refused there).
 export const MARKET_DECIDED_LATER: unique symbol = Symbol("booking market decided later at this door");
 export type BookingMarket = string | null | typeof MARKET_DECIDED_LATER;
+
+// ── THE THIRD REFUSAL: is this one of the five planned countries, and is it confirmed? ──
+// Planning brief of 26 December 2026. A booking in the United States, Vietnam, Japan, the Philippines or Thailand needs every
+// confirmation of that list and the owner's command (services/markets/sellers.ts). It is asked last, of the database, and only
+// a real client can answer it: a stand-in of a test knows nothing of the list (lib/supabase.ts isPostgrestBackedClient).
+async function marketLaunchGate(sc: any, market: unknown, before: KycGateResult): Promise<KycGateResult> {
+  if (!before.allowed || !isPostgrestBackedClient(sc) || await marketLaunched(sc, market)) return before;
+  logger.error({ market }, "Booking creation blocked: this country is not confirmed yet");
+  return { allowed: false, httpStatus: 503, code: "market_not_launched", message: "Bookings aren't available in this location yet." };
+}
+
+import { isPostgrestBackedClient } from "./supabase.js";
+import { marketLaunched } from "../services/markets/sellers.js";

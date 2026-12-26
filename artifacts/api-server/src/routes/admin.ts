@@ -1214,7 +1214,7 @@ router.patch("/admin/users/:userId/moderation-action", async (req, res) => {
     return;
   }
   const { action_type, reason, expires_at, target_ref_id } = parsed.data;
-  const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId, adminUserId); if (!link.ok) { sendError(res, link.code, link.message); return; } const said = action_type === "permanent_ban" ? withBanOffence(req.body, link.metadata) : { ok: true as const, metadata: link.metadata }; if (!said.ok) { sendError(res, "invalid_payload", said.message); return; } const linkColumn = await reportLinkColumnId(sc, link.metadata); // TV-4a: the moderation report this action answers, if any — checked before the audit row
+  const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId, adminUserId); if (!link.ok) { sendError(res, link.code, link.message); return; } const said = action_type === "permanent_ban" ? withBanOffence(req.body, link.metadata) : { ok: true as const, metadata: link.metadata }; if (!said.ok) { sendError(res, "invalid_payload", said.message); return; } if (action_type === "permanent_ban") { const notice = await endingNoticeMissing(sc, userId); if (notice.missing) { sendError(res, "conflict", notice.message); return; } } const linkColumn = await reportLinkColumnId(sc, link.metadata); // TV-4a: the moderation report this action answers, if any — checked before the audit row
   const now = new Date().toISOString();
 
   // ── AUDIT LOG: write a moderation_actions row for EVERY action ──────────
@@ -1778,7 +1778,7 @@ router.post("/admin/users/:userId/ban", async (req, res) => {
   const reason: string | null = (req.body as any)?.reason ?? null;
   const now = new Date();
 
-  const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId, adminUserId); if (!link.ok) { sendError(res, link.code, link.message); return; } const said = withBanOffence(req.body, link.metadata); if (!said.ok) { sendError(res, "invalid_payload", said.message); return; } // audit first (fail-closed), once the report it cites is checked
+  const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId, adminUserId); if (!link.ok) { sendError(res, link.code, link.message); return; } const said = withBanOffence(req.body, link.metadata); if (!said.ok) { sendError(res, "invalid_payload", said.message); return; } { const notice = await endingNoticeMissing(sc, userId); if (notice.missing) { sendError(res, "conflict", notice.message); return; } } // audit first (fail-closed), once the report it cites is checked
   const auditR = await logModerationAction(sc, userId, adminUserId, "permanent_ban", reason, said.metadata);
   if (!auditR.ok) { sendError(res, "db_error", `Audit write failed: ${auditR.error}`, { exposeDetail: true }); return; }
 
@@ -3870,3 +3870,4 @@ router.get("/admin/moderation/reports/:id/photos", async (req, res) => {
   res.json({ photos });
 });
 import { openReportPhotos, photosOfReport } from "../lib/reportPhotos.js";
+import { endingNoticeMissing } from "../services/moderation/safetyRestrictions.js";

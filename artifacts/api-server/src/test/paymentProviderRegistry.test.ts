@@ -57,7 +57,7 @@ import {
   PAYMENTS_ENABLED_MARKETS_ENV,
   enabledPaymentMarkets,
   enforcePaymentPolicy,
-  getPaymentProvider,
+  getPaymentProvider as paymentProviderOf,
   paymentMarketEnabled,
   paymentProviderLabel,
   registeredPaymentAdapters,
@@ -66,6 +66,8 @@ import {
   type PaymentPolicy,
   type PaymentProviderAdapterRegistration,
 } from "../services/payments/providerRegistry.js";
+import { _setTestServiceClient } from "../lib/supabase.js";
+import { MARKET, type Market } from "../lib/markets/markets.js";
 import { settleDispute, type DisputeFinance } from "../services/payments/bookingPayments/disputeReconciliation.js";
 import type { PaymentSliceDeps } from "../services/payments/bookingPayments/deps.js";
 import { paymentsReadiness, paymentsReadinessSummary } from "../services/payments/readiness.js";
@@ -183,6 +185,8 @@ function standIn(certified = true): { registration: PaymentProviderAdapterRegist
 }
 
 /** A local run with a test key, the US enabled and the fake tax provider: everything the policy asks for. */
+/** The five planned countries count as confirmed, unless a test is about that (the last group of this file). */
+const getPaymentProvider: typeof paymentProviderOf = (e, adapters, options) => paymentProviderOf(e, adapters, { launched: async () => true, ...options });
 const READY = Object.freeze({ ...LOCAL_ENV, PAYMENT_PROVIDER: "stripe", STRIPE_SECRET_KEY: TEST_KEY, TAX_PROVIDER: "fake", PAYMENTS_ENABLED_MARKETS: "US" });
 
 /** The create-intent request with tax computed by the REGISTERED tax provider of `e` — the only kind the registry accepts. */
@@ -822,5 +826,28 @@ describe("PR8 — reading a dispute", () => {
     e["STRIPE_SECRET_KEY"] = LIVE_KEY;
     assert.deepEqual([tag(await provider.findDispute!(req)), tag(await provider.returnPlatformFee(fee))], [["unavailable", "live_key_not_allowed"], ["unavailable", "live_key_not_allowed"]]);
     assert.deepEqual([read, given.length], [1, 1]);
+  });
+});
+
+describe("the five planned countries stay closed until everything there is confirmed", () => {
+  const COUNTRIES = ["US", "VN", "JP", "PH", "TH"], e = env({ ...READY, PAYMENTS_ENABLED_MARKETS: COUNTRIES.join(",") });
+  const request = (country: string) => ({ idempotencyKey: `five-${country}`, profileId: "p", entityType: "individual", settlementCurrency: MARKET[country as Market].currency, returnUrl: "a://b", refreshUrl: "a://c", country }) as never;
+  /** What the database says when it is asked for the switch and for the proofs. */
+  const database = (enabled: boolean, ready: unknown) => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { enabled }, error: null }) }) }) }), rpc: async (name: string) => (name === "market_feature_ready" ? ready : assert.fail(name)) }) as never;
+  /** Who is asked: the country of the request, and nobody at the provider. */
+  const ask = async (country: string, launched?: (country: string) => Promise<boolean>) => { const s = standIn(), answer = await paymentProviderOf(e, [s.registration], launched ? { launched } : {}).createRecipient(request(country)); return { answer: tag(answer), detail: String((answer as { detail?: string }).detail) }; };
+  it("whatever the environment says: without the switch, without one proof, and without an answer", async () => {
+    try {
+      for (const [why, client] of [["the switch is off", database(false, { data: true, error: null })], ["a proof is missing", database(true, { data: false, error: null })], ["no answer", database(true, { data: null, error: { code: "57014" } })], ["no such question", database(true, { data: null, error: { code: "PGRST202" } })]] as const) {
+        _setTestServiceClient(client);
+        for (const country of COUNTRIES) { const { answer, detail } = await ask(country); assert.deepEqual(answer, ["unavailable", "market_not_enabled"], `${why}: ${country}`); assert.match(detail, /not confirmed yet/, `${why}: ${country}`); }
+      }
+      _setTestServiceClient(database(true, { data: true, error: null })); for (const country of COUNTRIES) assert.doesNotMatch((await ask(country)).detail, /not confirmed yet/, "with everything this lock opens, and the others still count");
+    } finally { _setTestServiceClient(null); }
+  });
+  it("and it holds money back only on its way in or out, never on its way back", async () => {
+    const asked: string[] = [], s = standIn(), provider = paymentProviderOf(e, [s.registration], { launched: async country => { asked.push(country); return false; } });
+    for (const back of ["cancelPaymentIntent", "refundPayment", "returnPlatformFee", "reverseOrHoldPayout", "getPaymentIntent", "getPayoutStatus"] as const) { const answer = await (provider[back] as (request: never) => Promise<{ detail?: string }>)({} as never); assert.doesNotMatch(String(answer.detail), /not confirmed yet/, back); }
+    assert.deepEqual(asked, []); assert.match(String(((await provider.createRecipient(request("US"))) as { detail?: string }).detail), /not confirmed yet/); assert.deepEqual(asked, ["US"]);
   });
 });

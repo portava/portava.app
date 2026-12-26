@@ -14,7 +14,7 @@ export async function runReturningAccountsSweep(sc: any = getServiceClient(bound
     state.last = await sweepReturningAccounts(sc);
     if (state.last.why === 'no_key') throw new Error('BAN_RETURN_KEY is missing'); // switched on, and nobody is recognised
     state.lastSuccessAt = new Date().toISOString(); state.consecutiveFailures = 0;
-    if (state.last.found + state.last.failed > 0) logger.info(state.last, 'returning accounts');
+    if (state.last.found > 0) logger.info(state.last, 'returning accounts');
   } catch (err) { state.consecutiveFailures++; logger.warn({ err }, 'the look for returning accounts failed'); }
   return { ...state };
 }

@@ -33,7 +33,7 @@ const SUBJECT_TYPES = [
 
 const CATEGORIES = [
   "impersonation", "harassment", "scam_fraud", "inappropriate_content",
-  "safety_concern", "underage", "spam", "other",
+  "safety_concern", "underage", "child_safety", "spam", "other",
 ] as const;
 
 /** Place-specific report categories — validated when subjectType === 'place'. */
@@ -98,7 +98,7 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
     return;
   }
 
-  const { subjectType, subjectId, category, details, threadId, imageUrl } = parsed.data;
+  const { subjectType, subjectId, details, threadId, imageUrl } = parsed.data; let { category } = parsed.data; // `child_safety` counts only while its desk is on
 
   if (namesAnotherPersonsFile(imageUrl, user.id)) { sendError(res, "invalid_payload", "That photo is someone else's upload. Attach one of your own."); return; } // Self-report guard
   if (subjectType === "user" && subjectId === user.id) {
@@ -108,7 +108,7 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }  if (!(await refuseUnlessReporterSees(sc, req, res, { type: subjectType, id: subjectId, userId: user.id }))) return;  // tm-followups A1
-  if (subjectType === "message" && threadId && !(await refuseUnlessReporterSees(sc, req, res, { type: "thread", id: threadId, userId: user.id }))) return;  // a supplied threadId must be a conversation the reporter is in
+  if (subjectType === "message" && threadId && !(await refuseUnlessReporterSees(sc, req, res, { type: "thread", id: threadId, userId: user.id }))) return;  const toDesk = await childSafetyDeskTakes(sc, category); if (category === "child_safety" && !toDesk) category = "safety_concern"; // a supplied threadId must be a conversation the reporter is in
   // Duplicate open-report collapse.
   //
   // Deliberately NOT fail-closed: this is the abuse-reporting path, and
@@ -136,7 +136,7 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
   }
 
   if (existing && await addToOpenReport(sc, req.log, existing as any, { category, details, imageUrl })) { // new words join the open report; if they cannot, they are filed below
-    res.status(200).json({
+    if (toDesk) await openFromReport(sc, { subjectType, subjectId, reporterId: user.id, reportId: (existing as any).id }); res.status(200).json({
       reportId: (existing as any).id,
       message:  "Thanks — our team will review this.",
     });
@@ -265,7 +265,7 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
     }
   }
 
-  res.status(201).json({
+  if (toDesk) await openFromReport(sc, { subjectType, subjectId, reporterId: user.id, reportId: (report as any).id as string }); res.status(201).json({
     reportId: (report as any).id as string,
     message:  "Thanks — our team will review this.",
   });
@@ -303,3 +303,4 @@ router.get("/moderation/reports/mine", asyncHandler(async (req, res) => {
 }));
 
 export default router;
+import { childSafetyDeskTakes, openFromReport } from "../services/safety/childSafety.js";

@@ -533,7 +533,7 @@ export async function resolveAppeal(
   }
 }
 
-import { liftOwnRestrictionOnAppeal } from "../trust/TrustRestrictionService.js"; import { undoDismissedEvent } from "../trust/returningStart.js"; // foot: every cited line above keeps its number
+import { liftOwnRestrictionOnAppeal } from "../trust/TrustRestrictionService.js"; import { undoDismissedEvent } from "../trust/undoDismissedEvent.js"; // foot: every cited line above keeps its number
 
 // ── trip_membership: the restore through ADMIN_RESTORE_PARTICIPANT ───────────
 // Appended below the foot so that no cited line above moves (census-trips §91).

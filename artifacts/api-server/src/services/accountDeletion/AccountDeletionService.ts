@@ -487,13 +487,13 @@ export { permanentDeletionEnabled };
 export async function executeAccountDeletion(sc: any, userId: string, opts: ExecuteOptions): Promise<DeletionOutcome> {
   const refused = (error: string): DeletionOutcome => ({ ok: false, userId, executedAt: new Date().toISOString(), steps: [{ step: 'authorize_permanent_deletion', ok: false, error }], warnings: [], deletedCounts: {}, tombstonedCounts: {} });
   if (!permanentDeletionEnabled()) return refused(PERMANENT_DELETION_PAUSED);
-  if (opts.contentOnly) return executeAccountDeletionSteps(sc, userId, opts);
+  if (opts.contentOnly) { const blocked = await marketsRefuse(sc, userId); return blocked ? refused(blocked) : executeAccountDeletionSteps(sc, userId, opts); }
   // No scheduler or stale client can begin erasure without an explicit admin
   // command against the exact deletion generation reviewed in the UI.
   if (!opts.actorId || !opts.generation || !opts.reason?.trim()) return refused('Explicit admin permanent deletion is required');
   try {
     const readiness = await sc.rpc('account_deletion_terminal_ready', { p_protocol: 4 });
-    const rules = readiness.error || readiness.data !== true ? readiness : await sc.rpc('account_deletion_rules_ready'); if (rules.error || rules.data !== true) return refused(RULES_UNAVAILABLE); const checks = await sc.rpc('account_deletion_checks_ready'); if (checks.error || checks.data !== true) return refused(RULES_UNAVAILABLE); if (!await approvedRulingsReady(sc)) return refused(RULES_UNAVAILABLE);
+    const rules = readiness.error || readiness.data !== true ? readiness : await sc.rpc('account_deletion_rules_ready'); if (rules.error || rules.data !== true) return refused(RULES_UNAVAILABLE); const checks = await sc.rpc('account_deletion_checks_ready'); if (checks.error || checks.data !== true) return refused(RULES_UNAVAILABLE); if (!await approvedRulingsReady(sc)) return refused(RULES_UNAVAILABLE); const blocked = await marketsRefuse(sc, userId); if (blocked) return refused(blocked);
   } catch { return refused(RULES_UNAVAILABLE); }
   const hold = await accountErasureHold(sc, userId) ?? await askedJustNow(sc, userId, opts.generation); if (hold) return refused(hold); const token = randomUUID();
   // The readiness and hold reads can take time. Recheck before claiming.
@@ -1831,7 +1831,7 @@ import { invalidateUserAuthCache } from "../../lib/hotPathCache.js";
 // Appended at the foot so no cited line moves.
 import { caveatWarnings, earlierCounts, GENERATED_COPY_LEFT, inheritedCaveats, readReceiptStamp, receiptStamp, type ReceiptCaveat } from './receiptEvidence.js';
 import { identityRedactionJournal, type IdentityRedactionJournal } from './identityRedactionJournal.js';
-import { accountErasureHold, CLAIM_UNCONFIRMED, EARLIER_EVIDENCE_UNREADABLE, ERASURE_HELD, ERASURE_HOLD_UNREADABLE, isAbsentTable, LASTING_RECORDS, ownedIds, PERMANENT_DELETION_PAUSED, RULES_UNAVAILABLE, UNSTARTED_CLAIM_RELEASED } from './erasureHolds.js';
+import { marketsRefuse } from './marketGate.js'; import { accountErasureHold, CHILD_SAFETY_FIRST, CLAIM_UNCONFIRMED, EARLIER_EVIDENCE_UNREADABLE, ERASURE_HELD, ERASURE_HOLD_UNREADABLE, isAbsentTable, LASTING_RECORDS, ownedIds, PERMANENT_DELETION_PAUSED, RULES_UNAVAILABLE, UNSTARTED_CLAIM_RELEASED } from './erasureHolds.js';
 import { mustKeepReferences, settleVendorCopies, unresolvedReferences } from '../identityVerification/providerErasure.js';
 
 const CLAIM_EVIDENCE = 'deletion_request_id, retry_count, worker_version, recovery_verified, deleted_counts';
@@ -2008,7 +2008,7 @@ async function reportKeptRestorations(sc: any, steps: DeletionStepResult[], warn
 }
 
 /** The same four holds, refused by the database itself (4402, 4403, 4411), and the one question it may find no answer to. */
-const HELD_IN_DATABASE: Readonly<Record<string, string>> = { buddy_booking_underway: `${ERASURE_HELD}:buddy_booking`, buddy_dispute_open: `${ERASURE_HELD}:open_dispute`, buddy_payment_open: `${ERASURE_HELD}:buddy_payment`, trail_payment_open: `${ERASURE_HELD}:trail_payment`, trail_payment_needs_operator: `${ERASURE_HELD}:trail_payment_operator`, trail_payment_operator_unknown: ERASURE_HOLD_UNREADABLE };
+const HELD_IN_DATABASE: Readonly<Record<string, string>> = { child_safety_hold: CHILD_SAFETY_FIRST, buddy_booking_underway: `${ERASURE_HELD}:buddy_booking`, buddy_dispute_open: `${ERASURE_HELD}:open_dispute`, buddy_payment_open: `${ERASURE_HELD}:buddy_payment`, trail_payment_open: `${ERASURE_HELD}:trail_payment`, trail_payment_needs_operator: `${ERASURE_HELD}:trail_payment_operator`, trail_payment_operator_unknown: ERASURE_HOLD_UNREADABLE };
 const heldInDatabase = (error: any): string | null => error?.code === 'P0001' && Object.hasOwn(HELD_IN_DATABASE, error.message) ? HELD_IN_DATABASE[error.message]! : null;
 function heldOrReply<T extends { error?: any }>(reply: T): T { const held = heldInDatabase(reply?.error); if (held) throw new Error(held); return reply; }
 

@@ -205,6 +205,8 @@ export interface ResolveOptions {
    * only; no route passes it.
    */
   readonly certificationRun?: boolean;
+  /** For tests only: answers in place of the database whether a country is confirmed. */
+  readonly launched?: (country: string) => Promise<boolean>;
 }
 
 export type PaymentProviderKind = "none" | "fake" | "adapter" | "unregistered";
@@ -312,6 +314,8 @@ export interface PaymentPolicy {
   enabledMarkets(): readonly string[];
   /** The REGISTERED tax provider — the only one whose computations a charge may carry. */
   taxProvider(): TaxProvider;
+  /** The five planned countries: whether everything about payments there is confirmed (services/markets/sellers.ts). Without it nobody is asked, and that is right for the local fake and a certification run only: neither moves money. */
+  launched?(country: string): Promise<boolean>;
 }
 
 export function paymentPolicyFromEnv(env: NodeJS.ProcessEnv = process.env): PaymentPolicy {
@@ -332,10 +336,11 @@ export function enforcePaymentPolicy(provider: PaymentProvider, policy: PaymentP
   const id = provider.id;
 
   /** May money move for a recipient established in `country`? Null when it may. */
-  const marketGate = (country: string, presentmentCurrency: string | null, chargeModel: ChargeModel | null): PaymentUnavailable | null => {
+  const marketGate = async (country: string, presentmentCurrency: string | null, chargeModel: ChargeModel | null): Promise<PaymentUnavailable | null> => {
     if (!policy.enabledMarkets().includes(country)) {
       return paymentUnavailable(id, "market_not_enabled", `the platform has not enabled payments for ${country} (PAYMENTS_ENABLED_MARKETS)`);
     }
+    if (policy.launched && await policy.launched(country) !== true) return paymentUnavailable(id, "market_not_enabled", `payments for ${country} are not confirmed yet (market_activation.sql)`);
     const support = provider.marketSupport({ recipientCountry: country, presentmentCurrency });
     if (!support.supported) {
       return support.reason === "currency_not_supported"
@@ -369,14 +374,14 @@ export function enforcePaymentPolicy(provider: PaymentProvider, policy: PaymentP
       }
     };
 
-  const createIntentGate = (req: CreatePaymentIntentRequest): PaymentRefusal | null => {
+  const createIntentGate = async (req: CreatePaymentIntentRequest): Promise<PaymentRefusal | null> => {
     const invalid = validateCreatePaymentIntent(id, req);
     if (invalid) return invalid;
     // The seller's market: the recipient's for a direct or destination charge, the tax lines' for a platform charge.
     const sellerMarkets = new Set(req.tax.map((t) => t.sellerMarket));
     if (sellerMarkets.size !== 1) return paymentFailed(id, "invalid_request", "the tax computations on one charge must be for one seller market");
     const market = req.recipientCountry ?? ([...sellerMarkets][0] as string);
-    const blocked = marketGate(market, req.amount.currency, req.chargeModel);
+    const blocked = await marketGate(market, req.amount.currency, req.chargeModel);
     if (blocked) return blocked;
     const tax = policy.taxProvider();
     if (!tax.marketStatus(market).configured) {
@@ -392,7 +397,7 @@ export function enforcePaymentPolicy(provider: PaymentProvider, policy: PaymentP
     return null;
   };
 
-  const createRecipientGate = (req: CreateRecipientRequest): PaymentRefusal | null => validateCreateRecipient(id, req) ?? marketGate(req.country, null, null);
+  const createRecipientGate = async (req: CreateRecipientRequest): Promise<PaymentRefusal | null> => validateCreateRecipient(id, req) ?? await marketGate(req.country, null, null);
   const intentRecipient = (req: { intent?: unknown }): unknown => (isObject(req) && isObject(req.intent) ? req.intent["recipientRef"] : null);
   const requestRecipient = (req: { recipientRef?: unknown }): unknown => (isObject(req) ? req["recipientRef"] : null);
 
@@ -507,7 +512,7 @@ export function resolvePaymentProvider(
     // A certification run never proceeds on a live key, whatever PAYMENTS_ALLOW_LIVE says.
     return uncertifiedRun && now.mode !== "test" ? paymentUnavailable(name, "provider_not_certified", "a certification run uses a TEST key; this key is not one") : null;
   });
-  return { ok: true, name, kind: "adapter", provider: enforcePaymentPolicy(guarded, policy), certified: adapter.certified, keyDecision };
+  return { ok: true, name, kind: "adapter", provider: enforcePaymentPolicy(guarded, uncertifiedRun ? policy : { ...policy, launched: options.launched ?? confirmedInDatabase }), certified: adapter.certified, keyDecision };
 }
 
 /**
@@ -526,3 +531,7 @@ export function getPaymentProvider(
 
 // The one registered adapter (above). Imported at the foot so every cited line keeps its number.
 import { createStripeConnectProvider } from "./StripeConnectProvider.js";
+import { getServiceClient } from "../../lib/supabase.js";
+import { marketLaunched } from "../markets/sellers.js";
+/** Asked before money comes in or goes out for somebody in one of the five planned countries. Without a database it is a no. */
+const confirmedInDatabase = async (country: string): Promise<boolean> => { const sc = getServiceClient(); return sc !== null && marketLaunched(sc, country); };

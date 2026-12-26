@@ -48,9 +48,9 @@ import { PROPOSAL_GROUPS, stepsDigest, TABLE_PROPOSALS, takesEveryRow, type Prop
 
 /** What is proposed, what the owner said yes to, and the words of the questions. */
 export interface Rulings { proposals: readonly TableProposal[]; approvals: readonly Approval[]; groups?: readonly ProposalGroup[] }
-let today: Rulings = { proposals: TABLE_PROPOSALS, approvals: APPROVALS };
+const real: Rulings = { proposals: TABLE_PROPOSALS, approvals: APPROVALS }; let today = real;
 /** What the owner said yes to, as the code has it. */
-export const rulingsToday = (): Rulings => today;
+export const rulingsToday = (): Rulings => today; /** False only in a test that brought its own with `_setRulingsForTest`: its database has neither these nor the lock of the five countries. */ export const usesRealRulings = (): boolean => today === real;
 /** Test seam: other rulings for a test of the deletion around them. Gives back how to undo it. */
 export function _setRulingsForTest(instead: Rulings): () => void {
   const before = today;

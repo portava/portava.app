@@ -51,7 +51,7 @@ export const UNSTARTED_CLAIM_RELEASED = 'Deletion authorization reply was lost b
 /** Not a hold either: the database lacks what this worker needs, or did not say. */
 import { ACCOUNT_DELETION_SETTING, DELETION_SWITCHED_OFF } from './deletionSwitch.js';
 export const PERMANENT_DELETION_PAUSED = DELETION_SWITCHED_OFF;
-export const RULES_UNAVAILABLE = 'Permanent deletion reconciliation schema is unavailable';
+export const RULES_UNAVAILABLE = 'Permanent deletion reconciliation schema is unavailable'; export const MARKETS_UNCONFIRMED = 'Permanent deletion is not confirmed for all five countries'; export const CHILD_SAFETY_FIRST = 'A safety check about this account has to be finished first';
 export type ErasureHold = 'ledger_records' | 'rent_a_buddy_records' | 'report_evidence' | 'moment_recap' | 'trust_restriction'
   | 'circle_chat' | 'trip_subgroup_plan' | 'moment_contributions' | 'open_dispute' | 'buddy_booking' | 'trail_payment' | 'trail_payment_operator' | 'buddy_payment' | MediaHold;
 /** The record names a file that is not known to be theirs. A post names the same file
@@ -283,6 +283,7 @@ const MAY_BE_CLAIMED = 'Its release could not be confirmed, so the request may s
 const REFUSALS: Record<string, string> = {
   [PERMANENT_DELETION_PAUSED]: `Permanent account deletion is paused. It is switched off on this server for every account and cannot be turned on in the app. The server operator controls ${ACCOUNT_DELETION_SETTING}. A deletion that already started stays as it is pending reconciliation.`,
   [RULES_UNAVAILABLE]: 'Permanent deletion is not available on this database. The current deletion rules are not installed there, or could not be checked. Trying again helps only once they are.',
+  [MARKETS_UNCONFIRMED]: 'Permanent deletion is not confirmed for all five countries yet, or the database could not say so. The list of what is missing is under Five countries. Trying again helps only once the owner has confirmed it.', [CHILD_SAFETY_FIRST]: 'A safety check about this account is not finished, or it could not be read. A trained person has to decide it, preserve the evidence and make the reports first. The account stays closed meanwhile.',
   [ERASURE_HOLD_UNREADABLE]: 'Records that could block this deletion could not be read.',
   [EARLIER_EVIDENCE_UNREADABLE]: 'What an earlier attempt could not confirm could not be read.',
   [ERASURE_HOLD_FORBIDDEN]: "This service is not allowed to read one of the record types that can block a deletion. Trying again will not help: it needs a read grant, or the owner's decision.",

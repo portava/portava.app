@@ -93,7 +93,7 @@ export interface BookingPartiesInput {
 
 export interface BookingPartiesDeps {
   readVerification?: (db: any, userId: string) => Promise<CurrentIdentityVerification>;
-  readRestrictions?: (db: any, userId: string) => Promise<RestrictionState>; readPaymentReadiness?: (db: any, buddyUserId: string) => Promise<BuddyPaymentReadiness>;
+  readRestrictions?: (db: any, userId: string) => Promise<RestrictionState>; readPaymentReadiness?: (db: any, buddyUserId: string) => Promise<BuddyPaymentReadiness>; readMayWork?: (db: any, buddyUserId: string) => Promise<boolean>;
 }
 
 /** Decide, without writing a response. Never throws. */
@@ -160,7 +160,7 @@ export async function checkBookingParties(
     };
   }
 
-  if (buddy.state !== "verified" || !buddy.adult || !buddyRestrictions.canHost || buddyPayments.state !== "ready") return BUDDY_UNAVAILABLE;
+  if (buddy.state !== "verified" || !buddy.adult || !buddyRestrictions.canHost || buddyPayments.state !== "ready" || !await (deps.readMayWork ?? buddyMayWork)(db, buddyUserId)) return BUDDY_UNAVAILABLE;
 
   return { allowed: true };
 }
@@ -198,3 +198,10 @@ const PAYMENTS_UNAVAILABLE: BookingPartyRefusal = {
 
 // D-24 (2026-10-06): the refusal text is the restriction's own sentence. Appended so no cited line moves.
 import { restrictionSentence } from "../services/trust/TrustPrivacyGuard.js";
+
+// The five planned countries (brief of 26 December 2026): somebody of the team has checked that this Buddy may do every service
+// they offer there. A stand-in of a test knows nothing of it, so only a real client is asked (lib/supabase.ts).
+const buddyMayWork = async (db: any, buddyUserId: string): Promise<boolean> => !isPostgrestBackedClient(db) || guideMayWork(db, buddyUserId);
+
+import { isPostgrestBackedClient } from "./supabase.js";
+import { guideMayWork } from "../services/markets/sellers.js";
