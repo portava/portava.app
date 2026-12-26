@@ -11954,9 +11954,6 @@ Steps 1 and 2, and step 3 for `trip_notes`, were tried in that transaction: the 
 - NOT-GRADED: artifacts/api-server/src/lib/inputAssistance/socialIdentity.ts — the Input Intelligence census grades it; cited for the people offered.
 - NOT-GRADED: artifacts/api-server/src/services/telegraph/reachablePeopleQuery.ts — the Telegraph census grades it; cited for the people of a trip.
 - NOT-GRADED: artifacts/api-server/src/services/telegraph/shareables.ts — the Telegraph census grades it; cited as left unchanged.
-- NOT-GRADED: artifacts/api-server/src/lib/calls/callGatewayAdapter.ts — calls are graded by the Telegraph census; cited as not looked at here.
-- NOT-GRADED: artifacts/api-server/src/lib/circleAccessGuard.ts — the circle is graded elsewhere; cited as not looked at here.
-- NOT-GRADED: artifacts/api-server/src/routes/availability.ts — availability is graded elsewhere; cited as not looked at here.
 - NOT-GRADED: artifacts/api-server/src/migrations/2337_trip_crew_rls_membership_convergence.sql — cited for the functions that have the same gap; no verdict here rests on it.
 - NOT-GRADED: artifacts/api-server/src/migrations/4399_client_database_access.sql — cited for the rights a signed-in client keeps; no verdict here rests on it.
 - NOT-GRADED: artifacts/api-server/src/migrations/2530_highlights_trip_only_accepted_crew.sql — named as the source of the policy on Highlights; no verdict here rests on it.
