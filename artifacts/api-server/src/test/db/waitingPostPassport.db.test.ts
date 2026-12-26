@@ -343,7 +343,8 @@ describe("the copy of a post in the passport follows its post", { skip: PRESSED_
   const WITH_VENUE: Told = [VENUE, TOWN, "Portugal"], TOWN_ONLY: Told = [null, TOWN, "Portugal"];
   /** Others are told of the place on the card what the post itself tells them now; the author keeps their own record. */
   async function assertPlaceTold(id: string, told: Told, when: string): Promise<void> {
-    const page = JSON.parse((await ask(stranger, "GET", `/posts/${id}`)).text);
+    const { status, text: itself } = await ask(stranger, "GET", `/posts/${id}`), page = JSON.parse(itself);
+    assert.equal(status, 200, `the post itself, ${when}: ${itself.slice(0, 200)}`);
     assert.deepEqual([page.location_name, page.location_city, page.location_country], told, `the post itself, ${when}`);
     for (const [name, who] of Object.entries({ nobody: null, stranger, follower })) {
       const { text } = await ask(who, "GET", `/users/${author.handle}/passport/postcards`), card = cardIn(text, id);
@@ -356,14 +357,14 @@ describe("the copy of a post in the passport follows its post", { skip: PRESSED_
   }
 
   it("the card tells others no more of the place than the post does, whichever way the post came out", async () => {
-    const ways: Array<[string, (id: string) => Promise<unknown>, Told]> = [
+    const ways: Array<[string, (id: string) => Promise<unknown>, Told, Record<string, unknown>?]> = [
       ["its author has left", (id) => release(id), WITH_VENUE],
       ["\"Release now without location\"", (id) => call("POST", `/posts/${id}/publish-now-without-location`, {}, 200), TOWN_ONLY],
       ["only the town", (id) => call("PATCH", `/posts/${id}/location-privacy`, { locationPrivacyMode: "city_only" }, 200), TOWN_ONLY],
-      ["no location", (id) => call("PATCH", `/posts/${id}/location-privacy`, { locationPrivacyMode: "hidden" }, 200), TOWN_ONLY],
+      ["at once, with a hidden location", async () => {}, TOWN_ONLY, { locationPrivacyMode: "hidden" }],
     ];
-    for (const [when, comeOut, told] of ways) {
-      const id = await post();
+    for (const [when, comeOut, told, made] of ways) {
+      const id = await post(made);
       await comeOut(id);
       await assertPlaceTold(id, told, when);
       await nothingPosted();

@@ -5918,7 +5918,7 @@
         "artifacts/api-server/src/test/db/proposals/intel_pattern_min_contributors.rollback.sql": "acb5dde835197008f101ca2a35a11454dc944f2a",
         "artifacts/api-server/src/test/db/proposals/intel_pattern_min_contributors.sql": "3b0cf69a275cc9ec921feb3d144b70bed4bc6a99",
         "artifacts/api-server/src/test/db/rentBuddyCheckout.db.test.ts": "2ed023ce80e9263ed97f3fc2f5598e39e959da01",
-        "artifacts/api-server/src/test/db/waitingPostPassport.db.test.ts": "95eb4b3b9cddd9de9430cac2a9623cc9a316eaed"
+        "artifacts/api-server/src/test/db/waitingPostPassport.db.test.ts": "f8ddc50ba4f70565863273452bdc31a0628f37b0"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",
