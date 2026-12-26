@@ -30,7 +30,8 @@
  *       instead of failing the whole export;
  *   X14 a person's Safe Return sessions are there with whom they chose to be
  *       told, what happened and whom they shared their place with; how far each
- *       person was reached, and where anybody was, is not.
+ *       person was reached, and where anybody was, is not. So are the emergency
+ *       contacts they saved.
  *
  * Run: node --import tsx/esm --test src/test/personalDataExport.test.ts
  */
@@ -180,7 +181,7 @@ before(async () => {
   app.use("/api", exportRouter);
   app.use("/api", moderationRouter);
   app.use("/api", reviewsRouter);
-  for (const router of ["trails", "rentABuddy", "rentABuddySpec", "safeReturn"] as const) app.use("/api", (await import(`../routes/${router}.js`)).default);
+  for (const router of ["trails", "rentABuddy", "rentABuddySpec", "safeReturn", "emergencyContacts"] as const) app.use("/api", (await import(`../routes/${router}.js`)).default);
   app.use("/api/rent-a-buddy/products", (await import("../routes/rentBuddyProducts.js")).default);
   server = createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -359,7 +360,7 @@ function makeWritableClient(store: Record<string, Row[]>) {
         hit = [...hit].sort((a, b) => (ascending ? 1 : -1) * String(a[c]).localeCompare(String(b[c])));
       }
       hit = hit.slice(0, limit);
-      return { data: one ? hit[0] ?? null : hit, error: null };
+      return { data: one ? hit[0] ?? null : hit, count: hit.length, error: null };
     };
     // The export's own reads page with .range(): those run on makeClient, which records them.
     let paged = false;
@@ -722,7 +723,7 @@ describe("X12 — no report a person filed is missing without a word", () => {
   });
 });
 
-describe("X14 — Safe Return", () => {
+describe("X14 — Safe Return and emergency contacts", () => {
   const TABLES = {
     safe_return_sessions: [],
     safe_return_contacts: ["notified_at", "acknowledged_at"],
@@ -773,6 +774,23 @@ describe("X14 — Safe Return", () => {
     const bob = (await get("bob-token")).body;
     for (const key of ["safeReturnSessions", "safeReturnContacts", "safeReturnEvents", "safeReturnShares"]) assert.deepEqual(bob.data[key], [], key);
     assert.equal(JSON.stringify(bob.data).includes("Blue jacket"), false);
+  });
+
+  it("the emergency contacts a person saved are there, whole and in their own order, and nobody else's", async () => {
+    const store = seed();
+    store.profile_emergency_contacts = [{ id: "ec-b", user_id: BOB, name: "Bob's mother", phone: "+44 1", sort_order: 0 }];
+    _setTestClient(makeWritableClient(store), true as any);
+    for (const body of [{ name: "Marta", label: "Sister", phone: "+351 911 111 111", sortOrder: 2 }, { name: "Dr. Reis", label: "Doctor", email: "reis@example.test", sortOrder: 1 }]) {
+      const r = await fetch(`http://127.0.0.1:${port}/api/me/emergency-contacts`, {
+        method: "POST", headers: { Authorization: "Bearer alice-token", "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      assert.ok(r.ok, `${r.status} ${await r.text()}`);
+    }
+    const f = (await get()).body;
+    assert.deepEqual(f.data.emergencyContacts.map((r: Row) => [r.name, r.label, r.phone, r.email]), [["Dr. Reis", "Doctor", null, "reis@example.test"], ["Marta", "Sister", "+351 911 111 111", null]]);
+    assert.deepEqual(Object.keys(f.data.emergencyContacts[0]).sort(), [...tables.get("profile_emergency_contacts")!].sort(), "every column of it");
+    assert.equal(JSON.stringify(f).includes("Bob's mother"), false);
+    assert.equal(NOT_INCLUDED.some((n) => /emergency contacts/.test(n)), false, "the file does not deny what it holds");
   });
 
   it("nothing of a stranger's session comes with it, and every column is given or withheld by name", async () => {
