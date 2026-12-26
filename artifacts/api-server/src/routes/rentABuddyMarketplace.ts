@@ -2643,11 +2643,11 @@ router.get("/rent-a-buddy/admin/marketplace/analytics", async (req, res) => {
   const since = new Date(nowMs - 30 * 24 * 60 * 60 * 1000).toISOString();
 
   const [bookingsRes, analyticsRes, waitlistRes, buddiesRes, feeRulesRes] = await Promise.all([
-    svc.from("rent_buddy_bookings").select("id, city, category, status, total_usd, deposit_usd, cash_balance_usd, payment_mode, created_at, buddy_id").gte("created_at", since),
+    svc.from("rent_buddy_bookings").select("id, city, category, status, total_usd, deposit_usd, cash_balance_usd, payment_mode, created_at, buddy_id").gte("created_at", since).order("id"), // a fixed order: the lists below follow the rows
     svc.from("rent_buddy_marketplace_analytics_events").select("*").gte("created_at", since),
-    svc.from("rent_buddy_waitlist").select("city, category, status"),
-    svc.from("rent_buddy_profiles").select("id, city, status, buddy_level, featured, city_ambassador, available_now"),
-    svc.from("rent_buddy_fee_rules").select("*"),
+    svc.from("rent_buddy_waitlist").select("city, category, status").order("id"),
+    svc.from("rent_buddy_profiles").select("id, city, status, buddy_level, featured, city_ambassador, available_now").order("id"),
+    svc.from("rent_buddy_fee_rules").select("*").order("id"),
   ]);
 
   const bookings = (bookingsRes.data ?? []) as any[];

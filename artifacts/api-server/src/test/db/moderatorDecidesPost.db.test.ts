@@ -625,7 +625,7 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
       const id = await draft({ deferPublication });
       const answer = await decide(id, action);
       assert.deepEqual([answer.status, answer.body], [200, { ok: true, id, action, target: "post", audit: "recorded", ...(action === "reject" ? { notified: true } : {}), postStatus: HELD[action] }]);
-      const held = { ...DRAFT, publishesItself: !deferPublication, post_status: HELD[action], lifecycle: "published" };
+      const held = { ...DRAFT, publishesItself: !deferPublication, post_status: HELD[action], lifecycle: "published", visibility: "public" };
       assert.deepEqual(await postcard(id), held);
       assert.deepEqual(await records(id), [action === "reject" ? "content_removed" : "content_flagged"]);
 
@@ -633,7 +633,7 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
       assert.deepEqual(await postcard(id), held, "and it has not published itself");
       await authorTriesEverything(id);
       await photoArrives(id);
-      assert.deepEqual(await postcard(id), { ...held, visibility: "public" }, "the audience is one of the things that its author pressed");
+      assert.deepEqual(await postcard(id), held);
       assert.equal(await inPassport(id), 0);
       const own = await ask(author, "GET", `/posts/${id}`);
       assert.deepEqual([own.status, own.body.content], [200, "paper lantern tide"], "its author still reads it");
@@ -695,6 +695,7 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
       const was = await postcard(id);
       for (const action of before) await decided(id, action);
       await authorTriesEverything(id);
+      if (over.visibility) assert.equal((await ask(author, "PATCH", `/posts/${id}`, { visibility: over.visibility })).status, 200); // one of the things that they pressed made it public
       const answer = await decide(id, "approve");
       assert.deepEqual([answer.status, answer.body.postStatus], [200, "draft"], before.join(", "));
       assert.deepEqual(await postcard(id), was, before.join(", "));
@@ -707,6 +708,22 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
       assert.equal(await inPassport(id), 1);
       assert.deepEqual(await seenBy(stranger, [id]), [strangerSees]);
       if (over.tripId) assert.ok((await seenBy(crew, [id]))[0]!.includes("trip"), "the trip sees it");
+    }
+  });
+
+  it("whom its author chooses during the review is whom it goes out to, and until then they read whom it is for", async () => {
+    for (const [action, chosen] of [["flag", "private"], ["reject", "private"], ["flag", undefined]] as const) {
+      const id = await draft({ deferPublication: true });
+      await photoArrives(id);
+      await decided(id, action);
+      assert.equal((await ask(author, "GET", `/posts/${id}`)).body.visibility, "public", "not \"private\", which is how a draft is stored");
+      const saved = await ask(author, "PATCH", `/posts/${id}`, { content: "paper lantern tide", ...(chosen ? { visibility: chosen } : {}) });
+      assert.equal(saved.status, 200, JSON.stringify(saved.body));
+      await decided(id, "approve");
+      assert.deepEqual(await postcard(id), { ...DRAFT, publishesItself: false, for: chosen ?? "public" });
+      assert.equal((await publishes(id)).status, 200);
+      assert.equal((await postcard(id)).visibility, chosen ?? "public");
+      await assertOthersSee(id, chosen ? [] : EVERYWHERE.alone);
     }
   });
 
@@ -741,7 +758,7 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
       });
       assert.ok(met, "nothing came in between");
       assert.deepEqual([answer.status, answer.body.error], deferPublication ? [409, "held_for_review"] : [200, undefined]);
-      assert.deepEqual(await postcard(id), { ...DRAFT, publishesItself: !deferPublication, post_status: "private", lifecycle: "published" });
+      assert.deepEqual(await postcard(id), { ...DRAFT, publishesItself: !deferPublication, post_status: "private", lifecycle: "published", visibility: "public" });
       assert.equal(await inPassport(id), 0);
       await assertOthersSee(id, []);
     }
@@ -823,7 +840,7 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
         const hidden = await ask(moderator, "POST", `/admin/reports/${report}/hide-content`, { reason: "synthetic" });
         assert.equal(hidden.status, 200, JSON.stringify(hidden.body));
       } else await decided(id, "reject");
-      assert.deepEqual(await postcard(id), { ...was, post_status: "private", lifecycle: "published" });
+      assert.deepEqual(await postcard(id), { ...was, post_status: "private", lifecycle: "published", visibility: "public" });
       const { approve } = await appeals(id);
       const answer = await approve();
       assert.equal(answer.status, 200, JSON.stringify(answer.body));

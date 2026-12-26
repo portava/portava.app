@@ -26,7 +26,7 @@ export const UNDER_REVIEW = { reject: POST_REJECTED, flag: "pending_safety_revie
 export const isUnderReview = (state: PostState): boolean => state === UNDER_REVIEW.reject || state === UNDER_REVIEW.flag;
 
 /** The columns of a post that `stateBeforeReview` reads. */
-export const BEFORE_REVIEW_COLUMNS = "author_id, published_at, publish_eligible_at, publish_after_exit, postcard_draft_state, postcard_requested_visibility";
+export const BEFORE_REVIEW_COLUMNS = "author_id, published_at, publish_eligible_at, publish_after_exit, visibility, postcard_draft_state, postcard_requested_visibility";
 
 /**
  * What else changes with the state `is`, when the post is a postcard that has never been
@@ -34,10 +34,19 @@ export const BEFORE_REVIEW_COLUMNS = "author_id, published_at, publish_eligible_
  * up (`publish_postcard_draft`, migration 4028). It publishes a draft and nothing else,
  * and the database keeps a draft in the state `draft`. So one under review is no draft,
  * which nobody can publish, and the end of the review makes it the draft again that it was.
+ *
+ * Meanwhile it carries that audience, as every other post under review does: its author
+ * reads whom it is for and can change it, and the draft that it becomes again keeps the
+ * choice. Except for one that waits for its author to leave and whose publication broke
+ * off: that goes out as private first, whatever it is for (`prepareHeldPostcard`).
  */
-export function draftColumns(post: { postcard_requested_visibility?: string | null }, is: PostState): { postcard_draft_state?: string; visibility?: string } {
+export function draftColumns(
+  post: { visibility?: string | null; publish_after_exit?: boolean | null; postcard_draft_state?: string | null; postcard_requested_visibility?: string | null }, is: PostState,
+): { postcard_draft_state?: string; visibility?: string; postcard_requested_visibility?: string } {
   if (!post.postcard_requested_visibility) return {};
-  return is === "draft" ? { postcard_draft_state: "draft", visibility: "private" } : { postcard_draft_state: "published" };
+  const wasHeld = post.postcard_draft_state !== "draft";
+  if (is !== "draft") return { postcard_draft_state: "published", ...(wasHeld ? {} : { visibility: post.postcard_requested_visibility }) };
+  return { postcard_draft_state: "draft", visibility: "private", ...(wasHeld && post.visibility && !post.publish_after_exit ? { postcard_requested_visibility: post.visibility } : {}) };
 }
 
 /**

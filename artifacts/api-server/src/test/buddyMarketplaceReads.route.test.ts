@@ -5,6 +5,7 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import rentABuddyRouter from "../routes/rentABuddy.js";
+import marketplaceRouter from "../routes/rentABuddyMarketplace.js";
 import rolloutRouter from "../routes/rentABuddyRollout.js";
 import passportRouter from "../routes/passport.js";
 import { _setTestClient } from "../lib/http.js";
@@ -71,6 +72,25 @@ describe("the administrators' figures", () => {
     assert.deepEqual([month.totalBookings, month.totalRevenue], [1, 40], JSON.stringify(month));
     assert.deepEqual([quarter.totalBookings, quarter.totalRevenue], [2, 140]);
     assert.deepEqual([all.totalBookings, all.activeBuddies], [2, 3]);
+  });
+  it("read the same, however the rows happen to be stored", async () => {
+    use();
+    Object.assign(store, {
+      rent_buddy_waitlist: [{ id: "w1", city: "Porto", category: null, status: "waiting" }, { id: "w2", city: "Lisbon", category: "city", status: "waiting" }],
+      rent_buddy_fee_rules: [{ id: "f1", buddy_level: "new" }, { id: "f2", buddy_level: "pro" }], rent_buddy_marketplace_analytics_events: [],
+    });
+    store.rent_buddy_profiles[0].city = "Porto";
+    store.rent_buddy_bookings.push({ id: "third", status: "requested", total_usd: 10, city: "Faro", category: "food", created_at: days(1) }, { id: "fourth", status: "accepted", total_usd: 10, city: "Porto", category: "night", created_at: days(1) });
+    const figures = async () => {
+      const { period: _now, ...marketplace } = (await call(marketplaceRouter, "GET", "/rent-a-buddy/admin/marketplace/analytics")).body;
+      return JSON.stringify([(await call(rentABuddyRouter, "GET", "/rent-a-buddy/admin/analytics")).body, marketplace]);
+    };
+    const before = await figures();
+    for (const word of ["Faro", "requested", "Porto:any", "pro"]) assert.ok(before.includes(word), `control: ${word}`);
+    for (const table of ["rent_buddy_bookings", "rent_buddy_waitlist", "rent_buddy_profiles", "rent_buddy_fee_rules"]) {
+      store[table].reverse();
+      assert.equal(await figures(), before, table);
+    }
   });
   it("are refused when one could not be read", async () => {
     use({ rent_buddy_bookings: { message: "down" } });

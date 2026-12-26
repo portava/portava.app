@@ -6918,7 +6918,7 @@ router.get("/rent-a-buddy/admin/analytics", async (req, res) => {
     made(serviceClient.from("rent_buddy_bookings").select("id", { count: "exact" }).eq("status", "completed")),
     serviceClient.from("rent_buddy_applications").select("id", { count: "exact" }).eq("status", "pending"),
     made(serviceClient.from("rent_buddy_bookings").select("total_usd").eq("status", "completed")),
-    made(serviceClient.from("rent_buddy_bookings").select("status, city, category")),
+    made(serviceClient.from("rent_buddy_bookings").select("status, city, category")).order("id"), // as stored, a row moves when anything on it changes, and the lists below with it
     leaveOutOwnCases(serviceClient.from("rent_buddy_policy_flags").select("id", { count: "exact" }).eq("status", "open"), own, FLAG_PEOPLE),
   ]);
   const unread = reads.find((read: any) => read.error);
