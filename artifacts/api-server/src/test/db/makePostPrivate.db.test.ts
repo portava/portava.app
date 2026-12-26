@@ -293,6 +293,19 @@ describe("\"Make private\" keeps a waiting post to its author", { skip: PRESSED_
     assert.deepEqual([...new Set(moments)], ["pending_location_exit/public", "published/private"]);
   });
 
+  it("somebody it mentions is told when it is released, and is not told when it is made private", async () => {
+    const told = async (id: string) => (await db.query<{ who: string }>(`SELECT user_id AS who FROM public.notifications WHERE event_type = 'pulse.user_tagged' AND source_id = ${lit(id)}`)).map((row) => row.who);
+    const content = `paper lantern drift with @${stranger.handle}`;
+    const released = await waitingPost({ content });
+    await release(released);
+    assert.deepEqual(await told(released), [stranger.id], "CONTROL: the mention is one");
+    const kept = await waitingPost({ content });
+    await makePrivate(kept, INSTALLED_APP);
+    await quiet();
+    assert.deepEqual(await stored(kept), { visibility: "private", post_status: "published", location_privacy_mode: "hidden", status: "active" });
+    assert.deepEqual(await told(kept), []);
+  });
+
   it("nobody is told about it, and it opens no day at a place", async () => {
     const id = await waitingPost({ tripId });
     const told = () => db.query(`SELECT id FROM public.notifications WHERE user_id <> ${lit(author.id)}`);
