@@ -191,7 +191,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { requireTripMember, requireUser, sendError, type ApiErrorCode } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
-import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, whoIsPartOf, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { HOURS_WITHOUT_AN_END, pagedEventWindow, afterPlace, byStart, eventWindow, openPlace, sealPlace, SORT_WHAT_IS_FOUND, eastOf } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
+import { logger } from "../lib/logger.js"; import { onTripNow } from "../lib/tripRetainedRecordGuard.js"; import { readEventViewAccess, savedEventIds, whoIsPartOf, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { HOURS_WITHOUT_AN_END, pagedEventWindow, afterPlace, byStart, eventWindow, openPlace, sealPlace, SORT_WHAT_IS_FOUND, eastOf } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js"; import { readFlagState } from "../lib/capability/schemaCapability.js";  // census-trust §30: eventTrustGatesRun
@@ -4588,11 +4588,11 @@ async function isCircleMember(sc: any, circleId: string, userId: string): Promis
 async function isTripEventMember(sc: any, tripId: string, userId: string): Promise<boolean> {
   const { data, error } = await sc
     .from("trip_members")
-    .select("role, status")
+    .select("role, status, permissions")
     .eq("trip_id", tripId)
     .eq("user_id", userId)
     .maybeSingle();
-  if (error) throw new EventAccessUnavailableError("trip_members", error); if (!data) return false; // wave 5 (event reads): an unread membership was "not a member" (403)
+  if (error) throw new EventAccessUnavailableError("trip_members", error); if (!data || !onTripNow(data)) return false; // wave 5 (event reads): an unread membership was "not a member" (403)
   const row = data as { role: string; status?: string | null };
   const acceptedRoles = ["owner", "co_host", "member", "viewer"];
   if (!acceptedRoles.includes(row.role)) return false;

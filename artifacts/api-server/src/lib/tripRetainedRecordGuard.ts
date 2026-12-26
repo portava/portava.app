@@ -186,3 +186,12 @@ export function tripRetainedRecordWriteGuard() {
 export function isCurrentCrew(row: { role: string; status?: string | null; permissions?: unknown }): boolean {
   return isAcceptedMembership(row) && retainedAccessOf(row) !== "retained_record_only";
 }
+
+/**
+ * The same half of the rule for rows a query has already narrowed to accepted
+ * places: whether the person is on the trip now, and not only in its record.
+ * The row must carry `permissions`.
+ */
+export function onTripNow(row: { permissions?: unknown }): boolean {
+  return retainedAccessOf(row) !== "retained_record_only";
+}

@@ -338,14 +338,14 @@ export async function loadReachablePeople(
 
   const tripsQ = await db
     .from("trip_members")
-    .select("trip_id")
+    .select("trip_id, permissions")
     .eq("user_id", viewerId)
     .eq("status", "accepted")
     .limit(TRIP_SCAN_CAP);
   if (tripsQ.error) {
     return { ok: false, stage: "trips", message: tripsQ.error.message };
   }
-  const tripIds = [...new Set((tripsQ.data ?? []).map((r: any) => r.trip_id as string))].filter(
+  const tripIds = [...new Set((tripsQ.data ?? []).filter(onTripNow).map((r: any) => r.trip_id as string))].filter(
     Boolean,
   );
 
@@ -353,13 +353,13 @@ export async function loadReachablePeople(
   if (tripIds.length > 0) {
     const peersQ = await db
       .from("trip_members")
-      .select("user_id, trip_id")
+      .select("user_id, trip_id, permissions")
       .in("trip_id", tripIds)
       .eq("status", "accepted");
     if (peersQ.error) {
       return { ok: false, stage: "trip_peers", message: peersQ.error.message };
     }
-    for (const row of (peersQ.data ?? []) as any[]) {
+    for (const row of ((peersQ.data ?? []) as any[]).filter(onTripNow)) {
       const id = row.user_id as string;
       if (!id || id === viewerId) continue;
       tripPeerCount.set(id, (tripPeerCount.get(id) ?? 0) + 1);
@@ -653,4 +653,4 @@ export async function loadReachablePeople(
   };
 }
 
-import { confirmedCircleMembers } from "../../lib/circleConsent.js";
+import { confirmedCircleMembers } from "../../lib/circleConsent.js"; import { onTripNow } from "../../lib/tripRetainedRecordGuard.js";

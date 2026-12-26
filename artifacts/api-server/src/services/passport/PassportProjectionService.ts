@@ -513,7 +513,7 @@ function toViewerPermissions(p: InteractionPermissions): ViewerPermissions {
   };
 }
 
-/** Determine whether owner + viewer share a trip and whether the OWNER hosts it. */
+/** Whether owner + viewer are on a trip together now, and whether the OWNER hosts it. A place restored only as a record (onTripNow) does not count. */
 async function resolveSharedTripRole(
   sc: SupabaseClient,
   ownerId: string,
@@ -521,11 +521,11 @@ async function resolveSharedTripRole(
 ): Promise<{ sharedTrip: boolean; ownerIsTripHost: boolean }> {
   try {
     const [ownerTrips, viewerTrips] = await Promise.all([
-      sc.from("trip_members").select("trip_id, role").eq("user_id", ownerId).neq("role", "invited").eq("status", "accepted"),
-      sc.from("trip_members").select("trip_id").eq("user_id", viewerId).neq("role", "invited").eq("status", "accepted"),
+      sc.from("trip_members").select("trip_id, role, permissions").eq("user_id", ownerId).neq("role", "invited").eq("status", "accepted"),
+      sc.from("trip_members").select("trip_id, permissions").eq("user_id", viewerId).neq("role", "invited").eq("status", "accepted"),
     ]);
-    const viewerSet = new Set(((viewerTrips as any).data ?? []).map((r: any) => r.trip_id).filter(Boolean));
-    const shared = (((ownerTrips as any).data ?? []) as any[]).filter((r) => viewerSet.has(r.trip_id));
+    const viewerSet = new Set(((viewerTrips as any).data ?? []).filter(onTripNow).map((r: any) => r.trip_id).filter(Boolean));
+    const shared = (((ownerTrips as any).data ?? []) as any[]).filter((r) => onTripNow(r) && viewerSet.has(r.trip_id));
     if (shared.length === 0) return { sharedTrip: false, ownerIsTripHost: false };
     const sharedIds = shared.map((r) => r.trip_id);
     // Owner hosts when they own any shared trip.
@@ -2581,4 +2581,4 @@ export async function passportShowsMemory(
 }
 
 import { resolveProfileVisibility } from "../../lib/profileVisibility.js"; // at the tail, so that no line above moves
-import type { MemoryRow } from "./PassportPrivacyGuard.js";
+import type { MemoryRow } from "./PassportPrivacyGuard.js"; import { onTripNow } from "../../lib/tripRetainedRecordGuard.js";

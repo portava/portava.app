@@ -27,7 +27,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger as rootLogger } from './logger.js';
-import { isUuid } from './followDecisions.js'; import { readPairExclusion } from './exclusionSet.js'; // census-telegraph T220
+import { isUuid } from './followDecisions.js'; import { readPairExclusion } from './exclusionSet.js'; import { onTripNow } from './tripRetainedRecordGuard.js'; // census-telegraph T220
 
 const log = rootLogger.child({ lib: 'messagingPermissions' });
 
@@ -211,27 +211,26 @@ export async function canMessage(
     (async (): Promise<{ shared: boolean; degraded: boolean }> => {
       const { data: senderTrips, error: senderTripsErr } = await sc
         .from('trip_members')
-        .select('trip_id')
+        .select('trip_id, permissions')
         .eq('user_id', senderId)
         .in('role', ['owner', 'member']).eq('status', 'accepted')
         .limit(TRIP_SCAN_CAP);
       if (senderTripsErr) return { shared: false, degraded: true };
-      const ids = (senderTrips ?? []).map((m: any) => m.trip_id);
+      const ids = (senderTrips ?? []).filter(onTripNow).map((m: any) => m.trip_id);
       if (ids.length === 0) return { shared: false, degraded: false };
       const { data: shared, error: sharedErr } = await sc
         .from('trip_members')
-        .select('trip_id')
+        .select('trip_id, permissions')
         .eq('user_id', recipientId)
         .in('role', ['owner', 'member']).eq('status', 'accepted')
-        .in('trip_id', ids)
-        .limit(1)
-        .maybeSingle();
+        .in('trip_id', ids);
+      // all of them: the first one could be only the restored record of a trip
       if (sharedErr) return { shared: false, degraded: true };
       // A truncated trip list can only DROP a shared trip, i.e. withhold
       // permission the pair may be entitled to; it can never grant permission
       // they are not. Flagged as degraded rather than silently accepted,
       // because "not trip mates" would be asserted on partial evidence.
-      return { shared: Boolean(shared), degraded: ids.length >= TRIP_SCAN_CAP };
+      return { shared: (shared ?? []).some(onTripNow), degraded: (senderTrips ?? []).length >= TRIP_SCAN_CAP };
     })(),
 
     // Shared circle: sender is in recipient's circle OR recipient is in sender's circle.

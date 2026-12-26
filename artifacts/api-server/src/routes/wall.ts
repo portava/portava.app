@@ -35,7 +35,7 @@ import { orderLiveForYou } from "../services/roam/LiveForYou.js";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireUser, sendError } from "../lib/http.js";
-import { isFlagEnabled } from "../lib/featureFlags.js";
+import { isFlagEnabled } from "../lib/featureFlags.js"; import { isCurrentCrew } from "../lib/tripRetainedRecordGuard.js";
 import { discoveryPage, watchSlate, type WatchScope } from "../services/roam/WatchPage.js";
 import { ageForFailClosedFilter, resolveGateAge } from "../lib/gateAge.js";
 import { resolveViewer as resolveMediaViewer, type ViewerResolved } from "../services/media/MediaProjectionService.js";
@@ -282,7 +282,7 @@ export async function loadViewerContext(sc: any, viewerId: string): Promise<Wall
   try {
     const { data, error } = await sc
       .from("trip_members")
-      .select("trip_id, status, role")
+      .select("trip_id, status, role, permissions")
       .eq("user_id", viewerId);
     // Fail-closed and harmless: an empty viewerTripIds WITHHOLDS trip-only
     // posts. The viewer sees less than they are entitled to, never more, and
@@ -294,8 +294,8 @@ export async function loadViewerContext(sc: any, viewerId: string): Promise<Wall
       );
     }
     for (const r of (data as any[]) ?? []) {
-      const status = (r as any).status;
-      if (status == null || status === "accepted") ctx.viewerTripIds.add(String((r as any).trip_id));
+      // The trip's people now: an accepted place, not one restored only as a record.
+      if (isCurrentCrew(r)) ctx.viewerTripIds.add(String(r.trip_id));
     }
   } catch (err) {
     logger.warn({ err, viewerId }, "wall: trip membership read threw — trip-only posts withheld this request");

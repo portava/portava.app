@@ -471,7 +471,7 @@ describe("the file of a memory in the passport has the audience of the passport"
   const AUDIENCES: Record<string, Person[]> = {
     public: NOT_BLOCKED,
     circle_only: ["owner", "friend"],
-    trip_crew: ["owner", "onTrip", "onlyTheTripsRecord"], // the passport counts the record of a trip as the trip
+    trip_crew: ["owner", "onTrip"],
     private: ["owner"],
   };
   for (const [visibility, people] of Object.entries(AUDIENCES)) {

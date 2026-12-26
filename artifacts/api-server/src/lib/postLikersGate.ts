@@ -58,7 +58,7 @@
  * with the viewer (readBlockExclusions `among`, refusing 503 when unreadable).
  */
 import type { Request, Response } from "express";
-import { sendError, isAcceptedTripMember, TripAccessUnavailableError } from "./http.js";
+import { sendError, isLiveTripMember, TripAccessUnavailableError } from "./http.js";
 import { isBlockedBetween } from "./blockGuard.js";
 import { decidePostReadable, isPostPublished, needsFollowerCheck, needsTripMembershipCheck } from "./postVisibility.js";
 
@@ -166,10 +166,10 @@ export async function answerPostLikersRefusal(
   return false;
 }
 
-/** `isAcceptedTripMember`, with an unreadable membership as `null` rather than a thrown 503 (step 5). */
+/** `isLiveTripMember`, with an unreadable membership as `null` rather than a thrown 503 (step 5). */
 async function acceptedTripMember(sc: any, tripId: string, viewerId: string): Promise<boolean | null> {
   try {
-    return await isAcceptedTripMember(sc, tripId, viewerId);
+    return await isLiveTripMember(sc, tripId, viewerId);
   } catch (err) {
     if (err instanceof TripAccessUnavailableError) return null;
     throw err;

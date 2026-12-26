@@ -21,7 +21,7 @@ import {
   MAX_TAGS_PER_HOUR,
   checkHourlyTagLimit,
 } from './tagPolicy.js';
-import { readBlockExclusions, isExcluded } from '../../lib/exclusionSet.js'; import { withoutBlockedSeats } from '../../lib/circleSeat.js';
+import { readBlockExclusions, isExcluded } from '../../lib/exclusionSet.js'; import { withoutBlockedSeats } from '../../lib/circleSeat.js'; import { onTripNow } from '../../lib/tripRetainedRecordGuard.js';
 
 // ─── Regex ────────────────────────────────────────────────────────────────────
 
@@ -156,10 +156,10 @@ async function filterByContentVisibility(
       if (!tripId) return []; // No trip association — suppress
       const { data: memberRows } = await db
         .from('trip_members')
-        .select('user_id')
+        .select('user_id, permissions')
         .eq('trip_id', tripId).eq('status', 'accepted')
         .in('user_id', taggedIds);
-      const memberSet = new Set((memberRows ?? []).map((r: any) => r.user_id as string));
+      const memberSet = new Set((memberRows ?? []).filter(onTripNow).map((r: any) => r.user_id as string));
       return taggedIds.filter(id => memberSet.has(id));
     }
 

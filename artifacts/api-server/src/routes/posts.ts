@@ -15,7 +15,7 @@ import { decisionNeeded, leftAfterMeters, newPostMode, waitingColumns } from "..
 import {
   requireUser,
   sendError,
-  isAcceptedTripMember,
+  isAcceptedTripMember, isLiveTripMember, // a post is for the trip's people now, not for a restored record of an ended trip
   tripExists,
 } from "../lib/http";
 import {
@@ -689,7 +689,7 @@ router.post("/posts", async (req, res) => {
       // invited-but-not-accepted, declined, removed, or non-member all land here
       sendError(res, "not_member", "You must be an accepted member of this trip to post to it");
       return;
-    }
+    } if (await refuseRetainedTripWrite(res, client, tripId, user.id)) return; // the record of an ended trip takes no new post
   }
 
   // SERVER-OWNED location verification. Client verification flags are never
@@ -1594,7 +1594,7 @@ router.get("/trips/:tripId/posts", async (req, res) => {
     return;
   }
 
-  const accepted = await isAcceptedTripMember(client, tripId, user.id);
+  const accepted = await isLiveTripMember(client, tripId, user.id);
 
   // Non-members may only ever see public trip-attached posts; accepted members
   // additionally see trip_only. Nobody sees another user's private post.
@@ -1907,7 +1907,7 @@ router.get("/posts/:postId", async (req, res) => {
   // that a private post with this id exists, which is itself a disclosure to
   // someone who may only be guessing ids.
   const viewerIsTripMember = needsTripMembershipCheck(post, user.id)
-    ? await isAcceptedTripMember(client, post.trip_id, user.id)
+    ? await isLiveTripMember(client, post.trip_id, user.id)
     : false;
 
   // followers_only posts are readable by the author's followers. Resolve the
@@ -1940,7 +1940,7 @@ router.get("/posts/:postId", async (req, res) => {
   // Unlike reading their own post, sharing a trip-only post also requires
   // current trip membership for the author, as on the receipt route.
   const canEngage = post.visibility !== "private" && (post.visibility !== "trip_only"
-    || viewerIsTripMember || (isAuthor && !!post.trip_id && await isAcceptedTripMember(client, post.trip_id, user.id)));
+    || viewerIsTripMember || (isAuthor && !!post.trip_id && await isLiveTripMember(client, post.trip_id, user.id)));
   const sharing = postSharePolicy({ visibility: post.visibility, sharing_disabled, reposting_disabled }, isAuthor, canEngage && isPublished);
   if (shareCheck) {
     res.json({id:post.id, ...sharing});
@@ -2451,7 +2451,7 @@ async function checkEngagePermission(
     return false;
   }
   if (post.visibility === "trip_only") {
-    if (!post.trip_id || !(await isAcceptedTripMember(userClient, post.trip_id, userId))) {
+    if (!post.trip_id || !(await isLiveTripMember(userClient, post.trip_id, userId))) {
       sendError(res, "forbidden", "Only accepted trip members can engage with this post");
       return false;
     }
@@ -2824,7 +2824,7 @@ router.post("/posts/:postId/comments", async (req, res) => {
     }
     if (commentsSetting === "trip_crew") {
       const tripId = (post as any).trip_id as string | null;
-      if (!tripId || !(await isAcceptedTripMember(client, tripId, callerId))) {
+      if (!tripId || !(await isLiveTripMember(client, tripId, callerId))) {
         sendError(res, "comments_limited", "Only trip crew can comment on this post");
         return;
       }
@@ -3512,7 +3512,7 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
     }
     if (commentsSetting === "trip_crew") {
       const tripId = (post as any).trip_id as string | null;
-      if (!tripId || !(await isAcceptedTripMember(client, tripId, callerId))) { sendError(res, "comments_limited", "Only trip crew can comment on this post"); return; }
+      if (!tripId || !(await isLiveTripMember(client, tripId, callerId))) { sendError(res, "comments_limited", "Only trip crew can comment on this post"); return; }
     }
     if (commentsSetting === "verified") {
       const { data: profile, error: verifiedErr } = await sc.from("profiles").select("verified").eq("id", callerId).maybeSingle();
@@ -3742,7 +3742,7 @@ async function checkPostCommentsReadPermission(
   }
 
   const viewerIsTripMember = needsTripMembershipCheck(post, userId)
-    ? await isAcceptedTripMember(userClient, post.trip_id!, userId)
+    ? await isLiveTripMember(userClient, post.trip_id!, userId)
     : false;
   let viewerIsFollower = false;
   if (needsFollowerCheck(post, userId)) {
@@ -3839,7 +3839,7 @@ async function commentTypingEligible(sc: SupabaseClient, post: { author_id: stri
   }
   if (setting === 'trip_crew') {
     if (!post.trip_id) return false;
-    try { return await isAcceptedTripMember(sc, post.trip_id, userId); } catch { return null; }
+    try { return await isLiveTripMember(sc, post.trip_id, userId); } catch { return null; }
   }
   if (setting === 'verified') {
     const { data, error } = await sc.from('profiles').select('verified').eq('id', userId).maybeSingle();
@@ -3850,7 +3850,7 @@ async function commentTypingEligible(sc: SupabaseClient, post: { author_id: stri
 
 import { checkPostMentions, enrichPostSpans, savePostMentions, savedMentionReceipt, userTagText } from './postEntityMentions.js';
 
-import { isExactObjectPath } from "../lib/mediaUrl.js";
+import { isExactObjectPath } from "../lib/mediaUrl.js"; import { refuseRetainedTripWrite } from "../lib/tripRetainedRecordGuard.js";
 
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { choicesForRecommendations, keepRecommendations, liftLanguages, readUntilEnough, recommendedPost, removesNothing } from "../lib/recommendationChoices.js";

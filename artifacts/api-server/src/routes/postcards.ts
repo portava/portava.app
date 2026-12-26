@@ -301,7 +301,7 @@ async function createPostcard(req: Request, res: ExpressResponse) {
     if (!(await isAcceptedTripMember(sc, p.tripId, user.id))) {
       sendError(res, 'not_member', 'You must be an accepted member of this trip to post to it');
       return;
-    }
+    } if (await refuseRetainedTripWrite(res, sc, p.tripId, user.id)) return; // as POST /api/posts
   }
 
   // Column mapping: provider place refs go to location_place_id (same column
@@ -2038,5 +2038,5 @@ async function postcardRadius(sc: NonNullable<ReturnType<typeof getServiceClient
   const { data, error } = await sc.from('canonical_locations' as never).select('kind').eq('id', p.canonicalLocationId).maybeSingle();
   return leftAfterMeters(error ? 'city' : (data as { kind?: string } | null)?.kind, sensitivity); // unread: too long rather than too short
 }
-import { leftAfterMeters } from '../lib/delayedPosting.js';
+import { leftAfterMeters } from '../lib/delayedPosting.js'; import { refuseRetainedTripWrite } from '../lib/tripRetainedRecordGuard.js';
 import { sensitivityLevel } from '../lib/postSchemas.js';

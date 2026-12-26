@@ -12,7 +12,7 @@
  */
 import { Router } from 'express';
 import { createHash } from 'node:crypto';
-import { requireUser, sendError, isAcceptedTripMember } from '../lib/http.js';
+import { requireUser, sendError, isAcceptedTripMember, isLiveTripMember } from '../lib/http.js'; import { isCurrentCrew } from '../lib/tripRetainedRecordGuard.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { isBlockedBetween } from '../lib/blockGuard.js';
 import { asyncHandler } from '../lib/asyncHandler.js'; import { withoutBlockedMembers } from '../lib/circleMembers.js'; import { EventAccessUnavailableError, readEventViewAccess } from '../lib/eventViewAccess.js';
@@ -81,7 +81,7 @@ async function authorizePost(
     const tripId = (post as any).trip_id as string | null;
     if (!tripId) return null;
     // Use user-scoped client for RLS-based membership check
-    const isMember = await isAcceptedTripMember(sc, tripId, viewerId);
+    const isMember = await isLiveTripMember(sc, tripId, viewerId);
     if (!isMember) return null;
   }
 
@@ -210,16 +210,13 @@ async function authorizeEvent(
     if (!e.trip_id) return null;
     const { data: tripMem } = await sc
       .from('trip_members')
-      .select('role, status')
+      .select('role, status, permissions')
       .eq('trip_id', e.trip_id)
       .eq('user_id', viewerId)
       .maybeSingle();
-    if (!tripMem) return null;
-    const tm = tripMem as any;
-    const acceptedRoles = ['owner', 'co_host', 'member', 'viewer'];
-    if (!acceptedRoles.includes(tm.role)) return null;
-    if (tm.status != null && tm.status !== 'accepted') return null;
-    return e;
+    // The trip's people now, as on the event's own page (lib/eventViewAccess.ts):
+    // an accepted place, and not one that was only restored as a record.
+    return tripMem && isCurrentCrew(tripMem as any) ? e : null;
   }
 
   // invite_only / unknown: must have RSVP or role.
