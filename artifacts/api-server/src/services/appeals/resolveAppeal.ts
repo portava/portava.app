@@ -23,7 +23,7 @@ export interface ReversalApplied {
   ok: true;
   action: string;
   /** Absent means "the action name is the whole truth". */
-  restored?: true; /** This appeal's restoration had already happened (a replay): nothing new was written. */ replayed?: true; /** event: the hide was reversed but the event's STATE was KEPT (action `event_visibility_restored_state_kept`), and why — as its admin_restore row records it (wave 5). */ stateKept?: string;
+  restored?: true; /** This appeal's restoration had already happened (a replay): nothing new was written. */ replayed?: true; /** event: the hide was reversed but the event's STATE was KEPT (action `event_visibility_restored_state_kept`), and why — as its admin_restore row records it (wave 5). */ stateKept?: string; /** trust event: the limit that came with it still stood, and is gone now. */ limitLifted?: true;
 }
 
 /**
@@ -164,10 +164,10 @@ export function classifyTripMembershipRestoration(
 }
 
 /**
- * The event twin. Removal DELETEs the RSVP row, so an absent row means the
- * restoration is owed — and re-creating it is an INSERT whose capacity and
- * waitlist meaning is a product decision, not one this code may take.
- * No command has been named for it, hence `requiredCommand: null`.
+ * The event twin. Removal DELETEs the RSVP row, so an absent row is owed, and
+ * re-creating it is an INSERT whose capacity and waitlist meaning is a product
+ * decision, not one this code may take (no command is named: `requiredCommand: null`).
+ * A row that is present, whatever it answers, owes nothing (owner ruling 2026-12-25).
  */
 export function classifyEventMembershipRestoration(
   rsvpRow: { status?: string | null } | null | undefined,
@@ -219,24 +219,24 @@ async function reverseDecision( // resolveAppeal, at the foot, says when there w
     // ── Content restoration ─────────────────────────────────────────────────
 
     case "post": {
-      const { data, error } = await sc
-        .from("posts")
-        .update({ deleted_at: null, updated_at: new Date().toISOString() })
-        .eq("id", target_id)
-        // author_id, not user_id: `posts` has no user_id column (see the
-        // canonical POST_COLUMNS list in routes/posts.ts). The old filter made
-        // every post-appeal restore fail with an undefined-column error, which
-        // this function then reported as a silent "noop" — the appeal resolved
-        // while the post stayed deleted. The sibling memory case already uses
-        // that table's own owner_id, so the per-table naming was known.
-        .eq("author_id", appellant_id)
-        .select("id");
-      if (error) return { ok: false, action: "noop", reason: `post restore failed: ${error.message}` };
-      // Zero matched rows resolves as `error: null`, so the ownership filter
-      // above fails SILENTLY: the post is someone else's, or gone. The old code
-      // read only `error` and answered "post_restored" either way.
-      if (affectedRows(data) === 0) return matchedNothing(appeal, "post restore");
-      return { ok: true, action: "post_restored" };
+      // A post is away as `hidden` or `deleted`, and its author's own "Archive"
+      // and "Delete" write the same words. So the record of the decision is read:
+      // without one the author took the post away, and no approval shows it to
+      // others again.
+      //
+      //   - hide-content writes the status alone, and one record with it.
+      //   - remove_reported_content (4004) writes `deleted_at` and its receipt in
+      //     one moment. Another moment is the author's own.
+      //
+      // The write asks for the post as it was read: one that its author deletes
+      // meanwhile stays deleted. One that was archived before a moderator removed
+      // it goes back into the archive.
+      //
+      // A write that matches no row is no error: the rows it touched are read.
+      //
+      // `status` as well as `deleted_at` is given back: no reader shows a post that
+      // is not active, so with `deleted_at` alone "the post is back" was not true.
+      return restorePost(sc, appeal); // at the foot
     }
 
     case "memory": {
@@ -293,7 +293,7 @@ async function reverseDecision( // resolveAppeal, at the foot, says when there w
         sourceId:   target_id,
       }).catch(() => {});
 
-      await undoDismissedEvent(sc, { userId: appellant_id, eventId: target_id, by: appeal.moderator_id ?? null }); return { ok: true, action: "trust_event_dismissed" }; // its limit goes, and the score is worked out again
+      const limitLifted = await undoDismissedEvent(sc, { userId: appellant_id, eventId: target_id, by: appeal.moderator_id ?? null }); return { ok: true, action: "trust_event_dismissed", ...(limitLifted ? { limitLifted: true as const } : {}) }; // its limit goes, and the score is worked out again
     }
 
     // ── No-show reversal ────────────────────────────────────────────────────
@@ -319,28 +319,28 @@ async function reverseDecision( // resolveAppeal, at the foot, says when there w
     // ── Membership restoration ──────────────────────────────────────────────
 
     case "event_membership": {
-      // The EXACT twin of the trip_membership defect below: removing an
-      // attendee DELETES the RSVP row (routes/events.ts host-removal, leave and
-      // cancel paths all `.from("event_rsvps").delete()`), so this UPDATE
-      // matches zero rows in precisely the case the appeal is about — and zero
-      // matched rows resolves as `error: null`, which the old code reported as
-      // "event_membership_restored".
-      const { data, error } = await sc
+      // Removing an attendee DELETES the RSVP row (routes/events.ts: removal
+      // and ban by the host, leave and cancel), so an absent row is the case
+      // the appeal is about. Re-creating it is an INSERT, and what an insert
+      // means here (does event capacity still apply, does the appellant land on
+      // the waitlist, does a closed event reopen for them) is a product decision
+      // this function must not make on a moderator's behalf: it is DEFERRED.
+      //
+      // A row that is there counts as the person's own answer and stays as it is
+      // (owner ruling 2026-12-25): "going" could overrule their "maybe" or "can't
+      // go" and the event's capacity. NO write runs and nothing is owed, also where
+      // a host changed the answer instead of removing it (events.ts, attendee
+      // status). The same classifier builds the operator queue, so both agree.
+      const { data: rsvpRow, error } = await sc
         .from("event_rsvps")
-        .update({ status: "attending", updated_at: new Date().toISOString() })
+        .select("status")
         .eq("event_id", target_id)
         .eq("user_id", appellant_id)
-        .select("event_id, user_id, status");
-      if (error) return { ok: false, action: "noop", reason: `event rsvp restore failed: ${error.message}` };
-      if (affectedRows(data) === 0) {
-        // No RSVP row: re-creating one is an INSERT, and what an insert means
-        // here — does event capacity still apply, does the appellant land on
-        // the waitlist, does a closed event reopen for them — is a product
-        // decision this function must not make on a moderator's behalf.
-        const owed = classifyEventMembershipRestoration(null) as RestorationOwed;
-        return deferRestoration(appeal, owed.reason);
-      }
-      return { ok: true, action: "event_membership_restored" };
+        .maybeSingle();
+      if (error) return { ok: false, action: "noop", reason: `event rsvp read failed: ${error.message}` };
+      const classified = classifyEventMembershipRestoration(rsvpRow);
+      if (classified.owed) return deferRestoration(appeal, classified.reason);
+      return { ok: true, action: "event_membership_already_present" };
     }
 
     case "trip_membership": {
@@ -712,14 +712,14 @@ function placeEnded(status: string | null | undefined): RestorationOwed {
 export const NOTHING_TAKEN_BACK: Readonly<Partial<Record<string, string>>> = {
   account_warning_acknowledged: "The approval does not remove the warning by itself: a moderator has to do that by hand.",
   trip_membership_already_present: "You are on the trip, so there was nothing to restore.",
+  event_membership_already_present: "You still have your RSVP for this event, and your answer was not changed.",
   event_not_withheld: "No decision of a moderator is holding your event back, so there was nothing to restore.",
+  trip_not_changed: "Nothing on the trip was changed. If it was hidden, you can choose who sees it when you edit the trip.", // hiding a trip writes its visibility, which no approval gives back
   decision_not_in_force: "The decision is not in force, so nothing more had to be undone.", // true as well when an earlier attempt of this approval undid it
 };
-const NOT_IN_FORCE: ReversalApplied = { ok: true, action: "decision_not_in_force" };
-
+const NOT_IN_FORCE: ReversalApplied = { ok: true, action: "decision_not_in_force" }, TRIP_NOT_CHANGED: ReversalApplied = { ok: true, action: "trip_not_changed" };
 /** The decisions that are taken back by an UPDATE. It matches a row that was never taken away as well, so the row is read first. */
 const IN_FORCE: Readonly<Partial<Record<string, { read: (sc: any, id: string, person: string) => any; when: (row: any) => boolean }>>> = {
-  post:              { read: (sc, id, person) => sc.from("posts").select("deleted_at").eq("id", id).eq("author_id", person), when: (r) => r.deleted_at != null },
   highlight:         { read: (sc, id, person) => sc.from("highlights").select("deleted_at").eq("id", id).eq("owner_id", person), when: (r) => r.deleted_at != null },
   memory:            { read: (sc, id, person) => sc.from("memories").select("state").eq("id", id).eq("owner_id", person), when: (r) => r.state !== "published" },
   review:            { read: (sc, id, person) => sc.from("reviews").select("state").eq("id", id).eq("reviewer_id", person), when: (r) => r.state !== "published" },
@@ -738,8 +738,8 @@ export async function resolveAppeal(sc: any, appeal: Appeal): Promise<ReversalRe
   const { data, error } = await decision.read(sc, appeal.target_id, appeal.appellant_id).maybeSingle();
   if (error) return { ok: false, action: "noop", reason: `whether the decision is in force could not be read: ${error.message}` };
   const inForce = data == null || decision.when(data); // no row: the reversal refuses it
-  const result = await reverseDecision(sc, appeal);
-  return inForce || !result.ok || (result as ReversalApplied).replayed ? result : NOT_IN_FORCE;
+  const result = await reverseDecision(sc, appeal), { replayed, limitLifted } = result as ReversalApplied; // a dismissed event can still have its limit: then the approval did take something back
+  return inForce || !result.ok || replayed || limitLifted ? result : appeal.target_type === "trip" ? TRIP_NOT_CHANGED : NOT_IN_FORCE;
 }
 
 // ── event: owed while something withholds it ─────────────────────────────────
@@ -777,3 +777,38 @@ async function decidedAgainSince(sc: any, appeal: Appeal): Promise<ReversalResul
 }
 
 import { classifyEventRestoration, laterDecisionOn, readEventRecords, thatStands, type LaterDecision } from "./eventRestoration.js";
+
+// ── post: back only from what a moderator did ────────────────────────────────
+
+/** Why it reads the record of the decision first: see `case "post"`. */
+async function restorePost(sc: any, appeal: Appeal): Promise<ReversalResult> {
+  const { appellant_id, target_id } = appeal;
+  // author_id, not user_id: `posts` has no user_id column (routes/posts.ts POST_COLUMNS).
+  const { data: post, error } = await sc.from("posts").select("status, deleted_at").eq("id", target_id).eq("author_id", appellant_id).maybeSingle();
+  if (error) return { ok: false, action: "noop", reason: `post restore failed: ${error.message}` };
+  if (!post) return matchedNothing(appeal, "post restore");
+  const deleted = post.deleted_at != null;
+  if (!deleted && post.status !== "hidden") return NOT_IN_FORCE;
+
+  const { data: actions, error: unread } = await sc.from("moderation_actions").select("metadata, created_at")
+    .eq("target_user_id", appellant_id).eq("action_type", "content_removed").order("created_at", { ascending: false }).limit(1000);
+  if (unread) return { ok: false, action: "noop", reason: `post restore failed: ${unread.message}` };
+  const records = ((actions ?? []) as any[]).filter((r) => r.metadata?.target_type === "post" && r.metadata?.target_id === target_id && r.metadata.target !== "post"); // `target`: the media review's record
+  const removal = records.find((r) => r.metadata.command === REMOVAL_COMMAND && Date.parse(r.created_at) === Date.parse(post.deleted_at));
+  const hidden = records.some((r) => r.metadata.command !== REMOVAL_COMMAND);
+  if (deleted ? !removal : !hidden) return NOT_IN_FORCE;
+
+  // Archived by its author before a moderator removed it: it goes back into the archive.
+  const status = removal?.metadata.previous_status === "hidden" && !hidden ? "hidden" : "active";
+  const asRead = sc.from("posts").update({ deleted_at: null, status, updated_at: new Date().toISOString() })
+    .eq("id", target_id).eq("author_id", appellant_id).eq("status", post.status);
+  const { data, error: unwritten } = await (deleted ? asRead.eq("deleted_at", post.deleted_at) : asRead.is("deleted_at", null)).select("id");
+  if (unwritten) return { ok: false, action: "noop", reason: `post restore failed: ${unwritten.message}` };
+  if (affectedRows(data) === 0) return matchedNothing(appeal, "post restore"); // a write that matched nothing is no error
+  await syncPostPlace(sc, target_id); // the place only this post had added comes back with it
+  return { ok: true, action: "post_restored" };
+}
+/** The audited removal of reported content (migration 4004). */
+const REMOVAL_COMMAND = "REMOVE_REPORTED_CONTENT_V1";
+
+import { syncPostPlace } from "../../lib/places/postPlace.js";

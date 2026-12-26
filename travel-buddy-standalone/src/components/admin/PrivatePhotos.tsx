@@ -1,6 +1,7 @@
 /**
- * Private photos that came with a report or an appeal, for an administrator. They are loaded only when asked for: their
- * address lives for a minute, and every look is noted on the server. Nothing of them is kept on the device.
+ * Private photos that came with a report or an appeal, or stand in a reported review, for an administrator. They are
+ * loaded only when asked for: their address lives for a minute, and every look is noted on the server. Nothing of them is
+ * kept on the device.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -12,14 +13,14 @@ export interface PrivatePhotosProps {
   id: string;
   /** Null: only opening them tells how many there are. */
   count: number | null;
-  /** What they came with. */
-  of: 'report' | 'appeal' | 'appealed';
+  /** What they came with. A row can show those of a report and of the review it is about, so every button says which. */
+  of: 'report' | 'appeal' | 'appealed' | 'review';
   /** What it is called, where that is not `of`: the review or post that an appeal is about. */
   noun?: string;
   load: (id: string, context: OwnedApiContext) => Promise<ReportPhoto[]>;
 }
 
-const SENDER = { report: 'reporter', appeal: 'appellant', appealed: 'appellant' } as const;
+const SENDER = { report: 'reporter', appeal: 'appellant', appealed: 'appellant', review: 'author' } as const;
 const notShown = (state: Exclude<ReportPhoto['state'], 'ok'>, of: PrivatePhotosProps['of']): string => ({
   gone: 'This photo no longer exists.',
   unavailable: 'This photo could not be read right now. Try again.',
@@ -47,7 +48,7 @@ export function PrivatePhotos({ id, count, of, noun = of, load: read }: PrivateP
     setPhotos(loaded);
     setFailed(!loaded);
   };
-  const what = count === 1 ? 'photo' : count === null ? 'photos' : `${count} photos`;
+  const label = `${photos ? 'Hide' : 'Show'} ${count === 1 ? 'photo' : count === null ? 'photos' : `${count} photos`} of this ${noun}`;
 
   return (
     <View style={s.box}>
@@ -67,10 +68,10 @@ export function PrivatePhotos({ id, count, of, noun = of, load: read }: PrivateP
         onPress={() => { if (photos) setPhotos(null); else void load(); }}
         accessibilityRole="button"
         aria-busy={busy}
-        accessibilityLabel={photos ? `Hide ${what}` : `Show ${what} of this ${noun}`}
+        accessibilityLabel={label}
         testID={`${of}-photos-${id}`}
       >
-        {busy ? <ActivityIndicator size="small" color="#1D4ED8" /> : <Text style={s.buttonText}>{photos ? `Hide ${what}` : `Show ${what}`}</Text>}
+        {busy ? <ActivityIndicator size="small" color="#1D4ED8" /> : <Text style={s.buttonText}>{label}</Text>}
       </Pressable>
     </View>
   );

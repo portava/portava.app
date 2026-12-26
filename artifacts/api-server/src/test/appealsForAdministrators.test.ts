@@ -93,6 +93,7 @@ describe("the queue says what an appeal is about", () => {
   const cases: Array<[kind: string, table: string, row: Row, about: object]> = [
     ["review", "reviews", review(), ok({ text: "The boat was late.", rating: 2, status: "hidden", photos: 2 })],
     ["post", "posts", { author_id: ALICE, content: "Sunrise", deleted_at: "2026-12-20T00:00:00Z", media_count: 3 }, ok({ text: "Sunrise", status: "removed", photos: 3 })],
+    ["post", "posts", { author_id: ALICE, content: "Sunrise", status: "hidden", deleted_at: null, media_count: 3 }, ok({ text: "Sunrise", status: "hidden", photos: 3 })],
     ["memory", "memories", { owner_id: ALICE, title: "Hoi An", caption: "Lanterns", state: "removed" }, ok({ title: "Hoi An", text: "Lanterns", status: "removed", photos: null })],
     ["highlight", "highlights", { owner_id: ALICE, caption: "Surf", deleted_at: null, media_type: "image" }, ok({ text: "Surf", status: "visible", photos: 1 })],
     ["event", "events", { host_id: ALICE, title: "Beach walk", state: "cancelled" }, ok({ title: "Beach walk", status: "cancelled" })],
@@ -139,6 +140,16 @@ describe("the queue says what an appeal is about", () => {
     assert.deepEqual(body.appeals[0].about, { state: "not_theirs" });
     assert.ok(!raw.includes("Private") && !raw.includes("Only for me"));
     assert.deepEqual([(await photos()).body, signed], [{ photos: [] }, []]);
+  });
+
+  it("the restorations that are still owed name the person and the trip", async () => {
+    tables.appeals = [appeal(1, { target_type: "trip_membership", state: "approved" })];
+    tables.trips = [{ id: TARGET, owner_id: BOB, title: "Vietnam", status: "planning" }];
+    tables.trip_members = [];
+    install();
+    const { status, body } = await call("GET", "/appeals/restorations/pending");
+    assert.deepEqual([status, strict.deadColumnErrors], [200, []]);
+    assert.deepEqual(body.pending.map((p: any) => [p.appealId, p.appellant, p.about.title]), [[appealId(1), { handle: "alice", displayName: "ALICE" }, "Vietnam"]]);
   });
 });
 
@@ -246,7 +257,7 @@ describe("what is not for this administrator", () => {
     tables.trips = [{ id: TARGET, owner_id: BOB, title: "Vietnam", status: "planning" }];
     tables.trip_members = [];
     install();
-    const closed = async (as: string) => (await queue(as)).body.appeals.map((a: any) => a.closed);
+    const closed = async (as: string) => (await call("GET", "/appeals/restorations/pending", as)).body.pending.map((p: any) => p.closed);
     assert.deepEqual([await closed(ADMIN), await closed(COLLEAGUE)], [["own_appeal"], [null]]);
     const retry = (as: string) => call("POST", `/appeals/${appealId(1)}/restoration/retry`, as);
     assert.equal((await retry(ADMIN)).body.error, "own_appeal");

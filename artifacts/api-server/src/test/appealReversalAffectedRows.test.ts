@@ -24,7 +24,7 @@
  * DELETES the row rather than flagging it, so no UPDATE can ever restore it:
  * `event_membership` (event_rsvps) and `trip_membership` (trip_members) report
  * `restore_requires_policy` with `restored: false` instead of inventing an
- * INSERT — see appealTripMembershipRestore.test.ts for the trip half.
+ * INSERT — see appealTripMembershipRestore.test.ts for the trip half. An RSVP that is there is left as it is.
  *
  * THE FAKE
  * ========
@@ -40,7 +40,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { resolveAppeal, isDeferred } from "../services/appeals/resolveAppeal.js";
+import { resolveAppeal, isDeferred } from "../services/appeals/resolveAppeal.js"; import { RSVP_ANSWERS } from "./helpers/eventRsvpAnswers.js";
 
 const OWNER = "aaaaaaaa-0000-0000-0000-000000000001";
 const OTHER = "bbbbbbbb-0000-0000-0000-000000000002";
@@ -109,9 +109,9 @@ const CONTENT_CASES: Array<{
 }> = [
   {
     targetType: "post", table: "posts", ownerCol: "author_id",
-    row: { id: TARGET, deleted_at: "2026-01-01T00:00:00Z" },
+    row: { id: TARGET, status: "deleted", deleted_at: "2026-01-01T00:00:00Z" }, extra: { moderation_actions: [{ target_user_id: OWNER, action_type: "content_removed", created_at: "2026-01-01T00:00:00Z", metadata: { command: "REMOVE_REPORTED_CONTENT_V1", target_type: "post", target_id: TARGET } }] },
     restoredAction: "post_restored",
-    assertRestored: (r) => assert.equal(r.deleted_at, null),
+    assertRestored: (r) => assert.deepEqual([r.status, r.deleted_at], ["active", null]),
   },
   {
     targetType: "memory", table: "memories", ownerCol: "owner_id",
@@ -236,13 +236,32 @@ describe("resolveAppeal event_membership — the RSVP row is DELETED on removal"
     assert.equal(s.writes.filter((w) => w.verb === "insert").length, 0);
   });
 
-  it("an RSVP that is merely flagged is genuinely restored to attending", async () => {
-    const s = makeClient({ event_rsvps: [{ event_id: TARGET, user_id: OWNER, status: "removed" }] });
+  const rsvp = (over: Row = {}): Row => ({ event_id: TARGET, user_id: OWNER, status: "maybe", updated_at: "2026-01-01T00:00:00Z", ...over });
+
+  for (const status of RSVP_ANSWERS) {
+    it(`an RSVP that is there ('${status}') stays as it is: nothing is written, nothing is owed, and no restore is claimed`, async () => {
+      const s = makeClient({ event_rsvps: [rsvp({ status })] });
+      const r = await resolveAppeal(s.client, appealOf("event_membership"));
+      assert.deepEqual(r, { ok: true, action: "event_membership_already_present" });
+      assert.deepEqual(s.tables.event_rsvps, [rsvp({ status })]);
+      assert.deepEqual(s.writes, []);
+    });
+  }
+
+  it("the RSVP of somebody else, or for another event, is not this person's: the restoration is still owed", async () => {
+    const others = [rsvp({ user_id: OTHER }), rsvp({ event_id: "dddddddd-0000-0000-0000-000000000005" })];
+    const s = makeClient({ event_rsvps: structuredClone(others) });
     const r = await resolveAppeal(s.client, appealOf("event_membership"));
-    assert.equal(r.ok, true);
-    assert.equal(r.action, "event_membership_restored");
-    assert.equal(isDeferred(r), false);
-    assert.equal(s.tables.event_rsvps[0].status, "attending");
+    assert.deepEqual([r.action, isDeferred(r)], ["restore_requires_policy", true]);
+    assert.deepEqual([s.tables.event_rsvps, s.writes], [others, []]);
+  });
+
+  it("an RSVP that cannot be read is not taken for one that is gone, nor for one that is there", async () => {
+    const s = makeClient({ event_rsvps: [rsvp()] }), { from } = s.client;
+    s.client.from = (table: string) => Object.assign(from(table), { maybeSingle: async () => ({ data: null, error: { message: "connection terminated" } }) });
+    const r = await resolveAppeal(s.client, appealOf("event_membership"));
+    assert.deepEqual(r, { ok: false, action: "noop", reason: "event rsvp read failed: connection terminated" });
+    assert.deepEqual(s.writes, []);
   });
 });
 

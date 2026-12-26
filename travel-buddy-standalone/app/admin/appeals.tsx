@@ -5,9 +5,8 @@
  *   - An approval is not a restoration. What the server could not give back is said on the row and stays under
  *     "Restoration owed", with another attempt where the server has one. An event that nothing can restore is closed with
  *     a record of what the administrator found, which stays with the staff.
- *   - The note goes to the person who appealed. The page says so beside the field. Nobody is denied without one.
- *   - Nobody takes a step of an appeal of their own, or of one about a booking or a hosting restriction of their own
- *     (owner, 2026-12-25). The server refuses it; the page says beforehand who has to do it.
+ *   - The note goes to the person who appealed. The page says so beside the field. A denial needs one.
+ *   - Nobody decides an appeal of their own, or one about a booking or a hosting restriction of their own (the server refuses it).
  */
 import React from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
@@ -35,18 +34,25 @@ const GIVES_BACK: Readonly<Record<string, string>> = {
   post: 'The post is visible again.',
   memory: 'The memory is visible again.',
   highlight: 'The highlight is visible again.',
-  event: 'The event goes back to how it was before it was moderated. What a moderator decided after the appeal stays.',
-  trip: 'The trip goes back to planning.',
-  event_membership: 'They are on the event again, if their answer is still there. If not, the place stays owed.',
+  event: 'The event goes back to how it was before the decision. A decision that a moderator made after the appeal stands.',
+  trip: 'The trip goes back to planning. If a moderator hid it, its organizer can choose again who sees it.',
+  event_membership: 'An RSVP that is still there stays as it is. One that is gone has to be restored by hand.',
   trip_membership: 'They get their place on the trip back. If the crew is full, the place stays owed.',
   review: 'The review is published again.',
   trust_score_event: 'The entry no longer counts against their trust.',
   no_show: 'The no-show is taken back.',
   trust_restriction: 'The restriction ends now.',
-  account_warning: 'Nothing is taken back by itself. A warning has to be removed by hand.',
+  account_warning: 'Nothing else happens by itself. A warning has to be taken back by hand.',
 };
-const FINAL = 'This cannot be changed afterwards.';
-const NOTE_IS_SENT = { approved: 'A note is optional. It is sent to the person who appealed, word for word.', denied: 'Say why. Your note is sent to the person who appealed, word for word.' } as const;
+const effectOf = (decision: 'approved' | 'denied', targetType: string) => (decision === 'denied' ? 'The decision stays as it was.' : GIVES_BACK[targetType] ?? 'What was taken away is given back, where the app can do that.');
+const NOTE_IS_SENT = { approved: 'A note is optional.', denied: 'Say why.' } as const;
+/** Why this administrator does not decide it (lib/appealSubject.ts on the server). */
+const CLOSED: Readonly<Record<string, string>> = {
+  own_appeal: 'This is an appeal of your own. Another administrator has to decide it.',
+  own_booking: 'This is about a booking of your own. Another administrator has to decide it.',
+  own_buddy_profile: 'This is about your own Buddy profile. Another administrator has to decide it.',
+};
+const closedBecause = (why: string) => CLOSED[why] ?? 'Another administrator has to decide this appeal.';
 const OWED = 'Approved appeals about an event, a place on a trip or a place at an event that has not been restored. An event also leaves this list when an administrator has recorded that nothing can be restored. Other kinds are not listed here.';
 /** What an administrator found, where nothing can be restored. It is no note to the person. */
 const CLOSING = {
@@ -55,19 +61,14 @@ const CLOSING = {
 } as const;
 const emptyWords = (filter: AppealFilter) => (filter === 'all' ? 'No appeals.' : filter === 'restoration_owed' ? 'No event, place on a trip or place at an event is owed.'
   : `No appeals are ${inWords(filter).toLowerCase()}.`);
-/** What an administrator can press on a row. One who is a person of the case can press nothing. */
-function stepsOf({ status, closed, outcome }: QueuedAppeal) {
-  if (closed || outcome?.is === 'own') return { next: [], retry: false, close: false };
-  return { next: NEXT[status], retry: outcome?.is === 'not_restored' || (outcome?.is === 'owed' && outcome.retry), close: outcome?.is === 'owed' && outcome.close };
-}
-/** `closed` of the server (lib/appealSubject.ts there), where somebody still has to do something. */
-const CLOSED: Readonly<Record<string, string>> = {
-  own_appeal: 'This is an appeal of your own.', own_booking: 'This is about a booking of your own.', own_buddy_profile: 'This is about your own Buddy profile.',
-};
-function leftToAColleague({ status, closed, outcome }: QueuedAppeal): string | null {
-  if (!closed || outcome?.is === 'own' || (NEXT[status].length === 0 && outcome?.is !== 'owed')) return null;
-  return [CLOSED[closed], `Another administrator has to ${outcome?.is === 'owed' ? 'see to it' : 'decide it'}.`].filter(Boolean).join(' ');
-}
+/** An administrator who is a person of the case decides nothing about it. */
+const nextOf = ({ status, outcome, closed }: QueuedAppeal) => (closed || outcome?.is === 'own' ? [] : NEXT[status]);
+const canRetry = ({ outcome, closed }: QueuedAppeal) => !closed && (outcome?.is === 'not_restored' || (outcome?.is === 'owed' && outcome.retry));
+const canClose = ({ outcome, closed }: QueuedAppeal) => !closed && outcome?.is === 'owed' && outcome.close;
+/** A decision is still to come, or something is still owed, and it is not for this administrator. */
+const closedWords = ({ status, outcome, closed }: QueuedAppeal) => (closed && outcome?.is !== 'own' && (NEXT[status].length > 0 || outcome?.is === 'owed') ? closedBecause(closed) : null);
+/** How the thing stood was read before the decision. Once something is given back, that no longer holds. */
+const aboutNow = ({ about, outcome }: QueuedAppeal) => (about.state === 'ok' && outcome?.is === 'done' ? { ...about, status: null } : about);
 const inWords = (code: string) => { const words = code.replace(/_/g, ' '); return words.charAt(0).toUpperCase() + words.slice(1); };
 const who = ({ appellant: { displayName, handle } }: QueuedAppeal) => [displayName, handle && `@${handle}`].filter(Boolean).join(' · ') || 'Account without a profile';
 
@@ -108,33 +109,34 @@ function AppealQueue({ operator }: ReportQueueProps) {
             contentContainerStyle={a.body}
             ListEmptyComponent={<AdminEmpty message={emptyWords(statusFilter)} testID="appeals-empty" />}
             ListFooterComponent={<ServiceReviews />}
-            renderItem={({ item: appeal }) => { const steps = stepsOf(appeal), colleague = leftToAColleague(appeal); return (
+            renderItem={({ item: appeal }) => (
               <View style={a.card} testID={`appeal-${appeal.id}`}>
                 <Text style={a.cardTitle}>{inWords(appeal.targetType)}</Text>
                 <Text style={a.meta}>{who(appeal)} · {new Date(appeal.createdAt).toLocaleDateString()} · {inWords(appeal.status)}</Text>
                 <Text style={s.reason}>{appeal.reason}</Text>
                 {appeal.resolutionNote ? <Text style={a.meta}>Moderator note: {appeal.resolutionNote}</Text> : null}
                 <Text style={a.label}>What it is about</Text>
-                <AppealSubject id={appeal.id} targetType={appeal.targetType} about={appeal.about} />
+                <AppealSubject id={appeal.id} targetType={appeal.targetType} about={aboutNow(appeal)} />
                 <Text style={a.label}>Evidence</Text>
                 <AppealEvidence appeal={appeal} />
                 <AppealOutcomeNote appeal={appeal} />
-                {colleague ? <Text style={a.formError}>{colleague}</Text> : null}
-                {appeal.status === 'under_review' && !colleague && appeal.moderatorId && appeal.moderatorId !== operator.ownerId ? <Text style={a.meta}>Another administrator has taken it.</Text> : null}
+                {closedWords(appeal) ? <Text style={a.formError}>{closedWords(appeal)}</Text> : null}
+                {!appeal.closed && appeal.status === 'under_review' && appeal.moderatorId && appeal.moderatorId !== operator.ownerId
+                  ? <Text style={a.meta}>Another administrator has taken it.</Text> : null}
                 {actioningId === appeal.id ? <ActivityIndicator style={s.busy} accessibilityLabel="Waiting for the server" testID={`appeal-busy-${appeal.id}`} /> : (
                   <View style={a.row}>
-                    {steps.next.map((decision) => (
+                    {nextOf(appeal).map((decision) => (
                       <AdminButton key={decision} label={LABEL[decision]} tone={decision === 'denied' ? 'danger' : 'primary'} disabled={actioningId !== null}
                         onPress={() => press(appeal, decision)} testID={`appeal-${decision}-${appeal.id}`} />
                     ))}
-                    {steps.retry ? <AdminButton label={appeal.targetType === 'event' ? 'Restore the event' : 'Try the restoration again'} disabled={actioningId !== null}
+                    {canRetry(appeal) ? <AdminButton label={appeal.targetType === 'event' ? 'Restore the event' : 'Try the restoration again'} disabled={actioningId !== null}
                       testID={`appeal-retry-${appeal.id}`} onPress={() => { void decide(appeal, (context) => retryRestoration(appeal, context)); }} /> : null}
-                    {steps.close ? <AdminButton label={CLOSING.button} disabled={actioningId !== null} testID={`appeal-close-${appeal.id}`}
+                    {canClose(appeal) ? <AdminButton label={CLOSING.button} disabled={actioningId !== null} testID={`appeal-close-${appeal.id}`}
                       onPress={() => ask(appeal, 'closed')} /> : null}
                   </View>
                 )}
               </View>
-            ); }}
+            )}
           />
         )}
       {prompt ? <Prompt decision={prompt.decision} targetType={prompt.report.targetType} onCancel={cancelPrompt} onSubmit={(words) => {
@@ -149,9 +151,8 @@ function Prompt({ decision, targetType, ...answer }: { decision: 'approved' | 'd
   if (decision === 'closed') {
     return <ReasonPromptModal visible title={CLOSING.title} message={CLOSING.message} placeholder={CLOSING.field} confirmLabel={CLOSING.confirm} maxLength={APPEAL_NOTE_MAX} {...answer} />;
   }
-  const effect = decision === 'denied' ? 'The decision stays as it was.' : GIVES_BACK[targetType] ?? 'What was taken away is given back, where the app can do that.';
   return (
-    <ReasonPromptModal visible title={`${LABEL[decision]} this appeal`} message={`${effect} ${FINAL} ${NOTE_IS_SENT[decision]}`}
+    <ReasonPromptModal visible title={`${LABEL[decision]} this appeal`} message={`${effectOf(decision, targetType)} This cannot be changed afterwards. ${NOTE_IS_SENT[decision]} It is sent to the person who appealed, word for word.`}
       placeholder="Note to the person who appealed" confirmLabel={`${LABEL[decision]} the appeal`} requireValue={decision === 'denied'} maxLength={APPEAL_NOTE_MAX}
       destructive={decision === 'denied'} {...answer} />
   );

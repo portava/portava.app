@@ -1,6 +1,5 @@
 /**
- * The appeals page of the administrators: every appeal with what it is about, what was given as evidence, in both forms, and
- * the answer to it.
+ * The appeals page of the administrators: every appeal with what was given as evidence, in both forms, and the answer to it.
  *
  * The page, the queue and the services are real. The network and the login are not. A web link is a page that the
  * person chose, so nothing may load it, and only a press opens it, in the browser.
@@ -36,7 +35,6 @@ jest.mock('../../../src/lib/supabase.ts', () => {
 });
 // NOTE: intentional stub — the shared one leaves out whether a picture may stay on the device, and that a screen reader finds it.
 jest.mock('expo-image', () => ({ Image: (props: object) => jest.requireActual('react').createElement(jest.requireActual('react-native').View, props) }));
-import { router } from 'expo-router';
 import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
 import { seedObservedOwnerSession, disposeObservedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
 import AdminAppealsScreen from '../appeals';
@@ -44,11 +42,11 @@ import AdminAppealsScreen from '../appeals';
 const A1 = '11111111-1111-4111-8111-111111111111', LINK = 'https://example.com/album?id=1', PHOTO = 'https://storage.test/1.jpg?token=t';
 const appeal = (over: object = {}) => ({
   id: A1, appellantId: 'u-1', appellant: { handle: 'bob', displayName: 'Bob', avatarUrl: null }, targetType: 'account_warning', targetId: 'w-1',
-  reason: 'It was not me.', evidence: { kind: 'none' }, state: 'submitted', about: { state: 'unsupported' }, closed: null, moderatorId: null, resolutionNote: null, createdAt: '2026-12-24T10:00:00Z', updatedAt: '2026-12-24T10:00:00Z', ...over,
+  reason: 'It was not me.', evidence: { kind: 'none' }, about: { state: 'unsupported' }, closed: null, state: 'submitted', moderatorId: null, resolutionNote: null, createdAt: '2026-12-24T10:00:00Z', updatedAt: '2026-12-24T10:00:00Z', ...over,
 });
 type Reply = { status: number; body: unknown };
 let calls: string[] = [];
-let queue: (address: URL) => Reply, evidence: () => Reply | Promise<Reply>, subject: () => Reply;
+let queue: (address: URL) => Reply, evidence: () => Reply | Promise<Reply>;
 type Write = [method: string, address: string, body: unknown];
 let writes: Write[] = [];
 let decide: (write: Write) => Reply | Promise<Reply>, owed: (address: URL) => Reply;
@@ -61,14 +59,14 @@ beforeEach(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   setDiscoveryViewerFromSession('admin-one');
   seedObservedOwnerSession('admin-one', 'initial');
-  evidence = subject = decide = owed = () => { throw new Error('nobody asked for it'); };
+  evidence = decide = owed = () => { throw new Error('nobody asked for it'); };
   writes = [];
   globalThis.fetch = jest.fn(async (url: string, { method = 'GET', body: sent }: RequestInit = {}) => {
     const address = new URL(String(url));
     const answer = () => {
       if (method !== 'GET') { writes.push([method, String(url), sent === undefined ? undefined : JSON.parse(String(sent))]); return decide(writes.at(-1)!); }
       calls.push(String(url));
-      return address.pathname.endsWith('/evidence') ? evidence() : address.pathname.endsWith('/photos') ? subject() : address.pathname.endsWith('/restorations/pending') ? owed(address) : queue(address);
+      return address.pathname.endsWith('/evidence') ? evidence() : address.pathname.endsWith('/restorations/pending') ? owed(address) : queue(address);
     };
     const { status, body } = await answer();
     return { ok: status < 300, status, json: async () => body };
@@ -107,7 +105,7 @@ describe('a photo', () => {
     expect([looks(), pictures()]).toEqual([0, []]);
     await press('button', 'Show photo of this appeal');
     expect([looks(), pictures()]).toEqual([1, [['Photo of this appeal', PHOTO, 'none']]]);
-    await press('button', 'Hide photo');
+    await press('button', 'Hide photo of this appeal');
     expect(pictures()).toEqual([]);
   });
 
@@ -206,7 +204,7 @@ const RETRY = { method: 'POST', path: `/api/appeals/${A1}/restoration/retry` };
 const crewFull = (more: object = {}) => deferred('restore_pending_crew_full', "The trip's crew is full (trips.max_members).",
   { restorationPending: { code: 'crew_full', retryable: true, message: 'x', appellantMessage: 'y', retry: RETRY }, ...more });
 const inPrompt = (button: 'confirm' | 'cancel') => act(async () => { fireEvent.press(screen.getByTestId(`reason-${button}-btn`)); });
-async function answer(name: 'Approve' | 'Deny', note = name === 'Deny' ? 'The log shows it.' : undefined) {
+async function answer(name: 'Approve' | 'Deny', note?: string) {
   await press('button', name);
   if (note !== undefined) await act(async () => { fireEvent.changeText(screen.getByTestId('reason-input'), note); });
   expect(within(screen.getByTestId('reason-confirm-btn')).getByText(`${name} the appeal`)).toBeTruthy();
@@ -216,7 +214,7 @@ async function answer(name: 'Approve' | 'Deny', note = name === 'Deny' ? 'The lo
 async function answered(reply: Reply, over: object = {}, name: 'Approve' | 'Deny' = 'Approve') {
   decide = () => reply;
   await show({ state: 'under_review', targetType: 'post', ...over });
-  await answer(name);
+  await answer(name, name === 'Deny' ? 'The log shows it.' : undefined);
 }
 const TOLD = 'The person was told.', NOT_TOLD = /^The person was not told/;
 
@@ -245,36 +243,15 @@ describe('a decision', () => {
     expect(screen.getByText('Moderator note: You were right.')).toBeTruthy();
   });
 
-  it('can be a denial, and nobody is denied without a reason', async () => {
+  it('can be a denial, but not without a reason', async () => {
     decide = () => stored('denied', { notified: true });
     await show({ state: 'under_review', targetType: 'post' });
-    await press('button', 'Deny');
-    expect(within(screen.getByTestId('reason-modal')).getByText(/^The decision stays as it was\. This cannot be changed afterwards\. Say why\. Your note is sent to the person who appealed/)).toBeTruthy();
-    await inPrompt('confirm');
-    expect([writes, there('reason-modal'), stateOf()]).toEqual([[], [true], 'Under review']);
+    await answer('Deny');
+    expect([writes, stateOf(), there('reason-modal')]).toEqual([[], 'Under review', [true]]);
     await inPrompt('cancel');
-    await answer('Deny', ' The log shows it. ');
+    await answer('Deny', 'The log shows it.');
     expect(writes).toEqual([['PATCH', HERE, { state: 'denied', resolutionNote: 'The log shows it.' }]]);
     expect([stateOf(), offered(), reads()]).toEqual(['Denied', [], ['Denied. The decision stays as it was.', TOLD]]);
-  });
-
-  it.each([
-    ['review', 'The review is published again.'], ['trip_membership', 'They get their place on the trip back. If the crew is full, the place stays owed.'],
-    ['account_warning', 'Nothing is taken back by itself. A warning has to be removed by hand.'], ['something_new', 'What was taken away is given back, where the app can do that.'],
-  ])('says before an approval what it gives back (%s)', async (targetType, words) => {
-    await show({ state: 'under_review', targetType });
-    await press('button', 'Approve');
-    const said = String(within(screen.getByTestId('reason-modal')).getByText(/This cannot be changed afterwards/).props.children);
-    expect([said.startsWith(`${words} This cannot be changed afterwards.`), writes]).toEqual([true, []]);
-  });
-
-  it('says when a colleague has taken it, and not when the administrator did', async () => {
-    const said = () => screen.queryByText('Another administrator has taken it.') !== null;
-    await show({ state: 'under_review', moderatorId: 'admin-two' });
-    expect([said(), offered()]).toEqual([true, ['Approve', 'Deny']]);
-    await cleanup();
-    await show({ state: 'under_review', moderatorId: 'admin-one' });
-    expect(said()).toBe(false);
   });
 
   it('changes nothing on the page before the server has confirmed it', async () => {
@@ -293,16 +270,8 @@ describe('a decision', () => {
     expect([stateOf(), reads()]).toEqual(['Under review', []]);
   });
 
-  it('that a colleague made at the same moment is told in the words of the server: something may be back already', async () => {
-    const words = 'Another administrator decided this appeal at the same moment. What your approval gives back may be back already. Look at it before you go on.';
-    await answered(refusal(409, 'conflict', words));
-    expect(jest.mocked(Alert.alert).mock.calls).toEqual([['Decision declined', words]]);
-    expect([stateOf(), reads()]).toEqual(['Under review', []]);
-  });
-
   it.each([
     ['the server fails', refusal(500, 'db_error')],
-    ['the administrator is none any more', refusal(403, 'forbidden')],
     ['the answer is about another appeal', stored('approved', { id: A2, notified: true, reversalAction: 'post_restored', restored: true })],
     ['the appeal still stands where it was', approved({ state: 'under_review' })],
     ['the answer does not say whether the person was told', approved({ notified: undefined })],
@@ -314,6 +283,15 @@ describe('a decision', () => {
   });
 });
 
+it.each([
+  ['a colleague was faster', refusal(409, 'conflict', 'Another administrator changed this appeal at the same moment. Nothing of yours was saved. Reload the list.'), /^Another administrator changed this appeal/],
+  ['the administrator is none any more', refusal(403, 'forbidden', 'Admin role required'), /^Your account may not decide appeals/],
+])('when %s, the administrator reads it, and the appeal stays as it was', async (_what, reply, words) => {
+  await answered(reply);
+  expect(jest.mocked(Alert.alert).mock.calls.map(([title, said]) => [title, said])).toEqual([['Decision declined', expect.stringMatching(words)]]);
+  expect([stateOf(), offered(), reads()]).toEqual(['Under review', ['Approve', 'Deny'], []]);
+});
+
 it('a reversal that failed leaves the appeal under review, and says so', async () => {
   const why = 'The moderated action could not be reversed (post restore matched no row). The appeal remains under review.';
   await answered(refusal(422, 'reversal_failed', why));
@@ -323,8 +301,8 @@ it('a reversal that failed leaves the appeal under review, and says so', async (
 });
 
 it.each([
-  ['own_appeal', 'This is an appeal of your own. Another administrator has to decide it. Nothing was changed.'],
   ['own_booking', 'This is about a booking of your own. Another administrator has to decide it. Nothing was changed.'],
+  ['own_appeal', 'This is an appeal of your own. Another administrator has to decide it. Nothing was changed.'],
   ['own_buddy_profile', 'This is about your own Buddy profile or account. Another administrator has to decide it. Nothing was changed.'],
 ])('an administrator reads that an appeal is their own (%s), and is offered no decision about it', async (code, words) => {
   await answered(refusal(403, code, words));
@@ -367,7 +345,9 @@ describe('an approval that restored nothing', () => {
   it.each([
     ['account_warning', 'account_warning_acknowledged', false, 'Approved. The warning itself was not taken back. That has to be done by hand.'],
     ['trip_membership', 'trip_membership_already_present', false, 'Approved. The person is on the trip, so there was nothing to restore.'],
+    ['event_membership', 'event_membership_already_present', false, 'Approved. The person still has their RSVP for the event. Their answer was not changed.'],
     ['post', 'decision_not_in_force', false, 'Approved. The decision is not in force, so nothing more had to be undone.'],
+    ['trip', 'trip_not_changed', false, 'Approved. Nothing on the trip was changed. If a moderator hid it, its organizer can choose again who sees it.'],
     ['event', 'event_not_withheld', false, 'Approved. No decision of a moderator is holding the event back, so there was nothing to restore.'],
     ['event', 'event_visibility_restored_state_kept', true, 'Approved. The event is visible again. Its status was not changed.'],
     ['post', 'something_new', true, 'Approved. What this restored is not known here. Check it before you call it done.'],
@@ -559,70 +539,4 @@ describe('what earlier approvals still owe', () => {
     await open('Restoration owed');
     expect([screen.queryByText('No event, place on a trip or place at an event is owed.') !== null, screen.queryByText(/Other kinds are not listed here/) !== null]).toEqual([true, true]);
   });
-});
-
-describe('what an appeal is about', () => {
-  const about = (over: object) => ({ state: 'ok', title: null, text: null, rating: null, status: null, photos: 0, ...over });
-
-  it('a hidden review, with its stars, its words and its photos, which open only when they are asked for', async () => {
-    subject = () => ({ status: 200, body: { photos: [{ state: 'ok', url: PHOTO }, { state: 'gone' }] } });
-    await show({ targetType: 'review', about: about({ text: 'The boat was late.', rating: 2, status: 'hidden', photos: 2 }) });
-    for (const words of ['“The boat was late.”', '2 of 5 stars', 'Now: hidden']) expect(screen.getByText(words)).toBeTruthy();
-    expect([calls.length, pictures()]).toEqual([1, []]);
-    await press('button', 'Show 2 photos of this review');
-    expect([calls.at(-1), pictures()]).toEqual([`${HERE}/photos`, [['Photo 1 of 2 of this review', PHOTO, 'none']]]);
-    expect(screen.getByText('This photo no longer exists.')).toBeTruthy();
-  });
-
-  it('a memory does not say beforehand how many it has, and one without any says so', async () => {
-    subject = () => ({ status: 200, body: { photos: [] } });
-    await show({ targetType: 'memory', about: about({ title: 'Hoi An', photos: null }) });
-    await press('button', 'Show photos of this memory');
-    expect(screen.getByText('There is no photo to show.')).toBeTruthy();
-  });
-
-  it.each([
-    ['not_theirs', /belongs to somebody else/], ['not_found', /no longer exists/], ['unavailable', /could not be read right now/], ['closed', /booking of your own/], ['a word nobody knows', /could not be read right now/],
-  ])('%s says so, and offers no photo', async (state, words) => {
-    await show({ about: { state } });
-    expect(screen.getByText(words)).toBeTruthy();
-    expect(screen.queryAllByRole('button', { name: /photo/ }).length).toBe(0);
-  });
-});
-
-// Owner, 2026-12-25: "Block own appeals". The server refuses every step; the page offers none.
-describe('an appeal that is not for this administrator', () => {
-  const said = () => screen.queryAllByText(/Another administrator has to/).map((line) => line.props.children);
-
-  it.each([
-    ['own_appeal', 'This is an appeal of your own. Another administrator has to decide it.'], ['own_booking', 'This is about a booking of your own. Another administrator has to decide it.'],
-    ['own_buddy_profile', 'This is about your own Buddy profile. Another administrator has to decide it.'], ['something_new', 'Another administrator has to decide it.'],
-  ])('is neither taken nor decided (%s), and the page says who has to', async (closed, words) => {
-    await show({ closed });
-    expect([offered(), said()]).toEqual([[], [words]]);
-    await cleanup();
-    await show({ closed, state: 'under_review', moderatorId: 'admin-two' });
-    expect([offered(), said(), screen.queryAllByText('Another administrator has taken it.').length]).toEqual([[], [words], 0]);
-  });
-
-  it.each([['a restoration', { retry: RETRY, close: null }], ['a closing', { retry: null, close: CLOSE }]])('and what it still owes is left to a colleague too: %s', async (_what, way) => {
-    queue = () => page([appeal({ state: 'approved', targetType: 'event', closed: 'own_appeal' })]);
-    owed = () => ({ status: 200, body: { pending: [{ appealId: A1, reason: 'It is hidden.', laterDecision: null, ...way }], page: 1, limit: 200, scanned: 1 } });
-    await render(<AdminAppealsScreen />);
-    await press('button', 'Restoration owed');
-    expect([offered(), reads(), said()]).toEqual([[], ['Approved, but the event has not been restored.', 'The server says: It is hidden.'], ['This is an appeal of your own. Another administrator has to see to it.']]);
-  });
-
-  it('is only listed once nothing is left to do', async () => {
-    await show({ state: 'denied', closed: 'own_appeal' });
-    expect([offered(), said()]).toEqual([[], []]);
-  });
-});
-
-it('appeals about Rent a Buddy reviews are one press away', async () => {
-  const push = jest.spyOn(router, 'push').mockImplementation(() => {});
-  await show({});
-  await press('link', 'Open Rent a Buddy appeals');
-  expect(push.mock.calls).toEqual([['/(rent-a-buddy)/admin/service-cases']]);
-  push.mockRestore();
 });

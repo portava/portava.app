@@ -61,7 +61,7 @@ const STATE: Column = {
  */
 function heldBy(column: Column, now: unknown, activity: readonly EventActivityRow[], approvedAt?: unknown): string | null {
   const later = (row: EventActivityRow) => approvedAt !== undefined && Date.parse(String(row.created_at)) > Date.parse(String(approvedAt));
-  const decisions = activity.filter((row) => column.moderator.includes(String(row.action)));
+  const nothingLeft = (row: EventActivityRow, i: number) => column === STATE && row.action !== "admin_restore" && typeof metadataOf(row)[column.found] !== "string" && activity.slice(i + 1).some((r) => column.host.includes(String(r.action))); const decisions = activity.filter((row, i) => column.moderator.includes(String(row.action)) && !nothingLeft(row, i)); // a cancel of an event that its host had ended changed nothing, so it holds nothing (eventModerationClaim.ts, THE RULE)
   const newest = decisions.find((row) => row.action === "admin_restore" || !later(row));
   if (newest) return newest.action === "admin_restore" ? null : String(newest.action);
   if (activity.some((row) => column.host.includes(String(row.action)))) return null;

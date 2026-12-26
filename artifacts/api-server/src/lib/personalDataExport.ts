@@ -16,7 +16,9 @@
  *   * ALL OR NOTHING. supabase-js resolves `{ data, error }`, it does not throw,
  *     so every read's `error` is checked and any failure fails the whole export.
  *     A file that silently lacks the posts table is worse than no file: the
- *     person would believe it complete.
+ *     person would believe it complete. One case is not a failure: a section
+ *     marked `awaitsMigration` whose table this database does not have yet. The
+ *     app cannot write to it either, and the section says that it was not read.
  *   * NOTHING THAT IS NOT THEIRS TO TAKE. Staff identities and staff notes are
  *     left out (reports and appeals list their columns explicitly; other
  *     sections `omit` the staff column), and so is the device push token, which
@@ -25,11 +27,13 @@
  *     a section that hit the row cap is marked `truncated`, which makes
  *     `complete` false.
  *
- * Tables are from the 2026-08-19 baseline or the explicitly checked migration4017;
- * src/test/personalDataExport.test.ts checks each table, owner, order and named
- * column against it, and that no later migration drops or renames one.
+ * Tables are from the 2026-08-19 baseline or a later migration that the test
+ * names; src/test/personalDataExport.test.ts checks each table, owner, order and
+ * named column against it, that no later migration drops or renames one, and
+ * that production has them all (or the section is marked `awaitsMigration`).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isAbsentTableError } from "./absentTableError.js";
 
 export interface ExportSection {
   /** Key in the export's `data` object. */
@@ -41,6 +45,8 @@ export interface ExportSection {
   readonly owners: readonly string[];
   /** Read through a parent section instead: rows whose `column` is one of the parent's ids. */
   readonly via?: { readonly section: string; readonly column: string };
+  /** Only the rows whose `column` is one of `values`, for a table that holds other things of the person's as well. */
+  readonly only?: { readonly column: string; readonly values: readonly string[] };
   /** Columns that order the person's rows uniquely, so paging neither skips nor repeats a row. */
   readonly orderBy: readonly string[];
   /** Explicit columns, for a table that also carries what is not the person's (staff notes). Default: every column. */
@@ -50,6 +56,8 @@ export interface ExportSection {
   readonly omitWhy?: string;
   /** Columns holding other people's ids, resolved to a handle in the export's `people`. */
   readonly people?: readonly string[];
+  /** The migration that creates the table, while production does not have it. Without the mark one absent table fails every person's export. */
+  readonly awaitsMigration?: string;
 }
 
 const STAFF = "who on the Rumazi team reviewed or changed it is not your data to take";
@@ -106,7 +114,7 @@ const SECTIONS: ExportSection[] = [
   { key: "coordinationFeedback", label: "Your private coordination feedback", table: "telegraph_outcome_feedback", owners: ["user_id"], orderBy: ["plan_id"], columns: ["plan_id", "response", "created_at", "updated_at", "expires_at"] },
 
   // ── Safety ──────────────────────────────────────────────────────────────
-  // Every table that names a reporter is here or named in NOT_INCLUDED (test X12). Each lists its
+  // Every table that holds a report a person filed is here (test X12). Each lists its
   // columns: what the person sent, and its status. An id the server worked out (who wrote the reported
   // post, which place a post had) is not something the person sent, so it is left out and nobody reported
   // is resolved into `people`.
@@ -121,6 +129,30 @@ const SECTIONS: ExportSection[] = [
   { key: "wrongPlaceReportsFiled", label: "Reports you filed that a post shows the wrong place", table: "place_mismatch_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "post_id", "reason", "status", "created_at"], omitWhy: "which place the post had and what was decided about it are left out, and " + STAFF },
   { key: "messageReportsFiled", label: "Older reports you filed about a message", table: "message_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "message_id", "reason", "created_at"] },
   { key: "conversationReportsFiled", label: "Older reports you filed about a conversation", table: "thread_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "thread_id", "reason", "created_at"] },
+  // Confidential: only the one who filed it reads it here, and never support's own notes. Rumazi also opens
+  // a refund request in the traveller's name (services/payments/bookingPayments/refundRequests.ts).
+  // Oldest first, not by the random id: test/db/rentBuddySafetyExitParity.db.test.ts compares this file.
+  { key: "buddyBookingReportsFiled", label: "Reports and refund requests you filed about a Rent-a-Buddy booking; one that begins with \"Added by Rumazi\" was opened for you when a booking was cancelled", table: "rent_buddy_support_reports", owners: ["reporter_id"], orderBy: ["created_at", "id"], columns: ["id", "booking_id", "category", "details", "status", "created_at", "resolved_at"], omitWhy: "what support wrote about it is left out, and " + STAFF },
+  // The app files a no-show as a safety check-in; POST /report-no-show files it as a safety alert.
+  { key: "buddySafetyCheckins", label: "Safety check-ins you made on a Rent-a-Buddy booking, with your words in `response`; a no-show you reported reads `could_not_find` or `no_show`", table: "rent_buddy_safety_checkins", owners: ["user_id"], orderBy: ["created_at", "id"], columns: ["id", "booking_id", "checkin_type", "response", "created_at"] },
+  // What GET /rent-a-buddy/bookings/:bookingId/safety-events gives a person: every alert in their own name, never
+  // one that names them as its subject, and never `venue_scam_complaint`. The server writes that one, and its
+  // presence alone says that others complained too (ADMIN_ONLY_SAFETY_EVENT, routes/rentABuddySpec.ts). The types
+  // are listed, so that a new one is not given out before somebody decided that.
+  { key: "buddySafetyAlerts", label: "Rent-a-Buddy safety alerts in your name, with your words in `metadata` beside what the app noted about the booking; a no-show you reported can be here too", table: "rent_buddy_safety_events", owners: ["actor_user_id"], only: { column: "event_type", values: ["emergency_phrase_triggered", "feel_unsafe", "comfort_check_distress", "end_early", "harassment_reported", "nightlife_unsafe_end", "private_meetup_violation", "abandoned_booking", "no_show", "unapproved_extra_guest", "off_app_payment_attempt", "route_change_unapproved"] }, orderBy: ["created_at", "id"], columns: ["id", "booking_id", "event_type", "event_status", "metadata", "created_at"], omitWhy: "whom an alert was attributed to, what the safety team wrote, and notices that the app writes for the safety team alone are left out" },
+  // Never the other person's: its reason can be an allegation (partyDisputeReason, routes/rentABuddy.ts).
+  // `resolution_note` is written for both people to read.
+  { key: "disputesRaised", label: "Disputes raised in your name on a Rent-a-Buddy booking; a no-show you reported becomes one when it is not settled in time", table: "rent_buddy_disputes", owners: ["raised_by"], orderBy: ["created_at", "id"], columns: ["id", "booking_id", "reason", "status", "resolution_note", "resolved_at", "created_at"] },
+  { key: "cashAmountsReported", label: "Cash amounts you reported on a Rent-a-Buddy booking, every version of them, in the smallest unit of the currency (cents)", table: "rab_cash_reports", owners: ["actor"], orderBy: ["created_at", "booking_id", "transfer_id", "revision"], columns: ["booking_id", "transfer_id", "revision", "amount_minor", "currency", "direction", "created_at"], omitWhy: "what the other person on the booking reported is not your data to take", awaitsMigration: "4211_rab_segment_settlement.sql" },
+  { key: "introductionReportsFiled", label: "Reports of unwanted contact you filed after a Rent-a-Buddy introduction", table: "rab_intro_contact_reports", owners: ["reporter"], orderBy: ["intro"], columns: ["intro", "recorded_at"], awaitsMigration: "4229_rab_pilot_outcomes.sql" },
+  { key: "trailReportsFiled", label: "Reports you filed about a Trail", table: "trail_reports", owners: ["reported_by"], orderBy: ["id"], columns: ["id", "trail_id", "content_trail_id", "reason", "created_at"], omitWhy: "what was decided about the Trail is left out; the app does not tell that to anyone who reports one" },
+  // The three tables beside a session are read through it, as the app does. An event's `metadata` is the server's own
+  // note (a database error, a trip host's id, how many could not be told), and whether one contact was reached can
+  // show that person's settings: the app tells neither (routes/safeReturn.ts), and the events say what was sent.
+  { key: "safeReturnSessions", label: "Your Safe Return sessions, with the note you left in `emergency_note`", table: "safe_return_sessions", owners: ["user_id"], orderBy: ["created_at", "id"] },
+  { key: "safeReturnContacts", label: "Whom you chose to be told in each Safe Return session", table: "safe_return_contacts", owners: [], via: { section: "safeReturnSessions", column: "session_id" }, orderBy: ["created_at", "id"], columns: ["id", "session_id", "contact_user_id", "contact_name", "contact_phone", "contact_email", "contact_method", "can_receive_live_location", "created_at"], omitWhy: "whether and when each of them was reached is left out", people: ["contact_user_id"] },
+  { key: "safeReturnEvents", label: "What happened in each Safe Return session, such as a start, a missed check-in or an alert", table: "safe_return_events", owners: [], via: { section: "safeReturnSessions", column: "session_id" }, orderBy: ["created_at", "id"], columns: ["id", "session_id", "event_type", "created_at"], omitWhy: "the server's technical notes on each event are left out" },
+  { key: "safeReturnShares", label: "With whom you shared your live location in a Safe Return session, and when", table: "safe_return_live_shares", owners: [], via: { section: "safeReturnSessions", column: "session_id" }, orderBy: ["created_at", "id"], columns: ["id", "session_id", "recipient_user_id", "recipient_contact_id", "status", "started_at", "expires_at", "stopped_at", "created_at"], omitWhy: "where you were is part of your location history, which is not in this file", people: ["recipient_user_id"] },
   { key: "appeals", label: "Your appeals", table: "appeals", owners: ["appellant_id"], orderBy: ["id"], columns: ["id", "target_type", "target_id", "reason", "evidence_url", "state", "resolution_note", "created_at", "updated_at"], omitWhy: STAFF },
 ];
 
@@ -131,7 +163,7 @@ export const NOT_INCLUDED: readonly string[] = Object.freeze([
   "Messages. Your conversations are not in this file yet, and neither are the chats of your Rent-a-Buddy bookings; ask for them through the privacy contact in the privacy policy.",
   "Photo and video files. Posts, stories, highlights and postcards list their media by link; the files themselves are not inside this download. A photo you sent with a report is listed the same way, by its web address or its storage name: the first in the report's `image_url`, later ones on lines of its `details` that begin with \"Photo: \".",
   "What Compass has learned about you. Download that from Compass memory in the app; it is a separate export.",
-  "Location history, safety check-ins, Rent-a-Buddy bookings and payments, reports you filed about a Rent-a-Buddy booking or introduction or about a Trail, Trail requests, offers and fares, Roam plans and applications, trip invites, your notifications, and any other record not listed in `sections`. Ask for them through the privacy contact in the privacy policy.",
+  "Location history, also where you were during a Safe Return, safety check-ins outside Rent-a-Buddy, your emergency contacts, Rent-a-Buddy bookings and payments, disputes that the other person on a booking raised, Trail requests, offers and fares, Roam plans and applications, trip invites, your notifications, and any other record not listed in `sections`. Ask for them through the privacy contact in the privacy policy.",
   "Technical receipts that stop a story from being shared twice. They hold an upload's name, a fingerprint of the request and the story's id, and are deleted with your account.",
   "Other people's data, staff notes, and who on the Rumazi team handled a report or appeal.",
 ]);
@@ -169,6 +201,17 @@ export class ExportReadError extends Error {
   }
 }
 
+/** Said in the summary of a section whose table is not there yet. */
+const NOT_READ = "this part of the app was not ready when this file was made, so nothing was read from it";
+
+/**
+ * Is the table not there yet? Asked only of a section marked `awaitsMigration`. SCHEMA_MISSING is the service
+ * client's own answer for a migration this database has not had (capability/v2SchemaCapability.ts).
+ * SCHEMA_UNKNOWN, and every other error, is a read that failed.
+ */
+const isNotThereYet = (error: unknown) =>
+  isAbsentTableError(error) || (error as { code?: unknown } | null)?.code === "SCHEMA_MISSING";
+
 /**
  * Every page of one filtered read. `filter` adds the person-scoping clause
  * (`.eq(owner, id)` or `.in(column, parentIds)`); nothing is read without one.
@@ -177,13 +220,15 @@ async function readAll(
   sc: SupabaseClient,
   s: ExportSection,
   filter: (q: any) => any,
-): Promise<{ rows: Row[]; truncated: boolean }> {
+): Promise<{ rows: Row[]; truncated: boolean; notRead?: boolean }> {
   const select = s.columns ? s.columns.join(", ") : "*";
   const rows: Row[] = [];
   for (let from = 0; from < MAX_ROWS_PER_SECTION; from += PAGE_SIZE) {
     let q = filter(sc.from(s.table).select(select));
+    if (s.only) q = q.in(s.only.column, [...s.only.values]);
     for (const c of s.orderBy) q = q.order(c, { ascending: true });
     const { data, error } = await q.range(from, from + PAGE_SIZE - 1);
+    if (error && s.awaitsMigration && isNotThereYet(error)) return { rows: [], truncated: false, notRead: true };
     if (error) throw new ExportReadError(s.key, error);
     const page = (data ?? []) as Row[];
     rows.push(...page);
@@ -206,7 +251,7 @@ async function readSection(
   s: ExportSection,
   userId: string,
   done: Map<string, Row[]>,
-): Promise<{ rows: Row[]; truncated: boolean }> {
+): Promise<{ rows: Row[]; truncated: boolean; notRead?: boolean }> {
   if (s.via) {
     const parentIds = (done.get(s.via.section) ?? []).map((r) => r.id).filter((v): v is string => typeof v === "string");
     const rows: Row[] = [];
@@ -224,6 +269,7 @@ async function readSection(
   let truncated = false;
   for (const owner of s.owners) {
     const r = await readAll(sc, s, (q) => q.eq(owner, userId));
+    if (r.notRead) return r;
     truncated ||= r.truncated;
     for (const row of r.rows) {
       // A row can name the person in two owner columns only in a malformed
@@ -261,6 +307,7 @@ export async function buildPersonalDataExport(
 ): Promise<PersonalDataExport> {
   const done = new Map<string, Row[]>();
   const truncatedKeys = new Set<string>();
+  const notReadKeys = new Set<string>();
 
   // Parents first (a `via` section needs its parent's ids), a few at a time.
   const direct = EXPORT_SECTIONS.filter((s) => !s.via);
@@ -271,6 +318,7 @@ export async function buildPersonalDataExport(
         const r = await readSection(sc, s, userId, done);
         done.set(s.key, r.rows);
         if (r.truncated) truncatedKeys.add(s.key);
+        if (r.notRead) notReadKeys.add(s.key);
       }));
     }
   }
@@ -290,9 +338,10 @@ export async function buildPersonalDataExport(
   const sections: SectionSummary[] = [];
   for (const s of EXPORT_SECTIONS) {
     data[s.key] = strip(done.get(s.key) ?? [], s.omit);
+    const omitted = notReadKeys.has(s.key) ? NOT_READ : s.omitWhy;
     sections.push({
       key: s.key, label: s.label, rows: data[s.key].length, truncated: truncatedKeys.has(s.key),
-      ...(s.omitWhy ? { omitted: s.omitWhy } : {}),
+      ...(omitted ? { omitted } : {}),
     });
   }
 

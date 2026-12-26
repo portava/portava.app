@@ -175,8 +175,8 @@ router.get("/appeals/restorations/pending", asyncHandler(async (req, res) => {
     return;
   }
 
-  res.json({
-    pending: result.pending,
+  const rows = result.pending.map((p) => ({ id: p.appealId, appellant_id: p.appellantId, target_type: p.targetType, target_id: p.targetId })), people = await readAppellantProfiles(sc, rows); if (!people) { sendError(res, "db_error", "Appellant profiles could not be read"); return; } const subjects = await readAppealSubjects(req, res, sc, admin.userId, rows); if (!subjects) return; res.json({
+    pending: result.pending.map((p) => ({ ...p, appellant: { handle: people.get(p.appellantId)?.handle ?? null, displayName: people.get(p.appellantId)?.display_name ?? null }, ...subjects.get(p.appealId)! })),
     page,
     limit,
     // `scanned` larger than `pending.length` is the honest statement that the
@@ -849,8 +849,7 @@ router.post("/appeals/:id/restoration/close", asyncHandler(async (req, res) => {
   const { data, error } = await sc.from("appeals").select("id, appellant_id, target_type, target_id, state, resolution_note, created_at, updated_at").eq("id", id).maybeSingle();
   if (error) { req.log.error({ err: error }, "close owed event: appeal read"); sendError(res, "degraded_unavailable", "This appeal could not be read right now, so nothing was changed. Please try again."); return; }
   if (!data) { sendError(res, "not_found", "Appeal not found"); return; }
-  if (await refusedOwnAppeal(req, res, sc, adminId, data)) return;
-  const appeal = data as UpheldAppeal;
+  const appeal = data as UpheldAppeal; if (await refusedOwnAppeal(req, res, sc, adminId, appeal)) return;
   if (appeal.target_type !== "event") { sendError(res, "invalid_payload", "Only an appeal about an event can be closed this way."); return; }
   if (appeal.state !== "approved") { sendError(res, "invalid_state_transition", `This appeal is '${appeal.state}', not approved, so it owes nothing.`); return; }
   const owed = await stillOwed(req, res, sc, appeal);

@@ -194,6 +194,10 @@ function ViewerSettings() {
       {live && (
         <>
           <SettingsSection title="Your Data">
+            {/* For everybody, whether or not they ever reported anything, so that the line itself tells nobody that they did. */}
+            <Text style={styles.dataNote}>
+              Your download includes any safety reports, alerts and Safe Return sessions you have made. Save it where only you can open it.
+            </Text>
             <SettingsRow
               icon={<Download size={18} color={PP.ink} />}
               title="Download your data"
@@ -270,6 +274,7 @@ const styles = StyleSheet.create({
     fontFamily: 'Courier', fontSize: 11, fontWeight: '700',
     color: PP.seal, letterSpacing: 1.4, textTransform: 'uppercase',
   },
+  dataNote: { ...t.small, color: PP.ink, fontSize: 12, lineHeight: 17, paddingHorizontal: space.lg, paddingTop: space.md },
   dangerDesc: { ...t.small, color: PP.ink, fontSize: 12, lineHeight: 17 },
   dangerBtn: {
     marginTop: space.xs, backgroundColor: PP.seal, borderRadius: radius.pill,

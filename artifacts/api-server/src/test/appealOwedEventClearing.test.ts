@@ -120,7 +120,7 @@ const KEYED: Override = (calls) => {
 };
 function install(s: Seed, overrides: Partial<Record<string, Override>> = {}) {
   seed = s;
-  installModerationDouble(s, { tokens: { "admin-token": ADMIN, "user-token": HOST, "colleague-token": OTHER }, overrides: { moderation_actions: KEYED, ...overrides } });
+  installModerationDouble(s, { tokens: { "admin-token": ADMIN, "user-token": HOST }, overrides: { moderation_actions: KEYED, ...overrides } });
   return s;
 }
 type Entry = { appealId: string; targetId: string; reason: string; retry: unknown; close: unknown; laterDecision: unknown };
@@ -327,6 +327,18 @@ describe("who may close an entry, and which", () => {
   }
 });
 
+it("no administrator closes an entry of their own, or tries to restore it again; a colleague may", async () => {
+  const s = install(NOTHING_TO_RESTORE[0]!.seed());
+  s.profiles!.find((p) => p.id === HOST)!.role = "admin";
+  const was = written(s);
+  for (const door of ["close", "retry"]) {
+    const { status, body } = await send("POST", `/appeals/${APPEAL}/restoration/${door}`, { found: FOUND }, "user-token");
+    assert.deepEqual([status, body.error], [403, "own_appeal"], door);
+  }
+  assert.deepEqual(written(s), was);
+  assert.equal((await close()).status, 200);
+});
+
 it("an approval that could restore nothing names the way to close it, and leads there", async () => {
   const s = install(world([event({ state: "cancelled" })], [], [appeal({ state: "under_review", moderator_id: null, resolution_note: null })]));
   const { status, body } = await send("PATCH", `/appeals/${APPEAL}`, { state: "approved" });
@@ -389,31 +401,5 @@ describe("an approval takes back what the appeal is about, and nothing a moderat
     const { client } = installModerationDouble(s);
     const r = await resolveAppeal(client, { id: APPEAL, appellant_id: HOST, target_type: "event", target_id: EVENT, resolution_note: null, moderator_id: ADMIN });
     assert.deepEqual([r.ok, "restored" in r && r.restored, s.events![0].visibility], [true, false, "invite_only"]);
-  });
-});
-
-// Owner, 2026-12-25: "Block own appeals". It holds for what an approved appeal still owes, not only for the decision.
-describe("an event of an administrator, on an approved appeal of their own", () => {
-  const theirs = (of: () => Seed): Seed => {
-    const s = of();
-    for (const e of s.events!) e.host_id = ADMIN;
-    s.appeals![0]!.appellant_id = ADMIN;
-    s.profiles!.find((p) => p.id === OTHER)!.role = "admin";
-    return install(s);
-  };
-  const byColleague = (path: string, body?: unknown) => send("POST", `/appeals/${APPEAL}/restoration/${path}`, body, "colleague-token");
-
-  it("is not restored by themselves, and a colleague restores it", async () => {
-    const s = theirs(RESTORABLE[0]!.seed), was = written(s);
-    const { status, body } = await retry();
-    assert.deepEqual([status, body.error, written(s)], [403, "own_appeal", was]);
-    assert.deepEqual([(await byColleague("retry")).body.restored, s.events![0]!.visibility, await owed()], [true, "friends_only", []]);
-  });
-
-  it("is not closed by themselves, and a colleague closes it", async () => {
-    const s = theirs(NOTHING_TO_RESTORE[0]!.seed), was = written(s);
-    const { status, body } = await close();
-    assert.deepEqual([status, body.error, written(s)], [403, "own_appeal", was]);
-    assert.deepEqual([(await byColleague("close", { found: FOUND })).body.closed, s.moderation_actions!.map((r) => r.performed_by), await owed()], [true, [OTHER], []]);
   });
 });

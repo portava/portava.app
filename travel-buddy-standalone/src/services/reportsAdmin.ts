@@ -321,7 +321,7 @@ export async function removeReportedReview(request: ReportedReviewRequest, inten
   return result.data;
 }
 
-/** lib/reportPhotos.ts on the server. `not_opened`: not a file that the reporter uploaded. */
+/** lib/reportPhotos.ts on the server. `not_opened`: not a file that the reporter, or the author of the review, uploaded. */
 export const openedPhoto = z.discriminatedUnion('state', [
   z.object({ state: z.literal('ok'), url: z.string().regex(/^https:\/\//i) }),
   z.object({ state: z.enum(['gone', 'unavailable', 'not_opened']) }),
@@ -330,8 +330,13 @@ const reportPhotos = z.object({ photos: z.array(openedPhoto) });
 export type ReportPhoto = z.infer<typeof openedPhoto>;
 
 /** GET /api/admin/moderation/reports/:id/photos — each address lives for a minute, and every call is noted. */
-export async function fetchReportPhotos(id: string, context: OwnedApiContext = {}): Promise<ReportPhoto[]> {
-  const response = await fetchOwnedApi(`/api/admin/moderation/reports/${encodeURIComponent(id)}/photos`, context);
+export const fetchReportPhotos = (id: string, context: OwnedApiContext = {}) => openPhotos(id, 'photos', context);
+
+/** GET /api/admin/moderation/reports/:id/review-photos — the same for the photos of the review that was reported. */
+export const fetchReportedReviewPhotos = (id: string, context: OwnedApiContext = {}) => openPhotos(id, 'review-photos', context);
+
+async function openPhotos(id: string, which: 'photos' | 'review-photos', context: OwnedApiContext): Promise<ReportPhoto[]> {
+  const response = await fetchOwnedApi(`/api/admin/moderation/reports/${encodeURIComponent(id)}/${which}`, context);
   if (!response.ok) throw new Error('Unable to load the photos of this report.');
   return reportPhotos.parse(await response.json()).photos;
 }

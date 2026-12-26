@@ -22,10 +22,11 @@ const about = z.union([
   z.object({ state: z.enum(['not_theirs', 'not_found', 'unavailable', 'unsupported', 'closed']) }),
 ]).catch({ state: 'unavailable' });
 export type AppealAbout = z.infer<typeof about>;
-/** `closed`: why this administrator takes no step of it (AppealClosed on the server). `moderatorId`: who has taken it. */
 const queued = z.object({
   id: z.string().min(1), targetType: z.string(), targetId: z.string(), reason: z.string(), state: z.enum(APPEAL_STATES),
-  appellant: z.object({ handle: z.string().nullable(), displayName: z.string().nullable() }), about, closed: z.string().nullish(), moderatorId: z.string().nullish(),
+  appellant: z.object({ handle: z.string().nullable(), displayName: z.string().nullable() }),
+  /** `closed`: why this administrator does not decide it. `moderatorId`: who has taken it. */
+  about, closed: z.string().nullish(), moderatorId: z.string().nullish(),
   evidence, resolutionNote: z.string().nullable(), createdAt: z.string(),
 }).transform(({ state, ...appeal }) => ({ ...appeal, status: state }));
 const queuePage = z.object({ page: z.number().int().positive(), total: z.number().int().nonnegative(), appeals: z.array(queued) });
@@ -137,6 +138,9 @@ export async function fetchAppealedPhotos(id: string, context: OwnedApiContext =
 /** The most the server takes as a note (UpdateAppealSchema). */
 export const APPEAL_NOTE_MAX = 2000;
 
+/** An approval takes back what was done before it answers. */
+const DECISION_MS = 30_000;
+
 /** What a decision leaves of the row (`decide` in screens/admin/reportQueue.tsx). */
 export interface AppealReceipt { report: { status: AppealState }; audit: null; row: { outcome?: AppealOutcome; resolutionNote?: string | null } }
 const receipt = (status: AppealState, row: AppealReceipt['row']): AppealReceipt => ({ report: { status }, audit: null, row });
@@ -147,8 +151,9 @@ async function refused(response: Awaited<ReturnType<typeof fetchOwnedApi>>, fail
   const said = refusal.safeParse(await response.json().catch(() => null)).data;
   if (response.status === 422 && said?.error === 'reversal_failed') return { is: failed, reason: said.message };
   if (response.status === 403 && said?.error.startsWith('own_')) return { is: 'own', reason: said.message };
-  // A conflict has the server's own words. They can say that something was given back although nothing was decided.
-  if (response.status === 409) throw new ModerationReviewError(said?.error === 'conflict' ? said.message : 'This appeal has moved on since you loaded it, so nothing was done. Load the appeals again.', 409);
+  if (response.status === 403) throw new ModerationReviewError('Your account may not decide appeals. Nothing was changed.', 409); // the queue stays, as after every refusal that says so
+  if (response.status === 409 && said?.error === 'conflict') throw new ModerationReviewError(said.message, 409); // the server says what is the case, such as a colleague who was faster
+  if (response.status === 409) throw new ModerationReviewError('This appeal has moved on since you loaded it, so nothing was done. Load the appeals again.', 409);
   throw new Error('The decision could not be confirmed.');
 }
 
@@ -163,13 +168,10 @@ function cameOf({ restored, reversalAction: action, restorationRequired: reason,
   return { is: 'owed', crewFull, retry: crewFull, close: restorationClose !== undefined, later, reason: withWhy(reason, restorationClose), told };
 }
 
-/** A reversal runs every check on the server and can change more than one table. */
-const SLOW = { timeoutMs: 30_000 };
-
 /** PATCH /api/appeals/:id. The note goes to the person who appealed. */
 export async function decideAppeal(appeal: QueuedAppeal, state: AppealDecision, note: string, context: OwnedApiContext = {}): Promise<AppealReceipt> {
   const response = await fetchOwnedApi(`/api/appeals/${encodeURIComponent(appeal.id)}`, {
-    ...context, ...SLOW, method: 'PATCH', body: note.trim() ? { state, resolutionNote: note.trim() } : { state },
+    ...context, method: 'PATCH', timeoutMs: DECISION_MS, body: note.trim() ? { state, resolutionNote: note.trim() } : { state },
   });
   if (!response.ok) return receipt(appeal.status, { outcome: await refused(response, 'not_reversed') });
   const stored = z.object({ id: z.literal(appeal.id), state: z.literal(state), resolutionNote: z.string().nullable() });
@@ -182,7 +184,7 @@ export async function decideAppeal(appeal: QueuedAppeal, state: AppealDecision, 
 
 /** POST /api/appeals/:id/restoration/retry: another attempt at what an approved appeal still owes. It decides nothing. */
 export async function retryRestoration(appeal: QueuedAppeal, context: OwnedApiContext = {}): Promise<AppealReceipt> {
-  const response = await fetchOwnedApi(`/api/appeals/${encodeURIComponent(appeal.id)}/restoration/retry`, { ...context, ...SLOW, method: 'POST' });
+  const response = await fetchOwnedApi(`/api/appeals/${encodeURIComponent(appeal.id)}/restoration/retry`, { ...context, method: 'POST', timeoutMs: DECISION_MS });
   if (!response.ok) return receipt(appeal.status, { outcome: await refused(response, 'not_restored') });
   const answer = reversal.extend({ id: z.literal(appeal.id), state: z.literal('approved'), notified: z.boolean().optional() }).parse(await response.json());
   return receipt('approved', { outcome: cameOf(answer, answer.notified) });
@@ -193,7 +195,7 @@ export async function retryRestoration(appeal: QueuedAppeal, context: OwnedApiCo
  * goes into the moderation log and stays with the staff. It restores nothing; the person is told that nothing more can be.
  */
 export async function closeRestoration(appeal: QueuedAppeal, found: string, context: OwnedApiContext = {}): Promise<AppealReceipt> {
-  const response = await fetchOwnedApi(`/api/appeals/${encodeURIComponent(appeal.id)}/restoration/close`, { ...context, ...SLOW, method: 'POST', body: { found } });
+  const response = await fetchOwnedApi(`/api/appeals/${encodeURIComponent(appeal.id)}/restoration/close`, { ...context, method: 'POST', timeoutMs: DECISION_MS, body: { found } });
   if (!response.ok) return receipt(appeal.status, { outcome: await refused(response, 'not_restored') });
   const { notified: told } = z.object({ id: z.literal(appeal.id), closed: z.literal(true), notified: z.boolean() }).parse(await response.json());
   return receipt('approved', { outcome: { is: 'closed', told } });

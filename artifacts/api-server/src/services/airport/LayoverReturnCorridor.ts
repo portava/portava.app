@@ -227,7 +227,7 @@ export interface RoutedLeg { geometry?: import('../../lib/providers/providerMapG
   /** The best route: its changes of conveyance (L71) and whether it can be left part-way (L70). */
   transferCount: number;
   interruptibility: string;
-  /** The best route's conveyances, in order: what a traveller follows back. */
+  /** The best route's conveyances, in order: what a traveller follows back. `endsAt` is the estimated INSTANT the leg ends for a traveller who sets off at `departAt`, or null where that is not known (legEndsOf, at the foot). Never a stop. */
   conveyances: Array<{ mode: TravelMode; minutes: number; interruptibility: string; endsAt: string | null }>; routeSubjectRef?: string | null; /** L259: opaque directional dependency from this measured corridor. */
 }
 
@@ -260,7 +260,7 @@ function isForecast(c: RouteCorridor, asked: TravelMode | undefined): boolean {
 
 /** One direction as a measured leg (exported so the evaluator reads an outbound it asked for on its own the same way). */
 export function routedLegOf(c: RouteCorridor, asked: TravelMode | undefined): RoutedLeg {
-  const best = c.routes[0]!;
+  const best = c.routes[0]!; const legEnds = legEndsOf(c, asked);
   const freeFlow = freeFlowOf(best);
   return {
     departAt: c.departAt, routeSubjectRef: layoverRouteSubjectRef(c.from, c.to, asked),
@@ -272,7 +272,7 @@ export function routedLegOf(c: RouteCorridor, asked: TravelMode | undefined): Ro
     independentRoutes: c.independentRouteCount,
     transferCount: best.transferCount,
     interruptibility: routeInterruptibility(best.legs),
-    conveyances: best.legs.map((l) => ({ mode: l.mode, minutes: l.minutes, interruptibility: l.interruptibility, endsAt: l.transferPointId })),
+    conveyances: best.legs.map((l, i) => ({ mode: l.mode, minutes: l.minutes, interruptibility: l.interruptibility, endsAt: legEnds[i] ?? null })),
   };
 }
 
@@ -287,4 +287,43 @@ export function routedLegsOf(c: BidirectionalCorridor, q: Pick<LayoverReturnCorr
     expiresAt: new Date(expiries.length === 2 ? Math.min(...expiries) : 0).toISOString(),
     sourceRefs: [...new Set([...c.outbound.sourceRefs, ...c.returnLeg.sourceRefs])],
   };
+}
+
+/**
+ * When each leg of the best route ends (ISO), or null where nobody knows.
+ *
+ * `endsAt` used to carry the leg's `transferPointId`: a stop's name in a field
+ * whose name says time, which the app printed as "there at —". No consumer reads
+ * the stop, so it is no longer sent; the corridor keeps it for L68.
+ *
+ * A clock here is something a traveller may plan a flight around, so it is
+ * stated only when departure plus minutes leaves nothing out:
+ *   - the corridor is a forecast for its instant. Free-flow is not the traffic;
+ *   - every leg is a walk or a drive that can be left part-way. A train, a bus
+ *     or a ferry (a `committed` drive) leaves when it leaves, the adapter asks
+ *     for no stop times, and the wait before it is in none of these numbers;
+ *   - the LAST leg ends when the route does, by the route's own duration. The
+ *     legs are free-flow, so their sum would be too early in traffic;
+ *   - an EARLIER leg ends at the sum up to it only when the legs account for
+ *     the whole duration. Otherwise the rest (traffic, or a wait at the change)
+ *     falls somewhere nobody measured.
+ *
+ * The clock starts at `departAt`, or at `observedAt` when `departAt` had already
+ * passed: the provider then priced the moment it answered (routeCorridorProvider).
+ *
+ * null, never a missing key: the app drops a whole route whose `endsAt` is
+ * neither null nor a string.
+ */
+function legEndsOf(c: RouteCorridor, asked: TravelMode | undefined): Array<string | null> {
+  const { legs, totalMinutes } = c.routes[0]!;
+  const legMinutes = freeFlowOf(c.routes[0]!);
+  const setsOff = Math.max(Date.parse(c.departAt), Date.parse(c.observedAt));
+  const ownPace = legs.every((l) => (l.mode === "walk" || l.mode === "drive") && l.interruptibility === "interruptible");
+  if (!isForecast(c, asked) || !ownPace || legMinutes === null || !Number.isFinite(setsOff + totalMinutes)) return legs.map(() => null);
+  let sinceSetOff = 0;
+  return legs.map((l, i) => {
+    sinceSetOff += l.minutes;
+    if (i === legs.length - 1) return new Date(setsOff + Math.max(totalMinutes, legMinutes) * 60_000).toISOString();
+    return legMinutes >= totalMinutes ? new Date(setsOff + sinceSetOff * 60_000).toISOString() : null;
+  });
 }

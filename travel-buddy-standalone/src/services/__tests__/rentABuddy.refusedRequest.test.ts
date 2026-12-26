@@ -45,6 +45,16 @@ describe('a refused request for a booking', () => {
     assert.doesNotMatch(body, /try again/i);
   });
 
+  it('says for a private meeting place what is wrong, and does not call it our fault or ask to try again', () => {
+    for (const code of ['invalid_location', 'public_meetup_required']) {
+      const checkout = classifyBookingRefusal(code), elsewhere = bookingErrorCopy(code, 'Could not accept booking.');
+      assert.equal(checkout.kind, 'failure');
+      assert.match(checkout.body, /public place.*Choose another place/); // the form is still open, with the field
+      assert.match(elsewhere, /meeting place of this booking isn't public.*new request with a public place/); // no field there
+      for (const words of [checkout.body, elsewhere]) assert.doesNotMatch(words, /try again|our side|_/i);
+    }
+  });
+
   it('keeps the words of other pages for the same codes', () => {
     assert.equal(bookingErrorCopy('policy_violation', 'Could not save the offer.'), 'Could not save the offer.');
     assert.equal(classifyBookingRefusal('db_error').body, generic);

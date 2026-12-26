@@ -1,7 +1,7 @@
 import { Router } from "express";
 import type { Response } from "express";
 import { auditServedResurfacing } from "../services/highlights/resurfacingSuppressionAudit.js";
-import { requireUser, sendError } from "../lib/http";
+import { requireUser, sendError } from "../lib/http"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
 import { getServiceClient } from "../lib/supabase"; import { isExcluded, readBlockExclusions, readPairExclusion, readBlockDirections } from "../lib/exclusionSet.js";
 import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEngine.js";
 import {
@@ -429,8 +429,8 @@ function gateEngagement(
  * ============================================================================ */
 const ACCEPTED_TRIP_ROLES = new Set(["owner", "co_host", "member", "viewer"]);
 
-function isAcceptedMembershipRow(r: { role?: string | null; status?: string | null }): boolean {
-  if (!r.role || !ACCEPTED_TRIP_ROLES.has(r.role)) return false;
+function isAcceptedMembershipRow(r: { role?: string | null; status?: string | null; permissions?: unknown }): boolean {
+  if (!r.role || !ACCEPTED_TRIP_ROLES.has(r.role) || retainedAccessOf(r) === "retained_record_only") return false; // the record of an ended trip is no crew (isLiveTripMember)
   return r.status == null || r.status === "accepted";
 }
 
@@ -455,7 +455,7 @@ async function sharesAcceptedTrip(
   if (others.length === 0) return { ok: true, shared };
 
   const [viewerRows, viewerOwned] = await Promise.all([
-    sc.from("trip_members").select("trip_id, role, status").eq("user_id", viewerId),
+    sc.from("trip_members").select("trip_id, role, status, permissions").eq("user_id", viewerId),
     sc.from("trips").select("id").eq("owner_id", viewerId),
   ]);
   if (viewerRows.error) return { ok: false, error: viewerRows.error };
@@ -477,7 +477,7 @@ async function sharesAcceptedTrip(
   const tripIds = [...viewerTrips];
 
   const [ownerRows, ownerOwned] = await Promise.all([
-    sc.from("trip_members").select("trip_id, user_id, role, status").in("trip_id", tripIds).in("user_id", others),
+    sc.from("trip_members").select("trip_id, user_id, role, status, permissions").in("trip_id", tripIds).in("user_id", others),
     sc.from("trips").select("id, owner_id").in("id", tripIds).in("owner_id", others),
   ]);
   if (ownerRows.error) return { ok: false, error: ownerRows.error };
@@ -505,7 +505,7 @@ async function acceptedMemberIdsOfTrip(
   tripId: string,
 ): Promise<{ ok: true; ids: Set<string> } | { ok: false; error: unknown }> {
   const [rows, trip] = await Promise.all([
-    sc.from("trip_members").select("user_id, role, status").eq("trip_id", tripId),
+    sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId),
     sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
   ]);
   if (rows.error) return { ok: false, error: rows.error };

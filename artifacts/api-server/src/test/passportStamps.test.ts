@@ -519,6 +519,26 @@ describe("Passport Memories — PATCH city/country round-trip", () => {
     assert.equal(patch.city, null, "city=null must be written to DB to clear it");
   });
 
+  it("PATCH /me/passport/memories/:id takes the photo away when it is sent as null", async () => {
+    const r = await req("PATCH", `/api/me/passport/memories/${EDIT_MEMORY_ID}`, { photoUrl: null, mediaType: null });
+    assert.equal(r.status, 200, `expected 200, got ${r.status}: ${JSON.stringify(r.body)}`);
+
+    const memoryUpdates = patchClient._updated.filter((u: any) => u.table === "passport_memories");
+    const patch = memoryUpdates[memoryUpdates.length - 1].patch;
+    assert.equal(patch.photo_url, null, "photoUrl=null must be written to DB to clear it");
+    assert.equal(patch.media_type, null, "mediaType=null must be written to DB to clear it");
+  });
+
+  it("PATCH /me/passport/memories/:id leaves the photo alone when it is not sent", async () => {
+    const r = await req("PATCH", `/api/me/passport/memories/${EDIT_MEMORY_ID}`, { title: "Another title" });
+    assert.equal(r.status, 200, `expected 200, got ${r.status}: ${JSON.stringify(r.body)}`);
+
+    const memoryUpdates = patchClient._updated.filter((u: any) => u.table === "passport_memories");
+    const patch = memoryUpdates[memoryUpdates.length - 1].patch;
+    assert.equal("photo_url" in patch, false, "an unsent photo must not be written");
+    assert.equal("media_type" in patch, false, "an unsent media type must not be written");
+  });
+
   it("PATCH /me/passport/memories/:id rejects an empty patch", async () => {
     const r = await req("PATCH", `/api/me/passport/memories/${EDIT_MEMORY_ID}`, {});
     assert.equal(r.status, 400, `expected 400, got ${r.status}`);
