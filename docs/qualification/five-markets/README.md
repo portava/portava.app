@@ -12,7 +12,7 @@ The requirements come from the owner's planning brief "Payments and Data Protect
 | --- | --- |
 | Implemented | The code is written and switched off. Database changes are proposals without a number. They are installed nowhere. |
 | Tested | Proven on a separate local database with invented data, and the test fails when the rule is taken out. |
-| Independently verified | A second reviewer, who did not write the code and was not told what to expect, tried to break it. The reviewer was a program and no person, and it says nothing about the law. |
+| Independently verified | A second reviewer, who did not write the code and was not told what to expect, tried to break it. It found more than twenty groups of faults in the first version and proved most of them. They were repaired, and each repair has a test. **The repaired version was not reviewed a second time.** The reviewer was a program and no person, and it says nothing about the law. |
 | Awaiting legal approval | A lawyer has to confirm it. How many points are open is counted in the table. |
 | Awaiting provider approval | The payment provider has to confirm it in writing. |
 | Blocked | It cannot be done from here: it needs an authority, a contract, staff or the real database. |
@@ -20,23 +20,23 @@ The requirements come from the owner's planning brief "Payments and Data Protect
 
 ## The twelve questions in the five countries
 
-Each field: how far the code is, and then who still has to confirm something. **I** implemented, **T** tested, **V** independently verified, a small letter: only in part (the notes say what is missing). **L** lawyer, **P** payment provider, **B** blocked by an authority or by our own team, each with the number of open points.
+Each field: how far the code is, and then who still has to confirm something. **I** implemented, **T** tested, **V** independently verified, **v** reviewed once, with faults that were repaired afterwards. A small **i** or **t**: only in part (the notes say what is missing). **L** lawyer, **P** payment provider, **B** blocked by an authority or by our own team, each with the number of open points.
 
 <!-- BEGIN OPEN TABLE -->
 | Question | United States | Vietnam | Japan | Philippines | Thailand |
 | --- | --- | --- | --- | --- | --- |
-| 1. What a safety check may do | I T · L3 | I T · L3 | I T · L4 | I T · L3 | I T · L4 |
-| 2. How long a ban may be matched | I T · L1 | I T · L1 | I T · L1 | I T · L1 | I T · L1 |
-| 3. No automatic lower score | I T · L2 B1 | I T · L2 B1 | I T · L1 B1 | I T · L2 B1 | I T · L1 B1 |
-| 4. Closing or restricting an account | I T · L2 B2 | I T · L2 B2 | I T · L1 B2 | I T · L1 B2 | I T · L2 B2 |
-| 5. Older bans | I T · L1 | I T · L1 | I T · L1 | I T · L1 | I T · L1 |
-| 6. Privacy notice and risk assessment | i t · L5 B1 | i t · L3 B3 | i t · L4 B1 | i t · L4 B2 | i t · L3 B1 |
-| 7. Which money records to keep | i t · L2 P1 | i t · L2 P1 | i t · L2 P1 | i t · L2 P1 | i t · L2 P1 |
-| 8. Tax identity and forms | i t · L4 P1 | i t · L3 P2 | i t · L2 P2 | i t · L3 P1 | i t · L3 P2 |
-| 9. Reports, alerts and messages | i t · L2 B1 | i t · L4 B1 | i t · L2 B1 | i t · L3 B1 | i t · L3 B1 |
-| 10. Child safety | I T · L2 B2 | I T · L1 B2 | I T · L1 B2 | I T · L1 B2 | I T · L1 B2 |
-| 11. Open cases and deletion | I T · L2 B1 | I T · L2 B1 | I T · L2 B1 | I T · L2 B1 | I T · L2 B1 |
-| 12. Which employee approved a payment | I T · L1 | I T · L1 | I T · L1 | I T · L1 | I T · L1 |
+| 1. What a safety check may do | I T v · L3 | I T v · L3 | I T v · L4 | I T v · L3 | I T v · L4 |
+| 2. How long a ban may be matched | I T v · L1 | I T v · L1 | I T v · L1 | I T v · L1 | I T v · L1 |
+| 3. No automatic lower score | I T v · L2 B1 | I T v · L2 B1 | I T v · L1 B1 | I T v · L2 B1 | I T v · L1 B1 |
+| 4. Closing or restricting an account | I T v · L2 B2 | I T v · L2 B2 | I T v · L1 B2 | I T v · L1 B2 | I T v · L2 B2 |
+| 5. Older bans | I T v · L1 | I T v · L1 | I T v · L1 | I T v · L1 | I T v · L1 |
+| 6. Privacy notice and risk assessment | i t v · L5 B1 | i t v · L3 B3 | i t v · L4 B1 | i t v · L4 B2 | i t v · L3 B1 |
+| 7. Which money records to keep | i t v · L2 P1 | i t v · L2 P1 | i t v · L2 P1 | i t v · L2 P1 | i t v · L2 P1 |
+| 8. Tax identity and forms | i t v · L4 P1 | i t v · L3 P2 | i t v · L2 P2 | i t v · L3 P1 | i t v · L3 P2 |
+| 9. Reports, alerts and messages | i t v · L2 B1 | i t v · L4 B1 | i t v · L2 B1 | i t v · L3 B1 | i t v · L3 B1 |
+| 10. Child safety | I T v · L2 B2 | I T v · L1 B2 | I T v · L1 B2 | I T v · L1 B2 | I T v · L1 B2 |
+| 11. Open cases and deletion | I T v · L2 B1 | I T v · L2 B1 | I T v · L2 B1 | I T v · L2 B1 | I T v · L2 B1 |
+| 12. Which employee approved a payment | I T v · L1 | I T v · L1 | I T v · L1 | I T v · L1 | I T v · L1 |
 <!-- END OPEN TABLE -->
 
 No field is finished, and none can be: the register knows no word for "approved". A confirmation is a row in the database that only the owner of the database can write, with the document it came from and the day on which it runs out.
@@ -54,35 +54,35 @@ No field is finished, and none can be: the register knows no word for "approved"
 
 ### 1. What a safety check may do
 
-After an email address or a phone number is confirmed, its code is compared once with the codes of active safety cases. The part that compares sees a reference, the kind of match, the end date and how urgent a look is. It sees no allegation, no evidence and no name. That somebody was compared without a match is forgotten after 30 days. Somebody who objects is not compared again. Somebody whose country is unknown, or none of the five, is not compared at all.
+After an email address or a phone number is confirmed, its code is compared once with the codes of active safety cases. The part that compares sees a reference, the kind of match, the end date and how urgent a look is. It sees no allegation, no evidence and no name. That somebody was compared without a match is forgotten after 30 days. Somebody who objects or withdraws a consent is not compared again. Somebody whose country is unknown, or none of the five, is not compared at all.
 
 Open: whether this is allowed at all, in each country on its own ground. Vietnam: consent or the exact exception. Philippines, Thailand and Japan: the stricter rules for data about offences. Japan and everybody else: the notice at sign-up is a draft, and the sign-up screen does not show it yet, because an unapproved text must not be published.
 
 ### 2. How long a ban may be matched
 
-90 days for spam, one year for repeated harm, two years for severe harm, counted from the decision. The database allows no longer period and no later start, also not when the account is deleted. A second person confirms each case, and it is looked at every six months. When a ban is lifted, an appeal is accepted or somebody was mistaken, the codes, the match and every restriction from it are gone in the same step, and not one minute later.
+90 days for spam, one year for repeated harm, two years for severe harm, counted from the decision. The database allows no longer period and no later start, also not when the account is deleted. A second person confirms each case with a written note, and somebody else than who proposed it looks again every six months. What once turned out to be wrong is not matched a second time. When a ban is lifted, an appeal is accepted or somebody was mistaken, the codes, the match and every restriction from it are gone in the same step, and not one minute later.
 
 Open: these periods stand in no law. The brief calls them a pilot. Whether they are needed at all has to be measured with real repeated attempts, and there are none yet.
 
 ### 3. No automatic lower score
 
-The automatic scores of 40, 25 and 10 and the 90-day limit are taken out. Everybody starts at 50. A match changes no score, no ranking and no right. A person of the team decides, and needs corroboration, the earlier ruling, and the person's own explanation unless it is urgent. A phone number alone is not enough.
+The automatic scores of 40, 25 and 10 and the 90-day limit are taken out. Everybody starts at 50. A match changes no score, no ranking and no right. A person of the team decides, and needs corroboration and the earlier ruling. Before that the person is asked in the app and has 72 hours to answer, unless it is urgent. The database checks that they were asked: nobody can only tick a box for it.
 
 This replaces what the owner decided on 25 December. Open: the rules on automated decisions of California (from 2027), Vietnam and the Philippines. The app makes no such decision, but a lawyer has to agree.
 
 ### 4. Closing or restricting an account
 
-A restriction is for named features, 14 days at most, or 72 hours for the whole account in urgent cases. The person hears in the same step what, why, which facts, what a machine did, until when, a case number and a code. They can object without signing in. Somebody else than the person who decided answers, with reasons. A look is due within 24 hours and a decision within 72, and what is late is shown to the whole team. A longer restriction needs another person and a reason. Thailand: no account ends for good without 30 days of notice or a named exception.
+A restriction is for named features, 14 days at most, or 72 hours for the whole account in urgent cases. The person hears in the same step what, why, which facts, what a machine did, until when, a case number and a code. They can object without signing in. Somebody whose whole account is held can still read the notice and object, without the code. Somebody else than the person who decided answers, with reasons. A look is due within 24 hours and a decision within 72, and what is late is shown to the whole team. An urgent restriction is looked at by a second person within a day, also when nobody objects. A longer restriction needs another person and a reason, the person hears of it, and in all it can never be more than 90 days within half a year (the whole account: 14). Thailand: no account ends for good, and none is suspended without an end, without 30 days of notice or a named exception. The country is the one of the profile, and nobody types it.
 
-Open: the words in Vietnamese, Japanese, Filipino and Thai were not read by anybody who speaks them. Nobody is on duty every day yet. Without that, the 24 hours are a promise that nobody keeps.
+Open: the words in Vietnamese, Japanese, Filipino and Thai were not read by anybody who speaks them. Nobody is on duty every day yet. Without that, the 24 hours are a promise that nobody keeps. The app cannot send email by itself, so somebody who cannot sign in at all does not get the code and has to write without a case number.
 
 ### 5. Older bans
 
-One by one, never as a list. An older ban is taken only when it is still in force, classified, was told to the person, has no open or accepted appeal, and is still within its own time. It keeps its original clock. Nothing is put together again about an account that was deleted.
+One by one, never as a list. An older ban is taken only when it is still in force, classified, was told to the person, has no open or accepted appeal, and is still within its own time. It keeps its original clock. Nothing is put together again about an account that was deleted. When a ban is made shorter its case becomes shorter with it.
 
 ### 6. Privacy notice and risk assessment
 
-There are drafts of the notice in five languages (`docs/compliance/five-markets/`), marked as drafts, with the periods that the code really has. Requests about personal data get both deadlines of the country, also while a report is open: Vietnam 2 working days and 10 to 30 days, California 10 working days and 45 days, the Philippines 30 working days, Thailand 90 days for deletion, Japan without delay (our own target is 14 days).
+There are drafts of the notice in five languages (`docs/compliance/five-markets/`), marked as drafts, with the periods that the code really has. Requests about personal data get both deadlines of the country, also while a report is open: Vietnam 2 working days and 10 to 30 days, California 10 working days and 45 days, the Philippines 30 working days, Thailand 90 days for deletion, Japan without delay (our own target is 14 days). Somebody whose account is held can ask as well. "Everything is deleted" can only be answered when the account is really gone.
 
 Blocked: the filings with the ministry in Vietnam and the registration with the commission in the Philippines. The risk assessments themselves are not written. They need the company's facts and a lawyer.
 
@@ -96,19 +96,19 @@ Unverified: the numbers of years were only compared with search results, because
 
 ### 8. Tax identity and forms
 
-The tax number of a Buddy is stored sealed, apart from the profile, tied to this Buddy and country, and is closed to daily work after the last payment. The federal threshold of form 1099-K is over $20,000 **and** over 200 payments. Before somebody can be booked, a person has checked every service they offer in that country. In Thailand guiding is for Thai nationals, and in Vietnam it needs the guide card, whatever the service is called.
+The tax number of a Buddy is stored sealed, apart from the profile, tied to this Buddy and country, never comes back in an answer, and is closed to daily work after the last payment. There is no screen for it, because the provider may have to ask for it instead. The federal threshold of form 1099-K is over $20,000 **and** over 200 payments. Before somebody can be booked, a person has checked every service they offer in that country. In Thailand guiding is for Thai nationals, and in Vietnam it needs the guide card. There every service counts as guiding until an adviser has said otherwise, whatever it is called. A country is closed however it was typed: "th" is Thailand too.
 
 Open: everything about the provider. No proposal was asked for and nothing is signed. The payout routes (ACH, NAPAS, Zengin, InstaPay and PESONet, PromptPay) are written down as facts to be confirmed. No code sends money through them.
 
 ### 9. Reports, alerts and messages
 
-30 days after a report was dismissed its words, places and pictures go, and after 180 days the decision goes, unless there is an appeal or a legal hold. A legal hold names one record, a reason, an owner and an end, and is looked at every 90 days. It can never hold a whole account. Every reading of a held record is written down. What a restored backup brings back is taken out again.
+30 days after a report was dismissed its words, places and pictures go, and after 180 days the decision goes, unless there is an appeal, a legal hold, a child safety check, or evidence with a later day of its own. This counts for both lists of reports. A legal hold names single records, a reason, an owner and an end, and is looked at every 90 days. It copies the records with their files, so the account can go on and also be deleted. It can never hold a whole account. Letting go needs two people, and nobody decides about records that are about themselves. Only people on a list can read a copy, and every reading is written down. What ends or is taken out is also written into the log of the server. After a backup was restored, these lines take it out again and end what was wrong again.
 
-Not built: the system logs that Vietnam, Thailand and the Philippines may require (sign-in, IP address, port). The rules for them are there, but the app does not write such logs, and starting to collect them is a decision for a lawyer. Not connected: the deletion at outside companies.
+Not built: the system logs that Vietnam, Thailand and the Philippines may require (sign-in, IP address, port). The rules for them are there, but the app does not write such logs, and starting to collect them is a decision for a lawyer. Not connected: the deletion at outside companies. Not checked: how long the log of the server and the backups really live.
 
 ### 10. Child safety
 
-An upload under suspicion is blocked and held in the same step. Nobody can remove, replace or open it: no member, no other job of the server. Only a trained person can say what it is. Then the duties of the country appear with their time: United States without delay, with our own target of 24 hours; the Philippines 24 hours to block and three days to report; the others without delay. The account is not deleted before the check is finished. The evidence is moved and never copied, and stays for the longest period of all countries involved.
+An upload under suspicion is hidden and held in the same step. Nobody can remove, replace or open it: no member, no other job of the server. Its address can still be signed for ten seconds at most, and an address that was given out before works until it runs out. A report that only says "too young" hides nothing before a trained person has looked. Only a trained person can say what it is. If it was nothing, it comes back as it was, and its owner is told. Then the duties of the country appear with their time: United States without delay, with our own target of 24 hours; the Philippines 24 hours to block and three days to report; the others without delay. The account is not deleted before the check is finished. The evidence is moved and never copied, and stays for the longest period of all countries involved. The database counts these periods itself. When nobody knows whose account it is, the incident says so and cannot be closed.
 
 Blocked: the account at the CyberTipline and every contact of an authority. The app sends no report by itself: a trained person files it with the authority and enters its number. Nobody is trained yet.
 
@@ -118,7 +118,26 @@ An open report alone holds nothing: no deletion and no request. Only the records
 
 ### 12. Which employee approved a payment
 
-In every table in which somebody decides about money, the database writes down who, in which role, when, what and why, whichever program did it. The names behind the numbers are readable only for people on a list that the owner of the database keeps, and every reading is written down.
+In every table in which somebody decides about money, the database writes down who, in which role, when, what and why, whichever program did it, also when the same person decides the same thing twice. The names behind the numbers are readable only for people on a list that the owner of the database keeps, and every reading is written down.
+
+## What was tested, and what was not
+
+| What | Result |
+| --- | --- |
+| Six new database tests on a separate local database, everybody in them invented | 138 of 138 pass |
+| The whole list of server unit tests | <!-- SUITE --> |
+| The new and changed app screens | 28 of 28 pass |
+| Deliberate breakages: one rule taken out at a time, 163 times | 162 noticed by a test, 1 stopped by a second lock |
+| Each country on its own | matching, notice, requests, child safety duties, bookings: all five, one by one |
+
+Not tested, and not possible from here:
+
+- **The numbers of the laws.** They were compared with search results on 26 December 2026. The original pages could not be opened. No number was contradicted, and several conditions were added. Weakly confirmed: the Thai limit of two years for traffic data. Not checked: Article 10(3) of Decree 356, whom Decree 333 covers, and whether Decree 174/2016 is still in force. Unclear: when AB 1946 takes effect, and whether the six months of RA 10175 are also a maximum.
+- **The real database, the real provider, real phones, and the test run at GitHub.** Nothing was sent there.
+- Three older database tests about deleting an account cannot be judged here. They need another copy of the database, and fail in the same way without this work.
+- Nobody who speaks Vietnamese, Japanese, Filipino or Thai has read the translations.
+
+The proposals go in together, `market_activation` first and then the others in any order. Each has a rollback, and refuses it while a restriction, a hold, a request or an incident is open.
 
 ## What is open, point by point
 

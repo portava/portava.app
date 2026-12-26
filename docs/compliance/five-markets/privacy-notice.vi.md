@@ -20,7 +20,7 @@ Email và số điện thoại đã xác nhận, được chuyển thành mã b�
 
 ## 5. Kết quả trùng khớp có tác dụng gì
 
-Tự nó không có tác dụng gì. Nó không thay đổi điểm, thứ hạng hoặc những gì bạn có thể làm. Một người đã được đào tạo sẽ xem xét, vì email hoặc số điện thoại có thể đã thuộc về người khác. Chỉ con người mới có thể hạn chế, với lý do rõ ràng và trong thời gian giới hạn.
+Tự nó không có tác dụng gì. Nó không thay đổi điểm, thứ hạng hoặc những gì bạn có thể làm. Một người đã được đào tạo sẽ xem xét, vì email hoặc số điện thoại có thể đã thuộc về người khác. Chỉ con người mới có thể hạn chế, với lý do rõ ràng và trong thời gian giới hạn. Chúng tôi hỏi bạn trước, trừ trường hợp khẩn cấp.
 
 ## 6. Hạn chế là gì và cách phản đối
 

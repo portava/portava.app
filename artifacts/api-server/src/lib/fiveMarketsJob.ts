@@ -19,9 +19,9 @@ export interface HourResult { ended: number; late: { childSafety: number; object
 const state = { lastAttemptAt: null as string | null, lastSuccessAt: null as string | null, consecutiveFailures: 0, last: null as HourResult | null, retentionAt: 0, linesUpTo: 0 };
 export const getFiveMarketsJobStatus = () => ({ ...state });
 
-async function ask<T>(sc: any, name: string, unknown: T): Promise<T> {
-  const { data, error } = await sc.rpc(name); if (!error) return data as T;
-  if (ABSENT.has(error.code)) return unknown; throw new Error(`${name}: ${error.code ?? 'no answer'}`);
+async function ask<T>(asked: PromiseLike<{ data: unknown; error: any }>, what: string, unknown: T): Promise<T> {
+  const { data, error } = await asked; if (!error) return data as T;
+  if (ABSENT.has(error.code)) return unknown; throw new Error(`${what}: ${error.code ?? 'no answer'}`);
 }
 export async function runFiveMarketsJob(sc: any = getServiceClient(boundedServiceFetch()), now: number = Date.now()): Promise<ReturnType<typeof getFiveMarketsJobStatus>> {
   state.lastAttemptAt = new Date(now).toISOString();
@@ -29,7 +29,7 @@ export async function runFiveMarketsJob(sc: any = getServiceClient(boundedServic
     if (!sc) throw new Error('Service unavailable');
     // Each part is tried, also when another one fails.
     const failed: unknown[] = [], part = async <T>(run: () => Promise<T>, otherwise: T): Promise<T> => { try { return await run(); } catch (err) { failed.push(err); return otherwise; } };
-    const childSafety = await part(() => ask(sc, 'child_safety_overdue', 0), 0), ended = await part(() => ask(sc, 'safety_forget', 0), 0), numbers = await part(() => ask<Record<string, number>>(sc, 'safety_review_numbers', {}), {});
+    const childSafety = await part(() => ask(sc.rpc('child_safety_overdue'), 'child safety duties', 0), 0), ended = await part(() => ask(sc.rpc('safety_forget'), 'what is over', 0), 0), numbers = await part(() => ask<Record<string, number>>(sc.rpc('safety_review_numbers'), 'what is late', {}), {});
     let retention: Done | null = null;
     if (now - state.retentionAt >= DAY) { retention = await part<Done | null>(() => runRetention(sc, new Date(now)), null); if (retention) state.retentionAt = now; if (retention && retention.failed + retention.unreadable.length > 0) failed.push(new Error('retention is not finished')); }
     // From a little earlier than the last line on, and after a start of the server a day back: the same line twice does no harm.

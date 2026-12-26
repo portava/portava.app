@@ -14,7 +14,7 @@ export const QUESTIONS: Readonly<Record<Question, string>> = {
 };
 /** How far the code is, for all five countries alike, because it is one code with the rules of each country as data. A small letter:
  * only in part, and the notes of the report say what is missing. Written by hand after the tests and the review, never by the code. */
-export const CODE: Readonly<Record<Question, string>> = { 1: 'I T', 2: 'I T', 3: 'I T', 4: 'I T', 5: 'I T', 6: 'i t', 7: 'i t', 8: 'i t', 9: 'i t', 10: 'I T', 11: 'I T', 12: 'I T' };
+export const CODE: Readonly<Record<Question, string>> = { 1: 'I T v', 2: 'I T v', 3: 'I T v', 4: 'I T v', 5: 'I T v', 6: 'i t v', 7: 'i t v', 8: 'i t v', 9: 'i t v', 10: 'I T v', 11: 'I T v', 12: 'I T v' };
 const openFor = (question: Question, market: (typeof MARKETS)[number], who: readonly ConfirmedBy[]) => REQUIREMENTS.filter(each => each.questions.includes(question) && each.markets.includes(market) && who.includes(each.by)).length;
 export function openTable(): string {
   const letter = { L: ['legal'], P: ['provider'], B: ['registration', 'operations'] } as const;

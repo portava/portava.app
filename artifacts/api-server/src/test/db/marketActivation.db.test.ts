@@ -24,6 +24,7 @@ describe('PROPOSED: nothing is switched on without proofs for all five countries
       await refused(() => w.flag(feature, true), new RegExp(`market_feature_not_ready: ${feature}`));
       await refused(() => owner.query('INSERT INTO public.feature_flags(flag,enabled) VALUES($1,true) ON CONFLICT(flag) DO UPDATE SET enabled=true', [FEATURE_FLAG[feature]]), /market_feature_not_ready/);
       await refused(() => send('UPDATE public.feature_flags SET enabled=true WHERE flag=$1 RETURNING flag', [FEATURE_FLAG[feature]]), /market_feature_not_ready/);
+      await owner.query('DELETE FROM public.feature_flags WHERE flag=$1', [FEATURE_FLAG[feature]]); await refused(() => owner.query('INSERT INTO public.feature_flags(flag,enabled) VALUES($1,true)', [FEATURE_FLAG[feature]]), /market_feature_not_ready/); await owner.query('INSERT INTO public.feature_flags(flag,enabled) VALUES($1,false)', [FEATURE_FLAG[feature]]);
       assert.equal(await on(feature), false, feature);
     }
     await owner.query("INSERT INTO public.feature_flags(flag,enabled) VALUES('synthetic_other',true)"); // every other switch works as before

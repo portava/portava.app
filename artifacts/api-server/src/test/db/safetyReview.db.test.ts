@@ -82,6 +82,7 @@ describe('PROPOSED: a match is looked at by a person, and a restriction can be o
     await owner.query("UPDATE auth.users SET email='old.'||email WHERE email=$1", [email]); // the address is free again
     assert.equal(await seen(() => signUp({ email })), ref);
     assert.equal(await seen(async () => { const id = await signUp({ email }); await owner.query('UPDATE auth.users SET email_confirmed_at=NULL WHERE id=$1', [id]); return id; }), null, 'not confirmed');
+    assert.equal(await seen(async () => { const id = await signUp({ email, phone: number() }); await owner.query('UPDATE auth.users SET email_confirmed_at=NULL WHERE id=$1', [id]); return id; }), null, 'a confirmed number does not confirm the address');
     for (const country of [null, 'FR', 'nowhere']) assert.equal(await seen(() => signUp({ email, country })), null, String(country));
     assert.equal(await seen(async () => { const id = await signUp({ email }); await owner.query('INSERT INTO public.matching_exclusions(user_id) VALUES($1)', [id]); return id; }), null, 'objected');
     assert.equal(await seen(() => signUp({ email, at: new Date(Date.now() - 15 * DAY) })), null, 'confirmed long ago');
@@ -245,7 +246,7 @@ describe('PROPOSED: a match is looked at by a person, and a restriction can be o
   });
   it('is decided by an administrator about somebody else, for a short time, with reasons that lead to nobody', async () => {
     const id = await signUp(), stays = async (status: number, over: Json, as = 'first', who = id) => { const answer = await impose(who, over, as); assert.equal(answer.status, status, JSON.stringify([over, answer.body])); assert.deepEqual(await against(who), NOTHING); return answer.body.message as string; };
-    await stays(403, {}, await signUp()); await stays(409, {}, 'first', staff.first); await stays(409, {}, 'first', await signUp({ country: 'FR' }));
+    await stays(403, {}, await signUp()); await owner.query("UPDATE public.profiles SET country_code='TH' WHERE id=$1", [staff.first]); assert.match(await stays(409, {}, 'first', staff.first), /own account/); await stays(409, {}, 'first', await signUp({ country: 'FR' }));
     await stays(400, { hours: 337 }); await stays(400, { hours: 0 }); await stays(400, { features: [] }); await stays(400, { features: ['everything'] }); await stays(400, { reasons: 'short' }); await stays(409, { features: ['account'], hours: 24 }); await stays(409, { features: ['account'], hours: 73, urgent: true });
     for (const [text, what] of [['Reported by @somebody_else, who is known', /a handle/], ['Written to someone@example.invalid earlier', /an email address/], [`About account ${randomUUID()} from before`, /number of an account/], ['The number +44 7911 123456 was used', /a phone number/], ['See https://example.invalid/report', /a link/]] as const) assert.match(await stays(409, { facts: text }), what);
     await owner.query("UPDATE public.profiles SET role='user' WHERE id=$1", [staff.third]); await refused(() => send('SELECT public.safety_restriction_impose($1::jsonb)', [JSON.stringify({ user_id: id, imposed_by: staff.third })]), /restriction_not_allowed/); await owner.query("UPDATE public.profiles SET role='admin' WHERE id=$1", [staff.third]);

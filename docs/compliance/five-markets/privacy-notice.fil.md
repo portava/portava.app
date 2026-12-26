@@ -20,7 +20,7 @@ Upang protektahan ang mga miyembro mula sa nakumpirma at inuulit na pananakit. L
 
 ## 5. Ano ang epekto ng tugma
 
-Wala sa sarili nito. Hindi nito binabago ang iyong score, ranggo o ang magagawa mo. Isang sinanay na tao ang tumitingin, dahil ang email o numero ay maaaring sa iba na ngayon. Tao lamang ang maaaring maghigpit, may dahilan at may takdang panahon. Walang desisyong ginagawa ng makina lamang.
+Wala sa sarili nito. Hindi nito binabago ang iyong score, ranggo o ang magagawa mo. Isang sinanay na tao ang tumitingin, dahil ang email o numero ay maaaring sa iba na ngayon. Tao lamang ang maaaring maghigpit, may dahilan at may takdang panahon. Tatanungin ka muna namin, maliban kung apurahan. Walang desisyong ginagawa ng makina lamang.
 
 ## 6. Ano ang paghihigpit, at paano tumutol
 

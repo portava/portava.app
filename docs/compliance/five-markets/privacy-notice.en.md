@@ -20,7 +20,7 @@ To protect members from repeated confirmed harm. Legal ground in your country: [
 
 ## 5. What a match does
 
-Nothing by itself. It does not change your score, your ranking or what you can do. A trained person looks at it, because an address or a number can belong to somebody else by now. Only a person can restrict something, for a stated reason and for a limited time.
+Nothing by itself. It does not change your score, your ranking or what you can do. A trained person looks at it, because an address or a number can belong to somebody else by now. Only a person can restrict something, for a stated reason and for a limited time. We ask you first, unless it is urgent.
 
 ## 6. What a restriction does, and how you object
 
