@@ -18411,7 +18411,8 @@ other mode keep the town. (2) Such a post earns no stamp of its town.
 - `artifacts/api-server/src/test/db/hiddenPostTown.db.test.ts` drives 48 pages on a real PostgreSQL built from the migration chain, as a
   stranger, a follower, a trip's crew and without a sign-in. Its control releases the post with "City only" and names
   the pages that then tell the town. Run on the release candidate without this change, the control passes and the
-  other six cases fail; the failure lists 24 pages that named the town.
+  other six cases fail; the failure lists 24 pages that named the town and all 9 lists of it. Two sets of single
+  guards taken out (16 edits) fail on exactly the pages they stand for.
 - The older cases that stated the old rule follow the decision: A3, B2 and C2 of §42.5, D1, D3b (new) and D4 of
   §43.4, the parity of the composer's words (§22), and the release cases of `delayedPosting.test.ts`.
 - The composer says of "Hidden": "Nobody else sees where this was: not the place, the city or the country. It earns
@@ -18419,6 +18420,7 @@ other mode keep the town. (2) Such a post earns no stamp of its town.
 
 Cited, not graded (check:census-scope-coverage):
 - NOT-GRADED: artifacts/api-server/src/services/passport/stampOccurrenceEvidence.ts — §59.3 cites which posts a stamp may rest on; the stamps are graded in census-highlights-memories.
+- NOT-GRADED: artifacts/api-server/src/test/db/hiddenPostTown.db.test.ts — the evidence of §59; no row's grade rests on it.
 - NOT-GRADED: artifacts/api-server/src/test/delayedPosting.test.ts — §59.5 cites its release cases as evidence; the waiting itself is graded in no Media row.
 
 Not deployed. No migration.
