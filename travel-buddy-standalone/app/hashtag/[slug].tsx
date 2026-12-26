@@ -11,7 +11,7 @@ import {
   View, Text, Pressable, FlatList, StyleSheet, ActivityIndicator, ScrollView, Alert,
 } from 'react-native';
 import { Avatar } from '../../src/components/ui/Avatar';
-import { CachedImage } from '../../src/components/CachedImage';
+import { CachedImage } from '../../src/components/CachedImage'; import { MemoryCover } from '../../src/components/ui/MemoryCover.tsx';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -77,7 +77,7 @@ function PostRow({ item, position }: { item: FeedPostItem; position: number }) {
       accessible={false}
     >
       {item.mediaUrls.length > 0 && (
-        <CachedImage source={{ uri: item.mediaUrls[0] }} style={fr.postThumb} fallbackLabel="" />
+        <MemoryCover uri={item.mediaUrls[0]} style={fr.postThumb} small><CachedImage source={{ uri: item.mediaUrls[0] }} style={fr.postThumb} fallbackLabel="" /></MemoryCover>
       )}
       <View style={fr.postBody}>
         {item.author && (
