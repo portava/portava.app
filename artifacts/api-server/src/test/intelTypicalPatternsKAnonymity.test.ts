@@ -204,6 +204,20 @@ describe("§12 GET /v1/experiences/:id/typical-patterns — the k-anonymity floo
     );
   });
 
+  it("returns no number from which the people or their reports can be worked out", async () => {
+    // 11 of 17 people and 41 of 64: unrounded, each fraction names its own number.
+    const db = await serve({ patterns: [pattern({ cohort_size: 90, distinct_contributors: 17, confidence: 11 / 17 })] });
+    const said = async () => {
+      const [typical] = (await get(PLACE, "typical-patterns")).body.patterns, [live] = (await get(PLACE, "live-state")).body.claims;
+      return [[typical.confidence, typical.band, typical.cohort_bucket], [live.confidence, live.band, live.sourceCountBucket]];
+    };
+    // The bucket is of 17 people and not of 90 visits.
+    assert.deepEqual(await said(), [[0.6, "likely_current", "few"], [0.6, "likely_current", "few"]]);
+    assert.notEqual(sourceCountBucket(90), sourceCountBucket(17), "the premise");
+    Object.assign(db.rows("intel_historical_patterns")[0]!, { distinct_contributors: 64, confidence: 41 / 64 });
+    assert.deepEqual(await said(), [[0.6, "likely_current", "several"], [0.6, "likely_current", "several"]]);
+  });
+
   it("counts a row without a number as zero", async () => {
     for (const distinct_contributors of [undefined, null, 0, String(K)]) {
       assert.deepEqual(await returned([pattern({ distinct_contributors })]), [], `distinct_contributors: ${JSON.stringify(distinct_contributors)}`);

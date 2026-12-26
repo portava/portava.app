@@ -431,7 +431,7 @@ describe("DEFECT 3 — the 'typical' rung enforces the SAME k-floor as the live 
     assert.equal(atFloor.length, 1, "exactly k contributors serves");
     assert.equal(atFloor[0].state, "typical");
     assert.equal(atFloor[0].sourceClass, "historical_pattern");
-    assert.equal(atFloor[0].sourceCountBucket, "several");
+    assert.equal(atFloor[0].sourceCountBucket, "few", "k people, not their 30 visits");
   });
 
   it("a row with no contributor count at all is withheld (fail-closed, not assumed large)", async () => {

@@ -12,6 +12,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   derivePatterns,
+  publishedConfidence,
   deriveInvalidations,
   scopeKeysOf,
   PATTERN_MINIMUMS,
@@ -20,7 +21,7 @@ import {
   type ExistingPattern,
 } from "../lib/intelPatternLearning.js";
 import { runPatternLearningPass } from "../lib/intelPatternScheduler.js";
-import { PRIVACY_THRESHOLD_V1 } from "../lib/intelContracts.js";
+import { confidenceBand, PRIVACY_THRESHOLD_V1 } from "../lib/intelContracts.js";
 
 const NOW = new Date("2026-09-04T20:00:00.000Z");
 const NOW_MS = NOW.getTime();
@@ -65,6 +66,21 @@ describe("derivePatterns — Table-19 minimum is a hard floor", () => {
     assert.ok(p[0].confidence > 0 && p[0].confidence <= 1);
   });
 
+  it("takes the value most people reported last, and their share as confidence, however often one person reports", () => {
+    // Nine say busy once. Six say quiet, one of them on eight more dates.
+    const busy = Array.from({ length: 9 }, (_, i) => obs(`a${i}`, (i % 4) + 1, "busy"));
+    const quiet = [...Array.from({ length: K - 9 }, (_, i) => obs(`b${i}`, 1, "quiet")), ...Array.from({ length: 8 }, (_, i) => obs("b0", i + 2, "quiet"))];
+    const seen = (observations: FinalizedObservation[]) => derivePatterns(observations, { now: NOW }).map((p) => [p.valueJson, p.cohortSize, p.confidence]);
+    assert.deepEqual(seen([...busy, ...quiet]), [[{ level: "busy" }, 23, 9 / K]]);
+    // Two of the nine change their mind: the later report counts, in whatever order the two came in.
+    const changed = [obs("a0", 0, "quiet"), obs("a1", 0, "quiet")];
+    for (const order of [[...busy, ...quiet, ...changed], [...changed, ...quiet, ...busy]]) assert.deepEqual(seen(order), [[{ level: "quiet" }, 25, 8 / K]]);
+    // A tie goes to the same value whatever the order, also between two reports of one moment.
+    const tie = Array.from({ length: K + 1 }, (_, i) => obs(`a${i}`, (i % 4) + 1, i % 2 ? "packed" : "busy"));
+    const both = [...tie, ...tie.map((o) => ({ ...o, value: { level: "zzz" } }))];
+    for (const order of [tie, [...tie].reverse(), both, [...both].reverse()]) assert.deepEqual(seen(order).map((p) => p[0]), [{ level: "busy" }]);
+  });
+
   it("counts a single actor's repeated same-day reports as ONE independent visit", () => {
     // 8 reports but all by one actor on one date ⇒ 1 independent visit ⇒ no pattern.
     const d = new Date(NOW_MS - DAY); d.setUTCHours(20, 0, 0, 0);
@@ -96,6 +112,21 @@ describe("derivePatterns — Table-19 minimum is a hard floor", () => {
     const observations = Array.from({ length: 20 }, (_, i) =>
       ({ subjectId: "p1", zoneId: "z1", claimType: "music.current", value: { genre: "house" }, observedAt: new Date(NOW_MS - (i + 1) * DAY).toISOString(), actorId: `a${i}` }) as FinalizedObservation);
     assert.equal(derivePatterns(observations, { now: NOW }).length, 0);
+  });
+});
+
+describe("publishedConfidence — a share that does not name its own fraction", () => {
+  it("keeps the band, never overstates, and fits several numbers of people", () => {
+    const fits = new Map<number, Set<number>>();
+    for (let n = K; n < 25; n++) for (let votes = 1; votes <= n; votes++) {
+      const shown = publishedConfidence(votes / n)!;
+      assert.ok(shown <= votes / n + 1e-9 && votes / n - shown < 0.05, `${votes}/${n}`);
+      assert.equal(confidenceBand(shown), confidenceBand(votes / n), `${votes}/${n}`);
+      (fits.get(shown) ?? fits.set(shown, new Set()).get(shown)!).add(n);
+    }
+    for (const [shown, numbers] of fits) assert.ok(numbers.size >= 4, `${shown} fits only ${[...numbers]}`);
+    for (let step = 0; step <= 20; step++) assert.equal(publishedConfidence(step / 20), step / 20, "a step stays what it is");
+    for (const none of [null, undefined, "0.6", Number.NaN]) assert.equal(publishedConfidence(none), null);
   });
 });
 

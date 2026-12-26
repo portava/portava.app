@@ -49,7 +49,7 @@ import {
   conflictBlock,
   type ConflictState, type ConflictBlock,
 } from "./intelConflict.js";
-import { patternWindowPassed } from "./intelPatternLearning.js";
+import { patternWindowPassed, publishedConfidence } from "./intelPatternLearning.js";
 
 export interface LiveClaim {
   /** Snapshot id — the provenance reference the "why" surface points at. */
@@ -517,7 +517,7 @@ export async function readTypicalPatterns(
   try {
     let q = sc
       .from("intel_historical_patterns")
-      .select("id, zone_id, claim_family, pattern_kind, time_band, dow, value_json, confidence, cohort_size, distinct_contributors, window_days, is_invalidation, computed_at")
+      .select("id, zone_id, claim_family, pattern_kind, time_band, dow, value_json, confidence, distinct_contributors, window_days, is_invalidation, computed_at")
       .eq("subject_id", subjectId)
       .eq("time_band", timeBand)
       .eq("dow", dow)
@@ -559,7 +559,7 @@ export async function readTypicalPatterns(
       const distinctContributors = typeof row.distinct_contributors === "number" ? row.distinct_contributors : 0;
       if (!meetsKAnonymity(distinctContributors, PRIVACY_THRESHOLD_V1.minUniqueActors)) continue;
       if (patternWindowPassed(row, now.getTime())) continue; // nothing in its window is left to describe
-      const confidence = typeof row.confidence === "number" ? row.confidence : null;
+      const confidence = publishedConfidence(row.confidence);
       const computedAt = String(row.computed_at);
       const windowDays = typeof row.window_days === "number" ? row.window_days : 0;
       const validUntil = new Date(Date.parse(computedAt) + windowDays * 24 * 60 * 60 * 1000).toISOString();
@@ -573,10 +573,10 @@ export async function readTypicalPatterns(
         sourceClass: "historical_pattern",
         // A pattern is a cohort aggregate over many independent contributors, so a
         // cohort badge is honest (mayCountAsConsensus true) — but only above the
-        // k-floor checked above, which is what makes "many" true at all. The exact
-        // count stays withheld; only the coarse bucket leaves.
+        // k-floor checked above, which is what makes "many" true at all. The bucket is
+        // of PEOPLE, not of visits. The exact count stays withheld; only the bucket leaves.
         sourceCountBucket: mayCountAsConsensus("historical_pattern")
-          ? sourceCountBucket(typeof row.cohort_size === "number" ? row.cohort_size : 0)
+          ? sourceCountBucket(distinctContributors)
           : null,
         observedAt: computedAt,
         validUntil,

@@ -60,7 +60,7 @@ describe("readTypicalPatterns", () => {
     assert.equal(out[0].state, "typical");
     assert.equal(out[0].sourceClass, "historical_pattern");
     assert.deepEqual(out[0].value, { level: "busy" });
-    assert.equal(out[0].sourceCountBucket, "several"); // 30 → 'several' (bucket: <25 few, <100 several)
+    assert.equal(out[0].sourceCountBucket, "few"); // 15 people, whatever their 30 visits (bucket: <25 few, <100 several)
   });
 
   it("skips a scope whose LATEST row is an invalidation tombstone", async () => {

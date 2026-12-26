@@ -126,6 +126,17 @@ describe("§12 nightly pattern job — people, consent and lost evidence", () =>
     assert.deepEqual(await shown(PLACE_3), SHOWN);
   });
 
+  it("one person's many reports do not outvote fourteen others", async () => {
+    const quiet = enough(PLACE).slice(1).map((r) => ({ ...r, value: { level: "quiet" } }));
+    const db = await world({ observations: [...visits(PLACE, 1, K), ...quiet] });
+    await db.pass();
+    assert.deepEqual((await shown(PLACE)).typical, ["quiet"]);
+    // Everybody's last word counts, not their most frequent one.
+    db.observations.push(...Array.from({ length: K - 1 }, (_, i) => visit(PLACE, i + 2, 0, { value: { level: "busy" } })));
+    await db.pass(1);
+    assert.deepEqual((await shown(PLACE)).typical, ["busy"]);
+  });
+
   it("a number stored before the job counted people is gone after one pass", async () => {
     const old = { distinct_contributors: 16, cohort_size: 16 };
     const db = await world({
