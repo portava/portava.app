@@ -37,7 +37,7 @@
  *   e2e   approving a trip_membership appeal whose member row is gone makes it
  *         appear in the queue on the very next admin GET. This is the whole
  *         point: the two halves are wired to each other, not just individually
- *         correct.
+ *         correct. The same for a place at an event, owed only while the RSVP is gone.
  *
  * THE FAKE
  * ========
@@ -57,6 +57,7 @@ import { createServer } from "node:http";
 import app from "../app.js";
 import { _setTestClient } from "../lib/http.js";
 import { listPendingRestorations } from "../services/appeals/pendingRestorations.js";
+import { RSVP_ANSWERS } from "./helpers/eventRsvpAnswers.js";
 
 const APPELLANT = "aaaaaaaa-0000-0000-0000-000000000001";
 const OTHER     = "bbbbbbbb-0000-0000-0000-000000000002";
@@ -322,15 +323,15 @@ describe("listPendingRestorations — the restorations an approved appeal still 
     assert.match(r.pending[0].reason, /event_rsvps row absent/);
   });
 
-  it("an existing RSVP row clears the event entry", async () => {
-    const s = spec({
-      appeals: [appealRow({ id: APPEAL_2, target_type: "event_membership", target_id: EVENT })],
-      event_rsvps: [{ event_id: EVENT, user_id: APPELLANT, status: "attending" }],
-    });
-    const r = await listPendingRestorations(makeClient(s));
-    assert.equal(r.ok, true);
-    if (!r.ok) return;
-    assert.deepEqual(r.pending, []);
+  it("an existing RSVP row clears the event entry, whatever the person answered", async () => {
+    for (const status of RSVP_ANSWERS) {
+      const s = spec({
+        appeals: [appealRow({ id: APPEAL_2, target_type: "event_membership", target_id: EVENT })],
+        event_rsvps: [{ event_id: EVENT, user_id: APPELLANT, status }],
+      });
+      const r = await listPendingRestorations(makeClient(s));
+      assert.deepEqual(r, { ok: true, pending: [], scanned: 1 }, status);
+    }
   });
 
   it("does not list appeals that are not approved — nothing was promised yet", async () => {
@@ -535,5 +536,50 @@ describe("approving a trip_membership appeal puts it on the queue an admin can r
 
     // And the restoration still has not happened.
     assert.equal(s.tables.trip_members.length, 0, "no membership row may be conjured");
+  });
+});
+
+describe("approving an appeal about a place at an event, and the queue after a reload", () => {
+  let server: { url: string; close: () => Promise<void> } | undefined;
+  afterEach(async () => { await server?.close(); server = undefined; });
+  const open = { moderator_id: null, resolution_note: null, state: "under_review" };
+  async function approve(s: Spec): Promise<PatchAppealBody> {
+    server = await startServer(makeClient(s));
+    const res = await fetch(`${server.url}/api/appeals/${APPEAL}`, {
+      method: "PATCH", headers: { Authorization: "Bearer admin-token", "Content-Type": "application/json" }, body: JSON.stringify({ state: "approved" }),
+    });
+    const body = (await res.json()) as PatchAppealBody;
+    assert.deepEqual([res.status, body.state, s.tables.appeals[0].state], [200, "approved", "approved"], JSON.stringify(body));
+    return body;
+  }
+  const listed = async (): Promise<string[]> => {
+    const { status, body } = await getQueue(server!.url, "admin-token");
+    assert.equal(status, 200, JSON.stringify(body));
+    return body.pending!.map((p) => p.appealId);
+  };
+  const told = (s: Spec): string => { assert.equal(s.tables.notifications.length, 1); return s.tables.notifications[0].body; };
+
+  const placeAppeal = (): Row => appealRow({ target_type: "event_membership", target_id: EVENT, ...open });
+  for (const status of RSVP_ANSWERS) {
+    it(`a place at an event with the RSVP '${status}' still there: approved, the answer stands, and nothing is owed`, async () => {
+      const rsvp = { event_id: EVENT, user_id: APPELLANT, status, updated_at: "2025-12-31T00:00:00Z" };
+      const s = spec({ appeals: [placeAppeal()], event_rsvps: [{ ...rsvp }] });
+      const body = await approve(s);
+      assert.deepEqual([body.restored, body.reversalAction, body.restorationRequired, body.restorationQueue], [false, "event_membership_already_present", undefined, undefined]);
+      assert.equal(told(s), "Your appeal was approved. You still have your RSVP for this event, and your answer was not changed.");
+      assert.deepEqual(s.tables.event_rsvps, [rsvp]);
+      assert.deepEqual(await listed(), []);
+    });
+  }
+
+  it("a place at an event whose RSVP is gone: approved, no RSVP is made up, and it is owed until the person has one again", async () => {
+    const s = spec({ appeals: [placeAppeal()] });
+    const body = await approve(s);
+    assert.deepEqual([body.restored, body.reversalAction, body.restorationQueue], [false, "restore_requires_policy", "/api/appeals/restorations/pending"]);
+    assert.equal(told(s), "Your appeal was approved. A moderator still needs to restore this by hand.");
+    assert.deepEqual([s.tables.event_rsvps, await listed()], [[], [APPEAL]]);
+
+    s.tables.event_rsvps.push({ event_id: EVENT, user_id: APPELLANT, status: RSVP_ANSWERS[0] });
+    assert.deepEqual(await listed(), []);
   });
 });

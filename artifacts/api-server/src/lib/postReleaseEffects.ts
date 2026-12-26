@@ -1,8 +1,8 @@
 /**
  * What other people learn from a post being published: the stamps that it earns
- * its author, and the notices of those who are mentioned. A post that waits
- * must not tell either before it is out, so every way out ends in afterRelease:
- * the publisher, "release now", a change of its privacy, and a moderator.
+ * its author, and the notices of those who are mentioned. A post that waits or is
+ * private must not tell either before it is out, so every way out ends in afterRelease:
+ * the publisher, "release now", a change of privacy or audience, and a moderator.
  *
  * Everything here may be repeated. A city or milestone stamp is given once, a
  * tag is one row per post and person, and nobody is told twice.
@@ -104,7 +104,7 @@ export async function afterRelease(sc: SupabaseClient, postId: string, log: Log)
     ]);
     if (found.error) throw found.error;
     const post = found.data as any, card = cards.data as any;
-    if (!post || post.status !== "active" || post.post_status !== "published") return;
+    if (!post || post.status !== "active" || post.post_status !== "published" || post.visibility === "private") return; // a private one: when it is opened
     if (card?.stamp_eligible === true && card.stamp_revoked !== true && post.location_city) {
       await awardVerifiedCity(sc, { userId: post.author_id, postId, postcardId: card.id, city: post.location_city, country: post.location_country ?? null }, log);
     }
@@ -124,12 +124,10 @@ export async function afterRelease(sc: SupabaseClient, postId: string, log: Log)
  * The stamps for posting itself: the first post, the tenth, the first postcard.
  * They name no place, but others see them, and when they were earned. A post
  * that is out at once earns them where it is made (routes/posts.ts); one from the
- * postcard composer, or written by a visit to a hidden gem, never did. One that
- * was made private while it waited is out for nobody else, so it tells nobody
- * either: the next post earns them. Never throws.
+ * postcard composer, or written by a visit to a hidden gem, never did. Never throws.
  */
 async function awardPosting(sc: SupabaseClient, post: any, hasPostcard: boolean, log: Log): Promise<void> {
-  if (post.visibility === "private" || post.postcard_draft_state || post.category === "hidden_gem_checkin") return;
+  if (post.postcard_draft_state || post.category === "hidden_gem_checkin") return;
   const tell = async (sourceType: "posts" | "postcards", params: Record<string, string>) => {
     const row = await new NotificationService(sc).create({ userId: post.author_id, eventType: "passport.stamp_earned", sourceType, sourceId: post.id, params });
     if (row) await new NotificationRouter(sc).route(row);

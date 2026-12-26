@@ -42,7 +42,7 @@ import { invalidate as invalidateCompassCache } from "../compass/CompassCacheEng
 import { getActiveCapsResult, getCapForUser } from "../services/trust/TrustCapService.js";
 import type { RestrictionType } from "../services/trust/TrustRestrictionService.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js"; import { ownTrustRows, reasonsFor, refusedOwnHostingRestriction } from "../lib/adminOwnCases.js"; import { exactListCount, listTotalRefusal, parseListPage, parseVocabularyFilter, TRUST_REVIEW_STATUSES, TRUST_REVIEW_TYPES } from "../lib/moderationCounts.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { ownTrustRows, reasonsFor, refusedOwnRestriction, refusedOwnTrust, refusedOwnTrustRow } from "../lib/adminOwnCases.js"; import { exactListCount, listTotalRefusal, parseListPage, parseVocabularyFilter, TRUST_REVIEW_STATUSES, TRUST_REVIEW_TYPES } from "../lib/moderationCounts.js";
 import {
   getTrustMaintenanceStatus,
   MAINTENANCE_INTERVAL_MS,
@@ -283,7 +283,7 @@ router.post("/admin/trust/events/:eventId/confirm", async (req, res) => {
   if (!UUID.test(eventId)) { sendError(res, "invalid_payload", "Invalid eventId"); return; }
 
   const parsed = ConfirmSchema.safeParse(req.body);
-  if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "reason required"); return; }
+  if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "reason required"); return; } if (await refusedOwnTrustRow(req, res, sc, userId, "trust_events", eventId)) return;
 
   try {
     const result = await confirmEvent(sc, userId, eventId, parsed.data.reason);
@@ -304,7 +304,7 @@ router.post("/admin/trust/events/:eventId/dismiss", async (req, res) => {
   if (!UUID.test(eventId)) { sendError(res, "invalid_payload", "Invalid eventId"); return; }
 
   const parsed = ConfirmSchema.safeParse(req.body);
-  if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "reason required"); return; }
+  if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "reason required"); return; } if (await refusedOwnTrustRow(req, res, sc, userId, "trust_events", eventId)) return;
 
   try {
     const result = await dismissEvent(sc, userId, eventId, parsed.data.reason);
@@ -364,7 +364,7 @@ router.post("/admin/trust/restrictions/:id/remove", async (req, res) => {
   if (!UUID.test(id)) { sendError(res, "invalid_payload", "Invalid restriction id"); return; }
 
   const parsed = LiftSchema.safeParse(req.body);
-  if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; } if (await refusedOwnHostingRestriction(req, res, sc, adminId, id)) return;
+  if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; } if (await refusedOwnRestriction(req, res, sc, adminId, id)) return;
 
   try {
     const result = await adminLiftRestriction(sc, adminId, parsed.data.targetUser, id, parsed.data.reason);
@@ -482,7 +482,7 @@ router.post("/admin/trust/users/:userId/cap/override", async (req, res) => {
   if (!UUID.test(userId)) { sendError(res, "invalid_payload", "Invalid userId"); return; }
 
   const parsed = CapOverrideSchema.safeParse(req.body);
-  if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; }
+  if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; } if (refusedOwnTrust(res, adminId, userId)) return;
 
   // Scoped read FIRST, through the Trust seam — `services/trust/` owns
   // `trust_caps`, and `getCapForUser` keeps the three answers three: an
@@ -559,7 +559,7 @@ router.post("/admin/trust/gaming-flags/:id/mark-reviewed", async (req, res) => {
   if (!UUID.test(id)) { sendError(res, "invalid_payload", "Invalid review id"); return; }
 
   const parsed = z.object({ notes: z.string().max(500).optional() }).safeParse(req.body);
-  if (!parsed.success) { sendError(res, "invalid_payload", "Invalid body"); return; }
+  if (!parsed.success) { sendError(res, "invalid_payload", "Invalid body"); return; } if (await refusedOwnTrustRow(req, res, sc, adminId, "trust_reviews", id)) return;
 
   try {
     const result = await adminResolveReview(sc, adminId, id, "dismissed", parsed.data?.notes, "gaming_suspected");

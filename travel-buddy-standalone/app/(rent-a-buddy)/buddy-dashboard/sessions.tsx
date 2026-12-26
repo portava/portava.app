@@ -158,7 +158,7 @@ export default function BuddySessions() {
               >
                 <View style={{ flex: 1 }}>
                   <Text style={s.date}>{formatISODay(item.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })}{item.startTime ? ` · ${showClock(item.startTime, 'numeric')}` : ''}</Text>
-                  <Text style={s.meta}>{buddyServiceName(item.category)} · {item.city} · {item.durationH}h · {countOf(item.groupSize, 'person', 'people')}</Text>
+                  <Text style={s.meta}>{buddyServiceName(item.category)} · {item.meetingPlace ?? item.city} · {item.durationH}h · {countOf(item.groupSize, 'person', 'people')}</Text>
                 </View>
                 <Text style={s.status}>{bookingStatusLabel(item.status)}</Text>
                 <ChevronRight size={16} color={color.mute} />

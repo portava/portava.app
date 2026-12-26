@@ -281,7 +281,7 @@ describe("idempotent replay (§22.4)", () => {
     const first = await resolveAppeal(sc, appeal());
     const second = await resolveAppeal(sc, appeal());
     assert.deepEqual(first, { ok: true, action: "trip_restored" });
-    assert.deepEqual(second, { ok: true, action: "trip_restored" });
+    assert.deepEqual(second, { ok: true, action: "trip_restored", replayed: true }, "the trip already stands, and the receipt says that this appeal restored it");
     assert.equal(s.commands.length, 2, "both calls issued a command");
     assert.equal(s.commands[0].idempotency_key, s.commands[1].idempotency_key, "the key is the appeal, not the attempt");
     assert.notEqual(s.commands[0].command_id, s.commands[1].command_id, "each attempt is its own command id");

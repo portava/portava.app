@@ -672,3 +672,44 @@ export async function readContributorPayees(
   }
   return { ok: true, accountFor, via: "token_rpc", consentingAccounts: accounts.length };
 }
+
+export type ContributorPersonsAnswer =
+  | {
+      ok: true;
+      /**
+       * stored contributor id -> a label for the PERSON behind it. Two ids with
+       * the same label are one person. An id that is absent belongs to nobody who
+       * consents now. A label means something inside this one answer only.
+       */
+      personFor: Map<string, string>;
+    }
+  /** WHO is behind the ids is unknown. Never "nobody": the caller must withhold. */
+  | { ok: false; reason: Extract<ContributorPayeeAnswer, { ok: false }>["reason"] };
+
+/**
+ * For a set of STORED contributor ids, which of them are the same person.
+ *
+ * A stored id changes every 7 days (migration 3002), so over more than a week
+ * the number of different ids is not the number of people. A reader that counts
+ * people over a longer time has to ask here first.
+ *
+ * It is `readContributorPayees` with the account taken out: the same accounts
+ * are considered, so consent is part of the answer, but what leaves this module
+ * is a label counted up from 1, and a refusal carries no detail because that text
+ * can name an account.
+ */
+export async function readContributorPersons(
+  sc: any,
+  storedContributorIds: readonly (string | null | undefined)[],
+): Promise<ContributorPersonsAnswer> {
+  const payees = await readContributorPayees(sc, storedContributorIds);
+  if (!payees.ok) return { ok: false, reason: payees.reason };
+  const labels = new Map<string, string>();
+  const personFor = new Map<string, string>();
+  for (const [storedId, account] of payees.accountFor) {
+    let label = labels.get(account);
+    if (label === undefined) labels.set(account, (label = String(labels.size + 1)));
+    personFor.set(storedId, label);
+  }
+  return { ok: true, personFor };
+}

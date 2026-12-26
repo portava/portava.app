@@ -123,13 +123,9 @@ const ALLOWED_BINDINGS = {
   ],
   'src/components/MemoriesTab.tsx': [
     {
-      expr: 'previewUri',
-      why: 'Local picker preview in the memory composer (file:// on device). '
-        + 'Note memory.photoUrl in this same file is NOT exempt — that one is post-media.',
-    },
-    {
       expr: 'photoUri',
-      why: 'Second local picker preview in the same composer flow.',
+      why: 'Local picker preview in the memory composer and in the edit form (file:// on device). '
+        + 'Note memory.photoUrl in this same file is NOT exempt — that one is post-media.',
     },
   ],
   'app/gems/submit.tsx': [

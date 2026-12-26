@@ -239,14 +239,14 @@ export function isAcceptedMembershipRow(r: { role?: string | null; status?: stri
 /**
  * The accepted crew of `tripId` — accepted trip_members rows, plus the
  * trips.owner_id fallback when the owner holds no row (the row wins when one
- * exists, so an owner whose own row says status='removed' is NOT crew).
+ * exists, so an owner whose own row says status='removed' is NOT crew). Whoever only holds the record of an ended trip is no crew (isLiveTripMember); `withRecordHolders` counts them, for a caller that wants everybody who may know of the crew.
  */
 export async function acceptedCrewOfTrip(
   sc: any,
-  tripId: string,
+  tripId: string, options: { withRecordHolders?: boolean } = {},
 ): Promise<{ ok: true; ids: Set<string> } | { ok: false; error: unknown }> {
   const [rows, trip] = await Promise.all([
-    sc.from("trip_members").select("user_id, role, status").eq("trip_id", tripId),
+    sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId),
     sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
   ]);
   if (rows.error) return { ok: false, error: rows.error };
@@ -255,7 +255,7 @@ export async function acceptedCrewOfTrip(
   const rowUsers = new Set<string>();
   for (const r of (rows.data ?? []) as any[]) {
     rowUsers.add(r.user_id as string);
-    if (isAcceptedMembershipRow(r)) ids.add(r.user_id as string);
+    if (isAcceptedMembershipRow(r) && (options.withRecordHolders || retainedAccessOf(r) !== "retained_record_only")) ids.add(r.user_id as string);
   }
   const ownerId = (trip.data as any)?.owner_id as string | null | undefined;
   if (ownerId && !rowUsers.has(ownerId)) ids.add(ownerId);
@@ -443,4 +443,4 @@ export async function canPublishMemory(
   return { ok: true, audience: vis };
 }
 
-import { refusedOwners, type AskedOwners } from "../../lib/contentOwnerAccounts.js";
+import { refusedOwners, type AskedOwners } from "../../lib/contentOwnerAccounts.js"; import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";

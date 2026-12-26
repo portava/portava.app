@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { groupDigest, PROPOSAL_GROUPS, stepsDigest, TABLE_PROPOSALS, type RulingStep, type TableProposal } from "../../lib/deletion/proposals/index.js";
-import { renderTableRulings, rulingList, rulingProblems, RULINGS_FILE } from "../../scripts/renderTableRulings.js";
+import { LIST_FILE, renderTableRulings, rulingList, rulingProblems, RULINGS_FILE } from "../../scripts/renderTableRulings.js";
 import { approvedWork } from "../../services/accountDeletion/approvedRulings.js";
 import { HAVE_DB } from "./localDb.js";
 import { proposal, refused, tableRulingsWorld, type Claim, type Json } from "./tableRulingsWorld.js";
@@ -58,7 +58,7 @@ const SAMPLE = [
 
 describe("the list in the migration", () => {
   it("is exactly what is proposed today, and nothing else in the file is rendered", () => {
-    assert.equal(FILE, renderTableRulings(), "run src/scripts/renderTableRulings.ts --write");
+    const newest = readFileSync(LIST_FILE, "utf8"); assert.equal(newest, renderTableRulings(TABLE_PROPOSALS, newest), "run src/scripts/renderTableRulings.ts --write");
     const [marked, plain] = [renderTableRulings(SAMPLE), renderTableRulings([])].map((sql) => sql.replace(/-- @@ rendered list: begin\n[\s\S]*-- @@ rendered list: end\n/, ""));
     assert.equal(marked, plain); assert.equal(marked, FILE.replace(/-- @@ rendered list: begin\n[\s\S]*-- @@ rendered list: end\n/, ""));
     assert.throws(() => renderTableRulings(SAMPLE, FILE.replace("-- @@ rendered list: end\n", "")), /two marks/);

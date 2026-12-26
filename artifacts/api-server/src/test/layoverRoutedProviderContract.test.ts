@@ -338,3 +338,70 @@ describe("E. R5(b) — identical legs are asked once", () => {
     assert.match(src, /export const googleRoutesCorridorProvider: RouteCorridorProvider =\n\s+createGoogleRoutesCorridorProvider\(\{ memo: true \}\)/);
   });
 });
+
+// Appended at the tail so every cited line above keeps its number; ESM hoists the import.
+import { routedLegOf } from "../services/airport/LayoverReturnCorridor.js";
+import type { RouteCorridor, RouteLeg } from "../lib/providers/routeCorridorProvider.js";
+
+describe("F. when each leg of the way back ENDS: a time that is known, or nothing (never a stop's name)", () => {
+  /** The leg a traveller is given, read through the real adapter from what Google answers. */
+  async function legFrom(name: string, mode: "drive" | "walk" | "transit") {
+    const f = fetchServing(() => ({ json: fixture(name) }));
+    const p = createGoogleRoutesCorridorProvider({ fetchImpl: f.impl, readEnv: LIVE, now: () => NOW, layoverSpendGate: gates().layover });
+    const r = await inLayover(() => p.corridor({ ...Q, mode }));
+    assert.ok(r.ok, JSON.stringify(r));
+    return { corridor: r.value, leg: routedLegOf(r.value, mode) };
+  }
+  const ends = (leg: ReturnType<typeof routedLegOf>) => leg.conveyances.map((c) => c.endsAt);
+
+  it("F1. a drive ends at its departure plus the duration IN TRAFFIC (33 min), not the free-flow minutes of its leg (19)", async () => {
+    const { leg } = await legFrom("drive-alternatives-return.json", "drive");
+    assert.equal(leg.departAt, "2026-10-18T12:00:00.000Z");
+    assert.equal(leg.conveyances[0]!.minutes, 19);
+    assert.deepEqual(ends(leg), ["2026-10-18T12:33:00.000Z"]);
+  });
+
+  it("F2. a walk ends when it has been walked", async () => {
+    assert.deepEqual(ends((await legFrom("walk.json", "walk")).leg), ["2026-10-18T12:09:00.000Z"]);
+  });
+
+  it("F3. a way back by train names its stops to the corridor, and gives the traveller no time for any leg: when the trains leave was never asked", async () => {
+    const { corridor, leg } = await legFrom("transit-return.json", "transit");
+    assert.deepEqual(corridor.routes[0]!.legs.map((l) => l.transferPointId), [null, "Taoyuan HSR Station", null, "Airport Terminal 1", null], "the fixture really names stops");
+    assert.equal(leg.forecast, true, "so it is the train, not a missing forecast, that decides here");
+    assert.deepEqual(ends(leg), [null, null, null, null, null]);
+    assert.doesNotMatch(JSON.stringify(leg.conveyances), /Taoyuan|Terminal/, "the stop is not sent under another name either");
+  });
+
+  it("F4. a drive with a ferry in it, and a free-flow answer, have no known end", async () => {
+    const ferry = await legFrom("drive-ferry-return.json", "drive");
+    assert.equal(ferry.leg.forecast, true, "so it is the ferry that decides here");
+    assert.deepEqual(ends(ferry.leg), [null]);
+    const fallback = await legFrom("drive-fallback-return.json", "drive");
+    assert.equal(fallback.leg.forecast, false);
+    assert.deepEqual(ends(fallback.leg), [null]);
+  });
+
+  /** A walk to the car and a drive, as any provider of the port may answer. */
+  async function walkThenDrive(totalMinutes: number, over: Partial<RouteCorridor> = {}) {
+    const { corridor } = await legFrom("drive-alternatives-return.json", "drive");
+    const part = (mode: RouteLeg["mode"], minutes: number): RouteLeg => ({ mode, minutes, distanceMeters: null, interruptibility: "interruptible", transferPointId: null });
+    return ends(routedLegOf({ ...corridor, routes: [{ legs: [part("walk", 5), part("drive", 15)], totalMinutes, transferCount: 0 }], ...over }, "drive"));
+  }
+
+  it("F5. legs that account for the whole duration each end at the sum up to there", async () => {
+    assert.deepEqual(await walkThenDrive(20), ["2026-10-18T12:05:00.000Z", "2026-10-18T12:20:00.000Z"]);
+  });
+
+  it("F6. minutes that no leg accounts for (traffic, or a wait at the change) leave the change without a time; the end of the route keeps its own", async () => {
+    assert.deepEqual(await walkThenDrive(26), [null, "2026-10-18T12:26:00.000Z"]);
+  });
+
+  it("F7. a departure that had already passed when the provider answered is counted from the answer", async () => {
+    assert.deepEqual(await walkThenDrive(20, { departAt: "2026-10-18T08:50:00.000Z" }), ["2026-10-18T09:05:00.000Z", "2026-10-18T09:20:00.000Z"]);
+  });
+
+  it("F8. an unreadable departure gives no time, and no error on the way back", async () => {
+    assert.deepEqual(await walkThenDrive(20, { departAt: "soon" }), [null, null]);
+  });
+});

@@ -134,8 +134,8 @@ const REGISTRY: readonly Site[] = [
     args: /^\s*sc,\s*placelessAward\(\{[^{}]*definitionSlug: "first_postcard"[^{}]*\}\)\s*$/,
     slugs: ["first_postcard"],
     basis: "action_itself",
-    guard: /if \(post\.visibility === "private" \|\| post\.postcard_draft_state \|\| post\.category === "hidden_gem_checkin"\) return;/,
-    why: "the same first postcard, of a post that waited: after it is out; no place",
+    guard: /if \(post\.postcard_draft_state \|\| post\.category === "hidden_gem_checkin"\) return;/,
+    why: "the same first postcard, of a post that waited or was private: after it is out; no place",
   },
   // ── routes/hiddenGems.ts ─────────────────────────────────────────────────
   {

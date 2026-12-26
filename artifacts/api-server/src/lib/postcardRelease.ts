@@ -5,7 +5,7 @@
  * still waits until its author has left, and nothing keeps its caption, its
  * town or its audience in step afterwards. So the copy is never asked: every
  * reader that shows it to somebody else, or draws a conclusion from it for
- * them, asks the post, each time. `can_see_postcard` (4424) is the same rule in
+ * them, asks the post, each time. `can_see_postcard` (4425) is the same rule in
  * the database. The copy's own audience can only narrow it further ("Make
  * private", or an owner who hides one card).
  *

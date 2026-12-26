@@ -1,4 +1,4 @@
--- Puts can_see_postcard back as it was before 4424_postcard_follows_post.sql: the copy alone decides. With it, whoever may read
+-- Puts can_see_postcard back as it was before 4425_postcard_follows_post.sql: the copy alone decides. With it, whoever may read
 -- passport_postcards through the database API reads the copy of a post that is not out yet. The API keeps its own rule.
 BEGIN;
 SET LOCAL lock_timeout = '3s';

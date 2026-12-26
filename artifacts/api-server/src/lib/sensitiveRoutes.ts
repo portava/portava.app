@@ -259,6 +259,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "GET /rent-a-buddy/admin/bookings/:bookingId/sensitive",
     "POST /rent-a-buddy/bookings/:bookingId/approach",
     "POST /rent-a-buddy/bookings/:bookingId/rescue-meetup",
+    "PUT /rent-a-buddy/bookings/:bookingId/safety/safe-return",
     // routePlan.ts
     "GET /route-plans/:id",
     "GET /route-plans/:id/members",
@@ -345,6 +346,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
   // The account, its keys, and who can see or reach somebody.
   account: [
     "PATCH /appeals/:id",
+    "POST /appeals/:id/restoration/close",
     "POST /appeals/:id/restoration/retry",
     "POST /events/:id/cohosts",
     // admin.ts

@@ -1490,7 +1490,7 @@ describe("T366 wave 5 correction — a history read consumed only as a yes/no (R
     assert.deepEqual(problemsIn(codeOf.get(MEDIA_ACCESS)!), [], "CONTROL: the real source holds");
     const widened = problemsIn(mutate(DECIDE, (u) => u.replace("): Promise<boolean> {", "): Promise<boolean | { thread_id: string; sender_id: string }> {")));
     assert.ok(widened.some((p) => p.startsWith("declares return type Promise<boolean | {")), JSON.stringify(widened));
-    const outParam = problemsIn(mutate(DECIDE, (u) => u.replace("path: string,\n)", "path: string,\n  out: { row?: unknown },\n)")));
+    const outParam = problemsIn(mutate(DECIDE, (u) => u.replace(/,\n\)(?=: Promise<boolean> \{)/, ",\n  out: { row?: unknown },\n)")));
     assert.ok(outParam.some((p) => p.startsWith("parameter out:")), JSON.stringify(outParam));
     const inferred = problemsIn(mutate(DECIDE, (u) => u.replace("): Promise<boolean> {", ") {")));
     assert.ok(inferred.some((p) => p.includes("(none: inferred)")), JSON.stringify(inferred));

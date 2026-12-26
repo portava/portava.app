@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, TextInput,
   Alert, Modal,
-} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx'; import { SAFE_RETURN_CHECK_IN, SAFE_RETURN_CHECK_IN_SUB } from '../../src/lib/buddySafeReturnCopy.ts';
 import { makeIdempotencyKey } from '../../src/services/intelCapture';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
@@ -74,8 +74,8 @@ function SafetyTutorialModal({ visible, onAcknowledge }: { visible: boolean; onA
           <View style={tut.rule}>
             <Shield size={14} color={color.success} />
             <View style={{ flex: 1 }}>
-              <Text style={tut.ruleTitle}>Safe Return is always on</Text>
-              <Text style={tut.ruleSub}>Your session has built-in safety check-ins. Share your location with your Trusted Circle and use the SOS button if needed.</Text>
+              <Text style={tut.ruleTitle}>Safety during the session</Text>
+              <Text style={tut.ruleSub}>We can ask you at the end whether you are all right: see Safety preferences in this form. The session has an SOS button.</Text>
             </View>
           </View>
 
@@ -120,11 +120,11 @@ const BUDDY_DURATION_OPTIONS: DurationOption[] = [
   { label: '12 h', seconds: 43200 },
 ];
 
-const SAFETY_PREFS = [
-  { key: 'safeReturn', label: 'Safe Return check-in', sub: 'Get a check-in reminder at the end of your session' },
-  { key: 'shareLocation', label: 'Share location with Trusted Circle', sub: 'Your circle sees your location during the meetup' },
-  { key: 'publicOnly', label: 'Public zones only', sub: 'Restrict all meetup locations to public, open spaces' },
-];
+// "Safety preferences" has a switch only for what the server does (lib/rentBuddySafeReturn.ts there). Sharing the
+// location needs a running Safe Return timer and a contact chosen from it, so the form says where that is done.
+// "Public zones only" was no choice: the server refuses a private meeting place in every booking, as the notice
+// under "Meetup location" says.
+const LONGEST_PLACE = 400; // the server takes no longer one
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -189,9 +189,9 @@ export default function RentABuddyCheckout() {
   const [notes, setNotes] = useState('');
   const [linkTrip,setLinkTrip]=useState(!!params.gapPreview);
   const [policyAccepted, setPolicyAccepted] = useState(false);
-  const [safetyPrefs, setSafetyPrefs] = useState<Record<string, boolean>>({
-    safeReturn: true, shareLocation: false, publicOnly: true,
-  });
+  // Goes with the request, whatever it is. Whether it was kept is in the answer, and the person is told when it was not:
+  // the booking is there all the same.
+  const [safeReturn, setSafeReturn] = useState(true);
   const [tutorialVisible, setTutorialVisible] = useState(false);
   const [pendingBook, setPendingBook] = useState(false);
   // Set when the server refuses because the feature is not open (Rent a Buddy is
@@ -357,7 +357,7 @@ export default function RentABuddyCheckout() {
       meetupLocation: location || undefined,
       category: params.layoverSessionId ? 'layover' : category,
       notes: notes || undefined,
-      acceptSafety,
+      acceptSafety, safeReturnEnabled: safeReturn,
     }, sentAt = Date.now(), res = await createBooking(asked);
     setSubmitting(false);
 
@@ -399,7 +399,7 @@ export default function RentABuddyCheckout() {
     }
     const bookingId = res.data.booking?.id;
     if (bookingId) {
-      if (material) {pendingKeys.current.delete(material);await storage?.setItem(storageKey,'').catch(()=>{});}
+      if (material) {pendingKeys.current.delete(material);await storage?.setItem(storageKey,'').catch(()=>{});} const lost = whatWasNotKept(asked, res.data); if (lost) Alert.alert('Not everything was saved', `Your booking request was sent. ${lost}`);
       router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId, fromCheckout: '1' } });
     }
   };
@@ -661,7 +661,7 @@ export default function RentABuddyCheckout() {
           <TextInput
             style={styles.input}
             value={customZone}
-            onChangeText={v => { setCustomZone(v); setZoneIndex(null); }}
+            onChangeText={v => { setCustomZone(v); setZoneIndex(null); }} maxLength={LONGEST_PLACE}
             placeholder="e.g. Louvre main entrance, near the pyramid"
             placeholderTextColor={color.mute}
           />
@@ -669,23 +669,27 @@ export default function RentABuddyCheckout() {
 
         {/* Safety preferences */}
         <Section title="Safety preferences">
-          {SAFETY_PREFS.map(pref => (
-            <Pressable
-              key={pref.key}
-              style={styles.safePrefRow}
-              onPress={() => setSafetyPrefs(p => ({ ...p, [pref.key]: !p[pref.key] }))}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.safePrefLabel}>{pref.label}</Text>
-                <Text style={styles.safePrefSub}>{pref.sub}</Text>
-              </View>
-              <View style={[styles.safeToggle, safetyPrefs[pref.key] && styles.safeToggleOn]}>
-                <Text style={[styles.safeToggleText, safetyPrefs[pref.key] && styles.safeToggleTextOn]}>
-                  {safetyPrefs[pref.key] ? 'ON' : 'OFF'}
-                </Text>
-              </View>
-            </Pressable>
-          ))}
+          <Pressable
+            style={styles.safePrefRow}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: safeReturn }}
+            onPress={() => setSafeReturn(on => !on)}
+            testID="checkout-safe-return"
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={styles.safePrefLabel}>{SAFE_RETURN_CHECK_IN}</Text>
+              <Text style={styles.safePrefSub}>{SAFE_RETURN_CHECK_IN_SUB}{time ? '' : ' Without a start time it counts from when your Buddy starts the session in the app.'}</Text>
+            </View>
+            <View style={[styles.safeToggle, safeReturn && styles.safeToggleOn]}>
+              <Text style={[styles.safeToggleText, safeReturn && styles.safeToggleTextOn]}>{safeReturn ? 'ON' : 'OFF'}</Text>
+            </View>
+          </Pressable>
+          <View style={styles.safePrefRow} testID="checkout-share-location-help">
+            <View style={{ flex: 1 }}>
+              <Text style={styles.safePrefLabel}>Want to share your location?</Text>
+              <Text style={styles.safePrefSub}>You do this when you meet, not here. Open the session, and in its Safety panel tap Choose next to “Share location with Trusted Circle”. It needs a Safe Return timer with “Share my approximate area”, which you can start from there.</Text>
+            </View>
+          </View>
         </Section>
 
         {/* Notes */}
@@ -1018,6 +1022,17 @@ const pol = StyleSheet.create({
   title: { ...t.bodyStrong, color: color.ink, flex: 1 },
   body: { ...t.body, color: color.mute, marginTop: space.sm, lineHeight: 20 },
 });
+
+/** What the server did not keep of a request that it took: its answer says so, or it is an older one and says nothing. */
+function whatWasNotKept(asked: Parameters<typeof createBooking>[0], kept: { booking: BuddyBooking | null; safeReturnStored?: boolean }): string {
+  return [
+    // The place of a layover is in its notes, whatever the server knows.
+    asked.meetupLocation && !asked.layoverSessionId && !kept.booking?.meetingPlace
+      ? 'We could not save the meeting place with it. When your Buddy accepts, tell them in the chat of the booking where you want to meet.' : '',
+    asked.safeReturnEnabled && kept.safeReturnStored !== true
+      ? 'We could not save the Safe Return check-in, and we will not ask you at the end of the session. Set a reminder of your own.' : '',
+  ].filter(Boolean).join(' ');
+}
 
 function layoverBookingWindowCopy(startsAt?:string,endsBy?:string,timezone?:string):string {
  try { if(!startsAt||!endsBy||!timezone)return 'Return to your layover to refresh the certified booking window.';const options:Intl.DateTimeFormatOptions={timeZone:timezone,month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'};return `Airport local time (${zoneWords(timezone)}): start after ${new Date(startsAt).toLocaleString(undefined,options)} and finish before ${new Date(endsBy).toLocaleString(undefined,options)}.`; } catch { return 'Return to your layover to refresh the certified booking window.'; }
