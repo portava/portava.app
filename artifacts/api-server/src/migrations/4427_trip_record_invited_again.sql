@@ -1,6 +1,3 @@
--- PROPOSAL for review. Not a migration: it gets its number and its ledger entry when it is joined.
--- Loaded only into disposable databases by tripRecordInvitedAgain.db.test.ts.
---
 -- Owner decision, 26 December 2026: when a trip that was over goes on with new dates, the organizer can invite somebody
 -- who holds only the record of it again. They are back on the trip only if they accept, as a full member.
 --
@@ -18,6 +15,7 @@
 --
 -- Needs 4329. The server that offers these people needs this file; without it the invitation is refused and nothing changes.
 -- Undo this before 4328 is undone; the 4328 rollback refuses while these texts are installed.
+-- Rollback: db/rollback/2026-12-26-4427-trip-record-invited-again-rollback.sql.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$
@@ -28,8 +26,10 @@ BEGIN
   IF to_regprocedure('public.resume_trip_chat_after_acceptance()') IS NULL THEN
     RAISE EXCEPTION 'install 4329 first';
   END IF;
-  IF (SELECT replace(pg_get_triggerdef(oid),'public.','') FROM pg_trigger WHERE tgrelid='public.trip_members'::regclass AND tgname='trip_members_max_members_guard')
-     IS DISTINCT FROM 'CREATE TRIGGER trip_members_max_members_guard BEFORE INSERT OR UPDATE OF status ON trip_members FOR EACH ROW EXECUTE FUNCTION enforce_trip_max_members()' THEN
+  -- Type 23: for each row, before an insert or an update. Of the status only, and without a condition.
+  IF NOT EXISTS (SELECT FROM pg_trigger t JOIN pg_attribute a ON a.attrelid=t.tgrelid AND a.attname='status'
+      WHERE t.tgrelid='public.trip_members'::regclass AND t.tgname='trip_members_max_members_guard' AND t.tgtype=23
+        AND t.tgattr::text=a.attnum::text AND t.tgqual IS NULL AND t.tgfoid='public.enforce_trip_max_members()'::regprocedure) THEN
     RAISE EXCEPTION 'the member limit is not checked by the 0115 trigger';
   END IF;
 END
@@ -37,7 +37,7 @@ $guard$;
 
 ALTER TABLE public.trip_return_invitations DROP CONSTRAINT trip_return_invitations_departure_check;
 ALTER TABLE public.trip_return_invitations ADD CONSTRAINT trip_return_invitations_departure_check CHECK (
-  departure->>'status' IS NOT DISTINCT FROM 'left' OR (departure->>'status' IS NOT DISTINCT FROM 'accepted'
+  departure->>'status'='left' OR (departure->>'status'='accepted' -- the first half is the check of 4328, unchanged
     AND departure#>>'{permissions,access}' IS NOT DISTINCT FROM 'retained_record_only'));
 
 DO $patch$

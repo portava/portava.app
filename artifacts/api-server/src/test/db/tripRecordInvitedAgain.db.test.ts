@@ -1,7 +1,7 @@
 /**
- * PROPOSED: the organizer invites somebody again who holds only the record of a trip that goes on with new dates
- * (fixtures/tripRecordInvitedAgainProposal.sql, on top of 4328 and 4329), in a throwaway clone. The control invites with
- * 4328 alone and must see it refused. The offline case proves the pins and the restored texts.
+ * The organizer invites somebody again who holds only the record of a trip that goes on with new dates: 4427, on top of
+ * 4328 and 4329. This suite takes it off in a throwaway clone, where the control invites with 4328 alone and must see it
+ * refused, and installs it again. The offline case proves the pins and the restored texts.
  */
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ import { HAVE_DB, command, exec, jsonLiteral, kernel, scalar, seedUser } from ".
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { bodyOf, fixture, md5, migration, rollback } from "./proposalFixtures.ts";
 
-const LAYER = fixture("tripRecordInvitedAgainProposal"), UNDO = fixture("tripRecordInvitedAgainRollbackProposal");
+const LAYER = migration(4427), UNDO = rollback(4427);
 const LIMIT = fixture("tripMemberLimitProposal"), LIMIT_UNDO = fixture("tripMemberLimitRollbackProposal");
 const CHAT = fixture("tripRemovedChatReturnProposal"), CHAT_UNDO = fixture("tripRemovedChatReturnRollbackProposal");
 const CHANGED = ["trip_open_return_invite", "trip_close_return_invite", "trip_invitation_response_once"];
@@ -47,9 +47,18 @@ it("every pin is the md5 of the text it stands for, and the rollback puts the 43
   assert.ok(UNDO.includes(`IS DISTINCT FROM '${md5(bodyOf(LAYER, "trip_return_unanswered_records"))}'`));
 });
 
-describe("PROPOSED: inviting the holder of a trip's record again", { skip: !HAVE_DB }, () => {
+describe("4427: inviting the holder of a trip's record again", { skip: !HAVE_DB }, () => {
   let w: World, admin: string;
-  before(async () => { w = await bookingOwnerWorld("record_again"); admin = seedUser("record_admin"); exec(`UPDATE public.profiles SET role='admin' WHERE id='${admin}'`); });
+  before(async () => {
+    w = await bookingOwnerWorld("record_again");
+    const installed = await w.root.one<any>(CATALOG);
+    await w.root.all(UNDO);
+    assert.deepEqual((await w.root.one<any>(CATALOG)).checks, installed.checks, "the wider check stays after the rollback");
+    // As before 4427, the check of 4328 included.
+    const check = "trip_return_invitations_departure_check";
+    await w.root.all(`ALTER TABLE public.trip_return_invitations DROP CONSTRAINT ${check}, ADD CONSTRAINT ${check} ${/CHECK\(departure[^,]*\)/.exec(migration(4328))![0]}`);
+    admin = seedUser("record_admin"); exec(`UPDATE public.profiles SET role='admin' WHERE id='${admin}'`);
+  });
   afterEach(async () => { await w?.sweep(); });
   after(async () => { await w?.close(); });
 
@@ -117,8 +126,13 @@ describe("PROPOSED: inviting the holder of a trip's record again", { skip: !HAVE
 
   it("installs once, changes only what it names, and is closed to clients", async () => {
     const prior = await w.root.one<any>(CATALOG);
-    await w.root.all("BEGIN; DROP TRIGGER trip_members_max_members_guard ON public.trip_members; CREATE TRIGGER trip_members_max_members_guard BEFORE INSERT ON public.trip_members FOR EACH ROW EXECUTE FUNCTION public.enforce_trip_max_members()");
-    await refused(LAYER.replace(/^BEGIN;$/m, ""), /not checked by the 0115 trigger/);
+    const limit = "FOR EACH ROW EXECUTE FUNCTION public.enforce_trip_max_members()";
+    for (const other of [`AFTER INSERT OR UPDATE OF status ON public.trip_members ${limit}`, `BEFORE INSERT OR UPDATE ON public.trip_members ${limit}`,
+      `BEFORE INSERT OR UPDATE OF status ON public.trip_members ${limit.replace("EXECUTE", "WHEN (NEW.status IS NOT NULL) EXECUTE")}`,
+      `BEFORE INSERT OR UPDATE OF status ON public.trip_members ${limit.replace("enforce_trip_max_members", "other_limit")}`]) {
+      await w.root.all(`BEGIN; CREATE FUNCTION public.other_limit() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'; DROP TRIGGER trip_members_max_members_guard ON public.trip_members; CREATE TRIGGER trip_members_max_members_guard ${other}`);
+      await refused(LAYER.replace(/^BEGIN;$/m, ""), /not checked by the 0115 trigger/);
+    }
     await w.root.all("BEGIN; ALTER FUNCTION public.resume_trip_chat_after_acceptance() RENAME TO resume_other");
     await refused(LAYER.replace(/^BEGIN;$/m, ""), /install 4329 first/);
     for (const fn of CHANGED) await refused(LAYER.replace(edit(LAYER, fn).was, "0".repeat(32)), new RegExp(`${fn}.* is not the 4328 text`));
@@ -234,7 +248,11 @@ describe("PROPOSED: inviting the holder of a trip's record again", { skip: !HAVE
     assert.deepEqual([m["role"], m["status"], m["permissions"], m["created_at"], m["joined_at"]], ["member", "left", null, invited["created_at"], null]);
     assert.equal(send(answer, null).ok, true);
     assert.throws(() => exec(`INSERT INTO public.trip_return_invitations SELECT trip_id,traveler_id,invited_at+interval '1 day',host_id,sha256('x'),departure||'{"status":"accepted"}' FROM public.trip_return_invitations WHERE trip_id='${t.trip}' AND departure->>'status'='left'`), /departure_check/, "no other accepted row is kept as a departure");
-    assert.throws(() => exec(`INSERT INTO public.trip_return_invitations SELECT trip_id,traveler_id,invited_at+interval '1 day',host_id,sha256('x'),departure-'status' FROM public.trip_return_invitations WHERE trip_id='${t.trip}' AND departure->>'status'='left'`), /departure_check/);
+    for (const departure of [`departure||'{"status":"accepted","permissions":{"access":"viewer"}}'`, `departure||'{"status":"invited"}'`])
+      assert.throws(() => exec(`INSERT INTO public.trip_return_invitations SELECT trip_id,traveler_id,invited_at+interval '1 day',host_id,sha256('x'),${departure} FROM public.trip_return_invitations WHERE trip_id='${t.trip}' AND departure->>'status'='left'`), /departure_check/, departure);
+    // What 4328 lets in stays let in: the check only became wider.
+    const own = /CHECK\((departure[^,]*)\)/.exec(migration(4328))![1]!;
+    assert.ok(LAYER.includes(`${own} OR (`), own);
   });
 
   it("an invitation nobody answered gives the record back when the trip is over, and only then", async () => {
@@ -317,7 +335,7 @@ describe("PROPOSED: inviting the holder of a trip's record again", { skip: !HAVE
     asBefore(open);
     await w.root.all(UNDO);
     assert.equal(invite(open, "kernel"), false, "as before the file");
-    await refused(UNDO, /not the proposed one/);
+    await refused(UNDO, /not the 4427 one/);
     await w.root.all(LAYER);
     await w.root.all(LIMIT_UNDO);
     await w.root.all(UNDO);

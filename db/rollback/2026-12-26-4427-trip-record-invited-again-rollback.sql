@@ -1,4 +1,4 @@
--- PROPOSAL for review. Undoes tripRecordInvitedAgainProposal.sql. Run it before the 4328 rollback.
+-- Undoes 4427_trip_record_invited_again.sql. Run it before the 4328 rollback.
 -- Pause invitations first. It refuses while the holder of a record has an invitation that is not answered: 4328 alone
 -- would not give the record back. Cancel those, or give the records back with trip_close_return_invite(trip, traveler).
 -- People who accepted stay members. The history of these invitations stays, and so does the wider check on it.
@@ -9,7 +9,7 @@ BEGIN
   LOCK TABLE public.trip_members IN SHARE ROW EXCLUSIVE MODE;
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.trip_return_unanswered_records()'))
      IS DISTINCT FROM 'ef664da60e3f85a7492a8d586f4bba64' THEN
-    RAISE EXCEPTION 'inviting the holder of a record again is not the proposed one';
+    RAISE EXCEPTION 'inviting the holder of a record again is not the 4427 one';
   END IF;
   IF EXISTS (SELECT FROM public.trip_members m JOIN public.trip_return_invitations r
       ON (r.trip_id,r.traveler_id,r.invited_at)=(m.trip_id,m.user_id,m.created_at)
@@ -69,7 +69,7 @@ $old$)
     body:=pg_get_functiondef(part.owner);
     IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=part.owner) IS DISTINCT FROM part.was
        OR length(body)-length(replace(body,part.needle,''))<>length(part.needle) THEN
-      RAISE EXCEPTION '% is not the proposed text',part.owner;
+      RAISE EXCEPTION '% is not the 4427 text',part.owner;
     END IF;
     EXECUTE replace(body,part.needle,part.replacement);
     IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=part.owner) IS DISTINCT FROM part.becomes THEN
