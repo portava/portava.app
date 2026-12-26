@@ -105,7 +105,7 @@ describe('a photo', () => {
     expect([looks(), pictures()]).toEqual([0, []]);
     await press('button', 'Show photo of this appeal');
     expect([looks(), pictures()]).toEqual([1, [['Photo of this appeal', PHOTO, 'none']]]);
-    await press('button', 'Hide photo');
+    await press('button', 'Hide photo of this appeal');
     expect(pictures()).toEqual([]);
   });
 

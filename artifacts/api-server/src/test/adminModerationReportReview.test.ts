@@ -72,7 +72,9 @@ function makeFake(store: Record<string, Row[]>, opts: FakeOpts = {}): Fake {
     auth: { getUser: async () => ({ data: { user: { id: ADMIN } }, error: null }) },
     from(table: string) {
       const filters: Array<(r: Row) => boolean> = [];
-      let pending: { verb: "update" | "insert"; payload: any } | null = null;
+      let pending: { verb: "update" | "insert"; payload: any } | null = null, asked: string[] | null = null;
+      // Only the columns that were asked for, as the database answers. A selection with more than plain names gets the whole row.
+      const answer = (r: Row) => (asked ? Object.fromEntries(asked.filter((c) => c in r).map((c) => [c, r[c]])) : r);
       const fail = (opts.errorOn ?? []).includes(table);
       const err = { message: `${table} unavailable`, code: "XX000" };
       const run = (single: boolean) => {
@@ -90,10 +92,11 @@ function makeFake(store: Record<string, Row[]>, opts: FakeOpts = {}): Fake {
         }
         const hit = tbl(table).filter((r) => filters.every((f) => f(r)));
         if (pending?.verb === "update") { for (const r of hit) Object.assign(r, pending.payload); pending = null; }
-        return { data: single ? hit[0] ?? null : hit, error: null, count: hit.length };
+        const shown = hit.map(answer);
+        return { data: single ? shown[0] ?? null : shown, error: null, count: hit.length };
       };
       const b: any = {
-        select: () => b,
+        select: (columns?: string) => { asked = columns && /^[\w, ]+$/.test(columns) ? columns.split(/, */) : null; return b; },
         eq: (c: string, v: any) => { filters.push((r) => r[c] === v); return b; },
         in: (c: string, vs: any[]) => { filters.push((r) => vs.includes(r[c])); return b; },
         is: (c: string, v: any) => { filters.push((r) => (r[c] ?? null) === v); return b; }, gte: (c: string, v: any) => { filters.push((r) => r[c] != null && r[c] >= v); return b; },
@@ -373,7 +376,8 @@ describe("the moderation snapshot contract shared with the mobile admin screen",
     assert.equal(committed, contractFileText(built), `regenerate ${CONTRACT_FIXTURE_PATH} from buildSnapshotContract() and re-run the mobile ModerationReports test`);
     // Not vacuous: the text-bearing types really carry their text under the server's own keys.
     assert.equal((built.post.subject_snapshot as any).excerpt, "the reported post text");
-    assert.equal((built.review.subject_snapshot as any).excerpt, "the reported review text");
+    assert.equal((built.review.subject_snapshot as any).excerpt, "the reported review text"); assert.equal((built.review.subject_snapshot as any).photoCount, 2);
+    assert.doesNotMatch(committed, /post-media|\.jpg/, "a snapshot has no address of a file");
     assert.equal((built.buddy_listing.subject_snapshot as any).displayName, "Nadia");
     assert.equal(built.unavailable.subject_snapshot.state, "unavailable");
   });
@@ -400,27 +404,32 @@ describe("TV-4a §2 — whose chat it is", () => {
   });
 });
 
+/** `store` with a storage in which `there` lies: what was signed in it, and which looks were noted. */
+function withStorage(store: Record<string, Row[]>, there: string[], opts: FakeOpts = {}, bucket = "post-media") {
+  const signed: Array<[string, number]> = [], f = makeFake(store, opts);
+  f.client.storage = {
+    getBucket: async (id: string) => ({ data: id === bucket ? { id } : null, error: null }),
+    from: (name: string) => ({
+      createSignedUrl: async (path: string, seconds: number) => {
+        signed.push([`${name}/${path}`, seconds]);
+        if (path.includes("broken")) throw new Error("storage down");
+        return there.includes(`${name}/${path}`) ? { data: { signedUrl: `https://storage.test/${path}?token=t` }, error: null }
+          : { data: null, error: { status: 400, statusCode: "404", message: "Object not found" } };
+      },
+    }),
+  };
+  install(f);
+  return { f, signed, looks: () => f.inserts.filter((i) => i.table === "admin_access_log" && i.row["action_taken"] === "expand").map((i) => i.row) };
+}
+
 describe("the photos of a report", () => {
   const LIST = "/admin/moderation/reports?status=open", photosOf = (n: number) => `/admin/moderation/reports/${R(n)}/photos`;
   const mine = (n: number, who = REPORTER) => `post-media/${who}/179000000000${n}.jpg`;
   /** A world in which report 1 has these photos, and a storage in which `there` lies. */
   function withPhotos(columns: Row, there: string[] = [mine(1), mine(2)], opts: FakeOpts = {}, bucket = "post-media") {
-    const store = world(), signed: Array<[string, number]> = [];
+    const store = world();
     Object.assign(store["moderation_reports"]![0]!, columns);
-    const f = makeFake(store, opts);
-    f.client.storage = {
-      getBucket: async (id: string) => ({ data: id === bucket ? { id } : null, error: null }),
-      from: (name: string) => ({
-        createSignedUrl: async (path: string, seconds: number) => {
-          signed.push([`${name}/${path}`, seconds]);
-          if (path.includes("broken")) throw new Error("storage down");
-          return there.includes(`${name}/${path}`) ? { data: { signedUrl: `https://storage.test/${path}?token=t` }, error: null }
-            : { data: null, error: { status: 400, statusCode: "404", message: "Object not found" } };
-        },
-      }),
-    };
-    install(f);
-    return { f, signed, looks: () => f.inserts.filter((i) => i.table === "admin_access_log" && i.row["action_taken"] === "expand").map((i) => i.row) };
+    return withStorage(store, there, opts, bucket);
   }
 
   it("the list says how many there are, and hands out neither a photo nor its address", async () => {
@@ -474,5 +483,96 @@ describe("the photos of a report", () => {
     const { body } = await call("GET", LIST);
     const hidden = body.reports.find((r: any) => r.id === R(1));
     assert.deepEqual([hidden.ownerUnknown, hidden.photos], [true, 0]);
+  });
+});
+
+describe("the photos of a reported review", () => {
+  const REVIEW = "dddddddd-0000-4000-8000-000000000006", BOOKING = "dddddddd-0000-4000-8000-000000000007", STRANGER = "ffffffff-0000-4000-8000-000000000006";
+  const LIST = "/admin/moderation/reports?status=open", door = (n: number) => `/admin/moderation/reports/${R(n)}/review-photos`;
+  const by = (who: string, n = 1) => `post-media/${who}/179000000000${n}.jpg`, own = [by(AUTHOR, 1), by(AUTHOR, 2)];
+  /** Report 9 is about this review, which is anonymous. The files of everybody are in the storage. */
+  function withReview(review: Row = {}, opts: FakeOpts = {}, report: Row = {}, more: Record<string, Row[]> = {}) {
+    const store: Record<string, Row[]> = { ...world(), ...more };
+    store["reviews"] = [{ id: REVIEW, reviewer_id: AUTHOR, entity_type: "trip", entity_id: BOOKING, rating: 1, body: "Look at this", state: "published", visibility: "anonymous", photos: own, ...review }];
+    store["moderation_reports"]!.push({ ...store["moderation_reports"]![0]!, id: R(9), subject_type: "review", subject_id: REVIEW, subject_user_id: AUTHOR, image_url: null, details: null, ...report });
+    return withStorage(store, [AUTHOR, REPORTER, STRANGER, ADMIN].flatMap((who) => [by(who, 1), by(who, 2)]), opts);
+  }
+  const listed = async () => (await call("GET", LIST)).body.reports.find((r: any) => r.id === R(9));
+
+  for (const state of ["published", "hidden", "removed"]) {
+    it(`${state}: the list says that there are two, and the moderator opens both for a minute`, async () => {
+      const { signed, looks } = withReview({ state });
+      const row = await listed();
+      assert.deepEqual([row.subject_snapshot.state, row.subject_snapshot.reviewState, row.subject_snapshot.photoCount, signed], ["ok", state, 2, []]);
+      const { status, body } = await call("GET", door(9));
+      assert.equal(status, 200, JSON.stringify(body));
+      assert.deepEqual(body.photos, own.map((ref) => ({ state: "ok", url: `https://storage.test/${ref.slice("post-media/".length)}?token=t` })));
+      assert.deepEqual([signed, looks().length], [own.map((ref) => [ref, 60]), 1]);
+    });
+  }
+
+  it("the snapshot has the number and never an address, and a review without photos has none", async () => {
+    withReview();
+    assert.doesNotMatch(JSON.stringify(await listed()), /post-media|\.jpg|storage/);
+    for (const photos of [[], null]) {
+      const { looks } = withReview({ photos });
+      assert.equal((await listed()).subject_snapshot.photoCount, 0);
+      assert.deepEqual([(await call("GET", door(9))).body, looks()], [{ photos: [] }, []]);
+    }
+  });
+
+  it("every look is noted with the moderator and the report, and the note does not say who wrote the review", async () => {
+    const { looks } = withReview();
+    await call("GET", door(9)); await call("GET", door(9));
+    assert.deepEqual(looks().map((l) => [l["admin_id"], l["record_type"], l["record_id"], l["reason"]]), Array(2).fill([ADMIN, "profile", R(9), `photos of the review in moderation report ${R(9)}`]));
+    assert.ok(!JSON.stringify(looks()).includes(AUTHOR));
+  });
+
+  it("files of other people stay closed: only what the author of the review uploaded is opened", async () => {
+    const others = [by(STRANGER), by(REPORTER), by(ADMIN), `/api/media/file/${by(STRANGER)}`, `post-media/${AUTHOR}/../${STRANGER}/1790000000001.jpg`, `post-media/generated-visuals/trip/${BOOKING}/1.jpg`, "https://tracker.example.com/1.jpg"];
+    for (const state of ["published", "hidden", "removed"]) {
+      const { signed } = withReview({ state, photos: [...others, by(AUTHOR)] });
+      assert.equal((await listed()).subject_snapshot.photoCount, others.length + 1, "the moderator is told of each of them");
+      const { body } = await call("GET", door(9));
+      assert.deepEqual(body.photos.map((p: any) => p.state), [...others.map(() => "not_opened"), "ok"]);
+      assert.deepEqual(signed, [[by(AUTHOR), 60]]);
+    }
+  });
+
+  it("a review that does not say who wrote it opens nothing: nobody can say whose files it names", async () => {
+    const { signed } = withReview({ reviewer_id: null, photos: [by(STRANGER)] });
+    assert.deepEqual([(await call("GET", door(9))).body, signed], [{ photos: [{ state: "not_opened" }] }, []]);
+  });
+
+  it("this door and the door to the reporter's photos do not open each other's", async () => {
+    const { signed } = withReview({}, {}, { image_url: by(REPORTER) });
+    assert.equal((await listed()).photos, 1);
+    const [ofReporter, ofReview] = [(await call("GET", `/admin/moderation/reports/${R(9)}/photos`)).body.photos.length, (await call("GET", door(9))).body.photos.length];
+    assert.deepEqual([ofReporter, ofReview, signed.map(([file]) => file)], [1, 2, [by(REPORTER), ...own]]);
+  });
+
+  it("stay closed for everybody else, for the own cases of an administrator, and where that cannot be read", async () => {
+    const closed = async (at: ReturnType<typeof withReview>, path = door(9)) => { const { status, body } = await call("GET", path); assert.deepEqual([body.photos, at.signed, at.looks()], [undefined, [], []]); return [status, body.message]; };
+    const none = [404, "Report not found"];
+    assert.equal((await closed(withReview({}, { role: "user" })))[0], 403);
+    assert.deepEqual(await closed(withReview({ reviewer_id: ADMIN, photos: [by(ADMIN)] }, {}, { subject_user_id: null })), none, "their own review");
+    const booking = { rent_buddy_bookings: [{ id: BOOKING, traveler_id: ADMIN, group_lead_id: null, buddy_id: "b" }], rent_buddy_profiles: [] };
+    assert.deepEqual(await closed(withReview({ entity_type: "rent_buddy_booking" }, {}, {}, booking)), none, "a review of their own booking");
+    assert.equal((await closed(withReview({}, { errorOn: ["reviews"] })))[0], 503);
+    assert.equal((await closed(withReview({}, { errorOn: ["moderation_reports"] })))[0], 503);
+    assert.deepEqual(await closed(withReview(), door(99)), none);
+    assert.equal((await closed(withReview(), "/admin/moderation/reports/9/review-photos"))[0], 400);
+  });
+
+  it("a report about something else, a review that is gone and one that cannot be read now are told apart", async () => {
+    const world = withReview();
+    assert.deepEqual(await call("GET", door(1)).then(({ status, body }) => [status, body.message]), [404, "This report is not about a review"]);
+    const from = world.f.client.from;
+    world.f.client.from = (table: string) => { const b = from(table), select = b.select; if (table === "reviews") b.select = (columns: string) => (columns.includes("photos") ? { eq: () => ({ maybeSingle: async () => ({ data: null, error: { message: "timeout" } }) }) } : select(columns)); return b; };
+    assert.equal((await call("GET", door(9))).status, 503);
+    world.f.client.from = from;
+    world.f.store["reviews"] = [];
+    assert.deepEqual(await call("GET", door(9)).then(({ status, body }) => [status, body.message]), [404, "The reported review no longer exists"]);
+    assert.deepEqual([world.signed, world.looks()], [[], []]);
   });
 });

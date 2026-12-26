@@ -147,6 +147,18 @@ describe("Q-L23 intake — the reported content is captured WHEN IT IS REPORTED"
     assert.equal(row.captured_content.capture.snapshot.excerpt, WORDS, "the moderator still sees what was reported");
   });
 
+  it("a review is captured with the number of its photos, and no address; it stays when the author takes them out", async () => {
+    const t = world({ flag: true }), photo = `post-media/${AUTHOR}/1790000000001.jpg`;
+    t.reviews = [{ id: POST, reviewer_id: AUTHOR, entity_type: "trip", entity_id: REPORT_B, rating: 1, body: WORDS, state: "published", photos: [photo] }];
+    install(t);
+    const r = await call("POST", "/api/moderation/report", TOKEN_REPORTER, { subjectType: "review", subjectId: POST, category: "inappropriate_content" });
+    assert.equal(r.status, 201, r.text);
+    t.reviews[0].photos = [];
+    const row = (await call("GET", "/admin/moderation/reports?status=open", TOKEN_ADMIN)).body.reports[0];
+    assert.deepEqual([row.subject_snapshot.photoCount, row.captured_content.capture?.snapshot.photoCount], [0, 1]);
+    assert.doesNotMatch(JSON.stringify(t.moderation_report_captures), /post-media|\.jpg/);
+  });
+
   it("a long post is captured truncated, exactly as the live snapshot truncates", async () => {
     const t = world({ flag: true });
     t.posts[0].content = "y".repeat(SNAPSHOT_EXCERPT_CHARS + 40);
