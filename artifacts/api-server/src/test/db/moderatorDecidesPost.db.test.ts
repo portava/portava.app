@@ -646,8 +646,9 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
   });
 
   it("a draft that its author has discarded stays discarded, also when that happens while the moderator presses", async () => {
+    // Its files wait to be removed, so the list of the page still names it, and an approval must not call it a draft.
     const discards = (id: string) => ask(author, "DELETE", `/postcards/${id}/draft`);
-    for (const action of ["reject", "flag"] as const) for (const meanwhile of [false, true]) {
+    for (const action of ["reject", "flag", "approve"] as const) for (const meanwhile of [false, true]) {
       const id = await draft();
       let met = !meanwhile;
       if (!meanwhile) assert.equal((await discards(id)).status, 200);
@@ -666,7 +667,8 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
     const id = await draft();
     await decided(id, "flag");
     assert.equal((await ask(author, "DELETE", `/postcards/${id}/draft`)).status, 200);
-    await decide(id, "approve");
+    assert.equal((await decide(id, "approve")).status, 409);
+    assert.deepEqual(await records(id), ["content_flagged"]);
     assert.deepEqual(await postcard(id), { ...DRAFT, lifecycle: "cancelled", for: null, beingRemoved: true, status: "deleted", deleted: true });
     await assertOthersSee(id, []);
   });

@@ -1047,10 +1047,10 @@ async function decideAboutPost(sc: any, id: string, action: "approve" | "reject"
     if (!post) return { ok: false, code: "not_found", message: "Post not found" };
     const was = post.post_status as PostState;
     let is: PostState = was;
-    if (action !== "approve") {
-      if (post.postcard_draft_state === "cancelled") return { ok: false, code: "conflict", message: "The author has discarded this postcard, so there is nothing to decide. Nothing was changed." };
-      is = UNDER_REVIEW[action];
-    } else if (was === "canceled") return { ok: false, code: "conflict", message: "The author has cancelled this post, so it was not published. Nothing was changed." };
+    // Also for an approval: its `post_status` is that of a draft, and nobody will ever see it.
+    if (post.postcard_draft_state === "cancelled") return { ok: false, code: "conflict", message: "The author has discarded this postcard, so there is nothing to decide. Nothing was changed." };
+    if (action !== "approve") is = UNDER_REVIEW[action];
+    else if (was === "canceled") return { ok: false, code: "conflict", message: "The author has cancelled this post, so it was not published. Nothing was changed." };
     else if (isUnderReview(was)) {
       const before = await stateBeforeReview(sc, id, post);
       if (!before.ok) return { ok: false, code: "db_error", message: before.message };
