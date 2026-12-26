@@ -8,6 +8,7 @@
  * between a share and a copy.
  */
 import React from 'react';
+import { ImagePressable } from '../../../components/ui/ImagePressable.tsx';
 import { useSharedCardWidth } from './useSharedCardWidth.ts';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
@@ -84,7 +85,7 @@ export function PortavaObjectMessage({ body, mine, threadId, messageId }: Portav
     {parsed.caption ? <Text style={styles.caption}>{parsed.caption}</Text> : null}
   </View>;
   return (
-    <Pressable
+    <ImagePressable
       style={[styles.wrap, { width }, mine ? styles.wrapMine : null]}
       testID="telegraph-portava-object-card"
       accessibilityRole="button"
@@ -112,7 +113,7 @@ export function PortavaObjectMessage({ body, mine, threadId, messageId }: Portav
         </Text>
       ) : null}
       {parsed.objectType === 'PLACE' && <PlaceLiveInformation value={projection?.liveIntelligence} />}
-    </Pressable>
+    </ImagePressable>
   );
 }
 

@@ -1,4 +1,5 @@
 import { POST_REFERENCE_MEDIA_TYPE } from '../../services/postDestinations.ts';
+import { ImagePressable } from '../ui/ImagePressable.tsx';
 import { PostReferenceCover } from '../PostReferenceCard.tsx';
 /**
  * PassportHighlightsStrip — Travel highlights in passport document style.
@@ -53,7 +54,7 @@ function HighlightBubble({
 }) {
   const src = highlight.thumbnailUrl ?? highlight.mediaUrl ?? null;
   return (
-    <Pressable
+    <ImagePressable
       style={({ pressed }) => [b.outer, pressed && { opacity: 0.8 }]}
       onPress={onPress}
       accessibilityLabel="View highlight"
@@ -74,7 +75,7 @@ function HighlightBubble({
           testID="highlight-bubble-image"
         />}
       </View>
-    </Pressable>
+    </ImagePressable>
   );
 }
 
