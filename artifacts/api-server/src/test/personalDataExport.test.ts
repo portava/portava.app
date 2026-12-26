@@ -583,6 +583,14 @@ describe("X11 — a safety report is in the export of the person who filed it", 
     assert.equal(JSON.stringify(f.data).includes("9900"), false);
   });
 
+  it("the label says how a request that the app opened for a person really begins, whatever the app is called", () => {
+    const stored = readFileSync(join(migrationsDir, "../services/payments/bookingPayments/refundRequests.ts"), "utf8").match(/^const BY_THE_SYSTEM = "([^"]+)";$/m)![1];
+    const label = EXPORT_SECTIONS.find((s) => s.key === "buddyBookingReportsFiled")!.label;
+    const said = label.match(/begins with "([^"]+)"/)![1];
+    assert.ok(stored.startsWith(`${said} `), `the label says "${said}", the row says "${stored}"`);
+    assert.doesNotMatch(said, /^Added by .+/, "without the name: older rows keep the one they were written with");
+  });
+
   it("a report of unwanted contact after a Buddy introduction is there", async () => {
     const store = buddyWorld();
     _setTestClient(makeWritableClient(store), true as any);
