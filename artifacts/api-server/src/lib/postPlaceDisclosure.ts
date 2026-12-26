@@ -110,3 +110,24 @@ export async function gemPlaceTest(sc: SupabaseClient, placeIds: readonly string
     return () => true;
   }
 }
+
+/** Where a post is, as its own page judges it: by the place it is tagged with, and by the point it shows. */
+export interface PostPointRow { canonical_place_id?: string | null; public_lat?: number | null; public_lng?: number | null }
+
+/**
+ * gemPlaceTest for posts whose place is read from the post itself, for a reader
+ * that shows a copy of it: is this post near a hidden gem that others may not be
+ * shown? Then its own page does not name the venue (gemProtectPost, routes/posts),
+ * and neither may the copy. The post's city and country stay, as there. What
+ * cannot be read is near.
+ */
+export async function gemPostTest(sc: SupabaseClient, posts: readonly PostPointRow[]): Promise<(post: PostPointRow) => boolean> {
+  const at = (post: PostPointRow) => ({ placeId: post.canonical_place_id ?? null, lat: post.public_lat ?? null, lng: post.public_lng ?? null });
+  try {
+    const near = await loadGemPlaceContext(sc, posts.map(at));
+    return (post) => gemCeilingAtPlace(near, at(post)) !== null;
+  } catch (err) {
+    logger.warn({ err, code: "gem_places_unreadable" }, "postcards: whether these posts are near a hidden gem is unknown; their venues are withheld");
+    return () => true;
+  }
+}

@@ -131,11 +131,11 @@ const REGISTRY: readonly Site[] = [
   },
   {
     file: "lib/postReleaseEffects.ts",
-    args: /^\s*sc,\s*placelessAward\(\{[^{}]*definitionSlug: "first_postcard"[^{}]*\}\)\s*$/,
-    slugs: ["first_postcard"],
+    args: /^\s*sc,\s*placelessAward\(\{ userId: post\.author_id, definitionSlug, sourceType: [^{}]*\}\)\s*$/,
+    slugs: ["first_postcard", "first_post", "storyteller", "photographer"],
     basis: "action_itself",
     guard: /if \(post\.postcard_draft_state \|\| post\.category === "hidden_gem_checkin"\) return;/,
-    why: "the same first postcard, of a post that waited or was private: after it is out; no place",
+    why: "the same stamps for posting, of a post that waited or was private: after it is out; no place",
   },
   // ── routes/hiddenGems.ts ─────────────────────────────────────────────────
   {

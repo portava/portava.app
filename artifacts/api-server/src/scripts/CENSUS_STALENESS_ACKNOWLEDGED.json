@@ -3586,7 +3586,7 @@
         "travel-buddy-standalone/src/features/media/services/viewRequest.ts": "1dbb73719d254292ee24c6c4689d12eb56de2b4e",
         "travel-buddy-standalone/src/features/media/types/viewRequest.ts": "4c5d9698c9ce2417cc5ab6af6646aa1897ec3e8b",
         "travel-buddy-standalone/src/components/media/__tests__/MediaMoreMenu.refusal.component.test.tsx": "920d6ed8980cedee3578bf3022f72fe6e9c7b0fc",
-        "artifacts/api-server/src/test/postcards.test.ts": "addd597625c8335176bb9a61ebfe1277ebfcfd20",
+        "artifacts/api-server/src/test/postcards.test.ts": "9e808a33963578f7e885cac3c94739c68091c4e4",
         "travel-buddy-standalone/src/components/media/__tests__/WatchRadialMenu.focus.component.test.tsx": "c06b9e0eb48b6dd3b37a0748b61886d20199fbd3",
         "travel-buddy-standalone/app/destinations/[city].tsx": "65dbe7b81d1437f2d1a238df3597b15014a16b11",
         "travel-buddy-standalone/src/services/media/__tests__/storyForeground.component.test.ts": "d2d3e8ec7b291ddd0d6d3db20e8475691f3dbb3e",
@@ -3671,7 +3671,7 @@
         "artifacts/api-server/src/services/hiddenGems/gemWithdrawal.ts": "37753e6929aab7bee8ccc2124d28d81078ca3b19",
         "artifacts/api-server/src/services/media/MediaViewRequestService.ts": "f592f23e0afd223f35295824108bd0a0fcfad4a3",
         "travel-buddy-standalone/src/features/media/components/PerspectiveMosaic.tsx": "c78933af0ca3979b8b625dd89367113bb7a8d631",
-        "artifacts/api-server/src/lib/postReleaseEffects.ts": "080deeae1bdffd2d0a40d4d70f49225910711750",
+        "artifacts/api-server/src/lib/postReleaseEffects.ts": "fda8a1fd4c28778d87aa9d0981cf72a8ed147d0e",
         "artifacts/api-server/src/lib/media/generation/lease.ts": "5d1274130ca9764a54d920d19fec0201bf7fff5b",
         "travel-buddy-standalone/src/components/media/__tests__/GemsFeed.actions.component.test.tsx": "e595c1c6154e4a66a76a4b9a28816e2e7a8d475b",
         "travel-buddy-standalone/src/features/media/__tests__/MediaWorldScreen.openGem.component.test.tsx": "1a28a9d3cce43daa6c5cc8254b9154cec10144a6",
@@ -3880,7 +3880,8 @@
       "rc_round_20261226_g": "Finished branches joined. A person with only the record of an ended trip counts as nobody's crew in posts, events, messages, calls, the circle, availability, Locate My Friends and the crew map. The number of new highlights follows the feed it stands above. A place at an event is owed only for what a host took before the approval. A typical pattern has one vote per person and a confidence in steps. The data export holds the person's emergency contacts. The two scheduled jobs ask only the API server. Places that only a deleted account's posts had added go with it. Each branch's own entry describes its files; the clashes were settled with the release's later version. No verdict of this census rests on what changed.",
       "review20261226RejectedPost": "routes/adminMedia.ts, line-neutral: a rejected post becomes post_status canceled. The word written before is not in the type of the column, so the database refused every rejection. Its author is told the reason, and an approval after a rejection does what a release does. The decisions about files (post_media) and their canonical record, the audit row, the report link and the postcard step are as they were. No verdict moves.",
       "review20261226TakenDownPost": "routes/mediaFeed.ts, routes/contentStamps.ts, routes/posts.ts: nobody but its author likes, saves, stamps or comments on a post that is not out, which is the rule GET /posts/:postId has always had; taking one's own back stays possible. routes/placeLiving.ts and the creator score count published posts only, as the other reads beside them. No column, projection or gate of the feeds changed. No verdict moves.",
-      "review20261226WaitingPosts": "lib/postReleaseEffects.ts: when a post is out, the copy in the passport that was made private as the post was cancelled gets back the audience it had, never a wider one than the post has, and the text of the post. The stamps, the tags and the notices follow as before, and the cited line stands where it stood. In routes/posts.ts \"publish now\" keeps what this census says it keeps: it sets the mode to hidden, clears the venue, the label and the coordinates, and leaves town and country. A post under review is still promoted by nobody but a moderator; it can no longer be cancelled out of the review either. No reader of a post's place or media changed. No verdict moves."
+      "review20261226WaitingPosts": "lib/postReleaseEffects.ts: when a post is out, the copy in the passport that was made private as the post was cancelled gets back the audience it had, never a wider one than the post has, and the text of the post. The stamps, the tags and the notices follow as before, and the cited line stands where it stood. In routes/posts.ts \"publish now\" keeps what this census says it keeps: it sets the mode to hidden, clears the venue, the label and the coordinates, and leaves town and country. A post under review is still promoted by nobody but a moderator; it can no longer be cancelled out of the review either. No reader of a post's place or media changed. No verdict moves.",
+      "review20261226PassportTexts": "postcards.test.ts: the fixture of the public postcard wall gives the post its text and the copy an older one, because a card is served with the text its post has now (lib/postcardRelease.ts). The expectation is the same. The wall also withholds the venue of a post near a hidden gem, as the post's own page does; section 43, item 4, says so. No cited line moved and no verdict changes."
     },
     {
       "census": "census-sensing.md",
@@ -5978,7 +5979,7 @@
         "artifacts/api-server/src/domain/trips/projections/TripMapCrewPresence.ts": "b3ac9a15d533000b77d262e013d3e0f9e869fff0",
         "artifacts/api-server/src/test/db/intelPromotionWeeklyIds.db.test.ts": "8a564f0666514f1e29eabb6ae047805213c45cff",
         "artifacts/api-server/src/test/db/moderatorDecidesPost.db.test.ts": "3b53f7db35c8fdd0d9b3278e9810f74e739e37a9",
-        "artifacts/api-server/src/test/db/waitingPostPassport.db.test.ts": "dd4f18147beeddf1e0664857d4c2655ac8ce9b31",
+        "artifacts/api-server/src/test/db/waitingPostPassport.db.test.ts": "f8ddc50ba4f70565863273452bdc31a0628f37b0",
         "artifacts/api-server/src/test/db/rejectedPost.db.test.ts": "92e811f3587bd679ae50147203713598d07002bb",
         "artifacts/api-server/src/test/db/waitingPostButtons.db.test.ts": "ec1f2a356e392f1d0a2691291ae7ef01fc93bf3e"
       },
@@ -6201,7 +6202,8 @@
       "rc_round_20261226_g": "Finished branches joined. A person with only the record of an ended trip counts as nobody's crew in posts, events, messages, calls, the circle, availability, Locate My Friends and the crew map. The number of new highlights follows the feed it stands above. A place at an event is owed only for what a host took before the approval. A typical pattern has one vote per person and a confidence in steps. The data export holds the person's emergency contacts. The two scheduled jobs ask only the API server. Places that only a deleted account's posts had added go with it. Each branch's own entry describes its files; the clashes were settled with the release's later version. No verdict of this census rests on what changed.",
       "review20261226RejectedPost": "A new database suite asks what becomes of a post that a moderator rejects. It reads the posts of one trip as a member, through the route as it is; no Trips code, migration or existing Trips test changed. No verdict moves.",
       "review20261226TakenDownPost": "The database suite of the taken-down post gained the hide, the audited removal, the appeal, the publisher and engagement. It still reads the posts of one trip as a member; no Trips code, migration or existing Trips test changed. No verdict moves.",
-      "review20261226WaitingPosts": "A new database test is in the Trips scope by its folder. It covers the buttons of posts that are not out yet, and reads a trip's post as its crew and as a stranger: each sees what its audience allows. The routes behind the buttons belong to posts. No trip route, plan item, role or permission changed."
+      "review20261226WaitingPosts": "A new database test is in the Trips scope by its folder. It covers the buttons of posts that are not out yet, and reads a trip's post as its crew and as a stranger: each sees what its audience allows. The routes behind the buttons belong to posts. No trip route, plan item, role or permission changed.",
+      "review20261226PassportTexts": "The same database test also edits a post and asks the pages of the passport for its text, and compares the place on the card with the place the post tells. No trip route, plan item, role or permission changed."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
