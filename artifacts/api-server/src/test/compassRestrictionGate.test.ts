@@ -105,7 +105,7 @@ function world(restrictions: Row[] = [], opts: { solo?: boolean; ownerIsOther?: 
   }];
   if (!opts.solo) members.push({ trip_id: TRIP, user_id: OTHER, role: opts.ownerIsOther ? "owner" : "member", status: "accepted" });
   return {
-    trips: [{ id: TRIP, owner_id: opts.ownerIsOther ? OTHER : USER, status: "active", title: "Cebu trip", plan_edit_permission: "all_members" }],
+    trips: [{ id: TRIP, owner_id: opts.ownerIsOther ? OTHER : USER, status: opts.readOnly ? "completed" : "active", title: "Cebu trip", plan_edit_permission: "all_members" }],
     trip_members: members,
     feature_flags: [{ flag: "trip_kernel_enabled", enabled: true }],
     trust_restrictions: restrictions,
