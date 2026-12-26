@@ -23,7 +23,7 @@ import { tripOperationalProjectionsGate } from "../policies/tripOperationalProje
 import { randomUUID } from "node:crypto";
 import { isFlagEnabled } from "../../../lib/featureFlags.js";
 import { executeTripCommand } from "../commands/tripKernel.js";
-import { localClock } from "./TripOperationalPhase.js"; import { ENDED_SHARE, tellSharersOfEnd } from "./TripCrewShareEndedNotice.js";
+import { localClock } from "./TripOperationalPhase.js"; import { ENDED_SHARE, tellSharersOfEnd } from "./TripCrewShareEndedNotice.js"; import { readRecordHolders } from "./TripCrewSharingStanding.js";
 import { planCloseout, type CloseoutInputs, type CloseoutStepPlan, type ReconciliationQuestion } from "./TripCloseout.js";
 import { buildTripMemoryProjection, buildTripPassportProjection, readPostTripInputs, type PostTripInputs } from "../projections/TripPostTripProjections.js";
 import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess } from "../policies/privateAnchorAccess.js"; import { isSomebodyElsesLayover } from "../policies/layoverInPlan.js";
@@ -51,7 +51,7 @@ export async function runTripCloseout(sc: any, tripId: string, opts: { now?: Dat
     .eq("trip_id", tripId)
     .eq("status", "active");
   if (sErr) { unread.push("trip_crew_location_sessions"); log.warn({ err: sErr.message, tripId }, "closeout: live-share sessions unreadable"); }
-  const activeLiveShareIds = sErr ? [] : ((sessions ?? []) as any[]).map((s) => String(s.id));
+  const holders = opts.dryRun && opts.viewerUserId ? await readRecordHolders(sc, tripId) : new Set<string>(); if (!holders) unread.push("trip_members"); const activeLiveShareIds = !holders || holders.has(opts.viewerUserId ?? "") ? null : sErr ? [] : ((sessions ?? []) as any[]).map((s) => String(s.id)); // a real closeout stops every share, whoever asks
 
   const { data: items, error: iErr } = await sc
     .from("trip_plan_items")

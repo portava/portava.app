@@ -52,8 +52,8 @@ export type CloseoutStepPlan =
   | { step: CloseoutStep; status: "deferred"; detail: string };
 
 export interface CloseoutInputs {
-  /** Active temporary presence sessions (trip_crew_location_sessions) for this trip. */
-  activeLiveShareIds: readonly string[];
+  /** Active temporary presence sessions (trip_crew_location_sessions) for this trip. Null = not told: the reader has only the record of the trip, or whether they do could not be read. */
+  activeLiveShareIds: readonly string[] | null;
   /** Live plan items with their status and day. */
   planItems: readonly { id: string; title: string | null; status: string | null; dayDate: string | null; locationName: string | null }[];
   /** Pending decision tasks, when the deployment can read them (null = could not, or not enabled). */
@@ -122,7 +122,7 @@ function postTripStep(p: CloseoutInputs["postTrip"]): CloseoutStepPlan {
 export function planCloseout(inputs: CloseoutInputs): { steps: CloseoutStepPlan[]; questions: ReconciliationQuestion[] } {
   const questions = reconciliationQuestions(inputs);
   const steps: CloseoutStepPlan[] = [
-    inputs.activeLiveShareIds.length > 0
+    inputs.activeLiveShareIds === null ? { step: "stop_temporary_presence", status: "deferred", detail: "not told: whether somebody shares a location now is for who is on the trip now" } : inputs.activeLiveShareIds.length > 0
       ? { step: "stop_temporary_presence", status: "actionable", ids: [...inputs.activeLiveShareIds], detail: `${inputs.activeLiveShareIds.length} active live-share session(s) stop at completion` }
       : { step: "stop_temporary_presence", status: "not_applicable", detail: "no active live-share session" },
     inputs.activeSubgroupIds === null || inputs.activeSubgroupIds === undefined

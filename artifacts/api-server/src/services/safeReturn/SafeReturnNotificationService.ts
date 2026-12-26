@@ -429,7 +429,7 @@ export async function notifyHost(
       fetchDisplayName(db, session.userId),
       fetchAreaLabel(db, session.userId),
     ]);
-    const placeFor = await placeReader(db, session); if (await checkedInSince(db, session)) return CHECKED_IN;
+    const placeFor = await onTripNow(db, session.tripId, hostId) ? await placeReader(db, session) : () => UNKNOWN_AREA; if (await checkedInSince(db, session)) return CHECKED_IN;
 
     const ok = await createAndRoute(db, hostId, "safe_return.trusted_circle_alert", {
       travelerName: userName,
@@ -454,7 +454,7 @@ export async function notifyHost(
 }
 
 /**
- * Notify accepted trip crew members (only when notify_trip_crew_enabled = true).
+ * Notify the crew that is on the trip now, so nobody whose place is only the record of an ended trip (only when notify_trip_crew_enabled = true).
  */
 export async function notifyTripCrew(
   db: SupabaseClient,
@@ -479,7 +479,7 @@ export async function notifyTripCrew(
           .neq("user_id", session.userId);
     if (ofGroup?.error) logger.error({ err: ofGroup.error, sessionId: session.id }, "notifyTripCrew: subgroup members unreadable — the whole crew is alerted, without the place"); const groupUnread = !group.readable || Boolean(ofGroup?.error); const { data: members, error: membersErr } = ofGroup && !ofGroup.error ? ofGroup : await db
           .from("trip_members")
-          .select("user_id, status")
+          .select("user_id, status, permissions")
           .eq("trip_id", session.tripId)
           .in("role", ["owner", "member"])
           .neq("user_id", session.userId);
@@ -493,13 +493,13 @@ export async function notifyTripCrew(
       return alertOutcome(0, 0, true, "trip_members unreadable");
     }
 
-    const onTrip = ((members ?? []) as any[]).filter(isAcceptedStatus); if (onTrip.length === 0) return alertOutcome(0, 0); // the role does not change when someone leaves; the status does
+    const holders = await crewWithOnlyTheRecord(db, session, group.id !== null && !ofGroup?.error, members ?? []); const onTrip = ((members ?? []) as any[]).filter((m) => isAcceptedStatus(m) && !holders?.has(String(m.user_id))); if (onTrip.length === 0) return alertOutcome(0, 0); // the role does not change when someone leaves; the status does
 
     const [userName, area] = await Promise.all([
       fetchDisplayName(db, session.userId),
       fetchAreaLabel(db, session.userId),
     ]);
-    const memberIds = onTrip.map((m) => m.user_id as string); const placeFor = groupUnread ? () => UNKNOWN_AREA : await placeReader(db, session); if (await checkedInSince(db, session)) return CHECKED_IN;
+    const memberIds = onTrip.map((m) => m.user_id as string); const placeFor = groupUnread || !holders ? () => UNKNOWN_AREA : await placeReader(db, session); if (await checkedInSince(db, session)) return CHECKED_IN;
 
     // The traveller's own time zone, named (expectedBackTime.ts).
     const missedTime = expectedBackTime(session.timerEndAt, await travellerTimeZone(db, session.userId));
@@ -576,7 +576,7 @@ async function blocksOf(db: SupabaseClient, session: SafeReturnSession): Promise
 /**
  * The place, for the people of the trip who may still know it. A block in either
  * direction, a traveller who has left the trip whose host or crew is being
- * told, or a read that failed: the alert still goes out, without the place.
+ * told, a host with only the record of the trip (onTripNow), or a read that failed: the alert still goes out, without the place.
  * Whether it should go out at all in those cases is not decided here.
  */
 async function placeReader(db: SupabaseClient, session: SafeReturnSession): Promise<(recipientId: string, place: string) => string> {
@@ -676,7 +676,7 @@ async function placeStillAllowed(db: SupabaseClient, sessionId: string, travelle
       readAcceptedTripMembership(db, how.tripId, travellerId),
       readAcceptedTripMembership(db, how.tripId, recipientId),
     ]);
-    if (!(traveller.readable && traveller.member && recipient.readable && recipient.member)) return false;
+    if (!(traveller.readable && traveller.member && recipient.readable && recipient.member)) return false; if (!(await onTripNow(db, how.tripId, recipientId))) return false; // as at the first dispatch
     const group = await subgroupOnTrip(db, how.tripId, how.subgroupId, sessionId); // the first dispatch's rule: a subgroup of another trip counts as none
     if (!group.readable) return false;
     if (group.id === null) return true;
@@ -688,3 +688,24 @@ async function placeStillAllowed(db: SupabaseClient, sessionId: string, travelle
     return (trip.data as { owner_id?: unknown } | null)?.owner_id === recipientId;
   } catch { return false; }
 }
+
+/**
+ * Who of the crew has only the record of an ended trip, given back after an appeal: they are not on the trip now, and the
+ * alert is for who is. The rows of a subgroup do not say it, so it is asked beside them. Null when it could not be read:
+ * then the alert still goes to everybody it would have gone to, and names no place.
+ */
+async function crewWithOnlyTheRecord(db: SupabaseClient, session: SafeReturnSession, ofSubgroup: boolean, members: readonly unknown[]): Promise<Set<string> | null> {
+  if (!ofSubgroup) return new Set(members.filter(isOnlyTheRecord).map((m: any) => String(m.user_id)));
+  return askAgain(() => readRecordHolders(db, session.tripId!), null);
+}
+
+/**
+ * Is this person on the trip now, with more than its record? Asked where somebody is told whatever their place on the trip:
+ * the host, whom the traveller chose to have told. A host with only the record still hears that somebody did not check in,
+ * because nobody else may, and not where they were last. Unread is no: the alert goes out without the place.
+ */
+async function onTripNow(db: SupabaseClient, tripId: string, userId: string): Promise<boolean> {
+  const holders = await askAgain(() => readRecordHolders(db, tripId), null);
+  return holders !== null && !holders.has(userId);
+}
+import { isOnlyTheRecord, readRecordHolders } from "../../domain/trips/services/TripCrewSharingStanding.js";

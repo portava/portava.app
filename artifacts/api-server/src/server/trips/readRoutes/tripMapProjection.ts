@@ -57,7 +57,7 @@ import {
   ok, unread, assertNoPrivateLeak, layerCensus, coordsOf,
   type Layer, type MapPoint, type TripMapProjection,
 } from "../../../domain/trips/projections/TripMapProjection.js";
-import { readCrewPresenceLayer } from "../../../domain/trips/projections/TripMapCrewPresence.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
+import { readCrewPresenceLayer } from "../../../domain/trips/projections/TripMapCrewPresence.js"; import { isOnlyTheRecord } from "../../../domain/trips/services/TripCrewSharingStanding.js"; import { openPointsToldTo } from "../../../domain/trips/services/TripOpenMeetingPoints.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import { liveEnvelope, type TripProjectionEnvelope } from "../../../domain/trips/contracts/TripProjectionEnvelope.js";
 import { buildTripOpportunityProjection } from "../../../domain/trips/projections/TripOpportunityProjection.js"; import { readCrewPlaces } from "../../../services/hiddenGems/gemPlanItems.js";
 import { describeOperationalGate, tripOperationalProjectionsGate } from "../../../domain/trips/policies/tripOperationalProjections.js"; import { visiblePrivateAnchorLayer, withheldPlanItemStopIds, planItemAccessFor } from "../privateAnchorShares.js";
@@ -244,14 +244,14 @@ export async function serveMapProjection(req: Request<{ tripId: string }>, res: 
       log.warn({ err: cpErr.message, tripId }, "map projection: meeting checkpoints unread");
       meetupPoints = unread("trip_meeting_checkpoints could not be read");
     } else {
-      const points: MapPoint[] = [];
-      for (const r of ((cps ?? []) as any[])) {
+      const points: MapPoint[] = []; const told = await openPointsToldTo(sc, tripId, user.id, ((cps ?? []) as any[]).map((r) => String(r.id)));
+      for (const r of ((cps ?? []) as any[]).filter((row) => told?.has(String(row.id)))) {
         const c = coordsOf(r.lat, r.lng);
         if (!c) continue;
         points.push({ id: String(r.id), kind: "meeting_checkpoint", lat: c.lat, lng: c.lng, label: r.label ?? null,
           meta: { purpose: r.purpose, meetAt: r.meet_at ?? null, subgroupId: r.subgroup_id ?? null, status: r.status } });
       }
-      meetupPoints = ok([...meetupPoints.items, ...points]);
+      meetupPoints = told ? ok([...meetupPoints.items, ...points]) : unread("who is on the trip now could not be read");
     }
   }
 
@@ -515,8 +515,8 @@ export async function serveMapProjection(req: Request<{ tripId: string }>, res: 
 export default router;
 
 /**
- * Whose shared Safe Return this viewer may be shown: people on the trip NOW, with
- * no block either way. The session keeps its trip_id when its owner leaves, so
+ * Whose shared Safe Return this viewer may be shown: people on the trip NOW, on both sides
+ * (with only the record of an ended trip somebody is not), and with no block either way. The session keeps its trip_id when its owner leaves, so
  * the session alone cannot answer. `null` = unreadable, and the layer says so.
  * Nothing is read when nobody else shares one. Nobody who hides in Settings (sharing paused, mode Off) is drawn, whatever
  * the state of their session: a point here is a place and a time, which is what they hide. This layer draws a missed
@@ -527,11 +527,11 @@ async function safeReturnOwnersVisibleTo(sc: SupabaseClient, tripId: string, vie
   if (others.size === 0) return others;
   const [trip, roster, blocked, shown] = await Promise.all([
     sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
-    sc.from("trip_members").select("user_id, role, status").eq("trip_id", tripId).in("user_id", [...others]),
+    sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId).in("user_id", [...others, viewerId]),
     fetchBlockedSet(sc, viewerId), whoLetsOthersSee(sc, [...others]),
   ]);
   if (trip.error || roster.error || !Array.isArray(roster.data) || !blocked || !shown) return null;
   const crew = new Set(roster.data.filter((m: any) => m.role !== "invited" && isAcceptedStatus(m)).map((m: any) => String(m.user_id)));
-  if (trip.data?.owner_id) crew.add(String(trip.data.owner_id));
-  return new Set([...others].filter((id) => crew.has(id) && !blocked.has(id) && shown.has(id)));
+  if (trip.data?.owner_id) crew.add(String(trip.data.owner_id)); const record = new Set(roster.data.filter(isOnlyTheRecord).map((m: any) => String(m.user_id))); if (record.has(viewerId)) return new Set();
+  return new Set([...others].filter((id) => crew.has(id) && !record.has(id) && !blocked.has(id) && shown.has(id)));
 }

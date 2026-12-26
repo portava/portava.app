@@ -215,3 +215,10 @@ function withoutRecords(people: Set<string>, seats: any): Set<string> {
   for (const row of (seats as any[]) ?? []) if (isOnlyTheRecord(row)) people.delete(row.user_id);
   return people;
 }
+
+/** Everybody who has only the record of this trip. Null when that could not be read: then nobody may be told of anybody. */
+export async function readRecordHolders(db: SupabaseClient, tripId: string): Promise<Set<string> | null> {
+  const { data, error } = await db.from("trip_members").select("user_id, permissions").eq("trip_id", tripId);
+  if (error || !Array.isArray(data)) { logger.warn({ err: error, tripId }, "who has only the record of a trip could not be read"); return null; }
+  return new Set((data as any[]).filter(isOnlyTheRecord).map((row) => String(row.user_id)));
+}
