@@ -714,7 +714,7 @@ export const NOTHING_TAKEN_BACK: Readonly<Partial<Record<string, string>>> = {
   trip_membership_already_present: "You are on the trip, so there was nothing to restore.",
   event_membership_already_present: "You still have your RSVP for this event, and your answer was not changed.",
   event_not_withheld: "No decision of a moderator is holding your event back, so there was nothing to restore.",
-  trip_not_changed: "Nothing on the trip was changed. If a moderator hid it, a moderator has to make it visible again by hand.", // hiding a trip writes its visibility, which no approval gives back
+  trip_not_changed: "Nothing on the trip was changed. If it was hidden, you can choose who sees it when you edit the trip.", // hiding a trip writes its visibility, which no approval gives back
   decision_not_in_force: "The decision is not in force, so nothing more had to be undone.", // true as well when an earlier attempt of this approval undid it
 };
 const NOT_IN_FORCE: ReversalApplied = { ok: true, action: "decision_not_in_force" }, TRIP_NOT_CHANGED: ReversalApplied = { ok: true, action: "trip_not_changed" };

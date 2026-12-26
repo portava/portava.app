@@ -10,7 +10,7 @@ import { adminStyles as a } from './AdminConsoleParts.tsx';
 import type { AppealOutcome, LaterDecision, QueuedAppeal } from '../../services/appealsAdmin.ts';
 
 const WARNING_STAYS = 'The warning itself was not taken back. That has to be done by hand.';
-const TRIP_BY_HAND = 'Nothing on the trip was changed. If a moderator hid it, make it visible again by hand.';
+const TRIP_NOT_CHANGED = 'Nothing on the trip was changed. If a moderator hid it, its organizer can choose again who sees it.';
 /** `action` of services/appeals/resolveAppeal.ts on the server. */
 const WHAT_WAS_DONE: Readonly<Record<string, string>> = {
   post_restored: 'The post is back.',
@@ -29,7 +29,7 @@ const WHAT_WAS_DONE: Readonly<Record<string, string>> = {
   trust_restriction_lifted: 'The restriction was lifted.',
   account_warning_acknowledged: WARNING_STAYS,
   event_not_withheld: 'No decision of a moderator is holding the event back, so there was nothing to restore.',
-  trip_not_changed: TRIP_BY_HAND,
+  trip_not_changed: TRIP_NOT_CHANGED,
   decision_not_in_force: 'The decision is not in force, so nothing more had to be undone.',
 };
 const PLACE: Readonly<Record<string, string>> = { trip_membership: 'the place on the trip', event_membership: 'the place at the event', event: 'the event' };
@@ -57,7 +57,7 @@ function said({ status, targetType, outcome }: Pick<QueuedAppeal, 'status' | 'ta
     case 'done': {
       const what = WHAT_WAS_DONE[outcome.action];
       return { lines: [`Approved. ${what ?? 'What this restored is not known here. Check it before you call it done.'}`, ...told(outcome.told)],
-        open: !what || what === WARNING_STAYS || what === TRIP_BY_HAND || outcome.told === false };
+        open: !what || what === WARNING_STAYS || what === TRIP_NOT_CHANGED || outcome.told === false };
     }
     case 'owed': return { open: true, detail: outcome.crewFull ? undefined : outcome.reason, lines: [
       `Approved, but ${place} has not been restored.`,
