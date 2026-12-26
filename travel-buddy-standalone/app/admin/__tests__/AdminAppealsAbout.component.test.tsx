@@ -99,6 +99,19 @@ describe('what an appeal is about', () => {
     expect(screen.getByText('This photo no longer exists.')).toBeTruthy();
   });
 
+  it.each([
+    ['given back', { reversalAction: 'post_restored', restored: true }, 'Approved. The post is back.', false],
+    ['still owed', { reversalAction: 'restore_requires_policy', restored: false, restorationRequired: 'Nothing restorable is recorded.' }, 'This page cannot restore it. Somebody has to see to it.', true],
+  ])('and how it stands, until it is %s', async (_, came, words, stands) => {
+    others = () => ({ status: 200, body: { id: A1, state: 'approved', resolutionNote: null, notified: true, ...came } });
+    await show({ targetType: 'post', state: 'under_review', about: about({ text: 'First light.', status: 'hidden' }) });
+    expect(screen.getByText('Now: hidden')).toBeTruthy();
+    await press('button', 'Approve');
+    await act(async () => { fireEvent.press(screen.getByTestId('reason-confirm-btn')); });
+    expect(screen.getByText(words)).toBeTruthy();
+    expect([screen.queryByText('Now: hidden') !== null, screen.queryByText('“First light.”') !== null]).toEqual([stands, true]);
+  });
+
   it('a memory does not say beforehand how many it has, and one without any says so', async () => {
     others = () => ({ status: 200, body: { photos: [] } });
     await show({ targetType: 'memory', about: about({ title: 'Hoi An', photos: null }) });

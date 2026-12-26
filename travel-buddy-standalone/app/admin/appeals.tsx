@@ -67,6 +67,8 @@ const canRetry = ({ outcome, closed }: QueuedAppeal) => !closed && (outcome?.is 
 const canClose = ({ outcome, closed }: QueuedAppeal) => !closed && outcome?.is === 'owed' && outcome.close;
 /** A decision is still to come, or something is still owed, and it is not for this administrator. */
 const closedWords = ({ status, outcome, closed }: QueuedAppeal) => (closed && outcome?.is !== 'own' && (NEXT[status].length > 0 || outcome?.is === 'owed') ? closedBecause(closed) : null);
+/** How the thing stood was read before the decision. Once something is given back, that no longer holds. */
+const aboutNow = ({ about, outcome }: QueuedAppeal) => (about.state === 'ok' && outcome?.is === 'done' ? { ...about, status: null } : about);
 const inWords = (code: string) => { const words = code.replace(/_/g, ' '); return words.charAt(0).toUpperCase() + words.slice(1); };
 const who = ({ appellant: { displayName, handle } }: QueuedAppeal) => [displayName, handle && `@${handle}`].filter(Boolean).join(' · ') || 'Account without a profile';
 
@@ -114,7 +116,7 @@ function AppealQueue({ operator }: ReportQueueProps) {
                 <Text style={s.reason}>{appeal.reason}</Text>
                 {appeal.resolutionNote ? <Text style={a.meta}>Moderator note: {appeal.resolutionNote}</Text> : null}
                 <Text style={a.label}>What it is about</Text>
-                <AppealSubject id={appeal.id} targetType={appeal.targetType} about={appeal.about} />
+                <AppealSubject id={appeal.id} targetType={appeal.targetType} about={aboutNow(appeal)} />
                 <Text style={a.label}>Evidence</Text>
                 <AppealEvidence appeal={appeal} />
                 <AppealOutcomeNote appeal={appeal} />
