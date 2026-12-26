@@ -33,7 +33,7 @@ import Svg, {
   Line as SvgLine,
 } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Lock,
@@ -192,7 +192,7 @@ const FEATURES = [
 
 export default function SignIn() {
   const insets   = useSafeAreaInsets(), inSight = useFormInSight(insets.top);
-  const { isAuthed, userId } = useSession();
+  const { isAuthed, userId } = useSession(); const { isEnabled } = useFeatureFlags();
   const { mode: modeParam } = useLocalSearchParams<{ mode?: string }>();
 
   const resetLink = modeParam === 'forgot-password';
@@ -752,6 +752,11 @@ export default function SignIn() {
             {error && mode === 'signin' ? (
               <Pressable accessibilityRole="link" onPress={() => router.push('/(auth)/account-access')}>
                 <Text style={s.forgotLink}>Account access & appeals</Text>
+              </Pressable>
+            ) : null}
+            {mode === 'signin' && isEnabled('safety_review_enabled') ? (
+              <Pressable accessibilityRole="link" onPress={() => router.push('/safety-review')} hitSlop={6}>
+                <Text style={s.forgotLink}>Request review</Text>
               </Pressable>
             ) : null}
             {notice && <Text key={`notice-${attempt}`} style={s.noticeText}

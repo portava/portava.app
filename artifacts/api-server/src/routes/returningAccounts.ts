@@ -40,7 +40,7 @@ router.get('/admin/returning-accounts', asyncHandler(async (req, res) => {
   if (works !== 'on') { res.json({ enabled: false, ready: false, accounts: [], page: 1, more: false }); return; }
   const { page, limit } = parseListPage(req.query, 50, 100);
   // One's own account is a colleague's work.
-  const { data, error } = await sc.from('ban_return_matches').select(MATCH).in('state', state === 'open' ? ['review'] : ['not_them', 'no_action', 'restricted']).neq('user_id', userId)
+  const { data, error } = await sc.from('safety_matches').select(MATCH).in('state', state === 'open' ? ['review'] : ['not_them', 'no_action', 'restricted']).neq('user_id', userId)
     .order(state === 'open' ? 'look_due_at' : 'created_at', { ascending: state === 'open' }).order('id', { ascending: true }).range((page - 1) * limit, page * limit);
   if (error) { sendError(res, 'db_error', error.message); return; }
   const rows = (data as any[]).slice(0, limit), people = rows.length === 0 ? { data: [], error: null } : await sc.from('profiles').select('id, handle, display_name').in('id', rows.map(row => row.user_id));
@@ -61,7 +61,7 @@ router.post('/admin/returning-accounts/:id/decide', asyncHandler(async (req, res
   const parsed = decisionSchema.safeParse(req.body), id = z.string().uuid().safeParse(req.params.id);
   if (!parsed.success || !id.success) { sendError(res, 'invalid_payload', 'Pick a decision and say why, in at least 20 letters.'); return; }
   if (await banReturnState(admin.sc) !== 'on') { refuse(res, OFF); return; }
-  const { data, error } = await admin.sc.rpc('ban_return_match_decide', { p_match: id.data, p_state: parsed.data.decision, p_by: admin.userId, p_reasons: parsed.data.reason });
+  const { data, error } = await admin.sc.rpc('safety_match_decide', { p_match: id.data, p_state: parsed.data.decision, p_by: admin.userId, p_reasons: parsed.data.reason });
   if (error) { refuse(res, said(error)); return; }
   if (data !== true) { sendError(res, 'conflict', 'Somebody has decided this already.'); return; }
   res.json({ ok: true, state: parsed.data.decision });

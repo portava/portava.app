@@ -6,10 +6,10 @@
 --
 --   safety_cases             a confirmed ban that may be matched: what was found, by whom, on what authority, and until when.
 --                            Only the team reads it. It has a review date and an end date from its first moment
---   ban_return_signs         what the matching reads: a case reference, the kind of match, the end, how urgent. Nothing about
+--   safety_match_signs         what the matching reads: a case reference, the kind of match, the end, how urgent. Nothing about
 --                            what the ban was for, and nobody's account
---   ban_return_matches       new accounts to look at. A match changes nothing for the person
---   ban_return_checks        which accounts were compared. Forgotten after 30 days
+--   safety_matches       new accounts to look at. A match changes nothing for the person
+--   safety_match_checks        which accounts were compared. Forgotten after 30 days
 --   matching_exclusions      whose objection to the matching was accepted
 --   safety_restrictions      what a person of the team decided: which features, why, until when, with a case number
 --   safety_reviews           appeals and other requests, also from somebody who is signed out, with their deadlines
@@ -78,17 +78,17 @@ CREATE TABLE IF NOT EXISTS public.safety_cases (
 CREATE UNIQUE INDEX IF NOT EXISTS safety_cases_one_open ON public.safety_cases (subject_user_id) WHERE state<>'ended';
 CREATE INDEX IF NOT EXISTS safety_cases_expires ON public.safety_cases (expires_at) WHERE state<>'ended';
 
-CREATE TABLE IF NOT EXISTS public.ban_return_signs (
+CREATE TABLE IF NOT EXISTS public.safety_match_signs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   case_ref text NOT NULL REFERENCES public.safety_cases(case_ref) ON DELETE CASCADE,
   kind text NOT NULL CHECK (kind IN ('email','phone')),
   code text NOT NULL CHECK (code ~ '^[0-9a-f]{64}$'),
   review_priority text NOT NULL CHECK (review_priority IN ('standard','raised','urgent')),
   expires_at timestamptz NOT NULL,
-  CONSTRAINT ban_return_signs_once UNIQUE (case_ref, kind)
+  CONSTRAINT safety_match_signs_once UNIQUE (case_ref, kind)
 );
-CREATE INDEX IF NOT EXISTS ban_return_signs_code ON public.ban_return_signs (code);
-CREATE TABLE IF NOT EXISTS public.ban_return_matches (
+CREATE INDEX IF NOT EXISTS safety_match_signs_code ON public.safety_match_signs (code);
+CREATE TABLE IF NOT EXISTS public.safety_matches (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   case_ref text NOT NULL REFERENCES public.safety_cases(case_ref) ON DELETE CASCADE,
@@ -101,15 +101,15 @@ CREATE TABLE IF NOT EXISTS public.ban_return_matches (
   decided_at timestamptz,
   reasons text CHECK (length(btrim(reasons)) BETWEEN 20 AND 2000),
   created_at timestamptz NOT NULL DEFAULT now(),
-  CONSTRAINT ban_return_matches_once UNIQUE (user_id, case_ref),
-  CONSTRAINT ban_return_matches_decided CHECK (state IN ('review','ended') OR (decided_at IS NOT NULL AND reasons IS NOT NULL))
+  CONSTRAINT safety_matches_once UNIQUE (user_id, case_ref),
+  CONSTRAINT safety_matches_decided CHECK (state IN ('review','ended') OR (decided_at IS NOT NULL AND reasons IS NOT NULL))
 );
-CREATE INDEX IF NOT EXISTS ban_return_matches_state ON public.ban_return_matches (state, look_due_at);
-CREATE TABLE IF NOT EXISTS public.ban_return_checks (
+CREATE INDEX IF NOT EXISTS safety_matches_state ON public.safety_matches (state, look_due_at);
+CREATE TABLE IF NOT EXISTS public.safety_match_checks (
   user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   checked_at timestamptz NOT NULL DEFAULT now(),
   forget_at timestamptz NOT NULL DEFAULT now() + interval '30 days',
-  CONSTRAINT ban_return_checks_short CHECK (forget_at <= checked_at + interval '30 days')
+  CONSTRAINT safety_match_checks_short CHECK (forget_at <= checked_at + interval '30 days')
 );
 CREATE TABLE IF NOT EXISTS public.matching_exclusions (
   user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
@@ -122,7 +122,7 @@ CREATE TABLE IF NOT EXISTS public.safety_restrictions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   case_number text NOT NULL UNIQUE CHECK (case_number ~ '^RS-[0-9A-F]{10}$'),
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
-  match_id uuid REFERENCES public.ban_return_matches(id) ON DELETE SET NULL,
+  match_id uuid REFERENCES public.safety_matches(id) ON DELETE SET NULL,
   market text NOT NULL CHECK (market IN ('US','VN','JP','PH','TH')),
   features text[] NOT NULL CHECK (cardinality(features) BETWEEN 1 AND 5 AND features <@ ARRAY['hosting','messaging','private_plan_access','location_plan_join','account']),
   reasons text NOT NULL CHECK (length(btrim(reasons)) BETWEEN 20 AND 2000),
@@ -246,9 +246,9 @@ END;$fn$;
 
 CREATE OR REPLACE FUNCTION public.safety_case_ended() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 BEGIN
-  DELETE FROM public.ban_return_signs WHERE case_ref=NEW.case_ref;
-  PERFORM public.safety_restriction_end(r.id,'lifted',NULL) FROM public.safety_restrictions r JOIN public.ban_return_matches m ON m.id=r.match_id WHERE m.case_ref=NEW.case_ref AND r.state='active';
-  UPDATE public.ban_return_matches SET state='ended' WHERE case_ref=NEW.case_ref AND state IN ('review','restricted');
+  DELETE FROM public.safety_match_signs WHERE case_ref=NEW.case_ref;
+  PERFORM public.safety_restriction_end(r.id,'lifted',NULL) FROM public.safety_restrictions r JOIN public.safety_matches m ON m.id=r.match_id WHERE m.case_ref=NEW.case_ref AND r.state='active';
+  UPDATE public.safety_matches SET state='ended' WHERE case_ref=NEW.case_ref AND state IN ('review','restricted');
   RETURN NULL;
 END;$fn$;
 CREATE OR REPLACE TRIGGER safety_case_ended AFTER UPDATE OF state ON public.safety_cases FOR EACH ROW WHEN (NEW.state='ended' AND OLD.state<>'ended') EXECUTE FUNCTION public.safety_case_ended();
@@ -273,23 +273,23 @@ CREATE OR REPLACE TRIGGER safety_ban_lifted AFTER UPDATE ON public.user_account_
 -- ── What the matching asks for ──────────────────────────────────────────────
 -- Confirmed cases without signs, with the confirmed contact details that the account has now. An account that is gone has none,
 -- and what was deleted is never put together again.
-CREATE OR REPLACE FUNCTION public.ban_return_bans_to_sign(p_limit integer)
+CREATE OR REPLACE FUNCTION public.safety_cases_to_sign(p_limit integer)
 RETURNS TABLE(case_ref text, email text, phone text, review_priority text, expires_at timestamptz)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
   SELECT c.case_ref, CASE WHEN u.email_confirmed_at IS NOT NULL THEN u.email::text END, CASE WHEN p.phone_verified_at IS NOT NULL THEN p.phone_e164 END,
     CASE c.severity WHEN 'spam' THEN 'standard' WHEN 'repeated_harm' THEN 'raised' ELSE 'urgent' END, c.expires_at
   FROM public.safety_cases c JOIN auth.users u ON u.id=c.subject_user_id JOIN public.profiles p ON p.id=u.id
   WHERE c.state='active' AND c.expires_at>pg_catalog.now()
-    AND ((u.email_confirmed_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.ban_return_signs g WHERE g.case_ref=c.case_ref AND g.kind='email'))
-      OR (p.phone_verified_at IS NOT NULL AND p.phone_e164 IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.ban_return_signs g WHERE g.case_ref=c.case_ref AND g.kind='phone')))
+    AND ((u.email_confirmed_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.safety_match_signs g WHERE g.case_ref=c.case_ref AND g.kind='email'))
+      OR (p.phone_verified_at IS NOT NULL AND p.phone_e164 IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.safety_match_signs g WHERE g.case_ref=c.case_ref AND g.kind='phone')))
   ORDER BY c.confirmed_at, c.case_ref LIMIT least(greatest(p_limit,1),500);
 $fn$;
 -- Accounts whose address or number was confirmed in the last 14 days and was not compared yet.
-CREATE OR REPLACE FUNCTION public.ban_return_accounts_to_check(p_limit integer)
+CREATE OR REPLACE FUNCTION public.safety_accounts_to_check(p_limit integer)
 RETURNS TABLE(user_id uuid, email text, phone text, country_code text, home_country text, country text)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
   SELECT u.id, u.email::text, CASE WHEN p.phone_verified_at IS NOT NULL THEN p.phone_e164 END, p.country_code, p.home_country, p.country
-  FROM auth.users u JOIN public.profiles p ON p.id=u.id LEFT JOIN public.ban_return_checks c ON c.user_id=u.id
+  FROM auth.users u JOIN public.profiles p ON p.id=u.id LEFT JOIN public.safety_match_checks c ON c.user_id=u.id
   WHERE u.email_confirmed_at IS NOT NULL AND p.account_status NOT IN ('pending_deletion','deleted')
     AND greatest(u.email_confirmed_at,p.phone_verified_at)>pg_catalog.now()-interval '14 days'
     AND (c.user_id IS NULL OR greatest(u.email_confirmed_at,p.phone_verified_at)>c.checked_at)
@@ -298,7 +298,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
   ORDER BY u.created_at, u.id LIMIT least(greatest(p_limit,1),500);
 $fn$;
 -- What ends by itself. A case that nobody looked at again in time ends as well: silence is no reason to go on.
-CREATE OR REPLACE FUNCTION public.ban_return_forget() RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+CREATE OR REPLACE FUNCTION public.safety_forget() RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 DECLARE gone integer := 0; n integer;
 BEGIN
   SELECT count(*) INTO n FROM (SELECT public.safety_case_end(c.case_ref, CASE WHEN c.expires_at<=pg_catalog.now() THEN 'expired' WHEN c.state='proposed' THEN 'not_confirmed' ELSE 'not_reviewed' END)
@@ -306,36 +306,36 @@ BEGIN
   SELECT count(*) INTO n FROM (SELECT public.safety_case_end(c.case_ref,'lifted') FROM public.safety_cases c WHERE c.state<>'ended' AND c.subject_user_id IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM public.user_account_states s WHERE s.user_id=c.subject_user_id AND s.state='banned' AND (s.expires_at IS NULL OR s.expires_at>pg_catalog.now()))) x; gone := gone+n;
   SELECT count(*) INTO n FROM (SELECT public.safety_restriction_end(r.id,'expired',NULL) FROM public.safety_restrictions r WHERE r.state='active' AND r.ends_at<=pg_catalog.now()) x; gone := gone+n;
-  DELETE FROM public.ban_return_checks WHERE forget_at<=pg_catalog.now(); GET DIAGNOSTICS n=ROW_COUNT; gone := gone+n;
+  DELETE FROM public.safety_match_checks WHERE forget_at<=pg_catalog.now(); GET DIAGNOSTICS n=ROW_COUNT; gone := gone+n;
   -- 30 days after its end a case keeps no words, and after 180 days it is gone. An appeal that is open keeps what it is about.
   UPDATE public.safety_cases c SET finding=NULL, authority=NULL, evidence_ref=NULL WHERE c.state='ended' AND c.finding IS NOT NULL AND c.ended_at<=pg_catalog.now()-interval '30 days'
-    AND NOT EXISTS (SELECT 1 FROM public.ban_return_matches m JOIN public.safety_restrictions r ON r.match_id=m.id JOIN public.safety_reviews v ON v.restriction_id=r.id WHERE m.case_ref=c.case_ref AND v.outcome IS NULL); GET DIAGNOSTICS n=ROW_COUNT; gone := gone+n;
+    AND NOT EXISTS (SELECT 1 FROM public.safety_matches m JOIN public.safety_restrictions r ON r.match_id=m.id JOIN public.safety_reviews v ON v.restriction_id=r.id WHERE m.case_ref=c.case_ref AND v.outcome IS NULL); GET DIAGNOSTICS n=ROW_COUNT; gone := gone+n;
   DELETE FROM public.safety_cases c WHERE c.state='ended' AND c.ended_at<=pg_catalog.now()-interval '180 days'
-    AND NOT EXISTS (SELECT 1 FROM public.ban_return_matches m JOIN public.safety_restrictions r ON r.match_id=m.id JOIN public.safety_reviews v ON v.restriction_id=r.id WHERE m.case_ref=c.case_ref AND v.outcome IS NULL); GET DIAGNOSTICS n=ROW_COUNT; gone := gone+n;
+    AND NOT EXISTS (SELECT 1 FROM public.safety_matches m JOIN public.safety_restrictions r ON r.match_id=m.id JOIN public.safety_reviews v ON v.restriction_id=r.id WHERE m.case_ref=c.case_ref AND v.outcome IS NULL); GET DIAGNOSTICS n=ROW_COUNT; gone := gone+n;
   DELETE FROM public.safety_reviews WHERE forget_at<=pg_catalog.now(); GET DIAGNOSTICS n=ROW_COUNT; gone := gone+n;
   RETURN gone;
 END;$fn$;
 
 -- ── What the team does ──────────────────────────────────────────────────────
-CREATE OR REPLACE FUNCTION public.ban_return_match_decide(p_match uuid, p_state text, p_by uuid, p_reasons text) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
-DECLARE m public.ban_return_matches;
+CREATE OR REPLACE FUNCTION public.safety_match_decide(p_match uuid, p_state text, p_by uuid, p_reasons text) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE m public.safety_matches;
 BEGIN
   IF p_state NOT IN ('not_them','no_action') THEN RAISE EXCEPTION 'match_decision_unknown'; END IF;
-  SELECT * INTO m FROM public.ban_return_matches WHERE id=p_match FOR UPDATE;
+  SELECT * INTO m FROM public.safety_matches WHERE id=p_match FOR UPDATE;
   IF NOT FOUND OR m.state<>'review' THEN RETURN false; END IF;
   IF NOT public.safety_admin(p_by) OR p_by=m.user_id THEN RAISE EXCEPTION 'match_not_allowed'; END IF;
-  UPDATE public.ban_return_matches SET state=p_state, decided_by=p_by, decided_at=pg_catalog.now(), reasons=p_reasons WHERE id=p_match; RETURN true;
+  UPDATE public.safety_matches SET state=p_state, decided_by=p_by, decided_at=pg_catalog.now(), reasons=p_reasons WHERE id=p_match; RETURN true;
 END;$fn$;
 
 -- One transaction: the decision, what carries it out, and the notice with the reasons. So nobody is ever restricted without
 -- having been told why, and Thailand's rule about reasons by the time of the suspension is kept by the same step.
 CREATE OR REPLACE FUNCTION public.safety_restriction_impose(p jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
-DECLARE r public.safety_restrictions; m public.ban_return_matches; who uuid := (p->>'user_id')::uuid; staff uuid := (p->>'imposed_by')::uuid; feature text;
+DECLARE r public.safety_restrictions; m public.safety_matches; who uuid := (p->>'user_id')::uuid; staff uuid := (p->>'imposed_by')::uuid; feature text;
 BEGIN
   IF public.market_feature_ready('safety_review') IS DISTINCT FROM true THEN RAISE EXCEPTION 'market_feature_not_ready: safety_review'; END IF;
   IF NOT public.safety_admin(staff) OR staff=who THEN RAISE EXCEPTION 'restriction_not_allowed'; END IF;
   IF p->>'match_id' IS NOT NULL THEN
-    SELECT * INTO m FROM public.ban_return_matches WHERE id=(p->>'match_id')::uuid FOR UPDATE;
+    SELECT * INTO m FROM public.safety_matches WHERE id=(p->>'match_id')::uuid FOR UPDATE;
     IF NOT FOUND OR m.user_id<>who OR m.state<>'review' THEN RAISE EXCEPTION 'match_not_open'; END IF;
     -- A match says who has the address or the number today, and not who had it before.
     IF length(btrim(coalesce(p->>'corroboration','')))<20 OR (p->>'earlier_ruling_read')::boolean IS DISTINCT FROM true OR ((p->>'person_heard')::boolean IS DISTINCT FROM true AND (p->>'urgent')::boolean IS DISTINCT FROM true) THEN
@@ -355,7 +355,7 @@ BEGIN
   INSERT INTO public.notifications(user_id,category,event_type,priority,title,body,action_url,source_type,source_id,metadata)
     VALUES(who,'account','admin.account_notice','urgent',p->>'title',p->>'notice','/safety-review?case='||r.case_number,'safety_restriction',r.id::text,'{}');
   INSERT INTO public.moderation_actions(target_user_id,action_type,reason,performed_by,metadata) VALUES(who,'safety_restriction',r.reasons,staff,pg_catalog.jsonb_build_object('case_number',r.case_number,'features',r.features,'ends_at',r.ends_at));
-  IF m.id IS NOT NULL THEN UPDATE public.ban_return_matches SET state='restricted', decided_by=staff, decided_at=pg_catalog.now(), reasons=p->>'corroboration' WHERE id=m.id; END IF;
+  IF m.id IS NOT NULL THEN UPDATE public.safety_matches SET state='restricted', decided_by=staff, decided_at=pg_catalog.now(), reasons=p->>'corroboration' WHERE id=m.id; END IF;
   RETURN pg_catalog.jsonb_build_object('id',r.id,'case_number',r.case_number,'ends_at',r.ends_at);
 END;$fn$;
 -- Longer only with a second person, a reason, and at most 14 days at a time (the whole account: three).
@@ -389,7 +389,7 @@ BEGIN
   IF v.kind='appeal' THEN
     IF p_outcome='lifted' THEN
       PERFORM public.safety_restriction_end(r.id,'lifted',p_by);
-      IF p_mistaken AND r.match_id IS NOT NULL THEN UPDATE public.ban_return_matches SET state='not_them', reasons=p_reasons, decided_by=p_by, decided_at=pg_catalog.now() WHERE id=r.match_id; END IF;
+      IF p_mistaken AND r.match_id IS NOT NULL THEN UPDATE public.safety_matches SET state='not_them', reasons=p_reasons, decided_by=p_by, decided_at=pg_catalog.now() WHERE id=r.match_id; END IF;
     END IF;
     INSERT INTO public.notifications(user_id,category,event_type,priority,title,body,action_url,source_type,source_id,metadata)
       VALUES(r.user_id,'account','admin.account_notice','urgent','Your review '||v.reference,p_reasons,'/safety-review?case='||r.case_number,'safety_review',v.id::text,'{}');
@@ -423,9 +423,9 @@ END;$fn$;
 -- What the brief asks to be measured. Numbers only, nobody by name.
 CREATE OR REPLACE FUNCTION public.safety_review_numbers() RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
   SELECT pg_catalog.jsonb_build_object(
-    'matches',(SELECT count(*) FROM public.ban_return_matches),
-    'wrong_matches',(SELECT count(*) FROM public.ban_return_matches WHERE state='not_them'),
-    'matches_overdue',(SELECT count(*) FROM public.ban_return_matches WHERE state='review' AND look_due_at<=pg_catalog.now()),
+    'matches',(SELECT count(*) FROM public.safety_matches),
+    'wrong_matches',(SELECT count(*) FROM public.safety_matches WHERE state='not_them'),
+    'matches_overdue',(SELECT count(*) FROM public.safety_matches WHERE state='review' AND look_due_at<=pg_catalog.now()),
     'restrictions',(SELECT count(*) FROM public.safety_restrictions),
     'appeals_reversed',(SELECT count(*) FROM public.safety_reviews WHERE outcome='lifted'),
     'appeals_decided',(SELECT count(*) FROM public.safety_reviews WHERE kind='appeal' AND outcome IS NOT NULL),
@@ -436,21 +436,21 @@ $fn$;
 DO $rights$
 DECLARE t text; f regprocedure;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['safety_cases','ban_return_signs','ban_return_matches','ban_return_checks','matching_exclusions','safety_restrictions','safety_reviews','account_ending_notices'] LOOP
+  FOREACH t IN ARRAY ARRAY['safety_cases','safety_match_signs','safety_matches','safety_match_checks','matching_exclusions','safety_restrictions','safety_reviews','account_ending_notices'] LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',t); EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC,anon,authenticated,service_role',t); EXECUTE format('GRANT SELECT ON public.%I TO service_role',t);
   END LOOP;
   -- The server writes signs, matches, checks and requests itself. Cases and restrictions change through the functions only.
-  GRANT INSERT, UPDATE ON public.ban_return_signs, public.ban_return_checks, public.matching_exclusions TO service_role;
-  GRANT INSERT ON public.ban_return_matches, public.safety_reviews TO service_role;
+  GRANT INSERT, UPDATE ON public.safety_match_signs, public.safety_match_checks, public.matching_exclusions TO service_role;
+  GRANT INSERT ON public.safety_matches, public.safety_reviews TO service_role;
   GRANT UPDATE (first_look_at, first_look_by) ON public.safety_reviews TO service_role;
   GRANT UPDATE (withdrawn_at) ON public.account_ending_notices TO service_role;
   FOR f IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname = ANY(ARRAY['safety_case_longest','safety_admin','safety_case_propose','safety_case_confirm','safety_case_end','safety_restriction_end','safety_case_ended','safety_case_clock','safety_ban_lifted',
-      'ban_return_bans_to_sign','ban_return_accounts_to_check','ban_return_forget','ban_return_match_decide','safety_restriction_impose','safety_restriction_extend','safety_review_decide','safety_review_delay','safety_review_numbers','account_ending_notice_give']) LOOP
+      'safety_cases_to_sign','safety_accounts_to_check','safety_forget','safety_match_decide','safety_restriction_impose','safety_restriction_extend','safety_review_decide','safety_review_delay','safety_review_numbers','account_ending_notice_give']) LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,anon,authenticated,service_role',f);
     IF f::text !~ '(safety_case_ended|safety_case_clock|safety_ban_lifted|safety_admin|safety_restriction_end)\(' THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role',f); END IF;
   END LOOP;
 END $rights$;
 COMMENT ON TABLE public.safety_cases IS 'Confirmed bans that may be matched, each with a review date and an end. Team only; the matching never reads what a ban was for.';
-COMMENT ON TABLE public.ban_return_signs IS 'What the matching reads: a case reference, keyed codes, the end and how urgent. Server only.';
+COMMENT ON TABLE public.safety_match_signs IS 'What the matching reads: a case reference, keyed codes, the end and how urgent. Server only.';
 COMMENT ON TABLE public.safety_restrictions IS 'Time-limited restrictions that a person of the team decided, with their reasons. Server only.';
 COMMIT;

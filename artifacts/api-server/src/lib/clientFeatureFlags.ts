@@ -37,6 +37,7 @@ export const CLIENT_FEATURE_FLAGS: readonly string[] = [
   // Explore local guides, group DMs/controls/forwarding, Discovery trail open; and #826's media
   // analytics (PostcardComposer) and ranking (useWatchViewReporting).
   "discovery_trail_open_telemetry_enabled",
+  "safety_review_enabled", "privacy_requests_enabled", "child_safety_desk_enabled", // the five planned countries: a link and a choice appear only once the server takes them
   "MEDIA_ANALYTICS_ENABLED",
   "MEDIA_RANKING_ENABLED",
   "local_guides_enabled",

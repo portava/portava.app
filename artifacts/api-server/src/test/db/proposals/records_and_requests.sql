@@ -176,7 +176,7 @@ BEGIN
     -- An accepted objection takes the person out of the matching at once, if that is installed.
     IF r.kind='object' AND p->>'outcome'='done' AND r.user_id IS NOT NULL AND to_regclass('public.matching_exclusions') IS NOT NULL THEN
       EXECUTE 'INSERT INTO public.matching_exclusions(user_id,accepted_by) VALUES($1,$2) ON CONFLICT DO NOTHING' USING r.user_id,p_by;
-      EXECUTE 'UPDATE public.ban_return_matches SET state=''ended'' WHERE user_id=$1 AND state=''review''' USING r.user_id; END IF;
+      EXECUTE 'UPDATE public.safety_matches SET state=''ended'' WHERE user_id=$1 AND state=''review''' USING r.user_id; END IF;
   ELSE RAISE EXCEPTION 'privacy_request_unknown'; END IF;
   IF r.user_id IS NOT NULL THEN
     INSERT INTO public.notifications(user_id,category,event_type,priority,title,body,action_url,source_type,source_id,metadata)

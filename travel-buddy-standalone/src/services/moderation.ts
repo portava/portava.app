@@ -35,6 +35,7 @@ export type ModerationCategory =
   | 'inappropriate_content'
   | 'safety_concern'
   | 'underage'
+  | 'child_safety'
   | 'spam'
   | 'other';
 
@@ -45,6 +46,7 @@ export const MODERATION_CATEGORY_LABELS: Record<ModerationCategory, string> = {
   inappropriate_content: 'Inappropriate content',
   safety_concern:        'Safety concern',
   underage:              'Underage person',
+  child_safety:          'Harm to a child',
   spam:                  'Spam',
   other:                 'Something else',
 };

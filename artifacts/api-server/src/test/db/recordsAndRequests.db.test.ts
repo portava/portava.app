@@ -117,9 +117,9 @@ describe('PROPOSED: holds, retention, requests about personal data, and who deci
   });
   it('an accepted objection ends an open match and keeps the person out of the matching', async () => {
     const id = await signUp({ country: 'TH' }), ref = 'SC-00000000AAAA'; await owner.query("INSERT INTO public.safety_cases(case_ref,market,offence,severity,finding,authority,evidence_ref,notice_given_at,appeal_status,decided_at,expires_at,confirmed_at,reviewed_at,review_due_at,state) VALUES($1,'TH','scam','repeated_harm','SYNTHETIC finding with words','SYNTHETIC','SYNTHETIC',now(),'not_appealed',now(),now()+interval '10 days',now(),now(),now()+interval '10 days','active')", [ref]);
-    await owner.query("INSERT INTO public.ban_return_matches(user_id,case_ref,matched_on,review_priority,look_due_at,expires_at) VALUES($1,$2,'phone','raised',now(),now()+interval '1 day')", [id, ref]);
+    await owner.query("INSERT INTO public.safety_matches(user_id,case_ref,matched_on,review_priority,look_due_at,expires_at) VALUES($1,$2,'phone','raised',now(),now()+interval '1 day')", [id, ref]);
     const asked = await call('POST', '/me/privacy-requests', { kind: 'object' }, id), row = (await one('SELECT id FROM public.privacy_requests WHERE reference=$1', [asked.body.reference]))!; assert.equal((await call('POST', `/admin/privacy-requests/${row.id}`, { step: 'close', outcome: 'done', reasons: LONG })).status, 200);
-    assert.deepEqual([(await one('SELECT state FROM public.ban_return_matches WHERE user_id=$1', [id]))!.state, (await one('SELECT accepted_by FROM public.matching_exclusions WHERE user_id=$1', [id]))!.accepted_by], ['ended', staff.first]);
+    assert.deepEqual([(await one('SELECT state FROM public.safety_matches WHERE user_id=$1', [id]))!.state, (await one('SELECT accepted_by FROM public.matching_exclusions WHERE user_id=$1', [id]))!.accepted_by], ['ended', staff.first]);
   });
 
   // ── Money and staff ───────────────────────────────────────────────────────

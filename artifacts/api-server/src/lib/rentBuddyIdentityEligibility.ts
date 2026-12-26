@@ -160,7 +160,7 @@ export async function checkBookingParties(
     };
   }
 
-  if (buddy.state !== "verified" || !buddy.adult || !buddyRestrictions.canHost || buddyPayments.state !== "ready" || !await (deps.readMayWork ?? buddyMayWork)(db, buddyUserId)) return BUDDY_UNAVAILABLE;
+  if (buddy.state !== "verified" || !buddy.adult || !buddyRestrictions.canHost || buddyPayments.state !== "ready") return BUDDY_UNAVAILABLE; if (!await (deps.readMayWork ?? buddyMayWork)(db, buddyUserId)) return BUDDY_UNAVAILABLE; // the foot of the file
 
   return { allowed: true };
 }

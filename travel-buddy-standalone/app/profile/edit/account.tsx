@@ -9,7 +9,7 @@ import { captureMessagingOwnerRequest } from '../../../src/services/messagingOwn
  */
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, Pressable, Alert, ActivityIndicator, StyleSheet } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { useFeatureFlags } from '../../../src/context/FeatureFlagsContext';
 import { LogOut, Mail, Download } from 'lucide-react-native';
 import { supabase } from '../../../src/lib/supabase';
 import { useSession } from '../../../src/context/SessionContext';
@@ -31,7 +31,7 @@ export default function AccountScreen() {
 }
 
 function ViewerSettings() {
-  const { signOut, isAuthed, configured, userId } = useSession();
+  const { signOut, isAuthed, configured, userId } = useSession(); const { isEnabled } = useFeatureFlags();
   const [owner] = useState(captureMessagingOwnerRequest);
   const current = useCallback(() => !!owner && owner.ownerId === userId && owner.isCurrent(), [owner, userId]);
   const live = configured && isAuthed && current();
@@ -204,6 +204,7 @@ function ViewerSettings() {
               chevron={!exporting}
               testID="account-download-data"
             />
+            {isEnabled('privacy_requests_enabled') ? <SettingsRow title="Your data requests" subtitle="Ask to see, correct or delete your data, or object" onPress={() => router.push('/privacy-requests')} testID="account-data-requests" /> : null}
           </SettingsSection>
 
           <SettingsSection title="Account Status">

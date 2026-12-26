@@ -3,7 +3,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { listSql } from '../../scripts/five-markets.mjs';
+import { listSql } from '../scripts/fiveMarketsList.js';
 import { DUTIES, dutiesOf } from '../lib/markets/childSafetyDuties.js';
 import { addDays, addWorkingDays, REQUEST_KINDS, requestDue, reviewDue } from '../lib/markets/clocks.js';
 import { isMarket, MARKET, marketOf, MARKETS, type Market } from '../lib/markets/markets.js';
@@ -24,7 +24,7 @@ describe('the register', () => {
     assert.equal(FEATURE_FLAG.account_deletion, null); assert.equal(new Set(REQUIREMENTS.map(each => each.id)).size, REQUIREMENTS.length);
   });
   it('is the same list in the database file, which holds no proof, no command and no switch that is on', () => {
-    const sql = readFileSync(new URL('./db/proposals/market_activation.sql', import.meta.url), 'utf8'); assert.ok(sql.includes(listSql()), 'run scripts/five-markets.mjs --write'); assert.doesNotMatch(sql, /INSERT INTO public\.market_(evidence|activation_commands)/); assert.doesNotMatch(sql, /_enabled', true/);
+    const sql = readFileSync(new URL('./db/proposals/market_activation.sql', import.meta.url), 'utf8'); assert.ok(sql.includes(listSql()), 'run src/scripts/fiveMarketsList.ts --write'); assert.doesNotMatch(sql, /INSERT INTO public\.market_(evidence|activation_commands)/); assert.doesNotMatch(sql, /_enabled', true/);
   });
   it('knows a country by what the person gave, and guesses none', () => {
     for (const [person, market] of [[{ country_code: 'th' }, 'TH'], [{ home_country: 'Vietnam' }, 'VN'], [{ country: 'Philippines' }, 'PH'], [{ country_code: ' ', home_country: 'Japan' }, 'JP'], [{ country_code: 'FR', home_country: 'Japan' }, null], [{ country: 'Atlantis' }, null], [{}, null], [null, null], [undefined, null]] as const) assert.equal(marketOf(person as never), market, JSON.stringify(person));

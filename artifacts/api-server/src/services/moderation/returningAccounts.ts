@@ -64,29 +64,29 @@ export async function sweepReturningAccounts(sc: any, { now = new Date(), key = 
   if (state !== 'on') return { ...result, why: state === 'not_ready' ? 'not_ready' : 'off' };
   if (!key) return { ...result, why: 'no_key' };
   result.ran = true;
-  result.forgotten = must<number>(await sc.rpc('ban_return_forget'), 'what is over');
+  result.forgotten = must<number>(await sc.rpc('safety_forget'), 'what is over');
   let signedAll = false;
   for (let page = 0; page < MOST_PAGES && !signedAll; page++) {
-    const cases = must<any[]>(await sc.rpc('ban_return_bans_to_sign', { p_limit: AT_ONCE }), 'confirmed cases');
+    const cases = must<any[]>(await sc.rpc('safety_cases_to_sign', { p_limit: AT_ONCE }), 'confirmed cases');
     const signs = cases.flatMap(each => Object.entries(codesOf(key, each)).map(([kind, value]) => ({ case_ref: each.case_ref, kind, code: value, review_priority: each.review_priority, expires_at: each.expires_at })));
-    if (signs.length > 0) must(await sc.from('ban_return_signs').upsert(signs, { onConflict: 'case_ref,kind' }), 'signs');
+    if (signs.length > 0) must(await sc.from('safety_match_signs').upsert(signs, { onConflict: 'case_ref,kind' }), 'signs');
     result.signed += signs.length;
     // An address that is none gets no sign, and would be asked for again and again.
     signedAll = cases.length < AT_ONCE || signs.length === 0;
   }
   // An account is looked at once for each confirmed detail. So it waits until every case has its signs.
   for (let page = 0; page < MOST_PAGES && signedAll; page++) {
-    const accounts = must<any[]>(await sc.rpc('ban_return_accounts_to_check', { p_limit: AT_ONCE }), 'new accounts');
+    const accounts = must<any[]>(await sc.rpc('safety_accounts_to_check', { p_limit: AT_ONCE }), 'new accounts');
     if (accounts.length === 0) break;
     // Whose country is not known, or is another one, is not compared: nobody has said that it would be allowed there.
     const compared = accounts.map(account => ({ id: account.user_id as string, market: marketOf(account) as Market | null, codes: codesOf(key, account) })).filter(({ market }) => market !== null);
     const asked = [...new Set(compared.flatMap(({ codes }) => Object.values(codes)))], signs: Sign[] = [];
-    for (let at = 0; at < asked.length; at += 100) signs.push(...must<Sign[]>(await sc.from('ban_return_signs').select('case_ref, kind, code, review_priority, expires_at').in('code', asked.slice(at, at + 100)), 'signs'));
+    for (let at = 0; at < asked.length; at += 100) signs.push(...must<Sign[]>(await sc.from('safety_match_signs').select('case_ref, kind, code, review_priority, expires_at').in('code', asked.slice(at, at + 100)), 'signs'));
     const matches = compared.flatMap(({ id, codes }) => matchesOf(codes, signs, now).map(sign => ({ user_id: id, case_ref: sign.case_ref, matched_on: sign.kind, review_priority: sign.review_priority,
       look_due_at: addHours(now, MATCH_LOOK_HOURS[sign.review_priority]).toISOString(), expires_at: sign.expires_at })));
     // A match that was answered stays answered: the same case and the same person are not brought up a second time.
-    if (matches.length > 0) result.found += must<any[]>(await sc.from('ban_return_matches').upsert(matches, { onConflict: 'user_id,case_ref', ignoreDuplicates: true }).select('id'), 'matches').length;
-    must(await sc.from('ban_return_checks').upsert(accounts.map(({ user_id }) => ({ user_id, checked_at: now.toISOString(), forget_at: addHours(now, 30 * 24 - 1).toISOString() })), { onConflict: 'user_id' }), 'what was looked at');
+    if (matches.length > 0) result.found += must<any[]>(await sc.from('safety_matches').upsert(matches, { onConflict: 'user_id,case_ref', ignoreDuplicates: true }).select('id'), 'matches').length;
+    must(await sc.from('safety_match_checks').upsert(accounts.map(({ user_id }) => ({ user_id, checked_at: now.toISOString(), forget_at: addHours(now, 30 * 24 - 1).toISOString() })), { onConflict: 'user_id' }), 'what was looked at');
     result.checked += accounts.length;
     if (accounts.length < AT_ONCE) break;
   }

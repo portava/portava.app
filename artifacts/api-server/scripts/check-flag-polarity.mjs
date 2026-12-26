@@ -1210,6 +1210,15 @@ const SHADOW_READERS = [
 // ─────────────────────────────────────────────────────────────────────────────
 const UNRESOLVABLE = [
   {
+    file: 'services/markets/activation.ts',
+    expr: 'flag',
+    covers: ['ban_return_enabled', 'safety_review_enabled', 'retention_execution_enabled', 'privacy_requests_enabled', 'child_safety_desk_enabled', 'five_market_payments_enabled'],
+    reason:
+      'marketFeatureState(sc, feature) reads FEATURE_FLAG[feature], a frozen map in lib/markets/requirements.ts with exactly these six names; ' +
+      'account_deletion maps to null and reads no flag. Each is a CAPABILITY that is off unless the row says true: "off" and "unknown" ' +
+      'start nothing, and "on" counts only together with market_feature_ready() of the database. None of them is a stop.',
+  },
+  {
     file: 'lib/capability/schemaCapability.ts',
     expr: 'def.flag',
     covers: ['media_canonical_enabled', 'locate_friends_enabled', 'intel_rewards'],

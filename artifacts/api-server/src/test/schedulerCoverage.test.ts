@@ -146,15 +146,15 @@ describe("what the coverage count says", () => {
     // 77 -> 78 and 27 -> 28 with 4406: startEndingNoticeScheduler reports as `rentBuddyEndingNotices`.
     // 78 -> 79 and 48 -> 49: startDepartureNotices (trip departure notices) neither reports nor writes job_health.
     // 79 -> 80, 28 -> 29 and 13 -> 14: startCompassNoticeScheduler reports as `compassNotices` and writes job_health.
-    assert.equal(cov.started, 82); // 80 -> 81 and 29 -> 30: startReturningAccountsSweep reports as `returningAccounts`; 81 -> 82 and 30 -> 31: startVoiceUploadSweep reports as `voiceUploadSweep`
-    assert.equal(cov.reported, 31);
+    assert.equal(cov.started, 83); // 82 -> 83 and 31 -> 32: startFiveMarketsJob reports as `fiveMarkets`; 80 -> 81 and 29 -> 30: startReturningAccountsSweep reports as `returningAccounts`; 81 -> 82 and 30 -> 31: startVoiceUploadSweep reports as `voiceUploadSweep`
+    assert.equal(cov.reported, 32);
     assert.equal(cov.persisted, 14);
     assert.equal(cov.unobservable.length, 49);
     for (const start of ["startDepartureNotices", "startRoamCoordinator", "startRoamDeliveryWorker", "startRoamSlateRetention"]) {
       assert.ok(cov.unobservable.includes(start));
     }
     assert.ok(cov.unobservable.includes("startMapNavigationRetentionScheduler"));
-    assert.equal(cov.started, cov.unobservable.length + 33, "31 reported + 14 durable overlap on 12 schedulers");
+    assert.equal(cov.started, cov.unobservable.length + 34, "32 reported + 14 durable overlap on 12 schedulers");
   });
 
   /**

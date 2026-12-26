@@ -1,0 +1,50 @@
+/** Once an hour, for the five planned countries: what is late, and what has ended. Once a day: what may be taken out.
+ *
+ *  - Ending: a case, a restriction or a record of a comparison that is over ends in the database (safety_forget). This also
+ *    runs after a stop, because otherwise something would last longer than it may. There is nothing to end while none of it was
+ *    ever switched on.
+ *  - Late: child safety duties, objections and matches that nobody has answered in time. It says how many, and nobody's name.
+ *  - Taking out: services/retention/retentionPlan.ts, which does not even read while its switch is off.
+ *
+ * On a database without the five proposals each question comes back as unknown, and that is no failure. */
+import { boundedServiceFetch } from './boundedServiceFetch.js';
+import { logger } from './logger.js';
+import { getServiceClient } from './supabase.js';
+import { runRetention, type Done } from '../services/retention/retentionPlan.js';
+
+const HOUR = 3_600_000, FIRST_MS = 10 * 60_000, DAY = 24 * HOUR, ABSENT = new Set(['PGRST202', 'PGRST205', '42883', '42P01']);
+export interface HourResult { ended: number; late: { childSafety: number; objections: number; matches: number }; retention: Done | null }
+const state = { lastAttemptAt: null as string | null, lastSuccessAt: null as string | null, consecutiveFailures: 0, last: null as HourResult | null, retentionAt: 0 };
+export const getFiveMarketsJobStatus = () => ({ ...state });
+
+async function ask<T>(sc: any, name: string, unknown: T): Promise<T> {
+  const { data, error } = await sc.rpc(name); if (!error) return data as T;
+  if (ABSENT.has(error.code)) return unknown; throw new Error(`${name}: ${error.code ?? 'no answer'}`);
+}
+export async function runFiveMarketsJob(sc: any = getServiceClient(boundedServiceFetch()), now: number = Date.now()): Promise<ReturnType<typeof getFiveMarketsJobStatus>> {
+  state.lastAttemptAt = new Date(now).toISOString();
+  try {
+    if (!sc) throw new Error('Service unavailable');
+    // Each part is tried, also when another one fails.
+    const failed: unknown[] = [], part = async <T>(run: () => Promise<T>, otherwise: T): Promise<T> => { try { return await run(); } catch (err) { failed.push(err); return otherwise; } };
+    const childSafety = await part(() => ask(sc, 'child_safety_overdue', 0), 0), ended = await part(() => ask(sc, 'safety_forget', 0), 0), numbers = await part(() => ask<Record<string, number>>(sc, 'safety_review_numbers', {}), {});
+    let retention: Done | null = null;
+    if (now - state.retentionAt >= DAY) { retention = await part<Done | null>(() => runRetention(sc, new Date(now)), null); if (retention) state.retentionAt = now; if (retention && retention.failed + retention.unreadable.length > 0) failed.push(new Error('retention is not finished')); }
+    const late = { childSafety, objections: numbers.reviews_overdue ?? 0, matches: numbers.matches_overdue ?? 0 }; state.last = { ended, late, retention };
+    if (late.childSafety > 0) logger.error({ late }, 'child safety: a duty is late. A trained person has to act now'); else if (late.objections + late.matches > 0) logger.warn({ late }, 'five countries: somebody waits for an answer longer than promised');
+    if (failed.length > 0) throw failed[0];
+    state.lastSuccessAt = new Date(now).toISOString(); state.consecutiveFailures = 0;
+  } catch (err) { state.consecutiveFailures++; logger.warn({ err }, 'the hourly look for the five countries failed'); }
+  return getFiveMarketsJobStatus();
+}
+export function fiveMarketsJobDetail(last: HourResult | null = state.last): string | undefined {
+  if (!last) return undefined; const { childSafety, objections, matches } = last.late;
+  return childSafety + objections + matches === 0 ? 'nothing is late' : `late: ${childSafety} child safety duties, ${objections} objections, ${matches} matches`;
+}
+let timer: ReturnType<typeof setTimeout> | null = null, generation = 0;
+export function startFiveMarketsJob(): void {
+  if (timer) return;
+  const mine = ++generation, tick = () => { void runFiveMarketsJob().finally(() => { if (mine === generation) { timer = setTimeout(tick, HOUR); timer.unref?.(); } }); };
+  timer = setTimeout(tick, FIRST_MS); timer.unref?.();
+}
+export function stopFiveMarketsJob(): void { generation++; if (timer) clearTimeout(timer); timer = null; }

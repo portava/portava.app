@@ -1,32 +1,28 @@
-/** Somebody who was banned and signed up again: what a ban can be for, and what the team decides about a new account.
+/** Somebody who was banned and signed up again: what a ban can be for, and what the team answers about a match.
  *   GET  /api/admin/returning-accounts?state=open|decided&page=1
- *   POST /api/admin/returning-accounts/:id/decide  { decision, reason } */
+ *   POST /api/admin/returning-accounts/:id/decide  { decision, reason }
+ *   GET  /api/admin/safety-cases?state=proposed    POST /api/admin/safety-cases/:ref/confirm
+ * A match changes nothing for the person. A restriction is a decision of its own (fiveMarkets.ts). */
 import { z } from 'zod';
 import { adminGet, adminPost, type AdminApiResult, type AdminRequestOptions } from './adminApi.ts';
 
-/** The server knows the same words (lib/banOffence.ts). A new account begins with this score if the person comes back. */
+/** The server knows the same words (lib/banOffence.ts). */
 export const BAN_OFFENCES = [
-  { value: 'spam', label: 'Spam', start: 40 },
-  { value: 'fake_information', label: 'Fake information', start: 40 },
-  { value: 'harassment', label: 'Harassment', start: 25 },
-  { value: 'scam', label: 'Scam', start: 25 },
-  { value: 'violence', label: 'Violence', start: 10 },
-  { value: 'sexual', label: 'Sexual offence', start: 10 },
-  { value: 'child_safety', label: 'Harm to a child', start: 10 },
-  { value: 'other', label: 'Something else', start: 25 },
+  { value: 'spam', label: 'Spam' }, { value: 'fake_information', label: 'Fake information' }, { value: 'harassment', label: 'Harassment' }, { value: 'scam', label: 'Scam' },
+  { value: 'violence', label: 'Violence' }, { value: 'sexual', label: 'Sexual offence' }, { value: 'child_safety', label: 'Harm to a child' }, { value: 'other', label: 'Something else' },
 ] as const;
 export type BanOffence = (typeof BAN_OFFENCES)[number]['value'];
-export const offenceOf = (value: BanOffence) => BAN_OFFENCES.find(offence => offence.value === value)!;
+export const offenceLabel = (value: string): string => BAN_OFFENCES.find(offence => offence.value === value)?.label ?? value;
 
+const ruling = z.object({ case_ref: z.string(), offence: z.string(), finding: z.string().nullable(), authority: z.string().nullable(), evidence_ref: z.string().nullable(), decided_at: z.string(), appeal_status: z.string(), expires_at: z.string() });
 const row = z.object({
-  id: z.string().uuid(), user_id: z.string().uuid(), offence: z.enum(BAN_OFFENCES.map(offence => offence.value) as [BanOffence, ...BanOffence[]]), matched_on: z.enum(['email', 'phone']),
-  state: z.enum(['started', 'open', 'let_in', 'not_them', 'kept_out']), hold: z.enum(['none', 'limited', 'account']), start_score: z.number().nullable(),
-  decided_at: z.string().nullable(), created_at: z.string(), handle: z.string().nullable(), display_name: z.string().nullable(),
+  id: z.string().uuid(), user_id: z.string().uuid(), case_ref: z.string(), matched_on: z.enum(['email', 'phone']), review_priority: z.enum(['standard', 'raised', 'urgent']), state: z.enum(['review', 'not_them', 'no_action', 'restricted']),
+  look_due_at: z.string(), expires_at: z.string(), decided_at: z.string().nullable(), created_at: z.string(), overdue: z.boolean(), handle: z.string().nullable(), display_name: z.string().nullable(), case: ruling.nullable(),
 });
 const page = z.object({ enabled: z.boolean(), ready: z.boolean(), accounts: z.array(row), page: z.number(), more: z.boolean() });
 export type ReturningAccount = z.infer<typeof row>;
 export type ReturningPage = z.infer<typeof page>;
-export type ReturningDecision = 'let_in' | 'not_them' | 'keep_out';
+export type ReturningDecision = 'not_them' | 'no_action';
 type Session = AdminRequestOptions['session'];
 
 export async function listReturningAccounts(state: 'open' | 'decided', at: number, session: Session): Promise<AdminApiResult<ReturningPage>> {
@@ -35,10 +31,8 @@ export async function listReturningAccounts(state: 'open' | 'decided', at: numbe
   const parsed = page.safeParse(result.data);
   return parsed.success ? { ok: true, data: parsed.data } : { ok: false, error: 'The list could not be read.' };
 }
-
 export async function decideReturningAccount(id: string, decision: ReturningDecision, reason: string, session: Session): Promise<AdminApiResult<true>> {
   const result = await adminPost<{ ok?: unknown; state?: unknown }>(`/api/admin/returning-accounts/${encodeURIComponent(id)}/decide`, { decision, reason }, { session });
   if (!result.ok) return result;
-  return result.data?.ok === true && result.data.state === (decision === 'keep_out' ? 'kept_out' : decision) ? { ok: true, data: true }
-    : { ok: false, uncertain: true, error: 'The decision could not be confirmed. Refresh the list before you try again.' };
+  return result.data?.ok === true && result.data.state === decision ? { ok: true, data: true } : { ok: false, uncertain: true, error: 'The decision could not be confirmed. Refresh the list before you try again.' };
 }

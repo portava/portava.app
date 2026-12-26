@@ -39,6 +39,7 @@ export default function AccountAccessScreen() {
       {contact ? <SettingsRow title={busy ? 'Opening…' : 'Request an account review'} onPress={() => { void openContact(); }} disabled={busy} />
         : <Text accessibilityRole="alert" style={styles.body}>An external account-review contact is not available here yet. If you received a moderation notice, use the contact or appeal instructions in that notice.</Text>}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      <SettingsRow title="Request review with a case number" subtitle="The number and the code are in the notice you received" onPress={() => router.push('/safety-review')} />
       {isAuthed ? <>
         <SettingsRow title="In-app restrictions & appeals" onPress={() => router.push('/appeals')} />
         <SettingsRow title={busy ? 'Please wait…' : 'Sign out of this device'} onPress={() => { void signOut(); }} disabled={busy} />

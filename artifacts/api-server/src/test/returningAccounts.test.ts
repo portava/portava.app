@@ -1,23 +1,24 @@
 /** Somebody who was banned signs up again (services/moderation/returningAccounts.ts): what needs no database. Everything
- * else is in db/returningAfterBan.db.test.ts. */
+ * else is in db/safetyReview.db.test.ts. */
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
+import { readFileSync } from 'node:fs';
 import express from 'express';
 
-import { BAN_OFFENCES, withBanOffence } from '../lib/banOffence.js';
+import { withBanOffence } from '../lib/banOffence.js';
 import { _setTestClient } from '../lib/http.js';
 import { getReturningAccountsSweepStatus, runReturningAccountsSweep } from '../lib/returningAccountsSweep.js';
 import { _setTestServiceClient } from '../lib/supabase.js';
 import returningRouter from '../routes/returningAccounts.js';
-import { banReturnKey, codesOf, planFor, plainEmail, signThatCounts, START_SCORE, sweepReturningAccounts, TEAM_FIRST } from '../services/moderation/returningAccounts.js';
+import { banReturnKey, codesOf, matchesOf, plainEmail, sweepReturningAccounts, type Sign } from '../services/moderation/returningAccounts.js';
 
 const KEY = 'synthetic-key-for-this-test-only-000000', ADMIN = '11111111-1111-4111-8111-111111111111', MATCH = '22222222-2222-4222-8222-222222222222';
 /** Remembers every table and function that was asked for. `flag`: the row of the switch, or the error of reading it. */
-function database(flag: { data: unknown; error: unknown }) {
+function database(flag: { data: unknown; error: unknown }, ready: unknown = true) {
   const asked: string[] = [];
-  const answer = (name: string) => (name === 'feature_flags' ? flag : name === 'profiles' ? { data: { role: 'admin', account_status: 'active' }, error: null } : { data: [], error: null });
+  const answer = (name: string) => (name === 'feature_flags' ? flag : name === 'profiles' ? { data: { role: 'admin', account_status: 'active' }, error: null } : name === 'market_feature_ready' ? { data: ready, error: null } : { data: [], error: null });
   const query = (name: string): any => new Proxy({}, { get: (_, key) => (key === 'then' ? (done: (value: unknown) => void) => done(answer(name)) : () => query(name)) });
   return { asked, client: { from: (name: string) => { asked.push(name); return query(name); }, rpc: (name: string) => { asked.push(name); return query(name); }, auth: { getUser: async () => ({ data: { user: { id: ADMIN } }, error: null }) } } as any };
 }
@@ -29,31 +30,27 @@ describe('returning accounts, while the switch is not on', () => {
   let http: Server | undefined;
   afterEach(() => { http?.close(); http?.closeAllConnections(); http = undefined; _setTestClient(null, false); _setTestServiceClient(null); });
   for (const [name, flag] of NOT_ON) it(`asks for nothing but the switch when it ${name}`, async () => {
-    const db = database(flag); assert.deepEqual(await sweepReturningAccounts(db.client, { key: KEY }), { ran: false, why: 'off', forgotten: 0, signed: 0, checked: 0, found: 0, done: 0, failed: 0 });
+    const db = database(flag); assert.deepEqual(await sweepReturningAccounts(db.client, { key: KEY }), { ran: false, why: 'off', forgotten: 0, signed: 0, checked: 0, found: 0 });
     assert.deepEqual([...new Set(db.asked)], ['feature_flags']);
     _setTestClient(db.client, true); _setTestServiceClient(db.client);
     const app = express(); app.use(express.json()); app.use((req: any, _res, next) => { req.log = { info() {}, warn() {}, error() {} }; next(); }); app.use(returningRouter);
     http = await new Promise<Server>(up => { const s = app.listen(0, '127.0.0.1', () => up(s)); }); const url = `http://127.0.0.1:${(http.address() as AddressInfo).port}/admin/returning-accounts`, headers = { authorization: 'Bearer synthetic', 'content-type': 'application/json' };
-    const list = await fetch(url, { headers }), decide = await fetch(`${url}/${MATCH}/decide`, { method: 'POST', headers, body: JSON.stringify({ decision: 'let_in', reason: 'Synthetic' }) });
+    const list = await fetch(url, { headers }), decide = await fetch(`${url}/${MATCH}/decide`, { method: 'POST', headers, body: JSON.stringify({ decision: 'not_them', reason: 'Synthetic reason that is long enough' }) });
     if (name === 'cannot be read') assert.equal(list.status, 500, 'an unread switch is not the same as an empty list'); else assert.equal((await list.json() as any).enabled, false);
     assert.equal(decide.status, 404); assert.ok(!db.asked.some(each => each.startsWith('ban_return') || each.startsWith('trust')), db.asked.join());
   });
   it('is a failure of the job when it is on and the key is missing', async () => {
     delete process.env.BAN_RETURN_KEY; const db = database(ON), before = getReturningAccountsSweepStatus().consecutiveFailures;
-    await runReturningAccountsSweep(db.client); assert.equal(getReturningAccountsSweepStatus().consecutiveFailures, before + 1); assert.deepEqual([...new Set(db.asked)], ['feature_flags']);
+    await runReturningAccountsSweep(db.client); assert.equal(getReturningAccountsSweepStatus().consecutiveFailures, before + 1); assert.deepEqual([...new Set(db.asked)], ['feature_flags', 'market_feature_ready']);
+    const open = database(ON, false); assert.equal((await sweepReturningAccounts(open.client, { key: KEY })).why, 'not_ready'); assert.deepEqual([...new Set(open.asked)], ['feature_flags', 'market_feature_ready'], 'on, and not confirmed');
     await runReturningAccountsSweep(database(NOT_ON[1]![1]).client); assert.equal(getReturningAccountsSweepStatus().consecutiveFailures, 0, 'switched off is no failure');
   });
 });
 
 describe('returning accounts, the rules', () => {
-  it('begins as the owner decided, and the worst offences wait for the team', () => {
-    assert.deepEqual(START_SCORE, { spam: 40, fake_information: 40, harassment: 25, scam: 25, other: 25, violence: 10, sexual: 10, child_safety: 10 });
-    assert.deepEqual([...TEAM_FIRST].sort(), ['child_safety', 'sexual', 'violence']); assert.deepEqual(Object.keys(START_SCORE).sort(), [...BAN_OFFENCES].sort());
-    for (const offence of BAN_OFFENCES) {
-      const worst = TEAM_FIRST.includes(offence);
-      assert.deepEqual(planFor({ offence, matched_on: 'email' }), { start: !worst && offence !== 'other', hold: worst ? 'account' : 'none' }, offence);
-      assert.deepEqual(planFor({ offence, matched_on: 'phone' }), { start: false, hold: worst ? 'limited' : 'none' }, `${offence}: a number alone starts nothing`);
-    }
+  it('gives nobody a score, a limit or a hold: the code of the matching names none of them', () => {
+    const text = readFileSync(new URL('../services/moderation/returningAccounts.ts', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+    for (const word of ['trust_', 'START_SCORE', 'recordTrustEvent', 'createCap', 'applyRestriction', 'applyAccountRestriction', 'user_account_states', 'notifications', 'offence']) assert.ok(!text.includes(word), word);
   });
   it('takes no short key, and another key gives other codes', () => {
     assert.equal(banReturnKey({}), null); assert.equal(banReturnKey({ BAN_RETURN_KEY: 'x'.repeat(31) }), null); assert.equal(banReturnKey({ BAN_RETURN_KEY: KEY }), KEY);
@@ -65,12 +62,10 @@ describe('returning accounts, the rules', () => {
   it('reads the ways to write one address as one', () => {
     for (const [written, plain] of [[' Some.One+two@Example.invalid ', 'some.one@example.invalid'], ['s.o.m.e@gmail.com', 'some@gmail.com'], ['some@googlemail.com', 'some@gmail.com'], ['a@b@c', null], ['@example.invalid', null], ['', null]] as const) assert.equal(plainEmail(written), plain, written);
   });
-  it('counts a ban from before the account, an address before a number, and the worst of several', () => {
-    const codes = { email: 'e', phone: 'p' }, account = { user_id: ADMIN, signed_up_at: '2026-12-25T00:00:00Z' };
-    const sign = (over: object) => ({ user_id: null, kind: 'email' as const, code: 'e', offence: 'spam' as const, banned_at: '2026-12-01T00:00:00Z', ...over });
-    assert.equal(signThatCounts(account, codes, []), null); assert.equal(signThatCounts(account, codes, [sign({ banned_at: '2026-12-26T00:00:00Z' })]), null); assert.equal(signThatCounts(account, codes, [sign({ user_id: ADMIN })]), null);
-    assert.equal(signThatCounts(account, codes, [sign({ code: 'p' })]), null, 'the code of a number is no address'); assert.equal(signThatCounts(account, { phone: 'p' }, [sign({})]), null);
-    assert.equal(signThatCounts(account, codes, [sign({}), sign({ offence: 'scam' }), sign({ kind: 'phone', code: 'p', offence: 'violence' })])!.offence, 'scam');
+  it('makes one match for each case, by the address when both fit, and none with a sign that has run out', () => {
+    const now = new Date('2026-12-26T00:00:00Z'), codes = { email: 'e', phone: 'p' }, sign = (over: Partial<Sign> = {}): Sign => ({ case_ref: 'SC-1', kind: 'email', code: 'e', review_priority: 'standard', expires_at: '2027-01-01T00:00:00Z', ...over }), of = (signs: Sign[], who: Parameters<typeof matchesOf>[0] = codes) => matchesOf(who, signs, now).map(each => `${each.case_ref} ${each.kind}`);
+    assert.deepEqual(of([]), []); assert.deepEqual(of([sign({ expires_at: now.toISOString() })]), []); assert.deepEqual(of([sign({ code: 'p' })]), [], 'the code of a number is no address'); assert.deepEqual(of([sign()], { phone: 'p' }), []);
+    for (const signs of [[sign(), sign({ kind: 'phone', code: 'p' })], [sign({ kind: 'phone', code: 'p' }), sign()]]) assert.deepEqual(of(signs), ['SC-1 email']); assert.deepEqual(of([sign(), sign({ case_ref: 'SC-2', kind: 'phone', code: 'p' })]), ['SC-1 email', 'SC-2 phone']);
   });
   it('takes an offence with a ban, or none, and no other word', () => {
     assert.deepEqual(withBanOffence({ offence: 'scam' }, { report_id: 'r' }), { ok: true, metadata: { report_id: 'r', offence: 'scam' } }); assert.deepEqual(withBanOffence({ offence: 'scam' }, undefined), { ok: true, metadata: { offence: 'scam' } });

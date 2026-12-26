@@ -107,7 +107,7 @@ GRANT EXECUTE ON FUNCTION public.market_feature_missing(text), public.market_fea
 COMMENT ON TABLE public.market_evidence IS 'Proof that something was confirmed from outside, for one country. Written by the owner of the database only. Only grows.';
 COMMENT ON TABLE public.market_activation_commands IS 'The owner''s separate command to switch a feature on. Written by the owner of the database only. Only grows.';
 
--- BEGIN LIST (written by scripts/five-markets.mjs from src/lib/markets/requirements.ts)
+-- BEGIN LIST (written by src/scripts/fiveMarketsList.ts from src/lib/markets/requirements.ts)
 INSERT INTO public.market_requirements(requirement_id, feature, market, confirmed_by) VALUES
   ('backups_expire','account_deletion','JP','operations'),
   ('backups_expire','account_deletion','PH','operations'),
