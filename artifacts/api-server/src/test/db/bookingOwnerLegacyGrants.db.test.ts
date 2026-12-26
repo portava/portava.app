@@ -22,7 +22,9 @@ type Json = Record<string, any>;
 const file = (path: string) => readFileSync(new URL(`../../../../../${path}`, import.meta.url), "utf8");
 const ROLLBACK = file("db/rollback/2026-12-17-4363-roam-dispatch-withdrawal-rollback.sql");
 const MIGRATION = file("artifacts/api-server/src/migrations/4363_roam_dispatch_withdrawal.sql");
-// 4391 patches owners that 4363 replaced. It comes off first and goes back last.
+// Remove dependent owners in reverse order, then restore them in installation order.
+const RETIRE_ROLLBACK = file("db/rollback/2026-12-17-4369-trail-retired-replacement-rollback.sql");
+const RETIRE_MIGRATION = file("artifacts/api-server/src/migrations/4369_trail_retired_replacement.sql");
 const HOLD_ROLLBACK = file("db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql");
 const HOLD_MIGRATION = file("artifacts/api-server/src/migrations/4391_roam_withdrawal_hold.sql");
 const REPORT = file("docs/qualification/booking-recovery/roam-pending-grants.sql");
@@ -57,6 +59,7 @@ describe("Roam grants across the 4363 cutover", { skip: !HAVE_DB }, () => {
     receipt = (await s.submitted.durable()).jobs[0]!.receipt;
     before4363 = { submitted: await stored(s.submitted), pending: await stored(s.pending) };
     await paused(HOLD_ROLLBACK);
+    await paused(RETIRE_ROLLBACK);
     await paused(ROLLBACK);
 
     // Grants written by the owner 4363 replaced.
@@ -87,6 +90,7 @@ describe("Roam grants across the 4363 cutover", { skip: !HAVE_DB }, () => {
     assert.equal((await s.withdrawn.action(s.withdrawn.guest, "revoke")).myConsent, false);
     s.proposal = await r.stop({ enqueue: false }); stepped = await r.stop(); assert.equal((await stepped.action(stepped.guest, "revoke")).myConsent, false); assert.equal((await stepped.action(stepped.guest, "consent", { checkpoint: 1 })).consentCount, 2);
     await paused(MIGRATION);
+    await paused(RETIRE_MIGRATION);
     await paused(HOLD_MIGRATION);
   });
   afterEach(async () => { await w?.sweep(); });
@@ -248,6 +252,7 @@ describe("Roam trip access across the 4343 cutover", { skip: !HAVE_DB }, () => {
     await w.script("ROLLBACK");
     await pause(true);
     await w.script(HOLD_ROLLBACK);
+    await w.script(RETIRE_ROLLBACK);
     await w.script(ROLLBACK);
     await w.script(down);
 
@@ -273,6 +278,7 @@ describe("Roam trip access across the 4343 cutover", { skip: !HAVE_DB }, () => {
     const repaired = await restricted.durable();
     assert.deepEqual([repaired.consented,repaired.delegations],[[restricted.booker],0]);
     await w.script(MIGRATION);
+    await w.script(RETIRE_MIGRATION);
     await w.script(HOLD_MIGRATION);
     await verifyPrivateHelpers();
     await pause(false);

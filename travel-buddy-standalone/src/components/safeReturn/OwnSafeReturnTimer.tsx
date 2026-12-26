@@ -84,6 +84,6 @@ const styles = StyleSheet.create({
   box: { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.md, gap: space.sm },
   title: { ...t.bodyStrong, color: color.ink, fontSize: 14 },
   line: { ...t.small, color: color.mute, fontSize: 12, lineHeight: 18 },
-  button: { borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.sm, alignItems: 'center' },
+  button: { minHeight: 44, justifyContent: 'center', borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, padding: space.sm, alignItems: 'center' },
   buttonText: { ...t.bodyStrong, color: color.ink, fontSize: 13 },
 });

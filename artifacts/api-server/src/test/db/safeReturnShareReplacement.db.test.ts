@@ -362,6 +362,9 @@ describe("PROPOSED: one live share per contact", { skip: !HAVE_DB }, () => {
   it("rollback preserves receipts, and a legacy replacement survives reinstallation and a delayed retry", async () => {
     const s = open(), db = await w.session(), sql = issue(s, randomUUID());
     assert.equal(await db.one(sql), "ok");
+    await refused(UNDO, /Roll back the Safe Return receipt command/);
+    assert.equal(await db.one(sql), "replayed", "the refused rollback preserves the command and receipt");
+    assert.equal(rows(s), "1/1");
     await w.root.all(DROP_RECEIPTS);
     assert.equal(rows(s), "1/1");
     const legacy = start(s);

@@ -1,4 +1,8 @@
 BEGIN;
+-- Host admission calls roam_request_recorded.
+DO $order$ BEGIN
+ IF to_regprocedure('public.trail_host_admission_current(public.roam_parties)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4348 before 4331'; END IF;
+END $order$;
 -- Pause Roam and drain mixed dispatch, publication and departure reads first.
 DO $patch$
 DECLARE

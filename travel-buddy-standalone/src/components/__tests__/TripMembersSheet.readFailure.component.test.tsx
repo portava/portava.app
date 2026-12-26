@@ -75,6 +75,13 @@ describe('TripMembersSheet — failed reads', () => {
     expect(screen.getByText('2 members')).toBeTruthy();
   });
 
+  it('a member without a handle does not promise a profile link', async () => {
+    mockGetTripMembers.mockResolvedValue({ ok: true, data: { members: [{ ...CARL, handle: null }], invited: [] } });
+    await open();
+    const row = screen.getByRole('button', { name: /Carl Crew/, disabled: true });
+    expect(row.props.accessibilityHint).toBeUndefined();
+  });
+
   it('a member opens their profile, once the sheet is gone', async () => {
     jest.useFakeTimers();
     const push = jest.spyOn(router, 'push').mockImplementation(() => {});

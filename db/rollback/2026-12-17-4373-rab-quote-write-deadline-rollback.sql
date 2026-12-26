@@ -1,11 +1,15 @@
 -- Restore 4259's rab_quote_action. Receipts, events, notices and bookings are preserved and
 -- keep replaying. The late-write defect returns with it, so reapply 4373 as soon as possible.
 -- ORDER: first deploy an API that does not require 4373; one that does is refused and writes
--- nothing. Then run this file and remove 4373 from the target's migration ledger.
+-- nothing. Reverse 4374 before running this file.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$
 BEGIN
+  IF EXISTS (SELECT FROM pg_trigger WHERE tgrelid='public.rent_buddy_bookings'::regclass
+             AND tgname='rab_use_cash_response' AND NOT tgisinternal) THEN
+    RAISE EXCEPTION 'Roll back 4374 before 4373';
+  END IF;
   IF (SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') FROM pg_proc
        WHERE oid='public.rab_quote_action(uuid,uuid,uuid,integer,integer,text,text,bigint,bigint,bigint,jsonb)'::regprocedure) IS DISTINCT FROM '6912d63c177c570017ccd59b3f9f30d102ddba91f33bb25e6abc87fb795d37d7' THEN
     RAISE EXCEPTION 'Unexpected installed definition for public.rab_quote_action';
@@ -92,4 +96,6 @@ BEGIN
   RETURN jsonb_build_object('receipt',result,'replayed',false);
 END;
 $$;
+-- Keep the planner and the installed protections in the same transaction.
+DELETE FROM public.schema_migration_ledger WHERE filename='4373_rab_quote_write_deadline.sql';
 COMMIT;

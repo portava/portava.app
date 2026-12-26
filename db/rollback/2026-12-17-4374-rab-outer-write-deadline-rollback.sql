@@ -1,6 +1,6 @@
 -- Rollback of 4374: restores the exact definitions of 4209, 4215, 4218 and 4372 and 4306's trigger name.
--- Deploy the previous API first (the current one requires 4374 for these answers), run this, then
--- remove 4374's ledger row. Run it before any rollback of 4373 or 4372. No data is changed.
+-- Deploy the previous API first (the current one requires 4374 for these answers), then run this
+-- before any rollback of 4373 or 4372. Existing booking decisions stay intact.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$
@@ -218,4 +218,6 @@ END
 $$;
 ALTER TRIGGER rab_use_cash_response ON public.rent_buddy_bookings RENAME TO rab_apply_cash_response;
 NOTIFY pgrst, 'reload schema';
+-- Keep the planner and the installed protections in the same transaction.
+DELETE FROM public.schema_migration_ledger WHERE filename='4374_rab_outer_write_deadline.sql';
 COMMIT;

@@ -52,6 +52,7 @@ const FILE = "4362_notification_atomic_delivery.sql";
 const disk = migrationContracts.map(([filename]) => ({ filename, sql: readFileSync(new URL(`../../migrations/${filename}`, import.meta.url), "utf8") }));
 const reviewed = disk.map((m) => `'${m.filename}'`).join(",");
 const EVIDENCE = join(ROOT, "docs/qualification/rc-notification-cutover");
+const LIVE_CLAIMS = readFileSync(join(EVIDENCE, "reconcile-live-push-claims.sql"), "utf8").trim().replace(/;$/, "");
 const RECONCILE = readFileSync(join(EVIDENCE, "reconcile-started-deliveries.sql"), "utf8");
 const DUPLICATES = readFileSync(join(EVIDENCE, "overlap-duplicate-candidates.sql"), "utf8");
 
@@ -1343,6 +1344,8 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
 
   // ── Review of 2026-12-19: repair 1 checked on the integrated code (a940f2651), and repairs 2, 6 and 7 against the real database ──
   it("K2 claim first: a server killed before the provider is asked leaves an early claim that keeps a drain open; a second worker killed while it carries the dispatch out is followed by a third", async (t) => {
+    const liveClaims = (id: string) => rows<{ phase: string; notification_id: string }>(
+      `SELECT * FROM (${LIVE_CLAIMS}) c WHERE recipient_id='${id}'`);
     const claimRows = (id: string) => rows<{ status: string; last_error: string | null; early: string | null; asked: string | null; attempt_count: number }>(
       `SELECT status, last_error, payload->>'early' AS early, payload->>'asked' AS asked, attempt_count FROM public.push_retry_queue WHERE user_id='${id}' ORDER BY created_at`);
     const attempts = (id: string) => rows<{ status: string }>(
@@ -1363,6 +1366,10 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
       await dies(`first-${label}`, "upgraded", "die-before", "trusted-circle", { travellerId: traveller.id, contactId: contact.id, sessionId: randomUUID() });
       assert.deepEqual([stored(contact.id), received(contact), attempts(contact.id).length], [1, 0, 0], "the notice is stored; the provider was not asked");
       assert.deepEqual(claimRows(contact.id).map((r) => [r.status, r.early, r.asked]), [["processing", "true", null]], "the early claim, stored before anything was read");
+      const live = liveClaims(contact.id);
+      assert.deepEqual(live.map(c => c.phase), ["early"]);
+      assert.equal(live[0]!.notification_id, scalar(`SELECT id FROM public.notifications WHERE user_id='${contact.id}'`));
+      for (const key of ["payload", "tokens", "claim_nonce"]) assert.ok(!(key in live[0]!));
       return contact;
     }
     const everyone = (ms: number) => Promise.all([G1, G2].map(w => control(w, "retry", { now: new Date(ms).toISOString() })));
@@ -1418,6 +1425,8 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     const never = person("k2_no_notice");
     await dies("first-k2_no_notice", "started", "die-after", "trusted-circle", { travellerId: traveller.id, contactId: never.id, sessionId: randomUUID() });
     assert.deepEqual([stored(never.id), claimRows(never.id).map((r) => [r.status, r.early])], [0, [["processing", "true"]]]);
+    assert.deepEqual(liveClaims(never.id).map(c => c.phase), ["early"]);
+    assert.ok(liveClaims(never.id)[0]!.notification_id, "uses the payload reference before the notice exists");
     await everyone(Date.now() + 121_000);
     assert.deepEqual([received(never), claimRows(never.id).map((r) => [r.status, r.early, r.attempt_count])], [0, [["queued", "true", 1]]], "kept, with no attempt counted");
     await everyone(Date.now() + 31 * 60_000);
@@ -2877,6 +2886,11 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
 
   it("R1 the rollback refuses while a started send is unreconciled, and changes nothing", () => {
     assert.equal(uncertain.length, 2, "D4 left two started sends");
+    const outOfOrder = rollback();
+    assert.notEqual(outOfOrder.status, 0);
+    assert.match(outOfOrder.stderr, /Roll back 4400 before 4362/);
+    assert.deepEqual(writers(), BOTH);
+    exec(NO_TICKET_STATUS_ROLLBACK);
     const refused = rollback();
     assert.notEqual(refused.status, 0);
     assert.match(refused.stderr, /rollback 4362 refused: 2 started send\(s\) not reconciled/);
@@ -2977,6 +2991,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     await settled(who.id);
     const before_ = rows(`SELECT id, created_at, title FROM public.notifications WHERE user_id='${who.id}'`);
     const attempts = count("SELECT count(*) FROM public.notification_delivery_attempts");
+    assert.deepEqual(rows(LIVE_CLAIMS), [], "no live claim remains");
     assert.deepEqual(rows(RECONCILE.trim().replace(/;$/, "")), [], "nothing waiting, nothing started");
 
     const done = rollback();
@@ -3052,12 +3067,22 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.match(early.stderr, /refused: the guarded writer is still installed/);
     assert.equal(gates(), 2);
 
-    // One retry is left queued, as the rollback procedure allows.
+    // The first step must now refuse a live retry, while the current worker can still finish it.
     const held = person("returnretry");
     sinkRefusals = 1;
     assert.equal((await send(G1, notice(held.id))).status, 201);
     await until("the retry to be queued", () => queued(held.id) === 0 && liveRetries(held.id) === 1);
 
+    const refused = rollback();
+    assert.notEqual(refused.status, 0);
+    assert.match(refused.stderr, /refused: 1 push retry\(ies\) still queued or processing/);
+    assert.deepEqual(writers(), BOTH);
+    assert.ok(receipt());
+    assert.equal(gates(), 2);
+    const later = new Date(Date.now() + 60_000).toISOString();
+    const drainer = await startWorker("drain-before-return");
+    await control(drainer, "retry", { now: later });
+    assert.deepEqual([liveRetries(held.id), deliveredTo(held.id).length], [0, 1]);
     assert.equal(rollback().status, 0);
     await untilGateway(false);
 
@@ -3067,26 +3092,17 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     assert.equal((await send(G1, notice(stranded.id))).status, 503, "the upgraded server is refused by its own readiness check");
     assert.equal(stored(stranded.id), 0);
 
-    // The return script refuses while a retry is live, and an upgraded worker can no longer finish it.
-    const refused = returnToPrevious();
-    assert.notEqual(refused.status, 0);
-    assert.match(refused.stderr, /refused: 1 push retry\(ies\) still queued or processing/);
-    assert.equal(gates(), 2, "a refusal changes nothing");
-    const later = new Date(Date.now() + 60_000).toISOString();
+    // A retry introduced after rollback (e.g. an older rollback procedure)
+    // still fences the second step. No upgraded worker can send while rolled back.
+    const historical = scalar(`INSERT INTO public.push_retry_queue(user_id, tokens, payload) VALUES ('${stranded.id}', '{}', '{}') RETURNING id`)!;
+    const stillLive = returnToPrevious();
+    assert.notEqual(stillLive.status, 0);
+    assert.match(stillLive.stderr, /refused: 1 push retry\(ies\) still queued or processing/);
+    assert.equal(gates(), 2);
     const blocked = await startWorker("retry-while-rolled-back");
     await control(blocked, "retry", { now: later }).catch(() => { /* refused by the readiness check */ });
-    assert.deepEqual([liveRetries(held.id), deliveredTo(held.id).length], [1, 0]);
-
-    // The way out the script names: restore both, drain with an upgraded worker, roll back again.
-    apply(FILE);
-    await untilGateway(true);
-    apply(PATCH);
-    await untilGateway(true);
-    const drainer = await startWorker("drain-before-return");
-    await control(drainer, "retry", { now: later });
-    assert.deepEqual([liveRetries(held.id), deliveredTo(held.id).length], [0, 1]);
-    assert.equal(rollback().status, 0);
-    await untilGateway(false);
+    assert.deepEqual([liveRetries(stranded.id), deliveredTo(stranded.id).length], [1, 0]);
+    exec(`DELETE FROM public.push_retry_queue WHERE id='${historical}';`);
 
     const done = returnToPrevious();
     assert.equal(done.status, 0, done.stderr);
@@ -3113,6 +3129,7 @@ describe("notification delivery across versions and the 4362 rollback", { skip: 
     await untilGateway(true);
     assert.equal(gates(), 2);
     assert.deepEqual([plan().pending, plan().drifted], [[], []]);
+    exec(NO_TICKET_STATUS);
     const forward = person("forward");
     assert.equal(await previousServerStore(forward.id), "55000", "the previous server is fenced off again");
     const current = await startWorker("after-return-restore");

@@ -380,8 +380,10 @@ describe("the person's own timer above the history", () => {
       update: jest.fn(), refresh: jest.fn(), recheck: () => pending,
     }} />);
     const retry = () => screen.getByRole('button', { name: AGAIN });
+    expect(retry()).toHaveStyle({ minHeight: 44 });
     const checking = fireEvent.press(retry());
     await waitFor(() => expect(retry().props.accessibilityState).toMatchObject({ busy: true, disabled: true }));
+    expect(retry()).toHaveStyle({ minHeight: 44 });
     await act(async () => { done(); await checking; });
     expect(retry().props.accessibilityState).toMatchObject({ busy: false, disabled: false });
   });

@@ -1,4 +1,8 @@
 BEGIN;
+-- The 4328 rollback needs this function.
+DO $order$ BEGIN
+ IF to_regprocedure('public.trip_open_return_invite(uuid,uuid,uuid,text,jsonb)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4328 before 4327'; END IF;
+END $order$;
 -- Drain keyed writers and restore the prior API before rollback. Preserve
 -- the restricted scope rows for reapply and retain the original receipts.
 DROP FUNCTION public.trip_invitation_response_once(jsonb,boolean);

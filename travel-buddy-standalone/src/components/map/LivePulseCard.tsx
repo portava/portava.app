@@ -91,13 +91,18 @@ export function LivePulseCard({
       style={[s.wrap, { paddingBottom: Math.max(bottomInset, space.md) }]}
       pointerEvents="box-none"
     >
-      <Pressable
-        style={[s.card, isSafety && s.cardSafety]}
-        onPress={handlePress}
-        accessibilityRole="button"
-        accessibilityLabel={`${item.status_label}: ${item.title}. Show on map`} accessibilityActions={dismissible ? [{ name: 'dismiss', label: 'Dismiss this update' }] : undefined} onAccessibilityAction={handleDismiss}
-      >
-        <View style={s.row}>
+      <View style={[s.card, isSafety && s.cardSafety]}>
+        {/* Keep the menu and dismiss target outside the map button's accessibility group. */}
+        <Pressable
+          style={s.row}
+          onPress={handlePress}
+          accessibilityRole="button"
+          accessibilityLabel={`${item.status_label}: ${item.title}. Show on map`}
+          accessibilityActions={dismissible ? [{ name: 'dismiss', label: 'Dismiss this update' }] : undefined}
+          onAccessibilityAction={({ nativeEvent }) => {
+            if (dismissible && nativeEvent.actionName === 'dismiss') handleDismiss();
+          }}
+        >
           <View style={[s.iconWrap, isSafety && s.iconWrapSafety]}>
             {isSafety ? (
               <ShieldCheck size={16} color="#fff" />
@@ -141,24 +146,24 @@ export function LivePulseCard({
             )}
           </View>
 
-          <View style={s.tail}><HideCardMenu card={fromFeedback(item.feedback)} label={`Hide or mute from ${item.title}`} style={s.tailBtn} tint={color.onInkMute} />
-            {dismissible && (
-              <Pressable
-                onPress={handleDismiss}
-                hitSlop={10}
-                style={s.tailBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Dismiss this update"
-              >
-                <X size={15} color={color.onInkMute} />
-              </Pressable>
-            )}
-            <View style={s.tailBtn} pointerEvents="none">
-              <ChevronRight size={18} color={color.onInkMute} />
-            </View>
+          <View style={s.chevron} pointerEvents="none">
+            <ChevronRight size={18} color={color.onInkMute} />
           </View>
+        </Pressable>
+        <View style={s.tail}>
+          <HideCardMenu card={fromFeedback(item.feedback)} label={`Hide or mute from ${item.title}`} style={s.tailBtn} tint={color.onInkMute} />
+          {dismissible && (
+            <Pressable
+              onPress={handleDismiss}
+              style={s.tailBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss this update"
+            >
+              <X size={15} color={color.onInkMute} />
+            </Pressable>
+          )}
         </View>
-      </Pressable>
+      </View>
     </View>
   );
 }
@@ -172,8 +177,9 @@ const s = StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: HAIRLINE,
-    paddingVertical: space.md,
-    paddingHorizontal: space.md,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingRight: space.sm,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.35,
@@ -186,6 +192,9 @@ const s = StyleSheet.create({
     borderWidth: 1.5,
   },
   row: {
+    flex: 1,
+    paddingVertical: space.md,
+    paddingLeft: space.md,
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: space.md,
@@ -248,16 +257,18 @@ const s = StyleSheet.create({
     color: color.onInkMute,
     letterSpacing: 0.2,
   },
+  chevron: {
+    minHeight: 44,
+    justifyContent: 'center',
+  },
   tail: {
     flexDirection: 'row',
     alignItems: 'center',
-    // Two 44 px targets would overflow a compact card; the row keeps the
-    // combined hit area comfortable while hitSlop covers the dismiss control.
-    minHeight: 44,
+    marginTop: space.md,
   },
   tailBtn: {
-    minWidth: 32,
-    minHeight: 44,
+    width: 44,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -1,7 +1,8 @@
 import { ReactNativeClient } from '@sentry/react-native/dist/js/client';
 import { createTransport, Scope } from '@sentry/core';
 import { defaultStackParser } from '@sentry/browser';
-import { reportCrash } from '../crashReporter.ts';
+import { AppState } from 'react-native';
+import { reportCrash, retryPendingCrash } from '../crashReporter.ts';
 import { redactCrashBreadcrumb, redactCrashEvent } from '../crashInputPrivacy.ts';
 
 const mockUser = jest.fn();
@@ -21,6 +22,8 @@ const originalDev = __DEV__;
 const originalBase = process.env.EXPO_PUBLIC_API_BASE_URL;
 const id = '249ee82b-889e-44bc-95bb-d0a1ea6c84c0';
 afterEach(() => {
+  Object.assign(globalThis, { __DEV__: true });
+  retryPendingCrash();
   mockSentry = mockSpySentry;
   Object.assign(globalThis,{__DEV__:originalDev});
   if (originalBase === undefined) delete process.env.EXPO_PUBLIC_API_BASE_URL;
@@ -246,4 +249,55 @@ it.each(['main.jsbundle', 'index.android.bundle'])('a release crash in %s keeps 
   expect(event.exception.values[0].stacktrace.frames)
     .toEqual([expect.objectContaining({filename:bundle, lineno:42, colno:13})]);
   expect(bodies[0]).not.toContain('PRIVATE_');
+});
+
+it('retries one anonymous report on foreground, without repeating console, Sentry or a failed retry', async () => {
+  const { write, post } = production();
+  const remove = jest.fn();
+  const subscribed = jest.spyOn(AppState, 'addEventListener').mockReturnValue({ remove });
+  post.mockRejectedValue(new Error('offline'));
+  reportCrash(new RangeError('PRIVATE_TEXT'), 'at View (/PRIVATE_PATH/view.tsx:12:5)', {userId:id});
+  await Promise.resolve();
+  const resume = subscribed.mock.calls[0]![1] as (state: string) => void;
+  resume('background');
+  expect(post).toHaveBeenCalledTimes(1);
+  resume('active');
+  await Promise.resolve();
+  resume('active');
+  expect(remove).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post.mock.calls[1]![1]?.credentials).toBe('omit');
+  expect(posted(post, 1)).toEqual({ ...posted(post), userId: undefined });
+  expect(post.mock.calls[1]![1]?.body).not.toContain('PRIVATE');
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(mockCapture).toHaveBeenCalledTimes(1);
+});
+
+it.each(['expired', 'endpoint changed', 'rate limited', 'superseded'])('does not repeat a report that is %s', async reason => {
+  const { post } = production();
+  if (reason === 'rate limited') post.mockResolvedValueOnce({ ok: false, status: 429 } as Response);
+  else post.mockRejectedValueOnce(new Error('offline'));
+  reportCrash(new Error('first'), '');
+  await Promise.resolve();
+  if (reason === 'expired') jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 301_000);
+  if (reason === 'endpoint changed') process.env.EXPO_PUBLIC_API_BASE_URL = 'https://other.invalid';
+  if (reason === 'superseded') reportCrash(new Error('second'), '');
+  const attempts = post.mock.calls.length;
+  retryPendingCrash();
+  expect(post).toHaveBeenCalledTimes(attempts);
+});
+
+it('a late failure cannot replace the latest pending report', async () => {
+  const { post } = production();
+  let fail!: () => void;
+  post.mockImplementationOnce(() => new Promise<Response>((_, reject) => { fail = reject; }));
+  reportCrash(new RangeError('first'), '');
+  post.mockRejectedValueOnce(new Error('offline'));
+  reportCrash(new TypeError('second'), '');
+  await Promise.resolve();
+  fail();
+  await Promise.resolve();
+  retryPendingCrash();
+  expect(post).toHaveBeenCalledTimes(3);
+  expect(posted(post, 2).errorMessage).toBe('TypeError');
 });

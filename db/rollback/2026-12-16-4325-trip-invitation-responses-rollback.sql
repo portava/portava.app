@@ -1,4 +1,8 @@
 BEGIN;
+-- 4327 checks invitations through this kernel branch.
+DO $order$ BEGIN
+ IF to_regprocedure('public.trip_invitation_response_once(jsonb,boolean)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4327 before 4325'; END IF;
+END $order$;
 -- 4325. Drain invitation writers and roll back the app first. Preserve all membership, cooldown and receipt history.
 -- Refuse a drifted kernel. Change only the four participant branches and retain grants.
 DO $patch$

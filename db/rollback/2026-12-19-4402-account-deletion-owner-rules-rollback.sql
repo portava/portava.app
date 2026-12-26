@@ -5,6 +5,10 @@
 -- It keeps the references. Each is all that is left to ask an identity provider
 -- about a copy it never confirmed erased, so the table goes only when it is empty.
 BEGIN;
+-- 4403 builds on these rules.
+DO $order$ BEGIN
+ IF to_regprocedure('public.account_deletion_checks_ready()') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4403 before 4402'; END IF;
+END $order$;
 SET LOCAL lock_timeout = '3s';
 DROP TRIGGER account_deletion_refuses_booking ON public.rent_buddy_bookings;
 DROP TRIGGER refuse_claim_during_buddy_booking ON public.user_deletion_requests;

@@ -9727,8 +9727,8 @@ The trip page mounts the queue for a co-host
   edit" to a co-host (`travel-buddy-standalone/app/trip/edit.tsx:119#const role = await getTripMemberRole(id);`).
 - The members sheet said "1 member · No members yet." and "No friends left to invite." out of failed
   requests, and spun forever on a thrown `getTrip`. It now says it could not load, with Try again
-  (`travel-buddy-standalone/src/components/TripMembersSheet.tsx:193#Couldn't load the members.`,
-  `travel-buddy-standalone/src/components/TripMembersSheet.tsx:260#Couldn't load your friends.`).
+  (`travel-buddy-standalone/src/components/TripMembersSheet.tsx:195#Couldn't load the members.`,
+  `travel-buddy-standalone/src/components/TripMembersSheet.tsx:262#Couldn't load your friends.`).
 - **Create trip:** a multi-city stop that did not save was ignored, and a stop request that threw
   printed a network error under the form for a trip that already existed, which invites a second tap
   and a duplicate trip. Each stop is now tried on its own; the trip opens and the unsaved stops are

@@ -56,6 +56,23 @@ it('a place from Discovery has it too; their own save, a stop of their trip and 
 
 it('the Live Pulse card of a gem', async () => {
   const gem = { id: 'hidden_gem:g', item_type: 'hidden_gem', item_id: 'g', status_label: 'My Plan', title: 'Stairs', subtitle: null, city: 'Rome', starts_at: null, ends_at: null, people_count: null, user_relationship: 'available', primary_action: null, secondary_action: null, reason_labels: [], expires_at: null, is_joinable: false, feedback: { category: 'viewpoint', hashtags: [] } } as const;
-  await render(<LivePulseCard items={[gem as any]} onDeepLink={jest.fn()} />);
+  const open = jest.fn(), dismiss = jest.fn();
+  await render(<LivePulseCard items={[gem as any]} onDeepLink={open} onDismiss={dismiss} />);
+  const map = screen.getByRole('button', { name: /Stairs.*Show on map/ });
+  // VoiceOver groups descendants of a button. A nested menu cannot be focused.
+  for (const name of [/^Hide or mute from Stairs/, /^Dismiss this update$/]) {
+    let parent = screen.getByRole('button', { name }).parent;
+    while (parent) {
+      expect(parent).not.toBe(map);
+      parent = parent.parent;
+    }
+  }
+  await fireEvent(map, 'accessibilityAction', { nativeEvent: { actionName: 'other' } });
+  expect(dismiss).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Dismiss this update' }));
+  expect(dismiss).toHaveBeenCalledWith(gem);
+  expect(open).not.toHaveBeenCalled();
+  await fireEvent.press(map);
+  expect(open).toHaveBeenCalledTimes(1);
   expect(await hideBy(/^Hide or mute from Stairs/, 'Hide this category (viewpoint)')).toEqual({ hidden_categories: { add: ['viewpoint'] } });
 });
