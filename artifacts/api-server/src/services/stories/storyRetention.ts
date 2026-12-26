@@ -73,6 +73,7 @@ import {
 } from "./storyRetentionPolicy.js";
 import { OWN_USES, usesOfFiles, type FileUse, type OwnFile, type ReferenceVerdict } from "./storyFileUses.js";
 import { ownerStillHas } from "../../lib/highlightPermissions.js";
+import { posterKeyFor } from "../../lib/media/storageBackedPostMedia.js";
 import { STAYING_ROWS } from "../accountDeletion/ownFolders.js";
 import { textsIn } from "../accountDeletion/accountFiles.js";
 
@@ -153,10 +154,11 @@ export interface RetentionReport {
   completed: number;
   /**
    * OBJECTS verified absent from storage after this pass deleted them, counting
-   * each file and not each entry. One story can own three — the original, a
-   * `.thumb.jpg` and a `.feed.jpg` — so this is deliberately not the same
-   * number as `completed`, which counts ledger entries. It is the count that
-   * can be checked against `storage.objects` path by path.
+   * each file and not each entry. A photo can own three — the original, a
+   * `.thumb.jpg` and a `.feed.jpg` — and a video two, with its still picture,
+   * so this is deliberately not the same number as `completed`, which counts
+   * Stories. It is the count that can be checked against `storage.objects` path
+   * by path.
    *
    * Only objects that were PRESENT before the delete are counted. A derived
    * name that was never created is absent either way, and counting absence
@@ -229,12 +231,16 @@ export function splitStoragePath(path: string): { dir: string; base: string } {
  * one of three objects, report success, and leave two behind with the Story row
  * gone — nothing pointing at them and nothing that would ever look again.
  *
+ * A video gets no such copies, but the app sends a still picture for it right
+ * after the upload (routes/mediaVideoPoster.ts), and that one is stored at
+ * `{uid}/{ts}.{ext}.poster.jpg`. It is a frame of the video, so it goes with it.
+ *
  * `story_purge_queue` has one bucket and one path and no room for a second, and
  * adding a child ledger is a migration, which on this project is a manual
  * production step. It is also unnecessary: the sibling names are a pure
  * function of the primary path, so the ledger already preserves everything a
  * retry needs. A failed sibling delete defers the whole entry, and the next
- * pass re-derives the same three names from the same `storage_path`.
+ * pass re-derives the same names from the same `storage_path`.
  *
  * WHAT THIS DOES NOT COVER, stated so the list is not mistaken for complete:
  * video renditions. Production holds HLS segments and subtitle files under a
@@ -248,14 +254,15 @@ export function derivedStoragePaths(primaryPath: string): string[] {
   // Never derive from a name that is already a derivative: `x.thumb.jpg` would
   // yield `x.thumb.thumb.jpg`, a path that has never existed, and a listing
   // that does not show it would read as a confirmed delete.
-  if (primaryPath.endsWith(".thumb.jpg") || primaryPath.endsWith(".feed.jpg")) return [];
+  if ([".thumb.jpg", ".feed.jpg", ".poster.jpg"].some((ending) => primaryPath.endsWith(ending))) return [];
   const dot = primaryPath.lastIndexOf(".");
   // An extensionless path, or a dot that belongs to a directory name, gives no
   // base to build on.
   if (dot <= 0 || dot < primaryPath.lastIndexOf("/")) return [];
   const base = primaryPath.slice(0, dot);
   if (!base) return [];
-  return [`${base}.thumb.jpg`, `${base}.feed.jpg`];
+  const poster = posterKeyFor(primaryPath);
+  return [`${base}.thumb.jpg`, `${base}.feed.jpg`, ...(poster ? [poster] : [])];
 }
 
 /**
@@ -632,7 +639,7 @@ export async function processPurgeQueue(
         // points at THEM. Most uses hold the address of the original, but nothing
         // in the schema stops a Highlight, a Memory item or a message from holding
         // a derived path. Asking only about the original would keep the promise
-        // for the original and quietly break it for the two files beside it.
+        // for the original and quietly break it for the files beside it.
         const siblings = derivedStoragePaths(path);
         const surviving = await findSurvivingReferences(sc, String(entry.owner_id), bucket,
           [{ path, alsoAs: String(entry.media_url) }, ...siblings.map((sib) => ({ path: sib }))], cfg, nowMs);

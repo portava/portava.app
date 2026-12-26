@@ -817,6 +817,11 @@ describe("the reference guard", () => {
     assert.deepEqual(derivedStoragePaths("u/1.thumb.jpg"), []);
     assert.deepEqual(derivedStoragePaths("u/1.feed.jpg"), []);
     assert.deepEqual(derivedStoragePaths("u/1.jpg"), ["u/1.thumb.jpg", "u/1.feed.jpg"]);
+    // A video has a still picture beside it, whose name keeps the whole name of
+    // the video. The server makes none in a folder that an app could write to.
+    assert.deepEqual(derivedStoragePaths("u/1.mp4"), ["u/1.thumb.jpg", "u/1.feed.jpg", "u/1.mp4.poster.jpg"]);
+    assert.deepEqual(derivedStoragePaths("u/1.mp4.poster.jpg"), []);
+    assert.deepEqual(derivedStoragePaths("stories/u/1.mp4"), ["stories/u/1.thumb.jpg", "stories/u/1.feed.jpg"]);
     // No extension, and a dot that belongs to a directory, both give no base.
     assert.deepEqual(derivedStoragePaths("u/1"), []);
     assert.deepEqual(derivedStoragePaths("u.v/1"), []);

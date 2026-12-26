@@ -415,6 +415,52 @@ describe("the clean-up of old stories", () => {
   });
 });
 
+describe("a video and the still picture that was made from it", () => {
+  const VIDEO = `post-media/${OWNER}/1718000000000.mp4`, STILL = `${VIDEO}.poster.jpg`;
+  /** Files with a name close to these two, which are nobody's still picture of this video. */
+  const BESIDE = [`post-media/${OWNER}/17180000000001.mp4.poster.jpg`, `post-media/${OWNER}/1718000000000.mov.poster.jpg`, `post-media/${OTHER}/1718000000000.mp4.poster.jpg`];
+  const dueVideo = () => {
+    w.tables.stories = [story({ media_url: VIDEO, media_type: "video/mp4" })];
+    for (const file of [VIDEO, STILL, ...BESIDE]) w.files.add(file);
+  };
+
+  it("go together, and take nothing beside them", async () => {
+    dueVideo();
+    const report = await cleanUp();
+    assert.deepEqual(stored(VIDEO, STILL, ...BESIDE), BESIDE);
+    assert.deepEqual([w.tables.stories, waiting(), report.objectsDeleted, report.failures], [[], [], 2, []]);
+  });
+
+  it("stay together while something else shows the video, and go together after that", async () => {
+    dueVideo();
+    const m = message(OWNER, { media_url: VIDEO, media_thumbnail_url: STILL });
+    w.tables.messages = [m];
+    await cleanUp();
+    assert.deepEqual(stored(VIDEO, STILL), [VIDEO, STILL]);
+    m.deleted_at = daysAgo(0);
+    await cleanUp(2);
+    assert.deepEqual([stored(VIDEO, STILL), waiting()], [[], []]);
+  });
+
+  it("the still picture stays alone for as long as only it is used", async () => {
+    dueVideo();
+    const p = post(OWNER, { media_thumbnail_url: STILL });
+    w.tables.posts = [p];
+    await cleanUp();
+    assert.deepEqual(stored(VIDEO, STILL), [STILL]);
+    deletedPost(p);
+    const report = await cleanUp(2);
+    assert.deepEqual([stored(VIDEO, STILL), waiting(), report.objectsDeleted], [[], [], 1]);
+  });
+
+  it("a video without one is no unfinished work", async () => {
+    dueVideo();
+    w.files.delete(STILL);
+    const report = await cleanUp();
+    assert.deepEqual([stored(VIDEO), waiting(), report.objectsDeleted, report.failures], [[], [], 1, []]);
+  });
+});
+
 describe("the owner and a file of more than one story", () => {
   it("opens it while one of them is still theirs, in whatever order they are stored", async () => {
     const gone = story(), up = story({ state: "active", deleted_at: null, expires_at: daysAgo(-0.5) });
