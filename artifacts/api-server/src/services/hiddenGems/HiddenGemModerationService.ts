@@ -208,15 +208,15 @@ export async function mergeDuplicate(
   if (error) throw error; return merged ? "merged" : "not_found";
 }
 
-/** Admin queue: pending gems awaiting review. One its submitter removed needs none. */
+/** Admin queue: pending gems awaiting review. One its submitter removed needs none, and a colleague decides about the reader's own. */
 export async function getPendingQueue(
-  db: SupabaseClient,
+  db: SupabaseClient, adminId: string,
   limit = 50,
 ): Promise<any[]> {
   const { data, error } = await db
     .from("hidden_gems")
     .select("id, name, category, city, country, sensitivity_level, submitted_by, created_at")
-    .eq("status", "pending").or(NOT_WITHDRAWN_FILTER)
+    .eq("status", "pending").or(NOT_WITHDRAWN_FILTER).or(`submitted_by.is.null,submitted_by.neq.${adminId}`)
     .order("created_at", { ascending: true })
     .limit(limit);
 

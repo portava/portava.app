@@ -85,6 +85,7 @@ afterEach(() => {
   if (!HAVE_DB) return;
   _setReadLimit();
   bare(`${made.splice(0).map(([at, id]) => { const [table, key] = at.split(" "); return `DELETE FROM public.${table} WHERE ${key}='${id}';`; }).join("\n")}
+    DELETE FROM public.media_dubbing_epochs e WHERE NOT EXISTS (SELECT 1 FROM public.media_assets a WHERE a.id = e.asset_id); -- a trigger writes one when a decision reaches the file
     DELETE FROM public.moderation_actions WHERE performed_by IN ('${me}','${colleague}'); DELETE FROM public.user_account_states WHERE user_id='${author}';`);
 });
 after(async () => {
@@ -292,6 +293,68 @@ describe("the other queues of reports", { skip }, () => {
     assert.deepEqual([refused.status, refused.text], [404, missing.text]);
     assert.equal(rows<Row>(`SELECT report_count FROM public.hidden_gems WHERE id='${own}'`)[0]!.report_count, 4);
     assert.equal((await resolve(other)).status, 200);
+  });
+});
+
+describe("what waits for a decision, and is their own", { skip }, () => {
+  const measures = (id: string) => rows<Row>(`SELECT action_type, performed_by FROM public.moderation_actions WHERE metadata->>'target_id' = '${id}' ORDER BY created_at`).map((r) => [r.action_type, r.performed_by]);
+  const refusedAs = async (error: string, answer: Promise<{ status: number; body: Row; text: string }>, what: string) => { const { status, body, text } = await answer; assert.deepEqual([status, body.error], [403, error], `${what}: ${text}`); };
+
+  it("a photo of their own: only a colleague approves, rejects, flags or deletes it", async () => {
+    const photo = (by: string) => {
+      const at = { storage_bucket: "post-media", storage_path: `${by}/${randomUUID()}.jpg`, media_type: "image", mime_type: "image/jpeg", processing_status: "ready", width: 8, height: 8 };
+      const asset = put("media_assets", { ...at, owner_user_id: by, uploader_user_id: by, moderation_status: "limited" });
+      return { asset, id: put("post_media", { ...at, post_id: by === me ? myPost() : otherPost(), user_id: by, public_url: `post-media/${at.storage_path}`, moderation_status: "flagged" }) };
+    };
+    const now = ({ id, asset }: { id: string; asset: string }) => [rows<Row>(`SELECT moderation_status, deleted_at FROM public.post_media WHERE id='${id}'`)[0], rows<Row>(`SELECT moderation_status FROM public.media_assets WHERE id='${asset}'`)[0], measures(id)];
+    const decide = (who: string, id: string, action: string) => call(who, "POST", `/admin/media/${id}/moderate`, { target: "post_media", action, reason: "synthetic" });
+    const own = photo(me), before = now(own);
+    for (const action of ["approve", "reject", "flag", "delete"]) {
+      await refusedAs("own_media", decide(me, own.id, action), action);
+      assert.deepEqual(now(own), before, action);
+      assert.equal((await withFault(failing("post_media"), () => decide(me, own.id, action))).status, 500, `${action}: whose it is cannot be read`);
+      assert.deepEqual(now(own), before, action);
+      assert.equal((await decide(me, randomUUID(), action)).status, 404, `${action}: there is none`);
+    }
+    for (const [who, whose] of [[colleague, me], [me, author]] as const) for (const action of ["approve", "reject", "flag", "delete"]) {
+      const one = photo(whose), answer = await decide(who, one.id, action);
+      assert.equal(answer.status, 200, `${action}: ${answer.text}`);
+      assert.deepEqual(measures(one.id), [[action === "approve" ? "content_approved" : action === "flag" ? "content_flagged" : "content_removed", who]]);
+    }
+  });
+
+  it("a hidden gem of their own: it is in neither list for them, and only a colleague approves, rejects or merges it", async () => {
+    const gem = (by: string | null, row: Row = {}) => put("hidden_gems", { name: "synthetic", category: "food", city: "Testville", submitted_by: by, status: "pending", ...row });
+    const lists = async (who: string) => { const media = await ok(who, "/admin/media/gems-pending?limit=100"); return { ids: [media.items, (await ok(who, "/admin/hidden-gems/pending")).queue].map((l: Row[]) => l.map((g) => g.id)), total: media.pagination.total }; };
+    const earlier = [(await lists(me)).total, (await lists(colleague)).total];
+    const own = gem(me), other = gem(author), nobodys = gem(null), active = gem(author, { status: "active" });
+    const [mine, theirs] = [await lists(me), await lists(colleague)], has = (ids: string[]) => [own, other, nobodys].map((id) => ids.includes(id));
+    assert.deepEqual([mine.ids.map(has), theirs.ids.map(has)], [[[false, true, true], [false, true, true]], [[true, true, true], [true, true, true]]]);
+    assert.deepEqual([mine.total - earlier[0], theirs.total - earlier[1]], [2, 3]);
+
+    const now = (id: string) => [rows<Row>(`SELECT status, merged_into, verification_level FROM public.hidden_gems WHERE id='${id}'`)[0], measures(id), rows<Row>(`SELECT 1 FROM public.hidden_gem_verifications WHERE gem_id='${id}'`).length];
+    const decide = (who: string, id: string, action: string) => call(who, "POST", `/admin/media/${id}/moderate`, { target: "hidden_gem", action, reason: "synthetic" });
+    const verify = (who: string, id: string, result: string) => call(who, "POST", `/admin/hidden-gems/${id}/verify`, { result });
+    const merge = (who: string, id: string, canonicalGemId: string) => call(who, "POST", `/admin/hidden-gems/${id}/merge`, { canonicalGemId });
+    const before = [now(own), now(other)];
+    for (const [what, act] of [
+      ...["approve", "reject", "flag"].map((action) => [action, () => decide(me, own, action)] as const),
+      ...["approved", "rejected", "hidden"].map((result) => [result, () => verify(me, own, result)] as const),
+      ["merged into another", () => merge(me, own, active)] as const, ["another merged into it", () => merge(me, other, own)] as const,
+    ]) {
+      await refusedAs("own_gem", act(), what);
+      assert.equal((await withFault(failing("hidden_gems"), act)).status, 500, `${what}: whose it is cannot be read`);
+      assert.deepEqual([now(own), now(other)], before, what);
+    }
+    assert.deepEqual([(await decide(me, randomUUID(), "approve")).status, (await verify(me, randomUUID(), "approved")).status, (await merge(me, randomUUID(), active)).status], [404, 404, 404]);
+
+    const status = (id: string) => rows<Row>(`SELECT status FROM public.hidden_gems WHERE id='${id}'`)[0]!.status;
+    for (const [who, whose] of [[colleague, me], [me, author]] as const) {
+      const [approved, rejected, verified, merged] = [gem(whose), gem(whose), gem(whose), gem(whose)];
+      for (const answer of [await decide(who, approved, "approve"), await decide(who, rejected, "reject"), await verify(who, verified, "approved"), await merge(who, merged, active)]) assert.equal(answer.status, 200, answer.text);
+      assert.deepEqual([approved, rejected, verified, merged].map(status), ["active", "hidden", "active", "merged"]);
+      assert.deepEqual([measures(approved), measures(rejected)], [[["content_approved", who]], [["content_removed", who]]]);
+    }
   });
 });
 

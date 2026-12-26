@@ -1457,7 +1457,7 @@ router.get("/admin/hidden-gems/pending", async (req, res) => {
   }
 
   try {
-    const queue = await getPendingQueue(sc);
+    const queue = await getPendingQueue(sc, user.id);
     res.json({ queue });
   } catch (err: any) {
     if (isCanonicalPlaceAdmissionError(err)) { sendError(res, "not_found", "Place not found"); return; }
@@ -1550,7 +1550,7 @@ router.post("/admin/hidden-gems/:id/verify", async (req, res) => {
     sendError(res, "forbidden", "Admin access required"); return;
   }
 
-  const parsed = adminVerifySchema.safeParse(req.body);
+  if (await refusedOwnContent(req, res, sc, user.id, "hidden_gems", req.params.id)) return; const parsed = adminVerifySchema.safeParse(req.body);
   if (!parsed.success) {
     sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payload");
     return;
@@ -1654,7 +1654,7 @@ router.post("/admin/hidden-gems/:id/merge", async (req, res) => {
   if (!canonicalGemId) { sendError(res, "invalid_payload", "canonicalGemId is required"); return; }  if (typeof canonicalGemId !== "string") { sendError(res, "invalid_payload", "canonicalGemId must be a gem id"); return; }  if (gemIdAsStored(canonicalGemId) === req.params.id) { sendError(res, "invalid_payload", "A gem cannot be merged into itself"); return; }
 
   try {
-    const merge = await mergeDuplicate(sc, req.params.id, canonicalGemId);  if (merge !== "merged") { sendError(res, "not_found", merge === "canonical_not_found" ? "Canonical gem not found" : "Gem not found"); return; }  // tm-followups A2
+    if (await refusedOwnContent(req, res, sc, user.id, "hidden_gems", req.params.id) || await refusedOwnContent(req, res, sc, user.id, "hidden_gems", canonicalGemId)) return; const merge = await mergeDuplicate(sc, req.params.id, canonicalGemId);  if (merge !== "merged") { sendError(res, "not_found", merge === "canonical_not_found" ? "Canonical gem not found" : "Gem not found"); return; }  // tm-followups A2
     res.json({ ok: true });
   } catch (err: any) {
     if (isCanonicalPlaceAdmissionError(err)) { sendError(res, "not_found", "Place not found"); return; }
@@ -1873,3 +1873,4 @@ async function needsItemBeside(sc: any, tripId: string, userId: string, gem: any
 
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { keepRecommendations, recommendedGem } from "../lib/recommendationChoices.js";
+import { refusedOwnContent } from "../lib/adminOwnCases.js";

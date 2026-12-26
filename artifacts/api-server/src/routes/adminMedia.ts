@@ -33,7 +33,7 @@ import { listMemoryMediaBindings, reconcileMemoryMediaBinding, MemoryMediaBindin
 import { resolveStoragePath } from "../lib/storagePath.js";
 import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js"; import { syncPostPlace } from "../lib/places/postPlace.js"; import { notifyPostApproved } from "../services/notifications/postDecisionNotifier.js";
 import { logModerationAction, checkContentReportLink } from "../lib/moderationAudit.js"; import { UNRESOLVED_REPORT_STATUSES, exactListCount, listTotalRefusal, parseLegacyReportStatusFilter, parseListPage } from "../lib/moderationCounts.js"; import { moveLegacyReport, LEGACY_REPORT_CLOSE_READ } from "../lib/legacyReportClose.js";
-import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport, refusedOwnPost } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js"; import { BEFORE_REVIEW_COLUMNS, draftColumns, hiddenByModerator, isUnderReview, stateBeforeReview, tellAuthorPostTakenDown, wasTakenDownBefore, UNDER_REVIEW, type PostState } from "../lib/postRejection.js";
+import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport, refusedOwnContent } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js"; import { BEFORE_REVIEW_COLUMNS, draftColumns, hiddenByModerator, isUnderReview, stateBeforeReview, tellAuthorPostTakenDown, wasTakenDownBefore, UNDER_REVIEW, type PostState } from "../lib/postRejection.js";
 
 const router = Router();
 
@@ -342,7 +342,7 @@ router.get("/admin/media/gems-pending", asyncHandler(async (req, res) => {
   const { data, error, count } = await sc
     .from("hidden_gems")
     .select("id, name, category, city, submitted_by, status, description, vibe_tags, image_url, created_at, updated_at", { count: "exact" })
-    .eq("status", "pending").or(NOT_WITHDRAWN_FILTER) // one its submitter removed needs no review
+    .eq("status", "pending").or(NOT_WITHDRAWN_FILTER).or(`submitted_by.is.null,submitted_by.neq.${admin.userId}`) // one its submitter removed needs no review; a colleague decides about their own
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
@@ -741,7 +741,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
   if (target === "post") {
     // "approve" says that nothing is wrong with the post, and no more: one that waited waits again,
     // and one that its author had cancelled stays cancelled (decideAboutPost, at the end of this file).
-    if (await refusedOwnPost(req, res, sc, userId, id)) return; const decision = await decideAboutPost(sc, id, action === "approve" ? "approve" : action === "reject" ? "reject" : "flag");
+    if (await refusedOwnContent(req, res, sc, userId, "posts", id)) return; const decision = await decideAboutPost(sc, id, action === "approve" ? "approve" : action === "reject" ? "reject" : "flag");
     if (!decision.ok) {
       sendError(res, decision.code, decision.message);
       return;
@@ -769,7 +769,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
       auditOutcome = "recorded"; if (action === "reject" && (decision.was !== decision.is || !(await wasTakenDownBefore(sc, id, ownerId)))) authorTold = await tellAuthorPostTakenDown(sc, { id, authorId: ownerId }, reason, req.log); else if (action === "approve" && decision.was !== decision.is) await notifyPostApproved(sc, { id, authorId: ownerId }, decision.is, req.log);
     }
 
-  } else if (target === "post_media" && action === "delete") {
+  } else if (target === "post_media" && action === "delete") { if (await refusedOwnContent(req, res, sc, userId, "post_media", id)) return;
     const { data: row, error: readErr } = await sc.from("post_media")
       .select("id,user_id,post_id,processing_status,moderation_status,public_url,deleted_at,recovery_snapshot")
       .eq("id", id).maybeSingle();
@@ -795,7 +795,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
     res.json({ ok: true, id, action, target, deleted: true, retained: true, objectsRemoved: 0, audit: "recorded", postcard: postcardDel });
     return;
 
-  } else if (target === "post_media") {
+  } else if (target === "post_media") { if (await refusedOwnContent(req, res, sc, userId, "post_media", id)) return;
     const newStatus =
       action === "approve" ? "approved" :
       action === "reject"  ? "rejected" :
@@ -843,7 +843,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
       );
     }
 
-  } else if (target === "hidden_gem") {
+  } else if (target === "hidden_gem") { if (await refusedOwnContent(req, res, sc, userId, "hidden_gems", id)) return;
     // hidden_gems status enum: pending | active | hidden | merged
     const newStatus =
       action === "approve" ? "active" :
