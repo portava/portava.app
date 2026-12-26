@@ -11885,3 +11885,61 @@ The product enters flights since 2026-10-21 (`travel-buddy-standalone/src/featur
 | TR4 Trips owns execution | W | **W** | **Stated reason corrected:** flights are issued by the product, and neither flag holds the row any more. **Still W:** no product surface issues START_PLAN (`travel-buddy-standalone/src/services/tripCommands.ts:58#START_PLAN', 'SKIP_PLAN', 'START_STAGE', 'COMPLETE_STAGE'` is a list of names and issues nothing). |
 
 TR284 keeps its own reason, which is true: no product surface issues SET_TRANSPORT_STATE. 451 = 336 C / 113 W / 2 N / 0 X, as above.
+
+## The restored record in what is live (2026-12-26): the crew call, the circle, the crew's availability, and a Locate My Friends group — NO ROW MOVES
+
+*Server code and tests. No migration, no flag turned, no database asked.*
+
+After a successful appeal about a trip that has ended, a person gets back the record of the trip and nothing more (§83, §85.2). Four live views still counted that place as a full one: who is in the crew's call, who sees whom in the circle of a trip, when the crew is free, and who may start or join a Locate My Friends group made from a trip. The test of this section asks 38 doors. Asked of the code before this change, every one of them let that person in exactly where it let a full member in, and an organizer with only the record as well; 35 of them turned away somebody who had left. The branch `claude/magical-galileo-bmdzns` lists these four as still open in its own section; they are closed here.
+
+The rule is unchanged and has one home: `isLiveTripMember` for one person (`artifacts/api-server/src/lib/http.ts:554#export async function isLiveTripMember(`) and `retainedAccessOf` for readers of many rows (`artifacts/api-server/src/lib/tripRetainedRecordGuard.ts:84#export function retainedAccessOf(`). The branch `claude/serene-darwin-xqmkio` names the second form `isCurrentCrew`. When it is joined, the row readers below can ask that name; no second copy was made here.
+
+**Closed, for the restored person and for the people on the other side:**
+
+| what | where it is decided now |
+| --- | --- |
+| the crew call: seeing that a room is open, starting it, joining it, reading who is in it, ending it for everybody | `artifacts/api-server/src/lib/calls/callGatewayAdapter.ts:194#return await isLiveTripMember(sc, tripId, userId);` |
+| being told that a call began or is over, at once and as a notice | `artifacts/api-server/src/lib/calls/callSignaling.ts:176#retainedAccessOf(r) !== "retained_record_only"` |
+| staying connected with a token from before: whoever connects, or is found in the room, without a current place is taken out | `artifacts/api-server/src/lib/calls/callStoreAdapter.ts:464#async function readTripPlaces(` |
+| the circle of a trip, both ways: who is there, who sees me, the number shown without the list, the meeting point, a status, a check-in, the cards about it, every notice, a push that is tried again later, the presence beside a name in the trip's chat, and what the assistant says about who is around | `artifacts/api-server/src/lib/circleAccessGuard.ts:974#export async function whoIsStillInCircle(` |
+| a new or a changed meeting point from an organizer who has only the record: 403 `trip_record_read_only`, nothing stored | `artifacts/api-server/src/routes/circle.ts:1465#await refuseRetainedTripWrite(res, sc, id, user.id)`, `artifacts/api-server/src/routes/circle.ts:1554#await refuseRetainedTripWrite(res, sc, id, user.id)` |
+| when the crew is free: reading it, being in it, being counted in the best days | `artifacts/api-server/src/routes/availability.ts:219#await isLiveTripMember(client, tripId, user.id)`, `artifacts/api-server/src/routes/availability.ts:229#retainedAccessOf(m) !== "retained_record_only"` |
+| a nudge that somebody is free | `artifacts/api-server/src/routes/availability.ts:389#retainedAccessOf(r) !== "retained_record_only"` |
+| the same availability through the trip's chat: what we could do together, a window "for the crew" in the header, and the same window asked of the assistant | `artifacts/api-server/src/routes/telegraphSharedContext.ts:565#await isLiveTripMember(client, ctx.tripId, user.id)`, `artifacts/api-server/src/routes/telegraphSharedContext.ts:571#await isLiveTripMember(client, ctx.tripId, other)`, `artifacts/api-server/src/services/telegraph/onTripNow.ts:15#export async function confirmedOnTripNow(` |
+| a Locate My Friends group made from a trip: starting it, joining it, sending a place, reading the others, being read | `artifacts/api-server/src/routes/locateFriends.ts:145#await requireTripMember(sc, tripId, userId, {` |
+
+**One place for the circle.** The three readings of `trip_members` in `artifacts/api-server/src/lib/circleAccessGuard.ts` stay as they were. Each of them already asks `whoIsStillInCircle` afterwards, because a row that says "member" does not end with a block either. So do the routes of the circle, its notices and the late push. The rule stands there once, for all of them.
+
+**The row wins over owning the trip.** The Locate My Friends group answered yes to `trips.owner_id` before it read any row. Now the person's own row decides, and owning the trip counts only where there is no row at all. The same holds for a seat in the call and for the meeting point.
+
+**A failed read withholds.** Nobody gets in, is shown or is told while the places cannot be read. That is new for the organizer in a Locate My Friends group, who was let in by the trip alone while their own row was unreadable (`artifacts/api-server/src/test/locateFriendsScopeRecheck.test.ts:250#owning the trip does not vouch for the OWNER either`). The other way round, a failed read takes nobody out of a call: unread is not "not on the trip", so the media provider's signal is asked for again and the next sweep looks once more.
+
+**Somebody who left, too.** The chat of a trip keeps a person for a while after they left (T319). A window "for the crew" was shown by being in the chat; it now needs a current place on both sides. What anybody may see stays visible to everybody there.
+
+**Left as they were, on purpose:**
+
+- **Asking for help.** The person's own row is enough, also when it is only a record (`artifacts/api-server/src/routes/circle.ts:1684#await isAcceptedMember(sc, user.id, type as ContextType, id, "own")`). The call goes to the organizer whoever they are on the trip now (`artifacts/api-server/src/routes/circle.ts:1782#await storeNeedHelpHostAlert(sc, hostId`), because it must reach somebody.
+- **Taking back and switching off.** Leaving the call (`artifacts/api-server/src/routes/calls.ts:621#/calls/:callId/leave`), leaving the group and deleting the place in it (`artifacts/api-server/src/routes/locateFriends.ts:656#router.delete(`), pausing, one's own settings and one's own row in the circle (`artifacts/api-server/src/routes/circle.ts:785#"own")`, `artifacts/api-server/src/routes/circle.ts:1004#"own")`), and an organizer taking the meeting point away (`artifacts/api-server/src/routes/circle.ts:1634#Only the host can remove meeting points`). They only reduce. Settings can also switch sharing on; that shows nobody anything, since the circle itself is closed.
+- **Switching the circle off as an administrator** counts every accepted row (`artifacts/api-server/src/routes/circle.ts:205#async function getAcceptedMemberIds(`): it only switches off. Every other reader of that list asks `whoIsStillInCircle` before it shows or tells anything.
+- **Entering one's own days on the trip** (`artifacts/api-server/src/routes/availability.ts:343#await isAcceptedTripMember(client, tripId, user.id)`): the guard before every trip router refuses it already, with 403 `trip_record_read_only`. The test asks for that answer and for the stored row.
+- **The nudges a person received** (`artifacts/api-server/src/routes/availability.ts:545#/me/availability-nudges`): what they were told while they were on the trip. It asks nobody's place, so it is the same list for somebody who left.
+- **The trip's chat and today's plan in it** (`artifacts/api-server/src/routes/telegraphSharedContext.ts:756#/threads/:threadId/trip-context`), with the line that a call began: the record of the trip.
+- **A group made from an event or from a route plan** (`artifacts/api-server/src/routes/locateFriends.ts:154#event: async`, `artifacts/api-server/src/routes/locateFriends.ts:213#plan: async`): they ask the answer to the event or the plan's own list of participants, not a place on a trip.
+
+**Found while testing, and still open.** The trip's own crew map (`artifacts/api-server/src/routes/tripCrewLocation.ts:288#/trips/:tripId/crew/map`) and its list of live shares (`artifacts/api-server/src/routes/tripCrewLocation.ts:551#/trips/:tripId/crew/live-shares`) answer a restored record with 200, where somebody who left gets 403. Whether a running share would show there was not tried. The attendance at a meeting place reads the crew the same way (`artifacts/api-server/src/routes/geofence.ts:902#/geofence/attendance`), found by reading and not asked. They are pages of the trip itself and were not among the four, so they need their own decision.
+
+**Proof.** `artifacts/api-server/src/test/tripRecordLiveViews.test.ts` asks each door as the organizer, as one of the crew, as somebody who left, as the restored person, as the restored person with a full place, as an organizer with only a record, and as one of the crew while the places cannot be read. For a write it reads the stored rows afterwards, for a notice the rows of the person who is or is not told, and for a call who is still in the room. On the code before this change 16 of its 22 cases fail; the other six say what stays possible, and what was refused already. Each changed place was then broken on its own (the rule dropped, the column not asked for, the old question put back, an act that must stay possible refused): 34 of 34 were caught.
+
+- NOT-GRADED: artifacts/api-server/src/test/tripRecordLiveViews.test.ts — the suite of this section; no row's verdict rests on it.
+- NOT-GRADED: artifacts/api-server/src/lib/calls/callGatewayAdapter.ts — calls are graded by the Telegraph census; cited for the question about a trip.
+- NOT-GRADED: artifacts/api-server/src/lib/calls/callSignaling.ts — calls are graded by the Telegraph census; cited for who is told.
+- NOT-GRADED: artifacts/api-server/src/lib/calls/callStoreAdapter.ts — calls are graded by the Telegraph census; cited for who stays connected.
+- NOT-GRADED: artifacts/api-server/src/routes/calls.ts — calls are graded by the Telegraph census; cited for leaving a call.
+- NOT-GRADED: artifacts/api-server/src/lib/circleAccessGuard.ts — the circle is graded elsewhere; cited for who is still in it.
+- NOT-GRADED: artifacts/api-server/src/routes/circle.ts — the circle is graded elsewhere; cited for the meeting point and for what stays possible.
+- NOT-GRADED: artifacts/api-server/src/routes/availability.ts — availability is graded elsewhere; cited for the question about a trip.
+- NOT-GRADED: artifacts/api-server/src/services/telegraph/onTripNow.ts — part of the Telegraph chat header; cited for the question about a trip.
+- NOT-GRADED: artifacts/api-server/src/test/locateFriendsScopeRecheck.test.ts — the Map census cites the behaviour; cited for the organizer while the places cannot be read.
+- NOT-GRADED: artifacts/api-server/src/routes/geofence.ts — attendance is graded elsewhere; cited as not changed here.
+
+451 = 336 C / 113 W / 2 N / 0 X, as above.
