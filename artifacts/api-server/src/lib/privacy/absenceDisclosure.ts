@@ -1,6 +1,6 @@
 /**
  * Trips spec §6.3 — the public preview "must not leak future absence from
- * home" (census-trips TR119). PURE: no I/O, no clock of its own.
+ * home" (census-trips TR119). absenceDisclosure is PURE: no I/O, no clock.
  *
  * WHAT LEAKS. A public trip's preview carried `startDate` / `endDate`
  * whenever the host's `show_exact_dates` toggle was not false — and the
@@ -55,3 +55,24 @@ export function absenceDisclosure(trip: AbsenceDisclosureInput, now: number, gua
   }
   return { withholdDates: false, reason: null, detail: `the trip started ${start}, on or before today (${today}): not a future absence; dates follow show_exact_dates` };
 }
+
+/**
+ * Of these trips, those whose dates this viewer is not told, for a page about a PERSON: their Passport and the list of
+ * their trips (the owner's decision of 2026-12-26). The rule of the trip page: with the guard on, a trip that has not
+ * begun, unless the viewer is on it. When that cannot be read the dates are withheld. The person's own view does not ask.
+ */
+export async function tripsWithoutDates(
+  sc: SupabaseClient, viewerId: string | null | undefined, trips: ReadonlyArray<AbsenceDisclosureInput & { id: string }>, now = Date.now(),
+): Promise<ReadonlySet<string>> {
+  const ahead = trips.filter((t) => absenceDisclosure(t, now, true).withholdDates).map((t) => t.id);
+  if (ahead.length === 0 || !(await isFlagEnabled(sc, "trip_absence_guard_enabled"))) return new Set();
+  const withheld = new Set(ahead);
+  if (!viewerId) return withheld;
+  try {
+    const { data, error } = await sc.from("trip_members").select("trip_id").eq("user_id", viewerId).eq("status", "accepted").neq("role", "invited").in("trip_id", ahead);
+    if (!error) for (const row of (data ?? []) as Array<{ trip_id: string }>) withheld.delete(row.trip_id);
+  } catch { /* not read: withheld */ }
+  return withheld;
+}
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { isFlagEnabled } from "../featureFlags.js";

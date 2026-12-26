@@ -7,6 +7,7 @@
  *   B  the change touches nothing but the value that a new trip starts with
  *   C  what a stranger reads of such a trip, and which of its plans
  *   D  whose trips are found by nobody
+ *   E  the Passport and the list of a person's trips withhold the dates of a trip ahead, as the trip page does
  *
  * Run (loopback; unsandboxed): LOCAL_DB_URL=... node --import tsx/esm --test src/test/db/tripShownInDiscovery.db.test.ts
  */
@@ -34,7 +35,7 @@ describe("a public trip is found until its owner switches that off", { skip: PRE
     found = await startsAs();
     await db.exec(UNDO);
     await productionBaseFlags(db);
-    const routers = await Promise.all([import("../../routes/trips.js"), import("../../routes/discoverySearch.js"), import("../../routes/trips-expansion.js")]);
+    const routers = await Promise.all([import("../../routes/trips.js"), import("../../routes/discoverySearch.js"), import("../../routes/trips-expansion.js"), import("../../routes/passport.js"), import("../../routes/profileTabs.js")]);
     app = await startPressedLayoverApp(db, { extraRouters: routers.map((m) => (m as any).default) });
     owner = await db.seedUser("owner"); stranger = await db.seedUser("stranger");
   });
@@ -187,5 +188,49 @@ describe("a public trip is found until its owner switches that off", { skip: PRE
     }
     await db.exec(state("suspended", "now() - interval '1 minute'"));
     assert.deepEqual(await both(), open, "a suspension that is over");
+  }));
+
+  it("E a person's Passport and trip list do not tell a stranger when a trip ahead begins; the person, the crew and a trip that has begun keep the dates", () => live(true, async () => {
+    const host = await db.seedUser("host"), friend = await db.seedUser("crew"), word = "Kokandtrip";
+    const make = async (title: string, start: string, visibility = "public") => {
+      const r = await app.call("POST", "/api/trips", host, { title: `${word} ${title}`, destinationCity: "Tokyo", destinationCountry: "Japan", startDate: start, endDate: day(34), visibility }, { "Idempotency-Key": randomUUID() });
+      assert.equal(r.status, 201, r.raw); return r.body.id as string;
+    };
+    const ahead = await make("ahead", day(1)), later = await make("later", day(20)), sooner = await make("sooner", day(3)), buddies = await make("buddies", day(1), "buddies"), begun = await make("begun", day(-1));
+    await db.exec(`INSERT INTO public.trip_members (trip_id, user_id, role, status) VALUES ('${ahead}', '${friend.id}', 'member', 'accepted');
+      INSERT INTO public.events (host_id, title, city, starts_at, state, visibility, trip_id) VALUES ('${host.id}', 'Lantern evening', 'Tokyo', '${day(2)}T18:00:00Z', 'open', 'public', '${ahead}');`);
+    const plans = async (who: PressedUser | null) => {
+      const r = await app.call("GET", `/api/passport/${host.id}/projection`, who); assert.equal(r.status, 200, r.raw);
+      return { raw: r.raw, dates: Object.fromEntries(r.body.projection.upcomingPlans.map((p: any) => [p.tripId, p.startDate])) };
+    };
+    const journeys = async (who: PressedUser | null) => {
+      const r = await app.call("GET", `/api/passport/${host.id}/journeys`, who); assert.equal(r.status, 200, r.raw);
+      const all = r.body.journeys.years.flatMap((y: any) => y.countries.flatMap((c: any) => c.cities.flatMap((x: any) => x.journeys)));
+      return { raw: r.raw, all: Object.fromEntries(all.map((j: any) => [j.tripId, [j.startDate, j.endDate, j.year, j.durationLabel, j.events.length]])) as Record<string, any[]> };
+    };
+    const list = async (who: PressedUser | null, more = "") => { const r = await app.call("GET", `/api/users/${host.id}/trips${more}`, who); assert.equal(r.status, 200, r.raw); return r; };
+    const dates = (r: any) => Object.fromEntries(r.body.items.map((t: any) => [t.id, t.startDate]));
+    const tells = (raw: string) => [day(1), day(2), day(3), day(20)].filter((d) => raw.includes(d));
+
+    for (const who of [stranger, null]) {
+      const p = await plans(who);
+      assert.deepEqual([p.dates[ahead], p.dates[later], p.dates[begun], tells(p.raw)], [null, null, day(-1), []], who ? "stranger" : "not signed in");
+      const l = await list(who);
+      assert.deepEqual([dates(l), tells(l.raw)], [{ [ahead]: null, [later]: null, [sooner]: null, [begun]: day(-1) }, []]);
+    }
+    assert.equal((await plans(stranger)).dates[buddies] ?? null, null);
+    const strange = await journeys(stranger);
+    assert.deepEqual([strange.all[ahead], tells(strange.raw)], [[null, null, null, null, 0], []], "nor the year, the length or an evening on it");
+    assert.equal(strange.all[begun]![0], day(-1));
+    // The order and the place in the list where the next page begins do not tell it either.
+    const page = await list(stranger, "?limit=2");
+    assert.deepEqual([page.body.items.map((t: any) => t.id), tells(JSON.stringify(page.body))], [[begun, sooner], []]);
+
+    assert.deepEqual([(await plans(host)).dates[ahead], (await journeys(host)).all[ahead], dates(await list(host))[ahead]], [day(1), [day(1), day(34), Number(day(1).slice(0, 4)), "34 days", 1], day(1)], "the person");
+    const crew = [(await plans(friend)).dates, (await journeys(friend)).all, dates(await list(friend))] as const;
+    assert.deepEqual([crew[0][ahead], crew[1][ahead]![0], crew[2][ahead]], [day(1), day(1), day(1)], "somebody on that trip");
+    assert.deepEqual([crew[0][later], crew[1][later]![0], crew[2][later]], [null, null, null], "but not of the person's other trips");
+    await db.setFlag("trip_absence_guard_enabled", false);
+    assert.deepEqual([(await plans(stranger)).dates[ahead], dates(await list(stranger))[ahead]], [day(1), day(1)], "with the guard off, as before");
   }));
 });

@@ -29,9 +29,14 @@ Plans marked "Only me", places kept private, plans for chosen people and layover
 4. **The edit form did not say that the names of the plans are found too.** It says so beside the choice "Public", before anything is saved.
 5. **"Seen by: Trip crew" was not the whole truth** on a trip that is shown in Discover. The card now says so, also to members who did not publish the trip.
 
+## The Passport, decided by the owner on 2026-12-26
+
+The Passport withholds the dates of a trip until it begins, as the trip page does (`artifacts/api-server/src/lib/privacy/absenceDisclosure.ts:64#export async function tripsWithoutDates(`). This holds for the plans, the journeys, the featured journey, the yearbook and the older list of a person's trips, signed in or not, and for "buddies" and "invite" trips. The person and everybody on the trip still see the dates. The year, the length and the events of such a journey are left out too, because they would tell the date. It follows the same switch, `trip_absence_guard_enabled`.
+
+The app used to say "You'll both be in Bangkok" for any two trips to one city. It now says so only with a common day that it knows, otherwise "You both plan a trip to Bangkok". An app installed before still says the old sentence, without the days.
+
 ## Open
 
-- **The Passport still shows the dates** of a public trip ahead to everybody, also without signing in (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:1737#const showDates`). So does the older list of a person's trips, which the app does not call, even when the owner hides the dates (`artifacts/api-server/src/routes/profileTabs.ts:276#/users/:username/trips`). This does not depend on the setting, but search now leads more people there. "You'll both be in Bangkok" needs these dates, so this is for the owner to decide.
 - The Passport of a person with a public profile also lists "buddies" and "invite" trips, with dates, to every signed-in person. That is older than this change and not part of it.
 - The name of a place to stay is the name of a plan like any other: "Hotel Astoria" is found.
 - A place that a banned person submitted, and the person, are still found in search. That is older than this change.

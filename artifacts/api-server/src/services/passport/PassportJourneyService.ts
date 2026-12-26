@@ -21,7 +21,7 @@ import { loadMemories } from "./PassportMemoryService.js";
 import { filterMemories, type CallerContext } from "./PassportPrivacyGuard.js";
 import { fetchBlockedSet } from "../../lib/blocks.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../../lib/publicIdentity.js";
-import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { readStampPresenceView, withPresencePlaces } from "./stampPresenceView.js";
+import { tripsWithoutDates } from "../../lib/privacy/absenceDisclosure.js"; import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { readStampPresenceView, withPresencePlaces } from "./stampPresenceView.js";
 
 export interface JourneyMemory {
   id: string;
@@ -351,13 +351,13 @@ function projectTrip(
   recommendations: JourneyRecommendation[],
   perms: JourneyPermissions,
 ): JourneyProjection {
-  const showDates = perms.isSelf || trip.show_exact_dates !== false;
+  const showDates = perms.isSelf || (trip.show_exact_dates !== false && trip.dates_withheld !== true);
   const start = showDates ? (trip.start_date ?? null) : null;
   const end = showDates ? (trip.end_date ?? null) : null;
   return {
     tripId: trip.id,
     title: trip.title ?? "Trip",
-    year: yearOf(trip.start_date ?? trip.end_date),
+    year: trip.dates_withheld ? null : yearOf(trip.start_date ?? trip.end_date), // in December the year alone would tell it
     country: trip.destination_country ?? null,
     city: trip.destination_city ?? null,
     startDate: start,
@@ -389,7 +389,7 @@ function attachmentsFor(a: JourneyAttachments, tripId: string) {
 /** Project a trip with its bundled attachments — the ONE way a trip is projected. */
 function projectWith(trip: any, a: JourneyAttachments, perms: JourneyPermissions): JourneyProjection {
   const at = attachmentsFor(a, trip.id);
-  return projectTrip(trip, at.memories, at.stamps, at.people, at.events, at.recommendations, perms);
+  return projectTrip(trip, at.memories, at.stamps, at.people, trip.dates_withheld ? [] : at.events, at.recommendations, perms);
 }
 
 /**
@@ -804,7 +804,7 @@ export async function buildJourneys(
     stampsByTrip(sc, userId),
   ]);
 
-  const visible = trips.filter((t) => tripVisibleToViewer(t, perms));
+  const visible = await visibleTrips(sc, trips, perms);
   if (visible.length === 0) return empty;
 
   const attachments = await loadAttachments(sc, userId, visible, allMemories as any[], stampMap, perms);
@@ -842,7 +842,7 @@ export async function buildFeaturedJourney(
     loadMemories(sc, userId).catch(() => [] as any[]),
     stampsByTrip(sc, userId),
   ]);
-  const visible = trips.filter((t) => tripVisibleToViewer(t, perms));
+  const visible = await visibleTrips(sc, trips, perms);
   if (visible.length === 0) return null;
   // Same attachment gather as buildJourneys — same per-memory visibility gate,
   // same block-filtered people, same events and recommendations — so the
@@ -916,4 +916,12 @@ function groupJourneys(journeys: JourneyProjection[]): JourneysProjection["years
   // Sort years descending (newest first; unknown last).
   years.sort((a, b) => (b.year ?? -1) - (a.year ?? -1));
   return years;
+}
+
+/** The trips this viewer may see. One whose dates they are not told is marked, and its events, which have dates, stay out. */
+async function visibleTrips(sc: SupabaseClient, trips: any[], perms: JourneyPermissions): Promise<any[]> {
+  const visible = trips.filter((t) => tripVisibleToViewer(t, perms));
+  if (perms.isSelf) return visible;
+  const undated = await tripsWithoutDates(sc, perms.viewerId, visible);
+  return visible.map((t) => (undated.has(t.id) ? { ...t, dates_withheld: true } : t));
 }

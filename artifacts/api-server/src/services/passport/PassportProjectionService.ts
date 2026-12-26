@@ -63,7 +63,7 @@ import {
 } from "./OpenToPlansService.js";
 import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { LOCATE_FRIENDS_CREW_PRESENCE } from "../../lib/capability/registry.js";
-import { resolveCapability } from "../../lib/capability/schemaCapability.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js";
+import { resolveCapability } from "../../lib/capability/schemaCapability.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js"; import { tripsWithoutDates } from "../../lib/privacy/absenceDisclosure.js";
 import { logger as rootLogger } from "../../lib/logger.js"; import { readPairDirections } from "../../lib/exclusionSet.js"; import { ownerAvailabilityWithheld } from "../telegraph/availabilityInvisibility.js"; // lead ruling P-T1
 import { THREAD_ALLOWED_STATUSES, isOneOf } from "../../lib/rentBuddyBookingStatus.js";
 
@@ -1692,7 +1692,7 @@ async function buildUpcomingPlans(
   sc: SupabaseClient,
   userId: string,
   permissions: ViewerPermissions,
-  context: PassportViewerContext,
+  context: PassportViewerContext, viewerId: string | null,
 ): Promise<PlanProjection[]> {
   // Plans use PER-PLAN visibility (§16), not the blanket trips gate that
   // governs travel history: a trip explicitly set public + show_on_profile is
@@ -1724,7 +1724,7 @@ async function buildUpcomingPlans(
     return [];
   }
 
-  const canSeeRestricted = permissions.canViewFullProfile || context === "trip_crew" || context === "trip_host";
+  const canSeeRestricted = permissions.canViewFullProfile || context === "trip_crew" || context === "trip_host"; const undated = isSelf ? new Set<string>() : await tripsWithoutDates(sc, viewerId, rows);
   return rows
     .filter((t) => {
       if (isSelf) return true;
@@ -1734,7 +1734,7 @@ async function buildUpcomingPlans(
       return (v === "buddies" || v === "invite") && canSeeRestricted;
     })
     .map((t) => {
-      const showDates = isSelf || t.show_exact_dates !== false;
+      const showDates = isSelf || (t.show_exact_dates !== false && !undated.has(t.id)); // §6.3: not when somebody will be away
       return {
         tripId: t.id,
         title: t.title ?? "Trip",
@@ -2278,7 +2278,7 @@ export async function buildPassportProjection(
   };
   const [featuredJourney, upcomingPlans] = await Promise.all([
     buildFeaturedJourney(sc, userId, journeyPerms).catch(() => null),
-    buildUpcomingPlans(sc, userId, permissions, context),
+    buildUpcomingPlans(sc, userId, permissions, context, viewerId ?? null),
   ]);
 
   // 9. Memories (privacy-guarded per item + collection tier).

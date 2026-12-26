@@ -174,12 +174,17 @@ describe('computeTripOverlap', () => {
     expect(computeTripOverlap([tokyo], [bangkokTheirs])).toHaveLength(0);
   });
 
+  it('does not say that people meet who are there on other days', () => {
+    const later: PlanProjection = { ...bangkokTheirs, startDate: '2026-11-01', endDate: '2026-11-05' };
+    expect(computeTripOverlap([bangkokMine], [later])[0].label).toBe('You both plan a trip to Bangkok');
+  });
+
   it('reports a city overlap without dates when exact dates are hidden', () => {
     const hidden: PlanProjection = { ...bangkokTheirs, startDate: null, endDate: null };
     const overlaps = computeTripOverlap([bangkokMine], [hidden]);
     expect(overlaps).toHaveLength(1);
     expect(overlaps[0].startDate).toBeNull();
-    expect(overlaps[0].label).toBe("You'll both be in Bangkok");
+    expect(overlaps[0].label).toBe('You both plan a trip to Bangkok');
   });
 });
 

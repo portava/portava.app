@@ -70,7 +70,7 @@ export interface TripOverlap {
   /** Intersection window (null when either side hid exact dates). */
   startDate: string | null;
   endDate: string | null;
-  /** e.g. "You'll both be in Bangkok Sep 14–17". */
+  /** e.g. "You'll both be in Bangkok Sep 14–17", or "You both plan a trip to Bangkok" when no common day is known. */
   label: string;
   /** The owner's trip id for this overlap. */
   tripId: string;
@@ -116,7 +116,7 @@ export function computeTripOverlap(myPlans: PlanProjection[], theirPlans: PlanPr
       country: tp.destinationCountry,
       startDate: start,
       endDate: end,
-      label: `You'll both be in ${tp.destinationCity}${dateStr ? ` ${dateStr}` : ''}`,
+      label: dateStr ? `You'll both be in ${tp.destinationCity} ${dateStr}` : `You both plan a trip to ${tp.destinationCity}`, // without the dates, or on other days, nobody knows that they meet
       tripId: tp.tripId,
     });
   }
