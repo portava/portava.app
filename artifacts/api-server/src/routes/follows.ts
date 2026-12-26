@@ -8,7 +8,7 @@ import { normalizedFriendshipPair } from "../lib/friendDecisions";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
 import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { readBlockExclusions, readPairDirections } from "../lib/exclusionSet"; import { onlySuggestable } from "../lib/chosenVisibility";
 import { isKillSwitchEngaged } from "../lib/featureFlags"; import { discoveryRefusal, sendDiscoveryRefusal } from "../lib/discoveryRefusal"; // census-discovery §106 (tm-people): the people search's stop refuses rather than posing as a miss
-import { safeOrIlikeValue } from "../lib/postgrestFilter"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; // lead ruling P-T1a
+import { safeOrIlikeValue } from "../lib/postgrestFilter"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; import { openTrips } from "../domain/trips/policies/tripView"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard"; // lead ruling P-T1a
 
 const router = Router();
 
@@ -708,7 +708,7 @@ router.get("/users/search", async (req, res) => {
   // Exclude deactivated/suspended/banned/deleted accounts.
   let profileQuery = sc
     .from("profiles")
-    .select("id, handle, username, name, avatar_url, is_private, account_status, home_city, home_country, spoken_languages, interests, verified, is_official")
+    .select("id, handle, username, name, avatar_url, is_private, passport_visibility, account_status, home_city, home_country, spoken_languages, interests, verified, is_official")
     .or(`name.ilike.${pattern},handle.ilike.${pattern},username.ilike.${pattern}`)
     .neq("id", user.id)
     .in("account_status", ["active"])
@@ -815,7 +815,7 @@ router.get("/users/search", async (req, res) => {
     // extra round-trip, so callerCityKeys.size === 0 is a reliable short-circuit.
     const [callerMemberRes, callerOwnedRes] = await Promise.all([
       sc.from("trip_members")
-        .select("trip_id, trips!inner(destination_city, destination_country)")
+        .select("trip_id, permissions, trips!inner(destination_city, destination_country)")
         .eq("user_id", user.id)
         .in("role", ["owner", "member"]).eq("status", "accepted")
         .gte("trips.end_date", today),
@@ -829,7 +829,7 @@ router.get("/users/search", async (req, res) => {
     const callerCountryKeys = new Set<string>();
     const cityDisplayMap = new Map<string, string>();
 
-    for (const r of (callerMemberRes.data ?? [])) {
+    for (const r of (callerMemberRes.data ?? []).filter(isOnTrip)) {
       const t = (r as any).trips as { destination_city: string | null; destination_country: string | null } | null;
       const city = t?.destination_city?.trim();
       const country = t?.destination_country?.trim();
@@ -845,12 +845,12 @@ router.get("/users/search", async (req, res) => {
 
     if (callerCityKeys.size > 0 || callerCountryKeys.size > 0) {
       const [candMemberRes, candOwnedRes] = await Promise.all([
-        sc.from("trip_members").select("trip_id, user_id").in("user_id", ids).in("role", ["owner", "member"]).eq("status", "accepted"),
+        sc.from("trip_members").select("trip_id, user_id, permissions").in("user_id", ids).in("role", ["owner", "member"]).eq("status", "accepted"),
         sc.from("trips").select("id, owner_id").in("owner_id", ids).gte("end_date", today),
       ]);
 
       const tripToUsers = new Map<string, string[]>();
-      for (const r of (candMemberRes.data ?? [])) {
+      for (const r of (candMemberRes.data ?? []).filter(isOnTrip)) {
         const tid = (r as any).trip_id as string;
         const uid = (r as any).user_id as string;
         if (!tripToUsers.has(tid)) tripToUsers.set(tid, []);
@@ -864,16 +864,16 @@ router.get("/users/search", async (req, res) => {
       }
 
       if (tripToUsers.size > 0) {
-        const { data: candTrips } = await sc
-          .from("trips")
-          .select("id, destination_city, destination_country")
-          .in("id", Array.from(tripToUsers.keys()))
-          .gte("end_date", today);
+        // Those the caller may know of, each with the people it may be said of:
+        // the trip's own page decides, then what its organizer and the person
+        // show on their profile. The city is null when that page keeps it back;
+        // the country may still be the same then.
+        const candTrips = await comingTripsTold(sc, user.id, tripToUsers, today);
 
-        for (const trip of (candTrips ?? [])) {
-          const city = ((trip as any).destination_city as string | null)?.trim();
-          const country = ((trip as any).destination_country as string | null)?.trim();
-          const tid = (trip as any).id as string;
+        for (const trip of candTrips) {
+          const city = trip.city?.trim();
+          const country = trip.country?.trim();
+          const people = trip.people;
 
           let label: string | null = null;
           if (city && callerCityKeys.has(city.toLowerCase())) {
@@ -883,7 +883,7 @@ router.get("/users/search", async (req, res) => {
           }
 
           if (label) {
-            for (const uid of (tripToUsers.get(tid) ?? [])) {
+            for (const uid of people) {
               if (!sharedDestinations[uid]) sharedDestinations[uid] = label;
             }
           }
@@ -921,7 +921,7 @@ router.get("/users/search", async (req, res) => {
         isFollowing: followingSet.has(p.id as string),
         isPrivate,
         friendRequestPending: pendingRequestSet.has(p.id as string),
-        reason: isPrivate ? null : (sharedDestinations[p.id as string] ?? null),
+        reason: isPrivate || p.passport_visibility === "private" ? null : (sharedDestinations[p.id as string] ?? null),
         verified: (p.verified as boolean) ?? false,
         isOfficial: (p.is_official as boolean) ?? false,
       };
@@ -1373,7 +1373,7 @@ router.get("/users/suggestions", async (req, res) => {
     // extra round-trip, so callerCityKeys.size === 0 is a reliable short-circuit.
     const [callerMemberRes, callerOwnedRes] = await Promise.all([
       sc.from("trip_members")
-        .select("trip_id, trips!inner(destination_city, destination_country)")
+        .select("trip_id, permissions, trips!inner(destination_city, destination_country)")
         .eq("user_id", user.id)
         .in("role", ["owner", "member"]).eq("status", "accepted")
         .gte("trips.end_date", today),
@@ -1388,7 +1388,7 @@ router.get("/users/suggestions", async (req, res) => {
     const callerCountryKeys = new Set<string>();
     const cityDisplayMap = new Map<string, string>(); // lowercase key → display label
 
-    for (const r of (callerMemberRes.data ?? [])) {
+    for (const r of (callerMemberRes.data ?? []).filter(isOnTrip)) {
       const t = (r as any).trips as { destination_city: string | null; destination_country: string | null } | null;
       const city = t?.destination_city?.trim();
       const country = t?.destination_country?.trim();
@@ -1405,13 +1405,13 @@ router.get("/users/suggestions", async (req, res) => {
     if (callerCityKeys.size > 0 || callerCountryKeys.size > 0) {
       // Fetch candidate trips — both owned and joined as member.
       const [candMemberRes, candOwnedRes] = await Promise.all([
-        sc.from("trip_members").select("trip_id, user_id").in("user_id", safeIds).in("role", ["owner", "member"]).eq("status", "accepted"),
+        sc.from("trip_members").select("trip_id, user_id, permissions").in("user_id", safeIds).in("role", ["owner", "member"]).eq("status", "accepted"),
         sc.from("trips").select("id, owner_id").in("owner_id", safeIds).gte("end_date", today),
       ]);
 
       // Build tripId → [userId] map so one trip can credit multiple candidates.
       const tripToUsers = new Map<string, string[]>();
-      for (const r of (candMemberRes.data ?? [])) {
+      for (const r of (candMemberRes.data ?? []).filter(isOnTrip)) {
         const tid = (r as any).trip_id as string;
         const uid = (r as any).user_id as string;
         if (!tripToUsers.has(tid)) tripToUsers.set(tid, []);
@@ -1425,16 +1425,16 @@ router.get("/users/suggestions", async (req, res) => {
       }
 
       if (tripToUsers.size > 0) {
-        const { data: candTrips } = await sc
-          .from("trips")
-          .select("id, destination_city, destination_country")
-          .in("id", Array.from(tripToUsers.keys()))
-          .gte("end_date", today);
+        // Those the caller may know of, each with the people it may be said of:
+        // the trip's own page decides, then what its organizer and the person
+        // show on their profile. The city is null when that page keeps it back;
+        // the country may still be the same then.
+        const candTrips = await comingTripsTold(sc, user.id, tripToUsers, today);
 
-        for (const trip of (candTrips ?? [])) {
-          const city = ((trip as any).destination_city as string | null)?.trim();
-          const country = ((trip as any).destination_country as string | null)?.trim();
-          const tid = (trip as any).id as string;
+        for (const trip of candTrips) {
+          const city = trip.city?.trim();
+          const country = trip.country?.trim();
+          const people = trip.people;
 
           let label: string | null = null;
           if (city && callerCityKeys.has(city.toLowerCase())) {
@@ -1444,7 +1444,7 @@ router.get("/users/suggestions", async (req, res) => {
           }
 
           if (label) {
-            for (const uid of (tripToUsers.get(tid) ?? [])) {
+            for (const uid of people) {
               // First match wins — keeps one label per candidate.
               if (!sharedDestinations[uid]) sharedDestinations[uid] = label;
             }
@@ -1536,8 +1536,8 @@ router.get("/users/suggestions", async (req, res) => {
 /* ===========================================================================
  * getSharedDestinationReason  — shared helper
  * ===========================================================================
- * Returns "Both going to <city/country>" if caller and target share an upcoming
- * trip destination, null otherwise.  Fails open (returns null) on any error.
+ * Returns "Both going to <city/country>" if the caller has a trip to where one of
+ * the target's goes that they may know of (comingTripsTold), null otherwise.
  */
 async function getSharedDestinationReason(
   sc: any,
@@ -1549,7 +1549,7 @@ async function getSharedDestinationReason(
 
     const [callerMemberRes, callerOwnedRes] = await Promise.all([
       sc.from("trip_members")
-        .select("trip_id, trips!inner(destination_city, destination_country)")
+        .select("trip_id, permissions, trips!inner(destination_city, destination_country)")
         .eq("user_id", callerId)
         .in("role", ["owner", "member"]).eq("status", "accepted")
         .gte("trips.end_date", today),
@@ -1563,7 +1563,7 @@ async function getSharedDestinationReason(
     const callerCountryKeys = new Set<string>();
     const cityDisplayMap = new Map<string, string>();
 
-    for (const r of (callerMemberRes.data ?? [])) {
+    for (const r of (callerMemberRes.data ?? []).filter(isOnTrip)) {
       const t = (r as any).trips as { destination_city: string | null; destination_country: string | null } | null;
       const city = t?.destination_city?.trim();
       const country = t?.destination_country?.trim();
@@ -1581,26 +1581,26 @@ async function getSharedDestinationReason(
 
     const [targetMemberRes, targetOwnedRes] = await Promise.all([
       sc.from("trip_members")
-        .select("trip_id, trips!inner(destination_city, destination_country)")
+        .select("trip_id, permissions")
         .eq("user_id", targetId)
-        .in("role", ["owner", "member"]).eq("status", "accepted")
-        .gte("trips.end_date", today),
+        .in("role", ["owner", "member"]).eq("status", "accepted"),
       sc.from("trips")
-        .select("id, destination_city, destination_country")
+        .select("id")
         .eq("owner_id", targetId)
         .gte("end_date", today),
     ]);
 
-    for (const r of (targetMemberRes.data ?? [])) {
-      const t = (r as any).trips as { destination_city: string | null; destination_country: string | null } | null;
-      const city = t?.destination_city?.trim();
-      const country = t?.destination_country?.trim();
-      if (city && callerCityKeys.has(city.toLowerCase())) return `Both going to ${cityDisplayMap.get(city.toLowerCase()) ?? city}`;
-      if (country && callerCountryKeys.has(country.toLowerCase())) return `Both going to ${country}`;
+    const theirs = new Map<string, string[]>(); // the trips they are on, and those they organize
+    for (const r of (targetMemberRes.data ?? []).filter(isOnTrip)) {
+      theirs.set((r as any).trip_id as string, [targetId]);
     }
     for (const t of (targetOwnedRes.data ?? [])) {
-      const city = ((t as any).destination_city as string | null)?.trim();
-      const country = ((t as any).destination_country as string | null)?.trim();
+      theirs.set((t as any).id as string, [targetId]);
+    }
+    for (const trip of await comingTripsTold(sc, callerId, theirs, today)) {
+      if (!trip.people.includes(targetId)) continue;
+      const city = trip.city?.trim();
+      const country = trip.country?.trim();
       if (city && callerCityKeys.has(city.toLowerCase())) return `Both going to ${cityDisplayMap.get(city.toLowerCase()) ?? city}`;
       if (country && callerCountryKeys.has(country.toLowerCase())) return `Both going to ${country}`;
     }
@@ -2063,4 +2063,38 @@ function passportBlockSlots(sc: any, callerId: string | null, target: string, ne
   const pair = readPairDirections(sc, callerId, target);
   const slot = (dir: "aBlockedB" | "bBlockedA") => pair.then((p): PassportBlockSlot => (p.ok ? { count: p[dir] ? 1 : 0, error: null } : { count: null, error: { message: p.reason } }));
   return [slot("aBlockedB"), slot("bBlockedA")];
+}
+
+/** A place on a trip as it counts now: not the mere record of one that is over. */
+const isOnTrip = (row: { permissions?: unknown }): boolean => retainedAccessOf(row) !== "retained_record_only";
+
+/**
+ * Of these trips, the coming ones this reader may know of, for "Both going to …", with the people it may be said of.
+ *
+ * The trip's own page decides (openTrips). Whoever is not on the trip hears of it only while its organizer keeps it on the
+ * profile, without the city when that page keeps it back, and not of a person who does not show their coming trips. What
+ * cannot be read tells of nothing.
+ */
+async function comingTripsTold(
+  sc: any, readerId: string, peopleOfTrip: ReadonlyMap<string, string[]>, today: string,
+): Promise<Array<{ city: string | null; country: string | null; people: string[] }>> {
+  if (peopleOfTrip.size === 0) return [];
+  const [trips, silent] = await Promise.all([
+    sc.from("trips")
+      .select("id, owner_id, visibility, status, end_date, timezone, show_on_profile, show_destination_city, destination_city, destination_country")
+      .in("id", [...peopleOfTrip.keys()]).in("status", ["planning", "upcoming", "active"]).gte("end_date", today),
+    sc.from("profile_privacy_settings").select("user_id")
+      .in("user_id", [...new Set([...peopleOfTrip.values()].flat())]).eq("show_upcoming_trips", false),
+  ]);
+  if (trips.error || silent.error) return [];
+  const open = await openTrips(sc, readerId, trips.data ?? []), silentPeople = new Set((silent.data ?? []).map((r: any) => r.user_id));
+  return (trips.data ?? []).flatMap((t: any) => {
+    const opening = open.get(t.id), visitor = opening === "visitor", people = peopleOfTrip.get(t.id) ?? [];
+    if (!opening || (visitor && t.show_on_profile === false)) return [];
+    return [{
+      city: visitor && t.show_destination_city === false ? null : t.destination_city ?? null,
+      country: t.destination_country ?? null,
+      people: visitor ? people.filter((id) => !silentPeople.has(id)) : people,
+    }];
+  });
 }

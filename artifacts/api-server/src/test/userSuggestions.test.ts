@@ -45,7 +45,7 @@ function makeFakeClient(state: {
   follows:       { follower_id: string; following_id: string }[];
   profiles:      ProfileEntry[];
   blocks:        { blocker_id: string; blocked_id: string }[];
-  trips?:        { id: string; owner_id: string; end_date: string; created_at?: string; destination_city?: string | null; destination_country?: string | null }[];
+  trips?:        { id: string; owner_id: string; end_date: string; created_at?: string; destination_city?: string | null; destination_country?: string | null; status?: string; visibility?: string; show_on_profile?: boolean }[];
   trip_members?: { trip_id: string; user_id: string; role: string; status?: string }[];
   message_thread_members?: { thread_id: string; user_id: string }[];
 }) {
@@ -432,7 +432,7 @@ describe("GET /api/users/suggestions", () => {
       blocks:   [],
       trips: [
         { id: "trip-me", owner_id: ME, end_date: futureDate, created_at: new Date().toISOString(), destination_city: "Bali", destination_country: "Indonesia" },
-        { id: "trip-b",  owner_id: B,  end_date: futureDate, created_at: new Date().toISOString(), destination_city: "Bali", destination_country: "Indonesia" },
+        { id: "trip-b",  owner_id: B,  end_date: futureDate, created_at: new Date().toISOString(), destination_city: "Bali", destination_country: "Indonesia", status: "upcoming", visibility: "public", show_on_profile: true },
       ],
       trip_members: [
         { trip_id: "trip-me", user_id: ME, role: "owner", status: "accepted" },
@@ -456,7 +456,7 @@ describe("GET /api/users/suggestions", () => {
       blocks:   [],
       trips: [
         { id: "trip-me", owner_id: ME, end_date: futureDate, created_at: new Date().toISOString(), destination_city: "Bali", destination_country: "Indonesia" },
-        { id: "trip-b",  owner_id: B,  end_date: futureDate, created_at: new Date().toISOString(), destination_city: "Bali", destination_country: "Indonesia" },
+        { id: "trip-b",  owner_id: B,  end_date: futureDate, created_at: new Date().toISOString(), destination_city: "Bali", destination_country: "Indonesia", status: "upcoming", visibility: "public", show_on_profile: true },
       ],
       trip_members: [
         { trip_id: "trip-me", user_id: ME, role: "owner", status: "accepted" },
