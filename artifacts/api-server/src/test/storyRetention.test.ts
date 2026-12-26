@@ -112,7 +112,10 @@ function matches(row: Row, filters: Array<[string, string, any]>): boolean {
     const v = row[col];
     switch (op) {
       case "eq": return v === val;
+      case "neq": return v !== val;
       case "in": return (val as any[]).includes(v);
+      // No row of this file has a list or a text to look into: fileUses.test.ts asks those questions.
+      case "ov": case "ilike": return false;
       case "isNull": return v === null || v === undefined;
       case "notNull": return v !== null && v !== undefined;
       case "lt": return v !== null && v !== undefined && String(v) < String(val);
@@ -239,6 +242,9 @@ function makeClient(db: FakeDb): any {
       },
       eq(c: string, v: any) { filters.push([c, "eq", v]); return builder; },
       in(c: string, v: any[]) { filters.push([c, "in", v]); return builder; },
+      neq(c: string, v: any) { filters.push([c, "neq", v]); return builder; },
+      overlaps(c: string, v: any) { filters.push([c, "ov", v]); return builder; },
+      ilike(c: string, v: any) { filters.push([c, "ilike", v]); return builder; },
       is(c: string, v: any) { filters.push([c, v === null ? "isNull" : "eq", v]); return builder; },
       not(c: string, op: string, v: any) {
         if (op === "is" && v === null) filters.push([c, "notNull", null]);
@@ -806,6 +812,11 @@ describe("the reference guard", () => {
     assert.deepEqual(derivedStoragePaths("u/1.thumb.jpg"), []);
     assert.deepEqual(derivedStoragePaths("u/1.feed.jpg"), []);
     assert.deepEqual(derivedStoragePaths("u/1.jpg"), ["u/1.thumb.jpg", "u/1.feed.jpg"]);
+    // A video has a still picture beside it, whose name keeps the whole name of
+    // the video. The server makes none in a folder that an app could write to.
+    assert.deepEqual(derivedStoragePaths("u/1.mp4"), ["u/1.thumb.jpg", "u/1.feed.jpg", "u/1.mp4.poster.jpg"]);
+    assert.deepEqual(derivedStoragePaths("u/1.mp4.poster.jpg"), []);
+    assert.deepEqual(derivedStoragePaths("stories/u/1.mp4"), ["stories/u/1.thumb.jpg", "stories/u/1.feed.jpg"]);
     // No extension, and a dot that belongs to a directory, both give no base.
     assert.deepEqual(derivedStoragePaths("u/1"), []);
     assert.deepEqual(derivedStoragePaths("u.v/1"), []);
