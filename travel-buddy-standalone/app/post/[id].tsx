@@ -463,7 +463,7 @@ export function PostDetailContent({ id, onClose, ...playback }: { id: string; on
             reported
               ? <ReportedBanner undoAvailable={undoAvailable} onUndo={handleUndo} />
               : (
-                <Pressable accessible={false} onPress={Keyboard.dismiss}>
+                <Pressable accessible={false} onPress={Keyboard.dismiss}>{isOwnPost && post.postStatus === 'private' ? <TakenDownNote postId={post.id} /> : null}
                   <PostDetailCard post={post} commentCount={commentCount} takeover={!!onClose} onCommentCountChange={setCommentCount} {...playback} />
                 </Pressable>
               )
@@ -656,5 +656,17 @@ function HideRows({ rows, dismissWith, onHidden }: { rows: HideRow[]; dismissWit
         </React.Fragment>
       ))}
     </>
+  );
+}
+
+/** For its author only: `private` is what a moderator's decision writes, and nothing else (the server's lib/postRejection.ts). */
+function TakenDownNote({ postId }: { postId: string }) {
+  return (
+    <View style={{ gap: space.xs, marginBottom: space.md }}>
+      <Text style={{ ...t.body, color: color.ink }}>A moderator took this post down. Only you can see it.</Text>
+      <Pressable accessibilityRole="link" style={ov.row} onPress={() => router.push(`/appeals?targetType=post&targetId=${postId}` as any)}>
+        <Text style={ov.rowLabel}>Appeal this decision</Text>
+      </Pressable>
+    </View>
   );
 }

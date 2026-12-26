@@ -729,7 +729,7 @@ before(async () => {
     req.log = { info() {}, debug() {}, warn: line, error: line };
     next();
   });
-  for (const name of ["profile", "trips", "trips-expansion", "highlights", "passportStamps", "hiddenGems", "memories", "admin", "events", "og", "collections", "rentABuddy", "rentABuddySpec", "messaging", "telegraphVoice", "telegraphKinds", "adminMedia", "roamOutings", "reviews", "mediaFile"]) {
+  for (const name of ["profile", "trips", "trips-expansion", "highlights", "passportStamps", "hiddenGems", "memories", "admin", "events", "og", "collections", "rentABuddy", "rentABuddySpec", "messaging", "telegraphVoice", "telegraphKinds", "discovery", "adminMedia", "roamOutings", "reviews", "mediaFile"]) {
     app.use("/api", (await import(`../routes/${name}.js`)).default);
   }
   server = app.listen(0, "127.0.0.1");
@@ -760,7 +760,8 @@ describe("saving: a file whose path names another person is refused", () => {
   const ownPaths = [mine, `post-media/memories/${ME}/photo.jpg`, `post-media/stories/${ME}/photo.jpg`, `post-media/covers/${ME}/photo.jpg`];
   const tripRow = (over = {}) => ({ id: randomUUID(), owner_id: ME, title: "Lisbon", destination_city: "Lisbon", status: "planning", start_date: null, end_date: null, cover_url: null, visibility: "private", ...over });
 
-  interface Door { name: string; send(ref: string): Promise<{ status: number; body: any }>; stored(): unknown; untouched(): void }
+  /** `uploadsOnly`: it takes nothing from outside our storage. */
+  interface Door { name: string; send(ref: string): Promise<{ status: number; body: any }>; stored(): unknown; untouched(): void; uploadsOnly?: true }
   const doors: Door[] = [
     {
       name: "POST /trips",
@@ -864,7 +865,38 @@ describe("saving: a file whose path names another person is refused", () => {
       stored: () => buddyStored("galleryUrls"),
       untouched: () => assert.equal(w.tables.rent_buddy_profiles!.length + (w.tables.rent_buddy_applications?.length ?? 0), 0),
     },
+    {
+      name: "POST /events/drafts",
+      send: (coverUrl) => call("POST", "/events/drafts", { title: "Picnic", coverUrl }),
+      stored: () => w.tables.event_drafts?.at(-1)?.data.coverUrl,
+      untouched: () => assert.equal(w.tables.event_drafts?.length ?? 0, 0),
+    },
+    {
+      name: "PATCH /events/drafts/:draftId",
+      send: (coverUrl) => { w.tables.event_drafts = [draftRow({ title: "Picnic" })]; return call("PATCH", `/events/drafts/${w.tables.event_drafts[0]!.id}`, { title: "Dinner", coverUrl }); },
+      stored: () => w.tables.event_drafts![0]!.data.coverUrl,
+      untouched: () => assert.deepEqual(w.tables.event_drafts![0]!.data, { title: "Picnic" }),
+    },
+    {
+      name: "POST /events/:id/posts", uploadsOnly: true,
+      send: (ref) => { w.tables.events = [eventRow()]; return call("POST", `/events/${w.tables.events[0]!.id}/posts`, { body: "See you there", mediaUrls: [mine, ref] }); },
+      stored: () => w.tables.event_posts?.at(-1)?.media_urls[1],
+      untouched: () => assert.equal(w.tables.event_posts?.length ?? 0, 0),
+    },
+    {
+      name: "POST /events/:id/media", uploadsOnly: true,
+      send: (mediaUrl) => { w.tables.events = [eventRow()]; return call("POST", `/events/${w.tables.events[0]!.id}/media`, { mediaUrl }); },
+      stored: () => w.tables.event_media?.at(-1)?.media_url,
+      untouched: () => assert.equal(w.tables.event_media?.length ?? 0, 0),
+    },
+    {
+      name: "POST /discovery/community (photos)",
+      send: (ref) => call("POST", "/discovery/community", { city: "Lisbon", name: `Quiet bar ${randomUUID()}`, place_type: "hidden_gem", lat: 38.7, lng: -9.1, photos: [mine, ref] }),
+      stored: () => w.tables.discovery_places?.at(-1)?.photos[1],
+      untouched: () => assert.equal(w.tables.discovery_places?.length ?? 0, 0),
+    },
   ];
+  const draftRow = (data: Record<string, unknown>) => ({ id: randomUUID(), host_id: ME, data, last_saved_at: past() });
   const eventRow = (over = {}) => ({ id: randomUUID(), host_id: ME, title: "Picnic", state: "open", visibility: "public", cover_url: null, starts_at: soon(), ...over });
   const buddyOn = () => { flag("rent_buddy_enabled"); w.tables.rent_buddy_city_rollouts = [{ id: "c", city: "Lisbon", status: "public_mvp" }]; };
   const buddyRow = (over = {}) => ({ id: randomUUID(), user_id: ME, cover_photo_url: null, gallery_urls: [], intro_video_url: null, ...over });
@@ -906,6 +938,7 @@ describe("saving: a file whose path names another person is refused", () => {
       it("saves the caller's own file in every address form and folder", async () => {
         for (const ref of [...Object.values(spellings(mine)), ...ownPaths]) {
           const r = await door.send(ref);
+          if (door.uploadsOnly && r.status === 400) { assert.match(ref, /\?|app\.example/); assert.match(r.body.message, /app media URLs? /); continue; } // it takes the address that the upload answers, bare or public
           assert.ok(r.status === 200 || r.status === 201, `${ref}: ${r.status} ${JSON.stringify(r.body)}`);
           assert.equal(door.stored(), ref);
         }
@@ -920,6 +953,7 @@ describe("saving: a file whose path names another person is refused", () => {
       it("saves old covers and curated images as before", async () => {
         for (const [what, ref] of Object.entries(NOBODYS)) {
           const r = await door.send(ref);
+          if (door.uploadsOnly && !ref.startsWith("post-media/")) { refused(r, what); continue; }
           assert.ok(r.status === 200 || r.status === 201, `${what}: ${r.status} ${JSON.stringify(r.body)}`);
           assert.equal(door.stored(), ref);
         }
@@ -997,6 +1031,33 @@ describe("saving: a file whose path names another person is refused", () => {
       }
       const another = await call("PATCH", `/events/${row.id}`, { coverUrl: `post-media/${token === "me" ? OTHER : ME}/another.jpg` }, token);
       assert.equal(another.status, 400, "a different file of the same person");
+    }
+  });
+
+  it("a draft of an event keeps the cover that it holds already, and takes no other one that is not the host's; a cover is a text or nothing", async () => {
+    const row = draftRow({ title: "Picnic", coverUrl: theirs }), path = `/events/drafts/${row.id}`;
+    w.tables.event_drafts = [row];
+    for (const sentBack of Object.values(spellings(theirs))) {
+      assert.equal((await call("PATCH", path, { title: "Dinner", coverUrl: sentBack })).status, 200, sentBack);
+      assert.deepEqual(row.data, { title: "Dinner", coverUrl: sentBack });
+    }
+    const kept = row.data;
+    refused(await call("PATCH", path, { coverUrl: `post-media/${OTHER}/another.jpg` }), "a different file of the same person");
+    for (const coverUrl of [[theirs], { url: theirs }, 7]) for (const [method, to] of [["PATCH", path], ["POST", "/events/drafts"]] as const) refused(await call(method, to, { coverUrl }), JSON.stringify(coverUrl));
+    assert.deepEqual([row.data, w.tables.event_drafts.length], [kept, 1]);
+    for (const data of [{ title: "Brunch", coverUrl: null }, { title: "Lunch" }, { coverUrl: "" }]) {
+      assert.equal((await call("PATCH", path, data)).status, 200);
+      assert.deepEqual(row.data, data);
+    }
+    refused(await call("PATCH", path, { coverUrl: theirs }), "it is not there any more");
+  });
+
+  it("what is posted at an event, and its photos, may be the image that was generated for it", async () => {
+    const row = eventRow(), other = eventRow();
+    w.tables.events = [row, other];
+    for (const [path, body] of [["posts", (ref: string) => ({ body: "See you there", mediaUrls: [ref] })], ["media", (mediaUrl: string) => ({ mediaUrl })]] as const) {
+      assert.equal((await call("POST", `/events/${row.id}/${path}`, body(generated("event", row.id)))).status, 201, path);
+      refused(await call("POST", `/events/${other.id}/${path}`, body(generated("event", row.id))), `${path} of another event`);
     }
   });
 

@@ -329,6 +329,16 @@ export function refusedOwnRestore(res: any, adminId: string, userId: unknown): b
   return true;
 }
 
+const OWN_POST = { error: "own_post", message: "This is a post of your own. Another administrator has to decide it. Nothing was changed." };
+/** For approving, rejecting or flagging a post: true after it answered, because the administrator wrote it, or that could not be read. One that does not exist is the route's own to answer. */
+export async function refusedOwnPost(req: any, res: any, sc: any, adminId: string, postId: string): Promise<boolean> {
+  const { data, error } = await sc.from("posts").select("id, author_id").eq("id", postId).maybeSingle();
+  if (error) return undecided(req, res, adminId, "posts", error, "a post of your own");
+  if (!data || bareId(data.author_id) !== bareId(adminId)) return false;
+  res.status(403).json(OWN_POST);
+  return true;
+}
+
 /** For changing somebody's beta access, by the id of the row: true when it is the administrator's own. */
 export async function refusedOwnBetaAccess(req: any, res: any, sc: any, adminId: string, accessId: string): Promise<boolean> {
   const { data, error } = await sc.from("rent_buddy_beta_access").select("id, user_id").eq("id", accessId).maybeSingle();

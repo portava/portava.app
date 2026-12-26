@@ -33,7 +33,7 @@ import { listMemoryMediaBindings, reconcileMemoryMediaBinding, MemoryMediaBindin
 import { resolveStoragePath } from "../lib/storagePath.js";
 import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js"; import { syncPostPlace } from "../lib/places/postPlace.js"; import { notifyPostApproved } from "../services/notifications/postDecisionNotifier.js";
 import { logModerationAction, checkContentReportLink } from "../lib/moderationAudit.js"; import { UNRESOLVED_REPORT_STATUSES, exactListCount, listTotalRefusal, parseLegacyReportStatusFilter, parseListPage } from "../lib/moderationCounts.js"; import { moveLegacyReport, LEGACY_REPORT_CLOSE_READ } from "../lib/legacyReportClose.js";
-import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js"; import { BEFORE_REVIEW_COLUMNS, draftColumns, hiddenByModerator, isUnderReview, stateBeforeReview, tellAuthorPostTakenDown, UNDER_REVIEW, type PostState } from "../lib/postRejection.js";
+import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport, refusedOwnPost } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js"; import { BEFORE_REVIEW_COLUMNS, draftColumns, hiddenByModerator, isUnderReview, stateBeforeReview, tellAuthorPostTakenDown, wasTakenDownBefore, UNDER_REVIEW, type PostState } from "../lib/postRejection.js";
 
 const router = Router();
 
@@ -741,7 +741,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
   if (target === "post") {
     // "approve" says that nothing is wrong with the post, and no more: one that waited waits again,
     // and one that its author had cancelled stays cancelled (decideAboutPost, at the end of this file).
-    const decision = await decideAboutPost(sc, id, action === "approve" ? "approve" : action === "reject" ? "reject" : "flag");
+    if (await refusedOwnPost(req, res, sc, userId, id)) return; const decision = await decideAboutPost(sc, id, action === "approve" ? "approve" : action === "reject" ? "reject" : "flag");
     if (!decision.ok) {
       sendError(res, decision.code, decision.message);
       return;
@@ -766,7 +766,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
         { target: "post", target_type: "post", target_id: id, previous_post_status: decision.was, ...link.metadata },
       );
       if (!audit.ok) { sendError(res, "db_error", `Audit write failed: ${audit.error}`, { exposeDetail: true }); return; }
-      auditOutcome = "recorded"; if (action === "reject") authorTold = await tellAuthorPostTakenDown(sc, { id, authorId: ownerId }, reason, req.log); else if (action === "approve" && decision.was !== decision.is && ownerId !== userId) await notifyPostApproved(sc, { id, authorId: ownerId }, decision.is, req.log);
+      auditOutcome = "recorded"; if (action === "reject" && (decision.was !== decision.is || !(await wasTakenDownBefore(sc, id, ownerId)))) authorTold = await tellAuthorPostTakenDown(sc, { id, authorId: ownerId }, reason, req.log); else if (action === "approve" && decision.was !== decision.is) await notifyPostApproved(sc, { id, authorId: ownerId }, decision.is, req.log);
     }
 
   } else if (target === "post_media" && action === "delete") {
@@ -1076,7 +1076,7 @@ router.get("/admin/media/posts-in-review", asyncHandler(async (req, res) => {
   const { data, error, count } = await sc
     .from("posts")
     .select("id, author_id, content, visibility, created_at", { count: "exact" })
-    .eq("status", "active").eq("post_status", "pending_safety_review")
+    .eq("status", "active").eq("post_status", "pending_safety_review").neq("author_id", admin.userId) // a colleague decides about their own
     .order("created_at", { ascending: true })
     .range(offset, offset + limit - 1);
   if (error) { sendError(res, "db_error", error.message); return; }

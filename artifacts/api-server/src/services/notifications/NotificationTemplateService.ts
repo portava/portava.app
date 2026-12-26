@@ -1413,7 +1413,7 @@ for (const notice of [
 // A moderator approved a post (postDecisionNotifier.ts). Filed under `pulse`, not `admin`: quiet hours and a switched-off push hold. Appended to preserve all existing template indexes.
 const POST_NOW: Record<string, string> = {
   published: 'is out now.', pending_location_exit: 'goes out once you have left the place.', pending_delay: 'goes out at its time.',
-  draft: 'is your draft again.', canceled: 'stays cancelled. You can post it again.',
+  approved: 'was approved.', draft: 'is your draft again.', canceled: 'stays cancelled. You can post it again.',
 };
 for (const approval of [
   tpl({

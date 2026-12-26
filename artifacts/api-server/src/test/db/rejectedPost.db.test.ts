@@ -130,7 +130,8 @@ describe("a post that a moderator rejects", { skip: PRESSED_SKIP_REASON }, () =>
     const told = inbox.body.notifications.filter((n: any) => n.metadata?.postId === id);
     assert.equal(told.length, 1, JSON.stringify(inbox.body));
     assert.match(told[0].body, /somebody else's address/);
-    assert.equal(told[0].actionUrl, `/post/${id}`);
+    assert.equal(told[0].actionUrl, `/appeals?targetType=post&targetId=${id}`);
+    assert.ok(told[0].body.startsWith(`A moderator removed your post “synthetic ${id}”. `), told[0].body);
     assert.equal(JSON.stringify(told).includes(moderator.id), false);
     assert.equal((await call(author, "GET", `/posts/${id}`)).body.post_status, "private");
 
@@ -141,7 +142,49 @@ describe("a post that a moderator rejects", { skip: PRESSED_SKIP_REASON }, () =>
     const unexplained = await post();
     assert.equal((await moderate(unexplained, { action: "reject", target: "post" })).status, 200);
     assert.deepEqual((await db.query(`SELECT user_id, body, actor_id FROM notifications WHERE metadata->>'postId'='${unexplained}'`)),
-      [{ user_id: author.id, body: "A moderator removed your post. No reason was given.", actor_id: null }]);
+      [{ user_id: author.id, body: `A moderator removed your post “synthetic ${unexplained}”. No reason was given.`, actor_id: null }]);
+  });
+
+  it("taken down twice, its author is told once; and once more if the first time could not be recorded", async () => {
+    const [twice, hidden, unrecorded] = [await post(), await post(), await post()];
+    const reject = (id: string) => moderate(id, { action: "reject", target: "post", reason: REASON });
+    assert.deepEqual([(await reject(twice)).body.notified, (await reject(twice)).body.notified], [true, undefined]);
+    assert.deepEqual([(await hide(hidden)).body.notified, (await reject(hidden)).body.notified], [true, undefined]);
+    await db.exec(`ALTER TABLE moderation_actions ADD CONSTRAINT synthetic_no_record CHECK (action_type <> 'content_removed') NOT VALID`);
+    try { assert.equal((await reject(unrecorded)).status, 500); } finally { await db.exec("ALTER TABLE moderation_actions DROP CONSTRAINT synthetic_no_record"); }
+    assert.deepEqual([(await stored(unrecorded)).post_status, (await inbox(unrecorded)).length], ["private", 0]);
+    assert.equal((await reject(unrecorded)).body.notified, true);
+    for (const id of [twice, hidden, unrecorded]) assert.equal((await inbox(id)).length, 1);
+  });
+
+  it("deleted by its author, from either page, it is not hidden from a report, and nobody is told", async () => {
+    for (const path of ["/posts/", "/media/"]) {
+      const id = await post();
+      assert.ok((await call(author, "DELETE", path + id)).status < 300, path);
+      const left = await stored(id), answer = await hide(id);
+      assert.deepEqual([left.status, left.deleted_at !== null, answer.status, answer.body.error], ["deleted", true, 409, "conflict"], path);
+      assert.deepEqual([await stored(id), await audits(id), await inbox(id)], [left, [], []], path);
+    }
+  });
+
+  it("deleted by its author on the media page, it stays deleted: there is nothing to remove, and an appeal does not bring it back", async () => {
+    const id = await post(), report = randomUUID(), appealed = await post();
+    await db.exec(`INSERT INTO moderation_reports(id,reporter_id,subject_type,subject_id,subject_user_id,category) VALUES ('${report}','${stranger.id}','post','${id}','${author.id}','spam')`);
+    const path = `/admin/moderation/reports/${report}/content/post/${id}/removal`, before = await call(moderator, "GET", path);
+    assert.equal(before.status, 200, JSON.stringify(before.body));
+    assert.equal((await call(author, "DELETE", `/media/${id}`)).status, 200);
+    const left = await stored(id), now = await call(moderator, "GET", path); // asked for again: the tokens of before are refused after any change
+    assert.deepEqual([now.status, now.body.contentToken], [409, undefined], JSON.stringify(now.body));
+    const confirm = { reason: REASON, expected_content_token: before.body.contentToken, expected_report_token: before.body.reportToken };
+    assert.equal((await call(moderator, "POST", path, confirm, { "idempotency-key": randomUUID() })).status, 409);
+    assert.deepEqual([await stored(id), await audits(id)], [left, []]);
+
+    await moderate(appealed, { action: "reject", target: "post", reason: REASON });
+    const filed = await call(author, "POST", "/appeals", { targetType: "post", targetId: appealed, reason: "Synthetic appeal text." });
+    assert.equal(filed.status, 201, JSON.stringify(filed.body));
+    assert.equal((await call(author, "DELETE", `/media/${appealed}`)).status, 200);
+    for (const state of ["under_review", "approved"]) assert.equal((await call(moderator, "PATCH", `/appeals/${filed.body.id}`, { state })).status, 200);
+    assert.deepEqual([(await stored(appealed)).status, await whereSeen(appealed)], ["deleted", HIDDEN_FROM_ALL]);
   });
 
   it("is audited with the state that it replaced and linked to its report, and the report stays open", async () => {
@@ -259,12 +302,12 @@ describe("a post that a moderator rejects", { skip: PRESSED_SKIP_REASON }, () =>
     const again = await hide(id); // a second report about the same post
     assert.deepEqual([again.status, again.body.contentHidden, again.body.notified], [200, true, undefined]);
     const told = await inbox(id);
-    assert.deepEqual(told.map((n) => [n.title, n.body, n.actionUrl]), [["Your post was removed", `A moderator removed your post. Reason: ${REASON}`, `/post/${id}`]]);
+    assert.deepEqual(told.map((n) => [n.title, n.body, n.actionUrl]), [["Your post was removed", `A moderator removed your post “synthetic ${id}”. Reason: ${REASON}`, `/appeals?targetType=post&targetId=${id}`]]);
     for (const somebody of [moderator, stranger]) assert.equal(JSON.stringify(told).includes(somebody.id), false);
 
     // The audit's stand-in for a missing reason is not passed on as if somebody had written it.
     assert.equal((await call(moderator, "POST", `/admin/reports/${await reported(unexplained)}/hide-content`, {})).status, 200);
-    assert.deepEqual((await inbox(unexplained)).map((n) => n.body), ["A moderator removed your post. No reason was given."]);
+    assert.deepEqual((await inbox(unexplained)).map((n) => n.body), [`A moderator removed your post “synthetic ${unexplained}”. No reason was given.`]);
   });
 
   it("removed from a report: its author is told which post and why, once, and is led to the appeal", async () => {
@@ -276,7 +319,7 @@ describe("a post that a moderator rejects", { skip: PRESSED_SKIP_REASON }, () =>
     assert.deepEqual(told.map((n) => n.body), [`A moderator removed your post “${Array.from(LONG).slice(0, 80).join("").trimEnd()}…”. Reason: ${REASON}`]);
     assert.equal(told[0].actionUrl, `/appeals?targetType=post&targetId=${id}`);
     for (const somebody of [moderator, stranger]) assert.equal(JSON.stringify(told).includes(somebody.id), false);
-    assert.equal((await call(author, "GET", `/posts/${id}`)).status, 404, "which is why the notice names it and does not lead there");
+    assert.equal((await call(author, "GET", `/posts/${id}`)).status, 404, "which is why the notice names it");
 
     await remove(silent);
     assert.match((await inbox(silent))[0].body, /^A moderator removed your post of 3 December 2026\. Reason: /);

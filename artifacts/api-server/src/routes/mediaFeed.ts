@@ -2827,7 +2827,7 @@ router.delete("/media/:id", asyncHandler(async (req, res) => {
 
   if (postRow) {
     if ((postRow as any).author_id !== user.id) { sendError(res, "not_found", "Media item not found"); return; } // census-media §28.13: a stranger gets what a missing id gets (was: sendError(res, "forbidden", "Only the owner can delete this post"); return; })
-    const { error } = await sc.from("posts").update({ status: "deleted" }).eq("id", id);
+    const { error } = await sc.from("posts").update({ status: "deleted", deleted_at: new Date().toISOString(), updated_by: user.id }).eq("id", id);
     if (error) { req.log.error({ err: error }, "post delete failed"); sendError(res, "db_error", error.message); return; } await syncPostPlace(sc, id); // the place only this post had added goes with it
     res.json({ ok: true, mediaId: id, deleted: true });
     return;

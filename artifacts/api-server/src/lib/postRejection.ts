@@ -90,6 +90,15 @@ export async function decisionsAboutPost(sc: any, id: string, authorId: string):
   return error || !Array.isArray(data) ? null : data;
 }
 
+/**
+ * Whether the decision before the newest one took the post down too: then its author
+ * knows. A post has a line for each of its files in some lists, and is rejected from
+ * each. False when that cannot be read: told twice is better than never.
+ */
+export async function wasTakenDownBefore(sc: any, id: string, authorId: string): Promise<boolean> {
+  return (await decisionsAboutPost(sc, id, authorId))?.[1]?.action_type === "content_removed";
+}
+
 /** The audited removal (4004) records itself with this command. Approving a post does not undo it, an appeal does. */
 export const isAuditedRemoval = (one: PostDecision): boolean => one.metadata?.command === "REMOVE_REPORTED_CONTENT_V1";
 
@@ -111,7 +120,7 @@ export async function hiddenByModerator(sc: any, post: { id: string; author_id: 
   return decisions === null ? "unreadable" : hiddenByDecision(decisions);
 }
 
-/** The start of the post, or its date: an author who cannot open it any more has to know which one is meant. */
+/** The start of the post, or its date: its author has to know which one is meant. */
 async function whichPost(db: SupabaseClient, postId: string): Promise<string> {
   const { data } = await db.from("posts").select("content, created_at").eq("id", postId).maybeSingle();
   const text = Array.from(String(data?.content ?? "").replace(/\s+/g, " ").trim()), at = new Date(String(data?.created_at ?? ""));
@@ -120,14 +129,13 @@ async function whichPost(db: SupabaseClient, postId: string): Promise<string> {
 }
 
 /**
- * Tells the author, in their inbox, that a moderator took their post down, and
- * the reason as the moderator wrote it. Not which moderator, and not who
- * reported it: the inbox answers the sender's id, so none is stored.
+ * Tells the author, in their inbox, that a moderator took their post down, which
+ * one it was, and the reason as the moderator wrote it. It leads to the appeal.
+ * Not which moderator, and not who reported it: the inbox answers the sender's
+ * id, so none is stored.
  *
- * `removal` is the audit entry of the audited removal. The author cannot open
- * that post any more, so the notice says which one it was and leads to the
- * appeal. The entry's id is also the notice's: a removal that is confirmed
- * again after a lost answer is told once.
+ * `removal` is the audit entry of the audited removal. Its id is also the
+ * notice's: a removal that is confirmed again after a lost answer is told once.
  *
  * False: it was not stored. What the moderator did stands either way. Never throws.
  */
@@ -142,8 +150,8 @@ export async function tellAuthorPostTakenDown(
       ...(removal ? { idempotentId: removal } : {}),
       userId: post.authorId, eventType: "admin.moderation_action", sourceType: "post", sourceId: post.id,
       title: "Your post was removed",
-      body: `A moderator removed ${removal ? await whichPost(db, post.id) : "your post"}. ${why ? `Reason: ${why}` : "No reason was given."}`,
-      actionUrl: removal ? `/appeals?targetType=post&targetId=${post.id}` : `/post/${post.id}`, metadata: { postId: post.id, reason: why },
+      body: `A moderator removed ${await whichPost(db, post.id)}. ${why ? `Reason: ${why}` : "No reason was given."}`,
+      actionUrl: `/appeals?targetType=post&targetId=${post.id}`, metadata: { postId: post.id, reason: why },
       dedupNotBefore: new Date().toISOString(), // each decision has its own reason: an earlier notice about this post is no duplicate
     });
     if (refusal) log?.error({ refusal, postId: post.id }, "post taken down, but its author was NOT told");

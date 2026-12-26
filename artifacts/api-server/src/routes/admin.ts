@@ -2400,7 +2400,7 @@ router.post("/admin/reports/:id/hide-content", async (req, res) => {
     ? (req.body as any).reason.slice(0, 500)
     : "Content hidden by admin";
 
-  const now = new Date().toISOString(); const { data: post, error: unread } = target_type === "post" ? await sc.from("posts").select("post_status, visibility, postcard_draft_state, postcard_requested_visibility").eq("id", target_id).maybeSingle() : { data: null, error: null }; if (unread) { sendError(res, "db_error", unread.message); return; } if (post?.postcard_draft_state === "cancelled") { sendError(res, "conflict", "The author has discarded this postcard, so there is nothing to hide."); return; }
+  const now = new Date().toISOString(); const { data: post, error: unread } = target_type === "post" ? await sc.from("posts").select("status, deleted_at, post_status, visibility, postcard_draft_state, postcard_requested_visibility").eq("id", target_id).maybeSingle() : { data: null, error: null }; if (unread) { sendError(res, "db_error", unread.message); return; } if (post?.postcard_draft_state === "cancelled") { sendError(res, "conflict", "The author has discarded this postcard, so there is nothing to hide."); return; } if (post?.deleted_at || post?.status === "deleted") { sendError(res, "conflict", "This post has been deleted, so there is nothing to hide."); return; }
 
   // Audit against the content OWNER (fail-closed). This used to carry its own
   // owner-resolution block covering only post/trip/event, and fell back to

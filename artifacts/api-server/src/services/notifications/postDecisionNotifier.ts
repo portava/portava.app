@@ -19,14 +19,19 @@ import { socialPreview } from "./socialActivityNotifier.js";
 
 type Log = { warn?: (o: object, m: string) => void } | undefined;
 
-/** Returns true when a notification row was written. `is`: the state that the approval gave the post back. */
+/**
+ * Returns true when a notification row was written. `is`: the state that the approval gave
+ * the post back. Whether it is "out" depends on its author too: one that they archived, or
+ * keep to themselves, "was approved", and no more is said. So is one that cannot be read.
+ */
 export async function notifyPostApproved(sc: SupabaseClient, post: { id: string; authorId: string }, is: PostState, log?: Log): Promise<boolean> {
   try {
-    const { data } = await sc.from("posts").select("content").eq("id", post.id).maybeSingle();
-    const preview = socialPreview((data as { content?: string | null } | null)?.content);
+    const { data } = await sc.from("posts").select("content, visibility, status").eq("id", post.id).maybeSingle();
+    const row0 = data as { content?: string | null; visibility?: string; status?: string } | null, preview = socialPreview(row0?.content);
+    const state = (row0 && row0.status !== "active") || (is === "published" && (!row0 || row0.visibility === "private")) ? "approved" : is;
     const row = await new NotificationService(sc).create({
       userId: post.authorId, eventType: "pulse.post_approved", sourceType: "post", sourceId: post.id,
-      params: { postId: post.id, state: is, ...(preview ? { preview } : {}) },
+      params: { postId: post.id, state, ...(preview ? { preview } : {}) },
       dedupNotBefore: new Date().toISOString(), // each approval changed something: the one before, minutes ago, does not stand for it
     });
     if (!row) return false;

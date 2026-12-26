@@ -2097,7 +2097,7 @@ router.post("/events/drafts", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const data = req.body ?? {};
+  const data = req.body ?? {}; if (draftCoverRefused(data.coverUrl, user.id)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
 
   const { data: draft, error } = await sc.from("event_drafts").insert({
     host_id:       user.id,
@@ -2150,9 +2150,9 @@ router.patch("/events/drafts/:draftId", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: existing, error: draftErr } = await sc.from("event_drafts").select("host_id").eq("id", draftId).maybeSingle(); if (draftErr) throw new EventAccessUnavailableError("event_drafts", draftErr); // wave 5 (event reads): was 404
+  const { data: existing, error: draftErr } = await sc.from("event_drafts").select("host_id, data").eq("id", draftId).maybeSingle(); if (draftErr) throw new EventAccessUnavailableError("event_drafts", draftErr); // wave 5 (event reads): was 404
   if (!existing) { sendError(res, "not_found", "Draft not found"); return; }
-  if ((existing as any).host_id !== user.id) { sendError(res, "forbidden", "Not your draft"); return; }
+  if ((existing as any).host_id !== user.id) { sendError(res, "forbidden", "Not your draft"); return; } if (draftCoverRefused(req.body?.coverUrl, user.id, (existing as any).data?.coverUrl)) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
 
   const { data: updated, error } = await sc.from("event_drafts")
     .update({ data: req.body ?? {}, last_saved_at: new Date().toISOString() })
@@ -6153,7 +6153,7 @@ router.post("/events/:id/posts", async (req, res) => {
     mediaUrls: z.array(z.string().min(1).max(2048).refine((u) => Boolean(appStorageUrlInfo(u)), "mediaUrls must be uploaded app media URLs (use /api/media/upload first)")).max(10).default([]), // same storage-ref check as POST /events/:id/media (TM-create); z.url() ran first and refused the bare post-media/<path> the upload returns, so no photo could ever be attached
     pinned:    z.boolean().default(false),
   }).safeParse(req.body);
-  if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; } { const refusal = postMediaHoldRefusal(await postMediaModerationHold(sc, parsed.data.mediaUrls)); if (refusal) { sendError(res, refusal.code, refusal.message); return; } } // census-media MD269 (a), lead ruling D-82: an event post is refused, and nothing written, while the moderation stage holds any of its media
+  if (!parsed.success) { sendError(res, "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid body"); return; } if (parsed.data.mediaUrls.some((url) => namesAnotherPersonsFile(url, user.id, null, { type: "event", id }))) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; } { const refusal = postMediaHoldRefusal(await postMediaModerationHold(sc, parsed.data.mediaUrls)); if (refusal) { sendError(res, refusal.code, refusal.message); return; } } // census-media MD269 (a), lead ruling D-82: an event post is refused, and nothing written, while the moderation stage holds any of its media
 
   const { data: post, error } = await sc.from("event_posts").insert({
     event_id:   id,
@@ -6251,7 +6251,7 @@ router.post("/events/:id/media", async (req, res) => {
   if (!appStorageUrlInfo(parsed.data.mediaUrl)) {
     sendError(res, "invalid_payload", "mediaUrl must be an uploaded app media URL (use /api/media/upload first)");
     return;
-  }
+  } if (namesAnotherPersonsFile(parsed.data.mediaUrl, user.id, null, { type: "event", id })) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
 
   const { data: item, error } = await sc.from("event_media").insert({
     event_id:    id,
@@ -8277,3 +8277,9 @@ async function recordPlaceChange(req: import("express").Request, sc: any, eventI
   req.log?.error({ eventId, action }, "the activity log misses a change of a place at an event: an appeal about it will not show who made it");
 }
 import type { PlaceAction } from "../services/appeals/eventPlace.js";
+
+/** The cover a draft may name: the host's own upload, an outside image, or what the draft holds already. The rest of a draft is kept as it is sent. */
+function draftCoverRefused(cover: unknown, host: string, stored?: unknown): boolean {
+  if (cover === undefined || cover === null) return false;
+  return typeof cover !== "string" || namesAnotherPersonsFile(cover, host, typeof stored === "string" ? stored : null);
+}

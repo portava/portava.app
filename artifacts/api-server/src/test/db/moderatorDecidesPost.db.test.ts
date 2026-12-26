@@ -648,7 +648,10 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
 
   it("the author is told that a review ended well, once, and what becomes of the post", async () => {
     const news = async (id: string) => (await db.query<{ body: string; action_url: string }>(`SELECT body, action_url FROM public.notifications WHERE user_id = ${lit(author.id)} AND source_id = ${lit(id)} AND event_type = 'pulse.post_approved' ORDER BY created_at`)).map((n) => [n.body.replace(/^“.*” /, ""), n.action_url]);
+    const alone = await posted({ visibility: "private", locationPrivacyMode: "none" }), archived = await posted();
+    assert.equal((await ask(author, "POST", `/posts/${archived}/archive`)).status, 200);
     const cases: Array<[string, string, string]> = [
+      [alone, "was approved.", "/post/"], [archived, "was approved.", "/post/"], // nobody else sees either of them
       [await posted(), "is out now.", "/post/"], [await waiting(), "goes out once you have left the place.", "/pending-posts"], [await draft(), "is your draft again.", "/post/"],
     ];
     for (const [id, text, link] of cases) {
@@ -920,6 +923,29 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
       assert.deepEqual([status, body.error], [409, "conflict"], action);
     }
     assert.deepEqual([await row(id), await records(id)], [{ post_status: "published", status: "deleted", deleted: true }, []]);
+  });
+
+  it("a moderator does not decide about a post of their own, whoever put it under review; a colleague does", async () => {
+    const colleague = stranger, asOwn = author; // this once, the author is a moderator too
+    await db.exec(`UPDATE public.profiles SET role = 'admin' WHERE id IN (${lit(colleague.id)}, ${lit(asOwn.id)})`);
+    try {
+      const decides = (who: PressedUser, id: string, action: Action) => ask(who, "POST", `/admin/media/${id}/moderate`, { target: "post", action, reason: "synthetic" });
+      const listed = async (who: PressedUser) => { const { items, pagination } = (await ask(who, "GET", "/admin/media/posts-in-review")).body; return [items.map((p: any) => p.id), pagination.total]; };
+      const out = await posted(), held = await posted(), rejected = await posted();
+      await set(held, "post_status = 'pending_safety_review'"); // as the server holds one
+      await decided(rejected, "reject");
+      for (const [id, was] of [[out, "published"], [held, "pending_safety_review"], [rejected, "private"]] as const) {
+        const before = await records(id);
+        for (const action of ["approve", "reject", "flag"] as const) {
+          const { status, body } = await decides(asOwn, id, action);
+          assert.deepEqual([status, body.error], [403, "own_post"], `${was}: ${action}`);
+        }
+        assert.deepEqual([await state(id), await records(id)], [was, before]);
+      }
+      assert.deepEqual([await listed(asOwn), await listed(colleague)], [[[], 0], [[held], 1]]);
+      for (const id of [held, rejected]) assert.equal((await decides(colleague, id, "approve")).status, 200);
+      assert.deepEqual([await state(held), await state(rejected)], ["published", "published"]);
+    } finally { await db.exec(`UPDATE public.profiles SET role = 'user' WHERE id IN (${lit(colleague.id)}, ${lit(asOwn.id)})`); }
   });
 
   // ── what still has to be decided ────────────────────────────────────────────

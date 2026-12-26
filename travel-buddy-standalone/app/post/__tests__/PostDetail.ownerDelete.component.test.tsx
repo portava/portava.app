@@ -294,3 +294,16 @@ it('another author: does not expose image understanding consent', async () => {
   await fireEvent.press(await screen.findByLabelText('More options'));
   expect(screen.queryByTestId('overflow-image-understanding')).toBeNull();
 });
+
+it("tells its author that a moderator took the post down, and leads to the appeal; nobody else reads that", async () => {
+  const line = 'A moderator took this post down. Only you can see it.', somebody = { ...OWN_POST, authorId: 'user-2', author: { ...OWN_POST.author, id: 'user-2' } };
+  for (const [post, says] of [[OWN_POST, false], [{ ...OWN_POST, postStatus: 'pending_delay' }, false], [{ ...somebody, postStatus: 'private' }, false], [{ ...OWN_POST, postStatus: 'private' }, true]] as const) {
+    mockGetPostById.mockResolvedValue({ ok: true, data: post });
+    const view = await render(<PostDetail />);
+    await screen.findByLabelText('More options');
+    expect(!!screen.queryByText(line)).toBe(says);
+    if (!says) await view.unmount();
+  }
+  await fireEvent.press(screen.getByRole('link', { name: 'Appeal this decision' }));
+  expect(router.push).toHaveBeenCalledWith('/appeals?targetType=post&targetId=post-abc');
+});

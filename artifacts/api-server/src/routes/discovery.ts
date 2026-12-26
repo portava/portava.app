@@ -3251,7 +3251,7 @@ router.post("/discovery/community", async (req, res) => {
   }
 
   const cityTrim = (city as string).trim();
-  const nameTrim = (name as string).trim();
+  const nameTrim = (name as string).trim(); if (Array.isArray(photos) && photos.some((photo) => typeof photo === "string" && namesAnotherPersonsFile(photo, auth.user.id))) { sendError(res, "invalid_payload", OTHER_PERSONS_FILE_REFUSAL); return; }
 
   // ── Duplicate check ──────────────────────────────────────────────────────────
   // Reject if an active place with the same city + name already exists (case-insensitive).
@@ -4713,3 +4713,4 @@ function keepChosenPlaces<T extends { id: string }>(userId: string | null, place
     return { kind: "place", title: name, labels: [category, type, (tags ?? []).filter((tag) => !isInternalTag(tag))] };
   }, { authorsOf: (some) => placeSubmitters(sc!, some) });
 }
+import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";

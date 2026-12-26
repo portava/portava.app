@@ -22,8 +22,8 @@ const SAYS: Partial<Record<PostState, [string, string]>> = {
 };
 const clock = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 let pushed: { title: string; body: string }[] = [];
-const phone = (preferences: object = {}, content: string | null = "paper lantern drift") => makeFakeClient({
-  posts: [{ id: POST, author_id: AUTHOR, content }],
+const phone = (preferences: object = {}, content: string | null = "paper lantern drift", post: object = {}) => makeFakeClient({
+  posts: [{ id: POST, author_id: AUTHOR, content, visibility: "public", status: "active", ...post }],
   feature_flags: [{ flag: "push_notifications_enabled", enabled: true }],
   profiles: [{ id: AUTHOR, handle: "sam_1a2b", username: "sam", expo_push_token: "ExponentPushToken[synthetic]" }],
   notification_devices: [], notifications: [], notification_delivery_attempts: [], notification_category_preferences: [],
@@ -55,6 +55,20 @@ describe("the approval of a post on its author's phone", () => {
       }
     });
   }
+
+  it("nobody is told that a post is out which others do not see: private, archived, or not to be read", async () => {
+    const APPROVED = ["“paper lantern drift” was approved.", `/post/${POST}`];
+    for (const [post, is, expected] of [
+      [{ visibility: "private" }, "published", APPROVED], [{ status: "hidden" }, "published", APPROVED], [{ status: "hidden" }, "pending_delay", APPROVED],
+      [{ id: "another" }, "published", ["Your post was approved.", `/post/${POST}`]],
+      [{ visibility: "trip_only" }, "published", ["“paper lantern drift” is out now.", `/post/${POST}`]], [{ visibility: "private" }, "draft", ["“paper lantern drift” is your draft again.", `/post/${POST}`]],
+    ] as [object, PostState, string[]][]) {
+      const sc = phone({}, "paper lantern drift", post);
+      await tell(sc, is);
+      const { body, action_url } = sc._store.notifications[0];
+      assert.deepEqual([body, action_url], expected, JSON.stringify([post, is]));
+    }
+  });
 
   it("a long post is named by its beginning, and one without words is not", async () => {
     const wordless = phone({}, null);

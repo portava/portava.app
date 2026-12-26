@@ -33,7 +33,7 @@ const EVENT = "e0000000-0000-4000-8000-0000000000e1";
 const POST = "b0000000-0000-4000-8000-0000000000b1";
 const HELD_PATH = `${ADMIN}/held.jpg`;
 const CLEAR_PATH = `${ADMIN}/clear.jpg`;
-const url = (path: string) => `${SUPABASE}/storage/v1/object/public/post-media/${path}`;
+const ofHost = (ref: string) => ref.replace(ADMIN, HOST); const url = (path: string) => `${SUPABASE}/storage/v1/object/public/post-media/${path}`;
 
 type Row = Record<string, any>;
 
@@ -42,8 +42,8 @@ function fakeClient(opts: { stageOn: boolean; assetsFail?: boolean }) {
   const tables: Record<string, Row[]> = {
     feature_flags: opts.stageOn ? [{ flag: MEDIA_MODERATION_STAGE_FLAG, enabled: true }] : [],
     media_assets: [
-      { storage_bucket: "post-media", storage_path: HELD_PATH, moderation_status: "limited" },
-      { storage_bucket: "post-media", storage_path: CLEAR_PATH, moderation_status: "active" },
+      ...[HELD_PATH, ofHost(HELD_PATH)].map((storage_path) => ({ storage_bucket: "post-media", storage_path, moderation_status: "limited" })),
+      ...[CLEAR_PATH, ofHost(CLEAR_PATH)].map((storage_path) => ({ storage_bucket: "post-media", storage_path, moderation_status: "active" })),
     ],
     events: [{ id: EVENT, host_id: HOST, state: "open", attendee_comments_enabled: true }],
     event_roles: [],
@@ -137,7 +137,7 @@ const wrote = (c: any, table: string) => c.writes.filter((w: any) => w.table ===
 
 describe("A. POST /events/:id/posts", () => {
   const post = (c: any, mediaUrls: string[]) => serve(eventsRouter, c).then(async (s) => {
-    try { return await send(s.base, "POST", `/api/events/${EVENT}/posts`, "tok-host", { body: "see you there", mediaUrls }); } finally { s.close(); }
+    try { return await send(s.base, "POST", `/api/events/${EVENT}/posts`, "tok-host", { body: "see you there", mediaUrls: mediaUrls.map(ofHost) }); } finally { s.close(); }
   });
 
   it("stage ON + held media ⇒ 409 and no event_posts row", async () => {
@@ -247,7 +247,7 @@ describe("B. /admin/portava/posts", () => {
 describe("C. verifier M3 D82-1 — a data: URI is refused on the event and admin doors (400, nothing written)", () => {
   const DATA_URI = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
   const eventPost = (c: any, mediaUrls: string[]) => serve(eventsRouter, c).then(async (s) => {
-    try { return await send(s.base, "POST", `/api/events/${EVENT}/posts`, "tok-host", { body: "see you there", mediaUrls }); } finally { s.close(); }
+    try { return await send(s.base, "POST", `/api/events/${EVENT}/posts`, "tok-host", { body: "see you there", mediaUrls: mediaUrls.map(ofHost) }); } finally { s.close(); }
   });
   const adminCreate = (c: any, mediaUrls: string[]) => serve(adminPortavaPostsRouter, c).then(async (s) => {
     try { return await send(s.base, "POST", "/api/admin/portava/posts", "tok-admin", { content: "official", mediaUrls }); } finally { s.close(); }
@@ -281,7 +281,7 @@ describe("C. verifier M3 D82-1 — a data: URI is refused on the event and admin
 // route takes app storage only, never an arbitrary https URL.
 describe("A2. POST /events/:id/posts — the upload's own bare ref", () => {
   const post = (c: any, mediaUrls: string[]) => serve(eventsRouter, c).then(async (s) => {
-    try { return await send(s.base, "POST", `/api/events/${EVENT}/posts`, "tok-host", { body: "see you there", mediaUrls }); } finally { s.close(); }
+    try { return await send(s.base, "POST", `/api/events/${EVENT}/posts`, "tok-host", { body: "see you there", mediaUrls: mediaUrls.map(ofHost) }); } finally { s.close(); }
   });
 
   it("stage OFF: post-media/<path> is accepted and stored as sent", async () => {
@@ -289,7 +289,7 @@ describe("A2. POST /events/:id/posts — the upload's own bare ref", () => {
     const r = await post(c, [`post-media/${CLEAR_PATH}`]);
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal(wrote(c, "event_posts"), 1);
-    assert.deepEqual(c.writes.find((w: any) => w.table === "event_posts").row.media_urls, [`post-media/${CLEAR_PATH}`]);
+    assert.deepEqual(c.writes.find((w: any) => w.table === "event_posts").row.media_urls, [ofHost(`post-media/${CLEAR_PATH}`)]);
   });
 
   it("stage ON: the hold still bites on the bare form (accepting it opened no bypass)", async () => {
