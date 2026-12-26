@@ -284,23 +284,23 @@ async function ownerDeletedThisStory(
     const { data, error } = await sc
       .from("stories")
       .select("owner_id, state, expires_at, deleted_at, saved_to_highlight_id")
-      .in("media_url", urlForms).eq("owner_id", viewerId) // another person's row is no match
-      .limit(1);
+      // Someone else's story row pointing at this object does not get to revoke
+      // the object owner's access to their own bytes — the same attribution rule
+      // branch 3d applies in the other direction.
+      .in("media_url", urlForms).eq("owner_id", viewerId)
+      .order("expires_at", { ascending: false }).limit(STORY_ROW_CAP);
     if (error) {
       noteLookupFailure("owner deleted-story", error, { bucket, path });
       return true; // cannot establish the state → deny, per the docblock
     }
-    const story = (data as any[])?.[0];
-    if (!story) return false; // not story media at all
-    // Someone else's story row pointing at this object does not get to revoke
-    // the object owner's access to their own bytes — the same attribution rule
-    // branch 3d applies in the other direction.
-    if (story.owner_id !== viewerId) return false;
-    if (story.state !== "deleted") return false;
+    const stories = (data as any[]) ?? [];
+    if (stories.length === 0) return false; // not story media at all
     // Inside the disclosed recovery window the owner keeps their bytes: the
     // archive's Deleted tab shows them what they are about to restore. Once it closes they do not, whether or
-    // not the hourly job has reached the row — unless the photo is still theirs as a highlight or in a memory, which stays.
-    return !retentionDatesFor(story, resolveStoryRetentionConfig()).recoverable && !(await ownerKeepsHighlight(sc, viewerId, urlForms, { bucket, path })) && (await memoriesOfFile(sc, viewerId, urlForms, OWN_MEMORY_STATES, { bucket, path })).length === 0 && (await passportMemoriesOfFile(sc, viewerId, urlForms, { bucket, path })).length === 0;
+    // not the hourly job has reached the row — unless the photo is still theirs in another story, as a highlight or in a memory, which stays.
+    const config = resolveStoryRetentionConfig();
+    if (stories.some((story) => story.state !== "deleted" || retentionDatesFor(story, config).recoverable)) return false;
+    return !(await ownerKeepsHighlight(sc, viewerId, urlForms, { bucket, path })) && (await memoriesOfFile(sc, viewerId, urlForms, OWN_MEMORY_STATES, { bucket, path })).length === 0 && (await passportMemoriesOfFile(sc, viewerId, urlForms, { bucket, path })).length === 0;
   } catch (err) {
     noteLookupFailure("owner deleted-story", err, { bucket, path });
     return true;
@@ -626,43 +626,53 @@ async function decide(
     }
   } catch { /* fall through */ }
 
-  // 3b. Regular post media (posts.media_urls array contains the public URL).
-  try {
+  // 3b. Regular post media (posts.media_urls lists the file).
+  //     Each of the file owner's posts that lists it is asked, as in 3a, and
+  //     one that opens it is enough: the same photo can be in a private and in
+  //     a public post, and nothing says which row comes first.
+  //
+  //     Found BY media_urls, so the post claiming the object is also the row
+  //     publishing it. So the query asks only for posts of the OBJECT's owner,
+  //     or any user could put a victim's private storage key in their own public
+  //     post's media_urls and read the victim's bytes (as in 3d and 3e). Another
+  //     person's post is no match: the object may be legitimately reachable via
+  //     a later branch, else §4 denies. A null owner skips the branch.
+  if (owner) try {
     const { data: posts, error: postsErr } = await sc
       .from("posts")
       .select("id, author_id, visibility, status, post_status, trip_id, deleted_at")
-      .overlaps("media_urls", urlForms)
-      .limit(1);
+      .overlaps("media_urls", urlForms).eq("author_id", owner)
+      .order("created_at", { ascending: false }).limit(LISTED_POST_ROW_CAP);
     noteLookupFailure("3b posts.media_urls", postsErr, { bucket, path });
-    const post = (posts as any[])?.[0];
-    // Found BY media_urls, so the post claiming the object is also the row
-    // publishing it. Only decide here when the post's author OWNS the object, or
-    // any user could put a victim's private storage key in their own public
-    // post's media_urls and read the victim's bytes (mirrors the 3d/3e story /
-    // highlight hardening). On a mismatch (or unknown owner) fall through — the
-    // object may be legitimately reachable via a later branch, else §4 denies.
-    if (post && owner && owner === post.author_id) { const inMemory = postStands(post) ? memoryOpens.bind(null, sc, owner, viewerId, urlForms, { bucket, path }) : async () => false; // as in 3a
-      if (!(await mayReadAuthorPosts())) return await inMemory();
+    const listing = (posts as any[]) ?? [];
+    for (const post of listing) {
+      if (!(await mayReadAuthorPosts())) break;
       const v = postVisible(post, viewerId);
-      if (v !== "allow" && v !== "trip") return await inMemory();
+      if (v !== "allow" && v !== "trip") continue;
       // Same two contextual layers as 3a. This branch has no `post_media` row,
       // so the only attachment key available is the canonical asset id; a null
       // one means "nothing to narrow by" and the post rules stand alone.
       const tripContext = post.trip_id
         ? { contextType: "trip" as const, contextId: String(post.trip_id) }
         : undefined;
-      if (!(await authorizeMediaContext(sc, viewerId, owner, tripContext))) return await inMemory();
-      if (v === "trip" && !(await isTripMember(sc, post.trip_id, viewerId))) return await inMemory();
-      return await authorizeMediaAttachment(
+      if (!(await authorizeMediaContext(sc, viewerId, owner, tripContext))) continue;
+      if (v === "trip" && !(await isTripMember(sc, post.trip_id, viewerId))) continue;
+      if (await authorizeMediaAttachment(
         sc, viewerId, owner, canonicalAssetId,
-        { entityType: "post", entityId: String((post as any).id ?? "") },
+        { entityType: "post", entityId: String(post.id ?? "") },
         tripContext,
-      ) || await inMemory();
+      )) return true;
     }
+    // As in 3a: the posts have decided, and only a memory has an audience of its
+    // own. Not when one of them was taken down, nor when there are more than
+    // were read, because then one that was taken down could be among the rest.
+    if (listing.length > 0) return listing.length < LISTED_POST_ROW_CAP && listing.every(postStands) && await memoryOpens(sc, owner, viewerId, urlForms, { bucket, path });
   } catch { /* fall through */ }
 
   // 3c. Message media → the SENDER owns the object, AND the viewer is in the thread.
-  try {
+  //     One upload can be sent to several chats, and twice into one. Each of
+  //     those messages is asked, and one that opens the file is enough.
+  if (owner) try {
     const { data: msgs, error: msgsErr } = await sc
       .from("messages")
       // `created_at` is here for the §14.3 window below. It is a column
@@ -691,11 +701,6 @@ async function decide(
       // naming it unconditionally cannot fail on any database — the same
       // argument as `created_at` above.
       .is("deleted_at", null)
-      .or(`media_url.in.${inList},media_thumbnail_url.in.${inList}`)
-      .limit(1);
-    noteLookupFailure("3c messages", msgsErr, { bucket, path });
-    const msg = (msgs as any[])?.[0];
-    if (msg) {
       // OWNERSHIP FIRST — this branch was the last of the four to get it, and it
       // is the same trap 3b, 3d and 3e each carry a comment about. The message is
       // found BY its media_url, so the row claiming "this is my media" is the same
@@ -705,81 +710,90 @@ async function decide(
       // PRIVATE bucket, so branch 3c is not merely deciding whether to show a
       // thumbnail, it is deciding whether to hand over bytes.
       //
-      // `owner` is the canonical media_assets owner where that layer is lit,
-      // falling back to the path owner (§1 above). Null means the object cannot be
-      // attributed at all, and an unattributable object is denied here exactly as
-      // it is in 3d and 3e rather than being given the benefit of the doubt.
+      // `owner` is the path owner, or the recorded media_assets owner when the
+      // path names nobody (§1 above). Null means the object cannot be attributed
+      // at all, and an unattributable object is denied here exactly as it is in 3d
+      // and 3e rather than being given the benefit of the doubt.
       //
-      // FALL THROUGH rather than return false on a mismatch: the object may still
-      // be legitimately reachable through a later branch, and if it is not, §4
-      // denies it. Returning false here would let a forged message row SUPPRESS an
-      // object its real owner is entitled to publish elsewhere.
-      if (owner && owner === (msg as any).sender_id) {
-        // §14.3 GROUP HISTORY BOUNDS, THE MEDIA DOOR.
-        //
-        // Membership alone was the whole test here, and membership alone is
-        // what migration 2400 exists because of: syncTripChatMembers adds every
-        // newly accepted trip member to the trip thread, so "is in the thread"
-        // was true for a person the thread's older messages are not theirs to
-        // read. Every TEXT reader in this tree now excludes messages created
-        // before the caller's `visible_from_at`; this branch decides whether to
-        // hand over BYTES from a PRIVATE bucket for the same messages. A media
-        // URL reachable without the bound is the same disclosure through
-        // another door, and the door that gives up more.
-        //
-        // The flag polarity is the lane's, not this file's: `historyBoundEnabled`
-        // is FALSE ON ERROR (lib/featureFlags.isFlagEnabled), so an unreadable
-        // `feature_flags` leaves thread media exactly as reachable as it is
-        // today rather than denying every member their own thread's photos.
-        // This file's own deny-on-unreadable posture still governs the two
-        // reads that decide ACCESS — `messages` and `message_thread_members`
-        // — and both keep it.
-        const boundOn = await historyBoundEnabled(sc);
-        const { data: member, error: memberErr } = await withoutBlockedSeats(sc, { threadId: msg.thread_id, userId: viewerId }, sc
-          .from("message_thread_members")
-          // Conditional, so a build carrying this code never names a column a
-          // database without 2400 would reject with 42703.
-          .select(membershipSelect("user_id", boundOn))
-          .eq("thread_id", msg.thread_id)
-          .eq("user_id", viewerId)
-          .is("left_at", null)
-          .maybeSingle());
-        // Returned directly: an unreadable membership table denies a member's own
-        // thread media exactly as it denies a non-member's.
-        noteLookupFailure("3c thread membership", memberErr, { bucket, path, threadId: msg.thread_id });
-        if (!member) return false;
-        const visibleFrom = visibleFromOf(member as any, boundOn);
-        // A POLICY deny, not a lookup failure, so it does not go through
-        // noteLookupFailure (which exists to make an undecidable branch
-        // diagnosable). This branch decided.
-        //
-        // Q6, AT THE MEDIA DOOR — AND IT IS A NO-OP HERE, WHICH IS WORTH
-        // SAYING RATHER THAN LEAVING A READER TO ASSUME OTHERWISE.
-        //
-        // This branch is only reached when `owner === msg.sender_id`. Q6 only
-        // fires when the VIEWER is that sender. The two together give
-        // `owner === viewerId` — and `decide()` returned true for exactly that
-        // four branches above, at "1. Owner always sees their own bytes"
-        // (`pathOwner === viewerId`). So the exception cannot change a decision
-        // here today. It is wired in regardless, because the alternative is
-        // leaving the one call site in the tree that spells the window rule
-        // differently, and because this is the branch that hands over BYTES
-        // from a PRIVATE bucket: if step 1 ever narrows, this door must already
-        // be carrying the same rule as every text reader.
-        //
-        // WHAT IS LOAD-BEARING HERE IS THE LIMIT, and it is unchanged: ANOTHER
-        // member's protected attachment from before this member's window stays
-        // refused. `senderId` is then not `viewerId`, the predicate returns
-        // false, and the bytes are not served. An accessible own MESSAGE is
-        // never a key to somebody else's OBJECT — each object is decided by ITS
-        // OWN row's sender, one call at a time.
-        //
-        // The membership read above is `.is("left_at", null)`: an INACTIVE
-        // member has no `member` row here and was already refused.
-        if (!withinWindow((msg as any).created_at, visibleFrom,
-                          { senderId: (msg as any).sender_id, viewerId })) return false;
-        return true;
-      }
+      // Another person's row is NO MATCH rather than a refusal: the object may
+      // still be legitimately reachable through a message of its owner or a later
+      // branch, and if it is not, §4 denies it. Otherwise a forged message row
+      // could SUPPRESS an object its real owner is entitled to publish elsewhere.
+      .eq("sender_id", owner)
+      .or(`media_url.in.${inList},media_thumbnail_url.in.${inList}`)
+      // The newest first: of two in one chat, a member who sees that chat only
+      // from a moment on has the later one.
+      .order("created_at", { ascending: false }).limit(MESSAGE_ROW_CAP);
+    noteLookupFailure("3c messages", msgsErr, { bucket, path });
+    const sent = (msgs as any[]) ?? [];
+    if (sent.length > 0) {
+      // §14.3 GROUP HISTORY BOUNDS, THE MEDIA DOOR.
+      //
+      // Membership alone was the whole test here, and membership alone is
+      // what migration 2400 exists because of: syncTripChatMembers adds every
+      // newly accepted trip member to the trip thread, so "is in the thread"
+      // was true for a person the thread's older messages are not theirs to
+      // read. Every TEXT reader in this tree now excludes messages created
+      // before the caller's `visible_from_at`; this branch decides whether to
+      // hand over BYTES from a PRIVATE bucket for the same messages. A media
+      // URL reachable without the bound is the same disclosure through
+      // another door, and the door that gives up more.
+      //
+      // The flag polarity is the lane's, not this file's: `historyBoundEnabled`
+      // is FALSE ON ERROR (lib/featureFlags.isFlagEnabled), so an unreadable
+      // `feature_flags` leaves thread media exactly as reachable as it is
+      // today rather than denying every member their own thread's photos.
+      // This file's own deny-on-unreadable posture still governs the two
+      // reads that decide ACCESS — `messages` and `message_thread_members`
+      // — and both keep it.
+      const boundOn = await historyBoundEnabled(sc);
+      const threadIds = [...new Set(sent.map((msg) => String(msg.thread_id)))];
+      const { data: seats, error: seatsErr } = await withoutBlockedSeats(sc, { userId: viewerId }, sc
+        .from("message_thread_members")
+        // Conditional, so a build carrying this code never names a column a
+        // database without 2400 would reject with 42703.
+        .select(membershipSelect("thread_id, user_id", boundOn))
+        .in("thread_id", threadIds)
+        .eq("user_id", viewerId)
+        .is("left_at", null));
+      // Decided here and not by a later branch: an unreadable membership table
+      // denies a member's own thread media exactly as it denies a non-member's.
+      noteLookupFailure("3c thread membership", seatsErr, { bucket, path, threadIds });
+      const seatIn = new Map(((seats as any[]) ?? []).map((seat) => [String(seat.thread_id), seat]));
+      // A POLICY deny, not a lookup failure, so it does not go through
+      // noteLookupFailure (which exists to make an undecidable branch
+      // diagnosable). This branch decided.
+      //
+      // Q6, AT THE MEDIA DOOR — AND IT IS A NO-OP HERE, WHICH IS WORTH
+      // SAYING RATHER THAN LEAVING A READER TO ASSUME OTHERWISE.
+      //
+      // This branch only ever holds messages whose sender is `owner`. Q6 only
+      // fires when the VIEWER is that sender. The two together give
+      // `owner === viewerId` — and `decide()` returned true for exactly that
+      // four branches above, at "1. Owner always sees their own bytes"
+      // (`pathOwner === viewerId`). So the exception cannot change a decision
+      // here today. It is wired in regardless, because the alternative is
+      // leaving the one call site in the tree that spells the window rule
+      // differently, and because this is the branch that hands over BYTES
+      // from a PRIVATE bucket: if step 1 ever narrows, this door must already
+      // be carrying the same rule as every text reader.
+      //
+      // WHAT IS LOAD-BEARING HERE IS THE LIMIT, and it is unchanged: ANOTHER
+      // member's protected attachment from before this member's window stays
+      // refused. `senderId` is then not `viewerId`, the predicate returns
+      // false, and the bytes are not served. An accessible own MESSAGE is
+      // never a key to somebody else's OBJECT — each object is decided by ITS
+      // OWN row's sender, one call at a time.
+      //
+      // The membership read above is `.is("left_at", null)`: an INACTIVE
+      // member has no seat here and is refused.
+      //
+      // Each message is judged by the seat in ITS OWN thread: the seat of one
+      // chat and the date of a message in another never open a file together.
+      return sent.some((msg) => {
+        const seat = seatIn.get(String(msg.thread_id));
+        return seat !== undefined && withinWindow(msg.created_at, visibleFromOf(seat, boundOn), { senderId: msg.sender_id, viewerId });
+      });
     }
   } catch { /* fall through */ }
 
@@ -790,7 +804,7 @@ async function decide(
       .from("stories")
       .select("owner_id, state, visibility, close_friends_only, expires_at, trip_id, allowed_user_ids, hidden_user_ids")
       .in("media_url", urlForms).eq("owner_id", owner)
-      .limit(STORY_ROW_CAP);
+      .order("expires_at", { ascending: false }).limit(STORY_ROW_CAP); // those that still run come first
     noteLookupFailure("3d stories", storiesErr, { bucket, path });
     const rows = (stories as any[]) ?? []; // more than one only from before a file could make one story (migration 4410)
     if (rows.length > 0) {
@@ -837,9 +851,10 @@ async function decide(
       //
       // Not for one a moderator removed: neither a Highlight nor a cover opens
       // that file.
-      if (rows.some((story) => story.state === "removed")) return false;
+      const allRead = rows.length < STORY_ROW_CAP;
+      if (rows.some((story) => story.state === "removed") || (!allRead && await hasRemovedStory(sc, owner, urlForms, { bucket, path }))) return false;
       for (const story of rows) if (story.state !== "saved" && await storyOpens(sc, story, viewerId, { bucket, path })) return true;
-      storyRefuses = rows.some((story) => story.state !== "saved");
+      storyRefuses = !allRead || rows.some((story) => story.state !== "saved");
     }
   } catch { /* fall through */ }
 
@@ -1026,11 +1041,13 @@ export async function mediaAccessDeadline(
       .from("stories")
       .select("owner_id, state, expires_at"); const { data, error } = await (owner ? rows.in("owner_id", [owner]) : rows) // another person's row sets no boundary on this file (3d)
       .in("media_url", urlForms)
-      .limit(1);
+      .limit(STORY_ROW_CAP);
     if (error) return Date.now();
-    const story = (data as any[])?.[0];
-    if (!story) return null; // not story media — no story boundary applies
-    if (story.owner_id === viewerId) return null; const ended = async (at: number) => (owner && await memoryOpens(sc, owner, viewerId, urlForms, { bucket, path }) ? null : at); // owner archive; what is over ends nothing while a memory shows the photo to this viewer
+    const stories = ((data as any[]) ?? []).filter((s) => s.owner_id !== viewerId); // owner archive: one's own story sets no boundary
+    if (stories.length === 0) return null; // not story media — no story boundary applies
+    if ((data as any[]).length >= STORY_ROW_CAP) return Date.now(); // the one that ends first may be among those that were not read
+    // Of several, the first to end of those that run. One that runs longer may be for other people, and whoever may open that one asks again.
+    const story = stories.sort(firstToEnd)[0]; const ended = async (at: number) => (owner && await memoryOpens(sc, owner, viewerId, urlForms, { bucket, path }) ? null : at); // what is over ends nothing while a memory shows the photo to this viewer
     // A saved story has been promoted into a Highlight and is governed by the
     // Highlight's own expiry, not the story's 24h window. That sentence used to
     // sit above `return null`, which governed it by nothing: the token kept the
@@ -1039,7 +1056,7 @@ export async function mediaAccessDeadline(
     // saved story means nothing publishes these bytes to a non-owner, and 3d
     // now falls through to the same conclusion — the most restrictive answer,
     // not null. A story that is over or deleted leaves it to the Highlight too.
-    if (story.state !== "active" || Date.parse(story.expires_at ?? "") <= Date.now()) {
+    if (!isRunning(story)) {
       const { data: hs, error: hErr } = await sc
         .from("highlights")
         .select("owner_id, expires_at, deleted_at, archived_at")
@@ -1219,6 +1236,8 @@ import { isExactObjectPath } from "./mediaUrl.js";
 // ── 3e: who may open the file of a highlight? ────────────────────────────────
 /** Highlights read per file. The longest-lived come first, so old ones cannot crowd out one that is still shown. */
 const HIGHLIGHT_ROW_CAP = 25; const STORY_ROW_CAP = 25; // 3d
+/** The file owner's posts that list a file (3b), and their messages with it (3c), read per file: the newest. */
+const LISTED_POST_ROW_CAP = 50; const MESSAGE_ROW_CAP = 50;
 
 /** The file owner's own highlights that name this file, without deleted ones. None when they cannot be read. */
 async function highlightsOfFile(sc: SupabaseClient, owner: string, urlForms: string[], where: { bucket: string; path: string }): Promise<HighlightRecord[]> {
@@ -1268,6 +1287,17 @@ async function highlightOpens(
   for (const row of rows) if ((await decideHighlightOpens(sc, viewerId, row, log)).ok) return true;
   return false;
 }
+
+/** 3d: whether a moderator removed one of the owner's stories with this file, asked when there are more of them than were read. Yes when that cannot be read. */
+async function hasRemovedStory(sc: SupabaseClient, owner: string, urlForms: string[], where: Record<string, unknown>): Promise<boolean> {
+  const { data, error } = await sc.from("stories").select("id").in("media_url", urlForms).eq("owner_id", owner).eq("state", "removed").limit(1);
+  noteLookupFailure("3d removed story", error, where);
+  return Boolean(error) || (data ?? []).length > 0;
+}
+
+const isRunning = (story: any): boolean => story.state === "active" && !(Date.parse(story.expires_at ?? "") <= Date.now());
+/** Stories that run before those that do not, and in each group the one with the earliest end. */
+const firstToEnd = (a: any, b: any): number => Number(isRunning(b)) - Number(isRunning(a)) || longestLivedFirst(b, a);
 
 /** 3d: whether a story shows its file to this viewer now: while it runs, by the rule of its own page. Imported late for the reason above. */
 async function storyOpens(sc: SupabaseClient, story: any, viewerId: string, where: Record<string, unknown>): Promise<boolean> {
