@@ -35,6 +35,9 @@ describe("B2-BUDDY abort route on migrated schema", { skip: PRESSED_SKIP_REASON 
     assert.equal(contract.route.minutes, 20); assert.ok(contract.route.conservativeMinutes > 20); assert.equal(contract.routeUnavailableReason, null);
     assert.equal(contract.route.hardReturnBy, contract.hardReturnTime); assert.equal(contract.route.canMeetDeadline, true);
     assert.equal((scopes[0] as any).userId, user.id); assert.equal((scopes[0] as any).layoverSessionId, session.id);
+    // The leg's free-flow figure is 15 min and the route takes 20: the traveller reads the end of the ROUTE, counted from their departure (the answer came a moment later).
+    const [leg] = contract.route.conveyances, ends = Date.parse(leg.endsAt) - Date.parse(contract.route.departAt); assert.equal(contract.route.conveyances.length, 1);
+    assert.ok(ends >= 20 * 60_000 && ends < 21 * 60_000, `the leg ends 20 min after departure, got ${leg.endsAt} for ${contract.route.departAt}`);
     const rows = await db.query<any>(`SELECT metadata FROM public.layover_events WHERE session_id='${session.id}'`);
     assert.equal(JSON.stringify(rows).includes(String(origin.lat)), false); assert.equal(JSON.stringify(rows).includes(String(origin.lng)), false);
   });
