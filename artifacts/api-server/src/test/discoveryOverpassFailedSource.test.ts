@@ -387,4 +387,45 @@ describe("Discovery centres for one city label", () => {
     assert.ok(keys.includes("twincity:food:10:geocoded"));
     assert.ok(keys.includes("twincity:food:10:at(25.77,-80.19)"));
   });
+
+  it("keeps signed-in counts, lists and the mixed feed on the same centre when two cities share a name", async () => {
+    const state = world();
+    state.tables.discovery_places = [];
+    state.tables.discovery_geocode_cache = [{
+      location_key: "springfield", display_name: "Springfield", lat: 39.8, lng: -89.64,
+      expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+    }];
+    use(state);
+    overpassJson = url => {
+      if (url.includes(",39.8,-89.64)")) return overpassBody([
+        { id: 71, name: "Midwest cafe", lat: 39.8, lon: -89.64 },
+        { id: 73, name: "Midwest diner", lat: 39.8, lon: -89.64 },
+      ]);
+      if (url.includes(",42.1,-72.59)")) return overpassBody([
+        { id: 72, name: "Eastern cafe", lat: 42.1, lon: -72.59 },
+      ]);
+      return overpassBody([]);
+    };
+    const area = "?destination=Springfield&radiusKm=1";
+    const east = "&lat=42.1&lng=-72.59";
+    const places = (body: { places: { name: string }[] }) => body.places.map(p => p.name).sort();
+    const list = (coords: string) => get("/discovery" + area + "&category=food" + coords);
+    const feed = (coords: string) => get("/discovery/feed" + area + "&category=food" + coords);
+    const counts = (coords: string) => get("/discovery/counts" + area + coords);
+
+    // Warm one city's list from the badge, then switch cities through the feed.
+    assert.equal((await counts(east)).counts.food, 1);
+    const first = await list(east);
+    assert.equal(first.meta.cacheLevel, "L1");
+    assert.deepEqual(places(first), ["Eastern cafe"]);
+    assert.deepEqual(places(await feed(east)), places(first));
+    assert.deepEqual(places(await feed("")), ["Midwest cafe", "Midwest diner"]);
+    assert.equal((await counts("")).counts.food, 2);
+    const named = await list("");
+    assert.equal(named.meta.cacheLevel, "L1");
+    assert.deepEqual(places(named), ["Midwest cafe", "Midwest diner"]);
+    assert.deepEqual(places(await list(east)), places(first));
+    assert.deepEqual(places(await feed(east)), places(first));
+    assert.equal((await counts(east)).counts.food, 1);
+  });
 });
