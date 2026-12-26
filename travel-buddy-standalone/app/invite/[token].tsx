@@ -151,7 +151,7 @@ function InviteContent({ token, userId, configured, loading }: {
           <Plane size={44} color={color.deep} />
           <Text style={styles.heading}>Sign in to join</Text>
           <Text style={styles.bodyText}>
-            You need a Portava account to accept this invite.
+            You need a Rumazi account to accept this invite.
           </Text>
           <Pressable
             style={styles.primaryBtn}

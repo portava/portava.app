@@ -110,7 +110,7 @@ export function MediaContextSheet({ visible, media, entry = null, onClose, onNav
         ) : null}
 
         <Text style={styles.footer}>
-          Context is resolved by Portava — you only see the parts you are allowed to see, never a precise location.
+          Context is resolved by Rumazi — you only see the parts you are allowed to see, never a precise location.
         </Text>
       </View>
     </Modal>

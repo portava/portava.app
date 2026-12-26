@@ -45,32 +45,32 @@ const STORED_STATES = new Set(['recorded', 'already_recorded']);
 
 /** The route's named refusals, in a traveller's words. Anything else gets the general sentence. */
 const UNAVAILABLE: Record<string, string> = {
-  feature_disabled: 'Portava is not keeping a record of its answers right now, so there is nothing stored to check.',
-  flag_unreadable: 'Portava could not tell whether its record is switched on, so nothing was read. Try again in a moment.',
-  storage_unavailable: "Portava's record of its answers is not set up on this server, so there is nothing stored to check.",
+  feature_disabled: 'Rumazi is not keeping a record of its answers right now, so there is nothing stored to check.',
+  flag_unreadable: 'Rumazi could not tell whether its record is switched on, so nothing was read. Try again in a moment.',
+  storage_unavailable: "Rumazi's record of its answers is not set up on this server, so there is nothing stored to check.",
 };
 
 export function unavailableSentence(reason: string): string {
-  return UNAVAILABLE[reason] ?? "Portava's record is unavailable right now.";
+  return UNAVAILABLE[reason] ?? "Rumazi's record is unavailable right now.";
 }
 
 export function notExplainedSentence(reason: string, detail: string[]): string {
   const fields = detail.length > 0 ? ` (${detail.map((x) => x.replace(/_/g, ' ')).join(', ')})` : '';
   if (reason === 'replay_mismatch') {
-    return `Portava will not explain this stored answer: re-run from the facts it was given, it comes out differently${fields}.`;
+    return `Rumazi will not explain this stored answer: re-run from the facts it was given, it comes out differently${fields}.`;
   }
   if (reason === 'not_replayable') {
     return `This stored answer was made by different rules, so it cannot be re-run here${fields}.`;
   }
-  return `Portava could not explain this stored answer${fields}.`;
+  return `Rumazi could not explain this stored answer${fields}.`;
 }
 
 /** The server's replay summary, said as counts the server gave. No arithmetic beyond pluralising. */
 export function replaySentences(read: Extract<LayoverDecisionReplayRead, { ok: true }>): string[] {
   const s = read.summary;
-  if (s.read === 0) return ['Portava has no stored answers for this layover from the engine that made this one.'];
+  if (s.read === 0) return ['Rumazi has no stored answers for this layover from the engine that made this one.'];
   const answers = (n: number) => `${n} stored answer${n === 1 ? '' : 's'}`;
-  const out = [`Portava re-ran ${answers(s.read)} for this layover: ${s.matched} came out exactly as stored.`];
+  const out = [`Rumazi re-ran ${answers(s.read)} for this layover: ${s.matched} came out exactly as stored.`];
   if (s.mismatched > 0) out.push(`${s.mismatched} did not — re-run from the facts it was given, it comes out differently.`);
   if (s.refused > 0) out.push(`${s.refused} could not be re-run here (made by different rules).`);
   if (read.truncated) out.push(`Only the newest ${s.read} were checked.`);
@@ -129,10 +129,10 @@ export function LayoverDecisionRecordCard({ sessionId, snapshotId, persisted, en
     <View style={styles.card} testID="layover-decision-record-card">
       <View style={styles.head}>
         <FileCheck size={16} color={color.ink} />
-        <Text style={styles.title}>Portava&apos;s record of this answer</Text>
+        <Text style={styles.title}>Rumazi&apos;s record of this answer</Text>
       </View>
       <Text style={styles.sub}>
-        Portava stored the answer above when it gave it to you. Have it explained from that record, or re-check every answer
+        Rumazi stored the answer above when it gave it to you. Have it explained from that record, or re-check every answer
         it stored for this layover.
       </Text>
       <View style={styles.row}>
@@ -154,7 +154,7 @@ function ExplainResult({ read, timezone }: { read: LayoverDecisionExplainRead; t
     const r = e.decision?.result;
     return (
       <View style={styles.result} testID="layover-decision-explanation">
-        <Text style={styles.label}>FROM PORTAVA&apos;S RECORD</Text>
+        <Text style={styles.label}>FROM RUMAZI&apos;S RECORD</Text>
         <Text style={styles.line} testID="layover-decision-verified">
           {e.verifiedBy === 'replay_match'
             ? 'Checked: re-run from the facts it was given, the stored answer comes out exactly the same.'
@@ -192,7 +192,7 @@ function ExplainResult({ read, timezone }: { read: LayoverDecisionExplainRead; t
           : read.kind === 'not_explained'
             ? notExplainedSentence(read.reason, read.detail)
             : read.kind === 'gone'
-              ? 'Portava has no stored record of this answer.'
+              ? 'Rumazi has no stored record of this answer.'
               : errorCopy(read.message, 'This answer could not be checked right now.')}
       </Text>
     </View>
@@ -214,9 +214,9 @@ function ReplayResult({ read }: { read: LayoverDecisionReplayRead }) {
         {read.kind === 'unavailable'
           ? unavailableSentence(read.reason)
           : read.kind === 'not_replayed'
-            ? `These answers were made by a different version of Portava's engine${read.runningEngineVersion ? ` (this server runs ${read.runningEngineVersion})` : ''}, so they cannot be re-run here.`
+            ? `These answers were made by a different version of Rumazi's engine${read.runningEngineVersion ? ` (this server runs ${read.runningEngineVersion})` : ''}, so they cannot be re-run here.`
             : read.kind === 'gone'
-              ? 'Portava has no stored record for this layover.'
+              ? 'Rumazi has no stored record for this layover.'
               : errorCopy(read.message, 'These answers could not be checked right now.')}
       </Text>
     </View>

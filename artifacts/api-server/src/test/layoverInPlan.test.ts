@@ -136,6 +136,11 @@ describe("the overlaps to tell somebody of", () => {
     const items = [item("layover", 20, 32), item("breakfast", 31, 34), item("sunrise", 29, 30)];
     assert.deepEqual(overlapsToTell(items, OWN).map((c) => [c.planIds, c.detail]), [[["layover", "breakfast"], "plan items overlap by 60 min on 2031-05-11"]]);
   });
+  it("tells of a layover and a plan once, however many days both stand on", () => {
+    const on = (id: string, from: number, to: number) => Array.from({ length: 31 }, (_, d) => item(id, from, to, at(24 * d).slice(0, 10)));
+    const two = new Map([["layover", true], ["second", true]]);
+    assert.deepEqual(overlapsToTell([...on("layover", 6, 50), ...on("second", 40, 80), ...on("tour", 45, 700)], two).map((c) => [c.planIds.join("+"), c.detail.slice(-10)]), [["layover+tour", DAY], ["layover+second", DAY], ["second+tour", DAY]]);
+  });
   it("does not let two layovers of one person overlap, unless one holds the other", () => {
     const two = (from: number, to: number) => pairs([item("layover", 6, 16), item("second", from, to)], new Map([["layover", true], ["second", true]]));
     assert.deepEqual([two(15, 20), two(4, 7), two(8, 12), two(5, 17), two(16, 18)], [["layover+second"], ["second+layover"], [], [], []]);
@@ -173,7 +178,18 @@ describe("the warnings on the items of a plan", () => {
     const night = [row("layover", 22, 34), row("bed", 23, 24), past("breakfast", 30, 31), past("market", 33, 36), past("lunch", 36, 37)];
     assert.deepEqual(warned(night, OWN), ["layover", "market"], "the market runs past its end the next morning");
     assert.deepEqual(warned(night, OTHERS), []);
-    assert.deepEqual(warned([row("party", 22, 34), past("market", 33, 36)], new Map()), [], "other plans are compared on one day, as before");
+    assert.deepEqual(warned([row("party", 22, 34), past("market", 33, 36)], new Map()), [], "a plan whose shown end is not known is compared on its first day");
+  });
+  it("are found by one look at each two plans, however many days they share", () => {
+    const looks = (lastDay: string): number => {
+      let read = 0;
+      const [start, end] = [6, 16].map((hour) => ({ earliest: Date.parse(at(hour)), latest: Date.parse(at(hour)) }));
+      const time = { kind: "moment", endKind: "moment", zone: "UTC", day: DAY, shownStart: `${DAY}T06:00:00`, shownEnd: `${lastDay}T16:00:00`, start, end, order: start.earliest };
+      const rows = ["a", "b", "c", "d"].map((id) => ({ id, category: "activity", starts_at: at(6), ends_at: at(16), get plan_time() { read += 1; return time; } }));
+      assert.deepEqual(warned(rows), ["a", "b", "c", "d"], lastDay);
+      return read;
+    };
+    assert.equal(looks("2031-06-09"), looks(DAY));
   });
   it("are as they were for whoever does not name the layovers", () => {
     assert.deepEqual(warned([row("layover", 6, 16), row("lunch", 12, 13)]), ["layover", "lunch"]);

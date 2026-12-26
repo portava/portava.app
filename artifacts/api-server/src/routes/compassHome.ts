@@ -220,6 +220,8 @@ export interface HomeEvent {
   city: string | null;
   country: string | null;
   startsAt: string | null;
+  /** The zone of the event's place: its hour is said on that clock. Never the point itself. */
+  timezone: string | null;
   category: string | null;
 }
 
@@ -233,7 +235,7 @@ async function fetchUpcomingEvents(
   try {
     let q: any = sc
       .from("events")
-      .select("id, title, city, country, starts_at, category, tags, host_id, state, visibility")
+      .select("id, title, city, country, starts_at, category, tags, host_id, state, visibility, location_lat, location_lng")
       .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
       // `deleted` and `banned` are not labels of the `event_state` enum (draft |
       // open | full | waitlist | started | completed | cancelled | archived).
@@ -260,6 +262,7 @@ async function fetchUpcomingEvents(
         city: (e.city as string | null) ?? null,
         country: (e.country as string | null) ?? null,
         startsAt: (e.starts_at as string | null) ?? null,
+        timezone: timezoneForCoords(e.location_lat, e.location_lng),
         category: (e.category as string | null) ?? null,
       })));
   } catch {
@@ -540,6 +543,7 @@ export async function buildCompassHomeProjection(
 
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { choicesForRecommendations, keepRecommendations, recommendedEvent } from "../lib/recommendationChoices.js";
+import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
 
 export default router;
 

@@ -33,6 +33,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "POST /admin/trail-payments/:instruction/close",
     "POST /admin/trail-payments/:instruction/replaced",
     "POST /admin/trail-payments/:instruction/returns",
+    "POST /admin/trail-payments/:instruction/take-over",
     "GET /admin/trail-payments/find",
     "GET /admin/trail-payments/returns",
     "POST /admin/trail-payments/returns/:entry/correct",
@@ -502,6 +503,9 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "POST /rent-a-buddy/me/profile/submit",
     // restrict.ts
     "POST /users/:userId/restrict",
+    // returningAccounts.ts
+    "GET /admin/returning-accounts",
+    "POST /admin/returning-accounts/:id/decide",
     // reviews.ts
     "PATCH /reviews/:id",
     // sharedMoments.ts

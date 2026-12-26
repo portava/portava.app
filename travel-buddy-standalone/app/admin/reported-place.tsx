@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, Text, TextInput, StyleSheet } from 'react-native';
+import { ActivityIndicator, Text, StyleSheet } from 'react-native';
+import { TextBox } from '../../src/components/ui/TextBox.tsx';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
 import { useSession } from '../../src/context/SessionContext';
@@ -68,7 +69,7 @@ export default function ReportedPlaceScreen() {
   return <SettingsScreen title="Review canonical place">
     <SettingsSection title="Choose action">
       {!intent && !busy ? <>{(['withhold','restore','merge','unmerge'] as const).map(value=><SettingsRow key={value} title={value} onPress={()=>setAction(value)} />)}
-        {action==='merge'?<TextInput accessibilityLabel="Surviving canonical place ID" placeholder="Surviving canonical place UUID" value={intoId} onChangeText={setIntoId} autoCapitalize="none" />:null}</>:null}
+        {action==='merge'?<TextBox accessibilityLabel="Surviving canonical place ID" placeholder="Surviving canonical place UUID" value={intoId} onChangeText={setIntoId} autoCapitalize="none" />:null}</>:null}
     </SettingsSection>
     <SettingsSection title="Review before acting">
       <Text style={styles.body}>Withholding removes this canonical place and its merged aliases from public place results. Its business opening status and retained reports are separate.</Text>

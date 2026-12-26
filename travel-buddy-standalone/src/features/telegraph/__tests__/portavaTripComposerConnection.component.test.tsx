@@ -74,7 +74,7 @@ afterEach(() => {
   else process.env.EXPO_PUBLIC_API_BASE_URL = originalBase;
 });
 
-it('connects the actual thread host to the scoped Portava trip picker', () => {
+it('connects the actual thread host to the scoped Rumazi trip picker', () => {
   const source = readFileSync(join(__dirname, '../../../../app/messages/[id].tsx'), 'utf8');
   expect(source).toContain('usePortavaTripComposer(');
   expect(source).toContain('portavaTrips={{');

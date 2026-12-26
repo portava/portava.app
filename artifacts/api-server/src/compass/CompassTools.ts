@@ -196,7 +196,7 @@ export const COMPASS_TOOL_DEFINITIONS = [
           category: { type: "string", description: "Category filter, e.g. food, nightlife, beach, cafe, activity" },
           city:     { type: "string", description: "City filter" },
           tripId:   { type: "string", description: "Trip whose §17.2 priority switch governs the results (optional; defaults to the user's current trip). While the trip needs attention, commercial and entertainment candidates are withheld and `attention` says so." },
-          limit:    { type: "integer", minimum: 1, maximum: 10 },
+          limit:    { type: "integer", minimum: 1, maximum: 10 }, askedByName: { type: "boolean", description: "True only when the traveler's latest message itself names the kind or topic in this search (\"show me bars\"), never for a general request. Shows it even when they hid that kind from suggestions." },
         },
         additionalProperties: false,
       },
@@ -214,7 +214,7 @@ export const COMPASS_TOOL_DEFINITIONS = [
           query: { type: "string", description: "Free-text search over event title and description" },
           city:  { type: "string", description: "City filter" },
           tripId:   { type: "string", description: "Trip whose §17.2 priority switch governs the results (optional; defaults to the user's current trip). While the trip needs attention, commercial and entertainment candidates are withheld and `attention` says so." },
-          limit: { type: "integer", minimum: 1, maximum: 10 },
+          limit: { type: "integer", minimum: 1, maximum: 10 }, askedByName: { type: "boolean", description: "True only when the traveler's latest message itself names the kind or topic in this search (\"show me bars\"), never for a general request. Shows it even when they hid that kind from suggestions." },
         },
         additionalProperties: false,
       },
@@ -765,13 +765,13 @@ async function rankToolCandidates(
   sc: SupabaseClient,
   profile: CompassProfile | null,
   items: CompassItem[],
-  circleMemoryTags?: Set<string>,
+  circleMemoryTags?: Set<string>, choices?: CompassChoices,
 ): Promise<Map<string, ToolRankEntry> | null> {
   if (!profile || items.length === 0) return null;
   try {
     const p = normalizeProfileForRanking(profile);
     const context = buildCompassContext(p, defaultSignals(p));
-    const { results } = await runPipeline(items, p, context, sc, undefined, circleMemoryTags);
+    const { results } = await runPipeline(items, p, context, sc, undefined, circleMemoryTags, choices);
     // A successful pipeline run with zero survivors means every candidate was
     // intentionally gated out (safety/eligibility/kill-switch) — honour that
     // with an EMPTY ranking map so the tool returns no candidates. Raw
@@ -1002,8 +1002,8 @@ async function toolSearchPlaces(
   // Bound the read, rank and apply all gates, then cut the final shortlist.
   const poolLimit = Math.min(50, Math.max(20, limit * 5));
   const { data, error } = await q.order("rating", { ascending: false, nullsFirst: false }).order("id", { ascending: true }).limit(poolLimit);
-  if (error) return { candidates: [], info: "Place search unavailable right now." };
-  const rows = await keepRecommendations(sc, userId, (data ?? []) as any[], placeAsChosen, { authorsOf: (some) => placeSubmitters(sc, some) });
+  if (error) return { candidates: [], info: "Place search unavailable right now." }; const choices = await choicesForSearch(sc, userId, args);
+  const rows = await keepRecommendations(sc, userId, (data ?? []) as any[], placeAsChosen, { choices, authorsOf: (some) => placeSubmitters(sc, some) });
 
   // Phase 7 — rank through the single candidate-ranking authority
   const rankItems: CompassItem[] = rows.map((p) => ({
@@ -1014,7 +1014,7 @@ async function toolSearchPlaces(
     qualityScore: typeof p.rating === "number" ? p.rating * 2 : undefined,
     savedCount:   Number(p.saved_count ?? 0),
   } as CompassItem));
-  const ranking = await rankToolCandidates(sc, profile, rankItems);
+  const ranking = await rankToolCandidates(sc, profile, rankItems, undefined, choices);
 
   // CPH-08-ADAPT (census-compass §52): the live half, behind its flag, keys and
   // the person's daily quota; refused or failed → catalog only, no error. A
@@ -1059,11 +1059,11 @@ async function toolSearchPlaces(
   const withheldTotal = held.withheld + safeHeld.withheld;
   const withheldDetail = safeHeld.withheld > 0 ? safeHeld.detail : held.detail;
   // The live listings take the same two attention passes, on their own category.
-  const liveKept = await keepRecommendations(sc, userId, applySafetyAttention(applyAttentionSuppression(live.listings, attention, (l) => [l.category]).kept, safety, (l) => [l.category]).kept, (l) => ({ kind: "place", labels: [l.category], title: (l as { name?: unknown }).name }));
+  const liveKept = await keepRecommendations(sc, userId, applySafetyAttention(applyAttentionSuppression(live.listings, attention, (l) => [l.category]).kept, safety, (l) => [l.category]).kept, (l) => ({ kind: "place", labels: [l.category], title: (l as { name?: unknown }).name }), { choices });
   const liveWire = live.status.reason === "flag_off" ? {} : { liveSearch: live.status, ...(liveKept.length > 0 ? { liveListings: liveKept } : {}) };
   return safeHeld.kept.length > 0 || liveKept.length > 0
     ? { candidates: safeHeld.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
-    : { candidates: [], catalogEmpty: rows.length === 0 && !attention.suppressed && !safety.suppressed && !withheldTotal, attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : "No matching places found in the catalog." };
+    : { candidates: [], catalogEmpty: rows.length === 0 && !(data ?? []).length && !attention.suppressed && !safety.suppressed && !withheldTotal, attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : (data ?? []).length > rows.length ? leftOutInfo(choices, args) : "No matching places found in the catalog." };
 }
 
 async function toolSearchEvents(
@@ -1076,7 +1076,7 @@ async function toolSearchEvents(
   const cutoff = new Date(Date.now() - 2 * 3600_000).toISOString();
   let q: any = sc
     .from("events")
-    .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, tags")
+    .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, tags, location_lat, location_lng")
     .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
     // `event_state` is an ENUM: draft | open | full | waitlist | started |
     // completed | cancelled | archived. `deleted` and `banned` are NOT labels,
@@ -1101,8 +1101,8 @@ async function toolSearchEvents(
   const { data, error } = await q.limit(Math.min(50, Math.max(20, limit * 5)));
   if (error) return { candidates: [], info: "Event search unavailable right now." };
 
-  const hidden = hiddenUserIds(profile);
-  const visible = await onlySuggestable(sc, userId, (await keepRecommendations(sc, userId, (data ?? []) as any[], recommendedEvent))
+  const hidden = hiddenUserIds(profile), choices = await choicesForSearch(sc, userId, args);
+  const chosen = await keepRecommendations(sc, userId, (data ?? []) as any[], recommendedEvent, { choices }), visible = await onlySuggestable(sc, userId, chosen
     .filter((e) => !hidden.has(e.host_id as string)), (e) => ({ type: "event", personId: e.host_id }));
 
   // Phase 7 — rank through the single candidate-ranking authority
@@ -1114,7 +1114,7 @@ async function toolSearchEvents(
     eventStartsAt: e.starts_at ?? null,
     authorId:      e.host_id ? String(e.host_id) : undefined,
   } as CompassItem));
-  const ranking = await rankToolCandidates(sc, profile, rankItems);
+  const ranking = await rankToolCandidates(sc, profile, rankItems, undefined, choices);
 
   const candidates = applyToolRanking(
     visible.map((e) => ({
@@ -1124,6 +1124,7 @@ async function toolSearchEvents(
       city:        e.city ?? null,
       country:     e.country ?? null,
       startsAt:    e.starts_at ?? null,
+      timezone:    timezoneForCoords(e.location_lat, e.location_lng), // the hour of an event is said on the clock of its place
       priceType:   e.price_type === "free" ? "free" : null,
       category:    e.category ?? null,
       // Phase 8 — events are host-entered (community) data read live from the DB.
@@ -1146,11 +1147,11 @@ async function toolSearchEvents(
   // quota; never labelled live (no Portava identity to confirm); the same two
   // attention passes on their category.
   const live = await liveEvents(sc, userId, { city: typeof args["city"] === "string" ? (args["city"] as string) : null, limit });
-  const liveKept = await keepRecommendations(sc, userId, applySafetyAttention(applyAttentionSuppression(live.listings, attention, (l) => [l.category]).kept, safety, (l) => [l.category]).kept, (l) => ({ kind: "event", labels: [l.category], title: (l as { name?: unknown }).name }));
+  const liveKept = await keepRecommendations(sc, userId, applySafetyAttention(applyAttentionSuppression(live.listings, attention, (l) => [l.category]).kept, safety, (l) => [l.category]).kept, (l) => ({ kind: "event", labels: [l.category], title: (l as { name?: unknown }).name }), { choices });
   const liveWire = live.status.reason === "flag_off" ? {} : { liveSearch: live.status, ...(liveKept.length > 0 ? { liveListings: liveKept } : {}) };
   return safeHeld.kept.length > 0 || liveKept.length > 0
     ? { candidates: safeHeld.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
-    : { candidates: [], attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : "No matching upcoming public events found." };
+    : { candidates: [], attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : chosen.length === 0 && (data ?? []).length > 0 ? leftOutInfo(choices, args) : "No matching upcoming public events found." };
 }
 
 async function toolGetPlaceDetails(sc: SupabaseClient, args: Record<string, unknown>): Promise<unknown> {
@@ -2266,7 +2267,7 @@ async function toolGroupRecommendation(
     const cutoff = new Date(Date.now() - 2 * 3600_000).toISOString();
     let q: any = sc
       .from("events")
-      .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, max_attendees, going_count, age_min, verified_only, tags")
+      .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, max_attendees, going_count, age_min, verified_only, tags, location_lat, location_lng")
       .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
       // Same dead-literal repair as toolSearchEvents above: `deleted` / `banned`
       // are not `event_state` labels, so this read failed 22P02 and the group
@@ -2306,6 +2307,7 @@ async function toolGroupRecommendation(
         description: e.description ? wrapUgc(String(e.description).slice(0, 300)) : null,
         city:        e.city ?? null,
         startsAt:    e.starts_at ?? null,
+        timezone:    timezoneForCoords(e.location_lat, e.location_lng),
       priceType:   e.price_type === "free" ? "free" : null,
         category:    e.category ?? null,
         confidence:  makeConfidence("community_reported"),
@@ -2565,10 +2567,24 @@ function namesSafeReturn(fields: unknown): boolean {
 const SAFE_RETURN_IN_PROPOSAL_INFO = "Nothing was proposed. The whole crew reads a proposal, so it must not mention Safe Return, whoever it is about. Propose it again without that; the user can tell the crew themselves if they want to.";
 
 // Declared below so that no cited line above moves; ESM hoists imports.
-import { travelStylesInUse } from "../lib/compassChoices.js";
-import { choicesForRecommendations, keepRecommendations, placeSubmitters, recommendedEvent, type Recommended } from "../lib/recommendationChoices.js";
+import { CLOSED_CHOICES, travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js";
+import { choicesForRecommendations, choicesWhenNamed, keepRecommendations, placeSubmitters, recommendedEvent, type Recommended } from "../lib/recommendationChoices.js";
+import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
 function placeAsChosen(p: any): Recommended {
   return { kind: "place", labels: [p.category, p.primary_category], title: p.name };
+}
+
+/** What somebody hid from suggestions still comes when they ask for it by name, as in a typed search. */
+async function choicesForSearch(sc: SupabaseClient, userId: string, args: Record<string, unknown>) {
+  const choices = await choicesForRecommendations(sc, userId);
+  return args["askedByName"] === true && choices !== CLOSED_CHOICES ? choicesWhenNamed(choices, [args["query"], args["category"]]) : choices;
+}
+
+/** There was something, and the choices of this person leave all of it out: the answer must not say that nothing exists. */
+function leftOutInfo(choices: CompassChoices, args: Record<string, unknown>): string {
+  if (choices === CLOSED_CHOICES) return "There are matches, but the traveler's own Compass settings could not be read just now, so none of them may be suggested. Say so, and that they can ask again in a moment.";
+  return "There are matches, but the traveler's own choices in Compass Preferences leave them out of suggestions. Say so; do not say that nothing exists."
+    + (args["askedByName"] === true ? "" : " If their latest message itself names this kind or topic, search again with askedByName true.");
 }
 
 async function onlyPublicMeetups(sc: SupabaseClient, userId: string): Promise<boolean> {

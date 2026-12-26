@@ -27,6 +27,7 @@ import { View, Text, Pressable, Modal, ScrollView, ActivityIndicator, Alert, Lin
 import { router } from 'expo-router';
 import { Repeat, ListPlus, Navigation, MapPin, History } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
+import { closeThenRun } from '../../../lib/deferredNavigate.ts';
 import { TripWishlistPicker } from '../../../components/discovery/TripWishlistPicker.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
   getMemoryActions, compileDoAgain, compileAddToTrip, compileTakeMeBack, compileBringForward,
@@ -227,7 +228,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
               {plan.caution ? <Text style={s.note}>{CAUTION_TEXT[plan.caution]}</Text> : null}
               <Text style={s.body} testID="do-again-historical">{plan.fusion.historical.claim}</Text>
               <Text style={s.body} testID="do-again-current">
-                {plan.fusion.current.available ? plan.fusion.current.statement : 'Portava can\'t say whether it is open right now.'}
+                {plan.fusion.current.available ? plan.fusion.current.statement : 'Rumazi can\'t say whether it is open right now.'}
               </Text>
               <TripSection plan={plan} onPickTrip={(id) => { void runDoAgain(id); }} />
             </ScrollView>
@@ -236,7 +237,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
                 style={s.chip}
                 testID="do-again-add-to-trip"
                 accessibilityRole="button"
-                onPress={() => { const p = plan.addToTrip; setPlan(null); setPickerPlace(p); }}
+                onPress={() => { const p = plan.addToTrip; closeThenRun(() => setPlan(null), () => setPickerPlace(p)); }}
               >
                 <ListPlus size={15} color={color.deep} /><Text style={s.chipText}>Add to a trip</Text>
               </Pressable>
@@ -271,7 +272,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
                     testID={`bring-forward-add-${it.addToTrip.id}`}
                     accessibilityRole="button"
                     accessibilityLabel={`Add ${it.addToTrip.name} to a trip`}
-                    onPress={() => { const p = it.addToTrip; setForward(null); setPickerPlace(p); }}
+                    onPress={() => { const p = it.addToTrip; closeThenRun(() => setForward(null), () => setPickerPlace(p)); }}
                   >
                     <ListPlus size={15} color={color.deep} /><Text style={s.chipText}>Add</Text>
                   </Pressable>
@@ -321,7 +322,7 @@ function TripSection({ plan, onPickTrip }: { plan: DoAgainPlan; onPickTrip: (tri
         f.windows.length > 0 ? (
           f.windows.map((w) => <Text key={w.id} style={s.body} testID="do-again-window">Free {formatWindow(w.beginsAt, w.endsAt)}</Text>)
         ) : <Text style={s.note} testID="do-again-no-window">No free time of an hour or more was found on this trip.</Text>
-      ) : <Text style={s.note} testID="do-again-freedom-not-consulted">Free time was not checked: {f.info}</Text>}
+      ) : <Text style={s.note} testID="do-again-freedom-not-consulted">We could not check your free time on this trip.</Text>}
     </View>
   );
 }

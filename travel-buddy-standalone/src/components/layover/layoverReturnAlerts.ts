@@ -48,7 +48,7 @@
  *     end of the layover — can cancel what an earlier mount scheduled;
  *   - a schedule the device refused is `unavailable`, never "on".
  */
-import AsyncStorage from '@react-native-async-storage/async-storage'; import type { LayoverOverview, LayoverOverviewRead } from '../../services/layover.ts';
+import AsyncStorage from '@react-native-async-storage/async-storage'; import type { LayoverOverview, LayoverOverviewRead } from '../../services/layover.ts'; import { airportHourWords } from './layoverFormat.ts';
 import {
   cancelScheduledNotification,
   getPermissionsAsync,
@@ -204,7 +204,8 @@ export function planReturnAlerts(input: {
   // a notification on a traveller's phone that no certified record produced.
   if (!Number.isFinite(deadlineMs)) return plan;
   const where = input.airportCode ? input.airportCode : 'the airport';
-  const by = input.hardReturnLocal ? ` by ${input.hardReturnLocal}` : '';
+  const hour = input.hardReturnLocal && airportHourWords(input.hardReturnLocal);
+  const by = hour ? ` by ${hour}` : '';
   const soonMs = deadlineMs - RETURN_SOON_LEAD_MIN * 60_000;
   if (soonMs > input.nowMs) {
     plan.alerts.push({
@@ -221,7 +222,7 @@ export function planReturnAlerts(input: {
       loudness: alertLoudness('RETURN_NOW', input.policy),
       at: new Date(deadlineMs).toISOString(),
       title: `Head back to ${where} now`,
-      body: `It is your return time${by ? ` (${input.hardReturnLocal})` : ''}. Go to the airport now to make your flight.`,
+      body: `It is your return time${hour ? ` (${hour})` : ''}. Go to the airport now to make your flight.`,
     });
   }
   return plan;
@@ -314,6 +315,8 @@ export async function syncReturnAlerts(
 ): Promise<ReturnAlertStatus> {
   let perms: { granted?: boolean; status?: string };
   try { perms = await deps.getPermissions(); } catch { perms = {}; }
+  // Nothing could be read: this phone has no way to warn, and a control that asks for permission would do nothing.
+  if (perms.granted === undefined && perms.status === undefined) return { state: 'unavailable' };
   if (perms.granted !== true) {
     // Never prompt from here. "denied" is the traveller's (or the OS's) answer;
     // anything else means nobody has asked, and the screen asks behind a tap.
@@ -417,7 +420,7 @@ export function describeReturnAlerts(status: ReturnAlertStatus | null, fmt: (iso
       return `Return alerts on: ${parts.join(' and ')}.`;
     }
     case 'permission_denied':
-      return 'Return alerts are off: notifications are not allowed for Portava. Turn them on in Settings to be warned when it is time to head back.';
+      return 'Return alerts are off: notifications are not allowed for Rumazi. Turn them on in Settings to be warned when it is time to head back.';
     case 'permission_not_asked':
       return 'Return alerts are off. Turn them on to be warned when it is time to head back.';
     case 'unavailable':
@@ -425,6 +428,11 @@ export function describeReturnAlerts(status: ReturnAlertStatus | null, fmt: (iso
     case 'nothing_to_schedule':
       return null;
   }
+}
+
+/** True when it is known that this phone will not warn. The page must then not say that a reminder is set. */
+export function phoneCannotWarn(status: ReturnAlertStatus | null): boolean {
+  return status !== null && (status.state === 'permission_denied' || status.state === 'permission_not_asked' || status.state === 'unavailable');
 }
 
 // ── By what the alerts are set ───────────────────────────────────────────────

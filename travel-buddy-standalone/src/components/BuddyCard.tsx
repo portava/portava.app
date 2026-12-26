@@ -1,5 +1,6 @@
 import React, { useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { router } from 'expo-router';
 import { Star, CheckCircle, Globe, Zap, Clock, Bookmark, BookmarkCheck, MapPin } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout } from '../theme/tokens.ts';
@@ -7,11 +8,13 @@ import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { VerifiedBadge } from './trust/VerifiedBadge.tsx'; // census-trust TV-2c
 import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
 import { Stamp } from './ui.tsx';
+import { buddyServiceName } from '../lib/buddyServices.ts';
 import type { BuddyProfile } from '../services/rentABuddy.ts';
 import { saveBuddy, unsaveBuddy } from '../services/rentABuddy.ts'; import { onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { currentAccountKey } from '../services/observedOwnerSnapshot.ts';
 import { CompassFeedbackMenu } from './compass/CompassFeedbackMenu.tsx';
 import { CompassWhySheet } from './compass/CompassWhySheet.tsx';
 import { CachedImage } from './CachedImage.tsx';
+import { dollarsText } from '../lib/currencyDigits.ts';
 
 /** "650 m away" / "2.3 km away" / "12 km away" */
 export function formatDistanceAway(km: number): string {
@@ -67,7 +70,7 @@ export function BuddyCard({
     const next = !saved;
     setSaved(next);
     const res = next ? await saveBuddy(buddy.id) : await unsaveBuddy(buddy.id);
-    if (!res.ok) setSaved(!next);
+    if (!res.ok) { setSaved(!next); notDone(next ? 'save this buddy' : 'remove this buddy', res.error); }
     setSavingInProgress(false);
   };
 
@@ -163,7 +166,7 @@ export function BuddyCard({
         {!compact && buddy.categories.length > 0 && (
           <View style={styles.tags}>
             {buddy.categories.slice(0, 3).map(cat => (
-              <Stamp key={cat} label={cat} tone="deep" rotate={0} />
+              <Stamp key={cat} label={buddyServiceName(cat)} tone="deep" rotate={0} />
             ))}
           </View>
         )}
@@ -177,7 +180,7 @@ export function BuddyCard({
 
         <View style={styles.footer}>
           <Text style={styles.price}>
-            {buddy.hourlyRateUsd != null ? `From $${buddy.hourlyRateUsd}/hr` : 'Price on request'}
+            {buddy.hourlyRateUsd != null ? `From ${dollarsText(buddy.hourlyRateUsd)}/hr` : 'Price on request'}
           </Text>
         </View>
 
@@ -206,13 +209,13 @@ export function BuddyCard({
             <Text style={styles.profileBtnText}>View Profile</Text>
           </Pressable>
 
-          {/* Request Booking */}
-          <Pressable
+          {/* Request Booking. Nobody can book themselves. */}
+          {viewer === `u:${buddy.userId}` ? null : <Pressable
             style={({ pressed }) => [styles.bookBtn, pressed && { opacity: 0.7 }]}
             onPress={handleBook} accessibilityRole="button"
           >
             <Text style={styles.bookBtnText}>Book</Text>
-          </Pressable>
+          </Pressable>}
         </View>
 
         {/* Compass feedback menu */}

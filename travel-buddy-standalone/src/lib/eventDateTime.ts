@@ -1,12 +1,12 @@
 /**
  * eventDateTime — pure date/time helpers for the Events system.
  *
- * All composition happens in the device's local time zone (the creator picks
- * wall-clock times for the event city; the resulting Date is serialized as a
- * UTC instant via toISOString, so no silent double-conversion happens).
- *
- * Kept dependency-free so it can be unit-tested with node:test.
+ * An event happens on the clock of its place: the host picks that hour, and everybody reads it. The server names the
+ * zone (`timezone`, from the coordinates of the event). Without one, the phone's own zone stands in, as it always did.
+ * What is stored is the instant.
  */
+import { clockNote, shownDigits, typedInstant } from './planTime.ts';
+import { meetupWallUtc, showClock, usableZone } from './meetupTime.ts';
 
 export interface DateTimeParts {
   /** 'YYYY-MM-DD' local calendar date, or '' when unset */
@@ -15,12 +15,16 @@ export interface DateTimeParts {
   timeStr: string;
 }
 
-/** Compose a local-timezone Date from 'YYYY-MM-DD' + 'HH:mm'. Returns null when either part is missing/invalid. */
-export function composeLocalDate(dateStr: string, timeStr: string): Date | null {
+/** The moment at which the clock in `zone` (or on the phone) shows 'YYYY-MM-DD' + 'HH:mm'. Null when either part is missing/invalid. */
+export function composeLocalDate(dateStr: string, timeStr: string, zone?: string | null): Date | null {
   if (!dateStr || !timeStr) return null;
   const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
   const tm = /^(\d{1,2}):(\d{2})$/.exec(timeStr);
   if (!dm || !tm) return null;
+  if (usableZone(zone)) {
+    const at = typedInstant(`${dateStr}T${timeStr.padStart(5, '0')}:00`, zone);
+    return at === null ? null : new Date(at);
+  }
   const d = new Date(
     parseInt(dm[1], 10), parseInt(dm[2], 10) - 1, parseInt(dm[3], 10),
     parseInt(tm[1], 10), parseInt(tm[2], 10), 0, 0,
@@ -29,15 +33,19 @@ export function composeLocalDate(dateStr: string, timeStr: string): Date | null 
 }
 
 /** Compose an ISO-8601 UTC instant from local date+time parts, or undefined when incomplete. */
-export function composeIso(dateStr: string, timeStr: string): string | undefined {
-  const d = composeLocalDate(dateStr, timeStr);
+export function composeIso(dateStr: string, timeStr: string, zone?: string | null): string | undefined {
+  const d = composeLocalDate(dateStr, timeStr, zone);
   return d ? d.toISOString() : undefined;
 }
 
-/** Split an ISO instant into local-timezone date/time parts (for draft hydration). */
-export function splitIso(iso: string): DateTimeParts {
+/** The day and hour that the clock in `zone` (or on the phone) shows at that instant, for a form. */
+export function splitIso(iso: string, zone?: string | null): DateTimeParts {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return { dateStr: '', timeStr: '' };
+  if (usableZone(zone)) {
+    const digits = shownDigits('moment', d.toISOString(), zone)!;
+    return { dateStr: digits.slice(0, 10), timeStr: digits.slice(11, 16) };
+  }
   const pad = (n: number) => String(n).padStart(2, '0');
   return {
     dateStr: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
@@ -50,15 +58,49 @@ export function splitIso(iso: string): DateTimeParts {
  * Rolls the calendar date forward when the +2h crosses midnight, so the
  * default never produces an invalid (equal or inverted) start/end pair.
  */
-export function defaultEndFor(startDateStr: string, startTimeStr: string): DateTimeParts {
-  const start = composeLocalDate(startDateStr, startTimeStr);
+export function defaultEndFor(startDateStr: string, startTimeStr: string, zone?: string | null): DateTimeParts {
+  const start = composeLocalDate(startDateStr, startTimeStr, zone);
   if (!start) return { dateStr: startDateStr, timeStr: '' };
-  const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return {
-    dateStr: `${end.getFullYear()}-${pad(end.getMonth() + 1)}-${pad(end.getDate())}`,
-    timeStr: `${pad(end.getHours())}:${pad(end.getMinutes())}`,
-  };
+  return splitIso(new Date(start.getTime() + 2 * 60 * 60 * 1000).toISOString(), zone);
+}
+
+/** "Sat, Dec 26": the day on the clock of the event, or ''. */
+export function eventDay(
+  iso: string | null | undefined, zone?: string | null,
+  parts: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric' },
+): string {
+  return meetupWallUtc(shownDigits('moment', iso, zone))?.toLocaleDateString(undefined, { ...parts, timeZone: 'UTC' }) ?? '';
+}
+
+/** "2:55 PM", with "(Tokyo time)" behind it when the phone's own clock shows another hour. '' for no time. */
+export function eventClock(iso: string | null | undefined, zone?: string | null, named = true): string {
+  const digits = shownDigits('moment', iso, zone);
+  if (!digits) return '';
+  const note = named && usableZone(zone) ? clockNote('moment', iso, zone) : null;
+  return `${showClock(digits.slice(11, 16), 'numeric')}${note ? ` (${note})` : ''}`;
+}
+
+/** The day of an end that has only an hour so far: the day of the start, or the next one when that hour is not later. */
+export function endDayFor(startDateStr: string, startTimeStr: string, endTimeStr: string, zone?: string | null): string {
+  const [start, end] = [startTimeStr || '00:00', endTimeStr].map((time) => composeLocalDate(startDateStr, time, zone));
+  if (!start || !end || end.getTime() > start.getTime()) return startDateStr;
+  return new Date(Date.parse(`${startDateStr}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
+/** "Sat, Dec 26 · 2:55 PM (Tokyo time)". */
+export function eventWhen(iso: string | null | undefined, zone?: string | null, named = true): string {
+  const day = eventDay(iso, zone);
+  return day ? `${day} · ${eventClock(iso, zone, named)}` : 'Date TBD';
+}
+
+/** For a list of today: '' for an event of today there, else its day, "Sun, Dec 27". */
+export function eventOtherDay(iso: string | null | undefined, zone?: string | null, now = new Date()): string {
+  return iso && splitIso(iso, zone).dateStr !== splitIso(now.toISOString(), zone).dateStr ? eventDay(iso, zone) : '';
+}
+
+/** "8:00 PM", with the day in front when that is not today there: "Sun, Dec 27 · 8:00 AM". */
+export function eventHour(iso: string | null | undefined, zone?: string | null, now = new Date()): string {
+  return [eventOtherDay(iso, zone, now), eventClock(iso, zone)].filter(Boolean).join(' · ');
 }
 
 export type EventTimesError =
@@ -71,16 +113,16 @@ export type EventTimesError =
  * - End is optional; when any end part is present, both parts are required
  *   and the end instant must be strictly after the start instant.
  */
-export function validateEventTimes(start: DateTimeParts, end: DateTimeParts): EventTimesError | null {
+export function validateEventTimes(start: DateTimeParts, end: DateTimeParts, zone?: string | null): EventTimesError | null {
   if (!start.dateStr) return { field: 'start', message: 'Pick a start date' };
   if (!start.timeStr) return { field: 'start', message: 'Pick a start time' };
-  const startDate = composeLocalDate(start.dateStr, start.timeStr);
+  const startDate = composeLocalDate(start.dateStr, start.timeStr, zone);
   if (!startDate) return { field: 'start', message: 'Start date or time is invalid' };
   const hasAnyEnd = !!end.dateStr || !!end.timeStr;
   if (!hasAnyEnd) return null; // start-only events are allowed
   if (!end.dateStr) return { field: 'end', message: 'Pick an end date (or clear the end time)' };
   if (!end.timeStr) return { field: 'end', message: 'Pick an end time (or clear the end date)' };
-  const endDate = composeLocalDate(end.dateStr, end.timeStr);
+  const endDate = composeLocalDate(end.dateStr, end.timeStr, zone);
   if (!endDate) return { field: 'end', message: 'End date or time is invalid' };
   if (endDate.getTime() <= startDate.getTime()) {
     return { field: 'end', message: 'End time must be after the start time' };

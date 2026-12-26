@@ -350,7 +350,7 @@ function publicStory(ownerId: string, mediaUrl: string, over: any = {}) {
     state: "active",
     visibility: "public",
     close_friends_only: false,
-    expires_at: null,
+    expires_at: new Date(Date.now() + 60_000).toISOString(),
     media_url: mediaUrl,
     ...over,
   };

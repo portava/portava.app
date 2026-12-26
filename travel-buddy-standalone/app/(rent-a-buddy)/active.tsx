@@ -24,6 +24,7 @@ import { useStickyBarInset } from '../../src/hooks/useBottomInset';
 import { SessionShares } from '../../src/components/safeReturn/LiveShareStatusCard.tsx'; import { SAFE_RETURN_CHECK_IN, SAFE_RETURN_CHECK_IN_SUB } from '../../src/lib/buddySafeReturnCopy.ts';
 import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 import { useOneAtATime } from '../../src/hooks/useOneAtATime';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts';
 
 function pad(n: number) { return String(n).padStart(2, '0'); }
 
@@ -93,14 +94,14 @@ function ContactPickerModal({
   );
 }
 
-function AddTimeModal({ visible, onClose, onAdd }: { visible: boolean; onClose: () => void; onAdd: (h: number) => void }) {
+function AddTimeModal({ visible, other, onClose, onAdd }: { visible: boolean; other: string; onClose: () => void; onAdd: (h: number) => void }) {
   const [hours, setHours] = useState(1);
   return (
     <Modal visible={visible} transparent animationType="slide">
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>Add time</Text>
-          <Text style={modal.sub}>Extend your session with your Buddy. Rate: same as booked.</Text>
+          <Text style={modal.sub}>Extend your session with your {other}. Rate: same as booked.</Text>
           <View style={modal.stepper}>
             <Pressable accessibilityRole="button" accessibilityLabel="One hour less" style={modal.stepBtn} onPress={() => setHours(h => Math.max(1, h - 1))}>
               <Text style={modal.stepBtnText}>−</Text>
@@ -124,13 +125,13 @@ function AddTimeModal({ visible, onClose, onAdd }: { visible: boolean; onClose: 
   );
 }
 
-function EndModal({ visible, onClose, onEnd }: { visible: boolean; onClose: () => void; onEnd: () => void }) {
+function EndModal({ visible, other, onClose, onEnd }: { visible: boolean; other: string; onClose: () => void; onEnd: () => void }) {
   return (
     <Modal visible={visible} transparent animationType="slide">
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>End session?</Text>
-          <Text style={modal.sub}>Are you sure you want to end your meetup with your Buddy? Make sure any cash balance has been settled.</Text>
+          <Text style={modal.sub}>Are you sure you want to end your meetup with your {other}? Make sure any cash balance has been settled.</Text>
           <View style={modal.actions}>
             <Pressable style={modal.cancelBtn} onPress={onClose}>
               <Text style={modal.cancelBtnText}>Keep going</Text>
@@ -182,7 +183,7 @@ export default function RentABuddyActive() {
   const [loading, setLoading] = useState(!!bookingId);
   const [error, setError] = useState<string | null>(null);
 
-  const [elapsed, setElapsed] = useState(0);
+  const [now, setNow] = useState(Date.now);
   const [addedH, setAddedH] = useState(0), [stale, setStale] = useState<'old' | 'checking' | null>(null); // as on the booking page: until the booking was read, no more time
   const [changing, setChanging] = useState<boolean | null>(null), changes = useRef(0); // what Safe Return check-in is being changed to, and how often that was answered
   const [shareOwner] = useState(captureMessagingOwnerRequest);
@@ -224,7 +225,7 @@ export default function RentABuddyActive() {
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
-    timerRef.current = setInterval(() => setElapsed(e => e + 1), 1000);
+    timerRef.current = setInterval(() => setNow(Date.now()), 1000);
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
   }, []);
 
@@ -303,9 +304,16 @@ export default function RentABuddyActive() {
     }
   });
 
-  const totalDurationS = ((booking?.durationH ?? 1) + addedH) * 3600;
-  const remaining = Math.max(0, totalDurationS - elapsed);
-  const cashBalance = booking ? Math.round(booking.totalUsd * 0.7) : 0;
+  // The server's start counts, not the moment this page was opened. A page opened before the start, or after the end, runs no clock.
+  const running = booking?.status === 'in_progress', from = Date.parse(booking?.startedAt ?? ''), to = running ? now : Date.parse(booking?.completedAt ?? '');
+  // Both sides come here: the traveller from the booking, the Buddy from "Safety" above the chat.
+  const forBuddy = booking?.viewerIsTraveler === false, other = forBuddy ? 'traveller' : 'Buddy';
+  // The server's rules: a session that is over takes no more time and has no end to set; a reviewed offer keeps its length.
+  const open = !booking || ['confirmed', 'scheduled', 'in_progress'].includes(booking.status), canAddTime = open && !booking?.quoteVersion;
+  const elapsed = Number.isFinite(from) && Number.isFinite(to) ? Math.max(0, Math.floor((to - from) / 1000)) : null;
+  const totalDurationS = ((booking?.durationH ?? 0) + addedH) * 3600;
+  // As on the booking page: what the server says is due, and only until one of the two has confirmed it.
+  const cashBalance = !booking || booking.settlementHold || booking.cashBalanceConfirmedByBuddy || booking.cashBalanceConfirmedByTraveler ? 0 : booking.cashBalanceUsd ?? 0;
 
   // "End session" COMPLETES the booking on the server (the traveller's completion
   // is final; the buddy's opens the traveller's confirmation window). It used to
@@ -318,7 +326,9 @@ export default function RentABuddyActive() {
     const account = currentAccountKey(), res = await completeBooking(booking.id);
     setEnding(false); if (loginEnded(account)) return;
     if (res.ok) {
-      router.replace({ pathname: '/(rent-a-buddy)/review' as any, params: { bookingId: booking.id } });
+      // A Buddy's "end" waits for the traveller's confirmation, and a review is open only after it: the booking says so.
+      if (forBuddy) router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: booking.id } });
+      else router.replace({ pathname: '/(rent-a-buddy)/review' as any, params: { bookingId: booking.id } });
       return;
     }
     const g = describeGateRefusal(res.error, res.gate);
@@ -327,7 +337,7 @@ export default function RentABuddyActive() {
       const now = await load(); if (loginEnded(account)) return;
       if (now?.status === 'completed') { router.replace({ pathname: '/(rent-a-buddy)/review' as any, params: { bookingId: booking.id } }); return; }
       if (now?.status === 'completed_pending_traveler_confirmation') { router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: booking.id } }); return; }
-      Alert.alert('No reply yet', now ? 'Portava did not answer, and the session is still open. You can end it again.' : 'Portava did not answer, so the session may or may not have ended. You can end it again: it ends only once.');
+      Alert.alert('No reply yet', now ? 'Rumazi did not answer, and the session is still open. You can end it again.' : 'Rumazi did not answer, so the session may or may not have ended. You can end it again: it ends only once.');
       return;
     }
     Alert.alert("Couldn't end the session", bookingErrorCopy(res.error, 'The session could not be completed. Please try again.'));
@@ -344,8 +354,8 @@ export default function RentABuddyActive() {
     if (res.ok) return true;
     const [title, text] = over ? ['This session is over', 'We do not ask you about it any more.'] : changeNotice(res,
       unknown ? 'The change may not be saved' : on ? 'Safe Return check-in is not on' : 'Safe Return check-in is still on',
-      unknown ? 'Something went wrong at Portava. This page looks again and shows what is saved.' : 'We could not save the change. Please try again.',
-      'Portava did not answer, so your change may or may not have been saved. This page looks again.');
+      unknown ? 'Something went wrong at Rumazi. This page looks again and shows what is saved.' : 'We could not save the change. Please try again.',
+      'Rumazi did not answer, so your change may or may not have been saved. This page looks again.');
     if (say) Alert.alert(title, text);
     if (unknown || over) void load();
     return false;
@@ -357,7 +367,7 @@ export default function RentABuddyActive() {
     if (res.ok) { Alert.alert('Check-in recorded', await done); return true; }
     const g = describeGateRefusal(res.error, res.gate);
     if (g) { setGate(g); return false; }
-    Alert.alert(...changeNotice(res, "Check-in didn't save", 'Please try again. If you feel unsafe, use the SOS button.', 'Portava did not answer, so your check-in may or may not have been recorded. You can send it again. If you feel unsafe, use the SOS button.')); return false;
+    Alert.alert(...changeNotice(res, "Check-in didn't save", 'Please try again. If you feel unsafe, use the SOS button.', 'Rumazi did not answer, so your check-in may or may not have been recorded. You can send it again. If you feel unsafe, use the SOS button.')); return false;
   };
 
   const handlePhrase = async () => {
@@ -372,7 +382,7 @@ export default function RentABuddyActive() {
     // about this booking goes out, once: two for one press are better than none. The emergency number is there, whatever went wrong.
     const unknown = mayHaveArrived(res), alone = res.error === 'unauthenticated' ? undefined : await alertInstead(bookingId, unknown ? 'Emergency phrase. The app could not tell whether it was recorded, so it may be in the list too.' : 'Emergency phrase, refused for the booking.'); if (alone !== undefined && loginEnded(account)) return; Alert.alert(
       noReply(res) ? 'No reply yet' : unknown ? 'Safety check may not be recorded' : 'Safety check not recorded',
-      unknown ? `${noReply(res) ? 'Portava did not answer' : 'Something went wrong at Portava'}, so your safety check may or may not have been recorded. ${alone ? `Our safety team has an alert too.${alone.names && ` ${alone.names}`} ${NO_PROMISE}` : 'We also tried to send an alert to our safety team, and we do not know that it arrived.'} ${DANGER}` : alone ? `It could not be recorded for this session. Our safety team has an alert instead.${alone.names && ` ${alone.names}`} ${NO_PROMISE} ${DANGER}` : res.error === 'unauthenticated' ? 'Portava did not answer. If you are in danger, call emergency services now.' : bookingErrorCopy(res.error, 'If you are in danger, call emergency services now.'),
+      unknown ? `${noReply(res) ? 'Rumazi did not answer' : 'Something went wrong at Rumazi'}, so your safety check may or may not have been recorded. ${alone ? `Our safety team has an alert too.${alone.names && ` ${alone.names}`} ${NO_PROMISE}` : 'We also tried to send an alert to our safety team, and we do not know that it arrived.'} ${DANGER}` : alone ? `It could not be recorded for this session. Our safety team has an alert instead.${alone.names && ` ${alone.names}`} ${NO_PROMISE} ${DANGER}` : res.error === 'unauthenticated' ? 'Rumazi did not answer. If you are in danger, call emergency services now.' : bookingErrorCopy(res.error, 'If you are in danger, call emergency services now.'),
       [
         { text: 'OK' }, ...(alone?.another ?? []),
         { text: 'Call emergency services', style: 'destructive', onPress: () => Linking.openURL('tel:112') },
@@ -412,7 +422,7 @@ export default function RentABuddyActive() {
       return;
     }
     if (id === 'share_location') { void chooseRecipient(); return; }
-    if (id === 'safe_return') { // both at once: the call for help does not wait for the switch. Said as on only when Portava stored it
+    if (id === 'safe_return') { // both at once: the call for help does not wait for the switch. Said as on only when the server stored it
       await recordCheckIn('start_safe_return', changeSafeReturn(true, false).then((on) => (on ? 'Safe Return check-in is on for this session.' : 'We could not make sure that Safe Return check-in is on. You can see it in the Safety panel.')));
       return;
     }
@@ -429,6 +439,7 @@ export default function RentABuddyActive() {
   };
 
   const withHelp = (state: React.ReactNode) => <View style={{ flex: 1, paddingBottom: insets.bottom, backgroundColor: color.paper }}><BuddyPageHeader title="Session" /><View style={{ flex: 1 }}>{state}</View><SafetyAlertPanel bookingId={bookingId || null} /></View>; if (loading) return withHelp(<TravelLoadingState label="Loading session…" />);
+  if (!bookingId) return withHelp(<TravelErrorState title="No session is open" sub="Open it from your booking." />);
   if (gate && !booking) return withHelp(<RabGateRefusalState refusal={gate} onRetry={() => { setGate(null); void load(); }} />);
   if (error) return withHelp(<TravelErrorState title="Couldn't load session" sub={error} onRetry={load} />);
 
@@ -444,10 +455,10 @@ export default function RentABuddyActive() {
         </Pressable>
         <View style={styles.headerCenter}>
           <View style={styles.liveBadge}>
-            <Zap size={10} color={color.success} fill={color.success} />
-            <Text style={styles.liveText}>LIVE SESSION</Text>
+            {running ? <Zap size={10} color={color.success} fill={color.success} /> : null}
+            <Text style={[styles.liveText, !running && { color: color.onInk }]}>{running ? 'LIVE SESSION' : booking?.startedAt ? 'SESSION OVER' : 'NOT STARTED'}</Text>
           </View>
-          <Text style={styles.headerTitle}>{booking?.category?.toUpperCase() ?? 'MEETUP'}</Text>
+          <Text style={styles.headerTitle}>{(buddyServiceName(booking?.category) || 'Meetup').toUpperCase()}</Text>
         </View>
         <Pressable style={styles.emergencyBtn} onPress={() => {
           Alert.alert('Emergency Services', 'Open your phone dialer to call emergency services (112 / 911)?', [
@@ -475,29 +486,29 @@ export default function RentABuddyActive() {
         {/* Buddy card */}
         <View style={styles.buddyCard}>
           <View style={styles.buddyAvatar}>
-            <Text style={styles.buddyInitial}>B</Text>
+            <Text style={styles.buddyInitial}>{forBuddy ? 'T' : 'B'}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.buddyName}>Your Buddy</Text>
+            <Text style={styles.buddyName}>Your {other}</Text>
             <Text style={styles.buddyCity}>{booking?.city ?? '—'}</Text>
-          </View>
-          <View style={styles.verifiedPill}>
-            <CheckCircle size={12} color={color.success} />
-            <Text style={styles.verifiedText}>Verified</Text>
           </View>
         </View>
 
         {/* Timer */}
         <View style={styles.timerBlock}>
           <Text style={styles.timerLabel}>TIME ELAPSED</Text>
-          <Text style={styles.timerElapsed}>{formatElapsed(elapsed)}</Text>
-          <View style={styles.timerRow}>
-            <Text style={styles.timerRemainingLabel}>Remaining</Text>
-            <Text style={styles.timerRemaining}>{formatElapsed(remaining)}</Text>
-          </View>
-          <View style={styles.timerBarBg}>
-            <View style={[styles.timerBarFill, { width: `${Math.min(100, (elapsed / totalDurationS) * 100)}%` as any }]} />
-          </View>
+          <Text style={styles.timerElapsed}>{elapsed === null ? '--:--' : formatElapsed(elapsed)}</Text>
+          {elapsed === null ? (
+            <Text style={styles.timerRemainingLabel}>{running || booking?.startedAt ? (Number.isFinite(from) ? 'The session is no longer running. Its end is not recorded.' : 'The start time could not be read') : 'The time runs from the start of the session'}</Text>
+          ) : running && totalDurationS > 0 ? (<>
+            <View style={styles.timerRow}>
+              <Text style={styles.timerRemainingLabel}>Remaining</Text>
+              <Text style={styles.timerRemaining}>{formatElapsed(Math.max(0, totalDurationS - elapsed))}</Text>
+            </View>
+            <View style={styles.timerBarBg}>
+              <View style={[styles.timerBarFill, { width: `${Math.min(100, (elapsed / totalDurationS) * 100)}%` as any }]} />
+            </View>
+          </>) : null}
         </View>
 
         {/* Cash reminder */}
@@ -505,8 +516,8 @@ export default function RentABuddyActive() {
           <View style={[styles.cashBanner, { marginHorizontal: space.lg }]}>
             <AlertTriangle size={16} color={color.warn} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.cashTitle}>Cash balance: ${cashBalance}</Text>
-              <Text style={styles.cashSub}>Pay your Buddy in cash at the end of the session. Never pay upfront.</Text>
+              <Text style={styles.cashTitle}>Cash balance: ${cashBalance.toFixed(2)}</Text>
+              <Text style={styles.cashSub}>{forBuddy ? 'Your traveller pays you in cash at the end of the session. Never ask for it upfront.' : 'Pay your Buddy in cash at the end of the session. Never pay upfront.'}</Text>
             </View>
           </View>
         )}
@@ -578,7 +589,6 @@ export default function RentABuddyActive() {
                 // The alert is about the session the person has open. The end of the session comes after it and is told apart:
                 // an alert must not depend on it, and what became of the alert is said as soon as it is known.
                 // Only a session that was read as running can be ended.
-                const running = !!bookingId && booking?.status === 'in_progress';
                 askAndAlert(bookingId || null, running ? ' about this session, and end the session' : bookingId ? ' about this booking' : '', (told) => { if (running) void endAfterAlert(told); },
                   // It was started after this screen read it: the server says so with the alert, and the end is offered then.
                   (about) => (!running && about.bookingId === bookingId && about.status === 'in_progress'
@@ -599,7 +609,7 @@ export default function RentABuddyActive() {
                 <Text style={[styles.reportText, { color: color.deep }]}>All good</Text>
               </Pressable>
             </View>
-            <Pressable
+            {!forBuddy && <Pressable
               style={[styles.reportBtn, { borderTopWidth: 1, borderTopColor: color.haze }]}
               onPress={handlePhrase}
               testID="active-emergency-phrase"
@@ -607,7 +617,7 @@ export default function RentABuddyActive() {
             >
               <Shield size={13} color={color.deep} />
               <Text style={[styles.reportText, { color: color.deep }]}>I need to check my passport</Text>
-            </Pressable>
+            </Pressable>}
             <Pressable
               style={[styles.reportBtn, { borderTopWidth: 1, borderTopColor: color.haze }]}
               onPress={() => {
@@ -624,7 +634,7 @@ export default function RentABuddyActive() {
                         if (res.ok) {
                           Alert.alert('Report submitted', 'Our safety team will review this session.');
                         } else if (noReply(res)) {
-                          Alert.alert('No reply yet', 'Portava did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm. If you are in danger, use the SOS button.');
+                          Alert.alert('No reply yet', 'Rumazi did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm. If you are in danger, use the SOS button.');
                         } else {
                           Alert.alert('Error', 'Could not submit report. Please try again.');
                         }
@@ -642,15 +652,15 @@ export default function RentABuddyActive() {
       </ScrollView>
 
       {/* Bottom actions */}
-      <View style={[styles.bottomBar, { paddingBottom: insets.bottom + space.sm }]} onLayout={onBarLayout}>
-        <Pressable
+      {open && <View style={[styles.bottomBar, { paddingBottom: insets.bottom + space.sm }]} onLayout={onBarLayout}>
+        {canAddTime && <Pressable
           style={({ pressed }) => [styles.addTimeBtn, (pressed || !!stale) && { opacity: layout.pressedOpacity }]}
           disabled={!!stale} accessibilityState={{ disabled: !!stale }}
           onPress={() => setAddTimeVisible(true)}
         >
           <Plus size={16} color={color.ink} />
           <Text style={styles.addTimeBtnText}>Add time</Text>
-        </Pressable>
+        </Pressable>}
         <Pressable
           style={({ pressed }) => [styles.endBtn, pressed && { opacity: layout.pressedOpacity }]}
           onPress={() => setEndVisible(true)}
@@ -658,15 +668,15 @@ export default function RentABuddyActive() {
           {ending ? <ActivityIndicator color={color.onInk} size="small" /> : <X size={16} color={color.onInk} />}
           <Text style={styles.endBtnText}>End session</Text>
         </Pressable>
-      </View>
+      </View>}
 
-      <AddTimeModal visible={addTimeVisible} onClose={() => setAddTimeVisible(false)} onAdd={h => void once(async () => {
+      <AddTimeModal visible={addTimeVisible} other={other} onClose={() => setAddTimeVisible(false)} onAdd={h => void once(async () => {
         const account = currentAccountKey(), res = await addExtraTime(bookingId, h); if (loginEnded(account)) return;
         if (res.ok) setAddedH(a => a + h);
         else if (noReply(res)) { setStale('checking'); Alert.alert('No reply yet', 'The time may have been added. Check this booking before you try again.'); await load(); }
         else Alert.alert('Error', bookingErrorCopy(res.error, 'Could not add time'));
       })} />
-      <EndModal visible={endVisible} onClose={() => setEndVisible(false)} onEnd={() => { void handleEnd(); }} />
+      <EndModal visible={endVisible} other={other} onClose={() => setEndVisible(false)} onEnd={() => { void handleEnd(); }} />
       <EmergencyPhraseModal
         prompt={phrasePrompt}
         options={phraseOptions}
@@ -718,8 +728,6 @@ const styles = StyleSheet.create({
   buddyInitial: { fontSize: 20, fontWeight: '700', color: color.onInk },
   buddyName: { ...t.bodyStrong, color: color.ink },
   buddyCity: { ...t.small, color: color.mute },
-  verifiedPill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#EEF8F3', borderRadius: 999, paddingHorizontal: space.sm, paddingVertical: 4 },
-  verifiedText: { fontSize: 10, fontWeight: '700', color: color.success, fontFamily: 'Courier' },
   timerBlock: {
     backgroundColor: color.ink, padding: space.xl,
     alignItems: 'center', gap: space.sm,

@@ -183,6 +183,19 @@ describe('AccountStatusGate — false auth wall (3658)', () => {
     expect(screen.queryByText(APP)).toBeNull();
   });
 
+  it('takes a deleted account for an answer, until the sign-in is gone too', async () => {
+    // What the server sends once the content is gone and the sign-in is not yet.
+    mockGetAccountStatus.mockResolvedValueOnce({
+      ok: true, data: { accountStatus: 'deleted', deletionScheduledAt: null, reactivateUntil: null, selfRecoverableUntil: null },
+    }).mockResolvedValue({ ok: false, data: null, errorKind: 'unauthenticated', message: 'Invalid or expired token' });
+    const ui = await renderGate();
+    expect(await screen.findByText('Your account was permanently deleted')).toBeTruthy();
+    expect(screen.queryByText(WALL)).toBeNull(); expect(screen.queryByText(APP)).toBeNull();
+    // The app is opened again after that. The server cannot tell this sign-in from any other that ended.
+    await ui.unmount(); await renderGate();
+    expect(await screen.findByText(WALL)).toBeTruthy(); expect(screen.queryByText(APP)).toBeNull();
+  });
+
   it('keeps a received restriction through an offline status refresh', async () => {
     mockGetAccountStatus.mockResolvedValueOnce({
       ok: true, data: { accountStatus: 'deactivated', deletionScheduledAt: null, reactivateUntil: '2099-01-01T00:00:00Z' },

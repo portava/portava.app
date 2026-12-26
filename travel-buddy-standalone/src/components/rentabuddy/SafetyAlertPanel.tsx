@@ -37,8 +37,8 @@ export function askAfterEarlier(bookingId: string | null | undefined): string {
       : `Our safety team already has your alert of ${alertTime(sent.at)}. Do you want to send another one?`;
   }
   return (sent && !earlier(sent) ? `Our safety team already has your alert of ${alertTime(sent.at)}. ` : '') + {
-    sending: `Your alert of ${alertTime(open.at)} is on its way, and Portava has not answered yet. ${TWICE}`,
-    unknown: `Your last alert may have arrived. You sent it at ${alertTime(open.at)}, and Portava did not confirm it. ${earlier(open) ? `${EARLIER} ` : ''}${TWICE}`,
+    sending: `Your alert of ${alertTime(open.at)} is on its way, and Rumazi has not answered yet. ${TWICE}`,
+    unknown: `Your last alert may have arrived. You sent it at ${alertTime(open.at)}, and Rumazi did not confirm it. ${earlier(open) ? `${EARLIER} ` : ''}${TWICE}`,
     failed: `Your alert of ${alertTime(open.at)} did not reach our safety team. Do you also want to notify our safety team?`,
     sent: '',
   }[open.state];
@@ -93,9 +93,9 @@ export async function sendAlert(alert: EmergencyAlert, send: () => ReturnType<ty
     const arrived = 'Our safety team has your alert.', told = ended('sent', 'Safety team notified', `${arrived} ${about ? `${aboutText(about, chosen)}${after?.(about) ?? ''}` : otherwise}`, `${NO_PROMISE} ${DANGER}`, another(about));
     return about?.others.length ? told : { said: arrived, another: [] };
   }
-  if (noReply(res)) return ended('unknown', 'No reply yet', 'Portava did not answer, so our safety team may not know.');
+  if (noReply(res)) return ended('unknown', 'No reply yet', 'Rumazi did not answer, so our safety team may not know.');
   // The server can fail after it stored the alert.
-  if (mayHaveArrived(res)) return ended('unknown', 'Your alert may not have arrived', 'Something went wrong at Portava, so your alert may or may not have arrived.');
+  if (mayHaveArrived(res)) return ended('unknown', 'Your alert may not have arrived', 'Something went wrong at Rumazi, so your alert may or may not have arrived.');
   return ended('failed', 'Could not notify', 'Our safety team did not get your alert.');
 }
 
@@ -124,7 +124,7 @@ export function alertAbout(bookingId: string | null, offer?: Offer): Promise<Tol
 /** Sends one about a booking without a dialog, for a screen that has its own. The strip keeps it as any other. Answers what it names, and what can be pressed, or null when it did not surely arrive. */
 export async function alertInstead(bookingId: string, details: string): Promise<{ names: string; another: Button[] } | null> {
   const alert = alertStarted('Sending an alert to our safety team…'), res = await feelUnsafe(bookingId, details).catch(() => ({ ok: false as const, error: 'no_answer' }));
-  alertChanged(alert.id, res.ok ? { state: 'sent', bookingId: res.data?.about ? res.data.about.bookingId ?? undefined : bookingId } : mayHaveArrived(res) ? { state: 'unknown', text: `Portava did not confirm it, so our safety team may not know. ${DANGER}` } : { state: 'failed', text: `Our safety team did not get it. ${DANGER}` });
+  alertChanged(alert.id, res.ok ? { state: 'sent', bookingId: res.data?.about ? res.data.about.bookingId ?? undefined : bookingId } : mayHaveArrived(res) ? { state: 'unknown', text: `Rumazi did not confirm it, so our safety team may not know. ${DANGER}` } : { state: 'failed', text: `Our safety team did not get it. ${DANGER}` });
   return !res.ok ? null : { names: res.data?.about ? aboutText(res.data.about, true) : '', another: anotherOf(res.data?.about) };
 }
 /** Asks first. `also`: what else the person is told will happen, and `after` does it, once the alert was answered or its time is over. What it shows then says again what became of the alert. */

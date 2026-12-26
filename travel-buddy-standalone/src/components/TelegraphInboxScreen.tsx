@@ -360,9 +360,10 @@ function EmptyState({ filter }: { filter: FilterKey }) {
 }
 
 interface Props {
+  /** Room above the list. 0 below a header, which has kept clear of the status bar itself; left out, the list does. */
   topInset?: number;
 }
-export function TelegraphInboxScreen({ topInset = 0 }: Props) {
+export function TelegraphInboxScreen({ topInset }: Props) {
   const { palette, styles: s } = useTelegraphTheme(makeStyles);
   const insets = useSafeAreaInsets();
   const bottomInset = useBottomInset();
@@ -440,7 +441,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
     return true;
   });
 
-  const pt = Math.max(insets.top, topInset);
+  const pt = topInset ?? insets.top;
 
   // Header, search bar, and filter chips — used as ListHeaderComponent so they
   // scroll with the list content rather than staying fixed above it.
@@ -1206,7 +1207,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   searchInput: {
     flex: 1,
     height: 40,
-    ...t.body,
+    ...t.body, lineHeight: undefined,
     color: p.recvText,
   },
 

@@ -658,7 +658,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: space.md,
-    paddingVertical: 7,
+    paddingVertical: 7, minHeight: 44, minWidth: 44, justifyContent: 'center',
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: color.haze,

@@ -18,7 +18,7 @@ import { toCountryCode } from "./countryCodes.js";
 export const ENTRY_FLAG = "passport_entry_intelligence_enabled";
 
 export const DISCLAIMER =
-  "Entry and visa rules change without notice. Portava shows curated data with a " +
+  "Entry and visa rules change without notice. Rumazi shows curated data with a " +
   "last-verified date — always confirm with the official government source before you travel.";
 
 export type UnknownReason =

@@ -85,7 +85,7 @@ async function call<T extends object>(
     const json = await res.json().catch(() => null);
     if (!res.ok) return fail(kindOf(res.status, json), access ? undefined : (json as { message?: unknown } | null)?.message);
     const picked = json === null ? null : pick(json);
-    if (picked === null) return fail('db_error', 'The server answered in a shape this app does not understand.');
+    if (picked === null) return fail('db_error', 'The answer could not be read. Please try again.');
     return { ok: true, ...picked };
   } catch (e) {
     const m = (e instanceof Error ? e.message : String(e)).toLowerCase();

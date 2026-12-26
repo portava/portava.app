@@ -144,7 +144,7 @@ function buildOgHtml(opts: {
     imageWidth,
     imageHeight,
     noindex,
-    siteName = "Portava",
+    siteName = "Rumazi",
   } = opts;
 
   const robots = noindex ? "noindex, nofollow" : "index, follow";
@@ -205,15 +205,15 @@ function buildOgHtml(opts: {
 const GENERIC: Record<string, { title: string; description: string }> = {
   profile: {
     title: "Private Profile",
-    description: "This profile is private on Portava.",
+    description: "This profile is private on Rumazi.",
   },
   event: {
-    title: "Private Event on Portava",
-    description: "This event is invite-only on Portava.",
+    title: "Private Event on Rumazi",
+    description: "This event is invite-only on Rumazi.",
   },
   trip: {
-    title: "Private Trip on Portava",
-    description: "This trip is private on Portava.",
+    title: "Private Trip on Rumazi",
+    description: "This trip is private on Rumazi.",
   },
 };
 
@@ -283,8 +283,8 @@ async function resolveEntity(
     return {
       path,
       publicCard: {
-        title: `${handle} on Portava`,
-        description: bio.slice(0, 200) || `Check out ${handle}'s travel passport on Portava.`,
+        title: `${handle} on Rumazi`,
+        description: bio.slice(0, 200) || `Check out ${handle}'s travel passport on Rumazi.`,
         imageRef: ((profile as any).avatar_url ?? null) as string | null, coverOf: null,
         handle: ((profile as any).handle ?? null) as string | null,
       },
@@ -318,8 +318,8 @@ async function resolveEntity(
     return {
       path,
       publicCard: {
-        title: `${(ev as any).title} · Portava`,
-        description: rawDesc.slice(0, 200) || `A public event${loc ? ` in ${loc}` : ""} on Portava.`,
+        title: `${(ev as any).title} · Rumazi`,
+        description: rawDesc.slice(0, 200) || `A public event${loc ? ` in ${loc}` : ""} on Rumazi.`,
         imageRef: ((ev as any).cover_url ?? null) as string | null, coverOf: { type: "event", id: (ev as any).id, ownerId: (ev as any).host_id },
         handle: null,
       },
@@ -355,8 +355,8 @@ async function resolveEntity(
     return {
       path,
       publicCard: {
-        title: `${(trip as any).title} · Portava`,
-        description: loc ? `A trip to ${loc} on Portava.` : "A trip shared on Portava.",
+        title: `${(trip as any).title} · Rumazi`,
+        description: loc ? `A trip to ${loc} on Rumazi.` : "A trip shared on Rumazi.",
         imageRef: ((trip as any).cover_url ?? null) as string | null, coverOf: { type: "trip", id: (trip as any).id, ownerId: (trip as any).owner_id },
         handle: null,
       },

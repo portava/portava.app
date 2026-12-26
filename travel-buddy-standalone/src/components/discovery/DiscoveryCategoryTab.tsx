@@ -2,7 +2,7 @@ import { EventMenuFlatList } from '../../features/eventMenu/EventMenuScrollView.
 import {VisibleRecommendation} from './VisibleRecommendation.tsx';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, RefreshControl, Switch, Animated,
+  View, Text, Pressable, ScrollView, StyleSheet, RefreshControl, Switch, Animated,
 } from 'react-native';
 import { Search } from 'lucide-react-native';
 import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
@@ -159,7 +159,7 @@ export function FilterStrip({
       </View>
 
       {/* Sort order */}
-      <View style={fs.row2}>
+      <View style={[fs.row2, { flexWrap: 'wrap', gap: space.sm }]}>
         <Text style={fs.ratingLabel}>Sort:</Text>
         {Object.entries(SORT_LABELS).map(([key, label]) => {
           const isActive = filters.sortBy === key;
@@ -226,8 +226,10 @@ const fs = StyleSheet.create({
   },
   row2: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: space.lg,
+    columnGap: space.sm,
+    rowGap: space.sm,
   },
   toggleRow: {
     flexDirection: 'row',
@@ -252,8 +254,10 @@ const fs = StyleSheet.create({
     fontSize: 10,
   },
   chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: space.sm + 2,
-    paddingVertical: space.xs + 1,
+    paddingVertical: space.xs + 1, minHeight: 44, justifyContent: 'center',
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: color.haze,
@@ -307,47 +311,55 @@ const fs = StyleSheet.create({
 // GlobalPlacePicker, which is Bangkok-first. Removed as dead code, not as a
 // fix: it rendered nothing, so it caused nothing.
 
+/**
+ * What stands in for the list stands where the list would: below the rows that float above it, above the tab bar. Without
+ * that the "Featured" card and "Trails" lay on the cities to choose from. With little room left it scrolls.
+ */
+function InPlaceOfList({ top, bottom, testID, children }: { top: number; bottom: number; testID?: string; children: React.ReactNode }) {
+  return (
+    <ScrollView testID={testID} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}
+      contentContainerStyle={[styles.center, { paddingTop: top + space.lg, paddingBottom: bottom + space.lg }]}>
+      {children}
+    </ScrollView>
+  );
+}
+
 interface NoDestinationProps {
+  top: number;
+  bottom: number;
   onPickPlace: (place: Place) => void;
   userLat?: number;
   userLng?: number;
 }
 
-function NoDestinationView({ onPickPlace, userLat, userLng }: NoDestinationProps) {
+function NoDestinationView({ top, bottom, onPickPlace, userLat, userLng }: NoDestinationProps) {
   // Real activity ranking ("Popular on Portava"), proximity-biased when the
   // user's coords are known; falls back to the seed list offline.
   const { places } = usePopularCities({ lat: userLat, lng: userLng, limit: 10 });
   const chips = places.length > 0 ? places : POPULAR.slice(0, 10);
   return (
-    <View style={nd.wrap}>
+    <InPlaceOfList top={top} bottom={bottom} testID="discovery-no-destination">
       <Search size={32} color={color.faint} />
       <Text style={nd.title}>Pick a destination</Text>
       <Text style={nd.sub}>Tap the city bar above, or choose a popular one:</Text>
       <View style={nd.chips}>
         {chips.map((place) => (
-          <Pressable key={place.id} style={nd.chip} onPress={() => onPickPlace(place)}>
+          <Pressable key={place.id} accessibilityRole="button" style={nd.chip} onPress={() => onPickPlace(place)}>
             <Text style={nd.chipText}>{place.name}</Text>
           </Pressable>
         ))}
       </View>
-    </View>
+    </InPlaceOfList>
   );
 }
 
 const nd = StyleSheet.create({
-  wrap: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: space.md,
-    paddingHorizontal: space.xl,
-  },
   title: { ...t.bodyStrong, color: color.ink, textAlign: 'center' },
   sub: { ...t.small, color: color.mute, textAlign: 'center', lineHeight: 19 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'center' },
   chip: {
     paddingHorizontal: space.md,
-    paddingVertical: space.sm,
+    paddingVertical: space.sm, minHeight: 44, justifyContent: 'center',
     borderRadius: radius.pill,
     backgroundColor: color.paperRaised,
     borderWidth: 1,
@@ -688,9 +700,10 @@ export function DiscoveryCategoryTab({
     load(page + 1, filters, false);
   };
 
+  const place = { top: listTopInset, bottom: mapBottomInset ?? bottomInset ?? 0 };
   if (!destination) {
     return (
-      <NoDestinationView onPickPlace={(place) => onPickDestination?.(place)} />
+      <NoDestinationView {...place} onPickPlace={(place) => onPickDestination?.(place)} />
     );
   }
 
@@ -706,22 +719,22 @@ export function DiscoveryCategoryTab({
       {viewMode === 'map' ? (
         <DiscoveryMapView key={destination} places={shown} placesLoading={loading || refreshing} placesError={error} placesPartial={partial} onRetryPlaces={handleRefresh} onSelectPlace={onSelectPlace} fallbackLat={lat} fallbackLng={lng} userLat={userLat} userLng={userLng} fallbackZoom={fallbackZoom} topInset={listTopInset} bottomInset={mapBottomInset ?? bottomInset ?? 0} />
       ) : loading && places.length === 0 ? (
-        <PlaceSkeletonList count={6} />
+        <PlaceSkeletonList count={6} top={listTopInset} />
       ) : error && places.length === 0 ? (
-        <View style={styles.center}>
+        <InPlaceOfList {...place}>
           <Text style={styles.emptyTitle}>Couldn't load places</Text>
           <Text style={styles.emptyDesc}>{error}</Text>
           <Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}>
             <Text style={styles.retryText}>Try again</Text>
           </Pressable>
-        </View>
-      ) : places.length === 0 && partial ? (<View style={styles.center} testID="discovery-category-partial-empty"><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text><Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}><Text style={styles.retryText}>Try again</Text></Pressable></View>) : shown.length === 0 ? (
-        <View style={styles.center}>
+        </InPlaceOfList>
+      ) : places.length === 0 && partial ? (<InPlaceOfList {...place} testID="discovery-category-partial-empty"><Text style={styles.emptyTitle}>{listPartialEmptyTitle('places')}</Text><Text style={styles.emptyDesc}>{LIST_PARTIAL_EMPTY_BODY}</Text><Pressable style={styles.retryBtn} onPress={() => load(1, filters, true)}><Text style={styles.retryText}>Try again</Text></Pressable></InPlaceOfList>) : shown.length === 0 ? (
+        <InPlaceOfList {...place}>
           <Text style={styles.emptyTitle}>{hidHere ? 'You hid these places' : 'No places found'}</Text>
           <Text style={styles.emptyDesc}>
             {hidHere ? 'You can show them again in Compass Preferences, under Hidden Content.' : 'Try increasing the search radius or adjust the filters.'}
           </Text>
-        </View>
+        </InPlaceOfList>
       ) : (
         <EventMenuFlatList
           testID="main-scroll"
@@ -757,7 +770,7 @@ export function DiscoveryCategoryTab({
               }}
             /></VisibleRecommendation>
           )}
-          contentContainerStyle={listTopInset > 0 ? [styles.list, { paddingTop: listTopInset }] : styles.list}
+          contentContainerStyle={listTopInset > 0 ? [styles.list, { paddingTop: listTopInset + space.sm }] : styles.list}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -790,7 +803,7 @@ export function DiscoveryCategoryTab({
 
 const styles = StyleSheet.create({
   center: {
-    flex: 1,
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.md,

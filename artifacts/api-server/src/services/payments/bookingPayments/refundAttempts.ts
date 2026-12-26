@@ -149,6 +149,27 @@ const shortMinor = (refunds: readonly RefundRecord[]): number => refunds.reduce(
  */
 export const heldForOutsideMinor = (refunds: readonly RefundRecord[]): number => refunds.reduce((sum, r) => sum + (r.hadTwiceMinor ?? r.paidOutsideMinor ?? 0), 0);
 
+/**
+ * What is known of that money. `confirmedMinor`: Finance has confirmed the transfer that brought it. `perhapsTwiceMinor`: it was
+ * entered for a refund that was made after all, so the traveller may have it twice. Until Finance has looked, a confirmation of
+ * that entry counts for nothing (rab_transfers). The rest was entered, and nobody has confirmed it.
+ */
+export function outsideKnown(refunds: readonly RefundRecord[]): { readonly confirmedMinor: number; readonly perhapsTwiceMinor: number } {
+  let confirmedMinor = 0, perhapsTwiceMinor = 0;
+  for (const r of refunds) {
+    if (r.hadTwiceMinor !== undefined) confirmedMinor += r.hadTwiceMinor;
+    else if (r.state === "succeeded") perhapsTwiceMinor += r.paidOutsideMinor ?? 0;
+    else confirmedMinor += Math.min(r.paidOutsideMinor ?? 0, r.confirmedOutsideMinor ?? 0);
+  }
+  return { confirmedMinor, perhapsTwiceMinor };
+}
+
+/** The refunds that were made after all and then failed again, while the traveller has their money by a transfer. */
+export const failedAndHad = (refunds: readonly RefundRecord[]): RefundRecord[] => refunds.filter((r) => ended(r) && (r.hadTwiceMinor ?? 0) > 0);
+
+/** How much that is. Support's list of payments shows it, and a further refund of the payment has to state the same figure (`already_has_money`). */
+export const alreadyHasMinor = (refunds: readonly RefundRecord[]): number => failedAndHad(refunds).reduce((sum, r) => sum + (r.hadTwiceMinor ?? 0), 0);
+
 /** Finance gave a refund of everything up. Nobody asks for everything on this charge again; support can still decide an amount. */
 export const fullRefundGivenUp = (refunds: readonly RefundRecord[]): boolean => refunds.some((r) => !!r.notRepeatedBy && attemptOf(r.idempotencyKey).request.endsWith(":full"));
 

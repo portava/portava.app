@@ -10,7 +10,7 @@ import { CachedImage } from './CachedImage.tsx';
 import * as ImagePicker from 'expo-image-picker';
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { SharedVideoPlayer } from './ui/SharedVideoPlayer.tsx';
-import { VideoThumbnail } from './ui/VideoThumbnail.tsx';
+import { VideoThumbnail } from './ui/VideoThumbnail.tsx'; import { MemoryCover } from './ui/MemoryCover.tsx'; import { memoryCoverStill } from '../lib/media/memoryCover.ts';
 import { MediaSourceSheet } from './ui/MediaSourceSheet.tsx';
 import { MapPin, Lock, Globe, Users, Eye, Camera, X, Pencil, Video } from 'lucide-react-native';
 import { Plus } from 'lucide-react-native';
@@ -337,7 +337,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
           <Text style={cm.label}>Photo</Text>
           {previewUri ? (
             <View style={cm.photoPreviewWrap}>
-              <Image source={{ uri: previewUri }} style={cm.photoPreview} resizeMode="cover" />
+              <MemoryCover uri={photoUri ? null : previewUri} mediaType={memory.mediaType} style={cm.photoPreview}><Image source={{ uri: previewUri }} style={cm.photoPreview} resizeMode="cover" /></MemoryCover>
               {uploading && (
                 <View style={cm.photoUploadingOverlay}>
                   <ActivityIndicator color="#fff" size="small" />
@@ -455,14 +455,14 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
   }
   const badge = verificationBadge(memory.verificationLevel);
   const cat = CATEGORIES.find((c) => c.key === memory.category);
-  const isVideo = memory.mediaType === 'video';
+  const { uri: posterUri, isVideo } = memoryCoverStill(memory.photoUrl, memory.mediaType);
 
   return (
     <View style={mc.card}>
       {isVideo && memory.photoUrl ? (
         <Pressable accessibilityRole="button" accessibilityLabel={`Play memory video, ${memory.title || 'Untitled memory'}`}
           onPress={() => onViewVideo?.(memory)} style={mc.photoWrap}>
-          <VideoThumbnail posterUri={memory.photoUrl} style={mc.photo} />
+          <VideoThumbnail posterUri={posterUri} style={mc.photo} />
           <View style={mc.videoBadge}>
             <Video size={10} color="#fff" />
             <Text style={mc.videoBadgeText}>Video</Text>
@@ -1229,7 +1229,7 @@ const cm = StyleSheet.create({
   title: { ...t.heading, color: color.ink, fontSize: 18 },
   body: { padding: space.lg, paddingBottom: 48 },
   label: { ...t.small, color: color.mute, fontWeight: '600', marginBottom: 6, marginTop: space.md },
-  input: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, ...t.body, color: color.ink, backgroundColor: color.paperRaised },
+  input: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised },
   multiline: { height: 96, textAlignVertical: 'top' },
   row: { flexDirection: 'row', marginTop: space.sm },
   chips: { gap: space.sm, paddingBottom: space.xs },

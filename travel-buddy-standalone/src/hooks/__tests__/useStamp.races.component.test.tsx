@@ -1,4 +1,5 @@
 import { renderHook, act } from '@testing-library/react-native';
+import { Alert } from 'react-native';
 // Exercise the real state machine with a controllable network response.
 const mockStamp = jest.fn();
 // NOTE: exhaustive service stub; the test controls the two mutation results and must not initialize native Supabase.
@@ -26,4 +27,13 @@ it('cannot apply an old entity result to a new card', async () => {
   await rerender({ id:'two' });
   await act(async () => { resolve({ ok:true,data:{ count:999,isStamped:true } }); await pending; });
   expect(result.current.count).toBe(10); expect(result.current.isStamped).toBe(false); expect(result.current.isLoading).toBe(false);
+});
+it.each([['refused', async () => ({ ok: false, message: 'db_error' })], ['unanswered', async () => { throw new Error('Network request failed'); }]])('a stamp that was %s goes back and says so', async (_how, answer) => {
+  const said = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  mockStamp.mockImplementation(answer);
+  const view = await renderHook(() => useStamp({ entityType:'post',entityId:'one',initialCount:3,initialIsStamped:false }));
+  await act(async () => { await view.result.current.toggle(); });
+  expect([view.result.current.count, view.result.current.isStamped]).toEqual([3, false]);
+  expect(said.mock.calls.map(([title]) => title)).toEqual(['Could not stamp this']);
+  said.mockRestore();
 });

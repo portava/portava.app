@@ -154,3 +154,22 @@ it.each([
   expect(cancelBooking).toHaveBeenCalledTimes(1);
   expect(getBooking).toHaveBeenCalledTimes(2);
 });
+
+it.each(['scheduled', 'in_progress'])('"Add Time" above the chat opens the window for it on a %s booking', async (status) => {
+  mockParams = { id: 'bk-1', intent: 'add-time' };
+  await open(status);
+  expect(screen.getByText('Add more time?')).toBeTruthy();
+  expect(alert).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['completed', {}],
+  ['scheduled', { quoteVersion: 1 }],
+] as const)('says a %s booking (%j) takes no more time instead of opening nothing', async (status, more) => {
+  mockParams = { id: 'bk-1', intent: 'add-time' };
+  jest.mocked(getBooking).mockResolvedValue({ ok: true, data: { booking: { ...booking(status), ...more } } } as any);
+  await render(<BookingDetail />);
+  await act(async () => {});
+  expect(screen.queryByText('Add more time?')).toBeNull();
+  expect(alert).toHaveBeenCalledWith('Cannot add time', expect.any(String));
+});

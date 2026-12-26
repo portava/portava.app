@@ -54,7 +54,7 @@ beforeEach(() => { jest.clearAllMocks(); mockUpdate.mockImplementation(async (_t
 
 const meetup = { sourceType: 'meetup' as const, dayDate: null };
 const event = { sourceType: 'event' as never, startsAt: '2031-05-10T18:30:00+00:00', endsAt: null, timeKind: 'moment', effectiveDay: '2031-05-11' };
-const elsewhere = phone === HANOI ? '' : ' · Asia/Ho Chi Minh time';
+const elsewhere = phone === HANOI ? '' : ' · Ho Chi Minh time';
 it.each<[string, Partial<TripPlanItem>, string]>([
   ['a written hour', {}, 'Sat, May 10, 2031, 07:00 PM'],
   ['a copied meetup without a day', meetup, 'Sat, May 10, 2031, 07:00 PM'],
@@ -162,7 +162,7 @@ it.each<[string, Partial<TripPlanItem>, number, string, object]>([
 
 it('says in which zone the hour of an event is, and does not of a written one', async () => {
   await open(item(event), true);
-  expect(Boolean(screen.queryByText('Times are in Asia/Ho Chi Minh.'))).toBe(phone !== HANOI);
+  expect(Boolean(screen.queryByText('Times are in Ho Chi Minh time.'))).toBe(phone !== HANOI);
 });
 
 it('says that the hour of an event on a new day is local time there, and leaves its zone to the server', async () => {
@@ -177,11 +177,11 @@ it('names the zone in which a new hour of an event is read before it is saved, a
   const from = Date.parse('2031-05-11T06:00:00Z'); // 13:00 in Hanoi, 15:00 in Tokyo
   await open(item(event), true, { base: HANOI, stages: [{ zone: 'Asia/Tokyo', from, to: null }] });
   await act(async () => mockPickers.time!.onChange(new Date(2031, 6, 1, 9, 0)));
-  expect(screen.getByText('This hour is read in Asia/Ho Chi Minh.')).toBeTruthy();
+  expect(screen.getByText('This hour is read in Ho Chi Minh time.')).toBeTruthy();
   await act(async () => mockPickers.time!.onChange(new Date(2031, 6, 1, 13, 30)));
   expect(screen.getByText('We cannot tell which time zone this hour is in. Choose another hour.')).toBeTruthy();
   await act(async () => mockPickers.time!.onChange(new Date(2031, 6, 1, 20, 15)));
-  expect(screen.getByText('This hour is read in Asia/Tokyo.')).toBeTruthy();
+  expect(screen.getByText('This hour is read in Tokyo time.')).toBeTruthy();
   await save();
   expect(mockUpdate.mock.calls[0][2]).toEqual({ dayDate: '2031-05-11', startsAt: '2031-05-11T20:15:00', readIn: 'Asia/Tokyo' });
 });

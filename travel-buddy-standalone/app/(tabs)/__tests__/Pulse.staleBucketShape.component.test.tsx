@@ -20,6 +20,7 @@
 
 import React from 'react';
 import { render, act } from '@testing-library/react-native';
+import { noteShareSheet } from '../../../src/hooks/useUnderShareSheet';
 import type { PulseBuckets } from '../../../src/types/models';
 
 // ── Typed bucket factory ───────────────────────────────────────────────────────
@@ -37,6 +38,7 @@ const FULL_MOCK_BUCKETS = {
 // The jest.mock factory closes over this reference at hoist time; we update
 // the object it points to before each test so we can vary the bucket shape.
 let mockBuckets: Record<string, unknown> = { ...FULL_MOCK_BUCKETS };
+let mockStatus = 'not_set';
 
 // ── Reanimated ────────────────────────────────────────────────────────────────
 jest.mock('react-native-reanimated', () => {
@@ -109,8 +111,8 @@ jest.mock('@/components/ScreenErrorBoundary', () => ({
 jest.mock('../../../src/hooks/useCityPulse', () => ({
   useCityPulse: () => ({
     buckets: mockBuckets,
-    events:  [],
-    status:  'not_set',
+    events:  Object.values(mockBuckets).flat().filter(Boolean),
+    status:  mockStatus,
   }),
 }));
 
@@ -186,7 +188,7 @@ jest.mock('../../../src/components/ui/AppHeader.tsx',         () => ({ AppHeader
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/NotificationBell',         () => ({ NotificationBell:        () => null }));
 // NOTE: intentional stub — not under test here.
-jest.mock('../../../src/components/PulseFits',                () => ({ FitsCard: () => null, FlexibleStrip: () => null }));
+jest.mock('../../../src/components/PulseFits',                () => ({ FitsCard: ({ ev }: any) => require('react').createElement(require('react-native').Text, null, ev.id), FlexibleStrip: () => null }));
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/components/ExploreTodaySection',      () => ({ ExploreTodaySection:      () => null }));
 // NOTE: intentional stub — not under test here.
@@ -278,6 +280,21 @@ describe('Pulse screen — stale bucket-shape guard (cache-version skew)', () =>
     const Pulse = require('../index.tsx').default;
     await expect(render(<Pulse />)).resolves.toBeDefined();
     await act(async () => { await Promise.resolve(); });
+  });
+
+  // The viewer of a highlight hangs on the event of its host, and an iPhone freezes when that goes under the share sheet.
+  it('an event stays while the share sheet of the phone lies above, also when the events cannot be read again', async () => {
+    const Pulse = require('../index.tsx').default;
+    mockStatus = 'free';
+    mockBuckets = { ...FULL_MOCK_BUCKETS, fitsAvailability: [{ id: 'a concert' }] };
+    const view = await render(<Pulse />);
+    await act(async () => { noteShareSheet(true); });
+    mockBuckets = { ...FULL_MOCK_BUCKETS };
+    await act(async () => { noteShareSheet(true); }); // drawn again
+    expect(view.queryByText('a concert')).not.toBeNull();
+    await act(async () => { noteShareSheet(false); });
+    expect(view.queryByText('a concert')).toBeNull();
+    mockStatus = 'not_set';
   });
 
   it('renders correctly with the full correct bucket shape — baseline sanity', async () => {

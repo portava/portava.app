@@ -8,7 +8,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { replanDay, simulateChange, REPLAN_OPS, type ReplanInputs } from "../domain/trips/services/TripReplan.js";
+import { replanDay, replanRationale, simulateChange, REPLAN_OPS, REPLAN_REASONS, type ReplanInputs } from "../domain/trips/services/TripReplan.js";
 import { findMeetingPoint, MEETING_REFUSALS, type MeetingPointInputs } from "../domain/trips/services/TripMeetingPoint.js";
 import { planRescue, RESCUE_PROBLEMS, ESCALATION_TARGETS } from "../domain/trips/services/TripRescue.js";
 import { valueOfInformation, unknownsFromExperiences, VOI_MAX_QUESTIONS } from "../domain/trips/services/TripValueOfInformation.js";
@@ -228,13 +228,39 @@ describe("§17.3 planRescue — typed problems, institution-directed escalation"
   it("missed flight → airline now, airport if unresolved; travel document → embassy/consulate now; emergency → local emergency now, Safe Return attached; lost crew → crew first, police if unsafe", () => {
     const flight = planRescue("missed_transport", { now: NOW, transport: { id: "seg", mode: "flight", providerRef: "AB123", fallbackId: "seg2" } });
     assert.deepEqual(flight.escalation.map((e) => [e.to, e.when]), [["airline", "now"], ["airport", "if_unresolved"]]);
-    assert.ok(flight.steps.some((s) => /AB123/.test(s.detail)) && flight.steps.some((s) => /fallback seg2/.test(s.detail)));
+    assert.ok(flight.steps.some((s) => /AB123/.test(s.detail)) && flight.steps.some((s) => /backup/.test(s.action)));
+    assert.doesNotMatch(JSON.stringify(flight.steps), /seg2/, "an id says nothing to a traveller");
+    assert.ok(!planRescue("missed_transport", { now: NOW }).steps.some((s) => /backup/.test(s.action)), "CONTROL: no backup, no word about one");
     const doc = planRescue("travel_document", { now: NOW, homeCountry: "Ireland", destinationCountry: "France" });
-    assert.equal(doc.escalation[0].to, "embassy_consulate"); assert.match(doc.steps[0].detail, /Ireland's mission in France/); assert.equal(doc.severity, "critical");
+    assert.equal(doc.escalation[0].to, "embassy_consulate"); assert.match(doc.steps[0].detail, /of Ireland in France/); assert.equal(doc.severity, "critical");
     const em = planRescue("emergency", { now: NOW, emergencyNumber: "112", destinationCountry: "France" });
     assert.equal(em.escalation[0].to, "local_emergency"); assert.equal(em.safeReturn, "attach"); assert.match(em.steps[0].detail, /112/); assert.equal(em.declare.kind, "safety");
     const lost = planRescue("lost_crew", { now: NOW, crewWithPosition: ["ana"] });
     assert.deepEqual(lost.escalation.map((e) => [e.to, e.when]), [["trip_crew", "now"], ["local_emergency", "if_unsafe"]]); assert.equal(lost.safeReturn, "offer");
+  });
+  it("speaks to somebody in trouble: whole sentences, no section numbers, codes or states, and no claim that anybody was told", () => {
+    for (const p of RESCUE_PROBLEMS) {
+      const plan = planRescue(p, { now: NOW, nextCommitment: { id: "11111111-2222-4333-8444-555555555555", type: "hotel_check_in", arriveBy: null }, transport: { id: "seg", mode: "train", providerRef: null, fallbackId: "seg2" } });
+      for (const said of [...plan.steps.map((s) => s.detail), ...plan.escalation.map((e) => e.why)]) assert.match(said, /^[A-Z0-9].*\.$/, said);
+      assert.doesNotMatch(JSON.stringify([plan.steps.map((s) => [s.action, s.detail]), plan.escalation.map((e) => e.why), plan.declare.note]), /§|_|\(s\)|[A-Z]{4,}|[0-9a-f]{8}-|engine|escalat/, p);
+    }
+    const told = planRescue("emergency", { now: NOW }).steps.map((s) => `${s.action} ${s.detail}`).join(" ");
+    assert.match(told, /Do not rely on the app/);
+  });
+});
+
+describe("§9.3 — the reason the crew reads", () => {
+  it("is a sentence for every reason and holds neither ids nor codes", () => {
+    const detail = "PLAN_OVERLAP: 11111111-2222-4333-8444-555555555555 and 66666666-7777-4888-8999-000000000000; moved to the first free slot that clears it";
+    for (const reason of REPLAN_REASONS) for (const op of REPLAN_OPS) {
+      const said = replanRationale({ op, reason, detail });
+      assert.match(said, /^[A-Z].*\.$/, reason); assert.doesNotMatch(said, /§|_|[0-9a-f]{8}-/, reason);
+    }
+  });
+  it("tells a move from a plan that has to go, and names the delay", () => {
+    assert.match(replanRationale({ op: "move", reason: "PLAN_IN_CONFLICT", detail: "" }), /first time that fits/);
+    assert.match(replanRationale({ op: "cancel", reason: "PLAN_IN_CONFLICT", detail: "" }), /no other time that day fits/);
+    assert.match(replanRationale({ op: "move", reason: "PLAN_DOWNSTREAM_OF_TIGHT_ARRIVAL", detail: "arrival runs 25 min late; moved with the delay" }), /25 minutes late/);
   });
 });
 

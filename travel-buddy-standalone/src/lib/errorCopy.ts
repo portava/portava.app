@@ -69,7 +69,7 @@ const OF_A_LIBRARY: readonly RegExp[] = [
 
 /** What the server, the database or a service of this app says to a developer. */
 const OF_A_DEVELOPER: readonly RegExp[] = [
-  /\b(?:http|api|status)(?: (?:status|code)){0,2}[ _:#]{0,3}[1-5]\d\d\b/i, // "Upload failed (HTTP 500)"
+  /\b(?:http|api|status)(?: (?:status|code)){0,2}[ _:#]{0,3}[1-5]\d\d\b|\([45]\d\d\)$/i, // "Upload failed (HTTP 500)", "Could not open your archive (404)."
   /\bschema\b|\bviolates (?:unique|foreign|check|exclusion|not-null|row)\b|row-level|\b(?:foreign|duplicate|unique) key\b|\bUUIDs?\b|\bJWT\b|\bJWS\b|\bSQL|\bsupabase\b|\b(?:bucket|object) not found|refresh token|session missing|\bDB\b|\bmigration \d|multiple \(or no\) rows/i,
   /\bservice client\b|\bAPI\b|\bJSON\b|\bundefined\b|\bnull\b|\bNaN\b|\b(?:not |un)configured\b|\bAuthorization\b|-\w+ headers?\b|\bpayload\b|\bcursor\b|\benvelope\b|\bbearer\b|\b(?:not |un)authenticated\b|^session changed$|\bplaintext\b|\b(?:write|query) failed\b|\b(?:GET|POST|PUT|PATCH|DELETE) \//i,
   /\bids?\b|\bIDs\b|\b(?:[Pp]ost|[Pp]lace|[Rr]eport|[Mm]essage|[Ee]vent|[Uu]ser|[Tt]rip|[Tt]hread) ID\b/, // not "ID verification", not "your ID"

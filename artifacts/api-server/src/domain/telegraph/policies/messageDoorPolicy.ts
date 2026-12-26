@@ -106,7 +106,7 @@ export function resolveClientDiscriminator(msgTypeRaw: unknown, subtypeRaw: unkn
       return {
         ok: false,
         reason: "system_subtype_not_client_sendable",
-        message: "That kind of system message is written by Portava, not sent from the app.",
+        message: "That kind of system message is written by Rumazi, not sent from the app.",
       };
     }
     return { ok: true, msgType: "system", subtype: named as ClientSystemSubtype };

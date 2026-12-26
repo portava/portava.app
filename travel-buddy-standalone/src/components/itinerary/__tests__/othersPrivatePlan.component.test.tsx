@@ -184,7 +184,7 @@ describe('a refusal that arrives all the same, because the plan became private a
     expect(told).toHaveBeenLastCalledWith('Error', SAID);
     await fireEvent.press(screen.getByText('Mark Done'));
     await waitFor(() => expect(told).toHaveBeenCalledTimes(3));
-    expect(told).toHaveBeenLastCalledWith('Error', SAID);
+    expect(told).toHaveBeenLastCalledWith('Could not mark this as done', SAID);
     await fireEvent.press(screen.getByText('Edit'));
     await fireEvent.changeText(screen.getByLabelText('Title'), 'Late dinner');
     await fireEvent.press(screen.getByLabelText('Save changes'));

@@ -51,7 +51,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   best_restaurant:  "Best Restaurant",
   best_adventure:   "Best Adventure",
   best_photo:       "Best Photo",
-  portava_picks:    "Portava's Picks",
+  portava_picks:    "Rumazi's Picks",
 };
 
 /** Preferred display order for category groups. */
@@ -317,7 +317,7 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
         displayName: (displayName
           ?? presentedName(portavaProfile, allowed.has(portavaProfile.id))
           ?? portavaProfile.username
-          ?? "Portava") as string,
+          ?? "Rumazi") as string,
         avatarUrl:   (profile.avatar_url ?? portavaProfile.avatar_url ?? null) as string | null,
         verified:    Boolean(profile.verified ?? portavaProfile.verified),
       },

@@ -3,6 +3,7 @@ import {
   View, Text, TextInput, FlatList, ActivityIndicator,
   Pressable, StyleSheet, LayoutAnimation,
 } from 'react-native';
+import { notDone } from '../src/lib/notDone';
 import { KeyboardSafeScrollView } from '../src/components/ui/KeyboardSafeView';
 import { router } from 'expo-router';
 import { Search, X, RefreshCw, Sparkles, Users } from 'lucide-react-native';
@@ -143,6 +144,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
       const res = await followUser(userId);
       if (!res.ok) {
         setRequestPendingOverrides((prev) => new Map(prev).set(userId, false));
+        notDone('send this request', res.message);
       }
       // On success we leave pending=true (server confirmed the request)
     } catch {
@@ -168,6 +170,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
       if (!res.ok) {
         // Service returned a non-throwing failure — revert optimistic update
         setFollowOverrides((prev) => new Map(prev).set(userId, currentlyFollowing));
+        notDone(currentlyFollowing ? 'unfollow' : 'follow', res.message);
         return;
       }
       // Only remove from suggestions once the server confirmed a follow

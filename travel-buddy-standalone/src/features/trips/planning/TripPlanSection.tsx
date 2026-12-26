@@ -260,6 +260,10 @@ const isHidden = (row: TripPlanItem & { hidden?: boolean }) => row.hidden === tr
 
 // ── Main section ──────────────────────────────────────────────────────────────
 
+export interface PlanAddRequest { title?: string; category?: TripPlanCategory; day?: string; made?: () => void }
+/** False when this person cannot add to the plan, or it has not been read yet. */
+export type PlanAdd = (request: PlanAddRequest) => boolean;
+
 export function TripPlanSection({
   editBuffer,
   safeReturn,
@@ -272,6 +276,7 @@ export function TripPlanSection({
   tripEndDate,
   pageScrollRef,
   onSafeReturnSign,
+  addRef,
 }: {
   editBuffer?: PlanEditBuffer;
   safeReturn: ReturnType<typeof import('./useTripSafeReturn').useTripSafeReturn>;
@@ -285,6 +290,8 @@ export function TripPlanSection({
   pageScrollRef?: React.RefObject<ScrollView | null>;
   /** What the page says while Safe Return is being checked for a stop, or null. Drawn there, it is in view wherever the page is scrolled to. */
   onSafeReturnSign?: (text: string | null) => void;
+  /** Lets the page open this plan's own form, filled in. */
+  addRef?: React.RefObject<PlanAdd | null>;
 }) {
   const [items, setItems] = useState<TripPlanItem[]>([]);
   const [reading, setReading] = useState<'initial' | 'refresh' | null>(null);
@@ -296,6 +303,13 @@ export function TripPlanSection({
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [canEdit, setCanEdit] = useState(false); const [incomplete, setIncomplete] = useState(false); const [tripZones, setTripZones] = useState<TripPlanResult['tripZones']>();
   const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [asked, setAsked] = useState<{ n: number; request: PlanAddRequest | null }>({ n: 0, request: null });
+  const openAdd = (request: PlanAddRequest | null) => { setAsked(was => ({ n: was.n + 1, request })); setAddSheetOpen(true); };
+  React.useImperativeHandle(addRef, () => (request: PlanAddRequest) => {
+    if (!canEdit || accessDenied) return false;
+    openAdd(request);
+    return true;
+  });
   const [accessDenied, setAccessDenied] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [activeDay, setActiveDay] = useState<string>('all');
@@ -672,7 +686,7 @@ export function TripPlanSection({
               </Pressable>
             )}
             {canEdit && (
-              <Pressable style={ps.addBtn} onPress={() => setAddSheetOpen(true)}>
+              <Pressable style={ps.addBtn} onPress={() => openAdd(null)}>
                 <Plus size={15} color={color.onInk} />
                 <Text style={ps.addBtnText}>Add</Text>
               </Pressable>
@@ -750,7 +764,7 @@ export function TripPlanSection({
               : 'The organizer hasn\'t added any items yet.'}
           </Text>
           {canEdit && (
-            <Pressable style={ps.emptyBtn} onPress={() => setAddSheetOpen(true)}>
+            <Pressable style={ps.emptyBtn} onPress={() => openAdd(null)}>
               <Text style={ps.emptyBtnText}>Add your first item</Text>
             </Pressable>
           )}
@@ -881,10 +895,12 @@ export function TripPlanSection({
       />
 
       <AddToPlanSheet
+        key={asked.n}
         visible={addSheetOpen}
         tripId={tripId}
+        prefill={asked.request ?? undefined}
         onClose={() => setAddSheetOpen(false)}
-        onAdded={handleAdded}
+        onAdded={(item) => { asked.request?.made?.(); handleAdded(item); }}
       />
 
       {/* Plan settings — owner only */}

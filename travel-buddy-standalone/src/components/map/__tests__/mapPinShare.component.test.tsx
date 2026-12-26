@@ -62,7 +62,7 @@ async function sheetOffersShare(pin: MapObject) {
     const [, page, ...rest] = pathname.split('/');
     expect(serverPages()).toContain(page);
     expect([rest, search]).toEqual([[id], '']);
-    expect(text.split('\n')[0]).toBe(`Check out ${pin.title} on Portava!`);
+    expect(text.split('\n')[0]).toBe(`Check out ${pin.title} on Rumazi!`);
   });
 
   it('is looked at for every kind that offers Share', () => {
@@ -80,18 +80,18 @@ it('leaves out what only this app reads from the route', async () => {
 it('is sent once on Android, inside the text', async () => {
   jest.replaceProperty(Platform, 'OS', 'android');
   await shareFromCard(mapObjectToEntity(meetingPointObject())!);
-  expect(share.mock.calls[0][0]).toEqual({ message: expect.stringMatching(/^Check out Dragon Bridge, east side on Portava!\nOnly people on this trip can open it\.\nhttps:\/\/[^\s]+\/trips\/[\w-]+$/) });
+  expect(share.mock.calls[0][0]).toEqual({ message: expect.stringMatching(/^Check out Dragon Bridge, east side on Rumazi!\nOnly people on this trip can open it\.\nhttps:\/\/[^\s]+\/trips\/[\w-]+$/) });
 });
 
 describe('who can open it', () => {
   it('is said for a meeting point, which does not say whether its trip is public', async () => {
     const { text } = await shareFromCard(mapObjectToEntity(meetingPointObject())!);
-    expect(text).toBe('Check out Dragon Bridge, east side on Portava!\nOnly people on this trip can open it.');
+    expect(text).toBe('Check out Dragon Bridge, east side on Rumazi!\nOnly people on this trip can open it.');
   });
 
   it('is everybody for a public trip, so nothing is added', async () => {
     const { text } = await shareFromCard(mapObjectToEntity(tripObject({ id: PIN_ID, visibility: 'public' }))!);
-    expect(text).toBe('Check out Songkran on Portava!');
+    expect(text).toBe('Check out Songkran on Rumazi!');
   });
 });
 

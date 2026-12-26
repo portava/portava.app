@@ -438,7 +438,7 @@ export default function TravelIdentityScreen({
             <Fingerprint size={icon.s26} color={color.faint} />
             <Text style={s.centerTitle}>No travel identity yet</Text>
             <Text style={s.centerText}>
-              As you travel, earn stamps and set your profile, Portava infers your
+              As you travel, earn stamps and set your profile, Rumazi infers your
               travel style here — always with the reason why, and always yours to
               show, hide or mark &ldquo;Not me&rdquo;.
             </Text>

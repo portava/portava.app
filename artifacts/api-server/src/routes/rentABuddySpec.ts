@@ -19,6 +19,7 @@ import { isPrivateLocation } from "../lib/rentaBuddyScanner.js"; import { LONGES
 import { normalizeLaunchControlKey, upsertLaunchControlRow } from "../lib/rentBuddyLaunchControls.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
+import { notifyWaitlistedTravelers, tellBuddyPerson } from "../services/notifications/buddyNotices.js";
 import { affectedRows } from "../lib/affectedRows.js"; import { stopPaymentsOf } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
 
 const router = Router();
@@ -1153,6 +1154,8 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/approve", asyncHandler(async (
     action: "approved",
     notes: note ?? null,
   });
+  void tellBuddyPerson(serviceClient, (data as any).user_id, "application_approved", buddyId);
+  void notifyWaitlistedTravelers(serviceClient, data as any);
 
   return res.json({ buddy: data });
 }));
@@ -1194,6 +1197,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/reject", asyncHandler(async (r
     action: "rejected",
     notes: reason ?? null,
   });
+  void tellBuddyPerson(serviceClient, (data as any).user_id, "application_rejected", buddyId);
 
   return res.json({ buddy: data });
 }));

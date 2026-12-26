@@ -13,7 +13,7 @@
  *   presets    — override preset list
  *   allowClear — show a "No time" option (default false)
  */
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react'; import { useKeyboardAway } from '../../hooks/useKeyboardAway.ts';
 import {
   View, Text, Pressable, Modal, StyleSheet, ScrollView, Platform,
 } from 'react-native';
@@ -56,7 +56,7 @@ export function GlobalTimePicker({
 
   const [showNative, setShowNative] = useState(false);
   const [nativeDate, setNativeDate] = useState<Date>(new Date());
-  const [pendingValue, setPendingValue] = useState<string | null>(value ?? null);
+  const [pendingValue, setPendingValue] = useState<string | null>(value ?? null); const shown = useKeyboardAway(visible);
 
   useEffect(() => {
     if (visible) {
@@ -117,7 +117,7 @@ export function GlobalTimePicker({
     : null;
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={shown} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <View style={s.overlay}>
         <Pressable accessible={false} style={s.backdrop} onPress={onClose} />
         <View style={[s.sheet, { paddingBottom: insets.bottom + 16 }]}>

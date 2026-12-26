@@ -11,6 +11,7 @@
  * Style: uses MapTiler Streets when EXPO_PUBLIC_MAPTILER_KEY is set,
  * otherwise falls back to the MapLibre demo tiles.
  */
+import { codeWords } from '../lib/codeWords.ts';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ScrollView } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -111,7 +112,7 @@ function CalloutCard({ place, onPlanRoute, onDismiss }: CalloutCardProps) {
         <View style={{ flex: 1 }}>
           <Text style={card.name} numberOfLines={1}>{place.name}</Text>
           {place.category ? (
-            <Text style={card.meta} numberOfLines={1}>{place.category}</Text>
+            <Text style={card.meta} numberOfLines={1}>{codeWords(place.category)}</Text>
           ) : null}
           {place.address ? (
             <Text style={card.address} numberOfLines={1}>{place.address}</Text>

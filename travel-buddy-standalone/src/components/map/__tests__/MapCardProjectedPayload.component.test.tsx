@@ -168,12 +168,12 @@ describe('the reads that threw on a projected payload', () => {
   // `trip.visibility.replace('_', ' ')`
   it('carousel: a trip card renders its visibility without throwing', async () => {
     await renderCard(tripEntity({ visibility: 'buddies' }));
-    expect(screen.getByText('buddies')).toBeTruthy();
+    expect(screen.getByText('Buddies')).toBeTruthy();
   });
 
   it('preview: a trip card renders its visibility without throwing', async () => {
     await renderPreview(tripEntity({ visibility: 'private' }));
-    expect(screen.getByText('private')).toBeTruthy();
+    expect(screen.getByText('Private')).toBeTruthy();
   });
 
   it('a trip with no projected visibility renders the card anyway', async () => {
@@ -188,12 +188,12 @@ describe('the reads that threw on a projected payload', () => {
   // `buddy.categories.slice(0, 2)`
   it('carousel: a buddy card renders its categories without throwing', async () => {
     await renderCard(buddyEntity());
-    expect(screen.getByText('food · culture')).toBeTruthy();
+    expect(screen.getByText('Food · Culture')).toBeTruthy();
   });
 
   it('preview: a buddy card renders its categories without throwing', async () => {
     await renderPreview(buddyEntity());
-    expect(screen.getByText('food · culture')).toBeTruthy();
+    expect(screen.getByText('Food · Culture')).toBeTruthy();
   });
 
   it('a buddy with no projected categories renders the card anyway', async () => {

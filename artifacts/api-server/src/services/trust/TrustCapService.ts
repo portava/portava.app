@@ -201,7 +201,7 @@ export interface LiftCapsResult {
 export async function liftCapsBySourceEvents(
   db: SupabaseClient,
   sourceEventIds: readonly string[],
-  liftedBy: string,
+  liftedBy: string | null,
 ): Promise<LiftCapsResult> {
   if (sourceEventIds.length === 0) return { lifted: 0, failed: false };
   try {

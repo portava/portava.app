@@ -7,7 +7,7 @@
  * Run with: pnpm test:component
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import CompassPreferences from '../compass-preferences.tsx';
 import { hideChoice, _resetHiddenChoices, isHiddenCard, useHiddenChoices } from '../../src/services/hiddenChoices.ts';
@@ -248,4 +248,9 @@ it('Compass Sense: two quick taps on two switches are both saved, and a refused 
   await turn('Saved events', true);
   await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
   expect(isOn('Saved events')).toBe(false);
+});
+
+it('every choice is high and wide enough for a finger', async () => {
+  await open();
+  for (const name of ['food', 'solo']) expect(StyleSheet.flatten(screen.getByRole('button', { name }).props.style)).toMatchObject({ minHeight: 44, minWidth: 44 });
 });

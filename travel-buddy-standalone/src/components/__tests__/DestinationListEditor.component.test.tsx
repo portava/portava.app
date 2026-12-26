@@ -23,6 +23,7 @@ import { expectSeparateAction } from '../../__fixtures__/accessibilityGroup.ts';
  */
 
 import React, { useState } from 'react';
+import { Alert } from 'react-native';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { DestinationListEditor, type DestinationEntry } from '../trip/DestinationListEditor.tsx';
 
@@ -305,6 +306,70 @@ describe('DestinationListEditor', () => {
         'trip-xyz',
         expect.objectContaining({ city: 'Tokyo', country: 'Japan' }),
       );
+    });
+  });
+
+  describe('what the server did not take is not shown as saved', () => {
+    const two: DestinationEntry[] = [
+      { key: 'k1', id: 'dest-1', city: 'Lisbon', country: 'Portugal' },
+      { key: 'k2', id: 'dest-2', city: 'Paris', country: 'France' },
+    ];
+    const cities = () => screen.getAllByLabelText(/^Pick city for stop/).map((row) => (row.children[1] as { children: unknown[] }).children.join(''));
+    let said: jest.SpyInstance;
+    beforeEach(() => { said = jest.spyOn(Alert, 'alert').mockImplementation(() => {}); });
+    afterEach(() => { said.mockRestore(); });
+    const pick = async (stop: number) => {
+      await fireEvent.press(screen.getByLabelText(`Pick city for stop ${stop}`));
+      await fireEvent.press(await screen.findByTestId('mock-place-picker'));
+    };
+
+    it('another city for a saved stop takes the place of the old one', async () => {
+      await render(<Wrapper tripId="t" initialDestinations={two} />);
+      await pick(1);
+      await screen.findByText('Tokyo, Japan');
+      expect(mockAdd).toHaveBeenCalledWith('t', expect.objectContaining({ city: 'Tokyo', position: 1 }));
+      expect(mockDelete.mock.calls).toEqual([['t', 'dest-1']]);
+      await waitFor(() => expect(mockReorder).toHaveBeenCalledWith('t', ['dest-server-1', 'dest-2']));
+      expect(cities()).toEqual(['Tokyo, Japan', 'Paris, France']);
+      expect(said).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['the new stop was refused', () => mockAdd.mockResolvedValue(null), []],
+      ['the server did not answer', () => mockAdd.mockRejectedValue(new Error('Network request failed')), []],
+      ['the old stop could not go', () => mockDelete.mockResolvedValueOnce(false), [['t', 'dest-1'], ['t', 'dest-server-1']]],
+    ])('the old city stays: %s', async (_why, arrange, deleted) => {
+      arrange();
+      await render(<Wrapper tripId="t" initialDestinations={two} />);
+      await pick(1);
+      await waitFor(() => expect(said).toHaveBeenCalledWith('Could not save this stop', expect.any(String)));
+      expect(cities()).toEqual(['Lisbon, Portugal', 'Paris, France']);
+      expect(mockDelete.mock.calls).toEqual(deleted);
+    });
+
+    it('a stop that could not be removed comes back', async () => {
+      mockDelete.mockResolvedValue(false);
+      await render(<Wrapper tripId="t" initialDestinations={two} />);
+      await fireEvent.press(screen.getByTestId('remove-dest-0'));
+      await waitFor(() => expect(said).toHaveBeenCalledWith('Could not remove this stop', expect.any(String)));
+      expect(cities()).toEqual(['Lisbon, Portugal', 'Paris, France']);
+    });
+
+    it('an order that was refused goes back', async () => {
+      mockReorder.mockResolvedValue(false);
+      await render(<Wrapper tripId="t" initialDestinations={two} />);
+      await fireEvent.press(screen.getAllByLabelText(/Move destination \d+ up/)[1]);
+      await waitFor(() => expect(said).toHaveBeenCalledWith('Could not save the new order', expect.any(String)));
+      expect(cities()).toEqual(['Lisbon, Portugal', 'Paris, France']);
+    });
+
+    it('dates that were refused are not shown', async () => {
+      mockPatch.mockResolvedValue(null);
+      await render(<Wrapper tripId="t" initialDestinations={two} />);
+      await fireEvent.press(screen.getByLabelText('Pick dates for stop 1'));
+      await fireEvent.press(await screen.findByTestId('mock-cal-picker'));
+      await waitFor(() => expect(said).toHaveBeenCalledWith('Could not save these dates', expect.any(String)));
+      expect(screen.queryByText(/Jun/)).toBeNull();
     });
   });
 });

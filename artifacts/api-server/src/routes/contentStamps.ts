@@ -490,7 +490,7 @@ async function verifyMemoryStampAccess(
   if (ownerId && !(await noBlock(sc, viewerId, ownerId))) {
     sendError(res, "not_found", "Memory not found"); return false;
   }
-
+  if ((await refusedOwners(sc, viewerId, [ownerId], undefined, "memory stamp")).size > 0) { sendError(res, "not_found", "Memory not found"); return false; } // the owner's account
   const vis = mem.visibility ?? "only_me";
 
   if (vis === "only_me") { sendError(res, "not_found", "Memory not found"); return false; }
@@ -697,3 +697,5 @@ router.delete(
 );
 
 export default router;
+
+import { refusedOwners } from "../lib/contentOwnerAccounts.js";

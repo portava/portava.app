@@ -99,6 +99,8 @@ export interface BuddyPackage {
   stops?: string[];
   /** Meetup instructions/rules shown after booking. */
   meetupRules?: string | null;
+  /** Travellers see only an approved one. */
+  adminReviewStatus?: 'pending' | 'approved' | 'disabled';
   createdAt: string;
   updatedAt: string;
 }
@@ -250,7 +252,6 @@ export type BuddySearchParams = {
   sortBy?: BuddySortBy;
   verifiedOnly?: boolean;
   minRating?: number;
-  sessionMode?: 'any' | 'in_person' | 'remote';
   page?: number;
   perPage?: number;
 } & CoordPair;
@@ -536,6 +537,11 @@ export async function listMyBookings(): Promise<ApiResult<{ bookings: BuddyBooki
   return apiFetch('/api/rent-a-buddy/bookings');
 }
 
+/** The traveller's own requests to Buddies, newest first, whatever became of them. */
+export async function listMySentRequests(): Promise<ApiResult<{ requests: BuddyRequest[] }>> {
+  return apiFetch('/api/rent-a-buddy/me/sent-requests', { cache: 'no-store' });
+}
+
 export async function getBooking(bookingId: string): Promise<ApiResult<{ booking: BuddyBooking | null }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}`);
 }
@@ -732,7 +738,7 @@ export async function createPackage(pkg: Omit<BuddyPackage, 'id' | 'buddyId' | '
   });
 }
 
-export async function updatePackage(packageId: string, patch: Partial<BuddyPackage>): Promise<ApiResult<{ ok: boolean }>> {
+export async function updatePackage(packageId: string, patch: Partial<BuddyPackage>): Promise<ApiResult<{ ok: boolean; adminReviewStatus?: BuddyPackage['adminReviewStatus'] }>> {
   return apiFetch(`/api/rent-a-buddy/dashboard/packages/${packageId}`, {
     method: 'PATCH',
     body: JSON.stringify(patch),

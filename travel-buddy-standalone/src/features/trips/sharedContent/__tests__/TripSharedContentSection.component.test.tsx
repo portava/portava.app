@@ -3,7 +3,7 @@
  */
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
-import { TripSharedContentSection, parseLocalDateTime } from '../TripSharedContentSection.tsx';
+import { TripSharedContentSection } from '../TripSharedContentSection.tsx';
 import * as real from '../tripSharedContent.ts';
 
 function client(over: Partial<typeof real> = {}): typeof real {
@@ -79,6 +79,7 @@ it('reminders: says which ring on this device; a bad time is refused before send
     fetchTripReminders: jest.fn().mockResolvedValue({ state: 'ok', data: [
       { id: 'r1', title: 'Check in', remind_at: '2030-01-01T08:00:00Z', is_sent: false, created_at: 'x' },
       { id: 'r2', title: 'Taxi', remind_at: '2030-01-02T08:00:00Z', is_sent: false, created_at: 'x' },
+      { id: 'r3', title: 'Visa', remind_at: '2020-01-02T08:00:00Z', is_sent: false, created_at: 'x' },
     ] }),
     reminderAlertsHere: jest.fn().mockResolvedValue(new Set(['r1'])),
     createTripReminder: jest.fn(),
@@ -86,11 +87,12 @@ it('reminders: says which ring on this device; a bad time is refused before send
   await render(<TripSharedContentSection tripId="t1" isHost={false} client={c} />);
   await fireEvent.press(screen.getByTestId('shared-tab-reminders'));
   await waitFor(() => screen.getByText(/rings on this device/));
-  expect(screen.getByText(/set on another device/)).toBeTruthy();
+  expect(screen.getAllByText(/ring on this device$/)).toHaveLength(1); // not why: another device, no permission, or a new login
+  expect(screen.getAllByText(/on this device$/)).toHaveLength(2); // one that is over says nothing about ringing
   await fireEvent.changeText(screen.getByTestId('shared-reminder-title'), 'x');
-  await fireEvent.changeText(screen.getByTestId('shared-reminder-when'), 'tomorrow');
+  await fireEvent.changeText(screen.getByTestId('shared-reminder-when-date'), 'tomorrow');
   await fireEvent.press(screen.getByTestId('shared-reminder-add'));
-  await waitFor(() => screen.getByText('Give it a title and a time as YYYY-MM-DD HH:MM.'));
+  await waitFor(() => screen.getByText('Give it a title, a day and a time.'));
   expect(c.createTripReminder).not.toHaveBeenCalled();
 });
 
@@ -103,9 +105,37 @@ it('activity is a host tab; a 403 is "hosts only", not an empty feed', async () 
   await waitFor(() => h.getByTestId('shared-activity-hosts-only'));
 });
 
-it('parses a local date-time and rejects anything else', () => {
-  expect(parseLocalDateTime('2030-01-01 08:30')).toBe(new Date(2030, 0, 1, 8, 30).toISOString());
-  expect(parseLocalDateTime('tomorrow')).toBeNull();
+it('reminders: the day and time on this phone are sent as an instant, and the form is empty again', async () => {
+  const c = client({
+    fetchTripReminders: jest.fn().mockResolvedValue({ state: 'available', data: [] }),
+    reminderAlertsHere: jest.fn().mockResolvedValue(new Set()),
+    createTripReminder: jest.fn().mockResolvedValue({ state: 'done' }),
+  });
+  await render(<TripSharedContentSection tripId="t1" isHost={false} client={c} />);
+  await fireEvent.press(screen.getByTestId('shared-tab-reminders'));
+  await fireEvent.changeText(screen.getByTestId('shared-reminder-title'), 'Check in');
+  await fireEvent.changeText(screen.getByTestId('shared-reminder-when-date'), '2099-01-01');
+  await fireEvent.changeText(screen.getByTestId('shared-reminder-when-time'), '08:30');
+  await fireEvent.press(screen.getByTestId('shared-reminder-add'));
+  await waitFor(() => expect(screen.getByTestId('shared-reminder-title').props.value).toBe(''));
+  expect(c.createTripReminder).toHaveBeenCalledWith('t1', 'Check in', new Date(2099, 0, 1, 8, 30).toISOString());
+  expect(screen.getByTestId('shared-reminder-when-date').props.value).toBe('');
+});
+
+it.each([['rings here', ['new'], false], ['does not ring here', [], true]])('a reminder just added that %s', async (_name, here, said) => {
+  const c = client({
+    fetchTripReminders: jest.fn().mockResolvedValue({ state: 'ok', data: [] }),
+    reminderAlertsHere: jest.fn().mockResolvedValue(new Set(here)),
+    createTripReminder: jest.fn().mockResolvedValue({ state: 'done', data: { id: 'new' } }),
+  });
+  await render(<TripSharedContentSection tripId="t1" isHost={false} client={c} />);
+  await fireEvent.press(screen.getByTestId('shared-tab-reminders'));
+  await fireEvent.changeText(screen.getByTestId('shared-reminder-title'), 'Check in');
+  await fireEvent.changeText(screen.getByTestId('shared-reminder-when-date'), '2099-01-01');
+  await fireEvent.changeText(screen.getByTestId('shared-reminder-when-time'), '08:30');
+  await fireEvent.press(screen.getByTestId('shared-reminder-add'));
+  await waitFor(() => expect(screen.getByTestId('shared-reminder-title').props.value).toBe(''));
+  await waitFor(() => expect(Boolean(screen.queryByTestId('shared-reminder-silent'))).toBe(said));
 });
 
 it('keeps note privacy distinct from document privacy when changing tabs', async () => {
@@ -186,7 +216,8 @@ describe('a write whose answer was lost', () => {
     const c = client({ fetchTripReminders: thenStored([{ id: 'r1', title: 'Check in', remind_at: '2099-01-01T08:00:00Z', is_sent: false, created_at: 'x' }]), createTripReminder: jest.fn().mockResolvedValue(lost) });
     await open(c, 'reminders');
     await type('shared-reminder-title', 'Check in');
-    await type('shared-reminder-when', '2099-01-01 08:00');
+    await type('shared-reminder-when-date', '2099-01-01');
+    await type('shared-reminder-when-time', '08:00');
     await fireEvent.press(screen.getByTestId('shared-reminder-add'));
     await screen.findByTestId('shared-reminder-r1');
     told();

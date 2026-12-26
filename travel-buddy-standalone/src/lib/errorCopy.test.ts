@@ -89,7 +89,7 @@ const MACHINE = [
   "Could not find the table 'public.x' in the schema cache", 'JSON object requested, multiple (or no) rows returned',
   'Cannot coerce the result to a single JSON object', 'JWT expired', 'Invalid Refresh Token: Refresh Token Not Found', 'Auth session missing!',
   'Service client not ready', 'service client unavailable', 'Invalid tripId', 'Invalid ID', 'Invalid trip id.', 'Missing token',
-  'At most 100 messageIds per request', 'Upload failed (HTTP 500)', 'Request failed with status code 500', 'updatePlanItem 500', 'city is required',
+  'At most 100 messageIds per request', 'Upload failed (HTTP 500)', 'Could not open your archive (404).', 'Request failed (503)', 'Request failed with status code 500', 'updatePlanItem 500', 'city is required',
   'title: String must contain at least 1 character(s)', 'Storage not configured', 'A secure API origin is required.', 'Unknown error',
   'An unexpected error', 'The operation couldn’t be completed. (NSURLErrorDomain error -1009.)',
   "Calling the 'start' function has failed\n→ Caused by: The network connection was lost.",
@@ -108,7 +108,7 @@ const GOOD = [
   'nightlife bookings require both you and the Buddy to be verified. Please complete identity verification.', 'Trip not found', 'Event not found',
   'You already reported @some_one.', 'iPhone photos of this kind cannot be read.', 'The header image could not be saved.',
   'Boarding time must fall between arrival and departure', 'Too many uploads — please wait a moment and try again.',
-  'Network error. Please try again.', "Couldn't reach Portava. Check your connection and try again.",
+  'Network error. Please try again.', "Couldn't reach Rumazi. Check your connection and try again.",
   'You must be at least 18 years old to use this app.', 'Cannot invite yourself', 'Only the owner can archive a trip',
   'Your booking note contains content that violates Rent a Buddy policy. Please review our policy and try again.',
   'This image is on your bucket list already.', 'A trip can have at most 200 stops.', 'Only 3 of 500 seats are left.',
@@ -126,7 +126,7 @@ describe('a person never reads a code', () => {
     const offline = (said?: string, unanswered?: string) => errorCopy('Network request failed', said, unanswered);
     assert.equal(offline('Your reports could not be loaded.'), 'Your reports could not be loaded. Check your connection.');
     assert.equal(offline('Please try again.'), 'Check your connection and try again.');
-    assert.equal(offline("Couldn't reach Portava. Check your connection and try again."), "Couldn't reach Portava. Check your connection and try again.");
+    assert.equal(offline("Couldn't reach Rumazi. Check your connection and try again."), "Couldn't reach Rumazi. Check your connection and try again.");
     assert.equal(offline(''), 'Check your connection.');
     assert.equal(offline('Your change was not saved.', UNCONFIRMED_CHANGE), UNCONFIRMED_CHANGE);
     assert.equal(errorCopy('db_error', 'Your change was not saved.', UNCONFIRMED_CHANGE), 'Your change was not saved.', 'a refusal is an answer');

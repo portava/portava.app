@@ -234,7 +234,7 @@ describe("GET /api/posts?feed=following — author identity", () => {
     // columns. Following must resolve the same fields /api/pulse does, or the
     // mobile client falls back to a generic "Traveler" label.
     st.profiles = [
-      { id: "owner-1", username: "portava", full_name: "Portava Official", is_official: true },
+      { id: "owner-1", username: "portava", full_name: "Rumazi Official", is_official: true },
     ];
     const { baseUrl, close } = await startApp(st);
     const { status, body } = await doGet(baseUrl, "/api/posts?feed=following", BEARER("member-tok"));

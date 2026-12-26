@@ -13,6 +13,7 @@ import React, { useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator,
 } from 'react-native';
+import { notDone } from '../../lib/notDone.ts';
 import { CachedImage } from '../CachedImage.tsx';
 import { Lock, Calendar, Clock } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
@@ -62,7 +63,7 @@ export function PrivateEventCard({ event, onRequestSent }: Props) {
       if (res.ok) {
         setPending(true);
         onRequestSent?.();
-      }
+      } else notDone('send this request', res.message);
     } finally {
       setBusy(false);
     }

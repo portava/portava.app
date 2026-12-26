@@ -245,7 +245,7 @@ const s = StyleSheet.create({
   caption: { ...(t.small as object), color: color.mute },
   section: { ...(t.bodyStrong as object), color: color.ink, marginTop: space.sm },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm },
-  input: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, ...(t.body as object), color: color.ink },
+  input: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, padding: space.md, ...(t.body as object), lineHeight: undefined, minHeight: 44, color: color.ink },
   list: { maxHeight: 280 },
   threadRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: space.md, borderBottomWidth: 1, borderColor: color.haze, gap: space.md },
   send: { ...(t.small as object), color: color.deep, fontWeight: '700' },

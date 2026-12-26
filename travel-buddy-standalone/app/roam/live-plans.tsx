@@ -36,6 +36,8 @@ import {
   AssistancePanel,
   HostAssistance,
 } from "../../src/features/roam/AssistedOffers.tsx";
+import { dayTime } from "../../src/lib/dateTime/dayTime.ts";
+import { receiptMessage } from "../../src/features/roam/receiptWords.ts";
 export default function LivePlans() {
   const { userId } = useSession();
   const { isEnabled } = useFeatureFlags();
@@ -132,11 +134,7 @@ function Panel({ assisted }: { assisted: boolean }) {
       setCards(null);
       await refresh();
       if (!isCurrent()) return;
-      setMessage(
-        receipt.party
-          ? `Booking result: ${receipt.outcome} for ${receipt.party}.`
-          : `Outing result: ${receipt.outcome}.`,
-      );
+      setMessage(receiptMessage[receipt.outcome] ?? "Your outings below show where it stands.");
     });
   }
   const invalidSelection = busy || !city.trim() || !Number.isSafeInteger(Number(qty)) || Number(qty) < 1;
@@ -216,9 +214,9 @@ function Panel({ assisted }: { assisted: boolean }) {
             {c.activity} · {c.place}
           </Text>
           <Text>
-            {c.upcoming && c.startsAt ? `Starts ${new Date(c.startsAt).toLocaleString()}. ` : ""}
+            {c.upcoming && c.startsAt ? `Starts ${dayTime(c.startsAt)}. ` : ""}
             {c.remaining} places available. Meet at {c.meeting} before{" "}
-            {new Date(c.meetUntil).toLocaleString()}.
+            {dayTime(c.meetUntil)}.
           </Text>
           <Button label="View outing details" run={() => router.push(("/roam/outing/" + c.id) as any)} />
           <Button
@@ -282,7 +280,7 @@ function Panel({ assisted }: { assisted: boolean }) {
       {publishing && (
         <>
           {!sources.length && (
-            <Text>No eligible public posts with a canonical venue.</Text>
+            <Text>You have no public post yet that names a place.</Text>
           )}
           {sources.map((s) => (
             <Button

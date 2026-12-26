@@ -146,7 +146,7 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   lifecycle_state is WRITTEN here"; `highlights.lifecycle_state` is nullable
   with no DEFAULT (`2723_highlight_class_lifecycle_and_pin.sql:106`) and NULL on
   every row ever written; and the client toggle is wired at
-  `travel-buddy-standalone/src/components/HighlightViewer.tsx:357-381`, setting
+  `travel-buddy-standalone/src/components/HighlightViewer.tsx:383-409`, setting
   its local state from the SERVER's answer and never optimistically. So there is
   no contradiction to arbitrate — §5's missing `PINNED → ACTIVE` edge is
   correct, because nothing has to be undone when nothing was stored.
@@ -242,8 +242,38 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   the SAME behaviour the photo/video path has had since it was built
   (`POST /api/media/upload` then `POST /threads/:id/media`), so voice inherits a
   defect rather than introducing one; it is recorded rather than quietly
-  matched. A fix needs an orphan sweep keyed on storage path, which no surface
-  in this repository has.
+  matched.
+
+  VOICE: BUILT 2026-12-24, SWITCHED OFF. The server notes each recording before
+  it stores it, and an hourly pass can remove those that were never sent
+  (`artifacts/api-server/src/services/telegraph/voiceUploadNotes.ts`). The table
+  is a proposal without a number
+  (`artifacts/api-server/src/test/db/proposals/voice_upload_notes.sql`), and its
+  switch `voice_upload_cleanup_enabled` starts OFF. What it would remove is in
+  `docs/ops/retention-policy.md`.
+
+  PHOTOS AND VIDEOS: STILL OPEN, because the same note would not be safe for them
+  yet. The app puts a recording only into a voice message, and the server takes it
+  there for a day. A request made by hand can still save one elsewhere, on a story
+  or a memory for example. The places where the app saves files are asked before one
+  is removed.
+  For a photo or video of a chat this is missing:
+  - the upload does not say that it is for a chat. Posts, stories, events and
+    memories use the same door and the same folder. Only the upload in parts is
+    for chats alone, and its flag starts off;
+  - the app offers such a file elsewhere, without a time limit: the recap of an
+    outing lists a person's newest uploads that no post carries
+    (`4249_roam_group_media.sql`), also a chat photo that was never sent;
+  - no door that saves a file (posts, stories, highlights, memories, events,
+    trips, covers, Buddy profiles, reports) refuses one for its age. So the pass
+    could look, find nothing, and delete the file while somebody saves it;
+  - there is no complete list of the columns that can name a file. The one that
+    the deletion of an account uses covers only tables that are tied to an account;
+  - the app sends the same upload again for as long as the photo lies in the
+    message field, also after a refusal. It would have to upload it again when the
+    server says that it is too old, as it does for a recording;
+  - its small picture, feed picture or poster and its media record would have to
+    go with it.
 - [telegraph] §6.3's "optional transcript/translation" for VOICE is NOT built.
   A nullable `transcript` field was deliberately NOT added to `VoicePayload`
   because nothing would ever write it; the place it would go is already marked,
@@ -271,8 +301,9 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   cannot tell whether the key is set in production
   (`docs/architecture/census-highlights-memories.md:1682-1685`).
 - [telegraph] The VOICE upload endpoint's TRANSPORT has no test —
-  `artifacts/api-server/src/routes/telegraphVoice.ts`'s bounded body reader, its
-  `guardUploadRequest` call and its storage write. Its POLICY is fully tested in
+  `artifacts/api-server/src/routes/telegraphVoice.ts`'s bounded body reader and
+  its `guardUploadRequest` call. (What it stores, and that it is noted first, is
+  tested in `src/test/voiceRecordingDoors.test.ts`.) Its POLICY is fully tested in
   `src/test/telegraphVoice.test.ts`. Found by a mutation that survived: bypassing
   the upload route's `if (!guard.ok)` leaves the suite at 38/38.
 - [telegraph] `artifacts/api-server/src/routes/telegraphKinds.ts#toDrawerRow` — a

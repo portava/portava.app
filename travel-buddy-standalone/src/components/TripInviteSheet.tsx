@@ -43,7 +43,7 @@ interface CircleMember extends FriendUser {
 }
 
 function Avatar({ user, size = 38 }: { user: FriendUser; size?: number }) {
-  return <SharedAvatar uri={user.avatarUrl} name={user.name ?? user.handle} size={size} />;
+  return <SharedAvatar uri={user.avatarUrl} name={user.name || user.handle} size={size} />;
 }
 
 const EMPTY_MEMBERS: CircleMember[] = [];
@@ -367,7 +367,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
                 <Text style={s.emptyBody}>
                   {q
                     ? 'Try a different name or handle.'
-                    : 'Follow people on Portava to invite them to your trips.'}
+                    : 'Follow people on Rumazi to invite them to your trips.'}
                 </Text>
               </View>
             )}
@@ -419,7 +419,7 @@ const s = StyleSheet.create({
     paddingVertical: 8,
     marginBottom: space.md,
   },
-  searchInput: { flex: 1, ...t.body, color: color.ink, padding: 0 },
+  searchInput: { flex: 1, ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink, padding: 0 },
 
   center: { paddingVertical: space.xxl, alignItems: 'center', gap: space.md },
   loadingText: { ...t.small, color: color.mute },

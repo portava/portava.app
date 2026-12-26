@@ -398,7 +398,7 @@ const s = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: color.haze,
   },
-  searchInput: { flex: 1, ...t.body, color: color.ink, paddingVertical: 4 },
+  searchInput: { flex: 1, ...t.body, lineHeight: undefined, minHeight: 30, color: color.ink, paddingVertical: 4 },
 
   warningsContainer: { gap: 0 },
   warnBanner: {
@@ -485,7 +485,7 @@ const s = StyleSheet.create({
   },
   modalTitle:      { ...t.bodyStrong, color: color.ink, marginBottom: space.xs },
   modalInput: {
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
     borderWidth: 1,
     borderColor: color.haze,

@@ -9,17 +9,20 @@
  *     icon is correct before the getFollowStatus round-trip completes.
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { followUser, unfollowUser, getFollowStatus } from '../services/follows.ts';
+import { Alert } from 'react-native';
+import { followUser, unfollowUser, getFollowStatus, CONNECTED_INSTEAD } from '../services/follows.ts';
+import { errorCopy } from '../lib/errorCopy.ts';
 import { bumpSocialVersion } from './useSocialVersion.ts';
 
 export interface FollowState {
   isFollowing: boolean;
   followsYou: boolean;
-  followersCount: number;
-  followingCount: number;
+  /** null: not known, or hidden by a private account. Never shown as a number. */
+  followersCount: number | null;
+  followingCount: number | null;
   loading: boolean;
   toggling: boolean;
-  /** Returns true if the toggle succeeded, false if it was reverted. */
+  /** True if the toggle succeeded, false if it was reverted: then the traveler has been told why. */
   toggle: () => Promise<boolean>;
 }
 
@@ -35,11 +38,13 @@ export interface UseFollowOptions {
 const IDLE: Omit<FollowState, 'toggle'> = {
   isFollowing: false,
   followsYou: false,
-  followersCount: 0,
-  followingCount: 0,
+  followersCount: null,
+  followingCount: null,
   loading: false,
   toggling: false,
 };
+
+const step = (n: number | null, by: 1 | -1) => (n === null ? null : Math.max(0, n + by));
 
 export function useFollow(userId: string | null, options?: UseFollowOptions): FollowState {
   const [state, setState] = useState<Omit<FollowState, 'toggle'>>(() => ({
@@ -90,19 +95,23 @@ export function useFollow(userId: string | null, options?: UseFollowOptions): Fo
       ...s,
       toggling: true,
       isFollowing: !wasFollowing,
-      followersCount: wasFollowing ? Math.max(0, s.followersCount - 1) : s.followersCount + 1,
+      followersCount: step(s.followersCount, wasFollowing ? -1 : 1),
     }));
 
     const res = wasFollowing ? await unfollowUser(userId) : await followUser(userId);
     if (!mounted.current) return false;
 
-    if (!res.ok) {
+    // Following a private account sends a friend request: that is not "Following".
+    const instead = !wasFollowing && res.ok && res.data?.friendRequest ? CONNECTED_INSTEAD[res.data.status ?? 'outgoing_pending'] : null;
+    if (!res.ok || instead) {
       setState((s) => ({
         ...s,
         toggling: false,
         isFollowing: wasFollowing,
-        followersCount: wasFollowing ? s.followersCount + 1 : Math.max(0, s.followersCount - 1),
+        followersCount: step(s.followersCount, wasFollowing ? 1 : -1),
       }));
+      if (instead) { bumpSocialVersion(); Alert.alert(...instead); }
+      else Alert.alert(wasFollowing ? 'Could not unfollow' : 'Could not follow', errorCopy(res.message, 'Please try again.'));
       return false;
     } else {
       setState((s) => ({ ...s, toggling: false }));

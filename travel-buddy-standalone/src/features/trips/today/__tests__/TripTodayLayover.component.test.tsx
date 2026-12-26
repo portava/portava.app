@@ -60,7 +60,7 @@ const words = (node: any): string[] => (typeof node === 'string' ? [node] : (nod
 it('says in one line that the person is in the layover, leads into it, and offers no directions', async () => {
   await card(ok(LAYOVER));
   expect(words(row())).toEqual(['You are in this layover now', 'Open layover']);
-  expect(screen.getByText('Layover in London (LHR) at Heathrow Airport')).toBeTruthy(); // which one: the answer to "Where am I now?"
+  expect(words(screen.getByTestId('trip-today-answer-0-now'))).toEqual(['Where am I now?', 'Layover in London (LHR) at Heathrow Airport']); // which one
   expect(directions()).toBeNull();
   await fireEvent.press(within(row()!).getByRole('button', { name: 'Open layover: Layover in London (LHR)' }));
   expect(mockPush.mock.calls).toEqual([['/layover/s1']]);
@@ -103,7 +103,8 @@ it.each([
 ])('%s: the card is what it was', async (_, plan) => {
   const { load } = await card(ok(plan));
   expect(row()).toBeNull();
-  expect(screen.getByText('On a plan — Layover in London (LHR) at Heathrow Airport')).toBeTruthy();
+  expect(words(screen.getByTestId('trip-today-headline'))).toEqual(['On a plan']);
+  expect(words(screen.getByTestId('trip-today-answer-0-now'))).toEqual(['Where am I now?', 'Layover in London (LHR) at Heathrow Airport']);
   startNav.mockResolvedValue({ state: 'started' });
   await fireEvent.press(screen.getByRole('button', { name: 'Navigate to Heathrow Airport' }));
   expect(startNav.mock.calls[0]![1]).toMatchObject({ planItemId: 'p1', locationName: 'Heathrow Airport' });

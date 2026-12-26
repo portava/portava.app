@@ -92,6 +92,8 @@ export interface GemCardPayload {
 export interface EventCardPayload {
   locationName: string | null;
   startsAt: string | null;
+  /** The zone of the event's place; null from an older server. */
+  timezone: string | null;
   coverUrl: string | null;
   visibility: string | null;
   /**
@@ -219,6 +221,7 @@ export function eventCardPayload(obj: MapObject | null): EventCardPayload | null
   return {
     locationName: asStr(p.locationName),
     startsAt: asStr(p.startsAt),
+    timezone: asStr(p.timezone),
     coverUrl: asStr(p.coverUrl),
     visibility: asStr(p.visibility),
     hasStarted: p.hasStarted,

@@ -40,6 +40,7 @@ import { createFakeTaxProvider } from "../../services/payments/TaxProvider.ts";
 import { createStripeSimulator, type StripeSimulator } from "../helpers/stripeSimulator.ts";
 import { HAVE_DB, currentDatabaseUrl } from "./localDb.ts";
 import { paidChangeWorld, type World } from "./paidChangeWorld.ts";
+import { draftsOnFinance } from "./paymentDrafts.ts";
 import { lit, makeBridge, type BridgeEngine } from "./postgrestSqlBridge.ts";
 
 type Json = Record<string, any>;
@@ -47,8 +48,6 @@ const ENV = { STRIPE_SECRET_KEY: "sk_test_local_only", STRIPE_WEBHOOK_SECRET: "w
   [STRIPE_CONNECT_ACCOUNT_CONFIGURATION_ENV]: "express_platform_liable" } as unknown as NodeJS.ProcessEnv;
 const ROLLBACK = fileURLToPath(new URL("../../../../../db/rollback/2026-12-18-4392-rab-refund-reconciliation-rollback.sql", import.meta.url));
 const LATER = ["../../../../../db/rollback/2026-12-18-4393-rab-loss-share-rollback.sql", "../../migrations/4393_rab_loss_share.sql"].map((f) => readFileSync(new URL(f, import.meta.url), "utf8"));
-// Finance's proposal about second payments, where it is installed (rabFinanceRollbackProposals.db.test.ts proves its rollback).
-const PROPOSAL_ROLLBACK = readFileSync(new URL("./fixtures/rabDuplicateDecisionsRollbackProposal.sql", import.meta.url), "utf8");
 const DRAFT_STANDS_ON_IT = { code: "2BP01" };
 // Built on this one, so it goes back first. Its own rollback is proved in rabSinglePayoutPath.db.test.ts.
 const PAYOUT_ROLLBACK = fileURLToPath(new URL("../../../../../db/rollback/2026-12-18-4394-rab-single-payout-path-rollback.sql", import.meta.url));
@@ -608,16 +607,17 @@ describe("Finance settles an unconfirmed Buddy refund", { skip: !HAVE_DB }, () =
       await assert.rejects(c.query(readFileSync(ROLLBACK, "utf8")), /decision/i);
       await c.query("ROLLBACK");
       await c.query("ALTER TABLE public.rab_payout_switch DISABLE TRIGGER rps_append_only; DELETE FROM public.rab_payout_switch; ALTER TABLE public.rab_payout_switch ENABLE TRIGGER rps_append_only");
-      // Finance's proposal about second payments is built on 4393 and changes 4394's guard. Where it is installed, 4394 cannot be
-      // taken off under it, and 4393 not before 4394. The attempts change nothing. The proposal goes first.
-      if ((await c.query("SELECT to_regprocedure('public.rab_duplicate_standing(uuid)') IS NOT NULL AS there")).rows[0].there) {
+      // Finance's first draft is built on 4393 and changes 4394's guard. Where it is installed, 4394 cannot be taken off under it,
+      // and 4393 not before 4394. The attempts change nothing. The drafts go first (rabFinanceRollbackProposals.db.test.ts proves their rollbacks).
+      const drafts = await draftsOnFinance(c);
+      if (drafts) {
         const with_ = await shape(c);
         await assert.rejects(c.query(readFileSync(PAYOUT_ROLLBACK, "utf8")), DRAFT_STANDS_ON_IT);
         await c.query("ROLLBACK");
         await assert.rejects(c.query(LATER[0]!), /ROLLBACK REFUSED \(4393\)/);
         await c.query("ROLLBACK");
         assert.equal(await shape(c), with_, "the refused attempts changed nothing");
-        await c.query(PROPOSAL_ROLLBACK);
+        await c.query(drafts.off);
         assert.notEqual(await shape(c), with_);
       }
       await c.query(readFileSync(PAYOUT_ROLLBACK, "utf8"));

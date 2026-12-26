@@ -68,6 +68,7 @@ describe('TripHeartbeatCard', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockFetchHeartbeat.mockResolvedValue({ ok: true, compassEnabled: true, heartbeat: HEARTBEAT });
+    mockRunCheck.mockResolvedValue({ ok: true });
     mockFetchProposals.mockResolvedValue({ ok: true, proposals: [PROPOSAL] });
     mockResolve.mockResolvedValue({ ok: true, applied: 1, blocked: [] });
     mockFetchSettings.mockResolvedValue({ ok: true, compassEnabled: true, settings: SETTINGS });
@@ -131,6 +132,18 @@ describe('TripHeartbeatCard', () => {
     expect(screen.getByTestId('autopilot-proposal-prop-1')).toBeTruthy();
     await fireEvent.press(screen.getByTestId('trip-heartbeat-check'));
     await waitFor(() => expect(screen.queryByTestId('autopilot-not-done')).toBeNull());
+  });
+
+  it('a check that did not run says so', async () => {
+    const alert = jest.spyOn(require('react-native').Alert, 'alert').mockImplementation(() => {});
+    mockRunCheck.mockResolvedValueOnce({ ok: false, error: 'http_500' });
+    await render(<TripHeartbeatCard tripId="trip-1" />);
+    await fireEvent.press(await screen.findByTestId('trip-heartbeat-check'));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Could not check this trip', expect.any(String)));
+    await fireEvent.press(screen.getByTestId('trip-heartbeat-check'));
+    await waitFor(() => expect(mockRunCheck).toHaveBeenCalledTimes(2));
+    expect(alert).toHaveBeenCalledTimes(1);
+    alert.mockRestore();
   });
 
   it('renders nothing when Compass is disabled', async () => {

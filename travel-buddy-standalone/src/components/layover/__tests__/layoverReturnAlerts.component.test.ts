@@ -58,7 +58,7 @@ describe('planReturnAlerts — the two §15 instants, from the certified deadlin
     expect(p.alerts[0]!.at).toBe(new Date(Date.parse(DEADLINE) - RETURN_SOON_LEAD_MIN * MIN).toISOString());
     expect(p.alerts[1]!.at).toBe(DEADLINE);
     expect(p.alerts[1]!.title).toBe('Head back to TPE now');
-    expect(p.alerts[0]!.body).toContain('by 21:00');
+    expect(p.alerts[0]!.body).toMatch(/by 9:00.PM/);
   });
 
   it('an instant already past is not planned', () => {
@@ -102,7 +102,15 @@ describe('syncReturnAlerts — what the phone ends up holding', () => {
   it('a permission read that throws is treated as not given — never as granted', async () => {
     const f = fakeDeps({ granted: true });
     f.deps.getPermissions = async () => { throw new Error('native module missing'); };
-    expect(await syncReturnAlerts(plan(), f.deps)).toEqual({ state: 'permission_not_asked' });
+    expect(await syncReturnAlerts(plan(), f.deps)).toEqual({ state: 'unavailable' });
+    expect(f.scheduled.size).toBe(0);
+  });
+
+  it('a phone without the native half cannot be asked: it says so, and offers no control that would do nothing', async () => {
+    const f = fakeDeps({} as never);
+    const status = await syncReturnAlerts(plan(), f.deps);
+    expect(status).toEqual({ state: 'unavailable' });
+    expect(describeReturnAlerts(status, (iso) => iso)).toMatch(/could not be set on this device/);
     expect(f.scheduled.size).toBe(0);
   });
 

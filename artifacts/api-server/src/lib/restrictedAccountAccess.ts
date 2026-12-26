@@ -88,8 +88,8 @@ export function restrictionGuidance(kind: "banned" | "suspended"): Record<string
       scope: "account",
       summary:
         kind === "banned"
-          ? "Your account is banned: you can't use Portava's features."
-          : "Your account is suspended: you can't use Portava's features until the suspension ends.",
+          ? "Your account is banned: you can't use Rumazi's features."
+          : "Your account is suspended: you can't use Rumazi's features until the suspension ends.",
       stillAvailable: RESTRICTED_ACCOUNT_ROUTES.map((r) => ({ method: r.method, path: r.path })),
     },
     why: {

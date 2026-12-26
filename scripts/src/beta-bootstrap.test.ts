@@ -959,7 +959,7 @@ describe("the chain-seed parser (beta-chain-seeds.ts): which reference rows the 
     const plans = planReferenceTables(model);
     const ff = plans.find((p) => p.table === "feature_flags")!;
     const seeded = Object.keys(ff.chainSeeded);
-    assert.equal(seeded.length, 263, "The combined chain adds 11 seeds. Review any further change against the beta policy.");
+    assert.equal(seeded.length, 264, "The combined chain adds 12 seeds. Review any further change against the beta policy.");
     const chain = loadChainSource();
     const live = seededFlagPopulation([...chain.files], chain.read);
     for (const f of live.keys()) assert.ok(f in ff.chainSeeded, `${f} is left in feature_flags by the chain but not keyed`);

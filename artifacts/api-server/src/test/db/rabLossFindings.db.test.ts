@@ -340,7 +340,7 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
 
   it("recorded as lost, its fee not returned yet, and Stripe now says won: settling it sends the Buddy no fee", async () => {
     const c = await unfunded(await opened(await paid("no_fee")));
-    assert.deepEqual([await figures(c), feesSent()], [["reversed", 0, 0, 800, 0], []], "premise: Portava's 8.00 are booked, and not back at Stripe");
+    assert.deepEqual([await figures(c), feesSent()], [["reversed", 0, 0, 800, 0], []], "premise: Rumazi's 8.00 are booked, and not back at Stripe");
     atStripe(c, "won");
     const answer = await settle(c);
     assert.deepEqual([feesSent(), said(answer), answer.body["feeGivenUpMinor"]], [[], [200, "won"], 0]);
@@ -390,7 +390,7 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
     assert.deepEqual(await listed(b.payment), [["loss_fee_not_returned", 400], ["outcome_changed", 1100]]);
   });
 
-  it("Portava's share of a loss is more than its fee: Finance is not told to fund it while another report contradicts the loss", async () => {
+  it("Rumazi's share of a loss is more than its fee: Finance is not told to fund it while another report contradicts the loss", async () => {
     const b = await paid("unsure_cover");
     await refund(b, WHOLE);
     const c = await lost(b, 1100);
@@ -404,7 +404,7 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
     const b = await paid("two_disputes"), sure = await opened(b, HALF), unsure = await opened(b, 1100);
     await unfunded(sure);
     await unfunded(unsure);
-    assert.deepEqual(await figures(b), ["reversed", 900, 0, 600, 0], "premise: 33.00 lost, of which 27.00 are the Buddy's and 6.00 Portava's");
+    assert.deepEqual(await figures(b), ["reversed", 900, 0, 600, 0], "premise: 33.00 lost, of which 27.00 are the Buddy's and 6.00 Rumazi's");
     await closed(unsure, "won");
     assert.deepEqual([feesSent(), await figures(b)], [[400], ["reversed", 900, 0, 200, 400]], "half of the charge is lost for certain: half of the fee goes back");
     assert.equal((await settle(unsure)).httpStatus, 200);
@@ -438,7 +438,7 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
 
   // ── B: a refund whose part of the fee never came back ──────────────────────
 
-  it("a refund made by hand kept its part of the fee, then the rest is lost: the total returned is the refund's part and Portava's share, once", async () => {
+  it("a refund made by hand kept its part of the fee, then the rest is lost: the total returned is the refund's part and Rumazi's share, once", async () => {
     const b = await paid("by_hand");
     sim.control.refundByHand(b.intent, 1100);
     await hear();
@@ -656,7 +656,7 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
     const b = await bothHalves("one_for_both", 0);
     assert.equal((await writeOff(b, NET, NET)).httpStatus, 200);
     assert.deepEqual(await settled(b.one, 400), [200, "won", 2200, [0, 0], 0]);
-    assert.deepEqual(await settled(b.two, 400), [200, "won", 1400, [0, 0], 800], "Portava's 8.00 of fee went back for nothing");
+    assert.deepEqual(await settled(b.two, 400), [200, "won", 1400, [0, 0], 800], "Rumazi's 8.00 of fee went back for nothing");
     assert.equal((await plan(b, 1))?.amount, 800, "only that is paid out");
   });
 
@@ -890,7 +890,7 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
   });
 
   // What a review gives is known, so no more of a fee that was given up for a loss counts as the refund's than the ordinary refund took.
-  for (const [given, ordinary, fee, tax] of [[0, 0, 267, 400], [0, 1100, 300, 300], [100, 0, 234, 350], [200, 0, 200, 300]] as const) it(`11.00 refunded by a review with ${given / 100}.00 of the fee${ordinary ? ", 11.00 the ordinary way," : ""} and a loss of 11.00 that was none: the ${fee / 100} given up for it are Portava's own, and no tax moves`, async () => {
+  for (const [given, ordinary, fee, tax] of [[0, 0, 267, 400], [0, 1100, 300, 300], [100, 0, 234, 350], [200, 0, 200, 300]] as const) it(`11.00 refunded by a review with ${given / 100}.00 of the fee${ordinary ? ", 11.00 the ordinary way," : ""} and a loss of 11.00 that was none: the ${fee / 100} given up for it are Rumazi's own, and no tax moves`, async () => {
     const b = await paid("reviewed_none");
     await review(b, given / 2, given / 2, 1100);
     assert.equal((await settleReviewedSegment(deps, { bookingId: b.booking, adminUserId: w.id.admin }, { state: "refund_due", refundDueMinor: 1100 }))?.httpStatus, 202);
@@ -930,11 +930,11 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
     assert.deepEqual([await figures(c), await payable(b), (await books(c))["user_payable"]], [["partially_refunded", 2700, 0, 0, 200], -900, 2700]);
   });
 
-  it("a Buddy who owes for other charges: Portava's share of a loss that was none is taken back", async () => {
+  it("a Buddy who owes for other charges: Rumazi's share of a loss that was none is taken back", async () => {
     const b = await inDebt("owes_share", 2);
     feeReturns = "refused";
     const c = await lost(await booking(b));
-    assert.deepEqual([await figures(c), await payable(b)], [["reversed", 0, 0, 800, 0], -2 * NET], "premise: the fee never goes back, so Portava's 8.00 stand in the journal");
+    assert.deepEqual([await figures(c), await payable(b)], [["reversed", 0, 0, 800, 0], -2 * NET], "premise: the fee never goes back, so Rumazi's 8.00 stand in the journal");
     atStripe(c, "won");
     await hear([report(c, "won")]);
     const answer = await settle(c);
@@ -944,7 +944,7 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
 
   // ── refunds that somebody makes by hand after the Buddy was paid ────────────
 
-  describe("a refund made by hand at Stripe after the Buddy was paid for the charge comes off their next payouts, and Portava bears its part", () => {
+  describe("a refund made by hand at Stripe after the Buddy was paid for the charge comes off their next payouts, and Rumazi bears its part", () => {
     /** One charge, paid out in full: 36.00. */
     const paidOut = async (name: string) => { const b = await paid(name); assert.equal((await payOut(b)).amount, NET); return b; };
     const byHand = async (b: Pick<Paid, "intent">, minor: number) => { const ref = sim.control.refundByHand(b.intent, minor), events = sim.control.deliveries(); await hear(events); return { ref, events }; };
@@ -953,7 +953,7 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
     const owing = (minor: number) => [["payee_owes_platform", minor]];
     const bookingSays = (b: Paid) => w.one("SELECT payment_status FROM public.rent_buddy_bookings WHERE id=$1", [b.booking]);
 
-    it("11.00 of 44.00: 9.00 are the Buddy's and 2.00 Portava's, and the 9.00 come off the next payout", async () => {
+    it("11.00 of 44.00: 9.00 are the Buddy's and 2.00 Rumazi's, and the 9.00 come off the next payout", async () => {
       const b = await paidOut("hand_part");
       await byHand(b, 1100);
       assert.deepEqual([await stands(b), feesSent(), await behind(b), refusals], [["partially_refunded", 1100, 200, -900, 900, owing(900)], [200], [[b.payment, 900]], []]);
@@ -998,7 +998,7 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
       await byHand(b, 1100);
       assert.deepEqual([feesSent(), await stands(b)], [[200], ["partially_refunded", HALF, 200, -900, 900, [...owing(900), ["refund_fee_not_returned", 200]]]]);
       await byHand(b, HALF);
-      assert.deepEqual([feesSent(), await stands(b)], [[200, 400], ["refunded", WHOLE, 600, -2700, 2700, [...owing(2700), ["refund_fee_not_returned", 200]]]], "27.00 of the 25.00 that were paid out: the 2.00 in the report are still Portava's to give");
+      assert.deepEqual([feesSent(), await stands(b)], [[200, 400], ["refunded", WHOLE, 600, -2700, 2700, [...owing(2700), ["refund_fee_not_returned", 200]]]], "27.00 of the 25.00 that were paid out: the 2.00 in the report are still Rumazi's to give");
     });
 
     it("half was lost in a dispute, and then the other half is refunded by hand: 18.00 each and 4.00 of fee each, nothing twice", async () => {
@@ -1130,7 +1130,7 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
 
     it("a refund of the charge that has the money, up to what it has", async () => {
       assert.deepEqual([await tries("refund", `rabpay:${c.payment}:refunded:1`, NET), await tries("refund", `rabpay:${c.payment}:refunded:1`, NET + 1)], ["booked", "PL402"]);
-      assert.equal(await tries("fee", `rabpay:${c.payment}:lossshare:0`, NET + 1), "PL402", "Portava's share of a loss");
+      assert.equal(await tries("fee", `rabpay:${c.payment}:lossshare:0`, NET + 1), "PL402", "Rumazi's share of a loss");
     });
     it("no other kind, no other charge and no other party", async () => {
       for (const [kind, key] of [["fee", `rabpay:${c.payment}:providerfee:1`], ["payout", `rabpay:${c.payment}:refunded:1`], ["capture", `rabpay:${c.payment}:refunded:1`],
@@ -1505,7 +1505,7 @@ describe("Lost Buddy disputes: what Finance settles and what it writes off", { s
     const presses = [...await Promise.all([giveUp(f), giveUp(f)]), await giveUp(f)], first = presses[0]!;
     assert.deepEqual(presses.map((a) => [a.httpStatus, a.body["decisionId"], a.body["writtenOffNowMinor"]]), Array(3).fill([200, first.body["decisionId"], 60]));
     assert.equal(presses.filter((a) => a.body["replayed"] === false).length, 1, "twice at once and once more: one decision");
-    assert.deepEqual([await bookedBy(first), await stands(), await listed(f.id)], [{ platform_revenue: -60, user_receivable: 60 }, 0, []], "the payer's account stands at nothing, and Portava bears it");
+    assert.deepEqual([await bookedBy(first), await stands(), await listed(f.id)], [{ platform_revenue: -60, user_receivable: 60 }, 0, []], "the payer's account stands at nothing, and Rumazi bears it");
     assert.deepEqual(said(await giveUp(kept)), [409, "payer_still_has_an_account"]);
   });
 

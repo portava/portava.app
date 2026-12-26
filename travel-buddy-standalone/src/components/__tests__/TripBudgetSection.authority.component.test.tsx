@@ -181,6 +181,35 @@ it('keeps the breakdown editor open until the requested categories and total are
   expect(screen.queryByLabelText('food budget')).toBeNull();
 });
 
+const writes = () => http.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET').map(([, init]) => JSON.parse(init.body));
+
+it.each([['2345.50'], ['2345,50']])('a budget typed as %s is saved with its cents', async (typed) => {
+  const screen = await render(budget('first', true));
+  await fireEvent.press(await screen.findByText('$1,537'));
+  const input = await screen.findByLabelText('Trip budget amount');
+  await fireEvent.changeText(input, typed);
+  await fireEvent(input, 'blur');
+  expect(writes()).toEqual([expect.objectContaining({ totalBudget: 2345.5 })]);
+});
+
+it('what is no amount changes neither the budget nor a category', async () => {
+  const screen = await render(budget('first', true));
+  await fireEvent.press(await screen.findByText('$1,537'));
+  const input = await screen.findByLabelText('Trip budget amount');
+  await fireEvent.changeText(input, '2,345');
+  await fireEvent(input, 'blur');
+  expect(screen.getByText(/budget change was not confirmed. Check the amount/i)).toBeTruthy();
+  expect(screen.getByText('$1,537')).toBeTruthy();
+  await fireEvent.press(screen.getByText('+ Set breakdown by category'));
+  await fireEvent.changeText(await screen.findByLabelText('food budget'), '1.2.3');
+  await fireEvent.press(screen.getByText('Save breakdown'));
+  expect(screen.getByLabelText('food budget').props.value).toBe('1.2.3');
+  expect(writes()).toEqual([]);
+  await fireEvent.changeText(screen.getByLabelText('food budget'), '12,50');
+  await fireEvent.press(screen.getByText('Save breakdown'));
+  expect(writes()).toEqual([expect.objectContaining({ breakdown: { food: 12.5 } })]);
+});
+
 it('distinguishes a failed private read from a confirmed empty budget and retries only that read', async () => {
   let ready = false;
   http.mockImplementation(async (url: string) => url.endsWith('/budget')
