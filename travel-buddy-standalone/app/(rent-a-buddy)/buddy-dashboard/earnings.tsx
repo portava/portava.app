@@ -289,7 +289,7 @@ function EarningsView() {
                         onPress: async () => {
                           const res = await rentABuddy.reportBooking(b.id, { reason: 'Earnings dispute', details: 'Flagged from the earnings screen.' });
                           if (res.ok) Alert.alert('Sent for review', 'Our team will look at this booking.');
-                          else Alert.alert(...changeNotice(res, 'Could not send', 'Please try again.', 'Portava did not answer, so this may or may not have arrived. If you send it again, our team may see it twice. That does no harm.'));
+                          else Alert.alert(...changeNotice(res, 'Could not send', 'Please try again.', 'Rumazi did not answer, so this may or may not have arrived. If you send it again, our team may see it twice. That does no harm.'));
                         },
                       },
                     ]);

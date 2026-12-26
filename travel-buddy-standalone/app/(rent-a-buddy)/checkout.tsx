@@ -316,7 +316,7 @@ export default function RentABuddyCheckout() {
       const options = result.ok ? result.data.options.filter(o =>
         (!params.exactDigest || o.termsDigest === params.exactDigest) &&
         (!pinned || String(o.sourceVersion) === params.exactSourceVersion)) : [];
-      if (!result.ok || !options.length) { if (!result.ok && isTemporaryFailure(result)) Alert.alert('Could not check this appointment', 'Portava did not answer, so nothing was sent. Please try again.');
+      if (!result.ok || !options.length) { if (!result.ok && isTemporaryFailure(result)) Alert.alert('Could not check this appointment', 'Rumazi did not answer, so nothing was sent. Please try again.');
         else Alert.alert('Appointment unavailable', !result.ok && result.error === 'invalid_appointment_time'
           ? 'Check the local time and choose an occurrence if the hour repeats.'
           : 'There is no verified offer for this meeting place, time, party and price.');

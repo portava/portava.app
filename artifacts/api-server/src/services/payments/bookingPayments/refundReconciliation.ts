@@ -176,7 +176,7 @@ export async function reconcileRefund(deps: PaymentSliceDeps, finance: RefundFin
     // waits for this answer, so a refusal that asking again may not change is named as well.
     if (a["outcome"] === "made" && search.value.refund) {
       const fee = await returnRefundFee(deps, search.value.intent.intentRef, { byHand: !search.value.refund.requestKey });
-      if (fee?.state === "pending" || feeProblem(fee) !== null) return refusal(503, "fee_not_returned", "The refund is settled and booked, and Portava's part of the fee could not be given back yet. Run this again to finish.", answer);
+      if (fee?.state === "pending" || feeProblem(fee) !== null) return refusal(503, "fee_not_returned", "The refund is settled and booked, and Rumazi's part of the fee could not be given back yet. Run this again to finish.", answer);
     }
     return outcome(200, answer);
   }

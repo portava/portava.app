@@ -6,7 +6,7 @@
  * the device: a failed, limited or malformed response writes no file and opens
  * no share sheet, and says which of those it was.
  *
- *   D1  a 200 export is written as portava-data-<day>.json and shared;
+ *   D1  a 200 export is written as rumazi-data-<day>.json and shared;
  *   D2  a server error, a 429, a 401 and a network failure write nothing;
  *   D3  a 200 that is not the export (a proxy page) writes nothing;
  *   D4  no session: nothing is fetched;
@@ -50,15 +50,15 @@ function deps(over: Partial<DataExportDeps> = {}) {
 }
 
 describe('downloadMyData', () => {
-  it('D1 writes the export as portava-data-<day>.json and opens the share sheet', async () => {
+  it('D1 writes the export as rumazi-data-<day>.json and opens the share sheet', async () => {
     const { d, calls } = deps();
     const r = await downloadMyData(d);
     assert.deepEqual(r, { ok: true, sections: 2, complete: true });
     assert.deepEqual(calls.fetch, ['http://api.test/api/me/export']);
     assert.equal(calls.write.length, 1);
-    assert.equal(calls.write[0][0], 'portava-data-2026-11-04.json');
+    assert.equal(calls.write[0][0], 'rumazi-data-2026-11-04.json');
     assert.deepEqual(JSON.parse(calls.write[0][1]), EXPORT);
-    assert.deepEqual(calls.shareFile, ['file:///cache/portava-data-2026-11-04.json']);
+    assert.deepEqual(calls.shareFile, ['file:///cache/rumazi-data-2026-11-04.json']);
     assert.deepEqual(calls.shareText, []);
   });
 
@@ -92,7 +92,7 @@ describe('downloadMyData', () => {
   it('D5 without file sharing it falls back to the text share sheet', async () => {
     const { d, calls } = deps({ shareFile: async () => false });
     assert.equal((await downloadMyData(d)).ok, true);
-    assert.deepEqual(calls.shareText, ['portava-data-2026-11-04.json']);
+    assert.deepEqual(calls.shareText, ['rumazi-data-2026-11-04.json']);
   });
 
   it('D6 a write that fails is reported', async () => {
@@ -104,8 +104,8 @@ describe('downloadMyData', () => {
     const errors: DataExportError[] = ['not_configured', 'unauthenticated', 'rate_limited', 'network', 'server', 'share_failed'];
     for (const e of errors) assert.ok(dataExportErrorMessage(e).length > 20, e);
     assert.match(dataExportErrorMessage('server'), /Nothing was sent/);
-    assert.equal(exportFilename('2025-01-02T00:00:00Z'), 'portava-data-2025-01-02.json');
-    assert.match(exportFilename(undefined), /^portava-data-\d{4}-\d{2}-\d{2}\.json$/);
+    assert.equal(exportFilename('2025-01-02T00:00:00Z'), 'rumazi-data-2025-01-02.json');
+    assert.match(exportFilename(undefined), /^rumazi-data-\d{4}-\d{2}-\d{2}\.json$/);
   });
 });
 

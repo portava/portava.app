@@ -48,7 +48,7 @@ export function IncomingCallScreen({
             {isVideo ? 'Incoming video call' : 'Incoming voice call'}
           </Text>
           <Text style={s.context}>
-            {info.contextType === 'rent_a_buddy' ? 'Rent a Buddy · Portava' : 'Telegraph · Portava'}
+            {info.contextType === 'rent_a_buddy' ? 'Rent a Buddy · Rumazi' : 'Telegraph · Rumazi'}
           </Text>
         </View>
 

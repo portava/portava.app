@@ -516,7 +516,7 @@ describe("a write without a clear answer from the database", () => {
     stage({ failures: { "layover_crew_location_grants:delete": { message: "TypeError: fetch failed" } } });
     const off = await call(TOKENS.a, "PUT", loc(SESS.a, "/precise-control"), { enabled: false });
     assert.equal(off.body.reason, "write_unconfirmed");
-    assert.match(off.body.message, /^Exact sharing is off, but Portava could not confirm/);
+    assert.match(off.body.message, /^Exact sharing is off, but Rumazi could not confirm/);
   });
 
   // The installed supabase-js client, so that what it makes of each answer is not assumed.
@@ -787,7 +787,7 @@ describe("a Stop on one server process and a share on another", () => {
     const { tables } = stage({ failures: { "layover_events:select": { message: "boom", code: "57014" } } });
     const answer = await share();
     assert.deepEqual([answer.status, answer.body.reason], [503, undefined]);
-    assert.match(answer.body.message, /^Portava could not check whether you pressed Stop, so your location was not shared/);
+    assert.match(answer.body.message, /^Rumazi could not check whether you pressed Stop, so your location was not shared/);
     assert.equal(tables.layover_crew_location_grants.length, 0);
   });
 
@@ -796,7 +796,7 @@ describe("a Stop on one server process and a share on another", () => {
     const { tables } = stage({ failures, wrap: at("layover_crew_location_grants", "upsert", async () => { failures["layover_events:select"] = { message: "boom" }; }, { saved: true }) });
     const answer = await share();
     assert.deepEqual([answer.status, answer.body.reason], [503, undefined]);
-    assert.match(answer.body.message, /^Portava could not check whether you pressed Stop, so this share was ended/);
+    assert.match(answer.body.message, /^Rumazi could not check whether you pressed Stop, so this share was ended/);
     assert.equal(tables.layover_crew_location_grants.length, 0);
   });
 });
@@ -1046,7 +1046,7 @@ describe("what could not be read ends nobody's share", () => {
     const { tables } = stage({ wrap: emptied("layover_events", "select") });
     const answer = await post();
     assert.deepEqual([answer.status, tables.layover_crew_location_grants.length], [503, 0]);
-    assert.match(answer.body.message, /^Portava could not check whether you pressed Stop, so your location was not shared/);
+    assert.match(answer.body.message, /^Rumazi could not check whether you pressed Stop, so your location was not shared/);
   });
 
   it("an empty 404 instead of the re-entry reports: the place is withheld and nothing is removed", async () => {

@@ -1114,7 +1114,7 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     await arrives((await payoutOf(late.id))!);
     await byHand(late.ref, 4400);
     assert.equal(await balance(b), 900 - 3600, "already before Finance says so");
-    assert.deepEqual([await said(late.id), await balance(b)], [[200, "duplicate_returned"], 900 - 3600], "36.00 were sent, and 9.00 of the first payment are the Buddy's: what Ana had twice is Portava's loss");
+    assert.deepEqual([await said(late.id), await balance(b)], [[200, "duplicate_returned"], 900 - 3600], "36.00 were sent, and 9.00 of the first payment are the Buddy's: what Ana had twice is Rumazi's loss");
   });
 
   // With the capture side's rules installed, those decide what becomes of the first payment's 9.00 (rab_payment_payout_refusal).
@@ -1490,7 +1490,7 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     assert.deepEqual([await standing(b, b.payment, late.id), await planning(2, b.payment)], [["undecided", "settled"], [null]], f.trouble());
   });
 
-  it("a named limit: 33.00 went back by refunds and 11.00 more by the transfer, and the Buddy keeps their part of these 11.00. Portava bears what Ana had twice", async () => {
+  it("a named limit: 33.00 went back by refunds and 11.00 more by the transfer, and the Buddy keeps their part of these 11.00. Rumazi bears what Ana had twice", async () => {
     const { b, refund } = await entered("twice_is_portavas");
     assert.equal((await f.transfer(refund, 1100)).httpStatus, 200);
     await madeAfterAll(refund);
@@ -1535,17 +1535,17 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     assert.deepEqual([(await f.transfer(refund, 4400, { ...same, afterDecisionId: opened })).httpStatus, await said(late.id)], [200, [200, "duplicate_returned"]]);
   });
 
-  it("part of the payment is refunded by hand after the Buddy was paid out, and a transfer counts for another part: Portava's part of the fee goes back for both, whichever comes first", async () => {
+  it("part of the payment is refunded by hand after the Buddy was paid out, and a transfer counts for another part: Rumazi's part of the fee goes back for both, whichever comes first", async () => {
     for (const handFirst of [false, true]) {
       const { b, refund } = await bouncedAfterPayout(`fee_for_both_${handFirst}`), byHand = async () => { sim.control.refundByHand(await w.one<string>("SELECT intent_ref FROM public.rent_buddy_booking_payments WHERE id=$1", [b.payment]), 1100); await deliver(); };
       if (handFirst) await byHand();
       assert.equal((await f.transfer(refund, 1100)).httpStatus, 200);
       if (!handFirst) { assert.equal(await balance(b), 0, "9.00 of the 11.00 had been kept from that payout"); await byHand(); }
-      assert.equal(await balance(b), -900, `${handFirst}: 11.00 went back once more, and 2.00 of them were Portava's`);
+      assert.equal(await balance(b), -900, `${handFirst}: 11.00 went back once more, and 2.00 of them were Rumazi's`);
     }
   });
 
-  it("a closed refund was made after all, and a transfer counts for another one: Portava's part of the fee goes back for both", async () => {
+  it("a closed refund was made after all, and a transfer counts for another one: Rumazi's part of the fee goes back for both", async () => {
     const { b, refund } = await entered("fee_for_made");
     await madeAfterAll(refund);
     assert.equal((await requestBookingRefund(deps, { bookingId: b.booking, paymentId: b.payment, actorUserId: fin, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1100, requestKey: "the-other" })).httpStatus, 202);
@@ -1558,7 +1558,7 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     for (const step of ["listed", "settled"]) {
       if (step === "settled") assert.equal((await f.settledMade(refund, 0)).httpStatus, 200);
       assert.equal((await net(b.payment)) - (await w.one<number>("SELECT public.rab_kept_for_transfers($1)::int", [b.payment])), 1800, `${step}: as after two refunds of 11.00`);
-      assert.equal(await w.one("SELECT public.rab_transfer_held(jsonb_populate_record(p,'{\"platform_fee_refunded_minor\":200}'))::int FROM public.rent_buddy_booking_payments p WHERE p.id=$1", [b.payment]), 900, `${step}: also where Portava's part had not gone back with the one that failed`);
+      assert.equal(await w.one("SELECT public.rab_transfer_held(jsonb_populate_record(p,'{\"platform_fee_refunded_minor\":200}'))::int FROM public.rent_buddy_booking_payments p WHERE p.id=$1", [b.payment]), 900, `${step}: also where Rumazi's part had not gone back with the one that failed`);
     }
     assert.deepEqual(await paidNow(b), ["requested", 1800, 0, 1], f.trouble());
   });
@@ -1581,13 +1581,13 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
 
   it("the transfer is confirmed after an older server had planned the payout: the payout is less by that much when it leaves", async () => {
     const { b, refund } = await entered("planned_before"), payout = await plannedByOlder(b.payment);
-    assert.equal((await payoutRow(payout))["amount"], NET + 200, "Portava had given back 2.00 of its fee with that refund");
+    assert.equal((await payoutRow(payout))["amount"], NET + 200, "Rumazi had given back 2.00 of its fee with that refund");
     assert.equal((await f.transfer(refund, 1100)).httpStatus, 200);
     assert.deepEqual([await send(payout, older()), asked(b), (await payoutRow(payout))["state"]], ["transfer_not_counted", 0, "planned"], "a server that does not know of transfers cannot send the old amount");
     assert.deepEqual([await send(payout), (await payoutRow(payout))["amount"], await balance(b)], ["requested", NET - 900, 0], f.trouble());
   });
 
-  it("the fee: what is kept from the Buddy for a confirmed transfer is what a refund would have taken, whether Portava's part had gone back with the failed one or not", async () => {
+  it("the fee: what is kept from the Buddy for a confirmed transfer is what a refund would have taken, whether Rumazi's part had gone back with the failed one or not", async () => {
     const b = await earned("transfer_fee");
     await refunded(b, b.payment, 1100);
     await givenUp(await bounced(b.payment), 1100, 1100);
@@ -1598,7 +1598,7 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     const net = (over: Json) => { const p = { ...r!["p"], ...over }; return p.amount_captured_minor - p.platform_fee_collected_minor - p.amount_refunded_minor + p.platform_fee_refunded_minor; };
     // [refunded before, fee returned before] and what is then left for the Buddy.
     const left = []; for (const [amount_refunded_minor, platform_fee_refunded_minor] of [[0, 200], [0, 0], [1100, 200], [1100, 0], [1100, 400]] as const) { const over = { amount_refunded_minor, platform_fee_refunded_minor }; left.push(net(over) - (await kept(over))); }
-    assert.deepEqual(left, [2700, 2700, 1600, 1600, 1800], "nothing here refunded the 11.00 that went back before: Portava returns no part of its fee for those");
+    assert.deepEqual(left, [2700, 2700, 1600, 1600, 1800], "nothing here refunded the 11.00 that went back before: Rumazi returns no part of its fee for those");
     // Support refunds 11.00 for something else. That is a refund of ours, and it has its part of the fee beside the transfer's.
     const more = await requestBookingRefund(deps, { bookingId: b.booking, paymentId: b.payment, actorUserId: fin, actorIsAdmin: true, trigger: "support_decision", amountMinor: 1100, requestKey: "something-else" });
     assert.equal(more.httpStatus, 202, JSON.stringify(more.body));
@@ -1757,7 +1757,7 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     assert.equal(r.status, 200, JSON.stringify(r.body));
     return r.body as Json;
   };
-  for (const fee of ["with it", "later", "never"] as const) it(`the second payment is refunded at Stripe by hand before any payout, and Portava's fee goes back ${fee}: ${fee === "never" ? "the Buddy is short of that fee, and the report names it" : "the Buddy has lost nothing"}`, async () => {
+  for (const fee of ["with it", "later", "never"] as const) it(`the second payment is refunded at Stripe by hand before any payout, and Rumazi's fee goes back ${fee}: ${fee === "never" ? "the Buddy is short of that fee, and the report names it" : "the Buddy has lost nothing"}`, async () => {
     const b = await earned(`fee_back_${fee.replace(" ", "_")}`), late = await again(b), account = b.recipient;
     if (fee === "with it") await atStripe("POST", "/v1/refunds", account, [["payment_intent", late.ref], ["amount", "4400"], ["refund_application_fee", "true"]]);
     else sim.control.refundByHand(late.ref, 4400);
@@ -2675,7 +2675,7 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
       await deliver();
       if (how === "it is refunded and written off anew") {
         assert.deepEqual(await said(third.id), [200, "duplicate_returned"]);
-        assert.deepEqual([await writtenOff(b, NET, b.payment, -(await balance(b))), await balance(b)], [[200, undefined], -800], "Portava's part of the fee does not come back with a refund by hand, and is no part of this");
+        assert.deepEqual([await writtenOff(b, NET, b.payment, -(await balance(b))), await balance(b)], [[200, undefined], -800], "Rumazi's part of the fee does not come back with a refund by hand, and is no part of this");
       }
       sim.control.settleRefund(back, "failed");
       await deliver();
@@ -2757,7 +2757,7 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     const { b, late, lastBack } = await twoWrittenOff("own_first", 2);
     sim.control.settleRefund(lastBack, "failed");
     await deliver();
-    assert.equal(await takenBack(b, NET + 800), NET + 800, "44.00 less nothing: Portava's part of the fee had not gone back");
+    assert.equal(await takenBack(b, NET + 800), NET + 800, "44.00 less nothing: Rumazi's part of the fee had not gone back");
     const back = (await offs(b)).filter((d) => d["kind"] === "write_off_taken_back").map((d) => [d["payment_id"], d["minor"], d["evidence"]["byAnotherMinor"] ?? 0]);
     assert.deepEqual(new Map(back.map(([id, ...x]) => [id, x])), new Map([[b.payment, [-800, 800]], [late.id, [-NET, 0]]]), f.trouble());
   });
@@ -2768,7 +2768,7 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     await deliver();
     const byAnother = async (id: string) => w.one<number>("SELECT public.rab_paid_by_another(p)::int FROM public.rent_buddy_booking_payments p WHERE p.id=$1", [id]);
     assert.deepEqual([await byAnother(b.payment), await byAnother(late.id)], [0, 800], f.trouble());
-    assert.equal(await takenBack(b, NET + 800), NET + 800, "44.00 less nothing: Portava's part of the fee had not gone back");
+    assert.equal(await takenBack(b, NET + 800), NET + 800, "44.00 less nothing: Rumazi's part of the fee had not gone back");
     const back = (await offs(b)).filter((d) => d["kind"] === "write_off_taken_back").map((d) => [d["payment_id"], d["minor"], d["evidence"]["byAnotherMinor"] ?? 0]);
     assert.deepEqual(new Map(back.map(([id, ...x]) => [id, x])), new Map([[b.payment, [-NET, 0]], [late.id, [-800, 800]]]), f.trouble());
     assert.equal(await balance(b), 0, f.trouble());
@@ -2791,7 +2791,7 @@ for (const all of [false, true]) describe(`Finance decides about a booking that 
     byHand(4000);
     const small = byHand(400);
     await deliver();
-    assert.deepEqual([await said(third.id), await balance(b), await writtenOff(b, 800, third.id, 800), await balance(b)], [[200, "duplicate_returned"], -800, [200, undefined], 0], "Portava's part of the fee does not come back with a refund by hand before the payout");
+    assert.deepEqual([await said(third.id), await balance(b), await writtenOff(b, 800, third.id, 800), await balance(b)], [[200, "duplicate_returned"], -800, [200, undefined], 0], "Rumazi's part of the fee does not come back with a refund by hand before the payout");
     sim.control.settleRefund(small, "failed");
     await deliver();
     assert.deepEqual([await findings(b, third.id), await takenBack(b, 400), await balance(b)], [[["refund_fee_not_returned", 727], ["write_off_exceeds_debt", 400]], 400, 0], f.trouble());

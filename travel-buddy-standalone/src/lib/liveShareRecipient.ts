@@ -92,7 +92,7 @@ export function liveShareNoticeCopy(
   if (res.replayed && res.recipientNotified) return `Your existing share is active and ${contactName} was notified. See below when it stops.`;
   if (res.recipientNotified !== false) return null;
   if (res.recipientNoticeReason === 'recipient_not_on_portava') {
-    return `${contactName} isn't on Portava, so they weren't notified in the app. Let them know another way that you're sharing your location.`;
+    return `${contactName} isn't on Rumazi, so they weren't notified in the app. Let them know another way that you're sharing your location.`;
   }
   // Blocked, suppressed by a privacy setting, or the notice failed: the sharer
   // is told only that the contact was not notified. A block is never disclosed.

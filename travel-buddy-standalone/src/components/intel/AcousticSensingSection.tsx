@@ -57,7 +57,7 @@ export function AcousticSensingSection({ captureAllowed }: { captureAllowed: boo
           title="Use a coarse sound level"
           subtitle={
             acousticOn
-              ? 'On — Portava takes a coarse loudness and rhythm reading when area capture is allowed.'
+              ? 'On — Rumazi takes a coarse loudness and rhythm reading when area capture is allowed.'
               : acousticPurposeOn
                 ? acousticPending ? 'Waiting for your explicit microphone choice and saved permission.' : 'Purpose permission is on, but OS microphone permission is not granted. You can still turn this purpose off.'
                 : 'Off for sound-level sensing. Granting the microphone for a call does not turn this on.'

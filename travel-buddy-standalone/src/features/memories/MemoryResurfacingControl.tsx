@@ -95,7 +95,7 @@ function OwnerControl({ ownerId, memoryId, isTargetCurrent }: Props & { isTarget
   return (
     <View style={styles.container} testID="memory-resurfacing-control">
       <Text style={styles.title}>Do not bring this up again</Text>
-      <Text style={styles.explanation}>It stays in your library, but Portava no longer shows it to you by itself. Sharing and recaps stay as they are.</Text>
+      <Text style={styles.explanation}>It stays in your library, but Rumazi no longer shows it to you by itself. Sharing and recaps stay as they are.</Text>
       {known && !busy ? <Text style={styles.status}>{`Last checked: ${known.on ? 'On' : 'Off'}.`}</Text> : <Text style={styles.status} accessibilityLiveRegion="polite">{message}</Text>}
       {known?.intentMatched === false ? <Text style={styles.status}>The current setting differs from that change. Review it before changing it again.</Text> : null}
       {pending && !busy ? <Text style={styles.status}>{pending.acknowledged

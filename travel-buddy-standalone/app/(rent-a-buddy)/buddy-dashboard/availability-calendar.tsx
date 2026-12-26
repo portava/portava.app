@@ -73,7 +73,7 @@ export default function AvailabilityCalendar() {
     const notDone = async (res: { ok: boolean; error: string }) => {
       const now = noReply(res) ? await getMyBuddyProfile() : null;
       if (now?.ok) setIsAvailableNow(now.data.profile?.availableNow ?? false);
-      Alert.alert(...changeNotice(res, 'Error', undefined, now?.ok ? 'Portava did not answer. The switch was read again and shows what is saved now.' : REPEAT_IS_SAFE));
+      Alert.alert(...changeNotice(res, 'Error', undefined, now?.ok ? 'Rumazi did not answer. The switch was read again and shows what is saved now.' : REPEAT_IS_SAFE));
     };
     if (isAvailableNow) {
       const res = await clearAvailableNow();

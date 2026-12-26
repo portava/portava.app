@@ -12,7 +12,7 @@ import {
   View, Text, Pressable, FlatList, StyleSheet,
   ActivityIndicator,
 } from 'react-native';
-import { CachedImage } from '../../src/components/CachedImage';
+import { CachedImage } from '../../src/components/CachedImage'; import { MemoryCover } from '../../src/components/ui/MemoryCover.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, MapPin, BookImage } from 'lucide-react-native';
@@ -41,7 +41,7 @@ function MemoryRow({ memory }: { memory: Memory }) {
       onPress={() => router.push(`/memory/${memory.id}` as any)}
     >
       {memory.cover?.mediaType === POST_REFERENCE_MEDIA_TYPE ? <View style={row.thumb}><PostReferenceCover uri={memory.cover?.mediaUrl} /></View> : memory.cover?.mediaUrl ? (
-        <CachedImage source={{ uri: memory.cover.mediaUrl }} style={row.thumb} fallbackLabel="" />
+        <MemoryCover uri={memory.cover.mediaUrl} mediaType={memory.cover.mediaType} style={row.thumb} small><CachedImage source={{ uri: memory.cover.mediaUrl }} style={row.thumb} fallbackLabel="" /></MemoryCover>
       ) : (
         <View style={[row.thumb, row.thumbFallback]}>
           <BookImage size={20} color={color.onInk} />

@@ -394,12 +394,12 @@ describe("the number of new highlights on the tab bar", () => {
     assert.deepEqual(await badge(), { newHighlights: 2, degraded: false }, "control");
   });
 
-  it("an account that cannot be read is not counted, and the number says that it is not complete", async () => {
+  it("says that it is not complete when the accounts cannot be read; one broken account is left out alone", async () => {
     ownersUnreadable = true;
     assert.deepEqual(await badge(), { newHighlights: 0, degraded: true });
     ownersUnreadable = false;
     delete ownerRow().user_account_states;
-    assert.deepEqual(await badge(), { newHighlights: 1, degraded: true }, "only the account it could not read");
+    assert.deepEqual(await badge(), { newHighlights: 1, degraded: false }, "the app keeps an old number while this one is incomplete, so one account must not hold it back");
   });
 
   it("asks for all accounts of the circle at once, and for none when there is nobody", async () => {

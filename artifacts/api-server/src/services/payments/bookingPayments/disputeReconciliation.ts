@@ -92,7 +92,7 @@ const REFUSED: Record<string, readonly [number, string]> = {
   balance_too_low: [409, "The Buddy's account in the journal cannot take this, so nothing was changed. Compare the two first."],
   share_differs: [409, "The share worked out for this loss is not the one the database works out. Nothing was changed."],
   journal_differs: [409, "The journal does not agree with this, so nothing was changed. Compare the two first."],
-  fee_given_up: [409, "Portava has already given back a fee for this loss and cannot take it back. Run this again naming that exact amount to accept it."],
+  fee_given_up: [409, "Rumazi has already given back a fee for this loss and cannot take it back. Run this again naming that exact amount to accept it."],
   debt_changed: [409, "The debt is not the amount you were shown. Look at it again. Nothing was written off."],
   more_than_owed: [409, "That is more than is owed. Nothing was written off."],
   not_this_charge: [409, "That charge does not account for this much of the debt. Nothing was written off."],

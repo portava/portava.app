@@ -129,14 +129,14 @@ export type ActionUnavailableReason = (typeof ACTION_UNAVAILABLE_REASONS)[number
 
 export const ACTION_UNAVAILABLE_MESSAGE: Readonly<Record<ActionUnavailableReason, string>> = Object.freeze({
   NO_PLACE_REFERENCE: "This Memory does not name a place.",
-  PLACE_NOT_IN_CATALOG: "This Memory's place is not in Portava's place catalog, so its current state cannot be checked.",
+  PLACE_NOT_IN_CATALOG: "This Memory's place is not in Rumazi's place catalog, so its current state cannot be checked.",
   PLACE_CLOSED: "This place has closed.",
   PLACE_UNREADABLE: "This place's current state could not be checked right now. Please try again.",
-  PLACE_AMBIGUOUS: "More than one place in Portava's catalog matches this Memory's location, so Portava cannot say which one it was.", PLACE_REJECTED_BY_OWNER: "You marked this place as wrong for this Memory, so Portava does not use it.", // said to the owner only: viewerPlaceFor gives anyone else the reason the corrected reference alone would give (othersReason)
+  PLACE_AMBIGUOUS: "More than one place in Rumazi's catalog matches this Memory's location, so Rumazi cannot say which one it was.", PLACE_REJECTED_BY_OWNER: "You marked this place as wrong for this Memory, so Rumazi does not use it.", // said to the owner only: viewerPlaceFor gives anyone else the reason the corrected reference alone would give (othersReason)
   // Three different facts, three sentences (verifier finding 5). The first is a
   // statement about the OWNER and is only ever said when it is the owner's rung.
   PLACE_WITHHELD_BY_OWNER: "The owner shares this Memory's location at a coarser level than the place itself.",
-  PLACE_PROTECTED: "This place is protected, so Portava does not name it here.",
+  PLACE_PROTECTED: "This place is protected, so Rumazi does not name it here.",
   // Not a refusal: nobody decided anything. The client shows it as could-not-check with Try again.
   PRIVACY_UNREADABLE: "Whether this place can be shown could not be checked right now. Please try again.",
   NO_COORDINATES: "There is no location to navigate to.",

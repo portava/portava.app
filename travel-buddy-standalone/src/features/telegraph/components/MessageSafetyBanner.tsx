@@ -36,7 +36,7 @@ import type { MessageSafetySignals, ScamFamily, SignalSeverity } from '../types/
 /** What each family is, in one line a traveller can act on. */
 const FAMILY_COPY: Record<ScamFamily, { title: string; advice: string }> = {
   OFF_PLATFORM_PAYMENT: {
-    title: 'Asks to pay outside Portava',
+    title: 'Asks to pay outside Rumazi',
     advice: 'Payments made outside the app have no booking record and no protection.',
   },
   FAKE_TAXI: {
@@ -67,7 +67,7 @@ const LINK_COPY: Record<string, string> = {
   MIXED_SCRIPT_HOST: 'a web address mixing alphabets',
   IP_LITERAL_HOST: 'a link to a bare IP address',
   CREDENTIALS_IN_URL: 'a link with a username and password in it',
-  LOOKALIKE_OFFICIAL_HOST: 'a link that looks like Portava but is not',
+  LOOKALIKE_OFFICIAL_HOST: 'a link that looks like Rumazi but is not',
   NON_HTTPS: 'an unencrypted link',
 };
 

@@ -216,7 +216,7 @@ function LateRescueDetails({ booking, reload }: { booking: BuddyBooking; reload:
       <Text style={typography.bodyStrong}>{state?.arrivalBy || !due ? "Find a replacement Buddy" : "Late meetup"}</Text>
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
       {!!said && <Text accessibilityRole="alert">{said}</Text>}
-      {unsure && <Text accessibilityRole="alert">Portava did not answer, so the change may or may not have been made. {unsure === 'read' ? 'The details below were read after that. Check them before you try again.' : 'Refresh the delay details before you try again.'}</Text>}
+      {unsure && <Text accessibilityRole="alert">Rumazi did not answer, so the change may or may not have been made. {unsure === 'read' ? 'The details below were read after that. Check them before you try again.' : 'Refresh the delay details before you try again.'}</Text>}
       {state?.outcome === 'unreported' && traveler && !state.delayEta && <Text>Your Buddy has not reported a delay.</Text>}
       {state?.outcome === 'unreported' && state.delayEta && traveler && <>
         <Text>Buddy’s estimated arrival · {format(state.delayEta)}</Text>

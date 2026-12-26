@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Portava",
+    "name": "Rumazi",
     "slug": "travel-buddy",
     "version": "1.0.1",
     "orientation": "portrait",
@@ -27,16 +27,16 @@
         "LSApplicationQueriesSchemes": [
           "travelbuddy"
         ],
-        "NSCalendarsUsageDescription": "Portava adds confirmed meetups to your calendar so you never miss a plan.",
-        "NSCalendarsFullAccessUsageDescription": "Portava adds confirmed meetups to your calendar so you never miss a plan.",
-        "NSLocationWhenInUseUsageDescription": "Portava uses your location to show nearby places and auto-publish posts after you leave a spot.",
-        "NSLocationAlwaysAndWhenInUseUsageDescription": "Portava uses your location in the background to track route progress, trigger check-ins, and automatically publish your post after you leave a spot.",
-        "NSCameraUsageDescription": "Portava uses your camera for video calls and so you can add photos to posts and your passport.",
-        "NSPhotoLibraryUsageDescription": "Portava accesses your photo library so you can upload trip photos and profile pictures.", "NSPhotoLibraryAddUsageDescription": "Portava adds a photo or video to your photo library when you choose to save it there.",
-        "NSMicrophoneUsageDescription": "Portava uses your microphone for voice and video calls, video posts, and on-device dictation while you hold the microphone button.",
-        "NSSpeechRecognitionUsageDescription": "Portava turns your speech into text on this device while you hold the microphone button. Speech audio is not sent to a server or saved.",
-        "NSMotionUsageDescription": "Portava reads coarse motion on this device to work out how busy a place is. The readings are turned into buckets on your phone and the raw motion never leaves it.",
-        "NSBluetoothAlwaysUsageDescription": "When you turn on nearby checkpoints, Portava uses Bluetooth to find opted-in members of your trip while this screen is open. Only temporary codes are exchanged."
+        "NSCalendarsUsageDescription": "Rumazi adds confirmed meetups to your calendar so you never miss a plan.",
+        "NSCalendarsFullAccessUsageDescription": "Rumazi adds confirmed meetups to your calendar so you never miss a plan.",
+        "NSLocationWhenInUseUsageDescription": "Rumazi uses your location to show nearby places and auto-publish posts after you leave a spot.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Rumazi uses your location in the background to track route progress, trigger check-ins, and automatically publish your post after you leave a spot.",
+        "NSCameraUsageDescription": "Rumazi uses your camera for video calls and so you can add photos to posts and your passport.",
+        "NSPhotoLibraryUsageDescription": "Rumazi accesses your photo library so you can upload trip photos and profile pictures.", "NSPhotoLibraryAddUsageDescription": "Rumazi adds a photo or video to your photo library when you choose to save it there.",
+        "NSMicrophoneUsageDescription": "Rumazi uses your microphone for voice and video calls, video posts, and on-device dictation while you hold the microphone button.",
+        "NSSpeechRecognitionUsageDescription": "Rumazi turns your speech into text on this device while you hold the microphone button. Speech audio is not sent to a server or saved.",
+        "NSMotionUsageDescription": "Rumazi reads coarse motion on this device to work out how busy a place is. The readings are turned into buckets on your phone and the raw motion never leaves it.",
+        "NSBluetoothAlwaysUsageDescription": "When you turn on nearby checkpoints, Rumazi uses Bluetooth to find opted-in members of your trip while this screen is open. Only temporary codes are exchanged."
       }
     },
     "android": {
@@ -132,13 +132,13 @@
       [
         "expo-calendar",
         {
-          "calendarPermission": "Portava adds confirmed meetups to your calendar so you never miss a plan."
+          "calendarPermission": "Rumazi adds confirmed meetups to your calendar so you never miss a plan."
         }
       ],
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Portava uses your location in the background to track route progress, trigger check-ins, and automatically publish your post after you leave a spot.",
+          "locationAlwaysAndWhenInUsePermission": "Rumazi uses your location in the background to track route progress, trigger check-ins, and automatically publish your post after you leave a spot.",
           "isIosBackgroundLocationEnabled": true,
           "isAndroidBackgroundLocationEnabled": true
         }
@@ -174,7 +174,7 @@
             "video.microphone",
             "expo-av.recording"
           ],
-          "usageDescription": "Portava can take a coarse loudness and rhythm reading to tell whether a place is lively. It measures a level only \u2014 no audio is recorded, kept or sent \u2014 and it is off until you turn it on here, separately from the microphone used for calls and video."
+          "usageDescription": "Rumazi can take a coarse loudness and rhythm reading to tell whether a place is lively. It measures a level only \u2014 no audio is recorded, kept or sent \u2014 and it is off until you turn it on here, separately from the microphone used for calls and video."
         }
       }
     },

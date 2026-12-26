@@ -780,7 +780,7 @@ function BookingForViewer() {
                         if (res.ok) {
                           Alert.alert('Report submitted', 'Our safety team will review this booking.');
                         } else if (noReply(res)) {
-                          Alert.alert('No reply yet', 'Portava did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm.');
+                          Alert.alert('No reply yet', 'Rumazi did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm.');
                         } else {
                           Alert.alert('Error', 'Could not submit report. Please try again.');
                         }
@@ -889,7 +889,7 @@ function BookingForViewer() {
                 onPress={async () => {
                   const res = await optInStayConnected(id as string);
                   if (res.ok) Alert.alert('Stay Connected opted in', 'You\'ve opted to keep the chat open. If ' + (party === 'buddy' ? 'your traveller' : 'your Buddy') + ' also opts in, the thread will stay active.');
-                  else if (noReply(res)) Alert.alert('No reply yet', 'Portava did not answer, so this may or may not have been saved. You can press it again: it is only saved once.');
+                  else if (noReply(res)) Alert.alert('No reply yet', 'Rumazi did not answer, so this may or may not have been saved. You can press it again: it is only saved once.');
                   else Alert.alert(...changeNotice(res, 'Error', 'Could not opt in'));
                 }}
               >

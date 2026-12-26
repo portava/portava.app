@@ -149,7 +149,7 @@ function CityBoard() {
         ]);
       } else {
         if (noReply(r)) { if (reason) unanswered.current.set(id, reason); await load(); } // a second press would move the city one status further
-        Alert.alert(...changeNotice(r, 'Error', undefined, 'Portava did not answer, so the city may or may not have moved to its next status. Look at its status before you advance it.'));
+        Alert.alert(...changeNotice(r, 'Error', undefined, 'Rumazi did not answer, so the city may or may not have moved to its next status. Look at its status before you advance it.'));
       }
     } else {
       await load();

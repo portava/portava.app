@@ -178,7 +178,7 @@ it('a tool that could not be read can be read again', async () => {
   mockParams = { mode: 'insights' };
   call.mockResolvedValue({ ok: false, error: 'network_error', transportFailed: true });
   await render(<Tools />);
-  expect(await screen.findByText('Portava did not answer. Please try again.')).toBeTruthy();
+  expect(await screen.findByText('Rumazi did not answer. Please try again.')).toBeTruthy();
   const reads = call.mock.calls.length;
   await fireEvent.press(screen.getByText('Try again'));
   expect(call.mock.calls.length).toBeGreaterThan(reads);

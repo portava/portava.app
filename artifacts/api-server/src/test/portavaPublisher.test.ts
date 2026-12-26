@@ -160,7 +160,7 @@ describe("A: scoreCandidate publisher boost", () => {
 
 // ── B: enforceMediaCreatorCaps publisher exemption ────────────────────────────
 
-describe("B: enforceMediaCreatorCaps — @Portava bypasses session cap", () => {
+describe("B: enforceMediaCreatorCaps — Rumazi bypasses session cap", () => {
   it("passes publisher items through to main even when session count far exceeds maxPerSession", () => {
     // 10-item session; maxSessionFraction=0.20 → maxPerSession = 2
     const sessionSize = 10;
@@ -194,7 +194,7 @@ describe("B: enforceMediaCreatorCaps — @Portava bypasses session cap", () => {
     // publisher item must still be present in the output (not just at tail)
     assert.ok(result.length === 2, "Both items must survive the cap pass");
     const ids = result.map((r) => r.item.id);
-    assert.ok(ids.includes("portava-post-1"), "@Portava post must appear in output");
+    assert.ok(ids.includes("portava-post-1"), "Rumazi post must appear in output");
   });
 
   it("holds back regular items that exceed the per-session cap", () => {

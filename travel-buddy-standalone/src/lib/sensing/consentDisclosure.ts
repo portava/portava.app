@@ -58,7 +58,7 @@ export const CONSENT_DISCLOSURES: Readonly<Record<string, ConsentDisclosure>> = 
     title: 'Help improve live place intelligence',
     paragraphs: Object.freeze([
       'Your Quick Signals can be combined with reports from other travelers to show what a place is like right now.',
-      "Your identity and exact location aren't shown publicly with the signal. Portava uses your contribution to generate aggregated place intelligence.",
+      "Your identity and exact location aren't shown publicly with the signal. Rumazi uses your contribution to generate aggregated place intelligence.",
     ]),
     footnote: 'You can turn Intelligence Contributions off anytime in Privacy settings.',
     summary: 'Your Quick Signals count toward aggregated intelligence. Your identity and exact location are never shown publicly with them.',
@@ -111,3 +111,11 @@ export function needsReconsent(state: RecordedConsentView | null | undefined): b
   const current = state.currentDisclosureVersion;
   return typeof current === 'string' && current.length > 0 && current !== state.consentVersion;
 }
+
+/*
+ * ── THE NAME IN THE WORDS ────────────────────────────────────────────────────
+ * On 25 December 2026 the owner renamed the app: Portava became Rumazi. That one
+ * word changed in the v1 text and nothing else, so v1 stays v1: a record of v1
+ * names these words with either of the two names of the same app. The test pins
+ * both wordings, and any other change still needs a new version.
+ */

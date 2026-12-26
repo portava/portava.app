@@ -48,7 +48,7 @@ import type { HighlightErrorKind, HighlightSourceProvenance } from '../../servic
  */
 const PROVENANCE_LABEL: Record<HighlightSourceProvenance, string> = {
   USER_ASSERTED: 'You said so',
-  SYSTEM_OBSERVED: 'Observed by Portava',
+  SYSTEM_OBSERVED: 'Observed by Rumazi',
   MUTUALLY_CONFIRMED: 'Confirmed by everyone involved',
   INFERRED: 'Inferred',
   UNKNOWN: 'Source recorded without a provenance',

@@ -284,7 +284,7 @@ export function whyExplanation(claim: LiveIntelClaim): string {
     case 'historical_pattern':
       return 'A typical pattern for this time, not a live observation.';
     case 'portava_prediction':
-      return 'A Portava estimate, not something anyone reported right now.';
+      return 'A Rumazi estimate, not something anyone reported right now.';
     default:
       return `Based on ${reports}.`;
   }

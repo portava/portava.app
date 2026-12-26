@@ -451,7 +451,7 @@ describe("POST /input-assistance/extract — resolution through the shared gatew
   // PR-D2-7c changed the next three (they named a point through the reverse
   // geocoder — Nominatim, a third party): a point is now named by the NEAREST
   // catalog city in Portava's own registry, and no request leaves the server.
-  it("coordinates are named from Portava's OWN registry (nearest catalog city), then resolved like typed text — no geocoder (G157, PR-D2-7c)", async () => {
+  it("coordinates are named from Rumazi's OWN registry (nearest catalog city), then resolved like typed text — no geocoder (G157, PR-D2-7c)", async () => {
     geocoder = nominatim({ city: "Somewhere Else", country: "Elsewhere", country_code: "zz" });
     const r = await extract({ context: "trip_destination", text: "16.0544, 108.2022" });
     const body = (await r.json()) as any;

@@ -236,7 +236,7 @@ describe("a lower price goes back by itself", () => {
     }
   });
 
-  it("nobody can ask for one: not a person, and not Portava without a record of it", async () => {
+  it("nobody can ask for one: not a person, and not Rumazi without a record of it", async () => {
     const p = await paid(), req: RefundRequest = { bookingId: BOOKING, paymentId: p.id, trigger: "price_reduced", amountMinor: 1100, requestKey: "change/c1", actorIsAdmin: true, actorUserId: "system", worker: true };
     assert.ok(!REFUND_TRIGGERS.includes("price_reduced"), "the route takes only these");
     const { worker: _, ...person } = req;
@@ -413,7 +413,7 @@ describe("a change that the traveller declined, or that expired", () => {
     assert.deepEqual([moved(), books().buddy], [[[4900, 800]], 0]);
   });
 
-  it("the service had begun: nothing goes back by itself until Finance decided what was delivered. Then the traveller gets everything, and Portava owes the Buddy that part", async () => {
+  it("the service had begun: nothing goes back by itself until Finance decided what was delivered. Then the traveller gets everything, and Rumazi owes the Buddy that part", async () => {
     await paid();
     const i = decline(4000, { delivery: "started" }), waits = await settle();
     assert.deepEqual([waits.state === "held" && waits.reason, sent, changes.adjustments], ["delivery_review_required", [], []]);
@@ -925,7 +925,7 @@ describe("money that went back for something else", () => {
         continue;
       }
       assert.deepEqual([await why(), await money()], ["settled", [4400, 1100, 0, 0, 0]], "11.00 went back, once");
-      assert.deepEqual([await plan(), sent], [{ planned: [2700 + 200], waits: [] }, []], "27.00, and the 2.00 of Portava's fee that had gone back with support's refund and stayed when that failed");
+      assert.deepEqual([await plan(), sent], [{ planned: [2700 + 200], waits: [] }, []], "27.00, and the 2.00 of Rumazi's fee that had gone back with support's refund and stayed when that failed");
     }
   });
 
@@ -1105,7 +1105,7 @@ describe("money that went back for something else", () => {
 });
 
 describe("a dispute on a booking whose price was lowered", () => {
-  it("lost: the Buddy bears what the lower price earned and Portava its own share, as for a booking at that price", async () => {
+  it("lost: the Buddy bears what the lower price earned and Rumazi its own share, as for a booking at that price", async () => {
     // A booking at 30.00 from the start, and one that came down to it.
     const after = async () => {
       const d = fake.control.openDispute(first().intentRef!, "fraudulent"); await deliver();

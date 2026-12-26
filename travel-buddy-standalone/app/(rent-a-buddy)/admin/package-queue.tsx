@@ -32,7 +32,7 @@ async function fetchPendingPackagesDirect(): Promise<PendingPackage[]> {
     .select('id, title, category, city, price_usd, max_group, duration_h, admin_review_status, created_at, buddy_id')
     .eq('admin_review_status', 'pending')
     .order('created_at', { ascending: true })
-    .abortSignal(signal), { data: null, error: new Error('Portava did not answer. Please try again.') });
+    .abortSignal(signal), { data: null, error: new Error('Rumazi did not answer. Please try again.') });
 
   if (error) throw error;
   return (data ?? []).map((p: any) => ({

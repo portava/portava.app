@@ -367,7 +367,7 @@ export function TripInviteSheet({ tripId, visible, onDismiss, onInviteSent }: Pr
                 <Text style={s.emptyBody}>
                   {q
                     ? 'Try a different name or handle.'
-                    : 'Follow people on Portava to invite them to your trips.'}
+                    : 'Follow people on Rumazi to invite them to your trips.'}
                 </Text>
               </View>
             )}

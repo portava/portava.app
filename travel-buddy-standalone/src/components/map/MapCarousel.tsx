@@ -470,7 +470,7 @@ function verificationLabel(level: string | null | undefined): string | null {
     case 'community':    return 'Community verified';
     case 'guide':        return 'Guide verified';
     case 'gps_verified': return 'GPS verified';
-    case 'admin':        return 'Portava verified';
+    case 'admin':        return 'Rumazi verified';
     default:             return null;
   }
 }

@@ -90,7 +90,7 @@ import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView
  * into this state — the service reporting `unreachable`, and this screen's own
  * catch — read identically to a traveller.
  */
-const UNREACHABLE_COPY = "We couldn't reach Portava. Check your connection and try again.";
+const UNREACHABLE_COPY = "We couldn't reach Rumazi. Check your connection and try again.";
 
 export default function LayoverDashboardScreen() {
   const { id, constraints: constraintsAtStart } = useLocalSearchParams<{ id: string; constraints?: string }>(); // `constraints`: what the start sheet learned about the answers it sent (`not_stored` | `unsaved`) — see LayoverModeSheet

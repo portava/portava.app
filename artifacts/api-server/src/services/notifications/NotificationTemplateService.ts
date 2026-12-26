@@ -921,7 +921,7 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'admin',
     defaultPriority: 'urgent',
     defaultChannels: ['in_app', 'push'],
-    title: ({ subject }) => subject ?? 'Account notice from Portava',
+    title: ({ subject }) => subject ?? 'Account notice from Rumazi',
     body: ({ body }) => body ?? 'Please review your account settings.',
   }),
   tpl({
@@ -937,7 +937,7 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'admin',
     defaultPriority: 'normal',
     defaultChannels: ['in_app'],
-    title: () => 'Portava update',
+    title: () => 'Rumazi update',
     body: ({ message }) => message ?? 'New features and improvements are available.',
   }),
 
@@ -1161,7 +1161,7 @@ export const TEMPLATES: NotificationTemplate[] = [
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
     title: () => "100 Stamps! ✨",
-    body: () => "You've earned 100 Stamps on Portava. Keep exploring!",
+    body: () => "You've earned 100 Stamps on Rumazi. Keep exploring!",
     actionUrl: () => '/passport',
   }),
   tpl({
@@ -1170,7 +1170,7 @@ export const TEMPLATES: NotificationTemplate[] = [
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
     title: () => "1,000 Stamps! 🎉",
-    body: () => "Incredible — you've earned 1,000 Stamps on Portava!",
+    body: () => "Incredible — you've earned 1,000 Stamps on Rumazi!",
     actionUrl: () => '/passport',
   }),
   tpl({
@@ -1179,7 +1179,7 @@ export const TEMPLATES: NotificationTemplate[] = [
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
     title: () => "10,000 Stamps! 🌏",
-    body: () => "You're a legend — 10,000 Stamps earned on Portava!",
+    body: () => "You're a legend — 10,000 Stamps earned on Rumazi!",
     actionUrl: () => '/passport',
   }),
 
@@ -1189,7 +1189,7 @@ export const TEMPLATES: NotificationTemplate[] = [
     category: 'admin',
     defaultPriority: 'important',
     defaultChannels: ['in_app', 'push'],
-    title: () => '🌟 Your post was selected as Featured by Portava!',
+    title: () => '🌟 Your post was selected as Featured by Rumazi!',
     body: ({ categoryLabel }) => categoryLabel
       ? `Your post has been selected for "${categoryLabel}". Tap to grant permission to go live.`
       : 'Your post has been selected to be featured. Tap to grant permission.',
@@ -1202,8 +1202,8 @@ export const TEMPLATES: NotificationTemplate[] = [
     defaultChannels: ['in_app', 'push'],
     title: () => '🎉 Your featured post is now live!',
     body: ({ categoryLabel }) => categoryLabel
-      ? `Your post is now live as "${categoryLabel}" on the Featured by Portava hub.`
-      : 'Your featured post is now live on the Featured by Portava hub.',
+      ? `Your post is now live as "${categoryLabel}" on the Featured by Rumazi hub.`
+      : 'Your featured post is now live on the Featured by Rumazi hub.',
     actionUrl: ({ postId }) => postId ? `/post/${postId}` : '/featured',
   }),
   tpl({
