@@ -17,7 +17,7 @@ Postcards, writing and who is free were not asked for by name. They hang on the 
 
 ## Who could use it
 
-Only a request that does not go through the server, made with the app's public key and somebody's own login. 4399 takes that away for all of these tables (`artifacts/api-server/src/migrations/4399_client_database_access.sql:24#-- Policies on the closed tables stay: without a right they admit nobody, and older checks name`). So where 4399 is applied nobody reaches these rules, and this is the second lock. Where it is not, this closes the gap. Whether production has 4399 was not read.
+Only a request that does not go through the server, made with the app's public key and somebody's own login. 4399 takes that away for all of these tables (`artifacts/api-server/src/migrations/4399_client_database_access.sql:24#-- Policies on the closed tables stay: without a right they admit nobody, and older checks name`). So where 4399 is applied nobody reaches these rules, and this is the second lock. Where it is not, this closes the gap. Production has it: read on 26 December 2026, its ledger names 4399 as applied on 19 December, no client role holds a right on any of these tables, and no place on a trip is only a record. So the gap is closed there today, and this change is not urgent.
 
 ## What the change does
 
