@@ -1,12 +1,12 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Text } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { ClockRoom } from '../../components/ui/ClockRoom.tsx';
 import { useSession } from '../../context/SessionContext.tsx';
 import { useRequireAdmin } from '../../hooks/useRequireAdmin.ts';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import type { OwnedApiContext } from '../../services/ownedApiRequest.ts';
-import { ModerationReviewError } from '../../services/reportsAdmin.ts';
+import { ModerationReviewError } from '../../services/reportsAdmin.ts'; import { staffErrorCopy } from '../../lib/errorCopy.ts';
 
 export type ReportQueueProps = { operator: MessagingOwnerRequest };
 
@@ -18,9 +18,9 @@ export function ReportQueueGate({ queue: Queue }: { queue: React.ComponentType<R
   if (adminLoading || loading || !roleLoaded) return <ActivityIndicator />;
   if (!isAuthed || role !== 'admin') return null;
   if (!operator?.isCurrent() || operator.ownerId !== userId) {
-    return <Pressable accessibilityRole="button" onPress={() => router.replace('/admin/console')}>
+    return <><ClockRoom /><Pressable accessibilityRole="button" style={{ padding: 16 }} onPress={() => router.replace('/admin/console')}>
       <Text>Return to the admin console</Text>
-    </Pressable>;
+    </Pressable></>;
   }
   return <Queue key={scope} operator={operator} />;
 }
@@ -62,7 +62,7 @@ type QueuePage<R> = {
 };
 
 type QueueRead<R, F> = (opts: {page: number; limit: number; status: F}, context: OwnedApiContext) => Promise<QueuePage<R>>;
-type Decision = (context: OwnedApiContext) => Promise<{report: {status: string}; audit: unknown} | {removed: true}>;
+type Decision<R> = (context: OwnedApiContext) => Promise<{report: {status: string}; audit: unknown; /** What else the answer says of the row. */ row?: Partial<R>} | {removed: true}>;
 
 /** The admin queues share session, paging and prompt lifetimes. Each keeps its own
  * status vocabulary, review contract and server-side permission checks. */
@@ -138,7 +138,7 @@ export function useReportQueue<R extends {id: string; status: string}, F extends
     } catch (failure) {
       if (!context.isCurrent()) return;
       clear();
-      setError(failure instanceof Error ? failure.message : 'Unable to load reports.');
+      setError(staffErrorCopy(failure, 'Unable to load reports.'));
       setLoading(false);
       setRefreshing(false);
     } finally {
@@ -182,7 +182,7 @@ export function useReportQueue<R extends {id: string; status: string}, F extends
     showPrompt(currentPrompt.current);
   };
 
-  const decide = async (report: R, write: Decision, confirmation?: Prompt) => {
+  const decide = async (report: R, write: Decision<R>, confirmation?: Prompt) => {
     if (!isCurrentRow(report) || currentPrompt.current !== (confirmation ?? null)) return;
     cancelPrompt();
     closeDetail?.();
@@ -204,7 +204,7 @@ export function useReportQueue<R extends {id: string; status: string}, F extends
         }
         return;
       }
-      rows.current = rows.current.map(r => r === report ? { ...r, status: receipt.report.status } : r);
+      rows.current = rows.current.map(r => r === report ? { ...r, ...receipt.row, status: receipt.report.status } : r);
       showRows(rows.current);
       if (receipt.audit === 'skipped_no_owner' || receipt.audit === 'skipped_owner_lookup_failed') {
         Alert.alert('Report closed without a user audit', receipt.audit === 'skipped_no_owner'
@@ -213,7 +213,7 @@ export function useReportQueue<R extends {id: string; status: string}, F extends
     } catch (failure) {
       if (!context.isCurrent()) return;
       if (failure instanceof ModerationReviewError && [400, 409].includes(failure.status)) {
-        Alert.alert('Decision declined', failure.message);
+        Alert.alert('Decision declined', staffErrorCopy(failure, 'The report changed meanwhile. Reload the queue.'));
       } else {
         clear();
         setError('Unable to verify this decision. Retry to reload the queue and check the current status.');

@@ -20,7 +20,7 @@ source = (Path(__file__).resolve().parents[2] / "artifacts/api-server/src/lib/in
 rule_block = source.split("const SYSTEM_RULES =", 1)[1].split("\n\nfunction buildMessages(", 1)[0]
 # Read only string literals from the existing system prompt, never evaluate TS.
 RULES = "".join(ast.literal_eval(value) for value in re.findall(r"'(?:\\.|[^'\\])*'", rule_block))
-if not RULES.startswith("You are Portava's writing assistant."):
+if not RULES.startswith("You are Rumazi's writing assistant."):
     raise ValueError("writing_prompt_unavailable")
 CASES = [
     {"id": "english_caption", "task": "Draft ONE short, friendly caption for a travel photo or media post. Keep it under 200 characters.",

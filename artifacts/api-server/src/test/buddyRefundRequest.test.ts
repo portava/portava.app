@@ -739,7 +739,7 @@ describe("cancelling the booking ends its payment, without a refund request", ()
     later(HOUR); await heard();
     assert.deepEqual([await said(), taken(), refunds().length], ["captured", 4400, 0]);
     await stops(); await stops();
-    assert.deepEqual(refunds().map((r) => [r.reason, r.requestedByRole]), [["cancelled_before_service", "admin"]], "nobody asked: the system did, which acts for Portava");
+    assert.deepEqual(refunds().map((r) => [r.reason, r.requestedByRole]), [["cancelled_before_service", "admin"]], "nobody asked: the system did, which acts for Rumazi");
     assert.equal(refunds()[0]!.requestedByPartyId, null);
     assert.equal(await said(), "captured", "asked for is not returned");
     await heard(); await stops();
@@ -798,8 +798,8 @@ describe("cancelling the booking ends its payment, without a refund request", ()
       ["one more report with the same amounts", HOUR, reportedAgain],
       ["a refund by support that failed at the bank", HOUR, () => refundFailed("support_decision")],
       ["a refund of a late booking that failed at the bank", HOUR, () => refundFailed("service_unavailable")],
-      ["a dispute that Portava won", HOUR, wonDispute],
-      ["a dispute that Portava won, cancelled 30 seconds after it was paid", 30_000, wonDispute],
+      ["a dispute that Rumazi won", HOUR, wonDispute],
+      ["a dispute that Rumazi won, cancelled 30 seconds after it was paid", 30_000, wonDispute],
       ["nothing more, cancelled 30 seconds after it was paid", 30_000, async () => {}],
       ["one more report, cancelled 3 seconds after it was paid and recorded", 3_000, reportedAgain],
     ];
@@ -899,7 +899,7 @@ describe("cancelling the booking ends its payment, without a refund request", ()
     assert.deepEqual([...told(r), r.body["received"], refunds().length, queue.length], [200, "captured", "support", true, 1, 1], "what the traveller says goes to the same person");
   });
 
-  it("taken after it, and Portava won a dispute about it: a person decides, once", async () => {
+  it("taken after it, and Rumazi won a dispute about it: a person decides, once", async () => {
     await checkout(); await confirm(); await cancel(); await heard(); await wonDispute();
     for (let i = 0; i < 3; i++) { later(HOUR); await stops(); await sweep(); }
     assert.deepEqual([refunds().length, queue.length, noted()], [0, 1, "Needs a decision: there is, or was, a dispute about the payment with the payer's bank. It was cancelled before the start, which is a full refund by the rules."]);
@@ -971,8 +971,8 @@ describe("cancelling the booking ends its payment, without a refund request", ()
     };
     const inTheWay: Array<[string, () => Promise<void>, RegExp, number]> = [
       ["a dispute that is open", openDispute, DISPUTED, 0],
-      ["a dispute that Portava won", wonDispute, DISPUTED, 0],
-      ["a dispute that Portava lost over a part", lostDispute(1000), DISPUTED, 0],
+      ["a dispute that Rumazi won", wonDispute, DISPUTED, 0],
+      ["a dispute that Rumazi lost over a part", lostDispute(1000), DISPUTED, 0],
       ["a refund by support that failed at the bank", () => refundFailed("support_decision"), FAILED, 1],
       ["a full refund that failed at the bank", () => refundFailed("service_unavailable"), FAILED, 1],
     ];
@@ -992,14 +992,14 @@ describe("cancelling the booking ends its payment, without a refund request", ()
       });
     }
 
-    it("the dispute that Portava won is known from its record: the state of the payment is as if there had been none", async () => {
+    it("the dispute that Rumazi won is known from its record: the state of the payment is as if there had been none", async () => {
       await paid(); const untouched = attempts()[0]!; await wonDispute();
       assert.deepEqual([attempts()[0]!.state, attempts()[0]!.amountCapturedMinor, attempts()[0]!.amountRefundedMinor], [untouched.state, 4400, 0]);
       store.disputeEvidence.clear(); await cancel(BUDDY_CANCELS);
       assert.equal(refunds().length, 1, "without the record it would have gone back");
     });
 
-    it("a dispute that Portava lost over all of it: nothing is left to return, and support has nothing to do", async () => {
+    it("a dispute that Rumazi lost over all of it: nothing is left to return, and support has nothing to do", async () => {
       await paid(); await lostDispute(4400)(); await cancel(BUDDY_CANCELS); await hours();
       assert.deepEqual([refunds().length, queue.length, await page()], [0, 0, ["returned", undefined, undefined]]);
     });
@@ -1174,7 +1174,7 @@ describe("cancelling the booking ends its payment, without a refund request", ()
     it("taken although the Buddy cancelled, and the start is not known: it goes to support once, and the traveller reads that", async () => {
       await paidAfter("cancelled_by_buddy", { startsAt: null });
       for (let i = 0; i < 3; i++) { await stops(); later(HOUR); await sweep(); }
-      assert.deepEqual([refunds().length, queue.length, queue[0]!.details], [0, 1, "Added by Portava: this booking was cancelled, and money was taken for it."]);
+      assert.deepEqual([refunds().length, queue.length, queue[0]!.details], [0, 1, "Added by Rumazi: this booking was cancelled, and money was taken for it."]);
       assert.equal(noted(), "Needs a decision: the time of the start of the booking is not known. The Buddy cancelled it.");
       const page = await ask();
       assert.deepEqual([told(page), page.body["mayAsk"]], [[200, "captured", "support"], false]);
@@ -1211,7 +1211,7 @@ describe("cancelling the booking ends its payment, without a refund request", ()
     it("the traveller added to it, and support closed it: it is not put there again", async () => {
       await paidAfter("cancelled_by_buddy", { startsAt: null }); await stops(); later(HOUR);
       assert.equal((await submit({ reason: "other", details: "Where is my money?" })).body["received"], true);
-      assert.match(queue[0]!.details!, /^Added by Portava: .*Where is my money\?$/s);
+      assert.match(queue[0]!.details!, /^Added by Rumazi: .*Where is my money\?$/s);
       queue[0] = { ...queue[0]!, status: "closed" };
       for (let i = 0; i < 2; i++) { later(HOUR); await stops(); }
       assert.equal(queue.length, 1);
@@ -1389,6 +1389,65 @@ describe("cancelling the booking ends its payment, without a refund request", ()
       assert.equal(await stops(), 4);
       assert.equal(await state(), "canceled");
     });
+  });
+});
+
+describe("somebody has deleted the account since, and the booking stays without them", () => {
+  /** What the deletion leaves: no name on the booking, on what they sent to support, or behind their payment party. The database refuses to look for a missing id. */
+  const leaves = (who: string) => {
+    seed(who === BUDDY ? { buddyUserId: null } : { travelerId: null }); store.removeIdentity(who);
+    queue = queue.map((r) => (r.reporterId === who ? { ...r, reporterId: null } : r));
+    const party = store.partyForProfile.bind(store);
+    deps = { ...deps, store: { ...store, partyForProfile: async (id) => (id && id !== "null" ? party(id) : { ok: false, detail: "22P02" }) } };
+  };
+  const hours = async (n = 3) => { for (let i = 0; i < n; i++) { later(HOUR); await stops(); await heard(); await sweep(); } };
+  const buddyCancels = async () => { await paid(); now = AFTER; seed({ status: "cancelled_by_buddy", cancelledAt: now.toISOString() }); };
+
+  for (const [asker, role, name] of [[TRAVELER, "traveler", "traveller"], [BUDDY, "buddy", "Buddy"]] as const) for (const gone of [false, true]) {
+    it(`the ${name} asked for a refund and the processor turned it down: ${gone ? "after they have left" : "while they are here"} the sweep asks for the same one again, in the same name, and it is made once`, async () => {
+      await buddyCancels(); await store.ensureUserParty(asker, "USD");
+      const real = deps.provider.refundPayment, keys: string[] = [];
+      deps = { ...deps, provider: { ...deps.provider, refundPayment: async (r) => { keys.push(r.idempotencyKey); return keys.length === 1 ? { status: "failed", provider: fake.id, reason: "invalid_request", retriable: false, detail: "scripted" } : real(r); } } };
+      if (asker === TRAVELER) { assert.deepEqual(told(await submit()), [201, "captured", "support"]); queue[0] = { ...queue[0]!, status: "closed" }; }
+      else assert.equal((await requestBookingRefund(deps, { bookingId: BOOKING, actorUserId: BUDDY, actorIsAdmin: false, trigger: "provider_cancelled" })).httpStatus, 422);
+      const asked = refunds()[0]!, reports = queue.length;
+      assert.deepEqual([asked.requestedByRole, asked.state, !!asked.requestedByPartyId], [role, "refused", true]);
+      if (gone) leaves(asker);
+      await hours();
+      assert.deepEqual([await said(), attempts()[0]!.amountRefundedMinor, keys], ["returned", 4400, [asked.idempotencyKey, asked.idempotencyKey]]);
+      assert.deepEqual(refunds().map((r) => [r.id, r.requestedByRole, r.requestedByPartyId]), [[asked.id, role, asked.requestedByPartyId]]);
+      assert.equal(queue.length, reports, "nobody has to be called");
+    });
+  }
+
+  it("nobody had asked yet: the system asks in its own name, as for any other booking", async () => {
+    await buddyCancels(); leaves(TRAVELER); await hours();
+    assert.deepEqual([await said(), refunds().map((r) => [r.requestedByRole, r.requestedByPartyId]), queue.length], ["returned", [["admin", null]], 0]);
+  });
+
+  it("only a person can decide: support gets it, once, without a name", async () => {
+    await paidAfter("cancelled_by_buddy", { startsAt: null }); leaves(TRAVELER); await hours();
+    assert.deepEqual([queue.map((r) => [r.reporterId, r.status]), refunds().length], [[[null, "open"]], 0]);
+    assert.match(noted()!, /^Needs a decision: the time of the start of the booking is not known\./);
+    queue[0] = { ...queue[0]!, status: "closed" }; await hours();
+    assert.equal(queue.length, 1);
+  });
+
+  for (const gone of [false, true]) it(`a request without a name is not the traveller's, ${gone ? "also when they have left as well" : "as before"}: it moves nothing, and a person looks at it`, async () => {
+    await paid(); later(HOUR); await cancel(); if (gone) leaves(TRAVELER);
+    queue.push({ id: "nameless", bookingId: BOOKING, reporterId: null, details: null, status: "open", notes: null, createdAt: now.toISOString(), updatedAt: now.toISOString() });
+    assert.equal(await sweep(), 0); await hours();
+    assert.deepEqual([refunds().length, await said(), queue.map((r) => r.notes)], [0, "captured", ["Needs a decision: this was not asked by the traveller of the booking."]]);
+  });
+
+  for (const gone of [false, true]) it(`a checkout that never recorded its payment: ${gone ? "the processor is not asked to make one for nobody" : "the processor is asked for it in the traveller's name, as before"}`, async () => {
+    const payers: string[] = [], real = deps.provider.createPaymentIntent;
+    deps = { ...deps, provider: { ...deps.provider, createPaymentIntent: async (r) => { payers.push(r.payerProfileId); return payers.length === 1 ? real(r) : { status: "unavailable", provider: fake.id, reason: "provider_unreachable", retriable: true, detail: "scripted" }; } } };
+    await checkout(); const p = attempts()[0]!;
+    store.payments.set(p.id, { ...p, state: "creating", intentRef: null, intentState: null });
+    seed({ status: "cancelled", cancelledAt: now.toISOString() }); if (gone) leaves(TRAVELER);
+    later(HOUR); await stops();
+    assert.deepEqual([payers, await said()], [gone ? [TRAVELER] : [TRAVELER, TRAVELER], "pending"], "and it is not called ended");
   });
 });
 

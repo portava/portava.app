@@ -66,7 +66,7 @@ import ExplorePortavaScreen from '../explore-portava.tsx';
 
 beforeEach(() => { mockRab.enabled = false; mockFlags.localGuides = false; mockPush.mockClear(); });
 
-describe('Explore Portava — rent_buddy_enabled gate', () => {
+describe('Explore Rumazi — rent_buddy_enabled gate', () => {
   it('E1: flag off → no Rent a Buddy row; the rest of Services is still listed', async () => {
     await render(<ExplorePortavaScreen />);
     expect(screen.getByText('SERVICES')).toBeTruthy();
@@ -82,7 +82,7 @@ describe('Explore Portava — rent_buddy_enabled gate', () => {
   });
 });
 
-describe('Explore Portava — local_guides_enabled gate', () => {
+describe('Explore Rumazi — local_guides_enabled gate', () => {
   it('G1: flag off → no Become a Local Guide row', async () => {
     await render(<ExplorePortavaScreen />);
     expect(screen.getByText('DISCOVER')).toBeTruthy();

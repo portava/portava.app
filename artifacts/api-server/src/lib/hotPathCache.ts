@@ -35,7 +35,7 @@
  * service's banned refusal (GoTrue `user_banned`), an Auth call that threw, a
  * token of a revoked device session; an unreadable account state, a ban or
  * suspension in force, any `account_status` other than `active` (deleted,
- * deactivated, pending_deletion are read every time); a flag read that errored
+ * deactivated, pending_deletion, no profile at all: read every time); a flag read that errored
  * or threw. So every fail-closed branch in lib/http.ts, lib/accountStateGate.ts
  * and lib/featureFlags.ts still runs on every failure: an unreadable state is
  * still a 503, and `isKillSwitchEngaged` still ENGAGES on a failed read, because
@@ -49,8 +49,8 @@
  *     that ends that session in GoTrue); a ban or suspension write
  *     (lib/accountModeration.ts applyAccountRestriction, the one writer every
  *     admin moderation route goes through); account deletion
- *     (AccountDeletionService, after the tombstone and after the auth user is
- *     deleted).
+ *     (before its first removal: accountClosing.ts; after the tombstone and after
+ *     the auth user is deleted: AccountDeletionService).
  *   invalidateFeatureFlagCache()  drops every remembered flag row. Called after
  *     every flag write the API makes (routes/admin.ts PATCH
  *     /admin/feature-flags/:flag, .../:flag/metadata and /admin/safe-return/config;

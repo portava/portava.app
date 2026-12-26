@@ -5,11 +5,12 @@
  * time pickers in the airport's local time (overnight layovers supported),
  * live duration preview, then straight into the layover dashboard.
  */
+import { zoneWords } from '../../lib/meetupTime.ts';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, Modal, ScrollView, Pressable, Switch,
   TextInput, StyleSheet, ActivityIndicator, Platform,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import { useRouter } from 'expo-router';
 import {
   X, Plane, Clock, MapPin, AlertCircle, CalendarDays, Moon, BadgeCheck,
@@ -18,7 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlobalTimePicker } from '../selectors/GlobalTimePicker.tsx';
 import { GlobalCalendarPicker } from '../selectors/GlobalCalendarPicker.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
-import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { BAGGAGE_MODE_COPY, BAGGAGE_MODE_ORDER, conservativeCheckedBags, creationNoteParam } from './layoverConstraintFacts.ts';
+import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx'; import { BAGGAGE_MODE_COPY, BAGGAGE_MODE_ORDER, conservativeCheckedBags, creationNoteParam } from './layoverConstraintFacts.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   createLayoverSession,
   searchAirports,
@@ -143,7 +144,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
       setSearching(false);
       if (!found.ok) {
         setResults([]);
-        setSearchProblem(found.message);
+        setSearchProblem(errorCopy(found.message, 'Airports could not be searched right now. Please try again.'));
       } else if (!found.featureEnabled) {
         setResults([]);
         setSearchProblem('Layover Mode is not yet enabled. Check back soon!');
@@ -235,7 +236,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
         // `feature_disabled` ("Airport / Layover Mode is not yet enabled") used
         // to be matched against a thrown string that could never contain its
         // code. The server owns the wording, so there is no second copy here.
-        setError(result.message);
+        setError(errorCopy(result.message, 'Could not start your layover. Please try again.'));
         return;
       }
       onClose();
@@ -252,11 +253,11 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
   };
 
   const tzNote = airport
-    ? `Times are local to ${airport.iataCode} (${airport.timezone})`
+    ? `Times are local to ${airport.iataCode} (${zoneWords(airport.timezone)})`
     : 'Pick an airport from the list so times use its local timezone';
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <KeyboardSafeScrollView offset={insets.top} style={styles.container}>
         <View style={styles.header}>
           <Pressable onPress={onClose} style={styles.closeBtn} accessibilityLabel="Close" hitSlop={8}>
@@ -318,7 +319,7 @@ export function LayoverModeSheet({ visible, onClose, onSessionCreated, tripId, i
             <View style={styles.selectedCard}>
               <MapPin size={14} color={color.deep} />
               <Text style={styles.selectedText} numberOfLines={1}>
-                {airport.city}, {airport.country} · {airport.timezone}
+                {airport.city}, {airport.country} · {zoneWords(airport.timezone)}
               </Text>
             </View>
           )}
@@ -525,7 +526,7 @@ const styles = StyleSheet.create({
   sectionLabel: { ...t.stamp, color: color.mute, textTransform: 'uppercase', marginTop: space.xl, marginBottom: space.sm },
 
   searchWrap:   { flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: 2 },
-  searchInput:  { flex: 1, ...t.body, color: color.ink, paddingVertical: space.md },
+  searchInput:  { flex: 1, ...t.body, lineHeight: undefined, minHeight: 46, color: color.ink, paddingVertical: space.md },
   resultsBox:   { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.md, marginTop: space.xs, overflow: 'hidden' },
   resultItem:   { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderBottomWidth: 1, borderBottomColor: color.haze },
   // QA round 2, bug 15b: a solid color.ink fill is this sheet's SELECTED state

@@ -731,7 +731,7 @@ add({ id: 'panels.stopTitle', fg: color.ink, on: 'paper', kind: 'text', at: [[F.
 add({ id: 'panels.section', fg: color.ink, on: 'paper', kind: 'text', at: [[F.actionPanels, "section: { ...t.body, color: color.ink, fontWeight: '700'"]] });
 add({ id: 'panels.caption', fg: color.mute, on: 'paper', kind: 'text', at: [[F.actionPanels, 'caption: { ...t.body, color: color.mute, fontSize: 13']] });
 add({ id: 'panels.rowLabel', fg: color.ink, on: 'paper', kind: 'text', at: [[F.actionPanels, 'rowLabel: { ...t.body, color: color.ink']] });
-add({ id: 'panels.inputText', fg: color.ink, on: 'paper', kind: 'text', at: [[F.actionPanels, /input: \{\s*\.\.\.t\.body,\s*color: color\.ink,/]] });
+add({ id: 'panels.inputText', fg: color.ink, on: 'paper', kind: 'text', at: [[F.actionPanels, /input: \{\s*\.\.\.t\.body, lineHeight: undefined, minHeight: 44,\s*color: color\.ink,/]] });
 add({ id: 'panels.inputPlaceholder', fg: color.mute, on: 'paper', kind: 'text', at: [[F.actionPanels, 'placeholderTextColor={color.mute}']] });
 // The border is not the field's only cue: its placeholder (5.27:1) and the panel's "Invite people" heading identify it.
 add({ id: 'panels.inputBoundary', fg: color.haze, on: 'paper', kind: 'decor', at: [[F.actionPanels, /input: \{[^}]*borderColor: color\.haze,/]] });
@@ -1300,7 +1300,7 @@ const ADD_GEM_TEXT: ReadonlyArray<readonly [id: string, fg: string, on: SurfaceI
   ['hint', color.mute, 'paper', [FT.addGem, /hint: \{\s*\.\.\.t\.small,\s*color: color\.mute,/]],
   ['label', color.mute, 'paper', [FT.addGem, /label: \{[^}]*color: color\.mute,/]],
   ['requiredMark', VERMILION, 'paper', [FT.addGem, /required: \{\s*color: '#C43B23',/]],
-  ['input', color.ink, 'paperRaised', [FT.addGem, /input: \{\s*\.\.\.t\.body,\s*color: color\.ink,\s*backgroundColor: color\.paperRaised,/]],
+  ['input', color.ink, 'paperRaised', [FT.addGem, /input: \{\s*\.\.\.t\.body, lineHeight: undefined, minHeight: 44,\s*color: color\.ink,\s*backgroundColor: color\.paperRaised,/]],
   ['placeholder', color.mute, 'paperRaised', [FT.addGem, 'placeholderTextColor={color.mute}']],
   ['fieldError', VERMILION, 'paper', [FT.addGem, /fieldError: \{\s*\.\.\.t\.small,\s*color: '#C43B23',/]],
   ['placeButton', color.ink, 'paperRaised', [FT.addGem, /placeBtnText: \{[^}]*color: color\.ink,/]],

@@ -169,7 +169,7 @@ export function detectTravelScamSignals(body: string | null | undefined): ScamSi
   if (text === "") return [];
   const out: ScamSignal[] = [];
   for (const rule of RULES) {
-    for (const p of rule.patterns) {
+    for (const p of [...rule.patterns, ...OTHER_LANGUAGES[rule.family]]) {
       const m = p.exec(text);
       if (m) {
         out.push({
@@ -195,8 +195,8 @@ export function detectTravelScamSignals(body: string | null | undefined): ScamSi
  * reputation feed, because the lookalike is the whole attack.
  */
 export const RESERVED_OFFICIAL_HOSTS: readonly string[] = [
-  "portava.app",
-  "www.portava.app",
+  "portava.app", "rumazi.com",
+  "www.portava.app", "www.rumazi.com",
   "api.portava.app",
 ];
 
@@ -309,7 +309,7 @@ export function scanLinks(body: string | null | undefined): ScannedLink[] {
           if (tail === ot) return false;
           // One edit away, OR the brand embedded as a label of another domain
           // ("portava.app.secure-login.example").
-          return editDistanceAtMost(tail, ot, 1) || host.split(".").slice(0, -2).includes("portava");
+          return editDistanceAtMost(tail, ot, 1) || host.split(".").slice(0, -2).some((label) => label === "portava" || label === "rumazi");
         });
         if (lookalike) findings.push("LOOKALIKE_OFFICIAL_HOST");
       }
@@ -360,3 +360,16 @@ export function messageSafetySignals(body: string | null | undefined): MessageSa
   }
   return { scam, links, severity };
 }
+
+// At the tail, so that no line above moves that a document cites; ESM hoists the imports.
+import { arabic, vietnamese, type PhraseMatcher } from "../../../lib/policyPhrases.js";
+import { ARABIC_SCAMS, VIETNAMESE_SCAMS } from "../../../lib/policyWords.js";
+
+/**
+ * The six families in Vietnamese and Arabic, with the severities of RULES. The words stand in
+ * lib/policyWords.ts, which also says that a native speaker still has to read them; the innocent
+ * sentences they must stay silent on are in test/policyWordsLanguages.test.ts.
+ */
+const OTHER_LANGUAGES = Object.fromEntries(
+  SCAM_FAMILIES.map((family) => [family, [vietnamese(VIETNAMESE_SCAMS[family]), arabic(ARABIC_SCAMS[family])]]),
+) as Record<ScamFamily, PhraseMatcher[]>;

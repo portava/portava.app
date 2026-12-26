@@ -27,12 +27,12 @@ import type { RankSurface } from '../../hooks/useRankOutcome.ts';
 import { DiscoveryMapView } from './DiscoveryMapView';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useSession } from '../../context/SessionContext.tsx';
-import { useCommunityDiscovery } from '../../hooks/useCommunityDiscovery.ts';
+import { useCommunityDiscovery } from '../../hooks/useCommunityDiscovery.ts'; import { useUnderShareSheet } from '../../hooks/useUnderShareSheet.ts'; import { useReadOnReturn } from '../../hooks/useRefreshOnReturn.ts';
 import { HiddenGemsSection, TravelerPicksSection, prefillSavedPlaceIds } from '../DiscoveryWall.tsx';
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
 import { useCompassCards, compassCardKey, compassDestinationId, compassPlaceId } from '../../hooks/compass/useCompassCards.ts';
 import { useCompassFeed } from '../../hooks/compass/useCompassFeed.ts'; import { compassMapRoute } from '../../lib/compassDestination.ts'; import { normalizeLegacySourceId } from '../../features/telegraph/sharing/shareApi.ts';
-import { MenuFocusScope } from '../interaction/MenuFocusScope.tsx'; import { CompassFeedbackMenu } from '../compass/CompassFeedbackMenu.tsx';
+import { MenuFocusScope } from '../interaction/MenuFocusScope.tsx'; import { CompassFeedbackMenu } from '../compass/CompassFeedbackMenu.tsx'; import { fromCompass, fromPlace, isHiddenCard, useHiddenChoices, type HiddenSets, type HideableCard } from '../../services/hiddenChoices.ts';
 import { resolveCompassTitle } from '../../utils/compassFormat.ts';
 import { CompassWhySheet } from '../compass/CompassWhySheet.tsx';
 import { postCompassFrontloadEvent, postCompassContext } from '../../services/compass.ts';
@@ -133,7 +133,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const rows = personalized.length ? personalized : baseline;
   const [dismissed, setDismissed] = useState<Set<ForYouItem | string>>(new Set());
   const [more, setMore] = useState<Set<ForYouItem | string>>(new Set());
-  const items = useMemo(() => rows.filter(row => !dismissed.has(markKey(row))), [rows, dismissed]);
+  const hidden = useHiddenChoices(); const items = useMemo(() => rows.filter(row => !dismissed.has(markKey(row)) && !isHiddenCard(hidden, row.kind === 'compass' ? fromCompass(row.item) : fromPlace(row.place))), [rows, dismissed, hidden]);
   const sourceLabel = useRef<Text>(null); const cardKey = (row: ForYouItem) => row.kind === 'compass' ? compassCardKey(row.item, page.session) : row.place.id; const focusOrder = items.map(cardKey); const source = personalized.length ? 'compass' : baselineSource;
   const [selected, setDetail] = useState<ForYouItem | null>(null);
   const [sharing, setShareItem] = useState<ForYouItem | null>(null);
@@ -230,7 +230,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     }, [destination, compass.refreshIfStale]),
   );
 
-  const community = useCommunityDiscovery(destination ?? null, sortBy, railRefreshKey);
+  const communityRead = useCommunityDiscovery(destination ?? null, sortBy, railRefreshKey); const community = useUnderShareSheet(useMemo(() => withoutHidden(communityRead, hidden), [communityRead, hidden]));
 
   // All OSM/Compass items + community places unified for DiscoveryMapView.
   const mapPlaces = useMemo<DiscoveryPlace[]>(() => {
@@ -265,8 +265,8 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   const nearestUserLat = sortBy === 'nearest' ? userLat : null;
   const nearestUserLng = sortBy === 'nearest' ? userLng : null;
 
-  // Always keep the ordinary place page current, including its coverage.
-  const load = useCallback(async (isRefresh = false) => {
+  // Always keep the ordinary place page current, including its coverage. `keep`: the rows that may stay when a return gets no answer.
+  const load = useCallback(async (isRefresh = false, keep: ForYouItem[] | null = null) => {
     if (!destination) return;
     const myId = ++loadIdRef.current;
     const stale = () => loadIdRef.current !== myId;
@@ -286,7 +286,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
       if (stale()) return;
       setPlacesError(osm.ok ? null : osm.error);
       setLoading(false);
-      setRefreshing(false); setLiveUnchecked(osm.ok && liveClaimsUnchecked(osm.data));  // §91 (A07)
+      setRefreshing(false); if (keep?.length && (!osm.ok || osm.data.refusal?.coverage === 'nothing')) { setItems(keep); setOsmPartial(true); return; } setLiveUnchecked(osm.ok && liveClaimsUnchecked(osm.data));  // §91 (A07)
       setOsmPartial(osm.ok && osm.data.refusal?.coverage === 'partial');
       if (osm.ok && osm.data.places.length > 0) {
         setSource('osm');
@@ -297,7 +297,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         setItems([]);
       }
     }).catch(() => {
-      if (!stale()) { setLoading(false); setRefreshing(false); setPlacesError('Could not load places'); }
+      if (!stale()) { setLoading(false); setRefreshing(false); setPlacesError('Could not load places'); if (keep) { setItems(keep); setOsmPartial(true); } }
     });
 
   }, [destination, isAuthed, sortBy, lat, lng, nearestUserLat, nearestUserLng, contextMode, intentMode]);
@@ -318,7 +318,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     void load(cachedResult !== null);
     return () => { loadIdRef.current += 1; };
   }, [load, forYouPde, scopeRevision]); // eslint-disable-line react-hooks/exhaustive-deps
-
+  useReadOnReturn(() => { void load(true, baseline.filter(row => nobodyGave(row.place))); }, personalized.length === 0);  // while Compass's list is the one on the screen, it asks for itself (useCompassFeed)
   const handleRefresh = () => {
     setRefreshing(true); setRailRefreshKey((k) => k + 1);  // census-discovery §94.10: a pull asks the Live-from-events rail again, as its refused copy promises
     load(true);
@@ -362,14 +362,14 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
             setDetail(null);
             onAddToPlan({ id: p.id, name: p.name, category: p.category, address: p.address, recommendationId: p.recommendationId, rankSurface: detailRankSurface });
           }}
-          rankSurface={detailRankSurface} saveId={saveIdOf(current(selected))}
+          rankSurface={detailRankSurface} saveId={saveIdOf(current(selected))} hideable={hideableOf(current(selected), communityRead)}
         />
       </>
     );
   }
 
   if (loading && items.length === 0) {
-    return <PlaceSkeletonList count={5} />;
+    return <PlaceSkeletonList count={5} top={listTopInset} />;
   }
 
   return (
@@ -432,7 +432,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                     servedItemId={item.item.id}
                     itemId={compassDestinationId(item.item)}
                     itemType={item.item.type}
-                    category={item.item.category}
+                    category={item.item.category} hideable={fromCompass(item.item)}
                     onWhyPress={(opener) => { whyOpener.current = opener; setExplaining(item); }}
                     sectionName="for_you" onAccepted={() => clearFailure(item)} onDismiss={() => { clearFailure(item); mark(item, 'dismiss'); }}
                     onRestore={message => { setFailure({ key: markKey(item), message, viewer: account }); mark(item, 'restore'); }}
@@ -475,7 +475,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
                   <CompassFeedbackMenu
                     recommendationId={item.place.id}
                     itemType="place"
-                    category={item.place.category ?? undefined}
+                    category={item.place.category ?? undefined} hideable={fromPlace(item.place)}
                     sectionName="for_you" onAccepted={() => clearFailure(item)} onDismiss={() => { clearFailure(item); mark(item, 'dismiss'); }}
                     onRestore={message => { setFailure({ key: markKey(item), message, viewer: account }); mark(item, 'restore'); }}
                     onTagShowMore={() => mark(item, 'more')}
@@ -581,7 +581,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
           setDetail(null);
           onAddToPlan({ id: p.id, name: p.name, category: p.category, address: p.address, recommendationId: p.recommendationId, rankSurface: detailRankSurface });
         }}
-        rankSurface={detailRankSurface} saveId={saveIdOf(current(selected))}
+        rankSurface={detailRankSurface} saveId={saveIdOf(current(selected))} hideable={hideableOf(current(selected), communityRead)}
       />
 
       {/* Discovery share sheet */}
@@ -608,7 +608,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
         onRequestClose={() => setCitySwitcherOpen(false)}
       >
         <KeyboardSafeScrollView style={styles.citySwitcherBackdrop}>
-          <Pressable style={{ flex: 1 }} onPress={() => setCitySwitcherOpen(false)} />
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" style={{ flex: 1 }} onPress={() => setCitySwitcherOpen(false)} />
           <View style={styles.citySwitcherSheet}>
             <View style={styles.citySwitcherHandle} />
             <Text style={styles.citySwitcherTitle}>Change Compass City</Text>
@@ -812,7 +812,7 @@ const styles = StyleSheet.create({
   },
   citySwitcherInput: {
     flex: 1,
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 22,
     color: color.ink,
     padding: 0,
   },
@@ -835,6 +835,12 @@ export default ForYouTab;
  *  place; a corrected Compass item may reuse an ID, so it is hidden by response. */
 function markKey(row: ForYouItem): ForYouItem | string {
   return row.kind === 'osm' ? row.place.id : row;
+}
+
+/** A place of the catalogue or of the map data. Any other row carries somebody's words and
+ *  photo, and only an answer can tell whether that person was blocked meanwhile. */
+function nobodyGave(place: DiscoveryPlace): boolean {
+  return Boolean(place.canonicalPlaceId) || /^(node|way|relation)\//.test(place.id);
 }
 
 /** An event or a gem has its own page; the place sheet cannot show or save one. */
@@ -862,4 +868,20 @@ function sharedObject({ id, type }: { id: string; type: string }): Pick<Discover
   const sourceId = compassDestinationId({ id, type });
   const sourceType = SHARED_AS_THEMSELVES.find((kind) => kind === type);
   return sourceType && normalizeLegacySourceId(sourceId) ? { sourceId, sourceType } : null;
+}
+
+type Community = ReturnType<typeof useCommunityDiscovery>;
+
+/** The gems and picks of travellers that were not hidden, in the lists and on the map. */
+function withoutHidden(community: Community, hidden: HiddenSets): Community {
+  const gone = (one: { hideable?: HideableCard }) => isHiddenCard(hidden, one.hideable ?? {});
+  const ids = new Set([...community.gems, ...community.picks].filter(gone).map((one) => `comm/${one.id}`));
+  if (ids.size === 0) return community;
+  return { ...community, gems: community.gems.filter((one) => !gone(one)), picks: community.picks.filter((one) => !gone(one)), places: community.places.filter((one) => !ids.has(one.id)) };
+}
+
+/** What the open sheet offers to hide. A pick of a traveller is drawn as "for you" on the map, so its own row is asked. */
+function hideableOf(card: ForYouItem | null, community: Community): HideableCard | undefined {
+  if (card?.kind !== 'osm') return card ? fromCompass(card.item) : undefined;
+  return [...community.gems, ...community.picks].find((one) => one.id === card.place.id)?.hideable ?? fromPlace(card.place);
 }

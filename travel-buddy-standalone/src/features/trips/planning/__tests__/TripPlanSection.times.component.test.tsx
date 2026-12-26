@@ -94,7 +94,7 @@ it('shows each kind of hour as it is meant, on the day it stands on', async () =
   expect(screen.getByText('07:00 PM')).toBeTruthy();
   expect(screen.getByText('08:00 PM')).toBeTruthy();
   expect(screen.getByText('08:05 AM')).toBeTruthy();
-  expect(screen.getByText(`01:30 AM${phone === HANOI ? '' : ' · Asia/Ho Chi Minh time'}`)).toBeTruthy();
+  expect(screen.getByText(`01:30 AM${phone === HANOI ? '' : ' · Ho Chi Minh time'}`)).toBeTruthy();
   expect(screen.queryByText(/12:00 AM/)).toBeNull();
   expect(screen.queryByText('Unscheduled')).toBeNull();
   await act(async () => { fireEvent.press(screen.getByText('May 11')); });

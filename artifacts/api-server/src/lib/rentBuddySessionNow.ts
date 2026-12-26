@@ -180,7 +180,7 @@ export async function buddySafetyBookings(sc: any, log: Log, profileId: string, 
     ...rows.filter((b) => !placed.some(({ row }) => row === b)).sort((a, b) => away(a) - away(b)),
   ];
   for (const b of data) { const { from, known } = startOf(b, null); if (known && !Number.isNaN(from)) starts.set(b.id, new Date(from).toISOString()); }
-  const accepted = data.filter(wasAccepted);
+  const accepted = data.filter((b) => wasAccepted(b) && b.traveler_id); // one who deleted the account has no name to read
   if (accepted.length > 0) {
     const { data: people, error: namesError } = await within(NAMES_MS, "the names of the travellers", Promise.resolve(sc.from("profiles")
       .select("id, display_name, name, username, handle").in("id", [...new Set(accepted.map((b) => b.traveler_id as string))]))).catch((err: unknown) => ({ data: [], error: err })) as { data: Row[] | null; error: unknown };
@@ -207,7 +207,7 @@ const BEFORE_4202 = "id, status, booking_date, start_time, duration_h, city, sta
 export async function withOrBefore4202<T>(read: (all: boolean) => Promise<T>): Promise<T> {
   try { return await read(true); } catch (thrown) {
     const err = thrown instanceof UnreadableError ? thrown.cause : thrown;
-    if (!isMissingColumnError(err) && !isOneOf(["SCHEMA_MISSING", "SCHEMA_UNKNOWN"], (err as { code?: string } | null)?.code)) throw thrown;
+    if (!lacks4202(err)) throw thrown;
     return read(false);
   }
 }
@@ -359,3 +359,19 @@ async function namesOn(sc: SupabaseClient, rows: Row[], userId: string): Promise
     return out;
   })()).catch(() => new Map());
 }
+
+/** A session that was ended before its time is over, for a question to the traveller, so long after the button. The same wait as for every ending (4406). */
+const AFTER_AN_EARLY_END_MS = HOUR / 4;
+/**
+ * When the time of the two is over, as an instant: the end of its length, or a little
+ * after it was ended before that. Never started: the end of the booked time. NaN: not known.
+ */
+export function sessionOverAt(b: Row): number {
+  if (b.started_at) return earlier(ms(b.started_at) + lengthOf(b), ms(b.completed_at) + AFTER_AN_EARLY_END_MS);
+  const start = startOf(b, null);
+  return start.known ? start.to + lengthOf(b) : NaN;
+}
+
+/** The database has no column of 4202, or our own client could not learn whether it has: see `withOrBefore4202`. */
+export const lacks4202 = (error: unknown): boolean =>
+  isMissingColumnError(error) || isOneOf(["SCHEMA_MISSING", "SCHEMA_UNKNOWN"], (error as { code?: string } | null)?.code);

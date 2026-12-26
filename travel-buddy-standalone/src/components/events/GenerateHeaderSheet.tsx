@@ -43,7 +43,7 @@ import {
   type VisualStatus,
 } from '../../services/visuals.ts';
 import { useSession } from '../../context/SessionContext.tsx';
-import { color, radius, space, type as t } from '../../theme/tokens.ts';
+import { color, radius, space, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -217,7 +217,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
       if (!v || !matches) {
         if (res.failure === 'refused' || res.failure === 'missing') {
           stopPoll(scope);
-          fail(res.message ?? 'You no longer have access to this image.', 'Image unavailable',
+          fail(errorCopy(res.message, 'You no longer have access to this image.'), 'Image unavailable',
             // Refused: retry re-checks access. Missing: there is nothing left to wait for.
             res.failure === 'refused' ? id : undefined);
         } else if (++failures >= MAX_POLL_FAILURES) {
@@ -284,7 +284,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
     scope.busy = false;
 
     if (!res.ok || !res.data?.id) {
-      fail(res.message ?? 'Failed to start image generation.');
+      fail(errorCopy(res.message, 'Failed to start image generation.'));
       return;
     }
 
@@ -360,7 +360,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
     } else {
       scope.busy = false;
       setPhase('ready'); // revert so they can retry
-      Alert.alert('Could not apply', res.message ?? 'We could not confirm that this image was applied. Please try again.');
+      Alert.alert('Could not apply', errorCopy(res.message, 'We could not confirm that this image was applied. Please try again.'));
     }
   }
 
@@ -385,7 +385,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
         return;
       }
       if (res.failure === 'refused' || res.failure === 'rate_limited') {
-        fail(res.message ?? 'This image cannot be regenerated.');
+        fail(errorCopy(res.message, 'This image cannot be regenerated.'));
         return;
       }
     }

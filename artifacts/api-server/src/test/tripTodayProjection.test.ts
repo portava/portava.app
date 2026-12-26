@@ -90,8 +90,16 @@ describe("§11.1 buildTripTodayProjection — composed, not re-derived", () => {
     assert.equal(p.health, "HEALTHY");
     assert.deepEqual(Object.keys(p.answers), ["now", "next", "who", "canDo", "changed"], "§11.2's order");
     assert.deepEqual(p.answers, TODAY_ANSWERS);
+    assert.equal(p.timezone, "Europe/Paris", "every time here is an instant: a phone in another zone needs the trip's own to print it");
     assert.equal(p.sourceTripVersion, 9); assert.equal(p.freshness, "live");
     assert.deepEqual(p.derivedFrom, { healthSourceTripVersion: 9, freedomSourceTripVersion: 9 });
+  });
+  it("a trip without a zone is read in UTC, as its free windows are, and says so", async () => {
+    const tables = withStages(base());
+    tables.trips = tables.trips!.map((t) => ({ ...t, timezone: null }));
+    const r = await buildTripTodayProjection(makeClient(tables) as any, TRIP_ID, OWNER_ID, { now: NOW });
+    assert.ok(r.ok, JSON.stringify(r));
+    assert.equal(r.projection.timezone, "UTC");
   });
   it("§8.4 late check-in (TR146) has a producer: a lodging's desk deadline is its required arrival and the arrival estimate is the freedom hop's", async () => {
     // A departs 10:00 at ORIGIN; the hotel B is ~10 km north (base()) and its

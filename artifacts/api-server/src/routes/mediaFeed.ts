@@ -71,7 +71,7 @@ import {
 } from "../lib/mediaCursor.js";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { stampEntity, unstampEntity } from "../services/stamps/ContentStampService.js";
-import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js"; import { loadBoostLiftWithheld } from "../compass/CompassFeedBuilder.js"; // lead ruling D-24c: the ONE restriction reader Compass and Media share
+import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js"; import { loadBoostLiftWithheld } from "../compass/CompassFeedBuilder.js"; import { withPostLiftSwitchedOff } from "../lib/chosenVisibility.js"; // lead ruling D-24c: the ONE restriction reader Compass and Media share
 import {
   rankMediaFeed, mediaBoostLiftAuthors, // D-24c: no boost lift under a messaging restriction
   loadMediaRankingFlags,
@@ -109,7 +109,7 @@ const COMPLETION_VIEW_MIN_MS = 10_000;
  * they are never forwarded to the client (hydrateMediaGridItem omits them).
  */
 const GRID_POST_COLUMNS =
-  "id, author_id, trip_id, post_reference_id, publish_at, deleted_at, tombstoned_at, age_restriction_enabled, age_min, age_max, geo_restriction, location_name, location_city, location_country, location_verified, canonical_place_id, location_lat, location_lng, created_at, category, status, post_status, visibility, location_privacy_mode, published_at"; // the OWNER's §34 choice — the grid label honours it (census-media §36); published_at: the MD79 place window (read, never served)
+  "id, author_id, trip_id, post_reference_id, publish_at, deleted_at, tombstoned_at, age_restriction_enabled, age_min, age_max, geo_restriction, location_name, location_city, location_country, location_verified, canonical_place_id, location_lat, location_lng, created_at, category, content, status, post_status, visibility, location_privacy_mode, published_at"; // the OWNER's §34 choice — the grid label honours it (census-media §36); published_at: the MD79 place window (read, never served)
 
 /**
  * Grid-mode post_media columns — includes relay fields so posterUrl and
@@ -132,7 +132,7 @@ const GRID_MEDIA_COLUMNS =
  */
 // Include location_privacy_mode for §36 and published_at for the MD79 window.
 const FEED_POST_COLUMNS =
-  "id, author_id, trip_id, post_reference_id, publish_at, deleted_at, tombstoned_at, age_restriction_enabled, age_min, age_max, geo_restriction, content, visibility, status, post_status, created_at, category, location_name, location_city, location_country, location_source, location_verified, location_privacy_mode, published_at, location_lat, location_lng, save_count, like_count, comment_count, canonical_place_id, post_buckets";
+  "id, author_id, trip_id, post_reference_id, publish_at, deleted_at, tombstoned_at, age_restriction_enabled, age_min, age_max, geo_restriction, content, original_language, visibility, status, post_status, created_at, category, location_name, location_city, location_country, location_source, location_verified, location_privacy_mode, published_at, location_lat, location_lng, save_count, like_count, comment_count, canonical_place_id, post_buckets";
 
 const POST_MEDIA_COLUMNS =
   "id, media_type, public_url, thumbnail_url, thumbnail_storage_path, duration_seconds, " +
@@ -729,7 +729,7 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
     return;
   }
 
-  // ── Build candidate query ───────────────────────────────────────────────────
+  const choices = filter === "following" || filter === "saved" ? undefined : await choicesForRecommendations(sc, user.id); // these two are the viewer's own lists
   const candidateLimit = Math.min(limit * 5, 200);
 
   let page: MediaCandidate[];
@@ -741,7 +741,7 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
       ]);
       const viewer: ViewerCtx = { viewerAge:ageForFailClosedFilter(age), viewerCountry:profile.data?.location_country ?? null, viewerUserId: user.id, followedCreatorIds,
         feedType: filter === "following" ? "following" : "for_you",
-        viewerTripIds: filter === "following" ? await loadViewerTripIds(sc, user.id) : undefined };
+        viewerTripIds: filter === "following" ? await loadViewerTripIds(sc, user.id) : undefined, choices };
       ({ page, nextCursor } = await readCatalogPage(sc, scope, frozen, limit, viewer, filter, queryLat, queryLng));
     } catch (err) {
       req.log.warn({ err }, "Grid catalog unavailable");
@@ -827,7 +827,7 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
         viewerUserId: user.id,
         feedType: filter === "following" ? "following" : "for_you",
         followedCreatorIds,
-        viewerTripIds: gridViewerTripIds,
+        viewerTripIds: gridViewerTripIds, choices,
       },
       sc,
     ); for (const src of gridSoftFailed ?? []) gridFailed.note(src); // census-media §47: a mute or hide gate that was OFF is named
@@ -1002,7 +1002,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
         if (!current.length) return [];
         const {data,error}=await sc.from("hidden_gems").select(GEM_FEED_COLUMNS).in("id",current);
         if (error || !Array.isArray(data)) throw Error("Gem catalog unavailable.");
-        return currentGemRows(sc,data.filter(row=>mayDiscloseGemIdentity(row,user.id)));
+        return currentGemRows(sc,await keepRecommendations<(typeof data)[number]>(sc,user.id,data.filter(row=>mayDiscloseGemIdentity(row,user.id)),recommendedGem));
       }));
     } catch (err) {req.log.warn({err},"Gems catalog unavailable");sendError(res,"degraded_unavailable","Could not load this view.");return;}
   } else {
@@ -1116,7 +1116,7 @@ router.get("/media/gems-feed", asyncHandler(async (req, res) => {
       allRows = [];
     }
   }
-  allRows = allRows.filter(row => mayDiscloseGemIdentity(row,user.id));
+  allRows = await keepRecommendations(sc, user.id, allRows.filter(row => mayDiscloseGemIdentity(row,user.id)), recommendedGem);
   try {
     allRows = await currentGemRows(sc, allRows);
   } catch (err) {
@@ -1546,7 +1546,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
 
   // ── Fetch candidates ───────────────────────────────────────────────────────
   // Keep the supplied Roam slate stable for the lifetime of a cursor.
-  const candidateLimit = Math.min(limit * 5, 200);
+  const candidateLimit = Math.min(limit * 5, 200); const choices = feedType === "for_you" ? await choicesForRecommendations(sc, user.id) : undefined;
 
   // NOTE: These select strings compose constants and are intentionally
   // not static literals — they are listed in UNRESOLVED_ALLOWLIST in
@@ -1558,7 +1558,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   let storeRanking = false;
   if (useFrozenWatch && (feedType === "following" || frozen)) {
     try {
-      const viewer: ViewerCtx = { viewerUserId: user.id, followedCreatorIds, feedType, viewerCountry, viewerAge,
+      const viewer: ViewerCtx = { viewerUserId: user.id, followedCreatorIds, feedType, viewerCountry, viewerAge, choices,
         viewerTripIds: feedType === "following" ? await loadViewerTripIds(sc, user.id) : undefined };
       ({ page, nextCursor } = await readCatalogPage(sc, scope, frozen, limit, viewer, feedType === "following" ? "following" : "videos"));
     } catch (err) {
@@ -1573,7 +1573,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   if (useFrozenWatch) {
     try {
       const catalog = await readCatalogPage(sc, scope, null, Infinity, {
-        viewerUserId: user.id, followedCreatorIds, feedType, viewerCountry, viewerAge,
+        viewerUserId: user.id, followedCreatorIds, feedType, viewerCountry, viewerAge, choices,
       }, "videos");
       candidates = eligible = catalog.page;
     } catch (err) {
@@ -1624,7 +1624,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
     // the following feed can reach, so for_you skips the query. Once per request.
     const { eligible: admitted, blockFetchFailed, failedSource: watchGateSource, softFailedSources: watchSoftFailed } = await filterEligibleMediaCandidates(
       candidates,
-      { viewerUserId: user.id, feedType, followedCreatorIds, viewerCountry, viewerAge, viewerTripIds: watchViewerTripIds },
+      { viewerUserId: user.id, feedType, followedCreatorIds, viewerCountry, viewerAge, viewerTripIds: watchViewerTripIds, choices },
       sc,
     ); for (const src of watchSoftFailed ?? []) watchFailed.note(src); // census-media §47: a mute or hide gate that was OFF is named
 
@@ -1790,7 +1790,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
     mode:         feedType === "for_you" ? "for_you" : "following",
     sessionState: mediaSession,
     flags:        mediaFlags,
-    bucketCounts: bucketCountsMap, boostWithheldAuthors: await loadBoostLiftWithheld(sc, mediaBoostLiftAuthors(rankCandidates, mediaFlags, undefined, nowMs)), // lead ruling D-24c: a messaging-restricted author (or one whose state cannot be read) gets no boost lift
+    bucketCounts: bucketCountsMap, boostWithheldAuthors: await loadBoostLiftWithheld(sc, mediaBoostLiftAuthors(rankCandidates, mediaFlags, undefined, nowMs)).then((held) => withPostLiftSwitchedOff(sc, held, rankCandidates.map((one) => one.authorId))), // lead ruling D-24c: a messaging-restricted author (or one whose state cannot be read) gets no boost lift
   });
 
   // Map ranked IDs back to candidate rows
@@ -1815,7 +1815,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
   // Correct contract: nextCursor points to the DB position of the last
   // candidate fetched. The next page query starts after that position,
   // ensuring zero overlap with any item fetched in this round.
-  const ordered =
+  const ranked =
     useRoamOrder
       ? await orderLiveForYou(
           sc,
@@ -1826,7 +1826,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
           city,
           trip,
         )
-      : cappedSafe;
+      : cappedSafe, ordered = choices ? liftLanguages(ranked, (row) => row["original_language"], choices) : ranked;
   const snapshot =
     (useFrozenWatch && ordered.length > limit
       ? await watchSlate(
@@ -1838,7 +1838,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
         )
       : null);
   const segment = snapshot
-    ? await readCatalogPage(sc,scope,snapshot,limit,{viewerUserId:user.id,followedCreatorIds,feedType,viewerCountry,viewerAge},"videos")
+    ? await readCatalogPage(sc,scope,snapshot,limit,{viewerUserId:user.id,followedCreatorIds,feedType,viewerCountry,viewerAge,choices},"videos")
     : null;
   page = segment?.page ?? ordered.slice(0, limit);
   // Use the last RAW CANDIDATE (by DB order) as the cursor anchor so the
@@ -1980,7 +1980,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
       supabaseUrl,
       apiBaseUrl,
       linkedEntity: linkedEntityMap.get(c.id) ?? null,
-      resolvedLocation: protectedFeedLocation(c, feedGemCtx, user.id),
+      resolvedLocation: protectedFeedLocation(c, feedGemCtx, user.id), ...(feedType === "for_you" && c.author_id !== user.id ? { feedback: feedbackOf(c.category, c.content) } : {}), // Following and one's own are never left out, so nothing is offered there
     });
   });
 
@@ -2845,3 +2845,6 @@ router.delete("/media/:id", asyncHandler(async (req, res) => {
 }));
 
 export default router;
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { choicesForRecommendations, feedbackOf, keepRecommendations, liftLanguages, recommendedGem } from "../lib/recommendationChoices.js";

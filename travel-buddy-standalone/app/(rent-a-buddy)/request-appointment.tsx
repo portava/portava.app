@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View, StyleSheet } from 'react-native';
+import { Pressable, Text, TextInput, View, StyleSheet } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch';
@@ -10,6 +10,10 @@ import type { Place } from '../../src/lib/location/placeTypes';
 import { appointmentCriteria, requestAppointmentInventory } from '../../src/services/rentABuddy';
 import { noReply, REPEAT_IS_SAFE } from '../../src/services/rentABuddyBookingErrors';
 import { color, space, radius, type as typography } from '../../src/theme/tokens';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts'; import { typedNumber } from '../../src/lib/typedNumber.ts';
+import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
+import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader.tsx';
+import { deviceZone } from '../../src/features/trips/shared/tripWords.ts';
 
 const categories = ['city', 'language', 'shopping', 'arrival', 'content', 'adventure', 'nightlife', 'other'];
 function Choice({
@@ -37,7 +41,7 @@ export default function RequestAppointment() {
   return <AppointmentForm key={epoch}/>;
 }
 function AppointmentForm() {
-  const mounted=useRef(true);
+  const mounted=useRef(true); const [phoneZone] = useState(deviceZone);
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false;};},[]);
   const insets = useSafeAreaInsets();
   const {
@@ -63,7 +67,7 @@ function AppointmentForm() {
     [showFold, setShowFold] = useState(false);
   const [duration, setDuration] = useState('2'),
     [party, setParty] = useState(initialParty ?? '1'),
-    [radiusM, setRadius] = useState('5000');
+    [radiusKm, setRadius] = useState('5');
   const [budget, setBudget] = useState(''),
     [service, setService] = useState(
       initialService && categories.includes(initialService) ? initialService : 'city',
@@ -93,22 +97,22 @@ function AppointmentForm() {
     ] as Array<[string, string, (v:string)=>void]> : []),
     ['Duration in hours', duration, setDuration],
     ['Travelers', party, setParty],
-    ['Service radius in metres', radiusM, setRadius],
+    ['Service radius in km', radiusKm, setRadius],
     ['Maximum party total in USD (optional)', budget, setBudget],
   ];
   async function submit() {
     if (busy) return;
+    const hours = typedNumber(duration, 1), km = typedNumber(radiusKm), limitUsd = budget.trim() ? typedNumber(budget) : undefined;
     if (
       !place?.canonicalId ||
       !date ||
       !time ||
       !zone ||
       !market.trim() ||
-      !/^\d+(\.\d)?$/.test(duration) ||
-      Number(duration) <= 0 ||
+      !hours ||
       !/^[1-9]\d*$/.test(party) ||
-      !/^\d+$/.test(radiusM) ||
-      (budget !== '' && !/^\d+(\.\d{1,2})?$/.test(budget))
+      km === null ||
+      limitUsd === null
     ) {
       setMessage('Choose a verified public place, local date and time, and check the appointment amounts.');
       return;
@@ -125,11 +129,11 @@ function AppointmentForm() {
         service,
         place_id: place.canonicalId,
         party: Number(party),
-        radius_m: Number(radiusM),
+        radius_m: Math.round(km * 1000),
         currency: 'USD',
         required,
         preferred,
-        budget_minor: budget === '' ? null : Math.round(Number(budget) * 100),
+        budget_minor: limitUsd === undefined ? null : Math.round(limitUsd * 100),
         require_eta: requireEta,
       },
       flexible: flexible ? { minutes: Number(windowMinutes), stepMinutes: Number(stepMinutes) } : undefined,
@@ -137,7 +141,7 @@ function AppointmentForm() {
       startTime: time,
       timeZone: zone,
       fold,
-      durationSeconds: Math.round(Number(duration) * 3600),
+      durationSeconds: Math.round(hours * 3600),
       meetingPlace: place.name,
     });
     if(!mounted.current)return;
@@ -157,25 +161,25 @@ function AppointmentForm() {
     });
   }
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
+    <View style={{ flex: 1, backgroundColor: color.paper }}>
+    <BuddyPageHeader title={flexible ? 'Search flexible appointment times' : 'Request a fixed appointment'} />
+    <FormScrollView
+      keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
       style={{ backgroundColor: color.paper }}
-      contentContainerStyle={{ padding: space.lg, paddingTop: insets.top + space.md, gap: space.sm }}
+      contentContainerStyle={{ padding: space.lg, paddingBottom: insets.bottom + space.xl, gap: space.sm }}
     >
-      <Choice label="Back" onPress={() => router.back()} />
-      <Text style={typography.heading}>{flexible ? 'Search flexible appointment times' : 'Request a fixed appointment'}</Text>
       <Choice selected={flexible} label="Flexible start times" onPress={() => setFlexible(!flexible)} />
       {flexible && <Text>Choose the first possible start and how often to check. You can review each verified offer separately.</Text>}
       <Choice label={place?.name ?? 'Select public meeting place'} onPress={() => setDialog('place')} />
-      <Text>Market</Text>
-      <TextInput style={s.choice} accessibilityLabel="Market" value={market} onChangeText={setMarket} />
+      <Text>City</Text>
+      <TextInput style={s.choice} accessibilityLabel="City" value={market} onChangeText={setMarket} />
       <Text>Service</Text>
       <View style={s.row}>
         {categories.map((c) => (
-          <Choice key={c} label={c} selected={c === service} onPress={() => setService(c)} />
+          <Choice key={c} label={buddyServiceName(c)} selected={c === service} onPress={() => setService(c)} />
         ))}
       </View>
-      <Choice label={date || 'Select date'} onPress={() => setDialog('date')} />
+      <Choice label={date ? formatISODay(date, undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : 'Select date'} onPress={() => setDialog('date')} />
       <Choice label={time || 'Select local time'} onPress={() => setDialog('time')} />
       <Text>Meeting time zone</Text>
       <TextInput
@@ -185,6 +189,7 @@ function AppointmentForm() {
         onChangeText={setZone}
         autoCapitalize="none"
       />
+      {!zone && !!phoneZone && <Choice label={`Use this phone's time zone (${phoneZone})`} onPress={() => setZone(phoneZone)} />}
       {showFold && (
         <View style={s.row}>
           {([0, 1] as const).map((v) => (
@@ -285,7 +290,8 @@ function AppointmentForm() {
         onClose={() => setDialog(null)}
         title="Meeting time"
       />
-    </ScrollView>
+    </FormScrollView>
+    </View>
   );
 }
 const s = StyleSheet.create({

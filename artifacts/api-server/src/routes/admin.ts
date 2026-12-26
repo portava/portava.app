@@ -39,7 +39,7 @@ import { runSchemaDriftCheck, getCachedSchemaDriftResult } from "../lib/schemaDr
 import { logAdminAccess, accessReason } from "../lib/adminAudit.js";
 import { resolveStoragePath } from "../lib/storagePath.js";
 import { logModerationAction, auditReportAction, checkActionReportLink, checkContentReportLink, reportLinkColumnId } from "../lib/moderationAudit.js"; import { applyAccountRestriction, revokeAccountRestrictions, parseRestrictionEnd, recordModerationNotApplied, notAppliedAuditNote } from "../lib/accountModeration.js"; import { countOpenReportsAgainst, exactListCount, LEGACY_REPORT_STATUSES, UNRESOLVED_REPORT_STATUSES } from "../lib/moderationCounts.js"; import { moveLegacyReport, moveLegacyReports, describeLegacyBulkFailure, LEGACY_REPORT_CLOSE_READ, type LegacyReportRow } from "../lib/legacyReportClose.js"; import { readReportedVenueQueue } from "../lib/reportedVenueQueue.js"; import { applyEventModeration, decideModeratedEventState, decideRestoredEventVisibility, stateKeptRecordOf, type ModeratedEventRow, type EventModerationStateIntent } from "../lib/eventModerationClaim.js"; // same line: admin.ts is cited by line
-import { loadCapturedReportContent, loadModerationSubjectSnapshots, resolveContentOwnerDetailed, MODERATION_REPORT_CATEGORIES, MODERATION_REPORT_STATUSES, MODERATION_REPORT_TRANSITIONS, type ModerationReportStatus } from "../lib/moderationReportSnapshots.js";
+import { loadCapturedReportContent, loadModerationSubjectSnapshots, resolveContentOwnerDetailed, MODERATION_REPORT_CATEGORIES, MODERATION_REPORT_STATUSES, MODERATION_REPORT_TRANSITIONS, type ModerationReportStatus } from "../lib/moderationReportSnapshots.js"; import { reportedAccountIsGone } from "../lib/contentOwner.js";
 import { pickRestriction, isRestrictionRowInForce } from "../lib/accountStateGate.js";
 import { requireAdmin } from "../lib/requireAdmin.js"; import { computeAttemptsPerVerifiedUser } from "../services/identityVerification/attemptMetrics.js"; // same line on purpose: a new import line shifts every anchored citation into this file
 import { listRestrictionsForAudit } from "../services/trust/TrustRestrictionService.js"; import { countBlockRows, countMuteRows, countRestrictRows } from "../lib/exclusionSet.js"; // census-telegraph T220 (+T220c: muteCount, +T220d: restrictCount): same line — admin.ts is cited by line
@@ -61,7 +61,7 @@ import { revokeModerationTrustConsequences } from "../services/trust/TrustAdminS
 import { promoteLiveScope, withdrawLiveScope, liveScopeKey } from "../lib/intelLiveScopePromotion.js";
 import { isPromotedScopeActive } from "../lib/liveClaimRead.js";
 import { isFlagEnabled, getFlagRow } from "../lib/featureFlags.js"; import { syncPostPlace } from "../lib/places/postPlace.js";
-import { ACCEPTED_ENGINE_MODE_SPELLINGS } from "../lib/discoveryEngineMode.js"; import { keptReports, keptReportsOr500, leaveOutIds, readAccountActions, readWithoutKept, reasonsFor, refusedAsOwnReport, reportsKeptFrom } from "../lib/adminOwnCases.js";
+import { ACCEPTED_ENGINE_MODE_SPELLINGS } from "../lib/discoveryEngineMode.js"; import { keptReports, keptReportsOr500, leaveOutIds, readAccountActions, readWithoutKept, reasonsFor, refusedAsOwnReport, reportsKeptFrom, refusedOwnRestore } from "../lib/adminOwnCases.js";
 
 const router = Router();
 
@@ -1214,7 +1214,7 @@ router.patch("/admin/users/:userId/moderation-action", async (req, res) => {
     return;
   }
   const { action_type, reason, expires_at, target_ref_id } = parsed.data;
-  const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId, adminUserId); if (!link.ok) { sendError(res, link.code, link.message); return; } const linkColumn = await reportLinkColumnId(sc, link.metadata); // TV-4a: the moderation report this action answers, if any — checked before the audit row
+  const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId, adminUserId); if (!link.ok) { sendError(res, link.code, link.message); return; } const said = action_type === "permanent_ban" ? withBanOffence(req.body, link.metadata) : { ok: true as const, metadata: link.metadata }; if (!said.ok) { sendError(res, "invalid_payload", said.message); return; } const linkColumn = await reportLinkColumnId(sc, link.metadata); // TV-4a: the moderation report this action answers, if any — checked before the audit row
   const now = new Date().toISOString();
 
   // ── AUDIT LOG: write a moderation_actions row for EVERY action ──────────
@@ -1225,7 +1225,7 @@ router.patch("/admin/users/:userId/moderation-action", async (req, res) => {
       action_type,
       reason:       reason ?? null,
       performed_by: adminUserId,
-      created_at:   now, ...(link.metadata ? { metadata: link.metadata } : {}), ...(linkColumn ? { report_id: linkColumn } : {}),
+      created_at:   now, ...(said.metadata ? { metadata: said.metadata } : {}), ...(linkColumn ? { report_id: linkColumn } : {}),
     })
     .select("id, target_user_id, action_type, reason, performed_by, created_at")
     .single();
@@ -1778,8 +1778,8 @@ router.post("/admin/users/:userId/ban", async (req, res) => {
   const reason: string | null = (req.body as any)?.reason ?? null;
   const now = new Date();
 
-  const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId, adminUserId); if (!link.ok) { sendError(res, link.code, link.message); return; } // audit first (fail-closed), once the report it cites is checked
-  const auditR = await logModerationAction(sc, userId, adminUserId, "permanent_ban", reason, link.metadata);
+  const link = await checkActionReportLink(sc, (req.body as any)?.report_id, userId, adminUserId); if (!link.ok) { sendError(res, link.code, link.message); return; } const said = withBanOffence(req.body, link.metadata); if (!said.ok) { sendError(res, "invalid_payload", said.message); return; } // audit first (fail-closed), once the report it cites is checked
+  const auditR = await logModerationAction(sc, userId, adminUserId, "permanent_ban", reason, said.metadata);
   if (!auditR.ok) { sendError(res, "db_error", `Audit write failed: ${auditR.error}`, { exposeDetail: true }); return; }
 
   // The ban IS the user_account_states row (lib/accountModeration.ts) — the one authoritative
@@ -1834,7 +1834,7 @@ router.post("/admin/users/:userId/restore", async (req, res) => {
   const admin = await requireAdmin(req, res, { withDisplayName: true });
   if (!admin) return;
   const { sc, userId: adminUserId } = admin;
-  const { userId } = req.params;
+  const { userId } = req.params; if (refusedOwnRestore(res, adminUserId, userId)) return; // before the log: nothing happened
   const reason: string | null = (req.body as any)?.reason ?? null;
   const now = new Date();
 
@@ -2150,7 +2150,7 @@ router.get("/admin/moderation/reports", async (req, res) => {
   let query = sc
     .from("moderation_reports")
     .select(
-      "id, reporter_id, subject_type, subject_id, subject_user_id, category, details, status, created_at, resolved_at",
+      "id, reporter_id, subject_type, subject_id, subject_user_id, category, details, image_url, status, created_at, resolved_at",
       { count: "exact" },
     )
     .order("created_at", { ascending: false }).order("id", { ascending: false })
@@ -2166,7 +2166,7 @@ router.get("/admin/moderation/reports", async (req, res) => {
   const rows: any[] = data ?? []; // with `ownerUnknown` it may be about this administrator: the report is shown, but not who sent it or what they wrote
   const { snapshots, failedTypes } = await loadModerationSubjectSnapshots(sc, rows); const { captures, unavailable: capturesUnavailable } = await loadCapturedReportContent(sc, rows.filter((r) => !r.ownerUnknown).map((r) => String(r.id))); // Q-L23: the content as it was when reported, moderators only
 
-  const enriched = rows.map((r) => {
+  const enriched = rows.map(({ image_url, ...rest }) => { const r: any = { ...rest, photos: photosOfReport({ image_url, details: rest.details }).length }; // how many: GET …/:id/photos below opens them
     const snap = snapshots.get(r.id) ?? { state: "unsupported" as const };
     if (r.subject_type !== "place") return { ...r, subject_snapshot: snap, captured_content: captures.get(String(r.id)) ?? { state: "none" } };
     return {
@@ -2768,14 +2768,14 @@ router.post("/admin/trips/:tripId/hide", async (req, res) => {
   // trip-kernel:legacy-path — the flag-off twin of ADMIN_HIDE_TRIP above.
   const legacyHide = kernelHidden ? null : await sc.from("trips").update({ visibility: "private", updated_at: new Date().toISOString() }).eq("id", tripId).select("id"); // CHECKED (wave 5): a failed or zero-row hide is never answered `hidden: true`
   if (legacyHide && (legacyHide.error || !Array.isArray(legacyHide.data) || legacyHide.data.length !== 1)) { const unknown = !legacyHide.error && !Array.isArray(legacyHide.data); sendError(res, legacyHide.error || unknown ? "db_error" : "not_found", legacyHide.error ? `The trip could not be hidden: ${legacyHide.error.message}. Nothing was changed.` : unknown ? "The hide answered no row to count; whether the trip is hidden is unknown. Re-read it before retrying." : "The trip was removed while this request ran; nothing was hidden.", { exposeDetail: true }); return; }
-  const { error: hideAuditErr } = await sc.from("moderation_actions").insert({
+  const nobody = (trip as any).owner_id === null; const { error: hideAuditErr } = nobody ? await logWithoutPerson(sc, admin.userId, "trip", tripId, `trip_hidden: ${reason}`) : await sc.from("moderation_actions").insert({ // its organizer deleted the account
     target_user_id: (trip as any).owner_id,
     action_type:    "trip_hidden",
     reason,
     performed_by:  admin.userId, metadata: { trip_id: tripId, prior_visibility: (trip as any).visibility ?? null }, // the audit row names the trip it hid
   });
   if (hideAuditErr) { req.log.error({ err: hideAuditErr, tripId }, "trip hide: applied, but its moderation_actions row was NOT written"); sendError(res, "db_error", `The trip IS hidden (visibility private), but its audit row could not be written: ${hideAuditErr.message}. Hiding is idempotent: retry to record it.`, { exposeDetail: true }); return; }
-  res.json({ tripId, visibility: "private", hidden: true });
+  res.json({ tripId, visibility: "private", hidden: true, ...(nobody ? { audit: "skipped_no_owner" } : {}) });
 });
 
 /**
@@ -2882,7 +2882,7 @@ router.post("/admin/trips/:tripId/reset-reminder", async (req, res) => {
   clearReminderDedup(tripId);
 
   // Audit: record which admin performed the reset so ops can review later.
-  const { error: modErr } = await sc
+  const { error: modErr } = (trip as any).owner_id === null ? await logWithoutPerson(sc, admin.userId, "trip", tripId, "trip_reminder_reset") : await sc // null: its organizer deleted the account
     .from("moderation_actions")
     .insert({
       action_type:    "trip_reminder_reset",
@@ -3028,7 +3028,7 @@ router.patch("/admin/events/:eventId/moderate", async (req, res) => {
     case "unfeature":
       patch.featured = false;
       break;
-    case "warn_host":
+    case "warn_host": if ((ev as any).host_id === null) { sendError(res, "conflict", "The organizer of this event deleted the account, so there is nobody to warn. Nothing was changed."); return; }
       // No event patch needed; just record audit + event_activity_log entries
       break;
   }
@@ -3055,7 +3055,7 @@ router.patch("/admin/events/:eventId/moderate", async (req, res) => {
     changes, stateDecision: decidedE.decision,
     now: patch.updated_at, activityAction: `admin_${action}`,
     writeActivity: (st) => sc.from("event_activity_log").insert({ event_id: eventId, actor_id: admin.userId, action: `admin_${action}`, metadata: { reason: reason ?? null, ...st, ...stateKeptRecordOf(decidedE.kept) } }).select("id"), // st: { from_state, to_state } when the state changed — the record a restore reverses; + state_kept when a restore KEPT the state (never a state change)
-    writeAudit: () => sc.from("moderation_actions").insert({
+    writeAudit: () => (ev as any).host_id === null ? logWithoutPerson(sc, admin.userId, "event", eventId, `event_${action}: ${reason ?? `Admin ${action}`}`) : sc.from("moderation_actions").insert({ // null: its organizer deleted the account
       target_user_id: (ev as any).host_id,
       action_type:    `event_${action}`,
       reason:         reason ?? `Admin ${action}`,
@@ -3076,7 +3076,7 @@ router.patch("/admin/events/:eventId/moderate", async (req, res) => {
       .order("created_at", { ascending: true }), { from: 0, limit: Infinity }); const closed = openErr || !Array.isArray(openRows) ? null : await moveLegacyReports(sc, req, openRows as LegacyReportRow[], { to: "resolved", adminUserId: admin.userId, notes: reason ?? null, actionType: "report_resolved" }); reportsResolved = closed && !closed.failure ? closed.moved.length : null;
     if (reportsResolved === null) { reportsCloseError = closed ? describeLegacyBulkFailure(closed, "the event") : `The event's reports could not be read (${openErr?.message ?? "no rows answered"}); none was closed.`; req.log.error({ err: openErr ?? null, eventId, action, reportsCloseError }, "event moderated, but its reports were NOT all resolved"); }
   }
-  res.json({ eventId, action, ok: true, ...(decidedE.decision ? { state: { from: decidedE.decision.from, to: decidedE.decision.to } } : {}), ...(decidedV?.decision ? { visibility: { from: decidedV.decision.from, to: decidedV.decision.to } } : {}), ...(decidedE.kept ? { stateKept: decidedE.kept } : {}), ...(reportsResolved !== undefined ? { reportsResolved } : {}), ...(reportsCloseError ? { reportsCloseError } : {}) });
+  res.json({ eventId, action, ok: true, ...(decidedE.decision ? { state: { from: decidedE.decision.from, to: decidedE.decision.to } } : {}), ...(decidedV?.decision ? { visibility: { from: decidedV.decision.from, to: decidedV.decision.to } } : {}), ...(decidedE.kept ? { stateKept: decidedE.kept } : {}), ...(reportsResolved !== undefined ? { reportsResolved } : {}), ...(reportsCloseError ? { reportsCloseError } : {}), ...((ev as any).host_id === null ? { audit: "skipped_no_owner" } : {}) });
 });
 
 // ── Invite-link slot reconciliation ──────────────────────────────────────────
@@ -3670,10 +3670,10 @@ router.get("/admin/verification/attempt-metrics", async (req, res) => {
 // audit row at all. Now, for the two closing decisions:
 //   1. the accountable user is resolved BEFORE anything is written — the owner
 //      the report recorded at intake (`subject_user_id`), else a live lookup;
-//      a lookup that cannot run is a retryable 503, and a subject with no
-//      accountable user is refused (409): this route's audit trail cannot hold
-//      an action with no subject, and it will not close a report it cannot
-//      attribute;
+//      a lookup that cannot run is a retryable 503, and a place, which belongs
+//      to nobody, is refused (409): this route's audit trail cannot hold an
+//      action with no subject. A report whose person is gone CAN be closed:
+//      without such a row, and the answer says so (logWithoutPerson, below);
 //   2. the report is CLAIMED with a status-guarded update that must affect
 //      exactly one row — zero rows (someone else closed it first) is a 409 and
 //      nothing has been written;
@@ -3689,7 +3689,7 @@ router.get("/admin/verification/attempt-metrics", async (req, res) => {
 // (2033). Migration 3700 makes it a database guarantee as well: once applied,
 // neither client role can SELECT resolver_id or resolver_note at all. Until it
 // is applied, this route writing neither is what keeps them from the reporter;
-// the audit row carries both facts.
+// the audit row carries both facts, or the access log when there is no such row.
 const moderationReportReviewSchema = z.object({
   decision: z.enum(["reviewing", "actioned", "dismissed"]),
   note: z.string().trim().max(2000).optional(),
@@ -3733,7 +3733,7 @@ router.post("/admin/moderation/reports/:id/review", async (req, res) => {
   const subjectId = String((report as any).subject_id ?? "");
 
   // 1. Who is accountable — resolved before any write.
-  let ownerUserId: string | null = null;
+  let ownerUserId: string | null = null; let gone = false;
   if (closing) {
     const recorded = (report as any).subject_user_id;
     if (typeof recorded === "string" && recorded.length > 0) {
@@ -3744,9 +3744,9 @@ router.post("/admin/moderation/reports/:id/review", async (req, res) => {
         sendError(res, "degraded_unavailable", "The reported content's owner could not be looked up right now, so nothing was changed. Please try again.");
         return;
       }
-      ownerUserId = resolution.ownerUserId;
+      ownerUserId = resolution.ownerUserId; gone = resolution.outcome === "not_found"; // the thing is gone, or stayed without its person
     }
-    if (!ownerUserId) {
+    if (!ownerUserId && !gone) {
       sendError(res, "conflict", "This report names no accountable user, so this queue cannot record an action on it. Nothing was changed.");
       return;
     }
@@ -3770,12 +3770,16 @@ router.post("/admin/moderation/reports/:id/review", async (req, res) => {
   if (!closing) { res.json({ report: rows[0], audit: null }); return; }
 
   // 3. Audit, or undo the claim.
-  const auditR = await logModerationAction(
-    sc, ownerUserId!, adminUserId,
+  const written = ownerUserId ? await logModerationAction(
+    sc, ownerUserId, adminUserId,
     decision === "dismissed" ? "report_dismissed" : "report_actioned",
     note,
     { report_id: reportId, target_type: subjectType, target_id: subjectId },
-  );
+  ) : null;
+  const nobody = !written || (!written.ok && await reportedAccountIsGone(sc, subjectType, subjectId));
+  const auditR = nobody
+    ? await logWithoutPerson(sc, adminUserId, "profile", `moderation_report:${reportId}`, `closed as ${decision}${note ? `: ${note}` : ""}`).then(({ error }) => ({ ok: !error, error: error?.message, id: undefined }))
+    : written;
   if (!auditR.ok) {
     const { data: undone, error: undoErr } = await sc
       .from("moderation_reports")
@@ -3793,8 +3797,24 @@ router.post("/admin/moderation/reports/:id/review", async (req, res) => {
     return;
   }
 
+  if (nobody) {
+    res.json({ report: rows[0], audit: "skipped_no_owner", auditId: null, message: "The report is closed. It names no account, so no measure was taken against anybody." });
+    return;
+  }
   res.json({ report: rows[0], audit: "recorded", auditId: auditR.id ?? null });
 });
+
+/**
+ * Who took a step, and why, when the person it is about deleted the account. `moderation_actions` refuses a row that
+ * names nobody (moderation_actions_terminal_target, 4043), and the reporter can read their own report. So it goes to
+ * the log that only the server reads. Unlike logAdminAccess it answers when that failed.
+ */
+async function logWithoutPerson(sc: any, adminId: string, recordType: "profile" | "trip" | "event", recordId: string, what: string): Promise<{ error: { message: string } | null }> {
+  const { error } = await sc.from("admin_access_log").insert({
+    admin_id: adminId, record_type: recordType, record_id: recordId, action_taken: "expand", reason: what, timestamp: new Date().toISOString(),
+  });
+  return { error };
+}
 
 // A profile can stay active while API access is suspended. Keep the history
 // window stable, but compute enforcement from every state in this same read.
@@ -3826,3 +3846,54 @@ export default router;
 
 // lib/hotPathCache.ts: every flag write above ends this instance's remembered flag rows (other instances: within 15s). At the foot so no cited line moves.
 import { invalidateFeatureFlagCache } from "../lib/hotPathCache.js";
+import { withBanOffence } from "../lib/banOffence.js"; // at the foot: this file is cited by line
+
+/**
+ * The report whose photos an administrator asks for, or null after it answered. Not one that concerns this administrator,
+ * nor one nobody can place: the list hides there who sent it and what they wrote. At the foot so no cited line moves.
+ */
+async function reportToOpen(req: any, res: any, admin: { sc: any; userId: string }) {
+  const { sc, userId } = admin, id = req.params.id.toLowerCase();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) { sendError(res, "invalid_payload", "Report id must be a UUID"); return null; }
+  res.set("Cache-Control", "private, no-store");
+  const own = await keptReports(req, sc, userId, "moderation_reports", (q) => q.eq("id", id), true);
+  if (!own || own.unknown.has(id)) { sendError(res, "degraded_unavailable", "It could not be read whether this report concerns you, so its photos stay closed. Please try again."); return null; }
+  if (own.ids.includes(id)) { sendError(res, "not_found", "Report not found"); return null; }
+  const { data: report, error } = await sc.from("moderation_reports").select("id, reporter_id, subject_type, subject_id, details, image_url").eq("id", id).maybeSingle();
+  if (error) { sendError(res, "degraded_unavailable", "This report could not be read right now. Please try again."); return null; }
+  if (!report) { sendError(res, "not_found", "Report not found"); return null; }
+  return report;
+}
+
+/**
+ * GET /admin/moderation/reports/:id/photos — the photos that the reporter sent with one report, each with an address that
+ * lives for a minute (lib/reportPhotos.ts). Every look is noted.
+ */
+router.get("/admin/moderation/reports/:id/photos", async (req, res) => {
+  const admin = await requireAdmin(req, res, { withDisplayName: true });
+  if (!admin) return;
+  const report = await reportToOpen(req, res, admin);
+  if (!report) return;
+  const photos = await openReportPhotos(admin.sc, report);
+  if (photos.length > 0) await logAdminAccess(admin.sc, admin.userId, "profile", report.reporter_id ?? report.id, "expand", [accessReason(req), `photos of moderation report ${report.id}`].filter(Boolean).join(" | "));
+  res.json({ photos });
+});
+
+/**
+ * GET /admin/moderation/reports/:id/review-photos — the same for the photos of the review that was reported, in whatever
+ * state it is now (lib/reviewPhotos.ts). The note names the report and not the author, who may have written without a name.
+ */
+router.get("/admin/moderation/reports/:id/review-photos", async (req, res) => {
+  const admin = await requireAdmin(req, res, { withDisplayName: true });
+  if (!admin) return;
+  const report = await reportToOpen(req, res, admin);
+  if (!report) return;
+  if (report.subject_type !== "review") { sendError(res, "not_found", "This report is not about a review"); return; }
+  const { data: review, error } = await admin.sc.from("reviews").select("id, reviewer_id, photos").eq("id", report.subject_id).maybeSingle();
+  if (error) { sendError(res, "degraded_unavailable", "The reported review could not be read right now. Please try again."); return; }
+  if (!review) { sendError(res, "not_found", "The reported review no longer exists"); return; }
+  const photos = await openReportedReviewPhotos(admin.sc, review);
+  if (photos.length > 0) await logAdminAccess(admin.sc, admin.userId, "profile", report.id, "expand", [accessReason(req), `photos of the review in moderation report ${report.id}`].filter(Boolean).join(" | "));
+  res.json({ photos });
+});
+import { openReportPhotos, photosOfReport } from "../lib/reportPhotos.js"; import { openReportedReviewPhotos } from "../lib/reviewPhotos.js";

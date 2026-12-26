@@ -63,7 +63,7 @@ export async function fetchMemoryTypes(): Promise<MemoryTypesAvailability> {
       return { ok: false, message: m };
     }
     if (typeof json.enabled !== 'boolean' || !Array.isArray(json.types)) {
-      return { ok: false, message: 'The server answered in a shape this app does not understand.' };
+      return { ok: false, message: 'The answer could not be read. Please try again.' };
     }
     const types = (json.types as unknown[]).filter(isMemoryType);
     return { ok: true, enabled: json.enabled, types, defaultType: isMemoryType(json.defaultType) ? json.defaultType : null };

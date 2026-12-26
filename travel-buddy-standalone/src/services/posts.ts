@@ -180,7 +180,7 @@ export interface PendingPostRow {
   locationLng?: number | null;
   postStatus: DelayedPostStatus;
   locationPrivacyMode: LocationPrivacyMode;
-  publishEligibleAt?: string | null;
+  publishEligibleAt?: string | null; /** Its place is watched. False: it waits for a time instead. */ publishAfterExit?: boolean; /** Nothing will ever publish it: its place cannot be watched, or it has no time to go out. */ decisionNeeded?: 'place' | 'time' | null;
   publishAfterTime?: string | null;
   geofenceRadiusMeters?: number | null;
 }
@@ -196,7 +196,7 @@ function mapPendingPost(r: any): PendingPostRow {
     locationLng: r.location_lng ?? null,
     postStatus: r.post_status,
     locationPrivacyMode: r.location_privacy_mode ?? 'none',
-    publishEligibleAt: r.publish_eligible_at ?? null,
+    publishEligibleAt: r.publish_eligible_at ?? null, publishAfterExit: r.publish_after_exit === true, decisionNeeded: r.decision_needed ?? null,
     publishAfterTime: r.publish_after_time ?? null,
     geofenceRadiusMeters: r.geofence_radius_meters ?? null,
   };
@@ -248,7 +248,7 @@ interface CreatePostInput {
   locationPlaceId?: string | null;
   locationCity?: string | null;
   locationCountry?: string | null;
-  locationLat?: number | null;
+  locationLat?: number | null; /** What sort of place it is (city, airport …). */ locationKind?: string;
   locationLng?: number | null;
   // current GPS at posting time (private; backend verifies)
   userGpsLat?: number | null;
@@ -260,7 +260,7 @@ interface CreatePostInput {
   mediaThumbnailUrl?: string | null;
   mediaDurationSeconds?: number | null;
   // delayed geotag options
-  locationPrivacyMode?: LocationPrivacyMode;
+  locationPrivacyMode?: LocationPrivacyMode; /** The person tapped "now" for this one post, over their own default. */ showPlaceNow?: boolean;
   publishAfterTime?: string | null;
   geofenceRadiusMeters?: number | null;
   venueName?: string | null;
@@ -299,7 +299,7 @@ export async function createPost(input: CreatePostInput, owner?: MessagingOwnerR
         locationPlaceId: input.locationPlaceId ?? null,
         locationCity: input.locationCity ?? null,
         locationCountry: input.locationCountry ?? null,
-        locationLat: input.locationLat ?? null,
+        locationLat: input.locationLat ?? null, ...(input.locationKind ? { locationKind: input.locationKind } : {}),
         locationLng: input.locationLng ?? null,
         // private GPS for server-side verification only
         userGpsLat: input.userGpsLat ?? null,
@@ -311,7 +311,7 @@ export async function createPost(input: CreatePostInput, owner?: MessagingOwnerR
         mediaThumbnailUrl: input.mediaThumbnailUrl ?? null,
         mediaDurationSeconds: input.mediaDurationSeconds ?? null,
         // delayed geotag options
-        locationPrivacyMode: input.locationPrivacyMode ?? undefined,
+        locationPrivacyMode: input.locationPrivacyMode ?? undefined, ...(input.showPlaceNow ? { showPlaceNow: true } : {}),
         publishAfterTime: input.publishAfterTime ?? null,
         geofenceRadiusMeters: input.geofenceRadiusMeters ?? null,
         venueName: input.venueName ?? null,
@@ -577,12 +577,12 @@ export async function cancelDelayedPublish(postId: string): Promise<PostResult<P
   }
 }
 
-/** Change the location privacy mode on a pending post. */
-export async function changeLocationPrivacy(
-  postId: string,
-  mode: LocationPrivacyMode,
-  publishAfterTime?: string | null,
-): Promise<PostResult<PostRow>> {
+/**
+ * "Make private" on a waiting post: it is saved on its author's profile and shown to nobody else.
+ * Who may see it and its release are one write on the server. The request names the intent, so that
+ * a server that does not know it refuses it, and the post keeps waiting.
+ */
+export async function makePostPrivate(postId: string): Promise<PostResult<PostRow>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = await freshToken();
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
@@ -591,7 +591,7 @@ export async function changeLocationPrivacy(
     const res = await fetch(`${apiBase()}/api/posts/${postId}/location-privacy`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ locationPrivacyMode: mode, publishAfterTime: publishAfterTime ?? null }),
+      body: JSON.stringify({ makePrivate: true }),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));

@@ -34,7 +34,7 @@ export interface ContributionDraft {
   /** The §12 perspective bucket the server groups by. Null ⇒ "general". */
   category: string | null; /** §12 perspective group the contributor names (census-media §36); only while offered. */ vantage?: string | null;
   audience: MediaVisibilityChoice;
-  precision: ContributionPrecision;
+  precision: ContributionPrecision; /** False until the person tapped one: until then it is only where the sheet starts. */ precisionChosen?: boolean;
   note: string;
 }
 
@@ -88,7 +88,7 @@ export type ContributionAction =
   | { type: 'clear_media' }
   | { type: 'set_category'; category: string | null } | { type: 'set_vantage'; vantage: string | null }
   | { type: 'set_audience'; audience: MediaVisibilityChoice }
-  | { type: 'set_precision'; precision: ContributionPrecision }
+  | { type: 'set_precision'; precision: ContributionPrecision } | { type: 'start_precision'; precision: ContributionPrecision }
   | { type: 'set_note'; note: string };
 
 const MAX_NOTE = 280;
@@ -104,7 +104,7 @@ export function contributionReducer(d: ContributionDraft, a: ContributionAction)
     case 'set_audience':
       return { ...d, audience: a.audience };
     case 'set_precision':
-      return { ...d, precision: a.precision };
+      return { ...d, precision: a.precision, precisionChosen: true }; case 'start_precision': return d.precisionChosen ? d : { ...d, precision: a.precision };
     case 'set_vantage': return { ...d, vantage: d.vantage === a.vantage ? null : a.vantage }; case 'set_note':
       return { ...d, note: a.note.slice(0, MAX_NOTE) };
     default:
@@ -145,7 +145,7 @@ export function toCreatePostInput(
     userGpsLat: deviceGps?.lat ?? null,
     userGpsLng: deviceGps?.lng ?? null,
     locationSource: deviceGps ? ('gps' as const) : ('manual' as const),
-    locationPrivacyMode: PRECISION_TO_PRIVACY_MODE[d.precision],
+    locationPrivacyMode: PRECISION_TO_PRIVACY_MODE[d.precision], ...(d.precision === 'venue' && d.precisionChosen ? { showPlaceNow: true } : {}),
     category: d.category, ...(d.vantage ? { perspectiveVantage: d.vantage } : {}),
   };
 }
@@ -171,6 +171,13 @@ export function doneCopy(pending: boolean, precision: ContributionPrecision): st
   if (pending) return 'Saved — your perspective appears shortly.';
   return 'Thanks — your perspective is part of this place now.';
 }
+
+/**
+ * Where the sheet starts. Only somebody whose delayed posting is known to be
+ * off starts with the place shown at once.
+ */
+export const startingPrecision = (delayed: 'reading' | 'on' | 'off' | 'unread'): ContributionPrecision =>
+  delayed === 'off' ? 'venue' : 'after_i_leave';
 
 // ── §34 "Show neighborhood only" on the contribution sheet (census-media §36) ──
 // Appended so no cited line above moves.

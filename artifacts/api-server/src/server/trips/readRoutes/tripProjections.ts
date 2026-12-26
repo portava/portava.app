@@ -74,7 +74,7 @@ import { buildTripPulseProjection } from "../../../domain/trips/projections/Trip
 import { buildTripOpportunityProjection } from "../../../domain/trips/projections/TripOpportunityProjection.js";
 import { loadImpactState } from "../../../domain/trips/services/TripImpactState.js"; import { sideEffectsForCrew } from "../bookingAnswer.js";
 import { previewImpact, CHANGE_KINDS, type ProposedChange } from "../../../domain/trips/services/TripImpactPreview.js";
-import { simulateChange, type ReplanConstraints } from "../../../domain/trips/services/TripReplan.js";
+import { replanRationale, simulateChange, type ReplanConstraints } from "../../../domain/trips/services/TripReplan.js";
 import { computeReplan, computeMeetingPoint } from "../../../domain/trips/services/TripReplanService.js";
 import { planRescue, RESCUE_PROBLEMS, type RescueProblem } from "../../../domain/trips/services/TripRescue.js";
 import { getCrewMap, CrewMapUnavailableError } from "../../../domain/trips/services/TripCrewLocationService.js";
@@ -89,7 +89,7 @@ import { buildTripTodayProjection } from "../../../domain/trips/projections/Trip
 import { explainTripDecisionFrom, DECISION_RETENTION } from "../../../domain/trips/services/TripDecisionLedger.js";
 import { runTripCloseout } from "../../../domain/trips/services/TripCloseoutService.js";
 import { detectPlanOverlaps } from "../../../domain/trips/invariants/TripFreedomEngine.js";
-import { withholdDecidedPlanItems } from "../../../domain/trips/policies/privateAnchorAccess.js";
+import { withholdDecidedPlanItems } from "../../../domain/trips/policies/privateAnchorAccess.js"; import { layoversAmong, overlapsToTell } from "../../../domain/trips/policies/layoverInPlan.js";
 import { planItemAccessFor } from "../privateAnchorShares.js"; import { crewCopyOf, opportunityCopyId, sentCopyId } from "../../../services/hiddenGems/gemPlanItems.js"; /** The plan row as the kernel gave it, with the id the app knows. */ const withSentId = (row: unknown): unknown => (row && typeof row === "object" && "source_id" in row ? { ...row, source_id: sentCopyId((row as { source_id: unknown }).source_id) } : row);
 
 const router = Router();
@@ -193,14 +193,14 @@ router.get("/trips/:tripId/timeline", asyncHandler(async (req, res) => {
     for (const m of ((meetups ?? []) as any[])) if (m.status === "cancelled") cancelledMeetupIds.add(m.id);
   }
 
-  const warnMap = computeWarnings(rows, tripStartDate, tripEndDate, cancelledMeetupIds);
+  const layovers = layoversAmong((data ?? []) as any[], user.id); const warnMap = computeWarnings(rows, tripStartDate, tripEndDate, cancelledMeetupIds, layovers); // asked of the rows as stored: a withheld one does not say what it is
   const endAt = ({ plan_time: t }: any): string | null => { const at = exactly(t.end) ?? (t.end && t.zone && !t.journey ? momentIn(t.zone, storedMs(t.shownEnd)!) : null); return at === null ? null : new Date(at).toISOString(); }; const shownAt = (row: any): string | null => (row.plan_time.order === null ? null : new Date(row.plan_time.order).toISOString()); const sent = rows.map((row) => toCamel(row, { warnings: warnMap.get(row.id) ?? [] })); const clocks = withStageLocalTimes(rows.map((row, i) => (sent[i].timeZone === null ? { startsAt: null, endsAt: null } : { startsAt: shownAt(row), endsAt: endAt(row) })), stages, tripTimezone); const items = sent.map((item, i) => ({ ...item, local: item.timeZone === null || clocks[i].local.timezone === item.timeZone || shownAt(rows[i]) === null ? clocks[i].local : { ...withStageLocalTimes([{ startsAt: shownAt(rows[i]), endsAt: endAt(rows[i]) }], [], item.timeZone as string)[0].local, reading: "the zone in which the plan shows this item" } })); // a written hour is turned into its moment first; one nobody can place has no local time, and no item has another clock here than in the plan
   const timeline = buildTripTimeline(rows.map((row, i) => ({ id: row.id as string, dayDate: row.plan_time.day as string | null, item: items[i] })), { tripStartDate, tripEndDate });
 
   // §7.2: a conflict is not silently rendered as a normal itinerary. Plan
   // items that overlap on a day are returned as conflicts AND named on their
   // day, so a renderer that only reads days still sees the mark.
-  const scales = overlapScales(rows.filter(comparesAsStored) as any[]); const known = new Set(scales.moments.map((i) => i.id)); const conflicts = [...detectPlanOverlaps(scales.moments), ...detectPlanOverlaps(scales.digits).filter((c) => !c.planIds.every((id) => known.has(id)))]; // moments where both are known, digits only between two written hours, on the day each is shown
+  const scales = overlapScales(rows.filter(comparesAsStored) as any[]); const known = new Set(scales.moments.map((i) => i.id)); const told = new Set<string>(); const conflicts = [...overlapsToTell(scales.moments, layovers), ...detectPlanOverlaps(scales.digits).filter((c) => !c.planIds.every((id) => known.has(id)))].filter(({ planIds }) => !told.has(planIds.join()) && told.add(planIds.join())); // moments where both are known, digits only between two written hours, on each day that one is shown on or runs into; two that share several days are one conflict; a layover, always a moment, by its own rule
   for (const c of conflicts) incrementTripMetric("temporal_conflict_total", { kind: c.kind });
   const conflicted = new Set(conflicts.flatMap((c) => c.planIds));
   // Instant order within a day (TR424): readPlanItemsInOrder sorted the rows by
@@ -457,7 +457,7 @@ router.post("/trips/:tripId/opportunities/:experienceId/accept", asyncHandler(as
     payload: {
       title: experience.name, category: "activity", status: "tentative", day_date: dayDate,
       starts_at: experience.arriveAt, ends_at: experience.leaveBy, location_name: experience.name,
-      source_type: "opportunity", source_id: opportunityCopyId(experienceId, copy.copyOf), notes: `From a §13 opportunity: ${experience.explanation.join("; ")}`.slice(0, 500),
+      source_type: "opportunity", source_id: opportunityCopyId(experienceId, copy.copyOf), notes: "Added from the ideas for your free time.",
     },
     clientObservedAt: new Date().toISOString(),
   });
@@ -574,10 +574,10 @@ router.post("/trips/:tripId/replan", asyncHandler(async (req, res) => {
                   ...(e.impact?.affectedReservations ?? []).map((r) => r.id),
                   ...(e.impact?.affectedTransport ?? []).map((t) => t.id),
                 ],
-                // `detail` is the sentence; `reason` is the code behind it and
-                // stands in only when there is no sentence. A rationale a
-                // human cannot read is not one.
-                rationale: e.detail || e.reason || null,
+                // The crew reads this before voting. `detail` holds plan ids and
+                // codes, so the reason is put into a sentence of its own; the
+                // payload above keeps both. A rationale a human cannot read is not one.
+                rationale: replanRationale(e),
                 impactSummary: e.impact?.crewSummary ?? null,
               },
             ),
@@ -624,7 +624,7 @@ router.post("/trips/:tripId/rescue", asyncHandler(async (req, res) => {
   // SWALLOWED READ, RULED HARMLESS — with the reasoning, because "harmless" is
   // a claim and the next reader must be able to check it rather than trust it.
   // `destination_country` reaches `planRescue` and is read in exactly two
-  // places (TripRescue.ts:109 and :127), and BOTH are guarded by a different
+  // places (TripRescue.ts:117 and :135), and BOTH are guarded by a different
   // field: `ctx.homeCountry ? ... : ...` and `ctx.emergencyNumber ? ... : ...`.
   // This call site passes `homeCountry: null` and `emergencyNumber: null`
   // literally, on every request, so both guards take their false branch and the
@@ -786,7 +786,7 @@ router.get("/trips/:tripId/crew", asyncHandler(async (req, res) => {
     return;
   }
 
-  // Invited members may see who else is coming (routes/tripCrewLocation.ts header).
+  // Invited members may see who else is coming, not where anybody is (routes/tripCrewLocation.ts header).
   const membership = await requireTripMember(sc, tripId, user.id, { status: "any" });
   if (!membership) { sendTripRefusal(res, "not_member", "TRIP_AUTH_NOT_CREW", "Only trip members (including invited) can view the crew projection"); return; }
 

@@ -9,7 +9,7 @@ import {
   TextInput,
   TouchableOpacity,
   View,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
@@ -84,8 +84,9 @@ function EventRow({
   onDismiss,
 }: {
   item: TrustEvent;
-  onConfirm: () => void;
-  onDismiss: () => void;
+  /** Absent on the administrator's own record: another one decides there. */
+  onConfirm?: () => void;
+  onDismiss?: () => void;
 }) {
   const isPending = item.status === 'pending_review';
   const statusColor = isPending ? '#F59E0B'
@@ -105,7 +106,7 @@ function EventRow({
         {CAT_SHORT[item.category] ?? item.category} · {item.delta > 0 ? '+' : ''}{item.delta} · {item.severity}
       </Text>
       <Text style={s.eventDate}>{new Date(item.created_at).toLocaleDateString()}</Text>
-      {isPending && (
+      {isPending && onConfirm && onDismiss && (
         <View style={s.eventActions}>
           <TouchableOpacity style={s.confirmBtn} onPress={onConfirm}>
             <Text style={s.confirmBtnText}>Confirm</Text>
@@ -125,18 +126,18 @@ function RestrictModal({onClose,onApply}:{
   onClose:()=>void;
   onApply:(type:string,reason:string)=>void;
 }) {
-  const [type,setType]=useState('hosting');
+  const insets = useSafeAreaInsets(); const [type,setType]=useState('hosting');
   const [reason,setReason]=useState('');
 
   return (
-    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet ground="#fff" />
       <View style={s.modalContainer}>
         <View style={s.modalHeader}>
           <Text style={s.modalTitle}>Apply Restriction</Text>
           <TouchableOpacity onPress={onClose}><Text style={s.modalClose}>Cancel</Text></TouchableOpacity>
         </View>
 
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
+        <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 16, gap: 16 }}>
           <Text style={s.fieldLabel}>Restriction Type</Text>
           {RESTRICTION_TYPES.map((rt) => (
             <TouchableOpacity
@@ -167,7 +168,7 @@ function RestrictModal({onClose,onApply}:{
           >
             <Text style={s.applyBtnText}>Apply Restriction</Text>
           </TouchableOpacity>
-        </ScrollView>
+        </FormScrollView>
       </View>
     </Modal>
   );
@@ -327,6 +328,7 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
   const levelColor = LEVEL_COLORS[profile?.public_level ?? ''] ?? '#9CA3AF';
   const pendingEvents = events.filter((e) => e.status === 'pending_review');
   const activeRestrictions = restrictions.filter((r) => !r.lifted_at);
+  const own = context.owner.ownerId === userId; // the server refuses these decisions too (lib/adminOwnCases.ts)
 
   return (
     <>
@@ -334,7 +336,7 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
 
         {/* ── Header ── */}
         <View style={s.header}>
-          <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
             <ArrowLeft size={20} color="#111827" />
           </Pressable>
           <Text style={s.userId} numberOfLines={1}>{userId}</Text>
@@ -347,6 +349,8 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
             Overall: <Text style={{ fontWeight: '700' }}>{profile?.overall_score?.toFixed(1) ?? '—'}</Text>
           </Text>
         </View>
+
+        {own ? <View style={s.section}><Text style={s.emptyText}>This is your own trust score. Another administrator has to decide its entries and caps.</Text></View> : null}
 
         {/* ── Quick actions ── */}
         <View style={s.quickActions}>
@@ -378,7 +382,7 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
                     <Text style={s.capExpiry}>expires {new Date(cap.expiresAt).toLocaleDateString()}</Text>
                   )}
                 </View>
-                {cap.reasonCode==='admin_override' && (
+                {cap.reasonCode==='admin_override' && !own && (
                   <TouchableOpacity style={s.liftBtn} onPress={()=>onLiftCap(cap)}>
                     <Text style={s.liftBtnText}>Lift</Text>
                   </TouchableOpacity>
@@ -391,6 +395,8 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
         {/* ── Active restrictions ── */}
         <View style={s.section}>
           <Text style={s.sectionTitle}>Restrictions ({activeRestrictions.length})</Text>
+          {activeRestrictions.length > 0 && own
+            ? <Text style={s.emptyText}>{activeRestrictions.length === 1 ? 'This is a restriction' : 'These are restrictions'} of your own. Another administrator has to lift {activeRestrictions.length === 1 ? 'it' : 'them'}.</Text> : null}
           {activeRestrictions.length === 0 ? (
             <Text style={s.emptyText}>None active</Text>
           ) : (
@@ -403,9 +409,9 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
                     <Text style={s.restrictExpiry}>expires {new Date(r.expires_at).toLocaleDateString()}</Text>
                   )}
                 </View>
-                <TouchableOpacity style={s.liftBtn} onPress={()=>onLiftRestriction(r)}>
+                {!own ? <TouchableOpacity style={s.liftBtn} onPress={()=>onLiftRestriction(r)}>
                   <Text style={s.liftBtnText}>Lift</Text>
-                </TouchableOpacity>
+                </TouchableOpacity> : null}
               </View>
             ))
           )}
@@ -438,8 +444,8 @@ function TrustRecord({userId,context}:{userId:string;context:Required<OwnedApiCo
               <EventRow
                 key={ev.id}
                 item={ev}
-                onConfirm={() => onConfirmEvent(ev)}
-                onDismiss={() => onDismissEvent(ev)}
+                onConfirm={own ? undefined : () => onConfirmEvent(ev)}
+                onDismiss={own ? undefined : () => onDismissEvent(ev)}
               />
             ))
           )}

@@ -204,7 +204,7 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
         const { data: ev, error } = await sc.from("events")
           .select("id,host_id,state,visibility,circle_id,trip_id,verified_only,trust_score_min,age_min,age_max")
           .eq("id", eventId).maybeSingle();
-        if (error || !ev?.host_id || ev.id !== eventId) return "not_event_eligible";
+        if (error || !ev || ev.host_id !== null && !ev.host_id || ev.id !== eventId) return "not_event_eligible"; // host_id is null once the host deleted the account: then it is open to whoever is part of it
         if (await readEventViewAccess(sc, ev, userId) !== "allowed") return "not_event_eligible";
 
         // Delegate to the canonical event participation gates (block/ban/
@@ -229,7 +229,7 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
           .maybeSingle();
         if (staffError) return "not_event_eligible";
         // Staff bypass audience gates but never a block with the host.
-        if (staff) return isExcluded(await readPairExclusion(sc, userId, ev.host_id), ev.host_id)
+        if (staff) return ev.host_id && isExcluded(await readPairExclusion(sc, userId, ev.host_id), ev.host_id)
           ? "not_event_eligible" : null;
         const { data: rsvp, error: rsvpError } = await sc
           .from("event_rsvps")

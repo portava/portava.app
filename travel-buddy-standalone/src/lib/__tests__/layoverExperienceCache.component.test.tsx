@@ -37,8 +37,12 @@ it('does not allow starting after a failed write or a changed readback', async (
 });
 it('renders stale saved timetable and deadline without authorizing departure or implying cached navigation', async () => {
   await prepareExperienceOffline('s', plan(), Date.parse(at(8)));
-  await render(<LayoverCachedExperience sessionId="s" nowMs={Date.parse(at(12))} />);
+  await render(<LayoverCachedExperience sessionId="s" timezone="Asia/Singapore" nowMs={Date.parse(at(12))} />);
   expect(await screen.findByText('Timing is stale. Do not start from this saved plan.')).toBeTruthy();
-  expect(screen.getByText(`Return deadline: ${at(15)} (UTC)`)).toBeTruthy();
+  // 15:00 UTC on the airport's clock, eight hours ahead; no machine's date and no code for the way.
+  expect(screen.getByText(/^Return deadline: (11:00\sPM|23:00)$/)).toBeTruthy();
+  expect(screen.getByText('Times are the airport\'s own.')).toBeTruthy();
+  expect(screen.getByText(/^Return to airport · Public transport: /)).toBeTruthy();
+  expect(screen.queryByText(/2030-06-14T|TRANSIT/)).toBeNull();
   expect(screen.getByText(/Street navigation is not saved/)).toBeTruthy();
 });

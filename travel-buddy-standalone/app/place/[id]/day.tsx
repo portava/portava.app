@@ -8,7 +8,7 @@ import type { PlaceDay, PlaceDayFeedItem } from '../../../src/types/placeLiving.
 import { ContentMedia } from '../../../src/components/ui/ContentMedia.tsx';
 import { color, radius, space, type as t, typography } from '../../../src/theme/tokens.ts';
 import { useFeatureFlags } from '../../../src/context/FeatureFlagsContext.tsx';
-import { createPlaceDayRecap } from '../../../src/services/placeRecaps.ts';
+import { createPlaceDayRecap } from '../../../src/services/placeRecaps.ts'; import { formatISODay } from '../../../src/lib/dateTime/formatters.ts';
 
 function shiftDate(value: string, days: number): string {
   const date = new Date(`${value}T12:00:00Z`);
@@ -53,7 +53,7 @@ export default function PlaceDayScreen() {
       <Stack.Screen options={{ title: day?.placeName ?? 'Place Day', headerShown: true }} />
       <View style={styles.dateBar}>
         <Pressable accessibilityRole="button" accessibilityLabel="Previous day" testID="place-day-previous" disabled={!navigation.previousDate} onPress={() => navigation.previousDate && setSelectedDate(navigation.previousDate)}><ChevronLeft color={navigation.previousDate ? color.deep : color.haze} /></Pressable>
-        <View style={styles.dateTitle}><CalendarDays size={16} color={color.deep} /><Text style={styles.dateText}>{activeDate}</Text></View>
+        <View style={styles.dateTitle}><CalendarDays size={16} color={color.deep} /><Text style={styles.dateText}>{formatISODay(activeDate, undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</Text></View>
         <Pressable accessibilityRole="button" accessibilityLabel="Next day" testID="place-day-next" disabled={!navigation.nextDate} onPress={() => navigation.nextDate && setSelectedDate(navigation.nextDate)}><ChevronRight color={navigation.nextDate ? color.deep : color.haze} /></Pressable>
       </View>
       {day === undefined ? <View style={styles.center}><ActivityIndicator color={color.signal} /></View> : loadError === 'day' ? (
@@ -61,7 +61,7 @@ export default function PlaceDayScreen() {
       ) : !day ? (
         <View style={styles.center}><Text style={styles.emptyTitle}>No Place Day yet</Text><Text style={styles.emptyBody}>There’s no eligible activity for this local date.</Text></View>
       ) : (
-        <ScrollView contentContainerStyle={styles.content}>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
           <Text style={styles.status}>{day.status === 'active' ? 'Happening today' : day.status === 'closing' ? 'Day is closing' : 'Archived day'}</Text>
           {recapsEnabled && day.status !== 'active' ? <Pressable testID="create-place-recap" style={styles.recap} onPress={async () => { const result = await createPlaceDayRecap(day.id); if (result?.recap?.id) router.push(`/recaps/${result.recap.id}` as any); else Alert.alert('Recap not created', 'The travel recap could not be made right now. Try again.'); }}><Text style={styles.recapText}>Create travel recap</Text></Pressable> : null}
            {momentsEnabled ? <Pressable testID="open-shared-moments" style={styles.moments} onPress={() => router.push({ pathname: '/place/[id]/moments', params: { id: placeId, placeDayId: day.id } } as any)}><UsersRound size={16} color={color.deep} /><Text style={styles.momentsText}>Shared Moments</Text></Pressable> : null}

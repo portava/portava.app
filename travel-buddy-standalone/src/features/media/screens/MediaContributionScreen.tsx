@@ -23,15 +23,15 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { color, radius, space } from '../../../theme/tokens.ts';
 import { getCanonicalPlace } from '../../../services/places.ts';
 import { uploadMedia } from '../../../services/media.ts';
-import { createPost } from '../../../services/posts.ts';
+import { createPost } from '../../../services/posts.ts'; import { useDelayedPosting } from '../../../hooks/compass/useDelayedPosting.ts';
 import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx';
 import { LensStateView } from '../components/LensStateView.tsx';
-import { MediaContributionSheet } from '../components/MediaContributionSheet.tsx'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx'; import { NEIGHBORHOOD_ONLY_MODE_FLAG } from '../../../services/media/mediaPrivacy.ts'; import { PERSPECTIVE_VANTAGE_FLAG } from '../state/mediaContribution.ts';
+import { MediaContributionSheet } from '../components/MediaContributionSheet.tsx'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx'; import { NEIGHBORHOOD_ONLY_MODE_FLAG } from '../../../services/media/mediaPrivacy.ts'; import { PERSPECTIVE_VANTAGE_FLAG } from '../state/mediaContribution.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
   INITIAL_CONTRIBUTION_DRAFT,
   contributionBlocker,
   contributionReducer,
-  doneCopy,
+  doneCopy, startingPrecision,
   retryStartsAt,
   toCreatePostInput,
   type ContributionDraft,
@@ -52,7 +52,7 @@ type PlaceState = { status: 'loading' } | { status: 'ready'; place: Contribution
 
 export function MediaContributionScreen({ placeId, deviceGps = null, pickMedia, onDone }: MediaContributionScreenProps) {
   const [placeState, setPlaceState] = useState<PlaceState>({ status: 'loading' });
-  const [draft, dispatch] = useReducer(contributionReducer, INITIAL_CONTRIBUTION_DRAFT);
+  const delayed = useDelayedPosting(); const [draft, dispatch] = useReducer(contributionReducer, { ...INITIAL_CONTRIBUTION_DRAFT, precision: startingPrecision('reading') }); useEffect(() => { dispatch({ type: 'start_precision', precision: startingPrecision(delayed) }); }, [delayed]);
   const [phase, setPhase] = useState<ContributionPhase>({ kind: 'editing' }); const { isEnabled } = useFeatureFlags(); // census-media §36
 
   useEffect(() => {
@@ -89,7 +89,7 @@ export function MediaContributionScreen({ placeId, deviceGps = null, pickMedia, 
       setPhase({ kind: 'saving', uploadedUrl, mediaType });
       const res = await createPost(toCreatePostInput(draft, place, { url: uploadedUrl, mediaType }, deviceGps));
       if (!res.ok || !res.data) {
-        setPhase({ kind: 'failed', step: 'save', message: res.message ?? 'Could not save your perspective.', uploadedUrl, mediaType });
+        setPhase({ kind: 'failed', step: 'save', message: errorCopy(res.message, 'Could not save your perspective.'), uploadedUrl, mediaType });
         return;
       }
       const status = res.data.postStatus ?? 'published';
@@ -107,7 +107,7 @@ export function MediaContributionScreen({ placeId, deviceGps = null, pickMedia, 
     setPhase({ kind: 'uploading' });
     const up = await uploadMedia(draft.media, { surface: 'postcard' });
     if (!up.ok || !up.url) {
-      setPhase({ kind: 'failed', step: 'upload', message: up.message ?? 'Could not upload.', uploadedUrl: null, mediaType: null });
+      setPhase({ kind: 'failed', step: 'upload', message: errorCopy(up.message, 'Could not upload.'), uploadedUrl: null, mediaType: null });
       return;
     }
     const mediaType = up.mediaType === 'video' ? 'video' : up.mediaType === 'image' ? 'image' : null;

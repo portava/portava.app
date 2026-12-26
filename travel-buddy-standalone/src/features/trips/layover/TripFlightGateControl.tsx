@@ -79,7 +79,7 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
   detail: { ...t.stamp, color: color.mute },
   problem: { ...t.stamp, color: color.ink, fontWeight: '600' },
-  input: { ...t.small, flex: 1, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.sm, paddingVertical: space.xs },
-  button: { paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
+  input: { ...t.small, lineHeight: undefined, flex: 1, color: color.ink, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, minHeight: 44, paddingHorizontal: space.sm, paddingVertical: space.xs },
+  button: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md, paddingVertical: space.xs, borderRadius: radius.lg, borderWidth: 1, borderColor: color.haze },
   buttonText: { ...t.small, color: color.ink },
 });

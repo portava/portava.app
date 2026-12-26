@@ -13,7 +13,7 @@
  *   GET /.well-known/assetlinks.json
  *   GET /u/:username
  *   GET /passport/:username
- *   GET /posts/:id  /trips/:id  /event/:id  /place/:id  /memory/:id  /stamp/:id
+ *   GET /posts/:id  /trips/:id (and /trip/:id)  /event/:id  /place/:id  /memory/:id  /stamp/:id
  *   GET /gems/:id   /buddy/:id  /shared-moments/:id  /plan/:id
  *
  * Association files
@@ -61,7 +61,7 @@ const router = Router();
 // ── App identity (keep in sync with travel-buddy-standalone/app.json) ────────
 // serve.js reads these out of app.json at runtime; the api-server deployment
 // does not ship that file, so the identifiers are pinned here.
-const APP_NAME = "Portava";
+const APP_NAME = "Rumazi";
 const IOS_BUNDLE_ID = "com.passporttravelbuddy.app";
 const ANDROID_PACKAGE = "com.passporttravelbuddy.app";
 const APP_SCHEME = "travelbuddy";
@@ -484,10 +484,10 @@ const ENTITY_SPECS: EntitySpec[] = [
     async resolve(sc, id) {
       const { data } = await sc
         .from("events")
-        .select("title, description, visibility, state, city, country, starts_at")
+        .select("title, description, visibility, state, city, country, starts_at, host_id")
         .eq("id", id)
         .maybeSingle();
-      if (!data) return null;
+      if (!data || data.host_id === null) return null; // without a host it is open to nobody new
       if (data.visibility !== "public") return null;
       if (["draft", "cancelled", "archived"].includes(String(data.state))) return null;
       const where = joinPlace(data.city, data.country);
@@ -534,11 +534,11 @@ const ENTITY_SPECS: EntitySpec[] = [
       // read is the generic card, as an absent one is.
       const precisionGate = await readMemoryPrecisionGate(sc);
       const { data, error } = precisionColumnSelectable(precisionGate)
-        ? await sc.from("memories").select("id, title, caption, visibility, state, location_city, location_country, location_precision").eq("id", id).maybeSingle()
-        : await sc.from("memories").select("id, title, caption, visibility, state, location_city, location_country").eq("id", id).maybeSingle();
+        ? await sc.from("memories").select("id, owner_id, title, caption, visibility, state, location_city, location_country, location_precision").eq("id", id).maybeSingle()
+        : await sc.from("memories").select("id, owner_id, title, caption, visibility, state, location_city, location_country").eq("id", id).maybeSingle();
       if (error || !data) return null;
-      if (data.state !== "published") return null;
-      if (data.visibility !== "public") return null;
+      if (data.state !== "published" || data.visibility !== "public") return null;
+      if ((await refusedOwners(sc, null, [data.owner_id], undefined, "memory link")).size > 0) return null; // the owner's account
       const place = memoryPlaceLabelsForNonOwner(data, precisionClampApplies(precisionGate));
       const where = joinPlace(place.city, place.country);
       const name = clamp(data.title, 60) || clamp(data.caption, 60);
@@ -719,7 +719,7 @@ function makeEntityShareHandler(spec: EntitySpec) {
 for (const spec of ENTITY_SPECS) {
   router.get(`/${spec.webSegment}/:id`, makeEntityShareHandler(spec));
 }
-
+router.get("/trip/:id", makeEntityShareHandler(ENTITY_SPECS.find((spec) => spec.webSegment === "trips")!)); // the app's own path for a trip: links with it are in people's chats
 // ── Trip invite landing page ─────────────────────────────────────────────────
 //
 // A trip owner's "Share Trip" used to send travelbuddy://invite/<token>, which
@@ -774,3 +774,5 @@ function readShareToken(raw: unknown): ShareToken {
   const token = queryValue(raw, (s) => /^[0-9a-f]{32}$/i.test(s));
   return { sent: raw !== undefined, query: token ? `?share=${token}` : "" };
 }
+
+import { refusedOwners } from "../lib/contentOwnerAccounts.js";

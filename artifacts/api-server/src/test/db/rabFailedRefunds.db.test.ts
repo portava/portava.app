@@ -444,7 +444,7 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
     assert.deepEqual([answers, asked(a).length, new Set(heard), await payable(a)], [[202, 409], 3, new Set([200]), 1100 - 818]);
   });
 
-  it("the payout has left and Portava got its 2.00 back too: what came back is all there, so it is asked again", async () => {
+  it("the payout has left and Rumazi got its 2.00 back too: what came back is all there, so it is asked again", async () => {
     const b = await failed("after_payout_fee", { between: async (x) => { await payOut(x, 2700); feeCameBack(); } });
     assert.deepEqual([await payable(b), (await charge(b))["fee_back"]], [900, 0], "premise");
     const again = await repeat(b.refund);
@@ -480,7 +480,7 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
 
   const FEE: Array<[string, (name: string) => Promise<Paid & { refund: string }>, number[], string, number[]]> = [
     ["stayed with the Buddy: none of it is returned again", (n) => failed(n), [0, 200], "false", [1100, 200]],
-    ["came back to Portava too: it is returned again", (n) => failed(n, { between: async () => feeCameBack() }), [0, 0], "true", [1100, 200]],
+    ["came back to Rumazi too: it is returned again", (n) => failed(n, { between: async () => feeCameBack() }), [0, 0], "true", [1100, 200]],
     ["never went, because Stripe turned the refund down at once: it is returned now", async (n) => {
       const b = await paid(n);
       sim.control.nextRefundIs("failed");
@@ -755,7 +755,7 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
     return answers;
   }
 
-  it("two workers return Portava's fee for one lost dispute at once: Stripe returns it once, and it is booked once", async () => {
+  it("two workers return Rumazi's fee for one lost dispute at once: Stripe returns it once, and it is booked once", async () => {
     const b = await paid("loss_fee"), closing = await lost(b, 1100); // a part, so that a second return would fit in the fee
     loseReplies(false);
     assert.equal((await tell(closing)).httpStatus, 503);
@@ -767,7 +767,7 @@ describe("a Buddy refund that fails, and reports that get lost", { skip: !HAVE_D
     assert.equal(await w.one("SELECT loss_adjustment_minor FROM public.rent_buddy_booking_payments WHERE id=$1", [b.payment]), "0");
   });
 
-  it("two operators name a refund made by hand at once: Portava's part of the fee goes back with it, once", async () => {
+  it("two operators name a refund made by hand at once: Rumazi's part of the fee goes back with it, once", async () => {
     ms -= 2 * DAY; // Finance may settle it only once Stripe has forgotten the request
     const b = await paid("hand_fee");
     loseReplies(false);

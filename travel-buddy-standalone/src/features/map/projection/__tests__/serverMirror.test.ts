@@ -35,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 
 import { projectEventLocal, projectGemLocal } from '../clientProjection.ts';
 import { placeCardPayload } from '../../../../types/mapCardPayloads.ts';
-import { eventDto, FIXTURE_NOW, gemDto, placeObject } from '../../../../__fixtures__/mapEntities.ts';
+import { eventDto, FIXTURE_NOW, gemDto, meetingPointObject, placeObject, savedPlaceObject } from '../../../../__fixtures__/mapEntities.ts';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const SERVER_PROJECTION = resolve(
@@ -142,5 +142,20 @@ describe('client fallback projectors mirror the gateway', { skip: !serverAvailab
     const obj = placeObject();
     assert.match(obj.id, /^place:/);
     assert.equal(obj.interaction?.detailRoute, `/place/${obj.id.slice('place:'.length)}`);
+  });
+
+  test('the meeting point and saved place fixtures are the shape the server serves', () => {
+    const producer = (file: string) =>
+      readFileSync(resolve(__dir, '../../../../../../artifacts/api-server/src/lib/mapProducers', file), 'utf8');
+    const meeting = producer('meetingPointProducer.ts');
+    const saved = producer('savedPlaceProducer.ts');
+    assert.deepEqual(Object.keys(meetingPointObject().payload as object).sort(), serverPayloadKeys(meeting, 'projectMeetingPoint'));
+    assert.deepEqual(Object.keys(savedPlaceObject().payload as object).sort(), serverPayloadKeys(saved, 'projectSavedPlace'));
+    assert.ok(meeting.includes('detailRoute: `/trip/${item.trip_id}`'));
+    assert.ok(saved.includes('detailRoute: `/place/${encodeURIComponent(venue.detailId)}`'));
+    for (const [source, pin] of [[meeting, meetingPointObject()], [saved, savedPlaceObject()]] as const) {
+      const actions = JSON.stringify(pin.interaction?.actions).split(',').join(', ');
+      assert.ok(source.includes(`actions: ${actions}`), `${pin.kind} offers ${actions}`);
+    }
   });
 });

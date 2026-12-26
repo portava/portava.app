@@ -28,7 +28,7 @@ import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { AlertTriangle, CheckCircle2, Clock, Plane, WifiOff } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
-import { type LayoverOverview } from '../../services/layover.ts';
+import { type LayoverOverview } from '../../services/layover.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 import type { SafeReturnAbortController } from './useSafeReturnAbort.ts';
 import {
   describeAbortEffects,
@@ -40,7 +40,7 @@ import {
   summarizeCertification,
   type PostureTone,
 } from './layoverReturnFacts.ts';
-import { fmtClock, fmtDur } from './layoverFormat.ts'; import { LayoverCheckpointControl, checkpointCapability, reportFor, type KeptReport } from './LayoverCheckpointControl.tsx'; import { LayoverCrewAbortToggle } from './LayoverCrewAbortToggle.tsx'; // census-layover L144; same line, so no cited line moves
+import { airportHourWords, fmtClock, fmtDur, legMinutesWords, returnStateWords, travelModeWords } from './layoverFormat.ts'; import { LayoverCheckpointControl, checkpointCapability, reportFor, type KeptReport } from './LayoverCheckpointControl.tsx'; import { LayoverCrewAbortToggle } from './LayoverCrewAbortToggle.tsx'; // census-layover L144; same line, so no cited line moves
 
 interface Props {
   overview: LayoverOverview;
@@ -106,7 +106,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
       <View style={styles.headRow}>
         <Plane size={16} color={tone} />
         <Text style={[styles.state, { color: tone }]} testID="safe-return-state">
-          {(posture?.returnState ?? 'NORMAL').replace(/_/g, ' ')}
+          {returnStateWords(posture?.returnState ?? 'NORMAL')}
         </Text>
       </View>
       <Text style={styles.title} testID="safe-return-title">{headline.title}</Text>
@@ -121,7 +121,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
           </Text>
         </View>
         <Text style={styles.deadlineTime} testID="safe-return-hard-time">
-          {deadline.hardReturnLocal ?? fmtClock(deadline.hardReturnTime, tz)}
+          {deadline.hardReturnLocal ? airportHourWords(deadline.hardReturnLocal) : fmtClock(deadline.hardReturnTime, tz)}
         </Text>
         {posture ? (
           <Text style={styles.deadlineSub} testID="safe-return-minutes-left">
@@ -170,13 +170,13 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
       {outcome?.kind === 'partial' ? (
         <View style={[styles.notice, styles.noticeBad]} testID="abort-partial-notice">
           <AlertTriangle size={14} color={color.signal} />
-          <Text style={styles.noticeText}>{outcome.message}</Text>
+          <Text style={styles.noticeText}>{errorCopy(outcome.message, 'Your plan could not be fully cleared. Head to the airport now.')}</Text>
         </View>
       ) : null}
       {outcome?.kind === 'already_ended' ? (
         <View style={styles.notice} testID="abort-already-ended">
           <AlertTriangle size={14} color={color.warn} />
-          <Text style={styles.noticeText}>{outcome.message}</Text>
+          <Text style={styles.noticeText}>{errorCopy(outcome.message, 'This layover has already ended.')}</Text>
         </View>
       ) : null}
       {outcome?.kind === 'offline' ? (
@@ -190,7 +190,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
       {outcome?.kind === 'error' ? (
         <View style={styles.notice} testID="abort-error">
           <AlertTriangle size={14} color={color.warn} />
-          <Text style={styles.noticeText}>{outcome.message}</Text>
+          <Text style={styles.noticeText}>{errorCopy(outcome.message, 'Could not start the return.')}</Text>
         </View>
       ) : null}
 
@@ -217,7 +217,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
           <Text style={styles.contractSub}>
             Includes a {contract.bufferMinutes} min return buffer.
           </Text>
-          {/* Route responses retain their own server expiry beside the deadline. */}{contract.route ? <LayoverAbortRouteSummary route={contract.route} nowMs={nowMs} /> :
+          {/* Route responses retain their own server expiry beside the deadline. */}{contract.route ? <LayoverAbortRouteSummary route={contract.route} timezone={contract.airport.timezone} nowMs={nowMs} /> :
           <Text style={styles.contractSub} testID="contract-route-unavailable">
             No route guidance available here — use your own maps app.
           </Text>}
@@ -254,7 +254,7 @@ export function LayoverSafeReturnCard({ overview, nowMs, canAbort, abort: contro
       {/* ── §2.1 when this answer was computed. Not a freshness claim. ── */}
       {cert ? (
         <Text style={styles.cert} testID="safe-return-certification">
-          Computed {fmtClock(cert.computedAt, tz)} · {cert.versionLine} · {cert.qualityLine} · inputs {cert.inputHashShort}
+          Worked out at {fmtClock(cert.computedAt, tz)}.{'\n'}For support: {cert.versionLine} · {cert.qualityLine} · inputs {cert.inputHashShort}
         </Text>
       ) : null}
 
@@ -331,13 +331,13 @@ function LayoverReturnRouteAction({ sessionId, controller }: { sessionId: string
   </Pressable>;
 }
 
-function LayoverAbortRouteSummary({ route, nowMs }: { route: AbortReturnRoute; nowMs: number }) {
+function LayoverAbortRouteSummary({ route, timezone, nowMs }: { route: AbortReturnRoute; timezone: string | null; nowMs: number }) {
   const expired = !Number.isFinite(Date.parse(route.expiresAt)) || Date.parse(route.expiresAt) <= nowMs;
   return <View testID="contract-measured-route">
     <Text style={styles.contractSub}>{route.mode === 'walk' ? 'Walk' : 'Drive'}: {route.minutes} min estimated; allow {route.conservativeMinutes} min.</Text>
     {expired ? <Text testID="contract-route-expired" style={styles.stale}>Last route estimate has expired. Check current conditions before relying on it.</Text> : null}
     {!route.canMeetDeadline ? <Text testID="contract-route-late" style={styles.stale}>This route is estimated to reach the airport after your required return time. Head back now and contact the airline.</Text> : null}
-    {route.conveyances.map((leg, i) => <Text key={i} style={styles.contractSub}>{i + 1}. {leg.mode}: {leg.minutes} min{leg.endsAt ? ` · ${leg.endsAt}` : ''}</Text>)}
+    {route.conveyances.map((leg, i) => <Text key={i} style={styles.contractSub}>{i + 1}. {travelModeWords(leg.mode)}: {legMinutesWords(leg)}{legArrivalWords(leg.endsAt, route.departAt, timezone)}</Text>)}
   </View>;
 }
 
@@ -368,3 +368,17 @@ function LayoverReturnProduct({sessionId,initial}:{sessionId:string;initial:Layo
 }
 
 import { LayoverBuddyAbortToggle, BuddyAbortNotice } from './LayoverBuddyAbortToggle.tsx';
+
+import { isInstant } from '../../features/trips/planning/tripStructurePayloads.ts';
+/**
+ * " · there at about 5:20 PM if you leave at 5:00 PM", or nothing.
+ *
+ * An older server sends a stop's name in `endsAt`. "Is it a date?" is not enough
+ * to tell: `new Date('Terminal 2')` is 1 February 2001 in V8, so only a full
+ * timestamp counts. The clock is an estimate for one departure, so both are said.
+ * It counts traffic and a drive's own minutes do not (legMinutesWords).
+ */
+function legArrivalWords(endsAt: string | null, departAt: string, timezone: string | null): string {
+  if (!isInstant(endsAt) || !isInstant(departAt)) return '';
+  return ` · there at about ${fmtClock(endsAt, timezone)} if you leave at ${fmtClock(departAt, timezone)}`;
+}

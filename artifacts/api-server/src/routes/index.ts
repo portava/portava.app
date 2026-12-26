@@ -70,12 +70,12 @@ import placesRouter from "./places";
 import locationsRouter from "./locations";
 import pulseRouter from "./pulse";
 import adminRouter from "./admin";
-import trustAdminRouter from "./trust-admin";
+import trustAdminRouter from "./trust-admin"; import returningAccountsRouter from "./returningAccounts.js";
 import phoneVerificationRouter from "./phoneVerification";
 import passportStampsRouter from "./passportStamps";
 import hiddenGemsRouter from "./hiddenGems";
 import notificationsRouter from "./notifications";
-import airportRouter from "./airport";import layoverEventsRouter from "./layoverEvents";import layoverConstraintsRouter from "./layoverConstraints";import layoverSimulateRouter from "./layoverSimulate"; import layoverConnectionsRouter from "./layoverConnections"; import airportCurationRouter from "./airportCuration"; // eslint-disable-line -- same-line to keep this file line-count-stable; 27 doc citations anchor on line numbers here
+import airportRouter from "./airport";import layoverEventsRouter from "./layoverEvents";import layoverConstraintsRouter from "./layoverConstraints";import layoverSimulateRouter from "./layoverSimulate"; import layoverConnectionsRouter from "./layoverConnections"; import layoverJourneyRouter from "./layoverJourney"; import airportCurationRouter from "./airportCuration"; // eslint-disable-line -- same-line to keep this file line-count-stable; 27 doc citations anchor on line numbers here
 import featureFlagsRouter from "./featureFlags";
 import tagsRouter from "./tags";
 import hashtagsRouter from "./hashtags";
@@ -235,7 +235,7 @@ router.use(placesRouter);
 router.use(locationsRouter);
 router.use(pulseRouter);
 router.use(adminRouter);
-router.use(trustAdminRouter);
+router.use(trustAdminRouter); router.use(returningAccountsRouter);
 // Phone verification. Every rent_buddy_launch_controls row requires phone
 // verification, but the product had no way to perform one — the only phone
 // signal was rent_buddy_profiles.phone_verified, on the BUDDY table, written
@@ -243,7 +243,7 @@ router.use(trustAdminRouter);
 router.use(phoneVerificationRouter);
 router.use(hiddenGemsRouter);
 router.use(notificationsRouter);
-router.use(airportRouter); router.use(layoverEventsRouter); router.use(layoverConstraintsRouter); router.use(layoverSimulateRouter); router.use(layoverConnectionsRouter); router.use(airportCurationRouter); // §11 producer ingest, separate router — see routes/layoverEvents.ts
+router.use(airportRouter); router.use(layoverEventsRouter); router.use(layoverConstraintsRouter); router.use(layoverSimulateRouter); router.use(layoverConnectionsRouter); router.use(layoverJourneyRouter); router.use(airportCurationRouter); // §11 producer ingest, separate router — see routes/layoverEvents.ts
 router.use(featureFlagsRouter);
 router.use(tagsRouter);
 router.use(hashtagsRouter);

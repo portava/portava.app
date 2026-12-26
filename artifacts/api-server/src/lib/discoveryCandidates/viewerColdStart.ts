@@ -31,7 +31,7 @@
  * A read that fails is recorded in `degraded` and contributes nothing: the
  * viewer is ranked exactly as before §85.
  */
-import type { PdeViewer } from "../discoveryPde.js";
+import { travelStylesInUse } from "../compassChoices.js"; import { choicesForRecommendations } from "../recommendationChoices.js"; import type { PdeViewer } from "../discoveryPde.js";
 
 /** Most tags cold start may add to a viewer. */
 export const COLD_START_MAX_TAGS = 20;
@@ -64,15 +64,15 @@ export async function applyColdStart(sc: any, viewer: PdeViewer): Promise<{ view
 
   const onboarding: string[] = [];
   try {
-    const { data, error } = await sc
+    const [{ data, error }, choices] = await Promise.all([sc
       .from("profiles")
       .select("interests, travel_style, travel_styles")
       .eq("id", viewer.userId)
-      .maybeSingle();
+      .maybeSingle(), choicesForRecommendations(sc, viewer.userId)]);
     if (error) report.degraded.push("profile");
     else if (data) {
       const d = data as { interests?: unknown; travel_style?: unknown; travel_styles?: unknown };
-      for (const v of [...(Array.isArray(d.interests) ? d.interests : []), d.travel_style, ...(Array.isArray(d.travel_styles) ? d.travel_styles : [])]) {
+      for (const v of [...(Array.isArray(d.interests) ? d.interests : []), d.travel_style, ...travelStylesInUse(d.travel_styles, choices)]) {
         const t = norm(v); if (t) onboarding.push(t);
       }
     }

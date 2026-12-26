@@ -179,7 +179,7 @@ describe("settleDispute", () => {
 
   it("the fee that was given back for a loss that is none is named exactly, or nothing is handed over", async () => {
     const c = await contradicted("lost", "won"), was = held(c);
-    assert.equal(was.payment!.platformFeeRefundedMinor, 800, "premise: Portava gave its fee back for the loss");
+    assert.equal(was.payment!.platformFeeRefundedMinor, 800, "premise: Rumazi gave its fee back for the loss");
     for (const acceptFeeLossMinor of [undefined, null, 0, 799, 801, 4400]) {
       const r = await settle(c, { acceptFeeLossMinor });
       assert.deepEqual([...said(r), r.body["feeGivenUpMinor"], r.body["currency"]], [409, "fee_given_up", 800, "USD"], String(acceptFeeLossMinor));

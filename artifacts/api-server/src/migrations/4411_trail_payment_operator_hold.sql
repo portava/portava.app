@@ -23,6 +23,7 @@
 --
 -- The worker asks before the claim, after it, and before the identity goes. The database
 -- asks in the same two moments as in 4403, also for a worker that does not know this rule.
+-- There it also asks the question of 4403 once more, because it may have waited since.
 -- A worker that knows it does not start without this function. It does not start either while
 -- one of the two triggers below is missing or off: the question then has no answer (NULL), and
 -- no answer is never permission.
@@ -68,6 +69,8 @@ BEGIN
   -- Whoever changes a payment locks it first (4395). Here the deletion waits for them, and they wait for it. So an entry that is
   -- corrected in this moment either stops the deletion, or its answer says that the account is going.
   PERFORM 1 FROM public.trail_fare_instructions g WHERE g.payer=NEW.user_id ORDER BY g.id FOR SHARE;
+  -- 4403 answered before this wait. What was waited for can be a refund that is on its way now, and that is no case for an operator.
+  IF public.account_trail_payment_open(NEW.user_id) THEN RAISE EXCEPTION 'trail_payment_open'; END IF;
   needed:=public.account_trail_payment_needs_operator(NEW.user_id);
   IF needed IS NULL THEN RAISE EXCEPTION 'trail_payment_operator_unknown' USING HINT='A trigger of 4411 is missing or off.'; END IF;
   IF needed THEN RAISE EXCEPTION 'trail_payment_needs_operator'; END IF;

@@ -6,6 +6,7 @@
  * defensive: they accept null/undefined values and fall back to empty strings
  * or generic labels only when no real data is present.
  */
+import { eventClock, eventDay, eventWhen, splitIso } from '../lib/eventDateTime.ts';
 
 /**
  * Minimal shape shared by every Compass payload the UI handles.
@@ -68,20 +69,14 @@ function parseIso(value: unknown): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-/** Format an event date range compactly: "Mon, Jan 1 · 18:00". */
-export function formatCompassEventDateRange(startsAt?: string | null, endsAt?: string | null): string {
+/** An event's hours on the clock of its place: "Mon, Jan 1 · 6:00 PM – 9:00 PM (Tokyo time)". */
+export function formatCompassEventDateRange(startsAt?: string | null, endsAt?: string | null, zone?: string | null): string {
   const start = parseIso(startsAt);
   if (!start) return 'Date TBD';
   const end = parseIso(endsAt);
-  const datePart = start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const timePart = start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  if (!end || end.getTime() <= start.getTime()) return `${datePart} · ${timePart}`;
-  const endDatePart = end.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  const endTimePart = end.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-  if (start.toDateString() === end.toDateString()) {
-    return `${datePart} · ${timePart} – ${endTimePart}`;
-  }
-  return `${datePart} · ${timePart} – ${endDatePart} · ${endTimePart}`;
+  if (!end || end.getTime() <= start.getTime()) return eventWhen(startsAt, zone);
+  const sameDay = splitIso(startsAt!, zone).dateStr === splitIso(endsAt!, zone).dateStr;
+  return `${eventWhen(startsAt, zone, false)} – ${sameDay ? eventClock(endsAt, zone) : eventWhen(endsAt, zone)}`;
 }
 
 /** Compute a status label for an event based on its start/end times. */
@@ -108,7 +103,7 @@ export function formatCompassSubtitle(item: CompassItemLike): string {
   const category = resolveCompassCategory(item);
 
   if (type === 'event') {
-    const dateRange = formatCompassEventDateRange(d.startsAt as string | undefined, d.endsAt as string | undefined);
+    const dateRange = formatCompassEventDateRange(d.startsAt as string | undefined, d.endsAt as string | undefined, d.timezone as string | null | undefined);
     const status = formatCompassEventStatus(d.startsAt as string | undefined, d.endsAt as string | undefined);
     const parts = [dateRange];
     if (status && status !== 'Upcoming') parts.push(status);
@@ -153,11 +148,11 @@ export function resolveCompassImageUrl(item: CompassItemLike): string | null {
 }
 
 /** Format the event date + status for a single-line chip label. */
-export function formatCompassEventChip(startsAt?: string | null, endsAt?: string | null): string {
+export function formatCompassEventChip(startsAt?: string | null, endsAt?: string | null, zone?: string | null): string {
   const start = parseIso(startsAt);
   if (!start) return 'Date TBD';
   const status = formatCompassEventStatus(startsAt, endsAt);
-  const datePart = start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  const timePart = start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const datePart = eventDay(startsAt, zone, { month: 'short', day: 'numeric' });
+  const timePart = eventClock(startsAt, zone);
   return status && status !== 'Upcoming' ? `${status} · ${datePart} · ${timePart}` : `${datePart} · ${timePart}`;
 }

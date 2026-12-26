@@ -10,8 +10,8 @@
  */
 import React, { useState, useCallback } from 'react';
 import {
-  View, Text, TextInput, Pressable, ScrollView, StyleSheet, Alert, Switch,
-} from 'react-native';
+  View, Text, TextInput, Pressable, StyleSheet, Alert, Switch,
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
@@ -86,12 +86,12 @@ function OpenRequestForm() {
   return (
     <KeyboardSafeScrollView style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.backBtn}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Request a Buddy</Text>
       </View>
-      <ScrollView style={s.body} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <FormScrollView style={s.body} contentContainerStyle={s.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <Text style={s.notice}>{POLICY_TEXT}</Text>
 
         <Text style={s.label}>City *</Text>
@@ -161,7 +161,7 @@ function OpenRequestForm() {
           <Send size={16} color="#fff" />
           <Text style={s.submitBtnLabel}>{loading ? 'Posting…' : 'Post Request'}</Text>
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
     </KeyboardSafeScrollView>
   );
 }
@@ -183,7 +183,7 @@ const s = StyleSheet.create({
   content:           { padding: space.lg, paddingBottom: 60 },
   notice:            { ...t.small, color: color.mute, backgroundColor: color.haze, padding: space.md, borderRadius: radius.sm, marginBottom: space.lg, lineHeight: 18 },
   label:             { ...t.small, color: color.mute, fontWeight: '600', marginBottom: space.sm, marginTop: space.lg },
-  input:             { ...t.body, color: color.ink, backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: color.haze, marginBottom: space.sm },
+  input:             { ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.haze, borderRadius: radius.md, padding: space.md, borderWidth: 1, borderColor: color.haze, marginBottom: space.sm },
   textarea:          { minHeight: 72 },
   chips:             { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   row:               { flexDirection: 'row', gap: space.sm },

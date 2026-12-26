@@ -1,17 +1,19 @@
-import {ProductTerms} from '../../../src/components/rentabuddy/ProductTerms';
+import {ProductTerms} from '../../../src/components/rentabuddy/ProductTerms'
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, Alert, Modal,
+  View, Text, Pressable, StyleSheet, Alert, Modal,
   TextInput,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import {
-  ArrowLeft, MessageCircle, Clock, MapPin, Shield,
+  MessageCircle, Clock, MapPin, Shield,
   CheckCircle, AlertTriangle, Star, Flag, ChevronDown, ChevronUp,
   X, Users, Calendar, Plus, Route, Info,
 } from 'lucide-react-native';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { color, space, radius, type as t, shadow, layout, avatar, dot, icon } from '../../../src/theme/tokens';
+import { buddyServiceName } from '../../../src/lib/buddyServices.ts';
 import { TravelLoadingState, TravelErrorState, TravelCard } from '../../../src/components/primitives';
 import { ServiceReceiptPanel } from '../../../src/components/rentabuddy/ServiceReceiptPanel';
 import { ApproachPanel } from '../../../src/components/rentabuddy/ApproachPanel';
@@ -19,17 +21,18 @@ import { ServicePlanPanel } from '../../../src/components/rentabuddy/ServicePlan
 import { LateRescuePanel } from '../../../src/components/rentabuddy/LateRescuePanel';
 import { BookingRecoveryOptions } from '../../../src/components/rentabuddy/BookingRecoveryOptions';
 import { Stamp } from '../../../src/components/ui';
-import { appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, findSentBooking, isBookingUnavailable, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
+import { appointmentAction, getBooking, cancelBooking, getOrCreateBookingThread, addExtraTime, optInStayConnected, reportBooking, rebookBooking, getBuddyBlockedDates, openDispute, findSentBooking, isBookingUnavailable, needsAnotherPlace, bookingErrorCopy, type BuddyBooking, type BuddyBlockedRange, type DisputeReason } from '../../../src/services/rentABuddy';
 import { changeNotice, noReply } from '../../../src/services/rentABuddyBookingErrors';
 import { isTemporaryFailure } from '../../../src/lib/refreshFailure';
 import { SentCheckNotice, useSentCheck } from '../../../src/components/rentabuddy/SentCheck';
 import { StaleNote } from '../../../src/components/rentabuddy/StaleNote';
 import { disputeErrorMessage } from '../../../src/lib/disputeErrorMessage';
+import { openMapsNavigation } from '../../../src/lib/maps';
 import { buddyCancelledPaymentText, buddyPaymentSettled } from '../../../src/lib/buddyCancelledPayment';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePicker';
-import { formatDisplayDate, fromISODate, fromHHmm, formatDisplayTime, toISODate } from '../../../src/lib/dateTime/formatters';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { formatDisplayDate, formatISODay, fromISODate, fromHHmm, formatDisplayTime, toISODate } from '../../../src/lib/dateTime/formatters';
+import { BuddyPageHeader } from '../../../src/components/rentabuddy/BuddyPageHeader';
 import { usePlainBottomInset } from '../../../src/hooks/useBottomInset';
 import { useOneAtATime } from '../../../src/hooks/useOneAtATime';
 import { OfflineMeetingCard } from '../../../src/components/rentBuddy/OfflineMeetingCard';
@@ -40,6 +43,9 @@ import { BookingLifecyclePanel } from '../../../src/components/rentabuddy/Bookin
 import { RabGateRefusalState } from '../../../src/components/rentabuddy/RabGateRefusalState';
 import { bookingParty, bookingStatusLabel } from '../../../src/services/rentABuddyLifecycle';
 import { describeGateRefusal, type GateRefusal } from '../../../src/services/rentABuddyGates';
+import { dayTime } from '../../../src/lib/dateTime/dayTime.ts';
+import { SmallButton } from '../../../src/components/ui/SmallButton.tsx';
+import { showClock, zoneWords } from '../../../src/lib/meetupTime.ts';
 
 type BookingStatus = BuddyBooking['status'];
 
@@ -62,14 +68,17 @@ const STATUS_COLORS: Partial<Record<BookingStatus, string>> = {
 
 /**
  * Statuses for which the backend permits thread creation/retrieval.
- * Mirrors the server's `threadAllowedStatuses` in rentABuddy.ts route handler.
+ * Mirrors the server's THREAD_ALLOWED_STATUSES (lib/rentBuddyBookingStatus.ts).
  * Any status NOT in this list must not call getOrCreateBookingThread — the API
  * returns an error and the UI would show a confusing dead-end alert.
  */
 const THREAD_ELIGIBLE_STATUSES: BookingStatus[] = [
+  'confirmed',
   'scheduled',
   'in_progress',
+  'completed_pending_traveler_confirmation',
   'completed',
+  'no_show_pending',
   'disputed',
 ];
 
@@ -83,9 +92,21 @@ function StatusBadge({ status }: { status: BookingStatus }) {
   );
 }
 
-function BuddySummaryRow({ buddyId, city }: { buddyId: string; city: string }) {
+function BuddySummaryRow({ buddyId, city, asBuddy }: { buddyId: string; city: string; asBuddy: boolean }) {
+  if (asBuddy) return (
+    <View style={buddy.row}>
+      <View style={buddy.avatar}>
+        <Text style={buddy.initial}>T</Text>
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={buddy.name}>Your traveller</Text>
+        <Text style={buddy.city}>{city}</Text>
+      </View>
+    </View>
+  );
   return (
     <Pressable
+      accessibilityRole="button"
       style={buddy.row}
       onPress={() => router.push(`/(rent-a-buddy)/buddy/${buddyId}` as any)}
     >
@@ -104,30 +125,39 @@ function BuddySummaryRow({ buddyId, city }: { buddyId: string; city: string }) {
   );
 }
 
-function MeetupBlock({ city, meetingPlace }: { city: string; meetingPlace?: string }) {
+/** Nothing more happens on these: no place to agree on, no steps to follow. */
+const OVER: ReadonlySet<string> = new Set(['completed', 'cancelled', 'cancelled_by_traveler', 'cancelled_by_buddy', 'declined', 'expired']);
+
+function MeetupBlock({ city, meetingPlace, asBuddy, over, agreed }: { city: string; meetingPlace?: string; asBuddy: boolean; /** The booking has ended: nobody will agree on a place any more. */ over: boolean; /** The Buddy accepted. */ agreed: boolean }) {
+  const other = asBuddy ? 'your traveller' : 'your Buddy';
   return (
     <View style={{ paddingHorizontal: space.lg, marginTop: space.lg }}>
       <Text style={styles.sectionHeading}>Meetup plan</Text>
 
-      {/* Honest map coming-soon state — MapLibre requires native runtime */}
-      <View style={map.comingSoon}>
+      <Pressable
+        style={map.place}
+        disabled={!meetingPlace}
+        onPress={() => { if (meetingPlace) openMapsNavigation({ name: meetingPlace, city }); }}
+        accessibilityRole={meetingPlace ? 'button' : undefined}
+        accessibilityHint={meetingPlace ? 'Opens it in your maps app' : undefined}
+      >
         <MapPin size={20} color={color.deep} />
         <View style={{ flex: 1 }}>
-          <Text style={map.comingSoonLabel}>{meetingPlace ? 'Agreed public meeting place' : 'Map — coming soon'}</Text>
-          <Text style={map.comingSoonCity}>{meetingPlace ?? city}</Text>
-          <Text style={map.comingSoonHint}>
-            {meetingPlace ? city : 'Your Buddy will confirm the exact public meeting spot after booking.'}
-          </Text>
+          <Text style={map.placeLabel}>{meetingPlace ? agreed ? 'Agreed public meeting place' : 'Meeting place in the request' : over ? 'No meeting place was agreed in the app' : 'Meeting place not agreed yet'}</Text>
+          <Text style={map.placeName}>{meetingPlace ?? city}</Text>
+          {meetingPlace || !over ? <Text style={map.placeHint}>
+            {meetingPlace ? `${city} · Tap to open in Maps` : asBuddy ? 'Agree on the exact public meeting spot with your traveller.' : 'Your Buddy will confirm the exact public meeting spot after booking.'}
+          </Text> : null}
         </View>
-      </View>
+      </Pressable>
 
-      {/* Route plan */}
-      <Text style={[styles.sectionHeading, { marginTop: space.lg }]}>Route & plan</Text>
-      {[
-        { step: 1, label: 'Meet at public zone', note: 'Confirmed with your Buddy' },
+      {/* Route plan: how the day goes, so not for a booking that has ended */}
+      {over ? null : <Text style={[styles.sectionHeading, { marginTop: space.lg }]}>Route & plan</Text>}
+      {over ? null : [
+        { step: 1, label: 'Meet at public zone', note: meetingPlace ? agreed ? `Agreed with ${other}` : 'The place in the request' : `Agree on it with ${other} first` },
         { step: 2, label: 'Review plan together', note: 'Set boundaries & expectations' },
         { step: 3, label: 'Experience begins', note: 'Enjoy with safety features active' },
-        { step: 4, label: 'Check out via app', note: 'Rate your Buddy & end session' },
+        { step: 4, label: 'Check out via app', note: asBuddy ? 'End the session' : 'Rate your Buddy & end session' },
       ].map(item => (
         <View key={item.step} style={route.item}>
           <View style={route.stepBadge}>
@@ -185,11 +215,11 @@ function AddTimeModal({ visible, onClose, onAdd }: { visible: boolean; onClose: 
           <Text style={modal.title}>Add more time?</Text>
           <Text style={modal.sub}>Extend your session with this Buddy.</Text>
           <View style={modal.stepper}>
-            <Pressable style={modal.stepBtn} onPress={() => setHours(h => Math.max(1, h - 1))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="One hour less" style={modal.stepBtn} onPress={() => setHours(h => Math.max(1, h - 1))}>
               <Text style={modal.stepBtnText}>−</Text>
             </Pressable>
             <Text style={modal.stepValue}>{hours} hour{hours !== 1 ? 's' : ''}</Text>
-            <Pressable style={modal.stepBtn} onPress={() => setHours(h => Math.min(8, h + 1))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="One hour more" style={modal.stepBtn} onPress={() => setHours(h => Math.min(8, h + 1))}>
               <Text style={modal.stepBtnText}>+</Text>
             </Pressable>
           </View>
@@ -244,7 +274,7 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
           <Pressable style={modal.input} onPress={() => setShowDatePicker(true)}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Calendar size={14} color={date ? color.ink : color.haze} />
-              <Text style={{ color: date ? color.ink : color.haze }}>
+              <Text style={{ color: date ? color.ink : color.mute }}>
                 {dateLabel ?? 'Select date'}
               </Text>
             </View>
@@ -252,7 +282,7 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
           <Pressable style={[modal.input, { marginTop: 8 }]} onPress={() => setShowTimePicker(true)}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Clock size={14} color={time ? color.ink : color.haze} />
-              <Text style={{ color: time ? color.ink : color.haze }}>
+              <Text style={{ color: time ? color.ink : color.mute }}>
                 {timeLabel ?? 'Select start time'}
               </Text>
             </View>
@@ -312,7 +342,7 @@ function CancelModal({ visible, payer, terms, onClose, onConfirm }: { terms?: Bu
             value={reason}
             onChangeText={setReason}
             placeholder="Reason for cancellation (optional)"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             multiline
           />
           <View style={modal.actions}>
@@ -339,8 +369,9 @@ const DISPUTE_REASONS: { value: DisputeReason; label: string }[] = [
   { value: 'other', label: 'Other' },
 ];
 
-function DisputeModal({ visible, submitting, onClose, onConfirm }: {
+function DisputeModal({ visible, party, submitting, onClose, onConfirm }: {
   visible: boolean;
+  party: 'traveler' | 'buddy' | null;
   submitting: boolean;
   onClose: () => void;
   onConfirm: (reason: DisputeReason) => void;
@@ -360,7 +391,7 @@ function DisputeModal({ visible, submitting, onClose, onConfirm }: {
               onPress={() => setReason(opt.value)}
             >
               <View style={[disputeStyles.radio, reason === opt.value && disputeStyles.radioActive]} />
-              <Text style={disputeStyles.reasonLabel}>{opt.label}</Text>
+              <Text style={disputeStyles.reasonLabel}>{opt.value === 'no_show' && party === 'buddy' ? 'Traveler did not show up' : opt.label}</Text>
             </Pressable>
           ))}
           <View style={modal.actions}>
@@ -402,12 +433,16 @@ export default function BookingDetail() {
   const {id}=useLocalSearchParams<{id:string}>();
   return <BookingForViewer key={[userId,id].join('/')} />;
 }
+/** Whether this page offers "Add time": a booking with an agreed price takes no more hours. */
+function canAddTime(booking: BuddyBooking): boolean {
+  return !booking.quoteVersion && ['in_progress', 'scheduled'].includes(booking.status);
+}
 /** The statuses this page offers "Cancel booking" for. */
 function cancellable(booking: BuddyBooking): boolean {
   return ['pending', 'requested', 'confirmed', 'scheduled'].includes(booking.status); // the server's CANCELLABLE_STATUSES (a rebook is pending)
 }
+
 function BookingForViewer() {
-  const insets = useSafeAreaInsets();
   const plainInset = usePlainBottomInset();
   const { id, fromCheckout, intent } = useLocalSearchParams<{ id: string; fromCheckout?: string; intent?: string }>();
   const [planManagedBooking, setPlanManagedBooking] = useState<string|null>(null);
@@ -464,6 +499,7 @@ function BookingForViewer() {
   }, [id,userId]);
 
   useEffect(() => { void load(); return ()=>{reads.current++;}; }, [load]);
+  useReadAfterLeaving(useCallback(() => { void load(); }, [load])); // the session, a refund or a review may have changed it
 
   // `intent=cancel` (Live Pulse's "Cancel" on a pending request) opens this
   // page's own "Cancel booking?" confirmation once the booking has loaded, so
@@ -476,6 +512,14 @@ function BookingForViewer() {
     if (booking.cancelTerms?.basis === 'unavailable') Alert.alert('Refund terms unavailable', 'Refresh this booking before cancelling.');
     else if (cancellable(booking)) setCancelReview(booking);
     else Alert.alert('Cannot cancel this booking', 'This booking can no longer be cancelled. Its current status is shown on this page.');
+  }, [booking, id]);
+  // `intent=add-time`: "Add Time" above the chat with the Buddy opens this page's own window for it.
+  const addTimeArrival = useRef(intent === 'add-time');
+  useEffect(() => {
+    if (!addTimeArrival.current || !booking || booking.id !== id) return;
+    addTimeArrival.current = false;
+    if (canAddTime(booking)) setAddTimeVisible(true);
+    else Alert.alert('Cannot add time', 'This booking can no longer take more time. Its current status is shown on this page.');
   }, [booking, id]);
 
   // Auto-dismiss the post-checkout confirmation banner after 4 seconds.
@@ -558,12 +602,17 @@ function BookingForViewer() {
     }
   };
 
-  if (loading) return <TravelLoadingState label="Loading booking…" />;
-  if (loadGate) return <RabGateRefusalState refusal={loadGate} onRetry={load} />;
-  if (error || !booking) return <View style={{flex:1}}>
-    {offline && <OfflineMeetingCard bookingId={id}/>}
-    <TravelErrorState title="Couldn't load booking" sub={error ?? undefined} onRetry={()=>void load()} />
-  </View>;
+  if (loading || loadGate || error || !booking) return (
+    <View style={styles.page}>
+      <BuddyPageHeader title="Booking" />
+      {loading ? <TravelLoadingState label="Loading booking…" />
+        : loadGate ? <RabGateRefusalState refusal={loadGate} onRetry={load} />
+        : <View style={{ paddingTop: space.lg }}>
+          {offline && <OfflineMeetingCard bookingId={id}/>}
+          <TravelErrorState title="Couldn't load booking" sub={error ?? undefined} onRetry={()=>void load()} />
+        </View>}
+    </View>
+  );
 
   const party = bookingParty(booking, userId), payer = booking.viewerIsTraveler ?? party === 'traveler';
   const isActive = booking.status === 'in_progress';
@@ -576,20 +625,13 @@ function BookingForViewer() {
 
   return (
     <View style={styles.page}>
-      {/* Header */}
-      <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}>
-          <ArrowLeft size={20} color={color.ink} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Booking</Text>
-        <StatusBadge status={booking.status} />
-      </View>
+      <BuddyPageHeader title="Booking"><StatusBadge status={booking.status} /></BuddyPageHeader>
 
       {confirmBannerVisible && (
         <View style={styles.confirmBanner}>
           <CheckCircle size={16} color={color.success} />
           <Text style={styles.confirmBannerText}>Booking request sent.</Text>
-          <Pressable onPress={() => setConfirmBannerVisible(false)} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={() => setConfirmBannerVisible(false)} hitSlop={8}>
             <X size={14} color={color.success} />
           </Pressable>
         </View>
@@ -597,20 +639,21 @@ function BookingForViewer() {
 
       <StaleNote show={stale === 'old'} onRetry={() => void load()} />
 
-      <ScrollView
+      <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         contentContainerStyle={{ paddingBottom: plainInset }}
         showsVerticalScrollIndicator={false}
         onScrollBeginDrag={() => { if (confirmBannerVisible) setConfirmBannerVisible(false); }}
       >
         {/* Buddy profile summary */}
-        <BuddySummaryRow buddyId={booking.buddyId} city={booking.city} />
+        <BuddySummaryRow buddyId={booking.buddyId} city={booking.city} asBuddy={party === 'buddy'} />
 
         {/* Date / duration / group grid */}
         <View style={styles.infoGrid}>
           <View style={styles.infoCell}>
             <Calendar size={16} color={color.deep} />
             <Text style={styles.infoCellLabel}>Date</Text>
-            <Text style={styles.infoCellVal}>{booking.bookingDate}</Text>
+            <Text style={styles.infoCellVal}>{formatISODay(booking.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</Text>
+            <Text style={styles.infoCellSub}>{booking.startTime ? `Starts ${showClock(booking.startTime, 'numeric')}` : 'No start time'}</Text>
           </View>
           <View style={styles.infoCellDivider} />
           <View style={styles.infoCell}>
@@ -628,22 +671,22 @@ function BookingForViewer() {
 
         {/* Category */}
         <View style={{ paddingHorizontal: space.lg, marginTop: space.md }}>
-          <Stamp label={booking.category} tone="deep" rotate={0} />
+          <Stamp label={buddyServiceName(booking.category)} tone="deep" rotate={0} />
         </View>
 
         {!!booking.quoteVersion&&['scheduled','confirmed'].includes(booking.status)&&<ApproachPanel key={booking.id} booking={booking}/>}
         {/* Meetup plan: map placeholder + route steps */}
-        <MeetupBlock city={booking.city} meetingPlace={booking.meetingPlace} />
+        <MeetupBlock city={booking.city} meetingPlace={booking.meetingPlace} asBuddy={party === 'buddy'} over={OVER.has(booking.status)} agreed={!['pending', 'requested', 'declined', 'expired'].includes(booking.status)} />
         {booking.quoteVersion ? (
           <View style={{ paddingHorizontal: space.lg }}>
             {booking.status === 'requested' && <Text>{booking.quoteRetired ? 'Offer changed. Review a fresh offer to continue.' : booking.buddyAccepted ? 'Buddy accepted this offer' : 'Waiting for Buddy acceptance'}</Text>}
-            <Text>{booking.bookingDate} · {booking.startTime} {booking.timeZone} · {booking.groupSize} travelers · USD {booking.totalUsd.toFixed(2)}</Text>
+            <Text>{formatISODay(booking.bookingDate, 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })} · {booking.startTime ? showClock(booking.startTime, 'numeric') : ''}{booking.timeZone ? ` ${zoneWords(booking.timeZone)}` : ''} · {booking.groupSize} {booking.groupSize === 1 ? 'traveler' : 'travelers'} · USD {booking.totalUsd.toFixed(2)}</Text>
             {booking.settlementTerms && <View>
               <Text>Tip for the Buddy on this booking · USD {(booking.settlementTerms.tipMinor/100).toFixed(2)}</Text>
               {booking.settlementTerms.milestones.map(m=><Text key={m.id}>{m.label} · USD {(m.amountMinor/100).toFixed(2)}</Text>)}
             </View>}
-            {booking.startsAt && <Text>{new Date(booking.startsAt).toUTCString()}</Text>}
-            {booking.status === 'requested' && booking.quoteExpiresAt && <Text>Offer expires {new Date(booking.quoteExpiresAt).toLocaleString()}</Text>}
+            {booking.startsAt && <Text>On this phone's clock: {dayTime(booking.startsAt)}</Text>}
+            {booking.status === 'requested' && booking.quoteExpiresAt && <Text>Offer expires {dayTime(booking.quoteExpiresAt)}</Text>}
             {booking.status === 'requested' && booking.viewerIsTraveler && booking.buddyAccepted && !booking.quoteRetired && planManagedBooking!==booking.id && (
               <Pressable accessibilityRole="button" disabled={confirmingOffer} style={styles.actionBtn}
                 onPress={async () => {
@@ -672,7 +715,7 @@ function BookingForViewer() {
         )}
 
         {!!booking.quoteVersion && !booking.quoteRetired && ['scheduled','confirmed','in_progress'].includes(booking.status) && <View style={{padding:16}}>
-          <Pressable accessibilityRole="button" onPress={()=>void load(true)}><Text>Save as my offline meeting card</Text></Pressable>
+          <SmallButton label="Save as my offline meeting card" onPress={()=>void load(true)}/>
           <Text>{cardNotice || 'Stores the latest selected meeting on this device for up to 24 hours.'}</Text>
         </View>}
         {['confirmed','scheduled','in_progress'].includes(booking.status) &&
@@ -687,7 +730,7 @@ function BookingForViewer() {
             <View style={{ flex: 1 }}>
               <Text style={styles.cashTitle}>Cash balance reminder</Text>
               <Text style={styles.cashSub}>
-                ${cashBalance.toFixed(2)} is due in cash to your Buddy at the end of the meetup. Keep exact change if possible.
+                ${cashBalance.toFixed(2)} is due in cash to {party === 'buddy' ? 'you from your traveller at the end of the meetup.' : 'your Buddy at the end of the meetup. Keep exact change if possible.'}
               </Text>
             </View>
           </View>
@@ -737,7 +780,7 @@ function BookingForViewer() {
                         if (res.ok) {
                           Alert.alert('Report submitted', 'Our safety team will review this booking.');
                         } else if (noReply(res)) {
-                          Alert.alert('No reply yet', 'Portava did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm.');
+                          Alert.alert('No reply yet', 'Rumazi did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm.');
                         } else {
                           Alert.alert('Error', 'Could not submit report. Please try again.');
                         }
@@ -777,7 +820,7 @@ function BookingForViewer() {
             </Pressable>
           )}
 
-          {!booking.quoteVersion && (isActive || booking.status === 'scheduled') && (
+          {canAddTime(booking) && (
             <Pressable
               style={({ pressed }) => [styles.actionBtn, (pressed || !!stale) && { opacity: layout.pressedOpacity }]}
               disabled={!!stale} accessibilityState={{ disabled: !!stale }}
@@ -789,7 +832,7 @@ function BookingForViewer() {
           )}
 
           {/* Message button — the backend only allows thread creation for the statuses in
-              THREAD_ELIGIBLE_STATUSES (mirrors the server's threadAllowedStatuses list).
+              THREAD_ELIGIBLE_STATUSES (mirrors the server's THREAD_ALLOWED_STATUSES list).
               Statuses outside that set never reach the API to avoid dead-end error alerts. */}
           {THREAD_ELIGIBLE_STATUSES.includes(booking.status) ? (
             <Pressable
@@ -813,13 +856,13 @@ function BookingForViewer() {
               }}
             >
               <MessageCircle size={16} color={color.ink} />
-              <Text style={styles.actionBtnText}>Message your Buddy</Text>
+              <Text style={styles.actionBtnText}>{party === 'buddy' ? 'Message your traveller' : 'Message your Buddy'}</Text>
             </Pressable>
           ) : booking.status === 'requested' ? (
             // Thread is created server-side only after Buddy accepts — show a clear pending state.
             <View style={[styles.actionBtn, styles.actionBtnPending]}>
               <MessageCircle size={16} color={color.mute} />
-              <Text style={styles.actionBtnTextMuted}>Chat available after Buddy accepts</Text>
+              <Text style={styles.actionBtnTextMuted}>{party === 'buddy' ? 'Chat available after you accept' : 'Chat available after Buddy accepts'}</Text>
             </View>
           ) : null}
 
@@ -832,21 +875,21 @@ function BookingForViewer() {
             <ServiceReceiptPanel key={booking.id} bookingId={booking.id}/>}
           {isCompleted && (
             <>
-              <Pressable
+              {party !== 'buddy' && <Pressable
                 style={({ pressed }) => [styles.actionBtn, (pressed || rebooked.locked) && { opacity: layout.pressedOpacity }]}
                 disabled={rebooked.locked} accessibilityState={{ disabled: rebooked.locked }}
                 onPress={() => setRebookVisible(true)}
               >
                 <Calendar size={16} color={color.deep} />
                 <Text style={styles.actionBtnText}>Book again</Text>
-              </Pressable>
+              </Pressable>}
               <SentCheckNotice check={rebooked} what="booking request" onOpen={(sentId) => router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: sentId } })} />
               <Pressable
                 style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
                 onPress={async () => {
                   const res = await optInStayConnected(id as string);
-                  if (res.ok) Alert.alert('Stay Connected opted in', 'You\'ve opted to keep the chat open. If your Buddy also opts in, the thread will stay active.');
-                  else if (noReply(res)) Alert.alert('No reply yet', 'Portava did not answer, so this may or may not have been saved. You can press it again: it is only saved once.');
+                  if (res.ok) Alert.alert('Stay Connected opted in', 'You\'ve opted to keep the chat open. If ' + (party === 'buddy' ? 'your traveller' : 'your Buddy') + ' also opts in, the thread will stay active.');
+                  else if (noReply(res)) Alert.alert('No reply yet', 'Rumazi did not answer, so this may or may not have been saved. You can press it again: it is only saved once.');
                   else Alert.alert(...changeNotice(res, 'Error', 'Could not opt in'));
                 }}
               >
@@ -856,7 +899,7 @@ function BookingForViewer() {
             </>
           )}
 
-          {(isActive || booking.status === 'no_show_pending') && (
+          {isActive && (
             <Pressable
               style={({ pressed }) => [styles.actionBtn, pressed && { opacity: layout.pressedOpacity }]}
               onPress={() => setDisputeVisible(true)}
@@ -881,7 +924,7 @@ function BookingForViewer() {
             </Pressable>
           )}
         </View>
-      </ScrollView>
+      </FormScrollView>
 
       <AddTimeModal
         visible={addTimeVisible}
@@ -899,6 +942,7 @@ function BookingForViewer() {
 
       <DisputeModal
         visible={disputeVisible}
+        party={party}
         submitting={disputeSubmitting}
         onClose={() => setDisputeVisible(false)}
         onConfirm={(reason) => void disputeOnce(() => handleDispute(reason))}
@@ -936,6 +980,10 @@ function BookingForViewer() {
             Alert.alert(
               isBookingUnavailable(res.error) ? 'Not available yet' : 'Could not rebook',
               bookingErrorCopy(res.error),
+              needsAnotherPlace(res.error) ? [
+                { text: 'Not now', style: 'cancel' },
+                { text: 'New request', onPress: () => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: booking.buddyId } }) },
+              ] : undefined,
             );
           } else if (res.data?.bookingId) {
             const newId = res.data.bookingId;
@@ -954,13 +1002,6 @@ function BookingForViewer() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.lg, paddingBottom: space.md,
-    backgroundColor: color.paper, borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { ...t.heading, color: color.ink, flex: 1 },
   infoGrid: {
     flexDirection: 'row', backgroundColor: color.paperRaised,
     borderBottomWidth: 1, borderBottomColor: color.haze,
@@ -969,6 +1010,7 @@ const styles = StyleSheet.create({
   infoCellDivider: { width: 1, backgroundColor: color.haze },
   infoCellLabel: { ...t.small, color: color.mute },
   infoCellVal: { ...t.bodyStrong, color: color.ink },
+  infoCellSub: { ...t.small, color: color.ink },
   cashBanner: {
     flexDirection: 'row', alignItems: 'flex-start', gap: space.sm,
     backgroundColor: '#FFF8ED', borderRadius: radius.md, padding: space.md,
@@ -1023,15 +1065,15 @@ const buddy = StyleSheet.create({
 });
 
 const map = StyleSheet.create({
-  comingSoon: {
+  place: {
     flexDirection: 'row', alignItems: 'flex-start', gap: space.md,
     backgroundColor: color.paperRaised, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze,
     padding: space.md,
   },
-  comingSoonLabel: { ...t.bodyStrong, color: color.ink },
-  comingSoonCity: { ...t.small, color: color.deep, marginTop: 2 },
-  comingSoonHint: { ...t.small, color: color.mute, marginTop: 4, lineHeight: 16 },
+  placeLabel: { ...t.bodyStrong, color: color.ink },
+  placeName: { ...t.small, color: color.deep, marginTop: 2 },
+  placeHint: { ...t.small, color: color.mute, marginTop: 4, lineHeight: 16 },
 });
 
 const route = StyleSheet.create({

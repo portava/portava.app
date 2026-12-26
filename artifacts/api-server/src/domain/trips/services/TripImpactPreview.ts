@@ -17,7 +17,7 @@
  * whatever the reservation carries, and "unknown" is returned as null with
  * the reason, never as zero.
  */
-import { detectPlanOverlaps, type TemporalConflict } from "../invariants/TripFreedomEngine.js"; import { isValidTimezone, localHour } from "../../../services/airport/AirportTime.js";
+import type { TemporalConflict } from "../invariants/TripFreedomEngine.js"; import { overlapsToTell } from "../policies/layoverInPlan.js"; import { isValidTimezone, localHour } from "../../../services/airport/AirportTime.js";
 
 export const CHANGE_KINDS = ["move_plan", "cancel_plan", "remove_plan", "add_plan", "move_commitment"] as const;
 export type ChangeKind = (typeof CHANGE_KINDS)[number];
@@ -39,7 +39,7 @@ export interface StatePlan {
   participantIds: string[];
   /** ALL_CREW | OPTIONAL | SUBGROUP | SOLO (2770 plan_scope). */
   planScope: string | null;
-  crewVisible?: boolean;
+  crewVisible?: boolean; /** Of a layover only (policies/layoverInPlan.ts, layoversAmong): true, the reader's own; false, one that is never in the way of the reader's plans. */ layover?: boolean; /** Of a layover only: whose time it takes. participantIds is what the reader is told, and of somebody else's layover that is what they are told of every private plan. Never sent. */ takesTimeOf?: string[];
   /** True when the plan is confirmed (§9.4 "changes a confirmed plan"). */
   confirmed: boolean;
 }
@@ -152,13 +152,13 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
   const affectedTransport = target ? state.transport.filter((t) => t.servesId === target.id || overlaps(ms(t.plannedDepartureAt), ms(t.plannedArrivalAt), tS === null ? null : tS - 3 * 3_600_000, tE ?? tS)) : commitment ? state.transport.filter((t) => t.servesId === commitment.id) : [];
   const affectedParticipants = [...new Set([...(target?.participantIds ?? commitment?.participantIds ?? []), ...affectedReservations.flatMap((r) => r.participantIds)])];
 
-  // commitment conflicts: the new slot against the other plans that day and the commitments' approach windows
+  // commitment conflicts: the new slot against the other plans that day, a layover of the reader's that it meets on any day, and the commitments' approach windows
   const conflicts: TemporalConflict[] = [];
   if ((change.kind === "move_plan" || change.kind === "add_plan") && change.startsAt) {
     const nS = ms(change.startsAt); const nE = ms(change.endsAt) ?? (nS !== null ? nS + ((tE ?? tS ?? 0) - (tS ?? 0) || 60 * 60_000) : null);
     const day = change.startsAt.slice(0, 10);
-    const others = state.plans.filter((p) => p.id !== change.targetId && p.dayDate === day && p.status !== "cancelled").map((p) => ({ id: p.id, dayDate: p.dayDate, startsAt: p.startsAt, endsAt: p.endsAt }));
-    conflicts.push(...detectPlanOverlaps([...others, { id: change.targetId ?? "proposed", dayDate: day, startsAt: change.startsAt, endsAt: nE !== null ? new Date(nE).toISOString() : null }] as any));
+    const others = state.plans.filter((p) => p.id !== change.targetId && (p.dayDate === day || (p.layover === true && overlaps(nS, nE, ms(p.startsAt), ms(p.endsAt)))) && p.status !== "cancelled").map((p) => ({ id: p.id, dayDate: p.dayDate, startsAt: p.startsAt, endsAt: p.endsAt }));
+    conflicts.push(...overlapsToTell([...others, { id: change.targetId ?? "proposed", dayDate: day, startsAt: change.startsAt, endsAt: nE !== null ? new Date(nE).toISOString() : null }], new Map(state.plans.flatMap((p) => (p.layover === undefined ? [] : [[p.id, p.layover] as const])))));
     for (const c of state.commitments) {
       const need = ms(c.requiredArrivalAt) ?? ms(c.startsAt);
       if (need !== null && nS !== null && nE !== null && nS < need && nE > need - 30 * 60_000) {
@@ -199,8 +199,10 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
   };
 
   const safety: string[] = [];
+  const lateAtNight = change.kind === "move_plan" && isLateAtNight(change.startsAt, state.timezone);
   for (const id of affectedParticipants) if (state.safeReturnActiveFor.includes(id)) safety.push(`${id} has an active Safe Return session; a changed return time must reach it`);
-  if (change.kind === "move_plan" && isLateAtNight(change.startsAt, state.timezone)) safety.push("the new slot is late at night; return logistics change");
+  const openReturns = safety.length;
+  if (lateAtNight) safety.push("the new slot is late at night; return logistics change");
 
   const affectsOthers = affectedParticipants.some((id) => id !== change.proposedBy);
   const sharedMutation = (target?.planScope ?? "ALL_CREW").toUpperCase() !== "SOLO" && affectsOthers;
@@ -208,18 +210,28 @@ export function previewImpact(change: ProposedChange, state: ImpactState, now: n
     sharedMutation, affectsOthers,
     suggestedDecisionRule: (!sharedMutation ? "anyone" : bookingsAtRisk.length > 0 ? "unanimous" : changesConfirmedPlan ? "majority" : "host") as ImpactPreview["governance"]["suggestedDecisionRule"],
   };
-  const summaryOf = (safetyCount: number) => [
-    `${change.kind.replace("_", " ")}${target ? ` "${target.title ?? target.id}"` : commitment ? ` ${commitment.type} ${commitment.id}` : ""}`,
-    changesConfirmedPlan ? "changes a confirmed plan" : null,
-    `${affectedReservations.length} reservation(s), ${affectedTransport.length} transport segment(s), ${affectedParticipants.length} participant(s)`,
-    conflicts.length > 0 ? `${conflicts.length} commitment conflict(s)` : "no commitment conflict",
-    bookingsAtRisk.length > 0 ? `${bookingsAtRisk.length} booking(s) at risk — confirmation required` : null, more,
-    safetyCount > 0 ? `${safetyCount} safety implication(s)` : null,
-  ].filter(Boolean).join("; ");
+  // Read by the person who asks, by the crew that votes (a proposal keeps it) and by Compass: sentences, no ids and no codes.
+  const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+  const touched = [
+    affectedReservations.length > 0 ? count(affectedReservations.length, "booking") : null,
+    affectedTransport.length > 0 ? count(affectedTransport.length, "ride") : null,
+    affectedParticipants.length > 0 ? count(affectedParticipants.length, "person", "people") : null,
+  ].filter(Boolean);
+  const does = { move_plan: "moves", cancel_plan: "cancels", remove_plan: "removes", add_plan: "adds", move_commitment: "moves" }[change.kind];
+  const named = target?.title ?? change.title;
+  const summaryOf = (returns: number) => [
+    `This ${does} ${named ? `"${named}"` : change.kind === "move_commitment" ? "a fixed time" : "a plan"}`,
+    changesConfirmedPlan ? "The plan is already confirmed" : null,
+    touched.length > 0 ? `It affects ${touched.length > 1 ? `${touched.slice(0, -1).join(", ")} and ${touched.at(-1)}` : touched[0]}` : null,
+    conflicts.length > 0 ? `It clashes with ${count(conflicts.length, "fixed time")}` : "It clashes with nothing that is fixed",
+    bookingsAtRisk.length > 0 ? `${count(bookingsAtRisk.length, "booking")} would be at risk, so check ${bookingsAtRisk.length === 1 ? "it" : "them"} first` : null, more ? `Careful: ${more}` : null,
+    returns > 0 ? `${count(returns, "person", "people")} on it ${returns === 1 ? "has" : "have"} an open Safe Return, so tell them about the change` : null,
+    lateAtNight ? "The new time is late at night, so check how everybody gets back" : null,
+  ].filter((line): line is string => !!line).map((line) => (/[.!?]$/.test(line) ? line : `${line}.`)).join(" ");
   const onlyReader = affectedParticipants.filter((id) => state.safeReturnKnownOnlyTo?.includes(id)).length;
   return {
     change, changesConfirmedPlan, affectedReservations, affectedTransport, affectedParticipants, commitmentConflicts: conflicts,
-    cancellationCosts, safetyImplications: safety, bookingSideEffects: sideEffects, governance, summary: summaryOf(safety.length), crewSummary: summaryOf(safety.length - onlyReader),
+    cancellationCosts, safetyImplications: safety, bookingSideEffects: sideEffects, governance, summary: summaryOf(openReturns), crewSummary: summaryOf(openReturns - onlyReader),
   };
 }
 

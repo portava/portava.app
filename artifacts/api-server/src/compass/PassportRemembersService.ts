@@ -211,7 +211,7 @@ export function mapDerivedRow(r: Record<string, unknown>): RememberItem | null {
     detail: undefined,
     isInferred,
     inferredNote: isInferred
-      ? `Portava inferred this from your activity${obs > 0 ? ` (${obs} observation${obs === 1 ? "" : "s"})` : ""}. It is a guess, not something you told us.`
+      ? `Rumazi inferred this from your activity${obs > 0 ? ` (${obs} observation${obs === 1 ? "" : "s"})` : ""}. It is a guess, not something you told us.`
       : undefined,
     visibility: String(r.visibility ?? "private"),
     source: {
@@ -232,7 +232,7 @@ export function mapDerivedRow(r: Record<string, unknown>): RememberItem | null {
         supported: true,
         endpoint: CORRECT_ENDPOINT,
         note: isInferred
-          ? "Tell Portava the right value; the inferred one stops showing and will not be re-derived."
+          ? "Tell Rumazi the right value; the inferred one stops showing and will not be re-derived."
           : "Record that this is wrong; it stops showing and will not be re-derived.",
       },
       forget: { supported: true, endpoint: FORGET_ENDPOINT, behavior: "suppress_no_regen" },
@@ -312,18 +312,18 @@ export async function buildPreferences(
   userId: string, failures?: RememberReadFailures,
 ): Promise<RememberItem[]> {
   let interests: string[] = [];
-  let styles: string[] = [];
+  let styles: string[] = [], chosen: CompassChoices = DEFAULT_CHOICES;
   try {
     const { data, error } = await client
       .from("compass_user_preferences")
-      .select("interests, travel_styles")
+      .select("interests, " + CHOICE_COLUMNS)
       .eq("user_id", userId)
       .maybeSingle(); if (error) throw error;
-    const c = (data ?? {}) as Record<string, unknown>;
+    const c = (data ?? {}) as unknown as Record<string, unknown>;
     interests = arr(c.interests);
-    styles = arr(c.travel_styles);
+    chosen = parseCompassChoices(c);
   } catch (err) { failures?.set("preferences", readErr(err)); /* fall through to profile fallback */ }
-  if (interests.length === 0 && styles.length === 0) {
+  {
     try {
       const { data, error } = await client
         .from("profiles")
@@ -331,9 +331,9 @@ export async function buildPreferences(
         .eq("id", userId)
         .maybeSingle(); if (error) throw error;
       const c = (data ?? {}) as Record<string, unknown>;
-      interests = arr(c.interests);
-      styles = arr(c.travel_styles);
-    } catch (err) { failures?.set("preferences", readErr(err)); }
+      if (interests.length === 0 && chosen.travelStyles.length === 0) interests = arr(c.interests);
+      styles = arr(c.travel_styles); // the profile's and the chosen ones together, as the ranking and the page have them
+    } catch (err) { failures?.set("preferences", readErr(err)); } styles = arr(travelStylesInUse(styles, chosen));
   }
   const items: RememberItem[] = [];
   for (const v of interests) {
@@ -694,9 +694,9 @@ function isoOrUndefined(v: unknown): string | undefined {
 }
 
 const GROUP_DESCRIPTIONS: Record<RememberGroup, string> = {
-  derived_memory: "Memory Portava derived from what you've done — places you visited, saved, and people you know. Inferred items are clearly marked.",
-  profile: "Facts you gave Portava about yourself.",
-  preferences: "Interests and travel styles you told Portava.",
+  derived_memory: "Memory Rumazi derived from what you've done — places you visited, saved, and people you know. Inferred items are clearly marked.",
+  profile: "Facts you gave Rumazi about yourself.",
+  preferences: "Interests and travel styles you told Rumazi.",
   saved_content: "Things you saved or created — places, Memories, Postcards, stamps, and trips.",
   saved_compass_memory: "Memories you explicitly asked Compass to remember.",
   shared_moment: "Shared Moments you joined. Shown here only because you accepted them.",
@@ -709,7 +709,7 @@ const GROUP_ORDER: RememberGroup[] = [
 ];
 
 const GROUP_LABELS: Record<RememberGroup, string> = {
-  derived_memory: "What Portava figured out",
+  derived_memory: "What Rumazi figured out",
   profile: "About you",
   preferences: "Your interests",
   saved_content: "Saved & created",
@@ -789,7 +789,7 @@ export async function buildRememberSurface(
       "This view is private to you and is never shown on your public Passport.",
       "Raw location trails, trust/safety signals, and sensitive inferences are never shown here.",
       "Forget removes an item from this view; for things you created it never deletes the original.",
-      ...(unavailable.size > 0 ? ["Some of what Portava remembers could not be loaded right now. Those sections are marked unavailable — they are not empty."] : []),
+      ...(unavailable.size > 0 ? ["Some of what Rumazi remembers could not be loaded right now. Those sections are marked unavailable — they are not empty."] : []),
     ],
     unavailable: GROUP_ORDER.filter((g) => unavailable.has(g)),
   };
@@ -812,3 +812,6 @@ export function readErr(err: unknown): string {
   const message = e && typeof e.message === "string" ? e.message : String(err);
   return code ? `${code}: ${message}` : message;
 }
+
+// Declared below so that no cited line above moves; ESM hoists imports.
+import { CHOICE_COLUMNS, DEFAULT_CHOICES, parseCompassChoices, travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js";

@@ -150,7 +150,7 @@ describe('intel observability dashboards', () => {
     const banner = screen.getByTestId('intel-observability-error');
     expect(banner.props.accessibilityRole).toBe('alert');
     expect(banner.props.accessibilityLiveRegion).toBe('assertive');
-    expect(screen.getByText('HTTP 500')).toBeTruthy();
+    expect(screen.getByText('Failed to load intel observability')).toBeTruthy();
     expect(screen.queryByTestId('intel-metric-servableLiveSnapshots')).toBeNull();
   });
 

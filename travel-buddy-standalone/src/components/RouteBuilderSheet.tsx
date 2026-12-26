@@ -6,11 +6,12 @@
  * set start/end points with GlobalPlacePicker, pick a route style,
  * and tap "Generate route".
  */
+import { codeWords } from '../lib/codeWords.ts';
 import React, { useState, useCallback } from 'react';
 import {
   View, Text, Modal, ScrollView, Pressable, TextInput,
   StyleSheet, ActivityIndicator, AccessibilityInfo, Platform,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { X, Route, Trash2, MapPin, ChevronRight, Plus } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, icon } from '../theme/tokens.ts';
@@ -18,7 +19,7 @@ import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { createRoutePlan, isStopNotInPlan, type CandidateStopInput, type RouteStyle, type FullRoutePlan } from '../services/routePlan.ts';
 import { showAlert } from '../lib/showAlert.ts';
 import { fetchTripPlan } from '../features/trips/planning/tripPlan.ts';
-import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx';
+import { GlobalPlacePicker } from './selectors/GlobalPlacePicker.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 import type { Place } from '../lib/location/placeTypes.ts';
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -213,10 +214,10 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
     const validStops = stops.filter((s) => s.lat != null && s.lng != null);
     const skipped    = stops.length - validStops.length;
     if (skipped > 0) {
-      showAlert('Missing locations', `${skipped} stop(s) are missing coordinates and will be skipped.`);
+      showAlert('Missing locations', `${skipped === 1 ? 'One stop has' : `${skipped} stops have`} no place on the map and will be left out.`);
     }
     if (validStops.length < 2) {
-      showAlert('Not enough stops', 'At least 2 stops must have coordinates to create a route.');
+      showAlert('Not enough stops', 'At least 2 stops need a place on the map to create a route.');
       return;
     }
 
@@ -255,11 +256,11 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
       }
     } catch (e: unknown) {
       if (isStopNotInPlan(e)) {
-        showAlert('Route not created', (e as Error).message);
+        showAlert('Route not created', errorCopy(e, 'A stop is no longer in the plan. Check the stops and try again.'));
         void dropStopsNotInPlan();
         return;
       }
-      showAlert('Error', e instanceof Error ? e.message : 'Failed to create route. Please try again.');
+      showAlert('Error', errorCopy(e, 'Failed to create route. Please try again.', UNCONFIRMED_CHANGE));
     } finally {
       setGenerating(false);
     }
@@ -267,7 +268,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
 
   return (
     <>
-      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
         <KeyboardSafeScrollView offset={insets.top} style={styles.root}>
           <View style={styles.header}>
             <View style={styles.headerLeft}>
@@ -323,7 +324,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
             ) : null}
 
             <Text style={styles.sectionLabel}>Route style</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.styleRow}>
+            <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.styleRow}>
               {STYLE_OPTIONS.map((opt) => (
                 <Pressable
                   key={opt.value} accessibilityRole="radio" accessibilityLabel={opt.label} accessibilityState={{ checked: routeStyle === opt.value }}
@@ -359,7 +360,7 @@ export function RouteBuilderSheet({ visible, onClose, onRouteCreated, initialSto
                 </View>
                 <View style={styles.stopInfo}>
                   <Text style={styles.stopTitle} numberOfLines={1}>{stop.title}</Text>
-                  {stop.category ? <Text style={styles.stopCategory}>{stop.category}</Text> : null}
+                  {stop.category ? <Text style={styles.stopCategory}>{codeWords(stop.category)}</Text> : null}
                 </View>
                 <View style={styles.stopActions}>
                   <Pressable
@@ -468,7 +469,7 @@ const styles = StyleSheet.create({
   nameInput: {
     backgroundColor: color.paperRaised, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze, padding: space.md,
-    ...t.body, color: color.ink, fontSize: 14,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, fontSize: 14,
   },
   pinRow: {
     flexDirection: 'row', alignItems: 'center', gap: space.sm,

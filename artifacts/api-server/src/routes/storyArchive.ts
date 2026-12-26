@@ -69,6 +69,7 @@
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
+import { resolveAccountRestriction } from "../lib/accountStateGate.js";
 import { getServiceClient } from "../lib/supabase.js";
 import {
   resolveStoryRetentionConfig,
@@ -396,6 +397,19 @@ router.post("/stories/:id/repost", asyncHandler(async (req, res) => {
   const state = String((story as any).state);
   if (state !== "expired" && state !== "saved") {
     sendError(res, "invalid_payload", `A story in state '${state}' cannot be reposted.`);
+    return;
+  }
+
+  // While an account is closed to others, nobody but its owner would see the
+  // story, and its 24 hours would run out unseen. So it is not posted at all.
+  const account = await resolveAccountRestriction(sc, user.id);
+  if (account.state !== "ok") {
+    req.log.error({ reason: account.reason, storyId: id }, "storyArchive: account unreadable — story NOT reposted");
+    sendError(res, "degraded_unavailable", "Could not check your account. Please try again.");
+    return;
+  }
+  if (account.accountStatus !== "active" || account.restriction.kind !== "none") {
+    sendError(res, "forbidden", "Your account is not active, so this story cannot be posted again.");
     return;
   }
 

@@ -180,8 +180,8 @@ function makeFakeClient(store: FakeStore = {}) {
         update: (patch: any) => ({
           eq: (_col: string, id: string) => {
             updates.push({ table, patch, id });
-            const done: any = Object.assign(Promise.resolve({ data: null, error: null }), { eq: () => done, select: () => done }); // further conditions; the race itself is test/db/postPlacePrivacy
-            return done;
+            const written: any = Promise.resolve({ data: [{ id }], error: null });
+            return Object.assign(written, { eq: () => written, select: () => written });
           },
         }),
         insert: (row: any) => {

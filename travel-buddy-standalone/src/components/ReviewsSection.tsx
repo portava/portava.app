@@ -35,7 +35,7 @@ import {
   type ReviewEntityType,
 } from '../services/reviews.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { VerifiedBadge } from './trust/VerifiedBadge.tsx'; // census-trust TV-2c
+import { VerifiedBadge } from './trust/VerifiedBadge.tsx'; /* census-trust TV-2c */ import { ReviewPhotos } from './ReviewPhotos.tsx';
 
 // ── Star display ──────────────────────────────────────────────────────────────
 
@@ -45,9 +45,9 @@ function Stars({ rating, size = 14 }: { rating: number; size?: number }) {
       {[1, 2, 3, 4, 5].map((star) => (
         <Text
           key={star}
-          style={{ fontSize: size, color: star <= Math.round(rating) ? '#F59E0B' : '#E8E5DE' }}
+          style={{ fontSize: size, color: star <= Math.round(rating) ? '#F59E0B' : '#6B6862' }}
         >
-          ★
+          {star <= Math.round(rating) ? '★' : '☆'}
         </Text>
       ))}
     </View>
@@ -91,7 +91,7 @@ function ReviewCard({ review, currentUserId, onReport }: {
         )}
         {review.body ? (
           <Text style={s.reviewBody} numberOfLines={4}>{review.body}</Text>
-        ) : null}
+        ) : null}<ReviewPhotos photos={review.photos} />
         {review.tags && review.tags.length > 0 && (
           <View style={s.tagRow}>
             {review.tags.slice(0, 4).map((tag) => (

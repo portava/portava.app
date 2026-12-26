@@ -84,7 +84,7 @@ export function WallHeader({
   return (
     <View style={s.container}>
       <View style={s.topRow}>
-        <Text style={s.brand}>Portava</Text>
+        <Text style={s.brand}>Rumazi</Text>
         {city ? (
           <View style={s.cityChip}>
             <MapPin size={icon.s14} color={color.deep} />
@@ -238,7 +238,7 @@ const s = StyleSheet.create({
   // Neutralise SmartInput's default bordered/padded input chrome so the steer
   // pill (steerBar) stays the single visible frame.
   steerInput: {
-    ...t.body,
+    ...t.body, lineHeight: undefined, minHeight: 44,
     color: color.ink,
     backgroundColor: 'transparent',
     borderWidth: 0,

@@ -80,6 +80,7 @@ const SCHEDULERS: Pair[] = [
   // Already generation-guarded before this file; held to the same rule.
   { file: "lib/media/mediaProcessingWorker.ts", load: () => m(import("../lib/media/mediaProcessingWorker.js"), "startMediaProcessingWorker", "stopMediaProcessingWorker") },
   { file: "lib/media/pendingUploadSweepScheduler.ts", load: () => m(import("../lib/media/pendingUploadSweepScheduler.js"), "startPendingUploadSweepScheduler", "stopPendingUploadSweepScheduler") },
+  { file: "lib/voiceUploadSweep.ts", load: () => m(import("../lib/voiceUploadSweep.js"), "startVoiceUploadSweep", "stopVoiceUploadSweep") },
   { file: "services/memoryProjections/outboxDrainRunner.ts", load: () => m(import("../services/memoryProjections/outboxDrainRunner.js"), "startMemoryOutboxScheduler", "stopMemoryOutboxScheduler") },
 ];
 

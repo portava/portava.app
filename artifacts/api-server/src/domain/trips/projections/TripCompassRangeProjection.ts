@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { liveEnvelope, type TripProjectionEnvelope } from "../contracts/TripProjectionEnvelope.js";
 import { PLAN_ITEM_PRIVACY_COLUMNS, withholdDecidedPlanItems, type PlanItemAccess } from "../policies/privateAnchorAccess.js";
 import { isTripPlanPrivacyScope, type TripPlanPrivacyScope } from "../policies/tripPlanPrivacy.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withoutOthersLayovers } from "./TripCompassDayCountProjection.js"; import { LAYOVER_PLAN_SOURCE } from "../policies/layoverInPlan.js";
 
 export const COMPASS_RANGE_PLAN_ITEM_CAP = 20;
 const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -82,17 +82,17 @@ export async function buildTripCompassRangeProjection(
   if (!CANONICAL_UUID.test(viewerId) || tripIds.length === 0 || selectedIds.size !== tripIds.length
     || !tripIds.every((tripId) => CANONICAL_UUID.test(tripId))) return unavailable;
   try {
-    const versions = await readVersions(sc, tripIds);
-    const { data, error } = await sc.from("trip_plan_items")
-      .select("id, trip_id, title, day_date, removed_at, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
+    const versions = await readVersions(sc, tripIds); const data = await withoutOthersLayovers(viewerId, COMPASS_RANGE_PLAN_ITEM_CAP, async (again): Promise<RangeRow[] | null> => {
+    const plans = sc.from("trip_plan_items")
+      .select("id, trip_id, title, day_date, removed_at, source_type, creator_id, location_is_private, privacy_scope" satisfies `${string}, ${typeof PLAN_ITEM_PRIVACY_COLUMNS}`)
       .in("trip_id", [...tripIds])
       .gte("day_date", range.startDate)
       .lte("day_date", range.endDate)
       .is("removed_at", null)
-      .limit(COMPASS_RANGE_PLAN_ITEM_CAP);
-    if (error || !Array.isArray(data)
-      || !data.every((row: unknown): row is RangeRow => isRangeRow(row, selectedIds, range.startDate, range.endDate))
-      || data.length > COMPASS_RANGE_PLAN_ITEM_CAP || new Set(data.map((row) => row.id)).size !== data.length) return unavailable;
+      .limit(COMPASS_RANGE_PLAN_ITEM_CAP); const { data: rows, error } = await (again ? plans.or(`source_type.neq.${LAYOVER_PLAN_SOURCE},creator_id.eq.${viewerId}`) : plans);
+    if (error || !Array.isArray(rows)
+      || !rows.every((row: unknown): row is RangeRow => isRangeRow(row, selectedIds, range.startDate, range.endDate))
+      || rows.length > COMPASS_RANGE_PLAN_ITEM_CAP || new Set(rows.map((row) => row.id)).size !== rows.length) return null; return rows; }); if (!data) return unavailable; // census-trips TR425: somebody else's layover is nothing that this person has planned
     const accessByTrip = new Map<string, PlanItemAccess>();
     for (const tripId of tripIds) accessByTrip.set(tripId, await planItemAccessFor(sc, tripId, viewerId));
     const items: TripCompassRangeItem[] = [];

@@ -356,13 +356,18 @@ describe("a Safe Return only the caller knows of never reaches what the crew rea
       assert.equal(made.status, 200, JSON.stringify(made.body));
       const stored = calls.filter((c) => c.type === "CREATE_PROPOSAL").map((c) => ({ payload: c.payload, key: c.idempotency_key }));
       assert.ok(stored.length >= 1);
+      for (const { payload } of stored) { // what the crew reads before voting: a sentence, not the engine's own words
+        const { rationale, impact_summary: impactSummary } = (payload as any).payload_json;
+        assert.match(rationale, /^[A-Z][^§_]+\.$/); assert.match(impactSummary, /^This (cancels|adds|moves) "/);
+        assert.doesNotMatch(rationale + impactSummary, /§|\(s\)|score|[A-Z]+_[A-Z]+|the caller/);
+      }
       return { stored, told: seen.body.diff.entries.find((e: any) => e.planId === "walk").impact.summary as string };
     }
     const none = await propose("absent"), own = await propose(OWN), shared = await propose(SHARED);
-    assert.doesNotMatch(none.told, /safety implication/);
-    assert.match(own.told, /1 safety implication/, "one's own is told to oneself");
+    assert.doesNotMatch(none.told, /Safe Return/);
+    assert.match(own.told, /1 person on it has an open Safe Return/, "one's own is told to oneself");
     assert.deepEqual(own.stored, none.stored);
-    assert.match(JSON.stringify(shared.stored), /1 safety implication/, "a shared one is the crew's to know");
+    assert.match(JSON.stringify(shared.stored), /1 person on it has an open Safe Return/, "a shared one is the crew's to know");
   });
 
   it("replan: the caller sees the booking that a change puts at risk; the stored proposal, which the whole crew reads, holds neither its name nor its deadline", async () => {
@@ -381,7 +386,7 @@ describe("a Safe Return only the caller knows of never reaches what the crew rea
     const none = await run("absent");
     assert.equal(none.simulation.feasibility, "FEASIBLE");
     assert.deepEqual(await run(OWN), none);
-    assert.match((await run(SHARED)).simulation.impact.summary, /1 safety implication/);
+    assert.match((await run(SHARED)).simulation.impact.summary, /1 person on it has an open Safe Return/);
   });
 
   it("Compass create_proposal: any field that names a Safe Return is refused, session or not, and nothing is sent", async () => {

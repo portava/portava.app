@@ -86,7 +86,8 @@ const bannedReadFails = (c: FakeReadContext) => (c.table === "event_roles" && c.
 const eventsReadFails = (c: FakeReadContext) => (c.table === "events" && c.eq("id") === EVENT ? ERR : null);
 const updates = (s: FakeClientSpec, t: string) => (s.updated?.[t] ?? []).length;
 const writes = (s: FakeClientSpec, t: string) => (s.inserted?.[t] ?? []).length;
-const pin = (body: string) => createHash("sha256").update(body.replace(/"sessionId":"[0-9a-f-]{36}"/g, '"sessionId":"S"')).digest("hex");
+// `timezone` came to every event later (its hour is said on the clock of its place): taken out, the body is still that of main.
+const pin = (body: string) => createHash("sha256").update(body.replace(/"timezone":(?:null|"[^"]*"),/g, "").replace(/"sessionId":"[0-9a-f-]{36}"/g, '"sessionId":"S"')).digest("hex");
 
 describe("census-trust §30: events viewer gates fail closed on a failed read", () => {
   let url = ""; let server: http.Server;

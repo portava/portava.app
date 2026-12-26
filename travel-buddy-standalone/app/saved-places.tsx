@@ -8,7 +8,7 @@ import { ErrorState } from '../src/components/ui/ErrorState';
 import { SaveToCollectionSheet } from '../src/components/SaveToCollectionSheet';
 import { savedPlacePath } from '../src/lib/savedPlaceDestination.ts';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
-import { loadSavedPlaces, fileSavedPlace, type SavedPlaceSummary } from '../src/services/savedPlaces';
+import { afterRemoval, canRemoveSavedPlace, fileSavedPlace, loadSavedPlaces, removeSavedPlace, type SavedPlaceSummary } from '../src/services/savedPlaces';
 import { color, space, type as t } from '../src/theme/tokens';
 
 export default function SavedPlacesScreen() {
@@ -41,8 +41,15 @@ function SavedPlacesList() {
   const placeFiling = useMemo(() => selected ? {
     collectionIds: selected.collectionIds,
     fileInto: async (id: string) => (await fileSavedPlace(selected.placeId, id)).ok,
+    remove: async () => (await removeSavedPlace(selected)).ok,
   } : undefined, [selected]);
   const close = useCallback(() => setSelected(null), []);
+  const removed = (place: SavedPlaceSummary) => {
+    // A list that was asked for before the removal still holds the place.
+    generation.current++; setRefreshing(false);
+    setResult(previous => previous && {...previous, places:afterRemoval(previous.places, place)});
+    close();
+  };
   const notice = result?.state === 'offline' ? 'Could not connect. Showing places saved on this device.'
     : result?.state === 'unavailable' && result.places.length ? 'Saved places could not be refreshed. Showing places saved on this device.'
     : result && result.state !== 'ready' ? 'Some saved places could not be loaded.' : null;
@@ -55,12 +62,14 @@ function SavedPlacesList() {
         ListEmptyComponent={result.state === 'ready' ? <EmptyState icon={Bookmark} title="No saved places yet" description="Bookmark a place on Discovery or the map to find it here." /> : null}
         renderItem={({item}) => {
           const path = savedPlacePath(item.placeId, item.savedPlaceKind, item);
+          const trips = item.listIds.filter(id => id !== 'global').length;
           return <View style={s.row}>
           <Pressable style={s.place} accessibilityRole="button" accessibilityLabel={`Open ${item.title}`}
             disabled={!path} onPress={() => { if (path) router.push(path as never); }}>
             <MapPin color={color.deep} size={20} />
             <View style={s.label}><Text style={s.title}>{item.title}</Text>
               {[item.city,item.country].filter(Boolean).length > 0 && <Text style={s.detail}>{[item.city,item.country].filter(Boolean).join(', ')}</Text>}
+              {trips > 0 && <Text style={s.detail}>{trips === 1 ? 'Saved to 1 trip' : `Saved to ${trips} trips`}</Text>}
               {item.pending && <Text style={s.detail}>Waiting to sync</Text>}
             </View>
           </Pressable>
@@ -70,7 +79,8 @@ function SavedPlacesList() {
         </View>;
         }} />}
     {selected && placeFiling && <SaveToCollectionSheet key={selected.key} visible entityType="place" entityId={selected.placeId}
-      isSaved savedPlace={placeFiling} onClose={close} onSaved={() => { close(); void reload(); }} />}
+      isSaved savedPlace={placeFiling} onClose={close} onSaved={() => { close(); void reload(); }}
+      onUnsaved={canRemoveSavedPlace(selected) ? () => removed(selected) : undefined} />}
   </View>;
 }
 

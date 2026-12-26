@@ -11,6 +11,7 @@
  * Style: uses MapTiler Streets when EXPO_PUBLIC_MAPTILER_KEY is set,
  * otherwise falls back to the MapLibre demo tiles.
  */
+import { codeWords } from '../lib/codeWords.ts';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ScrollView } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -58,13 +59,13 @@ export interface SavedPlacesMapViewProps {
 // ── Pin component ─────────────────────────────────────────────────────────────
 
 interface PinProps {
-  selected: boolean;
+  selected: boolean; name: string;
   onPress: () => void;
 }
 
-function Pin({ selected, onPress }: PinProps) {
+function Pin({ selected, name, onPress }: PinProps) {
   return (
-    <Pressable onPress={onPress} hitSlop={8}>
+    <Pressable accessibilityRole="button" accessibilityLabel={name} accessibilityState={{ selected }} onPress={onPress} hitSlop={8}>
       <View style={[pin.wrap, selected && pin.wrapSelected]}>
         <MapPin size={14} color="#fff" />
       </View>
@@ -111,13 +112,13 @@ function CalloutCard({ place, onPlanRoute, onDismiss }: CalloutCardProps) {
         <View style={{ flex: 1 }}>
           <Text style={card.name} numberOfLines={1}>{place.name}</Text>
           {place.category ? (
-            <Text style={card.meta} numberOfLines={1}>{place.category}</Text>
+            <Text style={card.meta} numberOfLines={1}>{codeWords(place.category)}</Text>
           ) : null}
           {place.address ? (
             <Text style={card.address} numberOfLines={1}>{place.address}</Text>
           ) : null}
         </View>
-        <Pressable onPress={onDismiss} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onDismiss} hitSlop={8}>
           <X size={16} color={color.mute} />
         </Pressable>
       </View>
@@ -396,7 +397,7 @@ export function SavedPlacesMapView({ places, onPlanRoute, listId = 'global' }: S
             lngLat={[place.lng!, place.lat!]}
           >
             <Pin
-              selected={place.id === selectedId}
+              selected={place.id === selectedId} name={place.name}
               onPress={() => setSelectedId(place.id === selectedId ? null : place.id)}
             />
           </Marker>

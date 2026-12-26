@@ -867,7 +867,7 @@ describe("Events — listing excludes internal-only columns", () => {
   // leaks a new DB column into the response, the subset assertion fails.
   const EVENT_SUMMARY_KEYS = new Set([
     "id", "hostId", "hostName", "hostHandle", "hostAvatarUrl", "title", "description",
-    "locationName", "locationLat", "locationLng", "startsAt", "endsAt",
+    "locationName", "locationLat", "locationLng", "startsAt", "endsAt", "timezone",
     "coverUrl", "coverMediaType", "coverSource", "maxAttendees", "ageMin", "ageMax",
     "trustScoreMin", "verifiedOnly", "visibility", "state", "chatEnabled",
     "chatThreadId", "waitlistEnabled", "priceType", "priceUrl", "safetyNotes",
@@ -1234,6 +1234,7 @@ describe("Events — GET /api/events list coverage", () => {
           range:    () => errChain,
           limit:    () => errChain,
           ilike:    () => errChain,
+          or:       () => errChain,
           eq:       () => errChain,
           gte:      () => errChain,
           lte:      () => errChain,

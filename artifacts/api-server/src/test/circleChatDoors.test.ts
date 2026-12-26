@@ -501,6 +501,8 @@ describe("the list of the doors", () => {
     "routes/messaging.ts": ["telegraph_request_introduction in writeIntroduction"], // a conversation of two people
     "routes/telegraphForward.ts": ["telegraph_set_content_capability in PUT /threads/:threadId/messages/:messageId/content-capability"], // after canSeeMessage
     "routes/telegraphMemory.ts": ["telegraph_outcome_context in the file", "telegraph_record_outcome in the file"], // after circleSeatRefusal
+    // The steps of an account deletion: whether somebody else is still in a chat, and whether the change for it is installed. They show nobody anything.
+    "services/accountDeletion/approvedHolds.ts": ["account_table_doors_ready in account_table_doors_ready"], "services/accountDeletion/approvedRulings.ts": ["account_table_doors_ready in account_table_doors_ready", "account_table_rulings_ready in approvedRulingsReady", "apply_account_table_ruling in carryOut"],
     "services/telegraph/forwardAttachments.ts": ["telegraph_finish_media_forward in copyForwardAttachments", "telegraph_prepare_media_forward in copyForwardAttachments"], // after canSeeMessage and the send gate in routes/telegraphForward.ts
     "services/telegraph/sequenceState.ts": ["telegraph_ack_message in acknowledgeMessage"], // after memberGate or circleSeatRefusal in routes/telegraphLifecycle.ts
     "services/telegraph/unsend.ts": ["telegraph_unsend_message_before_seen in unsendBeforeSeen"], // after memberGate there, and the gate in server/telegraph/commandRoute.ts

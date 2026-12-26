@@ -12,7 +12,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CURRENCY_DIGITS, currencyDigits, formatMinorUnits } from '../currencyDigits.ts';
+import { CURRENCY_DIGITS, currencyDigits, dollarsText, formatMinorUnits } from '../currencyDigits.ts';
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '../../..');
 const PROVIDER = 'artifacts/api-server/src/services/payments/PaymentProvider.ts';
@@ -53,4 +53,8 @@ test('no code of the app asks Intl for the decimals of a currency', () => {
     }
   }
   assert.deepEqual(asking, [], 'use currencyDigits() of src/lib/currencyDigits.ts');
+});
+
+test('a price in dollars has either no cents or two of them', () => {
+  assert.deepEqual([35, 12.5, 0, 1250.75, 20.1 + 0.2].map(dollarsText), ['$35', '$12.50', '$0', '$1250.75', '$20.30']);
 });

@@ -51,6 +51,7 @@ const BOOKING = {
   id: 'bk-1', buddyId: 'bp', travelerId: 't', packageId: null, tripId: null, bookingDate: '2026-10-10', startTime: '10:00', durationH: 2,
   groupSize: 1, city: 'Testville', category: 'city', notes: null, totalUsd: 60, status: 'in_progress', cancelledAt: null, confirmedAt: null,
   completedAt: null, startedAt: '2026-10-10T10:00:00.000Z', travelerName: 'Tess', createdAt: '', updatedAt: '', routePlan: [], telegraphThreadId: null,
+  viewerIsTraveler: true, safeReturnCheckIn: false,
 };
 type Answer = [number, object];
 const LOST: Answer = [500, { error: 'report_not_stored', status: 'completed' }];
@@ -314,9 +315,9 @@ describe('the emergency phrase and "I feel unsafe" of the traveller', () => {
     expect(alerts().at(-1)![2].map((b) => b.text)).toContain('Call emergency services');
   });
 
-  it.each([[201, true], [500, false]])('Safe Return from the phrase is shown as on only when it was recorded (%i)', async (status, on) => {
+  it.each([[201, true], [500, false]])('Safe Return from the phrase is shown as on only when it was stored (%i)', async (status, on) => {
     await start('phrase', async () => reply(200, { prompt: 'Are you okay?', options: [{ id: 'safe_return', label: 'Start Safe Return' }] }));
-    global.fetch = (async () => reply(status, status === 201 ? { checkin: { id: 'c1' } } : { error: 'db_error' })) as never;
+    global.fetch = (async (_url: string, init?: RequestInit) => (/POST|PUT/.test(init?.method ?? '') ? reply(status, status === 201 ? { checkin: { id: 'c1' } } : { error: 'db_error' }) : reply(200, { booking: BOOKING }))) as never; // the page is read again after an error
     await act(async () => { fireEvent.press(screen.getByTestId('phrase-option-safe_return')); await jest.advanceTimersByTimeAsync(1); });
     expect(screen.getAllByRole('switch')[0]!.props.value).toBe(on);
   });
@@ -347,7 +348,7 @@ describe('an answer that comes after the login changed', () => {
         await render(<RentABuddyActive />);
         await pass(1);
         const answers: Array<(r: unknown) => void> = [];
-        global.fetch = ((url: string, init?: RequestInit) => (init?.method === 'POST' ? new Promise((resolve) => { answers.push(resolve); }) : (server as any)(url, init))) as never;
+        global.fetch = ((url: string, init?: RequestInit) => (['POST', 'PUT'].includes(init?.method ?? '') ? new Promise((resolve) => { answers.push(resolve); }) : (server as any)(url, init))) as never;
         await start();
         await pass(1);
         expect(answers).toHaveLength(1);
@@ -439,7 +440,7 @@ describe('the alert of the traveller, whatever the screen shows', () => {
     const other = (id: string, person: string) => ({ ...NAMES, bookingId: id, person, kind: 'near', status: 'scheduled', startTime: '13:00:00' });
     await start(async () => reply(500, {}), () => reply(200, { ok: true, about: posts.length === 1 ? { ...NAMES, certain: false, others: [other('bk-2', 'Eve'), other('bk-3', 'Flo')] } : { ...other('bk-3', 'Flo'), certain: true, others: [] } }));
     await press();
-    expect(alerts().at(-1)![1]).toMatch(/It names your session with Bo on .*, which is running now\. We are not sure that this is the right one\. It may also be about your booking with Eve .*; or your booking with Flo .* at 13:00, which nobody has started yet\. We cannot/);
+    expect(alerts().at(-1)![1]).toMatch(/It names your session with Bo on .*, which is running now\. We are not sure that this is the right one\. It may also be about your booking with Eve .*; or your booking with Flo .* at 1:00.PM, which nobody has started yet\. We cannot/);
     for (const [text, asked] of [['It is about another one', /names your booking with Eve/], ['Another one', /names your booking with Flo/]] as const) {
       await act(async () => { alerts().at(-1)![2].find((b) => b.text === text)!.onPress!(); });
       expect(alerts().at(-1)![1]).toMatch(asked);
@@ -481,7 +482,7 @@ describe('the alert of the traveller, whatever the screen shows', () => {
 
   const EVE = { ...NAMES, bookingId: 'bk-2', person: 'Eve', certain: undefined, others: undefined };
   it('what became of the alert is said again with the end of the session, whatever it was', async () => {
-    for (const [status, said] of [[200, /^Our safety team has your alert\. We could not make sure that it ended/], [500, /^Something went wrong at Portava, so your alert may or may not have arrived\. We could not/], [403, /^Our safety team did not get your alert\. We could not/]] as const) {
+    for (const [status, said] of [[200, /^Our safety team has your alert\. We could not make sure that it ended/], [500, /^Something went wrong at Rumazi, so your alert may or may not have arrived\. We could not/], [403, /^Our safety team did not get your alert\. We could not/]] as const) {
       await start(async () => reply(200, { booking: BOOKING }), (p) => (p.endsWith('end-early') ? reply(403, { error: 'forbidden' }) : reply(status, status === 200 ? { ok: true, about: NAMES } : { error: 'x' })));
       await press(); await pass(1);
       expect(alerts().at(-1)!.slice(0, 2)).toEqual(['The session may still be open', expect.stringMatching(said)]);
@@ -573,8 +574,8 @@ describe('the alert of the traveller, whatever the screen shows', () => {
   });
 
   it.each([
-    ['got no answer', () => Promise.reject(new Error('offline')), 'No reply yet', 'Portava did not answer'],
-    ['met an error of the server', async () => reply(500, { error: 'db_error' }), 'Safety check may not be recorded', 'Something went wrong at Portava'],
+    ['got no answer', () => Promise.reject(new Error('offline')), 'No reply yet', 'Rumazi did not answer'],
+    ['met an error of the server', async () => reply(500, { error: 'db_error' }), 'Safety check may not be recorded', 'Something went wrong at Rumazi'],
   ] as const)('a phrase that %s: an alert goes out as well, once, and only what is known is said', async (_, phrase, title, why) => {
     for (const [status, said] of [
       [200, /Our safety team has an alert too\. It names your session with Bo on .*, which is running now\. We cannot say when they will read it\. If you are in danger/],

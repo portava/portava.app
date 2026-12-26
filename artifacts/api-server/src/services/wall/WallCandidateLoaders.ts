@@ -48,7 +48,7 @@ import {
 } from "../media/MediaProjectionService.js";
 import { type MediaCandidateRow } from "../../lib/media/mediaProjection.js";
 import { areSharedMomentsEnabled } from "../../lib/places/sharedMoments.js";
-import { fetchBlockedSet } from "../../lib/blocks.js";
+import { fetchBlockedSet } from "../../lib/blocks.js"; import { onlySuggestable } from "../../lib/chosenVisibility.js";
 import { isWallRabEnabled } from "./wallRabGate.js";
 import { checkBookingKycGate, MARKET_DECIDED_LATER } from "../../lib/rentBuddyKycGate.js";
 // The ONE booking-creation gate (audit RAB-1/RAB-2). The RAB opportunity
@@ -1018,7 +1018,7 @@ export async function loadContextualOpportunityCandidates(
       logger.warn({ err: error }, "opportunity: buddy read rejected — no opportunities");
       return failedLoad();
     }
-    rows = (data as any[]) ?? [];
+    rows = await onlySuggestable(sc, viewer.viewerId, (data as any[]) ?? [], (one) => ({ type: "buddy", personId: one?.user_id }));
   } catch (err) {
     logger.warn({ err }, "opportunity: buddy read failed — no opportunities");
     return failedLoad();

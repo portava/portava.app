@@ -21,9 +21,9 @@
  *
  * Run: node --import tsx/esm --test src/test/accountDeletionLayover.test.ts
  */
-import { describe, it } from "node:test";
+import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
 import assert from "node:assert/strict";
-import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
 import { executeAccountDeletion, LAYOVER_AUDIT_RETENTION_DAYS } from "../services/accountDeletion/AccountDeletionService.js";
 
 const USER_ID = "33333333-3333-4333-8333-333333333333";
@@ -75,7 +75,7 @@ function makeStub(opts: { fail?: Record<string, Record<string, any>> } = {}) {
     _authDeleted: authDeleted,
     from: (t: string) => builder(t),
     rpc: async (fn: string, args: Record<string, unknown>) => authorize(fn, args) ?? ({ data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null }),
-    storage: { from: () => ({ remove: async () => ({ data: [], error: null }) }) },
+    storage: withFolders({ from: () => ({ remove: async () => ({ data: [], error: null }) }) }),
     auth: { admin: { deleteUser: async (id: string) => { authDeleted.push(id); return { data: {}, error: null }; } } },
   };
 }

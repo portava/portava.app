@@ -353,6 +353,7 @@ it('opens a current message at its grouped list position and never jumps to a de
     await fireEvent.press(view.getByTestId('telegraph-open-content-drawer'));
     await fireEvent.press(await view.findByText('Open '+id));
     expect(view.queryByTestId('telegraph-content-drawer')).toBeNull();
+    await act(async () => { jest.advanceTimersByTime(400); }); // the chat moves once the sheet is away
   };
   await open('second');
   expect(scroll).toHaveBeenCalledWith(expect.objectContaining({index:2,viewPosition:0.5}));
@@ -365,6 +366,7 @@ it('opens a current message at its grouped list position and never jumps to a de
   await fireEvent(view.getByTestId('telegraph-drawer-search-input'), 'submitEditing');
   await fireEvent.press(await view.findByText('First result'));
   expect(view.queryByTestId('telegraph-content-drawer')).toBeNull();
+  await act(async () => { jest.advanceTimersByTime(400); });
   expect(scroll).toHaveBeenLastCalledWith(expect.objectContaining({index:1,viewPosition:0.5}));
 });
 

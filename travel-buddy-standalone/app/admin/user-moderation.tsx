@@ -29,7 +29,7 @@ import { useSession } from '../../src/context/SessionContext';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
-import { ReasonPromptModal } from '../../src/components/ReasonPromptModal';
+import { ReasonPromptModal } from '../../src/components/ReasonPromptModal'; import { staffErrorCopy } from '../../src/lib/errorCopy.ts';
 import {
   lookupUser,
   fetchUserSummary,
@@ -46,7 +46,7 @@ import {
   readModerationReportHandoff,
   type ModerationReportHandoff,
   type UserSummary,
-} from '../../src/services/adminUsers';
+} from '../../src/services/adminUsers'; import { BAN_OFFENCES } from '../../src/services/adminReturningAccounts';
 
 const STATUS_COLORS: Record<string, string> = {
   active:     '#10B981',
@@ -90,13 +90,13 @@ const ACTIONS: ActionDef[] = [
   { slug: 'hide-posts', label: 'Hide all posts', destructive: true, requireReason: true, promptMessage: 'Why are this user\u2019s posts being hidden?' },
 ];
 
-function runAction(slug: ActionSlug, userId: string, reason: string, current: () => boolean, reportId?: string, deactivationId: string | null = null) {
+function runAction(slug: ActionSlug, userId: string, reason: string, current: () => boolean, reportId?: string, deactivationId: string | null = null, offence?: string) {
   const r = reason || null;
   switch (slug) {
     case 'warn':                return warnUser(userId, r, reportId, current);
     case 'restrict':             return restrictUser(userId, reason, reportId, current);
     case 'suspend':              return suspendUser(userId, reason, undefined, reportId, current);
-    case 'ban':                  return banUser(userId, reason, reportId, current);
+    case 'ban':                  return banUser(userId, reason, reportId, current, offence);
     case 'restore':              return restoreUser(userId, r, current);
     case 'reactivate-profile':   return reactivateUserProfile(userId, reason, deactivationId, current);
     case 'restrict-bio':         return restrictBio(userId, reason, current);
@@ -155,10 +155,10 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
       if (res.ok) {
         setSummary(res.data);
       } else {
-        setSearchError(res.error);
+        setSearchError(staffErrorCopy(res.error, 'The account could not be loaded.'));
       }
     } catch (error) {
-      if (current() && revision === revisionRef.current) setSearchError(error instanceof Error ? error.message : 'Could not load user summary');
+      if (current() && revision === revisionRef.current) setSearchError(staffErrorCopy(error, 'Could not load user summary'));
     } finally {
       if (current() && revision === revisionRef.current) setLoadingSummary(false);
     }
@@ -192,12 +192,12 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
       const isEmail = trimmed.includes('@');
       const res = await lookupUser(isEmail ? { email: trimmed } : { handle: trimmed });
       if (!current() || revision !== revisionRef.current) return;
-      if (!res.ok) { setSearchError(res.error); return; }
+      if (!res.ok) { setSearchError(staffErrorCopy(res.error, 'The account could not be looked up. Please try again.')); return; }
       const id = res.data.profile.id;
       setUserId(id);
       await loadSummary(id, revision);
     } catch (error) {
-      if (current() && revision === revisionRef.current) setSearchError(error instanceof Error ? error.message : 'Could not look up user');
+      if (current() && revision === revisionRef.current) setSearchError(staffErrorCopy(error, 'Could not look up user'));
     } finally {
       if (current() && revision === revisionRef.current) setSearching(false);
     }
@@ -226,7 +226,7 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
     }
   };
 
-  const onSubmitAction = async (reason: string) => {
+  const onSubmitAction = async (reason: string, offence?: string) => {
     const def = pendingAction;
     if (!current() || !def || def.revision !== revisionRef.current || actioningRef.current) return;
     const revision = ++revisionRef.current;
@@ -239,7 +239,7 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
       setSearchError('The change could not be confirmed. Reload the account and check its history before trying again.');
     };
     try {
-      const res = await runAction(def.slug, def.userId, reason, active, def.reportId, def.deactivationId);
+      const res = await runAction(def.slug, def.userId, reason, active, def.reportId, def.deactivationId, offence);
       if (!current() || revision !== revisionRef.current) return;
       if (!res.ok) {
         if (res.denied) {
@@ -250,7 +250,7 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
           Alert.alert('Restriction lifted, sign-in still locked', 'Review the account and retry Restore to unlock sign-in.');
           await loadSummary(def.userId, revision);
         } else if (res.uncertain) checkHistory();
-        else Alert.alert(`${def.label} failed`, res.error);
+        else Alert.alert(`${def.label} failed`, staffErrorCopy(res.error, 'The change was not made.'));
       } else {
         if ((def.slug === 'suspend' || def.slug === 'ban')
           && (!('sessionLock' in res.data) || res.data.sessionLock !== 'locked')) {
@@ -299,7 +299,7 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={s.body}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body}>
         {reportId ? (
           <View style={s.section}>
             <Text style={s.sectionTitle} testID="moderation-report-link">Report {reportId} is linked to this action.</Text>
@@ -344,7 +344,7 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
             <View style={s.section}>
               <Text style={s.sectionTitle}>Moderation actions</Text>
               <View style={s.actionsWrap}>
-                {ACTIONS.filter(def => def.slug !== 'reactivate-profile' || (profile?.account_status === 'deactivated' && summary?.accountStates.every(state => state.state !== 'deactivated' || Boolean(state.id)))).filter((def) => !reportId || REPORT_ACTIONS.includes(def.slug)).map((def) => (
+                {ACTIONS.filter(def => def.slug !== 'reactivate-profile' || (profile?.account_status === 'deactivated' && summary?.accountStates.every(state => state.state !== 'deactivated' || Boolean(state.id)))).filter((def) => !reportId || REPORT_ACTIONS.includes(def.slug)).filter((def) => !(summary.ownAccount && def.slug === 'restore')).map((def) => (
                   <Pressable
                     key={def.slug}
                     style={[s.actionChip, def.destructive && s.actionChipDestructive]}
@@ -423,6 +423,8 @@ function UserModerationForm({ operator, initialHandoff, invalidHandoff }: { oper
         confirmLabel={pendingAction?.label ?? 'Confirm'}
         requireValue={pendingAction?.requireReason ?? true}
         destructive={pendingAction?.destructive ?? false}
+        choices={pendingAction?.slug === 'ban' ? BAN_OFFENCES : undefined}
+        choicesLabel="What is the ban for?"
         onCancel={() => { if (pendingAction) cancelPending(pendingAction.revision); }}
         onSubmit={onSubmitAction}
       />

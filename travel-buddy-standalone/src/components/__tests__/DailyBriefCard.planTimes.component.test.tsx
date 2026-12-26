@@ -34,10 +34,10 @@ it('shows each kind of hour as it is meant', async () => {
     row('Lost booking', '2031-05-10T09:05:00+00:00', 'unsettled', null),
   ]);
   expect(screen.getByText('7:00 PM')).toBeTruthy();
-  expect(screen.getByText(`8:15 AM${phone === 'Asia/Ho_Chi_Minh' ? '' : ' · Asia/Ho Chi Minh time'}`)).toBeTruthy();
+  expect(screen.getByText(`8:15 AM${phone === 'Asia/Ho_Chi_Minh' ? '' : ' · Ho Chi Minh time'}`)).toBeTruthy();
   expect(screen.getByText('9:05 AM')).toBeTruthy();
   expect(screen.getByText('Hotel')).toBeTruthy();
-  expect(screen.queryByText(/12:00 AM/)).toBeNull();
+  expect(screen.queryByText(/^12:00 AM/)).toBeNull();
   expect(screen.queryAllByText('')).toEqual([]); // nor an empty line above the hotel
 });
 

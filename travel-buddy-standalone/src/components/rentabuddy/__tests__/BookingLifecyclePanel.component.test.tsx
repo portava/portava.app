@@ -11,7 +11,9 @@
  *       can accept it (respondToChangeRequest);
  *   L5  a failed read of the suggestions is an error with retry, never
  *       "No pending suggestions";
- *   L6  check-in posts the server's check-in type.
+ *   L6  check-in posts the server's check-in type;
+ *   L7  once the agreed time has come, either side can report that the other did not come;
+ *   L8  after such a report both sides can say what happened, and an account that did not arrive is not lost.
  *
  * Run: pnpm --dir travel-buddy-standalone test:component
  */
@@ -37,6 +39,8 @@ const mockCheckIn = jest.fn();
 const mockSuggest = jest.fn();
 const mockGetChanges = jest.fn();
 const mockRespond = jest.fn();
+const mockNoShow = jest.fn();
+const mockReport = jest.fn();
 jest.mock('../../../services/rentABuddy', () => ({
   ...jest.requireActual('../../../services/rentABuddy'),
   startBooking: (...a: unknown[]) => mockStart(...a),
@@ -46,6 +50,8 @@ jest.mock('../../../services/rentABuddy', () => ({
   suggestChanges: (...a: unknown[]) => mockSuggest(...a),
   getBookingChangeRequests: (...a: unknown[]) => mockGetChanges(...a),
   respondToChangeRequest: (...a: unknown[]) => mockRespond(...a),
+  reportNoShow: (...a: unknown[]) => mockNoShow(...a),
+  reportBooking: (...a: unknown[]) => mockReport(...a),
 }));
 
 import { BookingLifecyclePanel } from '../BookingLifecyclePanel.tsx';
@@ -72,7 +78,7 @@ function pressAlertButton(text: string) {
 
 beforeEach(() => {
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  [mockStart, mockComplete, mockConfirm, mockCheckIn, mockSuggest, mockGetChanges, mockRespond].forEach((m) => m.mockReset());
+  [mockStart, mockComplete, mockConfirm, mockCheckIn, mockSuggest, mockGetChanges, mockRespond, mockNoShow, mockReport].forEach((m) => m.mockReset());
   mockGetChanges.mockResolvedValue({ ok: true, data: { bookingStatus: 'scheduled', changeRequests: [] } });
 });
 
@@ -100,6 +106,7 @@ describe('BookingLifecyclePanel', () => {
     const { getByTestId, findByTestId } = await render(<BookingLifecyclePanel booking={booking('scheduled')} party="buddy" onChanged={onChanged} />);
     await fireEvent.press(getByTestId('lifecycle-start'));
     await act(async () => { pressAlertButton('Start session'); });
+    await fireEvent.press(await findByTestId('lifecycle-gate-details'));
     const gate = await findByTestId('lifecycle-gate-gate');
     expect(gate.props.children).toBe('rent_buddy_enabled');
     expect(getByTestId('lifecycle-gate-unblock').props.children).toMatch(/Admin → Feature flags/);
@@ -141,9 +148,23 @@ describe('BookingLifecyclePanel', () => {
     });
     mockRespond.mockResolvedValue({ ok: true, data: { ok: true, decision: 'accept', changeRequestId: 'cr-1' } });
     const { findByText, getByTestId } = await render(<BookingLifecyclePanel booking={booking('requested')} party="traveler" onChanged={jest.fn()} />);
-    expect(await findByText('Start time: 10:00 → 14:00')).toBeTruthy();
+    expect(await findByText(/^Start time: 10:00.AM → 2:00.PM$/)).toBeTruthy();
     await fireEvent.press(getByTestId('change-accept-cr-1'));
     await waitFor(() => expect(mockRespond).toHaveBeenCalledWith('bk-1', 'cr-1', 'accept'));
+  });
+
+  it('L4 traveller sees another meeting place in plain words and accepts it', async () => {
+    mockGetChanges.mockResolvedValue({ ok: true, data: { bookingStatus: 'requested', changeRequests: [{
+      id: 'cr-7', changeField: 'meeting_place', currentValue: { meeting_place: 'Rossio' }, proposedValue: { meeting_place: 'Café A Brasileira, Lisbon' },
+      reason: 'There is shade.', status: 'pending', requestedByMe: false, responseNote: null, respondedAt: null, createdAt: '',
+    }] } });
+    mockRespond.mockResolvedValue({ ok: true, data: { ok: true } });
+    const onChanged = jest.fn();
+    const { findByText, getByTestId } = await render(<BookingLifecyclePanel booking={booking('requested')} party="traveler" onChanged={onChanged} />);
+    expect(await findByText('Meeting place: Rossio → Café A Brasileira, Lisbon')).toBeTruthy();
+    await fireEvent.press(getByTestId('change-accept-cr-7'));
+    await waitFor(() => expect(mockRespond).toHaveBeenCalledWith('bk-1', 'cr-7', 'accept'));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 
   it('L4 the side that suggested only waits', async () => {
@@ -171,5 +192,55 @@ describe('BookingLifecyclePanel', () => {
     const { getByTestId } = await render(<BookingLifecyclePanel booking={booking('in_progress')} party="traveler" onChanged={jest.fn()} />);
     await fireEvent.press(getByTestId('lifecycle-checkin-arrival'));
     await waitFor(() => expect(mockCheckIn).toHaveBeenCalledWith('bk-1', 'arrival', 'Lisbon'));
+  });
+});
+
+describe('L7 the other side did not come', () => {
+  const past = { startsAt: new Date(Date.now() - 20 * 60_000).toISOString() }, ahead = { startsAt: new Date(Date.now() + 60 * 60_000).toISOString() };
+
+  it('is offered to both sides, only for an accepted booking whose time has come', async () => {
+    mockGetChanges.mockResolvedValue({ ok: true, data: { changeRequests: [] } });
+    for (const [status, party, times, words] of [
+      ['confirmed', 'traveler', past, 'My Buddy did not come'], ['scheduled', 'buddy', past, 'The traveller did not come'],
+      ['scheduled', 'traveler', ahead, null], ['requested', 'traveler', past, null], ['in_progress', 'traveler', past, null], ['completed', 'buddy', past, null],
+    ] as const) {
+      const view = await render(<BookingLifecyclePanel booking={{ ...booking(status), ...times }} party={party} onChanged={jest.fn()} />);
+      await act(async () => {});
+      expect([status, party, view.queryByTestId('lifecycle-no-show') !== null]).toEqual([status, party, words !== null]);
+      if (words) expect(view.getByText(words)).toBeTruthy();
+      await view.unmount();
+    }
+  });
+
+  it('is sent only after a second yes, and the booking is read again', async () => {
+    mockGetChanges.mockResolvedValue({ ok: true, data: { changeRequests: [] } });
+    mockNoShow.mockResolvedValue({ ok: true, data: { ok: true, disputeId: null } });
+    const onChanged = jest.fn();
+    const view = await render(<BookingLifecyclePanel booking={{ ...booking('scheduled'), ...past }} party="traveler" onChanged={onChanged} />);
+    await fireEvent.press(view.getByTestId('lifecycle-no-show'));
+    expect(mockNoShow).not.toHaveBeenCalled();
+    await act(async () => { pressAlertButton('Report'); });
+    expect(mockNoShow).toHaveBeenCalledWith('bk-1');
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect((Alert.alert as jest.Mock).mock.calls.at(-1)[0]).toBe('Report sent');
+  });
+});
+
+describe('L8 a no-show was reported', () => {
+  it('either side can say what happened; what was not sent stays written', async () => {
+    const view = await render(<BookingLifecyclePanel booking={booking('no_show_pending')} party="buddy" onChanged={jest.fn()} />);
+    expect(view.getByText(/Both sides have two hours to say what happened/)).toBeTruthy();
+    expect(view.queryByTestId('lifecycle-no-show')).toBeNull();
+    await fireEvent.press(view.getByText('Say what happened'));
+    await fireEvent.press(view.getByTestId('no-show-account-send'));
+    expect(mockReport).not.toHaveBeenCalled(); // nothing is written yet
+    await fireEvent.changeText(view.getByTestId('no-show-account'), ' I waited at the gate until 10:40. ');
+    mockReport.mockResolvedValueOnce({ ok: false, error: 'db_error' }).mockResolvedValueOnce({ ok: true, data: { ok: true } });
+    await fireEvent.press(view.getByTestId('no-show-account-send'));
+    expect(view.getByDisplayValue(' I waited at the gate until 10:40. ')).toBeTruthy();
+    await fireEvent.press(view.getByTestId('no-show-account-send'));
+    expect(mockReport.mock.calls).toEqual(Array(2).fill(['bk-1', { reason: 'no_show_account', details: 'I waited at the gate until 10:40.' }]));
+    expect((Alert.alert as jest.Mock).mock.calls.at(-1)[0]).toBe('Sent');
+    expect(view.queryByTestId('no-show-account')).toBeNull();
   });
 });

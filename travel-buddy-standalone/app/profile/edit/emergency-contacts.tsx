@@ -8,7 +8,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, Pressable,
   TextInput, Alert, ActivityIndicator, Modal,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
@@ -161,7 +161,7 @@ function EditModal({
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}><ClockRoom sheet />
       <KeyboardSafeScrollView offset={insets.top} style={{ backgroundColor: color.paper }}>
         <View style={styles.modalHeader}>
           <Pressable onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close">
@@ -476,7 +476,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.paperRaised,
     borderWidth: 1, borderColor: color.haze,
     borderRadius: radius.md, padding: space.md,
-    ...t.body, color: color.ink, fontSize: 15,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, fontSize: 15,
   },
   methodRow: { flexDirection: 'row', gap: space.sm },
   methodChip: {

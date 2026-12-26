@@ -15,7 +15,7 @@ import { FullscreenPhoto } from '../../../../components/ui/FullscreenPhoto.tsx';
  */
 
 import React from 'react';
-import { View, Text, Pressable, StyleSheet, useWindowDimensions, Alert } from 'react-native';
+import { View, Text, Pressable, StyleSheet, useWindowDimensions, Alert, type StyleProp, type TextStyle } from 'react-native';
 import { CachedImage } from '../../../../components/CachedImage.tsx'; import { avatarImageUri } from '../../../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
 import { router } from 'expo-router';
 import {
@@ -45,9 +45,9 @@ import { ShareSheet } from '../../../../components/ShareSheet.tsx';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../../../services/discoveryViewerScope.ts';
 import { useInputAccountEpoch } from '../../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 import { useWallActionOptions, type WallActionOptions } from '../WallActionContext.tsx';
-import { followUser } from '../../../../services/follows.ts';
+import { CONNECTED_INSTEAD, followUser } from '../../../../services/follows.ts';
 import { bumpSocialVersion } from '../../../../hooks/useSocialVersion.ts';
-import { openDirectThread } from '../../../../services/messaging.ts'; import { chatNotOpened } from '../../../../features/telegraph/sharing/chatNotOpened.ts';
+import { openDirectThread } from '../../../../services/messaging.ts'; import { chatNotOpened } from '../../../../features/telegraph/sharing/chatNotOpened.ts'; import { errorCopy } from '../../../../lib/errorCopy.ts';
 import type {
   DisplayMedia,
   PublicActorRef,
@@ -256,6 +256,7 @@ export async function runWallAction(action: WallAction, projection: WallProjecti
         if (!current()) return false;
         const res = await followUser(target);
         if (!current()) return false;
+        if (res.ok && res.data?.friendRequest) { bumpSocialVersion(); Alert.alert(...CONNECTED_INSTEAD[res.data.status ?? 'outgoing_pending']); return false; }
         if (!res.ok || res.data?.following !== true) throw new Error(res.message ?? 'Please try again.');
         bumpSocialVersion();
         trackFollowFromFeed(projection, projection.objectType === 'discovery');
@@ -270,7 +271,7 @@ export async function runWallAction(action: WallAction, projection: WallProjecti
       trackAction(projection, actionEventFor(action.type));
       return true;
     } catch (error) {
-      if (current()) Alert.alert(action.type === 'follow' ? 'Could not follow' : 'Could not open chat', error instanceof Error ? error.message : 'Please try again.');
+      if (current()) Alert.alert(action.type === 'follow' ? 'Could not follow' : 'Could not open chat', errorCopy(error, 'Please try again.'));
       return false;
     }
   }
@@ -371,6 +372,21 @@ export function WallImage({
     : <View style={frameStyle}>{image}</View>;
 }
 
+// ── Text of a post ────────────────────────────────────────────────────────────
+
+/** The words of a post, cut off after `lines`. A press opens the post: the rest of them, its comments and its stamps. */
+export function WallPostText({ projection, lines, style }: { projection: WallProjection; lines: number; style: StyleProp<TextStyle> }) {
+  const [opened, setOpened] = React.useState(false);
+  if (!projection.text) return null;
+  return <>
+    <Text style={style} numberOfLines={lines} accessibilityRole="button" accessibilityHint="Opens the post"
+      onPress={() => { trackAction(projection, 'tap'); setOpened(true); }}>
+      {projection.text}
+    </Text>
+    {opened && <PostTakeover postId={projection.canonicalObjectId} onClose={() => setOpened(false)} />}
+  </>;
+}
+
 // ── Actor byline ─────────────────────────────────────────────────────────────
 
 function initialsOf(name: string): string {
@@ -391,8 +407,15 @@ export function ActorByline({
 }) {
   'use no memo'; const name = actor?.displayName ?? 'Someone';
   const showExperience = !!experienceAt && experienceAt !== publishedAt;
+  // The person opens their profile. Still a heading, so that VoiceOver can go from post to post.
+  const handle = actor?.handle;
+  const meta = [handle ? `@${handle}` : null, `Posted ${formatRelative(publishedAt)}`].filter(Boolean).join(' · ');
+  const happened = showExperience ? `Happened ${formatRelative(experienceAt as string)}` : null;
   return (
-    <View style={s.byline} accessible accessibilityRole="header">
+    <Pressable style={s.byline} accessible accessibilityRole="header" disabled={!handle} testID="wall-byline"
+      accessibilityLabel={[name, actor?.isBuddy ? actor.buddyRole ?? 'Buddy' : null, meta, happened].filter(Boolean).join(', ')}
+      accessibilityHint={handle ? 'Opens this profile' : undefined}
+      onPress={handle ? () => router.push(`/u/${encodeURIComponent(handle)}` as never) : undefined}>
       <View style={s.avatar}>
         {avatarImageUri(actor?.avatarUrl) ? (
           <CachedImage source={{ uri: avatarImageUri(actor?.avatarUrl) ?? undefined }} style={s.avatarImg} />
@@ -412,12 +435,10 @@ export function ActorByline({
           )}
         </View>
         <Text style={s.meta} numberOfLines={1}>
-          {actor?.handle ? `@${actor.handle} · ` : ''}
-          {`Posted ${formatRelative(publishedAt)}`}
-          {showExperience ? `  ·  Happened ${formatRelative(experienceAt as string)}` : ''}
+          {meta}{happened ? `  ·  ${happened}` : ''}
         </Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -573,7 +594,7 @@ function SocialActionRowForObject({ projection, onDark, onOpenPost }: { projecti
       <Pressable style={s.action} onPress={share} accessibilityRole="button" accessibilityLabel="Share">
         <Share2 size={icon.s20} color={actionTint} />
       </Pressable>
-      <View style={{ flex: 1 }} />
+      <View style={{ flex: 1 }} /><HideCardMenu card={fromFeedback(projection.feedback)} style={s.hideMenu} tint={actionTint} />
       {postLike ? <SaveButton entityType="post" entityId={projection.canonicalObjectId} initialSaved={projection.viewerSaved === true} size={icon.s20} tint={onDark ? color.onInk : undefined} recordRankOutcome={false} onSavedChange={(saved) => {
         if (saved) { trackEngagement(projection, 'save'); trackAction(projection, 'save'); }
       }} /> : null}
@@ -621,11 +642,11 @@ export function NotInterestedControl({
   };
   return (
     <Pressable
-      style={s.notInterested}
+      style={[s.notInterested, projection.objectType === 'postcard' && s.notInterestedOnPicture]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel="Not interested"
-      hitSlop={8}
+      hitSlop={10}
       testID={`wall-not-interested-${projection.projectionId}`}
     >
       {/* §36 / WCAG 1.4.11: this icon is the ENTIRE visual of a control — there is
@@ -637,7 +658,8 @@ export function NotInterestedControl({
 }
 
 const s = StyleSheet.create({
-  byline: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  // The room at the right is for the "Not interested" control, which lies over the card.
+  byline: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingRight: space.xl },
   avatar: {
     width: avatar.s40,
     height: avatar.s40,
@@ -694,14 +716,14 @@ const s = StyleSheet.create({
     gap: space.lg,
     marginTop: space.md,
   },
-  action: { padding: space.xs },
+  action: { padding: space.xs }, hideMenu: { marginVertical: -8, marginHorizontal: -10 }, // 44 to tap in a row of 28
   notInterested: {
     position: 'absolute',
     top: space.sm,
-    right: space.sm,
+    right: space.lg + space.sm, // inside the card, which stands space.lg from the edge of the list
     padding: space.xs,
     zIndex: 2,
-  },
+  }, notInterestedOnPicture: { top: 20, right: 78, backgroundColor: color.paperRaised, borderRadius: radius.pill }, // a postcard starts with its picture: beside the button that opens it in full
   mediaFrame: {
     width: '100%',
     backgroundColor: color.haze,
@@ -714,7 +736,7 @@ const s = StyleSheet.create({
 
 // Imported at the TAIL so no cited line above moves; ESM hoists it.
 import { pickWallImageRef, wallImageTargetPx } from '../../services/wallImageVariant.ts';
-import { entityUrl } from '../../../../services/shareAdapters.ts';
+import { entityUrl } from '../../../../services/shareAdapters.ts'; import { HideCardMenu } from '../../../../components/compass/HideCardMenu.tsx'; import { fromFeedback } from '../../../../services/hiddenChoices.ts';
 
 // ── Share (spec §2 "share") — at the tail for the same reason ───────────────
 

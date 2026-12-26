@@ -11,7 +11,7 @@ import {
   View, Text, Pressable, FlatList, StyleSheet, ActivityIndicator, ScrollView, Alert,
 } from 'react-native';
 import { Avatar } from '../../src/components/ui/Avatar';
-import { CachedImage } from '../../src/components/CachedImage';
+import { CachedImage } from '../../src/components/CachedImage'; import { MemoryCover } from '../../src/components/ui/MemoryCover.tsx';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -30,7 +30,7 @@ import {
 import { RichText } from '../../src/components/RichText';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
+import { NavBarFiller } from '../../src/hooks/useNavBarCollapse'; import { errorCopy } from '../../src/lib/errorCopy'; import { eventDay } from '../../src/lib/eventDateTime';
 
 // ── Tab config ─────────────────────────────────────────────────────────────────
 
@@ -77,7 +77,7 @@ function PostRow({ item, position }: { item: FeedPostItem; position: number }) {
       accessible={false}
     >
       {item.mediaUrls.length > 0 && (
-        <CachedImage source={{ uri: item.mediaUrls[0] }} style={fr.postThumb} fallbackLabel="" />
+        <MemoryCover uri={item.mediaUrls[0]} style={fr.postThumb} small><CachedImage source={{ uri: item.mediaUrls[0] }} style={fr.postThumb} fallbackLabel="" /></MemoryCover>
       )}
       <View style={fr.postBody}>
         {item.author && (
@@ -134,11 +134,9 @@ function UserRow({ item }: { item: FeedUserItem }) {
 }
 
 function EventRow({ item }: { item: FeedEventItem }) {
-  const dateStr = item.startAt
-    ? new Date(item.startAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-    : null;
+  const dateStr = eventDay(item.startAt, item.timezone, { month: 'short', day: 'numeric' }) || null;
   return (
-    <View style={fr.row}>
+    <Pressable style={fr.row} accessibilityRole="button" onPress={() => router.push(`/event/${item.id}` as any)}>
       <View style={[fr.typeIcon, { backgroundColor: '#8B5CF6' + '18' }]}>
         <Calendar size={18} color="#8B5CF6" />
       </View>
@@ -150,13 +148,14 @@ function EventRow({ item }: { item: FeedEventItem }) {
           </Text>
         )}
       </View>
-    </View>
+    </Pressable>
   );
 }
 
 function PlaceRow({ item }: { item: FeedPlaceItem }) {
   return (
-    <View style={fr.row}>
+    // The id is Discovery's own, as in a mention of a place: see mentionNavigationRoute.
+    <Pressable style={fr.row} accessibilityRole="button" onPress={() => router.push(`/place/${item.id}?mention=1` as any)}>
       {item.imageUrl ? (
         <CachedImage source={{ uri: item.imageUrl }} style={fr.placeThumb} fallbackLabel="" />
       ) : (
@@ -172,7 +171,7 @@ function PlaceRow({ item }: { item: FeedPlaceItem }) {
           </Text>
         )}
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -346,7 +345,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
         // because the cursor comes from hashtag_usage.created_at, not the entity.
         setCursor(res.data.nextCursor ?? null);
       } else {
-        setFeedError(res.error ?? 'Failed to load feed');
+        setFeedError(errorCopy(res.error, 'Failed to load feed'));
       }
     },
     [target, locationState.place.city],
@@ -385,7 +384,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
     if (res.ok) {
       Alert.alert('Reported', 'Thank you — your report has been submitted.');
     } else {
-      Alert.alert('Failed', res.error ?? 'Could not submit report. Please try again.');
+      Alert.alert('Failed', errorCopy(res.error, 'Could not submit report. Please try again.'));
     }
   }
 
@@ -398,7 +397,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
     if (current !== visit.current) return;
     followPending.current = false;
     if (res.ok && res.data?.ok) setFollowing(res.data.following);
-    else Alert.alert('Could not update follow', res.error ?? 'Please try again.');
+    else Alert.alert('Could not update follow', errorCopy(res.error, 'Please try again.'));
     setFollowBusy(false);
   }
 
@@ -631,7 +630,7 @@ const s = StyleSheet.create({
   followBtnTextActive: { color: color.deep },
   reportBtn: { padding: 4 },
 
-  scopeScroll: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze },
+  scopeScroll: { flexGrow: 0, flexShrink: 0, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze },
   scopeRow: { paddingHorizontal: space.lg, paddingVertical: space.sm, gap: space.sm },
   scopePill: {
     paddingHorizontal: space.md, paddingVertical: 5,
@@ -641,7 +640,7 @@ const s = StyleSheet.create({
   scopePillText: { ...t.small, color: color.mute, fontWeight: '600' },
   scopePillTextActive: { color: color.signal },
 
-  tabScroll: { borderBottomWidth: 1.5, borderBottomColor: color.haze },
+  tabScroll: { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1.5, borderBottomColor: color.haze },
   tabRow: { paddingHorizontal: space.lg, gap: 0 },
   tab: { paddingHorizontal: space.md, paddingVertical: space.md },
   tabActive: { borderBottomWidth: 2, borderBottomColor: color.ink },

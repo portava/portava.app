@@ -190,13 +190,13 @@ function LayoverPlanEditor({
           </View>
           {canEdit && (
             <View style={styles.stopActions}>
-              <Pressable hitSlop={6} disabled={i === 0} onPress={() => handleMove(i, -1)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Move ${s.title} up`} hitSlop={6} disabled={i === 0} onPress={() => handleMove(i, -1)}>
                 <ArrowUp size={16} color={i === 0 ? color.haze : color.mute} />
               </Pressable>
-              <Pressable hitSlop={6} disabled={i === stops.length - 1} onPress={() => handleMove(i, 1)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Move ${s.title} down`} hitSlop={6} disabled={i === stops.length - 1} onPress={() => handleMove(i, 1)}>
                 <ArrowDown size={16} color={i === stops.length - 1 ? color.haze : color.mute} />
               </Pressable>
-              <Pressable hitSlop={6} onPress={() => handleDelete(s.id)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${s.title}`} hitSlop={6} onPress={() => handleDelete(s.id)}>
                 <Trash2 size={16} color={color.signalDim} />
               </Pressable>
             </View>
@@ -226,7 +226,7 @@ function LayoverPlanEditor({
         <View style={styles.form}>
           <View style={styles.formHead}>
             <Text style={styles.formTitle}>New stop</Text>
-            <Pressable hitSlop={8} onPress={() => updateDraft(() => setAdding(false))}><X size={16} color={color.mute} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} onPress={() => updateDraft(() => setAdding(false))}><X size={16} color={color.mute} /></Pressable>
           </View>
           <TextInput
             style={styles.input}
@@ -297,7 +297,7 @@ const styles = StyleSheet.create({
   form:      { backgroundColor: color.paper, borderRadius: radius.md, padding: space.md, gap: space.sm },
   formHead:  { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   formTitle: { ...t.bodyStrong, color: color.ink },
-  input:     { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.md, ...t.body, color: color.ink },
+  input:     { backgroundColor: color.paperRaised, borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.md, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   formLabel: { ...t.stamp, color: color.mute, marginTop: 4 },
   chipRow:   { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   chip:      { borderWidth: 1, borderColor: color.haze, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: color.paperRaised },

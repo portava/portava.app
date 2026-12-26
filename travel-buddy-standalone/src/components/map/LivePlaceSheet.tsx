@@ -22,7 +22,7 @@
  *
  * Dark-mode-first (§4).
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { HideCardMenu } from '../compass/HideCardMenu.tsx'; import { fromMapObject } from '../../services/hiddenChoices.ts'; import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   PanResponder,
@@ -61,7 +61,7 @@ import {
   type LivePlaceContext,
   type LivePlaceDetail,
   type LivePlaceViewModel,
-} from '../../features/map/place/livePlaceModel.ts';
+} from '../../features/map/place/livePlaceModel.ts'; import { mapPinShare } from '../../services/shareAdapters.ts';
 
 // ── §32 snap points ───────────────────────────────────────────────────────────
 
@@ -469,13 +469,13 @@ export function LivePlaceSheet({
    * the inversion the map screen's own dispatcher documents as forbidden.
    */
   const visibleActions = vm.actions.filter(
-    (action) =>
+    (action) => (action !== 'share' || mapPinShare(object.title, object.interaction?.detailRoute, object.payload) !== null) && // a pin without a page for others has nothing to send
       !(action === 'report' && object.interaction?.contributable === true && !contributionsEnabled),
   );
 
   const scrimOpacity = translateY.interpolate({
-    inputRange: [offsetFor('half'), offsetFor('full')],
-    outputRange: [0, 1],
+    inputRange: [offsetFor('full'), offsetFor('half')], // the range must rise: Full lies highest
+    outputRange: [1, 0],
     extrapolate: 'clamp',
   });
 
@@ -502,7 +502,7 @@ export function LivePlaceSheet({
 
         <Pressable style={s.closeBtn} onPress={handleClose} hitSlop={8} accessibilityLabel="Close">
           <X size={16} color={dark.textMute} />
-        </Pressable>
+        </Pressable><HideCardMenu card={fromMapObject(object)} label={`Hide or mute from ${vm.title}`} style={[s.closeBtn, s.hideBtn]} tint={dark.textMute} />
 
         <ScrollView
           style={s.scroll}
@@ -552,7 +552,7 @@ export function LivePlaceSheet({
                       onPress={() => onWhyPress(object)}
                       hitSlop={6}
                       accessibilityRole="button"
-                      accessibilityLabel="Why Portava says this"
+                      accessibilityLabel="Why Rumazi says this"
                     >
                       <HelpCircle size={12} color={dark.textMute} />
                       <Text style={s.whyText}>Why?</Text>
@@ -693,7 +693,7 @@ const s = StyleSheet.create({
   },
   dragRegion: { paddingTop: 8, paddingBottom: 6, alignItems: 'center' },
   handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: dark.hairline },
-  closeBtn: {
+  hideBtn: { right: 50 }, /* beside the close button */ closeBtn: {
     position: 'absolute',
     right: 12,
     top: 10,

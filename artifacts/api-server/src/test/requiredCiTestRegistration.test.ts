@@ -209,10 +209,10 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   // The 14 paid-change and settlement suites joined the original 10 database
   // suites. Three mixed and retired replacement suites also require PostgreSQL.
   // Twelve additional recovery suites must survive renames and merges.
-  // The Buddy booking chat suite (4405) joined on 2026-12-18.
+  // The Buddy booking chat suite (4405) joined on 2026-12-18, the checkout's Safe Return check-in on 2026-12-24.
   const databaseFiles = [...files].filter(file => file.startsWith("src/test/db/"));
   const raceFiles = [...files].filter(file => !file.startsWith("src/test/db/"));
-  assert.equal(databaseFiles.length, 94);
+  assert.equal(databaseFiles.length, 99);
   assert.ok(files.has("src/test/db/tripInviteAccess.db.test.ts"));
   assert.ok(files.has("src/test/db/tripInviteAccess.http.db.test.ts"));
   assert.ok(files.has("src/test/db/visualAcceptance.db.test.ts"));
@@ -220,6 +220,9 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   assert.ok(files.has("src/test/db/postcardCaptureUpload.db.test.ts"));
   assert.ok(files.has("src/test/db/postcardCanonicalLifecycle.db.test.ts"));
   assert.ok(files.has("src/test/db/eventManagerErasure.db.test.ts"));
+  assert.ok(files.has("src/test/db/accountDeletionGeneratedMedia.db.test.ts"));
+  assert.ok(files.has("src/test/db/accountDeletionLeftoverFiles.db.test.ts"));
+  assert.ok(files.has("src/test/db/accountDeletionWriteBlock.db.test.ts"));
   assert.ok(files.has("src/test/db/telegraphCardOnce.db.test.ts"));
   assert.ok(files.has("src/test/db/rollbackOrderGuards.db.test.ts"));
   assert.ok(files.has("src/test/db/postcardShellDraft.db.test.ts"));
@@ -258,6 +261,7 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   assert.ok(files.has("src/test/db/bookingRoamExpiryRehearsal.db.test.ts"));
   assert.ok(files.has("src/test/db/bookingBuddyReleaseRehearsal.db.test.ts"));
   assert.ok(files.has("src/test/db/trailPaymentCancellation.db.test.ts"));
+  assert.ok(files.has("src/test/db/trailCreditReturn.db.test.ts"));
   assert.ok(files.has("src/test/db/rabDisputeReconciliation.db.test.ts"));
   assert.ok(files.has("src/test/db/rabDisputedPayouts.db.test.ts"));
   assert.ok(files.has("src/test/db/rabFailedRefunds.db.test.ts"));

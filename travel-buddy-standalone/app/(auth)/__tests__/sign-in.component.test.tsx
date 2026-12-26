@@ -10,7 +10,7 @@
  */
 
 import React from 'react';
-import { AccessibilityInfo, Platform, StyleSheet } from 'react-native';
+import { AccessibilityInfo, DeviceEventEmitter, Platform, ScrollView, StyleSheet, TextInput } from 'react-native';
 import { act, render, screen, fireEvent } from '@testing-library/react-native';
 
 // ── Router ────────────────────────────────────────────────────────────────────
@@ -151,13 +151,13 @@ describe('SignIn screen — redesign smoke test', () => {
   it('renders PortavaLogoMark', async () => {
     await render(<SignIn />);
     // PortavaLogoMark renders as an SVG without a text label — verify sign-in screen mounts without crashing
-    expect(screen.getByText('PORTAV')).toBeTruthy();
+    expect(screen.getByLabelText('Rumazi')).toHaveTextContent('RUMAZI');
   });
 
-  it('renders PortavaWordmark ("PORTAV")', async () => {
+  it('renders the wordmark with the name of the app', async () => {
     await render(<SignIn />);
-    expect(screen.getByText('PORTAV')).toBeTruthy();
-    // The "A" is rendered as an SVG path (gradient glyph), not a text node — no text assertion needed.
+    expect(screen.getByLabelText('Rumazi')).toHaveTextContent('RUMAZI');
+    expect(screen.queryByText(/PORTAV/)).toBeNull();
   });
 
   it('renders "Continue with Apple" social button', async () => {
@@ -185,9 +185,9 @@ describe('SignIn screen — redesign smoke test', () => {
     expect(screen.getByLabelText('Sign In')).toBeTruthy();
   });
 
-  it('renders the New to Portava passport card', async () => {
+  it('renders the New to Rumazi passport card', async () => {
     await render(<SignIn />);
-    expect(screen.getByLabelText('Portava passport')).toBeTruthy();
+    expect(screen.getByLabelText('Rumazi passport')).toBeTruthy();
   });
 
   it('renders "Create your Passport" CTA', async () => {
@@ -604,6 +604,17 @@ describe('Accessible authentication feedback', () => {
     expect(screen.getByRole('alert').props.children).toBe('Invalid login credentials');
   });
 
+  it('asks for the email address, and says so when a username is typed', async () => {
+    api.signIn.mockClear();
+    await render(<SignIn />);
+    expect(screen.getByPlaceholderText('Your email address')).toBeTruthy();
+    await enter();
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'lab_traveler');
+    await fireEvent.press(action('Sign In'));
+    expect(screen.getByRole('alert').props.children).toBe('Enter your email address, not your username.');
+    expect(api.signIn).not.toHaveBeenCalled();
+  });
+
   it('announces each identical rejection and each repeated validation error only once on iOS', async () => {
     const say = speech();
     await render(<SignIn />);
@@ -712,4 +723,107 @@ it('provides a full touch target for password visibility and both returns to sig
     await pressIcon('Back to sign in');
     expect(button('Sign In')).toBeTruthy();
   }
+});
+
+// jest lays nothing out and has no keyboard, so the places are those of an iPhone 13 Pro, in points from the top of the
+// page: the keyboard covers everything below 516, and the phone itself moves the page only as far as the field in use.
+describe('The form while the keyboard is up', () => {
+  const api = jest.requireMock('../../../src/services/auth') as {
+    signIn: jest.Mock; signUp: jest.Mock; requestPasswordReset: jest.Mock; getSignupStatus: jest.Mock;
+  };
+  const KEYBOARD = 516, CLOCK = 47, CARD = 424, FORM = { x: 19, y: 19, width: 312, height: 207 }, PASSWORD_ENDS = 559;
+  const scrollTo = jest.mocked(ScrollView.prototype.scrollTo);
+  const focus = (TextInput as unknown as { prototype: { focus: jest.Mock } }).prototype.focus;
+  const layout = (of: ReturnType<typeof screen.getByLabelText>, at: object) => fireEvent(of, 'layout', { nativeEvent: { layout: at } });
+  const lay = async (form = FORM) => {
+    const card = screen.getByLabelText('Sign in form');
+    const inside = card.children.find((c): c is typeof card => typeof c !== 'string' && 'onLayout' in c.props);
+    await layout(card, { x: 20, y: CARD, width: 350, height: form.height + 65 });
+    if (inside) await layout(inside, form);
+  };
+  const keyboardUp = () => act(async () => {
+    DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { screenX: 0, screenY: KEYBOARD, width: 390, height: 328 } });
+  });
+  const press = (label: string) => fireEvent(screen.getByLabelText(label), 'submitEditing', { nativeEvent: { text: '' } });
+  const movedBy = () => scrollTo.mock.lastCall?.[0] ? (scrollTo.mock.lastCall[0] as { y: number }).y : 0;
+
+  beforeEach(() => {
+    for (const mock of [scrollTo, focus, api.signIn, api.signUp, api.requestPasswordReset]) mock.mockClear();
+    api.getSignupStatus.mockResolvedValue({ signupsEnabled: true, inviteOnly: false });
+  });
+  afterEach(() => act(async () => { DeviceEventEmitter.emit('keyboardDidHide', {}); }));
+
+  it('shows both text fields and the button above the keyboard after a tap into the first field', async () => {
+    await render(<SignIn />);
+    await lay();
+    await keyboardUp();
+    expect(PASSWORD_ENDS - movedBy()).toBeLessThanOrEqual(KEYBOARD);
+    expect(CARD + FORM.y + FORM.height - movedBy()).toBeLessThan(KEYBOARD);
+    expect(CARD + FORM.y - movedBy()).toBeGreaterThan(CLOCK);
+  });
+
+  it('moves once more when Android has made the room, and when a message pushes the button down', async () => {
+    const ui = await render(<SignIn />);
+    await lay();
+    await keyboardUp();
+    scrollTo.mockClear();
+    const list = ui.container.queryAll(n => n.type === 'RCTScrollView')[0]!;
+    await layout(list, { x: 0, y: 0, width: 390, height: KEYBOARD });
+    const before = movedBy();
+    expect(before).toBeGreaterThan(0);
+    await lay({ ...FORM, height: FORM.height + 56 });
+    expect(movedBy()).toBe(before + 56);
+  });
+
+  it('leaves a form that is taller than the room to the phone, so that the field in use stays on the screen', async () => {
+    await render(<SignIn />);
+    await lay({ ...FORM, height: KEYBOARD });
+    await keyboardUp();
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('leads from the address to the password with the keyboard open, and signs in with its own key', async () => {
+    await render(<SignIn />);
+    expect(screen.getByLabelText('Email').props).toMatchObject({ returnKeyType: 'next', submitBehavior: 'submit' });
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'test@example.invalid');
+    await press('Email');
+    expect(focus.mock.contexts.map(field => field.props.accessibilityLabel)).toEqual(['Password']);
+    expect(api.signIn).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'synthetic-input');
+    expect(screen.getByLabelText('Password').props.returnKeyType).toBe('go');
+    await press('Password');
+    expect(api.signIn.mock.calls).toEqual([['test@example.invalid', 'synthetic-input', false]]);
+  });
+
+  it('goes through the three fields of a new account, but creates none while the button is off', async () => {
+    api.getSignupStatus.mockResolvedValue({ signupsEnabled: true, inviteOnly: true });
+    await render(<SignIn />);
+    await fireEvent.press(screen.getByLabelText('Create your Passport'));
+    await screen.findByTestId('signup-gate-message');
+    for (const label of ['Name', 'Email']) await press(label);
+    expect(focus.mock.contexts.map(field => field.props.accessibilityLabel)).toEqual(['Email', 'Password']);
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'test@example.invalid');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'synthetic-input');
+    await press('Password');
+    expect(api.signUp).not.toHaveBeenCalled();
+  });
+
+  it('sends the reset email with the keyboard of the only field', async () => {
+    await render(<SignIn />);
+    await fireEvent.press(screen.getByText('Forgot password?'));
+    await fireEvent.changeText(screen.getByLabelText('Email'), 'test@example.invalid');
+    expect(screen.getByLabelText('Email').props).toMatchObject({ returnKeyType: 'send', submitBehavior: 'blurAndSubmit' });
+    await press('Email');
+    expect(api.requestPasswordReset.mock.calls).toEqual([['test@example.invalid']]);
+  });
+});
+
+it.each([
+  ['stands between a button and the form', { apple: false, google: true, email: true }, 1],
+  ['is not there without such a button', { apple: false, google: false, email: true }, 0],
+])('"OR" %s', async (_what, backend, count) => {
+  (authProviders.getAuthProviderAvailability as jest.Mock).mockResolvedValueOnce(backend);
+  await render(<SignIn />);
+  expect(screen.queryAllByText('OR')).toHaveLength(count);
+  expect(screen.queryAllByLabelText(/^Continue with/)).toHaveLength(count);
 });

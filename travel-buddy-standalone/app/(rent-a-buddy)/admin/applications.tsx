@@ -11,7 +11,7 @@ import {
   StyleSheet, ActivityIndicator, Alert, RefreshControl, ScrollView,
 } from 'react-native';
 import { router } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { ArrowLeft, Check, X, Clock, Eye } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRentABuddyFlag } from '../../../src/hooks/useRentABuddyFlag';
@@ -19,6 +19,7 @@ import {
   listAdminApplications, reviewApplication, limitApplication, suspendApplication,
   type AdminApplication,
 } from '../../../src/services/rentABuddyAdmin';
+import { dollarsText } from '../../../src/lib/currencyDigits.ts';
 
 type Tab = 'pending' | 'under_review' | 'approved' | 'rejected';
 
@@ -203,7 +204,7 @@ export default function AdminApplicationsScreen() {
 
   // Over an open application the form lies inside its sheet: an iPhone does not bring up a second sheet beside an open one.
   const decisionForm = actionTarget ? (
-    <Modal visible transparent animationType="fade" onRequestClose={() => setActionTarget(null)}>
+    <Modal visible transparent animationType="fade" onRequestClose={() => setActionTarget(null)}><KeyboardSafeScrollView>
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>
@@ -249,13 +250,13 @@ export default function AdminApplicationsScreen() {
           </View>
         </View>
       </View>
-    </Modal>
+    </KeyboardSafeScrollView></Modal>
   ) : null;
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={({ pressed }) => pressed && { opacity: 0.6 }}
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={({ pressed }) => pressed && { opacity: 0.6 }}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
@@ -320,7 +321,7 @@ export default function AdminApplicationsScreen() {
                 <Text style={detail.label}>BIO</Text>
                 <Text style={detail.value}>{selected.bio || '—'}</Text>
                 <Text style={detail.label}>HOURLY RATE</Text>
-                <Text style={detail.value}>{selected.hourlyRateUsd != null ? `${selected.hourlyRateUsd}/hr` : '—'}</Text>
+                <Text style={detail.value}>{selected.hourlyRateUsd != null ? `${dollarsText(selected.hourlyRateUsd)}/hr` : '—'}</Text>
                 <Text style={detail.label}>AVAILABILITY</Text>
                 <Text style={detail.value}>{formatAvailability(selected.availability)}</Text>
                 <Text style={detail.label}>MEETUP ZONES</Text>
@@ -373,7 +374,7 @@ export default function AdminApplicationsScreen() {
                 </View>
               </ScrollView>
             )}
-            <Pressable style={[modal.btn, modal.cancel, { marginTop: space.lg }]} onPress={() => setSelected(null)}>
+            <Pressable style={[modal.cancel, modal.close]} onPress={() => setSelected(null)}>
               <Text style={modal.cancelText}>Close</Text>
             </Pressable>
           </View>
@@ -394,7 +395,7 @@ const styles = StyleSheet.create({
   stamp: { fontFamily: 'Courier', fontSize: 10, fontWeight: '700', color: color.mute, letterSpacing: 2 },
   title: { ...t.heading, color: color.ink },
   count: { ...t.stamp, color: color.mute, marginLeft: 'auto' },
-  tabs: { borderBottomWidth: 1, borderColor: color.haze },
+  tabs: { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1, borderColor: color.haze },
   tabsInner: { paddingHorizontal: space.lg, gap: space.sm, paddingVertical: space.sm },
   tab: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
   tabActive: { backgroundColor: color.ink, borderColor: color.ink },
@@ -427,7 +428,7 @@ const modal = StyleSheet.create({
   input: { borderWidth: 1, borderColor: color.haze, borderRadius: radius.sm, padding: space.md, ...t.body, color: color.ink, minHeight: 72 },
   actions: { flexDirection: 'row', gap: space.md },
   btn: { flex: 1, padding: space.md, borderRadius: radius.md, alignItems: 'center' },
-  cancel: { backgroundColor: color.haze },
+  cancel: { backgroundColor: color.haze }, close: { padding: space.md, borderRadius: radius.md, alignItems: 'center', marginTop: space.lg },
   confirm: { backgroundColor: color.ink },
   cancelText: { ...t.bodyStrong, color: color.mute },
   confirmText: { ...t.bodyStrong, color: color.onInk },

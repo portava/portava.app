@@ -16,6 +16,19 @@ export function tripPlaceIds(id: string): [string, ...string[]] {
 }
 
 /**
+ * The id a served place is bookmarked under. A community place has one bookmark, whichever surface served it: its
+ * uuid, because collections accept nothing else. Any other id stays as it is.
+ */
+export function bookmarkPlaceId(id: string): string {
+  return tripPlaceIds(id).at(-1)!;
+}
+
+/** A place that only the map data knows, such as `node/123`. It has no uuid, so the general place list keeps its bookmark. */
+export function isMapPlaceId(id: string): boolean {
+  return /^(?:node|way|relation)\/\d+$/.test(id);
+}
+
+/**
  * The entries of a list, grouped by place, in the order the places first appear.
  * A bare uuid joins a place only when the list also holds that place under one
  * of its own forms; alone, it can name something else.

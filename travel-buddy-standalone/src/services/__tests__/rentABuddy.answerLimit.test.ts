@@ -101,9 +101,9 @@ it('a broken connection and a gateway that stopped waiting are no answer to a ch
   assert.deepEqual([!refused.ok && refused.error, noReply(refused as never)], ['invalid_transition', false]);
 });
 
-const mayBeSaved = { ok: false, error: 'Portava did not answer, so this may or may not have been saved. Check it here before you try again.', uncertain: true };
+const mayBeSaved = { ok: false, error: 'Rumazi did not answer, so this may or may not have been saved. Check it here before you try again.', uncertain: true };
 it('an admin read ends after 15 seconds and a change after 30, a refund after 60', async () => {
-  assert.deepEqual(await endsAt(15_000, () => admin.adminGet('/x')), { ok: false, error: 'Portava did not answer. Please try again.', temporary: true });
+  assert.deepEqual(await endsAt(15_000, () => admin.adminGet('/x')), { ok: false, error: 'Rumazi did not answer. Please try again.', temporary: true });
   sent = [];
   assert.deepEqual(await endsAt(30_000, () => admin.adminPost('/x', {})), mayBeSaved);
   sent = [];
@@ -258,4 +258,9 @@ it('suggested changes: sent only when every changed field is there, equal and ne
   const answered = rows.map((r) => ({ ...r, status: 'approved' })), before = answered.map((r) => ({ ...r, id: 'before', createdAt: old }));
   assert.equal(find([...before, ...answered]), 'date', 'answered meanwhile');
   assert.equal(find(before), null, 'an earlier one that was answered');
+  // Another meeting place is a row of its own: without it that suggestion did not arrive as it was sent.
+  const place = { ...rows[0]!, id: 'place', changeField: 'meeting_place', proposedValue: { meeting_place: 'Café A Brasileira' } }, sentWith = { ...sent, proposedLocation: ' Café  A Brasileira ' };
+  const findPlace = (changeRequests: unknown[]) => rab.sentSuggestion({ data: { changeRequests: changeRequests as never }, serverMs: server }, sentWith, server);
+  assert.equal(findPlace([...rows, place]), 'date');
+  assert.deepEqual(findPlace(rows), { like: 'date' });
 });

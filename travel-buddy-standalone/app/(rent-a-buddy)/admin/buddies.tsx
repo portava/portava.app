@@ -179,7 +179,7 @@ export default function AdminBuddiesScreen() {
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={({ pressed }) => pressed && { opacity: 0.6 }}
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={({ pressed }) => pressed && { opacity: 0.6 }}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
@@ -211,7 +211,7 @@ export default function AdminBuddiesScreen() {
           returnKeyType="search"
         />
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsInner}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsInner}>
         {(['all', 'standard', 'pro', 'elite'] as const).map(lvl => (
           <Pressable key={`lvl-${lvl}`} style={[styles.tab, levelFilter === lvl && styles.tabActive]} onPress={() => setLevelFilter(lvl)}>
             <Text style={[styles.tabText, levelFilter === lvl && styles.tabTextActive]}>{lvl === 'all' ? 'Any Level' : lvl}</Text>
@@ -219,7 +219,7 @@ export default function AdminBuddiesScreen() {
         ))}
       </ScrollView>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsInner}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsInner}>
         {STATUS_FILTERS.map((f) => (
           <Pressable key={f} style={[styles.tab, statusFilter === f && styles.tabActive]} onPress={() => setStatusFilter(f)}>
             <Text style={[styles.tabText, statusFilter === f && styles.tabTextActive]}>{f}</Text>
@@ -230,7 +230,7 @@ export default function AdminBuddiesScreen() {
       {loading ? (
         <View style={styles.center}><ActivityIndicator color={color.signal} /></View>
       ) : (
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={items}
           keyExtractor={(i) => i.id}
           renderItem={({ item }) => <BuddyRow item={item} onPress={() => setSelected(item)} />}
@@ -351,8 +351,8 @@ const styles = StyleSheet.create({
   title: { ...t.heading, color: color.ink },
   count: { ...t.stamp, color: color.mute },
   searchWrap: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginHorizontal: space.lg, marginVertical: space.sm, backgroundColor: color.haze, borderRadius: radius.sm, paddingHorizontal: space.md, paddingVertical: 8 },
-  searchInput: { flex: 1, ...t.body, color: color.ink },
-  tabs: { borderBottomWidth: 1, borderColor: color.haze },
+  searchInput: { flex: 1, ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink },
+  tabs: { flexGrow: 0, flexShrink: 0, borderBottomWidth: 1, borderColor: color.haze },
   tabsInner: { paddingHorizontal: space.lg, gap: space.sm, paddingVertical: space.sm },
   tab: { paddingHorizontal: space.md, paddingVertical: 6, borderRadius: radius.pill, borderWidth: 1, borderColor: color.haze },
   tabActive: { backgroundColor: color.ink, borderColor: color.ink },

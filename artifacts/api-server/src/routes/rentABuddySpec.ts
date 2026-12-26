@@ -15,10 +15,11 @@ import { TRAINING_CHECKLIST_ITEMS } from "./rentABuddy.js";
 import { isKillSwitchEngaged, engagedRabBookingKillSwitch } from "../lib/featureFlags.js";
 import { checkRentBuddyAccess } from "./rentABuddyRollout.js";
 import { loadTravelerIdentity } from "../lib/travelerVerification.js";
-import { isPrivateLocation } from "../lib/rentaBuddyScanner.js";
+import { isPrivatePlace, privatePlaceRefusal } from "../lib/rentBuddyPublicPlace.js"; import { LONGEST_PLACE, insertWithPlace, placeIn, placeOf } from "../lib/rentBuddyMeetingPlace.js";
 import { normalizeLaunchControlKey, upsertLaunchControlRow } from "../lib/rentBuddyLaunchControls.js";
 import { createEarningsLedgerEntry } from "../lib/rentBuddyEarningsLedger.js";
 import { isBlockedBetween } from "../lib/blockGuard.js";
+import { notifyWaitlistedTravelers, tellBuddyPerson } from "../services/notifications/buddyNotices.js";
 import { affectedRows } from "../lib/affectedRows.js"; import { stopPaymentsOf } from "../services/payments/bookingPayments/cancelledBookingPayment.js";
 
 const router = Router();
@@ -489,7 +490,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
   // country can be derived server-side from the buddy (never the client body).
   const { data: bp } = await serviceClient
     .from("rent_buddy_profiles")
-    .select("id, user_id, status, admin_status, verified, categories, country")
+    .select("id, user_id, status, admin_status, verified, categories, country, new_buddy_public_only")
     .eq("id", buddyId)
     .maybeSingle();
 
@@ -658,7 +659,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
         (meetupLocation && typeof meetupLocation === "object" ? ((meetupLocation as any).type ?? null) : null);
       const meetupText: string | null = typeof meetupLocation === "string" ? meetupLocation : null;
       const declaresPublicMeetup =
-        declaredType === "public" && !(meetupText != null && isPrivateLocation(meetupText));
+        declaredType === "public" && !isPrivatePlace(meetupText);
       if (!declaresPublicMeetup) {
         return res.status(403).json({
           error: "public_meetup_required",
@@ -667,15 +668,15 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
       }
     }
   }
-
+  const privatePlace = privatePlaceRefusal(bp, category, meetupLocation, meetupType); if (privatePlace) return res.status(400).json({ error: "invalid_location", message: privatePlace }); // as in enforceBookingCreationGates
   // Blocked/vacation date enforcement
   const blocking = await findBlockingAvailabilityException(serviceClient, buddyId, bookingDate);
-  if (blocking) return sendBuddyUnavailable(res, blocking.exception_type);
+  if (blocking) return sendBuddyUnavailable(res, blocking.exception_type); const meetingPlace = placeIn(meetupLocation); if (isPrivatePlace(meetingPlace)) return res.status(400).json({ error: "invalid_location", message: "First meetup must be at a public location (hotel lobby, airport, coffee shop, landmark, etc.). Private rooms and private homes are not allowed." }); if ((meetingPlace?.length ?? 0) > LONGEST_PLACE) return res.status(400).json({ error: "invalid_appointment", message: `The meeting place can have ${LONGEST_PLACE} characters at most.` });
 
   const now = new Date().toISOString();
-  const { data, error } = await serviceClient
+  const { data, error } = await insertWithPlace(meetingPlace, (place) => serviceClient
     .from("rent_buddy_bookings")
-    .insert({
+    .insert({ ...place,
       traveler_id: auth.user.id,
       buddy_id: buddyId,
       booking_date: bookingDate,
@@ -693,7 +694,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/request", asyncHandler(async (req, r
       updated_at: now,
     })
     .select()
-    .single();
+    .single());
 
   if (error) return sendError(res, "db_error", error.message);
 
@@ -1153,6 +1154,8 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/approve", asyncHandler(async (
     action: "approved",
     notes: note ?? null,
   });
+  void tellBuddyPerson(serviceClient, (data as any).user_id, "application_approved", buddyId);
+  void notifyWaitlistedTravelers(serviceClient, data as any);
 
   return res.json({ buddy: data });
 }));
@@ -1194,6 +1197,7 @@ router.post("/rent-a-buddy/admin/buddies/:buddyId/reject", asyncHandler(async (r
     action: "rejected",
     notes: reason ?? null,
   });
+  void tellBuddyPerson(serviceClient, (data as any).user_id, "application_rejected", buddyId);
 
   return res.json({ buddy: data });
 }));
@@ -2605,7 +2609,7 @@ const PARTY_BOOKING_COLUMNS: readonly string[] = [
   "rab_settlement_hold", "rab_settlement_terms", "rab_experience_receipt", "rab_gap_receipt",
 ];
 function toPartyBookingRow(row: any) {
-  return pick(row, PARTY_BOOKING_COLUMNS);
+  return row && { ...pick(row, PARTY_BOOKING_COLUMNS), meeting_place: placeOf(row) ?? null };
 }
 
 /** A Buddy's own profile row. Not here: the risk review, its note, risk_hold, admin_status, trust_score_override. */

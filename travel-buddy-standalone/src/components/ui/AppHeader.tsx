@@ -123,7 +123,7 @@ export function AppHeader({
       animationType="fade"
       onRequestClose={() => setOverflowOpen(false)}
     >
-      <Pressable style={s.scrim} onPress={() => setOverflowOpen(false)}>
+      <Pressable accessible={false} style={s.scrim} onPress={() => setOverflowOpen(false)}>
         <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, space.lg) }]}>
           {overflowActions.map((item, i) => (
             <TouchableOpacity
@@ -430,7 +430,7 @@ const s = StyleSheet.create({
     backgroundColor: color.haze,
     paddingHorizontal: space.md,
     fontSize: 15,
-    lineHeight: 22,
+    lineHeight: undefined,
     color: color.ink,
   },
   cancelBtn: { paddingVertical: space.xs },

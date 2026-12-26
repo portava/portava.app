@@ -180,3 +180,9 @@ test('after a post resets the composer, a second layover postcard still starts p
   expect(postcards.createPostcard.mock.calls[1][0].visibility).toBe('private');
   expect(postcards.createPostcard.mock.calls[1][0].layoverSessionId).toBe('sess-1');
 });
+
+test('a picked place is sent with what sort of place it is, so a city is not left after 400 m; a layover sends none', () => {
+  const { postcardLocationFields } = require('../postcardLocation.ts');
+  expect(postcardLocationFields({ type: 'city' }, null).locationKind).toBe('city');
+  expect(postcardLocationFields({ type: 'city' }, { sessionId: 's' })).toEqual({ layoverSessionId: 's' });
+});

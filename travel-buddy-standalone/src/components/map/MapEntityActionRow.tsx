@@ -16,7 +16,7 @@
  * useFollow can seed the icon instantly before the getFollowStatus fetch
  * completes.
  */
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { HideCardMenu } from '../compass/HideCardMenu.tsx'; import { fromMapObject, fromPlace } from '../../services/hiddenChoices.ts'; import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -39,7 +39,7 @@ import {
 } from 'lucide-react-native';
 import { StampIcon } from '../stamps/StampIcon.tsx';
 import { PortavaShareIcon } from '../icons/PortavaShareIcon.tsx';
-import { canonicalUrl } from '../../constants/canonicalUrl.ts';
+import { mapPinShare } from '../../services/shareAdapters.ts'; import { withLink } from '../../lib/shareLink.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import type { MapEntity, MapEntityType } from '../../types/mapTypes.ts';
 import type { ModerationSubjectType } from '../../services/moderation.ts';
@@ -52,7 +52,7 @@ import { usePlanPicker } from '../PlanPickerController.tsx';
 import { useOptionalMapStore } from '../../stores/mapStore.tsx';
 import { TripWishlistPicker } from '../discovery/TripWishlistPicker.tsx';
 import type { AddToTripPayload } from '../discovery/TripWishlistPicker.tsx'; import { tripPlaceIds } from '../../lib/tripPlaceId.ts';
-import { ReportSheet } from '../ReportSheet.tsx';
+import { ReportSheet } from '../ReportSheet.tsx'; import { errorCopy } from '../../lib/errorCopy.ts';
 import {
   type MapObject,
   type MapObjectKind,
@@ -359,7 +359,7 @@ function ActionRowInner({
   const rawEntityId: string = getEntitySubjectId(entity);
   const entityName = getEntityName(entity);
   const userId = getEntityUserId(entity);
-
+  const pin = mapPinShare(entityName, entity.detailRoute, (objectOf(entity) ?? entity).payload);
   // ── Hooks (unconditional) ─────────────────────────────────────────────────
 
   // Map store — may be null when the component is rendered outside a map
@@ -413,7 +413,7 @@ function ActionRowInner({
 
   // ── Button visibility ─────────────────────────────────────────────────────
   const showSave       = caps.includes('save');
-  const showShare      = caps.includes('share');
+  const showShare      = caps.includes('share') && pin !== null;
   const showDirections = caps.includes('directions');
   const showAddToTrip  = caps.includes('add_to_trip');
   const showJoin       = caps.includes('join');
@@ -426,16 +426,16 @@ function ActionRowInner({
 
   // ── Action handlers ───────────────────────────────────────────────────────
 
+  // The same text and address as Share in the map's place sheet. A pin without a
+  // page that others can open has neither, and no button (`showShare`).
   const handleShare = useCallback(async () => {
-    const detailPath = (entity as any).detailRoute ?? '';
+    if (!pin) return;
     try {
-      await Share.share({
-        message: `Check out ${entityName} on Portava!\n${canonicalUrl(detailPath)}`,
-      });
+      await Share.share(withLink(pin.text, pin.url));
     } catch {
       // User cancelled or share unavailable — silent.
     }
-  }, [entity, entityName]);
+  }, [pin]);
 
   const handleMessage = useCallback(async () => {
     if (!userId) return;
@@ -455,7 +455,7 @@ function ActionRowInner({
   const handleJoin = useCallback(async () => {
     const res = await rsvpEvent(rawEntityId, 'going');
     if (!res.ok) {
-      Alert.alert('Could not RSVP', (res as any).message ?? 'Please try again.');
+      Alert.alert('Could not RSVP', errorCopy((res as any).message, 'Please try again.'));
     } else if ((res.data as any)?.status === 'waitlisted') {
       // Event is full — user was placed on the waitlist instead of confirmed.
       setRsvpState('waitlisted');
@@ -541,7 +541,7 @@ function ActionRowInner({
     });
   }, [planAdded, entity, emitAccepted, isRecommendation]);
 
-  const savePayload = buildSavePayload(entity);
+  const savePayload = buildSavePayload(entity); const hideable = entity.type === 'places' && !objectOf(entity) ? fromPlace(entity.payload as Parameters<typeof fromPlace>[0]) : fromMapObject(objectOf(entity));
   const subjectType = getModerationSubjectType(entity.type);
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -672,7 +672,7 @@ function ActionRowInner({
             onPress={handleBlock}
             destructive
           />
-        )}
+        )}<HideCardMenu card={hideable} label={`Hide or mute from ${entityName}`} style={s.btn} />
       </View>
 
       {/* Sheets — mount unconditionally; visibility controlled by state */}

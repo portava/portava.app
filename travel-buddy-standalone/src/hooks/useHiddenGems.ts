@@ -3,7 +3,8 @@
  * All hooks poll/cache via useState + useEffect; no external state library needed.
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts';
+import { notDone } from '../lib/notDone.ts';
+import { useInputAccountEpoch } from '../platform/input-assistance/hooks/useInputAccountEpoch.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 import {
   listGems,
   getGem,
@@ -37,7 +38,7 @@ function useGemRows(query: string, read: () => Promise<HiddenGem[]>, fallback: s
       if (sequence.current === request) setPage({ key, gems, error: null });
     } catch (error) {
       if (sequence.current === request)
-        setPage({ key, gems: [], error: error instanceof Error ? error.message : fallback });
+        setPage({ key, gems: [], error: errorCopy(error, fallback) });
     }
     // The query contains every argument to the reader.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -79,7 +80,7 @@ export function useGemDetail(gemId: string, tripId?: string) {
       setSavedByMe(data.savedByMe);
       setGuideProfile(data.guideProfile);
     } catch (e: any) {
-      setError(e.message ?? 'Failed to load gem');
+      setError(errorCopy(e, 'Failed to load gem'));
     } finally {
       setLoading(false);
     }
@@ -110,7 +111,7 @@ export function useGemDetail(gemId: string, tripId?: string) {
         setSavedByMe(true);
         setGem((g) => g ? { ...g, saveCount: g.saveCount + 1 } : g);
       }
-    } catch { /* ignore */ }
+    } catch (error) { notDone(savedByMe ? 'remove this gem' : 'save this gem', error); }
   }, [gem, savedByMe]);
 
   return { gem, savedByMe, guideProfile, loading, error, refresh: load, refreshQuietly, toggleSave };
@@ -137,7 +138,7 @@ export function useLayoverGems(availableMinutes: number, city?: string) {
 function refusedCheckinMessage(e: unknown): string {
   const { status, code, message } = (e ?? {}) as { status?: number; code?: string; message?: string };
   const refused = (status !== undefined && status >= 400 && status < 500) || code === 'degraded_unavailable';
-  return refused && message ? message : 'We could not check you in right now. Please try again.';
+  return errorCopy(refused && message, 'We could not check you in right now. Please try again.');
 }
 
 export function useGemCheckin() {

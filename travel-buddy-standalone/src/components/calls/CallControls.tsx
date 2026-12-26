@@ -100,8 +100,8 @@ function Ctl({ label, active, disabled, onPress, children }: {
 
 const s = StyleSheet.create({
   row: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    gap: 14, paddingVertical: 18,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly',
+    paddingVertical: 18,
   },
   ctl: {
     width: avatar.s52, height: avatar.s52, borderRadius: avatar.s52 / 2,

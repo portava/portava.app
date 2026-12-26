@@ -227,10 +227,10 @@ test('L148 — the reload shows the server\'s CANCELLED (reported from another d
 
 test('L148 — the server could not read its ledger: this phone\'s copy, captioned, beside the sentence that says so', async () => {
   await phoneCopy('DELAYED');
-  await mountWith({ disruption: { status: 'unknown', reason: 'ledger_unreadable', message: 'Portava could not read this flight\'s disruption history just now.' } });
+  await mountWith({ disruption: { status: 'unknown', reason: 'ledger_unreadable', message: 'Rumazi could not read this flight\'s disruption history just now.' } });
   await waitFor(() => expect(screen.getByTestId('layover-disruption-remembered')).toBeTruthy());
   expect(screen.getByTestId('layover-disruption-state-DELAYED')).toBeTruthy();
-  expect(screen.getByText('Portava could not read this flight\'s disruption history just now.')).toBeTruthy();
+  expect(screen.getByText('Rumazi could not read this flight\'s disruption history just now.')).toBeTruthy();
 });
 
 test('L189 / L191 — production today (nothing stored): the stored-answer card is not on the screen', async () => {

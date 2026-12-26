@@ -23,7 +23,7 @@ import {
   type DestinationGroup,
 } from '../../src/utils/destinationGrouping.ts';
 import { StampBadge } from '../../src/components/PassportStamps.tsx';
-import { ErrorState } from '../../src/components/ui/ErrorState.tsx';
+import { ErrorState } from '../../src/components/ui/ErrorState.tsx'; import { MemoryCover } from '../../src/components/ui/MemoryCover.tsx'; import { VideoThumbnail } from '../../src/components/ui/VideoThumbnail.tsx'; import { postcardStill } from '../../src/lib/media/videoPosterRef.ts';
 import { color, space, radius, type as t, dot} from '../../src/theme/tokens.ts'; import { formatISODay } from '../../src/lib/dateTime/formatters.ts';
 
 // ── Section wrapper ───────────────────────────────────────────────────────────
@@ -43,7 +43,7 @@ function MemoryRow({ memory }: { memory: import('../../src/services/passportStam
   return (
     <View style={s.memoryRow}>
       {memory.photoUrl ? (
-        <CachedImage source={{ uri: memory.photoUrl }} style={s.memoryThumb} resizeMode="cover" fallbackLabel="" />
+        <MemoryCover uri={memory.photoUrl} mediaType={memory.mediaType} style={s.memoryThumb}><CachedImage source={{ uri: memory.photoUrl }} style={s.memoryThumb} resizeMode="cover" fallbackLabel="" /></MemoryCover>
       ) : (
         <View style={[s.memoryThumb, s.memoryThumbEmpty]} />
       )}
@@ -65,9 +65,9 @@ function MemoryRow({ memory }: { memory: import('../../src/services/passportStam
 // ── Postcard row ──────────────────────────────────────────────────────────────
 
 function PostcardRow({ postcard }: { postcard: import('../../src/types/models.ts').PassportPostcard }) {
-  return (
+  const still = postcardStill(postcard); return (
     <Pressable style={s.postcardRow} onPress={() => router.push(`/post/${postcard.postId}` as any)}>
-      {postcard.mediaUrl ? (
+      {still.isVideo ? <VideoThumbnail posterUri={still.uri} accessibilityLabel="Video" style={[{ borderRadius: 0 }, s.postcardThumb]} /> : postcard.mediaUrl ? (
         <CachedImage source={{ uri: postcard.mediaUrl }} style={s.postcardThumb} resizeMode="cover" fallbackLabel="" />
       ) : (
         <View style={[s.postcardThumb, s.postcardThumbEmpty]} />
@@ -186,12 +186,29 @@ export default function DestinationDetailScreen() {
     trips: stateOf(false, tripsUnreadable),
   };
 
+  const header = (
+    <View style={[s.header, { paddingTop: insets.top + 8 }]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.backButton} hitSlop={8}>
+        <ChevronLeft size={22} color={color.ink} />
+      </Pressable>
+      <View style={s.headerTitles}>
+        <Text style={s.headerCity} numberOfLines={1}>{group?.city ?? 'Destination'}</Text>
+        {group?.country ? (
+          <Text style={s.headerCountry}>{group.country}</Text>
+        ) : null}
+      </View>
+    </View>
+  );
+
   // The profile paints first; "not found" has to wait for the sections as well.
   const sectionsPending = sectionLoading.memories || sectionLoading.stamps || sectionLoading.postcards;
   if (loading || !tripsLoaded || (!group && sectionsPending)) {
     return (
-      <View style={[s.center, { paddingTop: insets.top }]}>
-        <ActivityIndicator color={color.ink} />
+      <View style={s.root}>
+        {header}
+        <View style={s.center}>
+          <ActivityIndicator color={color.ink} />
+        </View>
       </View>
     );
   }
@@ -220,18 +237,7 @@ export default function DestinationDetailScreen() {
 
   return (
     <View style={s.root}>
-      {/* Header */}
-      <View style={[s.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.backButton} hitSlop={8}>
-          <ChevronLeft size={22} color={color.ink} />
-        </Pressable>
-        <View style={s.headerTitles}>
-          <Text style={s.headerCity} numberOfLines={1}>{group.city}</Text>
-          {group.country ? (
-            <Text style={s.headerCountry}>{group.country}</Text>
-          ) : null}
-        </View>
-      </View>
+      {header}
 
       {/* Hero image */}
       {group.heroImageUrl ? (

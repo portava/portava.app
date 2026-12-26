@@ -62,7 +62,7 @@ import { getServiceClient } from '../lib/supabase';
 import { resolveInteractionPermissions } from '../services/interactionPermissions.js';
 import { isKillSwitchEngaged } from '../lib/featureFlags.js';
 import { appStorageUrlInfo } from '../lib/mediaUrl.js'; import { whoLetsOthersSee } from '../services/location/locationSharingAllowed.js';
-import { findEarlierMedia, storedMediaAnswer } from '../services/telegraph/messageIdentity.js'; import { classifyMemoryMediaUrl } from '../services/memory/memoryMediaOrigin.js'; import { namesAnotherPersonsFile, storedFileAddress } from '../lib/mediaPathOwnership.js';
+import { findEarlierMedia, storedMediaAnswer } from '../services/telegraph/messageIdentity.js'; import { classifyMemoryMediaUrl } from '../services/memory/memoryMediaOrigin.js'; import { namesAnotherPersonsFile, storedFileAddress } from '../lib/mediaPathOwnership.js'; import { ONLY_AS_VOICE_MESSAGE, recordingOf, refuseRecordingByEdit } from '../services/telegraph/voiceRecordings.js';
 import { messagingStopUnknownRefusal, refuseSendOverRate, refuseRestrictedSend, refuseRetainedTripThreadSend, resolveClientDiscriminator, refuseByGroupControls, threadAcceptsWrites, THREAD_ARCHIVED_MESSAGE } from '../lib/telegraphThreadWrite.js';
 import { isUuid } from '../lib/followDecisions'; import { REPORT_REASON_CODES, reportSeverityFor, type ReportReasonCode } from '../lib/reportReasons'; import { refuseEditOnEncryptedThread } from '../services/telegraph/editE2eeGate';
 import {
@@ -96,11 +96,11 @@ import { invalidate as invalidateCompassCache } from '../compass/CompassCacheEng
 import { recordTrustEvent } from '../services/trust/TrustEventService.js';
 import { getRestrictionState, DegradedPermissionCheckError } from '../services/trust/TrustRestrictionService.js';
 import { processTagging } from '../services/tagging/TaggingService.js';
-import { enrichSpans } from '../lib/enrichSpans';
+import { enrichSpans } from '../lib/enrichSpans'; import { BOOKING_CHAT_WORDS } from '../lib/rentaBuddyScanner.js';
 import { circleThreadTitle } from '../lib/displayName'; import { readRecentMessages, readRosterPaged, selectByIdsChunked, asSupabaseResult, asPageResult, sortByActivityDesc, nameVisibilitySetChunked, catchUpInbox, readNewestVisibleMessage, mapLimit, INBOX_CATCHUP_CONCURRENCY } from '../services/telegraph/inboxReads.js'; // past db-max-rows (TELEGRAPH lane 2026-10-03)
 import { NotificationService } from '../services/notifications/NotificationService.js'; import { readThreadNotificationStates, NO_THREAD_CHOICE, writeThreadNotificationChoice } from '../services/telegraph/threadNotificationState.js'; import { decideThreadNotification } from '../domain/telegraph/policies/threadNotificationPolicy.js'; // §30A.6, census T398 — on this line so no cited line moves
 import { NotificationRouter } from '../services/notifications/NotificationRouter.js';
-import { readBlockExclusions, isExcluded } from '../lib/exclusionSet.js'; import { withholdLocationAcrossBlocks, isLocationWithheld } from '../services/telegraph/locationAcrossBlocks.js'; import { applySharedCardTruth, withheldCardBody, isSharedCardRow } from '../services/telegraph/sharedCardTruth.js'; // census-telegraph T448/T359/T445 (lane w-tg-cardtruth): a shared card is served as its source is NOW, for this viewer — PR-TREL-5 (§76): a location never crosses a block on the read path
+import { readBlockExclusions, isExcluded } from '../lib/exclusionSet.js'; import { refusedOwners } from '../lib/contentOwnerAccounts.js'; import { withholdLocationAcrossBlocks, isLocationWithheld } from '../services/telegraph/locationAcrossBlocks.js'; import { applySharedCardTruth, withheldCardBody, isSharedCardRow } from '../services/telegraph/sharedCardTruth.js'; // census-telegraph T448/T359/T445 (lane w-tg-cardtruth): a shared card is served as its source is NOW, for this viewer — PR-TREL-5 (§76): a location never crosses a block on the read path
 
 const router = Router();
 
@@ -1459,17 +1459,17 @@ router.get('/me/unread-counts', async (req, res) => {
 
     if (circleIds.length > 0) {
       // 3. Count active highlights from circle members posted after last view.
-      let q = (sc as any)
-        .from('highlights')
-        .select('id', { count: 'exact', head: true })
-        .in('owner_id', circleIds)
-        .is('deleted_at', null)
-        .or(`expires_at.is.null,expires_at.gt.${now}`) // census H98: NULL is a §4 PERMANENT Highlight (2975) and is live; `.gt` alone dropped it
-        .in('visibility', ['public', 'travelers_nearby', 'circle_only']);
-      if (highlightsViewedAt) {
-        q = q.gt('created_at', highlightsViewedAt);
-      }
-      const { count: hCount, error: hCountErr } = await q; // T344: the last unbound read in this block; its two neighbours above already log.
+      const countOf = (owners: string[]) => {
+        const q = (sc as any).from('highlights').select('id', { count: 'exact', head: true }).in('owner_id', owners)
+          .in('visibility', ['public', 'travelers_nearby', 'circle_only'])
+          .is('deleted_at', null).is('archived_at', null) // an archived one is in no list
+          .or(`expires_at.is.null,expires_at.gt.${now}`); // census H98: NULL is a §4 PERMANENT Highlight (2975) and is live; `.gt` alone dropped it
+        return highlightsViewedAt ? q.gt('created_at', highlightsViewedAt) : q;
+      };
+      // Whose account closes their highlights to others is asked only when there is something to count: the app polls this route.
+      const all = await countOf(circleIds); const closed = all.count ? await refusedOwners(sc, user.id, circleIds, req.log, 'GET /me/unread-counts') : null;
+      if (closed && [...closed.values()].includes('owner_unreadable')) degraded.push('newHighlights');
+      const { count: hCount, error: hCountErr } = closed?.size ? await countOf(circleIds.filter((id) => !closed.has(id))) : all; // T344: the last unbound read in this block; its two neighbours above already log.
       if (hCountErr) req.log.warn({ err: hCountErr }, 'unread-counts: highlights count unreadable — newHighlights reported as 0'); else newHighlights = hCount ?? 0; if (hCountErr) degraded.push('newHighlights');
     }
   } catch (e) {
@@ -2997,12 +2997,12 @@ router.post('/threads/:threadId/messages', async (req, res) => {
   });
 });
 
-const OFF_APP_PATTERNS = [
+const OFF_APP_PATTERNS: Array<{ test(text: string): boolean }> = [
   /\boff[-\s]?app\b/i, /\bpay\s+outside\b/i, /\bcash\s+only\b.*\boutside\b/i,
   /\bvenmo\s+me\b/i, /\bpaypal\s+me\b/i, /\bcashapp\b/i, /\bzelle\s+me\b/i,
   /\bbank\s+transfer\s+only\b/i, /\bno\s+app\s+payment\b/i,
   /\bpay\s+me\s+directly\b/i, /\bcontact\s+me\s+outside\b/i,
-  /\bmy\s+whatsapp\b/i, /\bmy\s+telegram\b/i, /\binstagram\s+dm\b/i,
+  /\bmy\s+whatsapp\b/i, /\bmy\s+telegram\b/i, /\binstagram\s+dm\b/i, ...BOOKING_CHAT_WORDS, // the same in Vietnamese and Arabic
 ];
 /** `body` is null for an encrypted message. `edited`: the text replaces that of a message sent before. */
 interface WrittenText { threadId: string; messageId: string; senderId: string; body: string | null; edited: boolean }
@@ -3310,7 +3310,7 @@ router.post('/threads/:threadId/media', async (req, res) => {
   //                            appStorageUrlInfo has refused it above.
   // The refusal names no other user's id, so it is not an ownership oracle.
   for (const [field, url] of [['mediaUrl', mediaUrl], ['thumbnailUrl', thumbnailUrl]] as const) {
-    if (!url) continue;
+    if (!url) continue; if (recordingOf(url)) { sendError(res, 'invalid_payload', ONLY_AS_VOICE_MESSAGE); return; }
     const origin = classifyMemoryMediaUrl(storedFileAddress(url), user.id); // every address form of our storage, as one path
     if (origin.verdict === 'foreign_storage' || namesAnotherPersonsFile(url, user.id)) { // also an image the server made for a trip, event or place
       req.log.warn(
@@ -3624,7 +3624,7 @@ router.patch('/threads/:threadId/messages/:messageId', async (req, res) => {
   const m = msgRow as any;
   if (m.deleted_at) { sendError(res, 'invalid_payload', 'Cannot edit a deleted message'); return; }
   if (m.sender_id !== user.id) { sendError(res, 'forbidden', 'Only the sender can edit this message'); return; } if (await refuseEditOnEncryptedThread(sc, req, res, threadId, messageId)) return; // WP-08: never write an edit in the clear on an E2EE thread
-
+  if (refuseRecordingByEdit(res, newBody, m.body)) return;
   const now = new Date().toISOString();
 
   // ── §7.5 version history (T80) ────────────────────────────────────────────
@@ -4645,9 +4645,9 @@ function sendOpenRefusal(res: Response, pair: 'rejected' | 'unknown' | 'departed
   sendError(res, pair === 'rejected' ? 'db_error' : 'degraded_unavailable', 'Could not confirm this conversation');
 }
 
-/** The database answered that 4329's marker column is absent (its rollback drops it). Any other failure stays a failure. */
+/** 4329's marker column is absent (its rollback drops it): the database says so, or our own check of the ledger, which names no column. Any other failure stays a failure. */
 function tripExitMarkerMissing(err: any): boolean {
-  return ['42703', 'PGRST204'].includes(String(err?.code ?? '')) && String(err?.message ?? '').includes('trip_access_ended_at');
+  return err?.code === 'SCHEMA_MISSING' || (['42703', 'PGRST204'].includes(String(err?.code ?? '')) && String(err?.message ?? '').includes('trip_access_ended_at'));
 }
 
 /** Leaving a chat on a database without the marker: only an open interval can be closed, so an earlier exit keeps its time. */

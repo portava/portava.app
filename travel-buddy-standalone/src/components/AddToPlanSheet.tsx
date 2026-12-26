@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
-  View, Text, TextInput, Pressable, Modal, ScrollView, StyleSheet,
-} from 'react-native';
+  View, Text, TextInput, Pressable, Modal, StyleSheet,
+} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { X, ChevronDown } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory, TripPlanLockType } from '../types/models.ts';
@@ -9,7 +9,8 @@ import { createPlanItem } from '../features/trips/planning/tripPlan.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
 import { DatePickerField } from './DateTimePickerField';
 import { DAY_NEEDED } from '../lib/planTime.ts';
-import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx';
+import { fromISODate } from '../lib/dateTime/formatters.ts';
+import { LockTypeSelector } from './itinerary/LockTypeSelector.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 // ── Category options ──────────────────────────────────────────────────────────
 
@@ -37,6 +38,8 @@ export interface AddToPlanSheetProps {
     locationName?: string;
     sourceType?: 'place' | 'meetup';
     sourceId?: string;
+    /** YYYY-MM-DD */
+    day?: string;
   };
 }
 
@@ -45,7 +48,7 @@ export interface AddToPlanSheetProps {
 export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: AddToPlanSheetProps) {
   const [title, setTitle] = useState(prefill?.title ?? '');
   const [category, setCategory] = useState<TripPlanCategory>(prefill?.category ?? 'activity');
-  const [dayDate, setDayDate] = useState<Date | null>(null);
+  const [dayDate, setDayDate] = useState<Date | null>(() => fromISODate(prefill?.day ?? ''));
   const [startsAt, setStartsAt] = useState<Date | null>(null);
   const [locationName, setLocationName] = useState(prefill?.locationName ?? '');
   const [notes, setNotes] = useState('');
@@ -59,7 +62,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
   const reset = () => {
     setTitle(prefill?.title ?? '');
     setCategory(prefill?.category ?? 'activity');
-    setDayDate(null);
+    setDayDate(fromISODate(prefill?.day ?? ''));
     setStartsAt(null);
     setLocationName(prefill?.locationName ?? '');
     setNotes('');
@@ -90,7 +93,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
       onAdded(item);
       reset();
     } catch (e: any) {
-      setError(e.message ?? 'Could not add item. Please try again.');
+      setError(errorCopy(e, 'Could not add item. Please try again.', UNCONFIRMED_CHANGE));
     } finally {
       setSubmitting(false);
     }
@@ -99,7 +102,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={handleClose}>
       <KeyboardSafeScrollView>
-        <Pressable style={sh.overlay} onPress={handleClose} />
+        <Pressable accessible={false} style={sh.overlay} onPress={handleClose} />
         <View style={sh.sheet}>
           <View style={sh.handle} />
           <View style={sh.header}>
@@ -107,7 +110,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
             <Pressable accessibilityRole="button" accessibilityLabel="Close Add to Plan" onPress={handleClose} hitSlop={8}><X size={20} color={color.mute} /></Pressable>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={sh.body} keyboardShouldPersistTaps="handled">
+          <FormScrollView showsVerticalScrollIndicator={false} contentContainerStyle={sh.body} keyboardShouldPersistTaps="handled">
             <Text style={sh.label}>Title <Text style={sh.req}>*</Text></Text>
             <TextInput
               style={sh.input}
@@ -191,7 +194,7 @@ export function AddToPlanSheet({ visible, tripId, onClose, onAdded, prefill }: A
             >
               <Text style={sh.submitText}>{submitting ? 'Adding…' : 'Add to Trip Plan'}</Text>
             </Pressable>
-          </ScrollView>
+          </FormScrollView>
         </View>
       </KeyboardSafeScrollView>
     </Modal>
@@ -241,7 +244,7 @@ const sh = StyleSheet.create({
   input: {
     borderWidth: 1, borderColor: color.haze, borderRadius: radius.md,
     paddingHorizontal: space.md, paddingVertical: space.sm,
-    ...t.body, color: color.ink, backgroundColor: color.paperRaised,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink, backgroundColor: color.paperRaised,
   },
   inputMulti: { height: 80, paddingTop: space.sm },
   picker: {

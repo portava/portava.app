@@ -1,14 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Button, Text, View } from "react-native";
+import { Text, View } from "react-native";
 import { useMediaSurfaceActivity } from "../../hooks/useMediaSurfaceActivity.ts";
-import { watchRoamRecovery } from "../../services/roamRecovery.ts";
+import { watchRoamRecovery } from "../../services/roamRecovery.ts"; import { errorCopy } from "../../lib/errorCopy.ts";
 import {
   RoamResultUnknown,
   actOnOuting,
   myRoamWithdrawals,
   tripPartyAction,
   type RoamWithdrawal,
-} from "../../services/roamOutings.ts";
+} from "../../services/roamOutings.ts"; import { receiptMessage } from "./receiptWords.ts";
+import { dayTime } from "../../lib/dateTime/dayTime.ts";
+import { SmallButton } from "../../components/ui/SmallButton.tsx";
+import { space } from "../../theme/tokens.ts";
 
 const outcomes: Record<string, string> = {
   withdrawn: "Your request was withdrawn.",
@@ -101,7 +104,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
           { action: "withdraw", requestId: item.id },
         );
         outcome =
-          outcomes[receipt.outcome] ?? `Recorded result: ${receipt.outcome}.`;
+          outcomes[receipt.outcome] ?? receiptMessage[receipt.outcome] ?? "The result was recorded.";
       }
       if (alive.current) setMessage(outcome);
     } catch (err) {
@@ -109,7 +112,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
       if (err instanceof RoamResultUnknown) setUnsure(item);
       else
         setMessage(
-          err instanceof Error ? err.message : "Check again before retrying.",
+          errorCopy(err, "Check again before retrying."),
         );
     } finally {
       if (alive.current) await load();
@@ -131,11 +134,11 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
   const hidden = items.filter((item) => !same(item, own));
   if (!own && !hidden.length && !failed && !message && !unsure) return null;
   const button = (item: RoamWithdrawal) => {
-    const when = new Date(item.startsAt).toLocaleString();
+    const when = dayTime(item.startsAt);
     return (
-      <Button
+      <SmallButton
         key={item.kind + item.id}
-        title={
+        label={
           item.kind === "consent"
             ? `Withdraw my approval · ${when}`
             : `Withdraw this request · ${when}`
@@ -150,7 +153,7 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
     ...hidden.map((item) => item.kind),
   ]);
   return (
-    <View>
+    <View style={{ gap: space.sm }}>
       {own && button(own)}
       {/* The outing itself can still be open: sometimes only the trip changed. */}
       {hidden.length > 0 && <Text>You can withdraw from these.</Text>}
@@ -162,8 +165,8 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
         </Text>
       )}
       {failed && unsure?.kind !== "consent" && (
-        <Button
-          title="Check for requests I can withdraw"
+        <SmallButton
+          label="Check for requests I can withdraw"
           disabled={busy}
           onPress={() =>
             void run(async () => {
@@ -180,8 +183,8 @@ export function WithdrawableRoam({ own }: { own?: OwnRequest | null }) {
         </Text>
       )}
       {unsure?.kind === "consent" && (
-        <Button
-          title="Check if my approval was withdrawn"
+        <SmallButton
+          label="Check if my approval was withdrawn"
           disabled={busy}
           onPress={() => void run(() => check(unsure))}
         />

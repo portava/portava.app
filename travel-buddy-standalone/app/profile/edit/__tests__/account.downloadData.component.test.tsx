@@ -3,7 +3,9 @@
  *
  *   A1  the row is there for a signed-in person, and pressing it downloads;
  *   A2  a failed download says why, in words a person can act on;
- *   A3  a second press while one is running does not start another.
+ *   A3  a second press while one is running does not start another;
+ *   A4  before the button, uncut, the screen says that the file holds safety
+ *       reports: somebody they reported may be able to open their phone.
  *
  * Run with: pnpm test:component
  */
@@ -106,6 +108,17 @@ describe('Account — Download your data', () => {
     await act(async () => { fireEvent.press(screen.getByTestId('account-download-data')); });
     expect(mockDownload).toHaveBeenCalledTimes(1);
     await act(async () => { finish({ ok: true, sections: 39, complete: true }); });
+  });
+
+  it('A4 says before the button that the file holds safety reports, and says it whole', async () => {
+    const ui = await render(<AccountScreen />);
+    await screen.findByTestId('account-download-data');
+    const warning = screen.getByText(/safety reports, alerts and Safe Return sessions/);
+    expect(warning).toHaveTextContent(/only you can open it/);
+    expect(warning.props.numberOfLines).toBeUndefined();
+    const drawn = JSON.stringify(ui.toJSON());
+    expect(drawn.indexOf('safety reports, alerts and')).toBeLessThan(drawn.indexOf('Download your data'));
+    expect(mockDownload).not.toHaveBeenCalled();
   });
 });
 

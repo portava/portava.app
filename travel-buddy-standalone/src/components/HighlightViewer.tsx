@@ -7,7 +7,7 @@ import { POST_REFERENCE_MEDIA_TYPE } from '../services/postDestinations.ts';
  * Features:
  *   - Segmented progress bar per item (5s for images; video duration for clips)
  *   - Tap right → next, tap left → prev
- *   - Like button, reply button, report, close
+ *   - Like button, reply button, share button (its file: services/highlightShare.ts), report, close
  *   - POST /highlights/:id/view on each item shown
  *   - Owner sees "👁 N" chip → opens HighlightViewersSheet
  *   - Videos play natively via expo-av; progress driven by onPlaybackStatusUpdate
@@ -25,6 +25,7 @@ import {
   View, Text, Pressable, Modal, StyleSheet,
   Alert, Dimensions, ActivityIndicator, TextInput, Platform,
 } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Video, ResizeMode, type AVPlaybackStatus } from 'expo-av';
 import { getMediaFilter, buildCssFilter } from '../lib/media/filters.ts';
@@ -37,7 +38,7 @@ import { POST_ACTION_ICON_SIZE } from './PostActionRow.tsx';
 import { SaveButton } from './SaveButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
-import * as Sharing from 'expo-sharing';
+import { useHighlightShare } from '../hooks/useHighlightShare.ts'; import { useUnderShareSheet } from '../hooks/useUnderShareSheet.ts';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import type { Highlight } from '../services/highlights.ts';
@@ -66,7 +67,7 @@ import { HighlightPrivacySheet } from '../features/highlights/HighlightPrivacySh
 // and no client (census H142/H143); these are the writer's callers.
 import { pinHighlight, unpinHighlight } from '../features/highlights/lifetimeApi.ts';
 import { EngagementUserListSheet } from './EngagementUserListSheet.tsx';
-import { UserIdentityLink } from './interaction/UserIdentityLink.tsx';
+import { UserIdentityLink } from './interaction/UserIdentityLink.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 
@@ -113,22 +114,22 @@ interface Props {
 
 export function HighlightViewer({
   visible,
-  highlights,
-  startIndex = 0,
+  highlights: given,
+  startIndex: startsAt = 0,
   currentUserId,
   onClose,
   onHighlightChange,
   onAddHighlight,
   onDeleted,
 }: Props) {
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(); const { highlights, startIndex } = useUnderShareSheet({ highlights: given, startIndex: startsAt });
   const [index, setIndex] = useState(startIndex);
   const [progress, setProgress] = useState(0);
   const [paused, setPaused] = useState(false);
   const [localHighlights, setLocalHighlights] = useState<Highlight[]>(highlights);
   const [likeMap, setLikeMap] = useState<Record<string, { liked: boolean; count: number }>>({});
   const [likerHighlightId, setLikerHighlightId] = useState<string | null>(null);
-  const [viewersOpen, setViewersOpen] = useState(false);
+  const [viewersOpen, setViewersOpen] = useState(false); const [collectionsOpen, setCollectionsOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   // Keyed by highlight id so the state survives advancing through the set.
   const [pinState, setPinState] = useState<Record<string, string | null>>({});
@@ -162,10 +163,10 @@ export function HighlightViewer({
   const isOwner = current?.ownerId === currentUserId;
   const currentPinnedAt = current ? pinnedAtOf(current, pinState) : undefined;
   const isVideo = (current?.mediaType ?? '').startsWith('video/');
-  const isReference = current?.mediaType === POST_REFERENCE_MEDIA_TYPE;
-  // It waits while a reply is written or a list lies above it. Going on would send the reply to the next highlight,
-  // and after the last one the viewer closes: on iOS, under a list that is just coming up, the app then takes no more touches.
-  const still = paused || replyOpen || viewersOpen || privacyOpen || likerHighlightId !== null;
+  const isReference = current?.mediaType === POST_REFERENCE_MEDIA_TYPE; const listOpen = viewersOpen || privacyOpen || likerHighlightId !== null || collectionsOpen;
+  const mayShare = !isOwner && !isReference && (current?.visibility === 'public' || current?.visibility === 'travelers_nearby');
+  const share = useHighlightShare(visible && current && mayShare && !listOpen ? current : null); // Opening a list ends the share. A share sheet that comes up over a list would be closed in place of the list (see below).
+  const still = paused || replyOpen || listOpen || share.holds; // Going on would send the reply to the next highlight, and after the last one the viewer closes: on iOS, under a list or a share sheet, the app then takes no more touches.
 
   // Video sources hydrate exactly as SharedVideoPlayer's do (deb8c9a86).
   // post-media is a PRIVATE bucket, so the stored value is a bare
@@ -337,10 +338,10 @@ export function HighlightViewer({
     const result = await archiveHighlight(id);
     setArchiving(false);
     if (!result.ok) {
-      Alert.alert('Could not archive', result.message ?? 'Please try again.');
+      Alert.alert('Could not archive', errorCopy(result.message, 'Please try again.'));
       return;
     }
-    dropCurrentFromViewer(id, ownerId); Alert.alert('Highlight archived', "It's off your rings and kept in Archived highlights.", [{ text: 'Undo', onPress: () => { void unarchiveHighlight(id).then((r) => { if (r.ok) { invalidateHighlightCache(ownerId); onDeleted?.(); } else { Alert.alert('Could not undo', r.message ?? 'You can restore it from Archived highlights.'); } }); } }, { text: 'OK', style: 'cancel' }]); // an archive left without a word, one icon from Delete: the owner's highlight just vanished (owner's iPhone, 2026-10-23, archived 11 s after it was opened)
+    dropCurrentFromViewer(id, ownerId); Alert.alert('Highlight archived', "It's off your rings and kept in Archived highlights.", [{ text: 'Undo', onPress: () => { void unarchiveHighlight(id).then((r) => { if (r.ok) { invalidateHighlightCache(ownerId); onDeleted?.(); } else { Alert.alert('Could not undo', errorCopy(r.message, 'You can restore it from Archived highlights.')); } }); } }, { text: 'OK', style: 'cancel' }]); // an archive left without a word, one icon from Delete: the owner's highlight just vanished (owner's iPhone, 2026-10-23, archived 11 s after it was opened)
   }
 
   function goNext() {
@@ -370,7 +371,7 @@ export function HighlightViewer({
             const result = await deleteHighlight(current.id);
             setDeleting(false);
             if (!result.ok) {
-              Alert.alert('Could not delete', result.message ?? 'Please try again.');
+              Alert.alert('Could not delete', errorCopy(result.message, 'Please try again.'));
               return;
             }
             dropCurrentFromViewer(current.id, ownerId);
@@ -400,8 +401,8 @@ export function HighlightViewer({
       Alert.alert(
         currentlyPinned ? 'Could not unpin' : 'Could not pin',
         result.kind === 'not_available'
-          ? 'Pinning isn\u2019t available on this version of Portava yet.'
-          : result.detail,
+          ? 'Pinning isn\u2019t available on this version of Rumazi yet.'
+          : errorCopy(result.detail, 'Please try again.'),
       );
       return;
     }
@@ -440,6 +441,7 @@ export function HighlightViewer({
       }));
     } else {
       setLikeMap((m) => ({ ...m, [current.id]: prev }));
+      notDone(prev.liked ? 'take back your like' : 'like this highlight', r.message);
     }
   }, [current, likeMap]);
 
@@ -452,7 +454,7 @@ export function HighlightViewer({
         setReplyTo(null);
         setReplyText('');
         // BUG CC/CD fix: defer navigation until after the sheet close animation.
-        closeThenNavigate(onClose, `/messages/${r.threadId}`);
+        share.afterSheet(() => closeThenNavigate(onClose, `/messages/${r.threadId}`));
       } else if (r.state !== 'ended') {
         Alert.alert(r.title, r.message);
       }
@@ -471,7 +473,7 @@ export function HighlightViewer({
     const send = async (reason: string) => {
       const r = await reportHighlight(id, reason);
       if (r.ok) Alert.alert('Reported', 'Thank you.');
-      else Alert.alert('Could not send report', r.message ?? 'Your report was not sent. Please try again.');
+      else Alert.alert('Could not send report', errorCopy(r.message, 'Your report was not sent. Please try again.', UNCONFIRMED_CHANGE));
     };
     Alert.alert('Report Highlight', 'Why are you reporting this?', [
       { text: 'Inappropriate', onPress: forThisAccount(() => send('inappropriate')) },
@@ -494,7 +496,7 @@ export function HighlightViewer({
 
   return (
     <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
-      <View style={s.container}>
+      <View style={s.container} pointerEvents={share.covered ? 'none' : 'auto'} onTouchStart={share.touched}>
         {/* Media — web <video> on web, expo-av Video on native, Image for photos */}
         {isReference ? <View style={[StyleSheet.absoluteFill, { justifyContent: 'center', padding: 24, zIndex: 6 }]} pointerEvents="box-none"><PostReferenceCard key={current.id} autoplay={!paused} active={visible} mediaType={current.mediaType} uri={current.mediaUrl} /><View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 }}><Pressable accessibilityRole="button" onPress={goPrev}><Text style={{ color: color.onInk, padding: 12 }}>Previous</Text></Pressable><Pressable accessibilityRole="button" onPress={goNext}><Text style={{ color: color.onInk, padding: 12 }}>Next</Text></Pressable></View></View> : isVideo && !playbackUri && !videoUnresolvable ? (<View testID="highlight-video-resolving" style={StyleSheet.absoluteFill} />) : isVideo && Platform.OS === 'web' ? (
           // Web video fallback: HTML <video> element with progress/auto-advance wired
@@ -674,7 +676,7 @@ export function HighlightViewer({
 
         {/* Bottom: caption + actions — keyboard-safe so the reply input stays
             above the keyboard when open */}
-        <KeyboardSafeScrollView style={s.bottomWrap}>
+        <KeyboardSafeScrollView hangsAtBottom style={s.bottomWrap}>
         <View style={[s.bottom, { paddingBottom: Math.max(insets.bottom, 24) }]}>
           {current.caption ? (
             <Text style={s.caption} numberOfLines={3}>{current.caption}</Text>
@@ -803,27 +805,23 @@ export function HighlightViewer({
               </Pressable>
             )}
 
-            {!isOwner && !isReference && (current.visibility === 'public' || current.visibility === 'travelers_nearby') && (
+            {mayShare && (
               <Pressable
-                onPress={async () => {
-                  const available = await Sharing.isAvailableAsync();
-                  if (available) {
-                    await Sharing.shareAsync(current.mediaUrl, { mimeType: current.mediaType });
-                  } else {
-                    Alert.alert('Sharing not available on this device');
-                  }
-                }}
+                onPress={share.share}
                 style={s.actionBtn}
                 hitSlop={HIT_SLOP}
                 accessibilityRole="button"
+                accessibilityState={{ busy: share.busy, disabled: share.busy }} aria-busy={share.busy /* a browser hears only this one */}
                 accessibilityLabel="Share this highlight"
               >
-                <ActionShareIcon color="rgba(255,255,255,0.85)" />
+                {share.busy
+                  ? <ActivityIndicator size="small" color="#fff" />
+                  : <ActionShareIcon color="rgba(255,255,255,0.85)" />}
               </Pressable>
             )}
 
             {!isOwner && current && (
-              <SaveButton entityType="highlight" entityId={current.id} size={POST_ACTION_ICON_SIZE} tint="rgba(255,255,255,0.85)" />
+              <SaveButton entityType="highlight" entityId={current.id} size={POST_ACTION_ICON_SIZE} tint="rgba(255,255,255,0.85)" onSheet={setCollectionsOpen} />
             )}
 
             {!isOwner && (
@@ -927,7 +925,6 @@ const s = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 10,
-    flex: 0,
   },
   bottom: {
     padding: space.lg,

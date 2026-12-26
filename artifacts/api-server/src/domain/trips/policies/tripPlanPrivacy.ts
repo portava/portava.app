@@ -163,7 +163,7 @@ export const PLAN_AUDIENCE_AUTHOR_ONLY_REASON = "TRIP_PLAN_AUDIENCE_AUTHOR_ONLY"
 
 /**
  * May `actorId` move this plan's scope from `current` to `next`? The AUTHOR may move it anywhere — widening is
- * their explicit act. Anyone else the edit gate admitted (the organizer) may only narrow, or leave it as it is.
+ * their explicit act. Anyone else the edit gate admitted (the organizer, of a crew's plan: a private one is refused before) may only narrow, or leave it.
  * Returns the refusal, or null.
  */
 export function planScopeChangeRefusal(actorId: string, creatorId: string | null, current: unknown, next: TripPlanPrivacyScope): null | { reason: string; message: string } {

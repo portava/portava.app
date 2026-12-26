@@ -252,6 +252,10 @@ describe('C: postcard resolves to its post', () => {
     assert.deepEqual(e.location, { city: 'Banaue', country: 'Philippines', name: 'Batad Rice Terraces' });
   });
 
+  it('hands over the poster of a video postcard, never the video file', () => {
+    assert.equal(toShareablePostcard({ ...postcard, mediaUrl: 'post-media/u-1/clip.mov' }).imageUrl, 'post-media/u-1/clip.mov.poster.jpg');
+  });
+
   it('carries a creator only when one is supplied', () => {
     assert.equal(toShareablePostcard(postcard).creator, null);
     const withCreator = toShareablePostcard(postcard, {
@@ -351,6 +355,14 @@ describe('D: fallbacks', () => {
       toShareableMemory({ ...memory, locationCity: null, locationCountry: null } as typeof memory).location,
       null,
     );
+  });
+
+  it('a memory previews its photo, the poster of its video, and nothing for a shared post', () => {
+    const image = (mediaUrl: string, mediaType: string) => toShareableMemory({ ...memory, cover: { mediaUrl, mediaType } } as typeof memory).imageUrl;
+    assert.equal(toShareableMemory(memory).imageUrl, 'https://cdn/m.jpg');
+    assert.equal(image('post-media/u/a.mov', 'video/quicktime'), 'post-media/u/a.mov.poster.jpg');
+    assert.equal(image(`portava-post-reference:${ID}`, 'application/vnd.portava.post-reference+json'), null);
+    assert.equal(toShareableMemory({ ...memory, cover: null } as typeof memory).imageUrl, null);
   });
 
   it('places have no creator; events and memories carry theirs', () => {

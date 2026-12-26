@@ -887,21 +887,27 @@ BEGIN
  EXECUTE replace(replace(replace(was,sum_,'(SELECT sum(charge.worth-CASE WHEN charge.payout IS NULL THEN 0 ELSE public.rab_transfer_held(charge.of) END) FROM charge)'),with_,' WITH waits AS MATERIALIZED (SELECT x.payment_id,x.minor FROM public.rab_transfers_waiting(p_party,p_currency,NULL) x), sent AS ('),worth_,'ELSE c.net_minor END-coalesce((SELECT x.minor FROM waits x WHERE x.payment_id=p.id),0) AS worth');
 END $short$;
 
--- ── A refund that a write-off knew fails, and a transfer takes its place ─────
+-- ── A refund that a write-off knew fails, and is made after all or paid by transfer ──
 -- Finance wrote a debt off, and a refund was part of it. The refund fails at the bank, and the traveller is paid by bank transfer
--- instead. The write-off goes on covering that part (owner, 2026-12-23: "Yes, it stays waived"): the Buddy owes nothing again
--- for it. Never more than was written off, and no refund that was asked for later. One that the provider sends once more is
--- 4393's: that write-off is taken back, and made anew.
+-- instead, or the provider makes it on a second try. The write-off goes on covering that part (owner, 2026-12-23: "Yes, it stays
+-- waived", and 2026-12-24 for the second try): the Buddy owes nothing again for it. Never more than was written off, and no refund
+-- that was asked for later.
 -- A write-off notes the refunds it knew (`knew`): each request with its amount, how much had gone back with them in all, and what
 -- of the Buddy's part rested on transfers then. What takes the place of such a refund now: the transfers that keep something from
--- the Buddy, the same ones as in rab_transfer_held. With p_open what they can still come to: all that was entered, and what is still
--- owed of the refunds that nobody has repeated or closed.
+-- the Buddy, the same ones as in rab_transfer_held. With p_open what they can still come to: all that was entered, and the refunds
+-- that nobody has repeated or closed, as long as the charge can still give them back. All of them, also when money given by hand
+-- before covers what is owed: until Finance has decided, the provider can still make them.
+-- With p_open also one that is made and that the charge's own total does not show yet, and what money given by hand had covered
+-- and that is owed again.
 CREATE FUNCTION public.rab_refunds_replaced(p public.rent_buddy_booking_payments,p_knew jsonb,p_refunded bigint,p_open boolean) RETURNS bigint
 LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
  SELECT CASE WHEN (p_knew->>'refundedMinor')::bigint>p_refunded THEN least((p_knew->>'refundedMinor')::bigint-p_refunded,(
-  SELECT CASE WHEN p_open THEN coalesce(sum(x.closed),0)+least(coalesce(sum(x.undecided),0),(SELECT o.owed_minor FROM public.rab_refund_position(p) o)) ELSE coalesce(sum(least(x.closed,x.sent)),0) END
+  SELECT CASE WHEN p_open THEN coalesce(sum(x.closed),0)+least(greatest(0,p.amount_captured_minor-p.amount_refunded_minor),coalesce(sum(x.undecided),0)+least(coalesce(sum(x.by_hand),0),(SELECT o.again_minor FROM public.rab_refund_position(p) o)))
+      +least(coalesce(sum(x.made),0),greatest(0,(SELECT coalesce(sum(coalesce(r.amount_minor,p.amount_captured_minor)),0) FROM public.rab_refund_attempts(p.id) r WHERE r.state IN ('pending','succeeded'))-p.amount_refunded_minor)) ELSE coalesce(sum(least(x.closed,x.sent)),0) END
    FROM (SELECT CASE WHEN a.not_repeated_by IS NOT NULL AND a.state IN ('failed','canceled') THEN least(k.minor::bigint,a.paid_outside_minor) ELSE 0 END AS closed,
       CASE WHEN a.not_repeated_by IS NULL AND a.state<>'succeeded' THEN least(k.minor::bigint,coalesce(a.amount_minor,p.amount_captured_minor)) ELSE 0 END AS undecided,
+      CASE WHEN a.not_repeated_by IS NOT NULL AND a.state IN ('failed','canceled') THEN least(greatest(0,k.minor::bigint-a.paid_outside_minor),a.given_up_by_hand_minor) ELSE 0 END AS by_hand,
+      CASE WHEN a.state='succeeded' THEN least(k.minor::bigint,coalesce(a.amount_minor,p.amount_captured_minor)) ELSE 0 END AS made,
       (SELECT coalesce(sum(t.amount_minor),0) FROM public.rab_transfers(p.id) t WHERE t.refund_failed AND t.refund_id=a.id) AS sent
      FROM jsonb_each_text(p_knew->'refunds') k(request,minor) JOIN public.rab_refund_attempts(p.id) a ON regexp_replace(a.idempotency_key,':again:[0-9]{1,6}$','')=k.request) x)) ELSE 0 END::bigint
 $$;
@@ -909,12 +915,29 @@ CREATE FUNCTION public.rab_write_off_kept(p public.rent_buddy_booking_payments,p
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public SET jit=off AS $$
  SELECT public.rab_outside_kept(p,public.rab_refunds_replaced(p,p_knew,p_refunded,p_open))
 $$;
--- What the next decision about this write-off has to know: all that the last one knew, and with p_now the refunds that stand. Without any
--- refund there is nothing to remember, and the decision carries no such note.
+-- How much of the refunds that a write-off knew stands: at least what has been refunded all the time since (rab_refunded_low, 4393).
+-- Beyond that all that the charge has given back now, whether the provider made a refund on a second try or it was made by hand
+-- in its place. Not what a refund of ours brought that the write-off did not know, and nothing in the place of one that Finance
+-- closed since, except what money given by hand had covered then. What is still on its way or owed is in rab_refunds_replaced.
+-- The lowest total cannot tell a refund that this server would send later from the ones that were known. It sends none for a payment
+-- that the Buddy has been paid for (prior_payout_review) or that was lost.
+CREATE FUNCTION public.rab_refunded_known(p public.rent_buddy_booking_payments,p_since timestamptz,p_refunded bigint,p_knew jsonb) RETURNS TABLE(refunded_minor bigint)
+LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
+ SELECT CASE WHEN (p_knew->>'refundedMinor')::bigint>l.refunded_minor THEN greatest(l.refunded_minor,(
+  SELECT least(p.amount_refunded_minor-coalesce(sum(coalesce(a.amount_minor,p.amount_captured_minor)) FILTER(WHERE k.request IS NULL AND a.state IN ('pending','succeeded')),0),
+     (p_knew->>'refundedMinor')::bigint-coalesce(sum(greatest(0,least(k.minor::bigint,(p_knew->>'refundedMinor')::bigint)-a.given_up_by_hand_minor)) FILTER(WHERE k.request IS NOT NULL AND a.not_repeated_by IS NOT NULL AND a.state IN ('failed','canceled')),0))
+   FROM public.rab_refund_attempts(p.id) a LEFT JOIN jsonb_each_text(p_knew->'refunds') k(request,minor) ON k.request=regexp_replace(a.idempotency_key,':again:[0-9]{1,6}$','')))::bigint ELSE l.refunded_minor END
+  FROM public.rab_refunded_low(p,p_since,p_refunded,0) l
+$$;
+-- What the next decision about this write-off has to know: all that the last one knew, without what Finance closed since for nothing, and
+-- with p_now the refunds that stand. Without any refund there is nothing to remember, and the decision carries no such note.
 CREATE FUNCTION public.rab_write_off_knows(p public.rent_buddy_booking_payments,p_payout uuid,p_again uuid,p_refunded bigint,p_now boolean) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path=pg_catalog,public SET jit=off AS $$
  WITH was AS (
-  SELECT d.evidence->'knew'->'refunds' AS refunds,public.rab_refunds_replaced(p,d.evidence->'knew',l.refunded_minor,true) AS still FROM public.rab_finance_decisions d CROSS JOIN LATERAL public.rab_refunded_low(p,d.recorded_at,d.refunded_minor,0) l
+  SELECT (SELECT jsonb_object_agg(k.request,m.minor) FILTER(WHERE m.minor>0) FROM jsonb_each_text(d.evidence->'knew'->'refunds') k(request,minor)
+     LEFT JOIN public.rab_refund_attempts(p.id) a ON a.not_repeated_by IS NOT NULL AND a.state IN ('failed','canceled') AND k.request=regexp_replace(a.idempotency_key,':again:[0-9]{1,6}$','')
+     CROSS JOIN LATERAL (SELECT least(k.minor::bigint,a.paid_outside_minor+a.given_up_by_hand_minor) AS minor) m) AS refunds,
+    public.rab_refunds_replaced(p,d.evidence->'knew',l.refunded_minor,true) AS still FROM public.rab_finance_decisions d CROSS JOIN LATERAL public.rab_refunded_known(p,d.recorded_at,d.refunded_minor,d.evidence->'knew') l
    WHERE d.kind IN ('debt_written_off','write_off_taken_back') AND (d.payment_id,d.payout_id,d.paid_again_in) IS NOT DISTINCT FROM (p.id,p_payout,p_again) ORDER BY d.recorded_at DESC,d.id DESC LIMIT 1
  ), n AS (SELECT coalesce((SELECT was.still FROM was),0) AS still)
  SELECT jsonb_build_object('refundedMinor',p_refunded+n.still,'keptMinor',public.rab_outside_kept(p,n.still),'refunds',coalesce((SELECT was.refunds FROM was),'{}')||(
@@ -927,7 +950,8 @@ DECLARE part text[]; was text;
 BEGIN
  FOREACH part SLICE 1 IN ARRAY ARRAY[
   ['public.rab_write_offs(uuid,text,uuid)','SELECT f.payment_id,f.payout_id,f.paid_again_in,f.losses,','SELECT f.evidence->''knew'' AS knew,f.payment_id,f.payout_id,f.paid_again_in,f.losses,'],
-  ['public.rab_write_offs(uuid,text,uuid)','-public.rab_charge_with(p,d.losses,l.refunded_minor)) AS covers','-public.rab_charge_with(p,d.losses,l.refunded_minor)+CASE WHEN (d.knew->>''refundedMinor'')::bigint>l.refunded_minor THEN public.rab_write_off_kept(p,d.knew,l.refunded_minor,false) ELSE 0 END) AS covers']] LOOP
+  ['public.rab_write_offs(uuid,text,uuid)','-public.rab_charge_with(p,d.losses,l.refunded_minor)) AS covers','-public.rab_charge_with(p,d.losses,l.refunded_minor)+CASE WHEN (d.knew->>''refundedMinor'')::bigint>l.refunded_minor THEN public.rab_write_off_kept(p,d.knew,l.refunded_minor,false) ELSE 0 END) AS covers'],
+  ['public.rab_write_offs(uuid,text,uuid)','public.rab_refunded_low(p,d.recorded_at,d.refunded_minor,0) l','public.rab_refunded_known(p,d.recorded_at,d.refunded_minor,d.knew) l']] LOOP
   was:=pg_get_functiondef(part[1]::regprocedure);
   IF (length(was)-length(replace(was,part[2],'')))/length(part[2])<>1 THEN RAISE EXCEPTION '% is not the one of 4393',part[1]; END IF;
   EXECUTE replace(was,part[2],part[3]);
@@ -938,6 +962,7 @@ BEGIN
   ['public.rab_loss_findings()','CROSS JOIN LATERAL public.rab_payout_position(w.party_id,w.currency,NULL) x WHERE x.written_off>x.standing',
    'CROSS JOIN LATERAL (SELECT sum(m.written_off)::bigint AS written_off,sum(m.standing)::bigint AS standing FROM public.rab_write_offs_at_most(w.party_id,w.currency,NULL) m) x WHERE x.written_off>x.standing'],
   ['public.rab_take_back(uuid,uuid,text,uuid,text,jsonb)','AS unused FROM public.rab_write_offs(p_party,p_currency,NULL) x','AS unused FROM public.rab_write_offs_at_most(p_party,p_currency,NULL) x'],
+  ['public.rab_take_back(uuid,uuid,text,uuid,text,jsonb)','public.rab_refunded_low(p,d.recorded_at,d.refunded_minor,0) r','public.rab_refunded_known(p,d.recorded_at,d.refunded_minor,d.evidence->''knew'') r'],
   ['public.rab_take_back(uuid,uuid,text,uuid,text,jsonb)','public.rab_charge_with(p,known,refunded),public.rab_credit_payouts(','public.rab_charge_with(p,known,refunded)-(k.knew->>''keptMinor'')::bigint,public.rab_credit_payouts('],
   ['public.rab_take_back(uuid,uuid,text,uuid,text,jsonb)','p_evidence,before_ FROM public.rent_buddy_booking_payments p WHERE','p_evidence||CASE WHEN k.knew->''refunds''=''{}'' THEN ''{}'' ELSE jsonb_build_object(''knew'',k.knew) END||CASE WHEN k.other=0 THEN ''{}'' ELSE jsonb_build_object(''byAnotherMinor'',k.other) END,before_ FROM public.rent_buddy_booking_payments p CROSS JOIN LATERAL (SELECT public.rab_write_off_knows(p,w.payout_id,w.paid_again_in,refunded,false) AS knew,public.rab_paid_by_another(p) AS other) k WHERE'],
   ['public.rab_write_off_debt(uuid,uuid,text,uuid,bigint,bigint,text)','EXISTS(SELECT FROM public.rab_write_offs(p_party','EXISTS(SELECT FROM public.rab_write_offs_at_most(p_party'],
@@ -951,12 +976,12 @@ BEGIN
  END LOOP;
 END $covers$;
 
-REVOKE ALL ON FUNCTION public.rab_transfer_claims(text),public.rab_transfer_bookings(text),public.rab_transfers_moved(uuid,jsonb),public.rab_twice_standing(uuid),public.rab_full_refunds(uuid),public.rab_refund_short(public.rent_buddy_booking_payments),public.rab_all_outside(uuid),public.rab_refunds_replaced(public.rent_buddy_booking_payments,jsonb,bigint,boolean),public.rab_write_off_kept(public.rent_buddy_booking_payments,jsonb,bigint,boolean),public.rab_write_off_knows(public.rent_buddy_booking_payments,uuid,uuid,bigint,boolean),public.rab_write_offs_at_most(uuid,text,uuid),public.rab_had_twice(uuid),public.rab_fee_basis(public.rent_buddy_booking_payments),public.rab_transfer_ended(public.rab_finance_decisions),public.rab_refund_opened_by(uuid),public.rab_outside_kept(public.rent_buddy_booking_payments,bigint),public.rab_transfer_open(public.rent_buddy_payment_refunds),public.rab_transfer_waits(uuid),public.rab_transfers_waiting(uuid,text,uuid),public.rab_payout_guard_extended(),public.rab_transfers(uuid),public.rab_booking_transfers(uuid),public.rab_unconfirmed_transfers(),public.rab_kept_for_transfers(uuid),public.rab_confirmed_outside(uuid),public.rab_transfer_held(public.rent_buddy_booking_payments),public.rab_with_transfers(public.rent_buddy_booking_payments),public.rab_confirm_transfer(uuid,uuid,bigint,text,text,date,text,uuid),public.rab_take_back_transfer(uuid,uuid,text),
+REVOKE ALL ON FUNCTION public.rab_transfer_claims(text),public.rab_transfer_bookings(text),public.rab_transfers_moved(uuid,jsonb),public.rab_twice_standing(uuid),public.rab_full_refunds(uuid),public.rab_refund_short(public.rent_buddy_booking_payments),public.rab_all_outside(uuid),public.rab_refunds_replaced(public.rent_buddy_booking_payments,jsonb,bigint,boolean),public.rab_write_off_kept(public.rent_buddy_booking_payments,jsonb,bigint,boolean),public.rab_refunded_known(public.rent_buddy_booking_payments,timestamptz,bigint,jsonb),public.rab_write_off_knows(public.rent_buddy_booking_payments,uuid,uuid,bigint,boolean),public.rab_write_offs_at_most(uuid,text,uuid),public.rab_had_twice(uuid),public.rab_fee_basis(public.rent_buddy_booking_payments),public.rab_transfer_ended(public.rab_finance_decisions),public.rab_refund_opened_by(uuid),public.rab_outside_kept(public.rent_buddy_booking_payments,bigint),public.rab_transfer_open(public.rent_buddy_payment_refunds),public.rab_transfer_waits(uuid),public.rab_transfers_waiting(uuid,text,uuid),public.rab_payout_guard_extended(),public.rab_transfers(uuid),public.rab_booking_transfers(uuid),public.rab_unconfirmed_transfers(),public.rab_kept_for_transfers(uuid),public.rab_confirmed_outside(uuid),public.rab_transfer_held(public.rent_buddy_booking_payments),public.rab_with_transfers(public.rent_buddy_booking_payments),public.rab_confirm_transfer(uuid,uuid,bigint,text,text,date,text,uuid),public.rab_take_back_transfer(uuid,uuid,text),
  public.rab_attempts_as_made(uuid),public.rab_settle_made_refund(uuid,uuid,uuid,bigint,text,text),public.rab_reopen_refund(uuid,uuid,uuid,text),public.rab_refund_open_again(public.rent_buddy_payment_refunds,public.rent_buddy_payment_refunds),
  public.rab_own_booking(uuid,uuid),public.rab_money_left(public.rent_buddy_booking_payments),public.rab_payment_made_for(public.rent_buddy_booking_payments),public.rab_payment_was_for(public.rent_buddy_booking_payments),public.rab_paid_for_the_same(public.rent_buddy_booking_payments),public.rab_paid_by_another(public.rent_buddy_booking_payments),public.rab_debt_is_repaid(uuid),public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_refund_waits(public.rent_buddy_booking_payments),public.rab_duplicate_decision_stands(public.rab_finance_decisions),public.rab_duplicate_returned(uuid),public.rab_replacement_refused(uuid),public.rab_duplicate_standing(uuid),public.rab_finance_duplicate_decision(uuid),
  public.rab_payment_slot(public.rent_buddy_booking_payments),public.rab_second_payment_waits(uuid),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb),
  public.rab_second_payment_payout_guard(),public.rab_second_payment_replacement_guard() FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.rab_twice_standing(uuid),public.rab_refund_short(public.rent_buddy_booking_payments),public.rab_write_off_kept(public.rent_buddy_booking_payments,jsonb,bigint,boolean),public.rab_write_offs_at_most(uuid,text,uuid),public.rab_had_twice(uuid),public.rab_transfer_waits(uuid),public.rab_transfers_waiting(uuid,text,uuid),public.rab_booking_transfers(uuid),public.rab_unconfirmed_transfers(),public.rab_kept_for_transfers(uuid),public.rab_transfer_held(public.rent_buddy_booking_payments),public.rab_with_transfers(public.rent_buddy_booking_payments),public.rab_confirm_transfer(uuid,uuid,bigint,text,text,date,text,uuid),public.rab_take_back_transfer(uuid,uuid,text),
+GRANT EXECUTE ON FUNCTION public.rab_twice_standing(uuid),public.rab_refund_short(public.rent_buddy_booking_payments),public.rab_write_off_kept(public.rent_buddy_booking_payments,jsonb,bigint,boolean),public.rab_refunded_known(public.rent_buddy_booking_payments,timestamptz,bigint,jsonb),public.rab_write_offs_at_most(uuid,text,uuid),public.rab_had_twice(uuid),public.rab_transfer_waits(uuid),public.rab_transfers_waiting(uuid,text,uuid),public.rab_booking_transfers(uuid),public.rab_unconfirmed_transfers(),public.rab_kept_for_transfers(uuid),public.rab_transfer_held(public.rent_buddy_booking_payments),public.rab_with_transfers(public.rent_buddy_booking_payments),public.rab_confirm_transfer(uuid,uuid,bigint,text,text,date,text,uuid),public.rab_take_back_transfer(uuid,uuid,text),
  public.rab_attempts_as_made(uuid),public.rab_settle_made_refund(uuid,uuid,uuid,bigint,text,text),public.rab_reopen_refund(uuid,uuid,uuid,text),public.rab_refund_open_again(public.rent_buddy_payment_refunds,public.rent_buddy_payment_refunds),
  public.rab_credit_waits(public.rent_buddy_booking_payments),public.rab_paid_by_another(public.rent_buddy_booking_payments),public.rab_finance_duplicate_decision(uuid),public.rab_second_payment_waits(uuid),public.rab_resolve_duplicate(uuid,uuid,uuid,text,timestamptz,jsonb) TO service_role;
 COMMIT;

@@ -307,7 +307,7 @@ describe("T404 POST — the sender's send-time fetch", () => {
     assert.equal(w.storeCalls.length, 0);
   });
 
-  it("P12 Portava's own links are skipped; no link at all is no preview", async () => {
+  it("P12 Rumazi's own links are skipped; no link at all is no preview", async () => {
     const w = world(); install(w); const f = fetcher();
     const h = post(f);
     assert.equal((await postTo(h, M_OWN_FIRST)).body.kind, "preview");
@@ -557,7 +557,7 @@ describe("link extraction", () => {
     assert.equal(firstExternalUrl("https://[zz]/a then https://public.example/b"), null);
   });
 
-  it("X2 Portava's own hosts include every host pasteEventLinks treats as Portava's", () => {
+  it("X2 Rumazi's own hosts include every host pasteEventLinks treats as Rumazi's", () => {
     const own = portavaOwnHosts({}, null);
     for (const h of PORTAVA_LINK_HOSTS) assert.ok(own.has(h), h);
     assert.ok(portavaOwnHosts({}, "https://abc.supabase.co").has("abc.supabase.co"));

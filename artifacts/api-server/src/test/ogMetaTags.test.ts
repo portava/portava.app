@@ -434,7 +434,7 @@ describe("GET /og/:type/:id — OG meta-tag correctness", () => {
     });
 
     it("generic event title shown", () => {
-      assert.ok(html.includes("Private Event on Portava"));
+      assert.ok(html.includes("Private Event on Rumazi"));
     });
 
     it("real event title NOT in response", () => {
@@ -512,7 +512,7 @@ describe("GET /og/:type/:id — OG meta-tag correctness", () => {
     });
 
     it("generic trip title shown", () => {
-      assert.ok(html.includes("Private Trip on Portava"));
+      assert.ok(html.includes("Private Trip on Rumazi"));
     });
 
     it("real trip title NOT in response", () => {

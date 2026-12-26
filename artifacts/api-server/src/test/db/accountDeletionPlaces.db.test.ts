@@ -15,7 +15,10 @@
 import { after, before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { executeAccountDeletion, type DeletionOutcome } from "../../services/accountDeletion/AccountDeletionService.js";
+import { approvedWork } from "../../services/accountDeletion/approvedRulings.js";
+import { LIST_FILE } from "../../scripts/renderTableRulings.js";
 import { sweepGonePosts, syncPostPlace } from "../../lib/places/postPlace.js";
 import { runGonePostSweep } from "../../lib/places/postPlaceBackfillWorker.js";
 import { interruptionHarness, type Row } from "../helpers/accountDeletionInterruption.js";
@@ -32,6 +35,7 @@ describe("a deleted account takes the places with it that only its posts had add
 
   before(async () => {
     db = await openPressedLayoverDb();
+    await db.exec(readFileSync(LIST_FILE, "utf8")); // what the owner approved for single tables is carried out here as well, and this list has no number yet
     admin = (await db.seedUser("places-operator")).id;
     stranger = (await db.seedUser("places-stranger")).id;
     strangersTrip = await trip(stranger);
@@ -117,6 +121,11 @@ describe("a deleted account takes the places with it that only its posts had add
     assert.equal(await h.authPresent(leaving.user), false, "the account itself is gone");
     assert.equal((await h.receiptOf(leaving.opts.generation)).status, "completed");
   }
+
+  it("CONTROL: the approved ruling that deletes these references is in force", () => {
+    // It is marked for the first moment, before any post goes, and would leave every place behind there.
+    assert.deepEqual(approvedWork().work.filter(({ table }) => table === "external_place_references").map(({ first, fate }) => [first, fate]), [[true, "remove"]]);
+  });
 
   it("leaves no place and no reference behind, whether a post goes or stays for the replies of others", async () => {
     const { user } = await h.account();
@@ -241,10 +250,9 @@ describe("a deleted account takes the places with it that only its posts had add
     const whole = await person(), { out, calls } = await attempt(whole);
     await assertGone(whole, out);
     // By name and turn, not by number: the posts go in the order of their random ids.
-    const way = calls.slice(calls.indexOf("rpc/erase_intel_for_actor"), calls.lastIndexOf("rpc/erase_account_post") + 1).filter((call) => !call.startsWith("GET "));
-    for (const [call, times] of [["DELETE hidden_gems", 1], ["DELETE shared_moments", 2], ["DELETE places", 2], ["rpc/erase_account_post", 4]] as const) {
-      assert.equal(way.filter((one) => one === call).length, times, `the way leads through ${call}: ${way.join(", ")}`);
-    }
+    const STEPS: Record<string, number> = { "rpc/erase_intel_for_actor": 1, "DELETE hidden_gems": 1, "DELETE shared_moments": 2, "DELETE places": 2, "rpc/erase_account_post": 4 };
+    const way = calls.slice(0, calls.lastIndexOf("rpc/erase_account_post") + 1).filter((call) => call in STEPS);
+    assert.deepEqual(Object.fromEntries(Object.keys(STEPS).map((step) => [step, way.filter((call) => call === step).length])), STEPS, "the way leads through every step that a place depends on");
     for (const [at, call] of way.entries()) {
       const nth = way.slice(0, at + 1).filter((one) => one === call).length, leaving = await person();
       await diesAfter(leaving, call, nth);

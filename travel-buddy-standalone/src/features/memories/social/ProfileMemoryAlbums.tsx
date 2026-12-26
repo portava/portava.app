@@ -18,7 +18,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { BookImage } from 'lucide-react-native';
-import { CachedImage } from '../../../components/CachedImage.tsx';
+import { CachedImage } from '../../../components/CachedImage.tsx'; import { MemoryCover } from '../../../components/ui/MemoryCover.tsx';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
 import { getUserMemories, type Memory } from '../../../services/memories.ts';
 import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
@@ -97,10 +97,10 @@ function AlbumList({ userId, readPage, access }: Props & { access: MemoryDetailA
         <View style={s.grid}>
           {state.memories.map((m) => {
             const place = [m.locationCity, m.locationCountry].filter(Boolean).join(', ');
-            const cover = m.cover?.mediaUrl ?? m.items?.[0]?.mediaUrl ?? null;
+            const cover = m.cover?.mediaUrl ?? m.items?.[0]?.mediaUrl ?? null; const coverType = m.cover?.mediaType ?? m.items?.[0]?.mediaType;
             return (
               <Pressable key={m.id} style={s.card} onPress={() => access.isCurrent() && router.push(`/memory/${m.id}` as never)} accessibilityRole="button" testID={`profile-memory-${m.id}`}>
-                {(m.cover?.mediaType ?? m.items?.[0]?.mediaType) === POST_REFERENCE_MEDIA_TYPE ? <View style={s.cover}><PostReferenceCover uri={cover} /></View> : cover ? <CachedImage source={{ uri: cover }} style={s.cover} /> : (
+                {coverType === POST_REFERENCE_MEDIA_TYPE ? <View style={s.cover}><PostReferenceCover uri={cover} /></View> : cover ? <MemoryCover uri={cover} mediaType={coverType} style={s.cover}><CachedImage source={{ uri: cover }} style={s.cover} /></MemoryCover> : (
                   <View style={[s.cover, s.coverEmpty]}><BookImage size={22} color={color.mute} /></View>
                 )}
                 <Text style={s.title} numberOfLines={1}>{m.title || 'Untitled memory'}</Text>

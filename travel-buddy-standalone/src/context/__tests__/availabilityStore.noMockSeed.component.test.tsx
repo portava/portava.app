@@ -169,7 +169,7 @@ describe('AvailabilityStore failed save', () => {
       ok: true,
       data: { weeklyDays: {}, openToMeet: false, strictMode: false, quickStatus: null },
     });
-    mockPatchMyAvailability.mockResolvedValue({ ok: false, message: 'nope' });
+    mockPatchMyAvailability.mockResolvedValue({ ok: false, message: 'Your week is full.' });
 
     await render(<AvailabilityProvider><Probe /></AvailabilityProvider>);
     await waitFor(() => expect(mockGetMyAvailability).toHaveBeenCalled());
@@ -178,7 +178,7 @@ describe('AvailabilityStore failed save', () => {
       fireEvent.press(screen.getByTestId('btn-save'));
     });
 
-    await waitFor(() => expect(screen.getByTestId('saveError')).toHaveTextContent('nope'));
+    await waitFor(() => expect(screen.getByTestId('saveError')).toHaveTextContent('Your week is full.'));
     expect(screen.getByTestId('openToMeet')).toHaveTextContent('false');
   });
 });

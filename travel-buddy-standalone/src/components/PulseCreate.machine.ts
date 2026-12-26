@@ -30,7 +30,7 @@
  * that the component depends on. If either contract changes, the tests catch it.
  */
 import type { PostCategory } from '../types/models.ts';
-
+import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 // ── Submit lock ───────────────────────────────────────────────────────────────
 
 /**
@@ -229,9 +229,9 @@ export async function handleSubmitResult(
   }
 
   const msg =
-    SUBMIT_ERROR_MESSAGES[result.errorKind ?? ''] ??
-    result.message ??
-    'Could not post.';
+    SUBMIT_ERROR_MESSAGES[result.errorKind ?? ''] ?? errorCopy(
+      result.message, 'Could not post.', UNCONFIRMED_CHANGE,
+    );
   handlers.setError(msg);
 }
 
@@ -319,7 +319,7 @@ export async function handleUploadResult(
     return { continue: false };
   }
 
-  handlers.setError(result.message ?? 'Media upload failed.');
+  handlers.setError(errorCopy(result.message, 'Media upload failed.'));
   return { continue: false };
 }
 
@@ -522,7 +522,7 @@ export function handleFilterApplyResult(
   handlers.setFilterEditorOpen(false);
 
   if (!outcome.ok) {
-    handlers.setError(outcome.message ?? 'Filter could not be applied.');
+    handlers.setError(errorCopy(outcome.message, 'Filter could not be applied.'));
     return { continue: false };
   }
 

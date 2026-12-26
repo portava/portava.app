@@ -81,7 +81,7 @@ import {
   type EventDetail, type EventRsvpStatus,
 } from '../services/events.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
-import { fireRankOutcome } from './useRankOutcome.ts';
+import { fireRankOutcome } from './useRankOutcome.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 interface UseEventRsvpReturn {
   busy: boolean;
@@ -144,14 +144,14 @@ export function useEventRsvp(
     if (!res.ok) {
       if (!alive.current) return;
       if (res.uncertain) { await reconcile(); return; }
-      Alert.alert('RSVP failed', res.message ?? 'Could not update RSVP');
+      Alert.alert('RSVP failed', errorCopy(res.message, 'Could not update RSVP'));
       return;
     }
 
     const data = res.data;
     if (data?.status === 'waitlisted') {
       if (!alive.current) return;
-      Alert.alert('Added to waitlist', data.message ?? 'You are now on the waitlist.');
+      Alert.alert('Added to waitlist', errorCopy(data.message, 'You are now on the waitlist.'));
       await onRefresh();
       return;
     }
@@ -214,7 +214,7 @@ export function useEventRsvp(
       const res = await joinWaitlist(event.id);
       if (!alive.current) return;
       if (res.uncertain) { await reconcile(); return; }
-      if (!res.ok) { Alert.alert('Error', res.message ?? 'Could not join waitlist'); return; }
+      if (!res.ok) { Alert.alert('Error', errorCopy(res.message, 'Could not join waitlist')); return; }
       Alert.alert('Added to waitlist', `You are #${res.data?.position} in the queue.`);
       await onRefresh();
     } finally {
@@ -252,7 +252,7 @@ export function useEventRsvp(
     // A definite refusal: the offer was withdrawn, filled, lapsed or closed.
     // The server's message is the only evidence of which; show it as sent,
     // then replace the stale offer on screen with a fresh read.
-    Alert.alert('Error', res.message ?? 'Could not accept offer');
+    Alert.alert('Error', errorCopy(res.message, 'Could not accept offer'));
     await onRefresh();
   }, [event, onRefresh, sessionId, requestSeat, reconcile]);
 
@@ -261,7 +261,7 @@ export function useEventRsvp(
     setBusy(true);
     const res = await requestToJoinEvent(event.id, message);
     setBusy(false);
-    if (!res.ok) { Alert.alert('Error', res.message ?? 'Could not send request'); return false; }
+    if (!res.ok) { Alert.alert('Error', errorCopy(res.message, 'Could not send request')); return false; }
     Alert.alert('Request sent', 'The host will review your request.');
     return true;
   }, [event]);
@@ -271,7 +271,7 @@ export function useEventRsvp(
     setBusy(true);
     const res = await joinEventChat(event.id);
     setBusy(false);
-    if (!res.ok) { Alert.alert('Error', res.message ?? 'Could not join chat'); return; }
+    if (!res.ok) { Alert.alert('Error', errorCopy(res.message, 'Could not join chat')); return; }
     if (res.data?.threadId) onThreadId(res.data.threadId);
   }, [event]);
 

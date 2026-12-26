@@ -16,7 +16,7 @@ import type { BuddyCancelledPayment, BuddyMoneyBack } from '../lib/buddyCancelle
 // here because rentABuddy.ts is where every caller imports from.
 export {
   BOOKING_UNAVAILABLE_CODES,
-  isBookingUnavailable,
+  isBookingUnavailable, needsAnotherPlace,
   bookingErrorCopy,
   bookingRefusalAction,
   classifyBookingRefusal,
@@ -99,6 +99,8 @@ export interface BuddyPackage {
   stops?: string[];
   /** Meetup instructions/rules shown after booking. */
   meetupRules?: string | null;
+  /** Travellers see only an approved one. */
+  adminReviewStatus?: 'pending' | 'approved' | 'disabled';
   createdAt: string;
   updatedAt: string;
 }
@@ -148,7 +150,7 @@ export interface BuddyBooking {
   quoteVersion?: number;
   generation?: number;
   buddyAccepted?: boolean;
-  viewerIsTraveler?: boolean;
+  viewerIsTraveler?: boolean; /** Only for the traveller, in getBooking. Absent: it could not be read, or an older server. */ safeReturnCheckIn?: boolean; /** The reminder can still come, also a little after an early end. */ safeReturnToCome?: boolean;
   quoteRetired?: boolean;
   quoteExpiresAt?:string; answerBy?: string | null; // server: when an answer stops being possible (deadline or service date); waiting requests only
   requestId?: string;
@@ -250,7 +252,6 @@ export type BuddySearchParams = {
   sortBy?: BuddySortBy;
   verifiedOnly?: boolean;
   minRating?: number;
-  sessionMode?: 'any' | 'in_person' | 'remote';
   page?: number;
   perPage?: number;
 } & CoordPair;
@@ -524,8 +525,8 @@ export async function createBooking(payload: {
   category: BuddyCategory;
   notes?: string;
   addonIds?: string[];
-  acceptSafety?: boolean; layoverSessionId?: string;
-}): Promise<ApiResult<{ booking: BuddyBooking | null }>> {
+  acceptSafety?: boolean; layoverSessionId?: string; /** The traveller's "Safe Return check-in". */ safeReturnEnabled?: boolean;
+}): Promise<ApiResult<{ booking: BuddyBooking | null; /** The choice above is kept. Absent: an older server, which keeps none. */ safeReturnStored?: boolean }>> {
   return apiFetch('/api/rent-a-buddy/bookings', {
     method: 'POST',
     body: JSON.stringify(payload),
@@ -534,6 +535,11 @@ export async function createBooking(payload: {
 
 export async function listMyBookings(): Promise<ApiResult<{ bookings: BuddyBooking[] }>> {
   return apiFetch('/api/rent-a-buddy/bookings');
+}
+
+/** The traveller's own requests to Buddies, newest first, whatever became of them. */
+export async function listMySentRequests(): Promise<ApiResult<{ requests: BuddyRequest[] }>> {
+  return apiFetch('/api/rent-a-buddy/me/sent-requests', { cache: 'no-store' });
 }
 
 export async function getBooking(bookingId: string): Promise<ApiResult<{ booking: BuddyBooking | null }>> {
@@ -732,7 +738,7 @@ export async function createPackage(pkg: Omit<BuddyPackage, 'id' | 'buddyId' | '
   });
 }
 
-export async function updatePackage(packageId: string, patch: Partial<BuddyPackage>): Promise<ApiResult<{ ok: boolean }>> {
+export async function updatePackage(packageId: string, patch: Partial<BuddyPackage>): Promise<ApiResult<{ ok: boolean; adminReviewStatus?: BuddyPackage['adminReviewStatus'] }>> {
   return apiFetch(`/api/rent-a-buddy/dashboard/packages/${packageId}`, {
     method: 'PATCH',
     body: JSON.stringify(patch),
@@ -976,7 +982,7 @@ export async function suggestChanges(bookingId: string, payload: {
   proposedDate?: string;
   proposedTime?: string;
   proposedDurationH?: number;
-  proposedLocation?: string;
+  /** Another meeting place. Only when it is another one: it is filed as a change of its own. */ proposedLocation?: string;
   message?: string;
 }): Promise<ApiResult<{ ok: boolean }>> {
   return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/suggest`, {
@@ -1089,13 +1095,13 @@ export function buddyOfferBody(payload: BuddyOfferPayload): Parameters<typeof su
 
 // ── Safety routes ─────────────────────────────────────────────────────────────
 
-export async function safetyCheckin(
+/** The traveller's "Safe Return check-in" of a booking: the choice of the checkout, changed later. */
+export async function setSafeReturnCheckIn(
   bookingId: string,
-  payload: { checkinType: string; response?: string },
-): Promise<ApiResult<{ ok: boolean }>> {
-  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/safety/checkin`, {
-    method: 'POST',
-    body: JSON.stringify(payload),
+  on: boolean,
+): Promise<ApiResult<{ ok: boolean; safeReturnCheckIn: boolean }>> {
+  return apiFetch(`/api/rent-a-buddy/bookings/${bookingId}/safety/safe-return`, {
+    method: 'PUT', body: JSON.stringify({ on }),
   });
 }
 
@@ -2201,7 +2207,7 @@ function mapBuddyBookingRow(r: Record<string, any>): BuddyBooking {
     startTime: r.start_time ?? null,
     durationH: Number(r.duration_h ?? 0),
     groupSize: Number(r.group_size ?? 1),
-    city: r.city,
+    city: r.city, meetingPlace: r.meeting_place ?? undefined,
     category: r.category,
     notes: r.notes ?? null,
     totalUsd: Number(r.total_usd ?? 0),
@@ -2429,7 +2435,7 @@ export function sentSuggestion(r: { data: { changeRequests: BookingChangeRequest
   const wanted: Array<[string, unknown]> = [];
   if (sent.proposedDate) wanted.push(['date', sent.proposedDate]);
   if (sent.proposedTime) wanted.push(['start_time', sent.proposedTime.slice(0, 5)]);
-  if (sent.proposedDurationH !== undefined) wanted.push(['duration_h', sent.proposedDurationH]);
+  if (sent.proposedDurationH !== undefined) wanted.push(['duration_h', sent.proposedDurationH]); if (sent.proposedLocation) wanted.push(['meeting_place', sent.proposedLocation.trim().replace(/\s+/g, ' ')]);
   const equal = wanted.map(([field, value]) => mine.filter((c) => c.changeField === field && alike(sent.message, c.reason)
     && alike(value, field === 'start_time' ? String(c.proposedValue?.[field] ?? '').slice(0, 5) : c.proposedValue?.[field])));
   if (wanted.length > 0 && equal.every((rows) => rows.some(since))) return equal[0]!.find(since)!.id;

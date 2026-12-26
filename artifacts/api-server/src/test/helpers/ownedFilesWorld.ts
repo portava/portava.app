@@ -22,7 +22,9 @@ export interface OwnedFilesWorld {
   downloads: string[];
   /** Bearer token to user id. */
   tokens: Record<string, string>;
-  /** Table name to the error its reads answer with. */
+  /** People whose account may not see any file now. */
+  withoutMedia: Set<string>;
+  /** Table name to the error its reads answer with. `<table> <id>`: only the reads of that one row by its id. */
   readErrors: Record<string, { code: string; message: string }>;
   /** Called with a table name before each write to it, for a write that lands in between. */
   beforeWrite: (table: string) => void;
@@ -31,6 +33,9 @@ export interface OwnedFilesWorld {
 
 /** A one-pixel PNG. */
 const PICTURE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
+/** The parents a list may ask for beside its rows, `parent!inner(columns)`, with the column that names them. */
+const PARENT_KEY: Record<string, string> = { memories: "memory_id" };
 
 const asText = (v: unknown): string => (typeof v === "boolean" ? String(v) : String(v ?? ""));
 
@@ -53,7 +58,7 @@ function test(col: string, expr: string): (r: Row) => boolean {
   if (expr.startsWith("not.")) { const inner = test(col, expr.slice(4)); return (r) => !inner(r); }
   const dot = expr.indexOf("."), op = expr.slice(0, dot);
   const raw = expr.slice(dot + 1);
-  const get = (r: Row) => col.split(/->>?/).reduce<any>((v, k) => v?.[k], r);
+  const get = (r: Row) => col.split(/->>?|\./).reduce<any>((v, k) => v?.[k], r);
   const has = (r: Row) => get(r) !== null && get(r) !== undefined;
   switch (op) {
     case "eq": return (r) => has(r) && asText(get(r)) === raw;
@@ -102,7 +107,7 @@ export function ownedFilesWorld(): OwnedFilesWorld {
   const tokens: Record<string, string> = {};
   const readErrors: OwnedFilesWorld["readErrors"] = {};
   const downloads: string[] = [];
-  const world = { tables, files, downloads, tokens, readErrors, beforeWrite: () => {} } as unknown as OwnedFilesWorld;
+  const world = { tables, files, downloads, tokens, readErrors, withoutMedia: new Set<string>(), beforeWrite: () => {} } as unknown as OwnedFilesWorld;
 
   const reply = (body: unknown, status = 200) =>
     new Response(body === null ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -130,7 +135,8 @@ export function ownedFilesWorld(): OwnedFilesWorld {
       return files.has(file) ? new Response(PICTURE, { headers: { "content-type": "image/png" } }) : reply({ message: "Object not found" }, 400);
     }
     if (url.pathname === "/rest/v1/rpc/account_recovery_status") {
-      return reply({ userId: JSON.parse(body ?? "{}").p_user, accountStatus: "active", mediaAccessAllowed: true });
+      const userId = JSON.parse(body ?? "{}").p_user;
+      return reply({ userId, accountStatus: "active", mediaAccessAllowed: !world.withoutMedia.has(userId) });
     }
     if (url.pathname.startsWith("/rest/v1/rpc/")) return reply({ code: "PGRST202", message: "no such function" }, 404);
 
@@ -142,20 +148,42 @@ export function ownedFilesWorld(): OwnedFilesWorld {
       if (["select", "order", "limit", "offset", "on_conflict", "columns"].includes(k)) continue;
       filters.push(k === "or" ? anyOf(v) : test(k, v));
     }
-    const hit = () => rows.filter((r) => filters.every((f) => f(r)));
+    // An inner join, as PostgREST makes it: a row without its parent is not in the answer, and `parent.column` can be filtered on.
+    const asked = url.searchParams.get("select") ?? "*";
+    const parents = [...asked.matchAll(/(\w+)!inner\(([\w,]*)\)/g)].filter(([, name]) => name! in PARENT_KEY).map(([text, name, cols]) => ({ text: text!, name: name!, cols: cols!.split(",") }));
+    const joined = method === "GET" || method === "HEAD" ? parents.reduce((list, { name }) => list.flatMap((r) => {
+      const parent = (tables[name] ?? []).find((p) => p.id === r[PARENT_KEY[name]!]);
+      return parent ? [{ ...r, [name]: parent }] : [];
+    }), rows) : rows;
+    const hit = () => joined.filter((r) => filters.every((f) => f(r)));
     const answer = (out: Row[], status: number) => {
       if (!(headers["accept"] ?? "").includes("vnd.pgrst.object")) return reply(out, status);
       return out.length === 1 ? reply(out[0], status) : reply({ code: "PGRST116", message: "not one row", details: `The result contains ${out.length} rows` }, 406);
     };
 
     if (method === "GET" || method === "HEAD") {
-      if (readErrors[table]) return reply(readErrors[table], 400);
+      const failure = readErrors[table] ?? readErrors[`${table} ${url.searchParams.get("id")?.replace(/^eq\./, "")}`];
+      if (failure) return reply(failure, 400);
       let out = hit();
       const order = url.searchParams.get("order")?.split(",")[0]?.split(".");
-      if (order) out = [...out].sort((a, b) => asText(a[order[0]!]).localeCompare(asText(b[order[0]!])) * (order.includes("desc") ? -1 : 1));
+      if (order) {
+        const key = (r: Row) => r[order[0]!] ?? null, desc = order.includes("desc");
+        const nullsFirst = order.includes("nullsfirst") || (desc && !order.includes("nullslast")); // as PostgreSQL has it
+        out = [...out].sort((a, b) => key(a) === null || key(b) === null
+          ? (key(a) === key(b) ? 0 : (key(a) === null) === nullsFirst ? -1 : 1)
+          : asText(key(a)).localeCompare(asText(key(b))) * (desc ? -1 : 1));
+      }
+      const found = out.length;
       const offset = Number(url.searchParams.get("offset") ?? 0);
       const limit = url.searchParams.get("limit");
-      return answer(out.slice(offset, limit === null ? undefined : offset + Number(limit)), 200);
+      out = out.slice(offset, limit === null ? undefined : offset + Number(limit));
+      // Only the columns that were asked for come back, so a query that forgets one does not get it here either. A list with an embed or a rename is left whole.
+      const only = (r: Row, cols: string[]): Row => Object.fromEntries(cols.filter((c) => c in r).map((c) => [c, r[c]]));
+      const plainly = parents.reduce((text, p) => text.replace(p.text, p.name), asked);
+      if (/^\w+(,\w+)*$/.test(plainly)) out = out.map((r) => ({ ...only(r, plainly.split(",")), ...Object.fromEntries(parents.map((p) => [p.name, only(r[p.name], p.cols)])) }));
+      const answered = answer(out, 200);
+      if (prefer.includes("count=exact")) answered.headers.set("content-range", `${out.length ? `${offset}-${offset + out.length - 1}` : "*"}/${found}`);
+      return method === "HEAD" ? new Response(null, answered) : answered;
     }
     world.beforeWrite(table);
     const back = prefer.includes("return=representation");

@@ -27,7 +27,7 @@ import Animated, {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { X, Star, RefreshCw, Video as VideoIcon, GripVertical, ArrowLeft, ArrowRight } from 'lucide-react-native';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';
-import type { UseMediaComposerReturn, MediaItem } from '../../hooks/useMediaComposer.ts';
+import type { UseMediaComposerReturn, MediaItem } from '../../hooks/useMediaComposer.ts'; import { CachedImage } from '../CachedImage.tsx'; import { isPrivateMediaRefOf } from '../../services/playbackUri.ts';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -113,7 +113,7 @@ function MediaCardContent({
     <>
       {/* Thumbnail */}
       <View style={s.thumbWrap}>
-        <Image source={{ uri: item.uri }} style={s.thumb} resizeMode="cover" />
+        {isPrivateMediaRefOf(item.uri) ? <CachedImage source={{ uri: item.uri }} style={s.thumb} fallbackLabel="" /> : <Image source={{ uri: item.uri }} style={s.thumb} resizeMode="cover" />}{/* a photo that was saved before has to be signed first */}
 
         {/* Video indicator */}
         {item.type === 'video' && (
@@ -472,7 +472,7 @@ function DraggableTray({
   };
 
   return (
-    <ScrollView
+    <ScrollView keyboardShouldPersistTaps="handled"
       ref={scrollRef}
       horizontal
       showsHorizontalScrollIndicator={false}
@@ -526,7 +526,7 @@ export function MediaAttachmentTray({
   // Reduce-motion: fall back to tap-based buttons
   if (reduceMotion || !shouldShowReorder) {
     return (
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         horizontal
         showsHorizontalScrollIndicator={false}
         style={s.tray}
@@ -694,7 +694,7 @@ const s = StyleSheet.create({
     borderRadius: radius.sm,
     paddingHorizontal: 6,
     paddingVertical: 4,
-    ...t.small,
+    ...t.small, lineHeight: undefined, minHeight: 28,
     color: color.ink,
     fontSize: 11,
     backgroundColor: color.paperRaised,

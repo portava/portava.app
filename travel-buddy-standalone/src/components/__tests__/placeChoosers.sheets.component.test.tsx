@@ -107,7 +107,7 @@ describe('the meeting point of a circle', () => {
     saved.mockReset();
     const point = { id: 'p', venueLabel: 'Old Bar', approximateLabel: null, description: null, lat: null, lng: null } as never;
     await show(<MeetingPointCard meetingPoint={point} contextType="trip" contextId="trip" onUpdate={saved} showUpdateAction />);
-    await pressId('icon-Edit2');
+    await pressLabel('Update meeting point');
     await wait(MOVE_MS + 50);
   });
 
@@ -119,7 +119,7 @@ describe('the meeting point of a circle', () => {
     await pressText('Tokyo');
     await wait(MOVE_MS + 50);
     expect([searching(), sees('Tokyo, Japan')]).toEqual([false, true]);
-    await pressId('icon-Check');
+    await pressLabel('Save meeting point');
     await wait(2 * MOVE_MS);
     expect(saved.mock.calls).toEqual([[expect.objectContaining({ venueLabel: 'Tokyo, Japan', lat: 35.689, lng: 139.691 })]]);
     expect(now()).toEqual(['none', false]);
@@ -127,7 +127,7 @@ describe('the meeting point of a circle', () => {
 
   it('while it is saved no search opens, and the phone takes touches afterwards', async () => {
     jest.mocked(patchMeetingPoint).mockReturnValue(pending() as never);
-    await pressId('icon-Check');
+    await pressLabel('Save meeting point');
     await pressText('Old Bar');
     await wait(MOVE_MS + 50);
     expect(searching()).toBe(false);

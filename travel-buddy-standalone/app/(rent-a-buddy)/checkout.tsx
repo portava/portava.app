@@ -1,15 +1,15 @@
-import {ProductTerms} from "../../src/components/rentabuddy/ProductTerms";
-import { appointmentCivilTime } from '../../src/lib/rentBuddyAppointmentTime';
+import {ProductTerms} from "../../src/components/rentabuddy/ProductTerms"; import { BuddyPageHeader } from '../../src/components/rentabuddy/BuddyPageHeader';
+import { appointmentCivilTime, appointmentWords } from '../../src/lib/rentBuddyAppointmentTime';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, Pressable, StyleSheet, TextInput,
   Alert, Modal,
-} from 'react-native';
+} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx'; import { SAFE_RETURN_CHECK_IN, SAFE_RETURN_CHECK_IN_SUB } from '../../src/lib/buddySafeReturnCopy.ts';
 import { makeIdempotencyKey } from '../../src/services/intelCapture';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
-  ArrowLeft, Shield, CheckCircle, Info, ChevronDown, ChevronUp,
-  AlertTriangle, MapPin, CalendarCheck, Calendar, Clock, ChevronRight,
+  Shield, CheckCircle, Info, ChevronDown, ChevronUp,
+  AlertTriangle, MapPin, CalendarCheck, Calendar, Clock, ChevronRight, Users,
 } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, layout, avatar } from '../../src/theme/tokens';
 import { TravelLoadingState, TravelErrorState } from '../../src/components/primitives';
@@ -31,6 +31,12 @@ import { DurationPicker, type DurationOption } from '../../src/components/select
 import {
   fromISODate, fromHHmm, formatDisplayDate, formatDisplayTime, toISODate,
 } from '../../src/lib/dateTime/formatters';
+import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
+import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
+import { zoneWords } from '../../src/lib/meetupTime.ts'; import { dollarsText, typedToMinor } from '../../src/lib/currencyDigits.ts';
+import { useCriterionNames } from '../../src/hooks/useCriterionNames.ts';
+import { EmptyState } from '../../src/components/ui/EmptyState.tsx';
+import { useSession } from '../../src/context/SessionContext';
 
 type AsyncStorageStub = { setItem(k: string, v: string): Promise<void>; getItem(k: string): Promise<string | null> };
 const getStorage = (): AsyncStorageStub | null => {
@@ -68,8 +74,8 @@ function SafetyTutorialModal({ visible, onAcknowledge }: { visible: boolean; onA
           <View style={tut.rule}>
             <Shield size={14} color={color.success} />
             <View style={{ flex: 1 }}>
-              <Text style={tut.ruleTitle}>Safe Return is always on</Text>
-              <Text style={tut.ruleSub}>Your session has built-in safety check-ins. Share your location with your Trusted Circle and use the SOS button if needed.</Text>
+              <Text style={tut.ruleTitle}>Safety during the session</Text>
+              <Text style={tut.ruleSub}>We can ask you at the end whether you are all right: see Safety preferences in this form. The session has an SOS button.</Text>
             </View>
           </View>
 
@@ -114,11 +120,11 @@ const BUDDY_DURATION_OPTIONS: DurationOption[] = [
   { label: '12 h', seconds: 43200 },
 ];
 
-const SAFETY_PREFS = [
-  { key: 'safeReturn', label: 'Safe Return check-in', sub: 'Get a check-in reminder at the end of your session' },
-  { key: 'shareLocation', label: 'Share location with Trusted Circle', sub: 'Your circle sees your location during the meetup' },
-  { key: 'publicOnly', label: 'Public zones only', sub: 'Restrict all meetup locations to public, open spaces' },
-];
+// "Safety preferences" has a switch only for what the server does (lib/rentBuddySafeReturn.ts there). Sharing the
+// location needs a running Safe Return timer and a contact chosen from it, so the form says where that is done.
+// "Public zones only" was no choice: the server refuses a private meeting place in every booking, as the notice
+// under "Meetup location" says.
+const LONGEST_PLACE = 400; // the server takes no longer one
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -162,6 +168,7 @@ export default function RentABuddyCheckout() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const pendingKeys=useRef(new Map<string,string>());
+  const criterion = useCriterionNames();
   const [offers, setOffers] = useState<{options: AppointmentOption[]; acceptSafety: boolean} | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const once = useOneAtATime(), sent = useSentCheck(), filed = sent.state?.is === 'sent', forget = sent.clear; // `sent`: a request without a key got no reply
@@ -176,14 +183,15 @@ export default function RentABuddyCheckout() {
   const [showTimePicker, setShowTimePicker] = useState(false);
   const [blockedRanges, setBlockedRanges] = useState<BuddyBlockedRange[]>([]);
   const [groupSize, setGroupSize] = useState(Number(params.exactParty) || 1);
+  const { userId } = useSession();
   const [zoneIndex, setZoneIndex] = useState<number | null>(null);
   const [customZone, setCustomZone] = useState(params.publicPlace ?? '');
   const [notes, setNotes] = useState('');
   const [linkTrip,setLinkTrip]=useState(!!params.gapPreview);
   const [policyAccepted, setPolicyAccepted] = useState(false);
-  const [safetyPrefs, setSafetyPrefs] = useState<Record<string, boolean>>({
-    safeReturn: true, shareLocation: false, publicOnly: true,
-  });
+  // Goes with the request, whatever it is. Whether it was kept is in the answer, and the person is told when it was not:
+  // the booking is there all the same.
+  const [safeReturn, setSafeReturn] = useState(true);
   const [tutorialVisible, setTutorialVisible] = useState(false);
   const [pendingBook, setPendingBook] = useState(false);
   // Set when the server refuses because the feature is not open (Rent a Buddy is
@@ -201,7 +209,7 @@ export default function RentABuddyCheckout() {
     useState<{ body: string; action: BookingRefusalAction } | null>(null); const [ineligibleRefusal, setIneligibleRefusal] = useState<{ context: string; body: string } | null>(null);
   const ageRequestContext = JSON.stringify([buddy?.id, buddy?.city, buddy?.country, category]); useEffect(() => { if (filed) forget(); /* another time is another booking */ }, [date, time, forget]); // eslint-disable-line react-hooks/exhaustive-deps
   const location = zoneIndex != null ? PUBLIC_ZONES[zoneIndex] : customZone;
-  const ineligibleReason = ineligibleRefusal?.context === ageRequestContext ? ineligibleRefusal.body : null;
+  const ineligibleReason = ineligibleRefusal?.context === ageRequestContext ? ineligibleRefusal.body : null; const held = !policyAccepted || submitting || sent.locked || !!unavailableReason || !!ineligibleReason;
   const load = useCallback(async (preferredPackageId?: string) => {
     if (!buddyId) return;
     setLoading(true);
@@ -237,8 +245,11 @@ export default function RentABuddyCheckout() {
       setSelectedPackage(pkg);
       setDuration(pkg.durationH * 3600);
       setCategory(pkg.category as BuddyCategory);
+    } else if (!params.exactService && !params.layoverSessionId && !params.replacesId) {
+      const offered = CATEGORIES.filter(c => res.data.buddy?.categories?.includes(c.key)); // the page starts on 'city'
+      if (offered.length > 0) setCategory(chosen => chosen !== 'city' || offered.some(c => c.key === 'city') ? chosen : offered[0].key);
     }
-  }, [buddyId, params.packageId, params.replacesId, params.expectedQuote, params.expectedGeneration]);
+  }, [buddyId, params.packageId, params.replacesId, params.expectedQuote, params.expectedGeneration, params.exactService, params.layoverSessionId]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -276,7 +287,7 @@ export default function RentABuddyCheckout() {
   const reviewedCard = !!time && !params.layoverSessionId && params.rescueCash !== '1' &&
     (!params.marketOfferId || params.marketPayment === 'full_in_app');
   const fixedPrice = !!bookingPackage || !!params.marketOfferId;
-  const minor = (amount: string) => /^\d{1,7}(?:\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount)*100) : -1;
+  const minor = (amount: string) => typedToMinor(amount, 'USD') ?? -1;
   const settlementTerms = reviewedCard && buddy && reviewedTotalMinor !== null ? {
     buddyId:buddy.id, currency:'USD' as const, serviceMinor:reviewedTotalMinor, tipMinor:minor(tip || '0'),
     milestones:fixedPrice ? milestones.map((m,i)=>({id:'m'+(i+1), label:m.label.trim(), amountMinor:minor(m.price)})) : [],
@@ -305,7 +316,7 @@ export default function RentABuddyCheckout() {
       const options = result.ok ? result.data.options.filter(o =>
         (!params.exactDigest || o.termsDigest === params.exactDigest) &&
         (!pinned || String(o.sourceVersion) === params.exactSourceVersion)) : [];
-      if (!result.ok || !options.length) { if (!result.ok && isTemporaryFailure(result)) Alert.alert('Could not check this appointment', 'Portava did not answer, so nothing was sent. Please try again.');
+      if (!result.ok || !options.length) { if (!result.ok && isTemporaryFailure(result)) Alert.alert('Could not check this appointment', 'Rumazi did not answer, so nothing was sent. Please try again.');
         else Alert.alert('Appointment unavailable', !result.ok && result.error === 'invalid_appointment_time'
           ? 'Check the local time and choose an occurrence if the hour repeats.'
           : 'There is no verified offer for this meeting place, time, party and price.');
@@ -346,7 +357,7 @@ export default function RentABuddyCheckout() {
       meetupLocation: location || undefined,
       category: params.layoverSessionId ? 'layover' : category,
       notes: notes || undefined,
-      acceptSafety,
+      acceptSafety, safeReturnEnabled: safeReturn,
     }, sentAt = Date.now(), res = await createBooking(asked);
     setSubmitting(false);
 
@@ -388,7 +399,7 @@ export default function RentABuddyCheckout() {
     }
     const bookingId = res.data.booking?.id;
     if (bookingId) {
-      if (material) {pendingKeys.current.delete(material);await storage?.setItem(storageKey,'').catch(()=>{});}
+      if (material) {pendingKeys.current.delete(material);await storage?.setItem(storageKey,'').catch(()=>{});} const lost = whatWasNotKept(asked, res.data); if (lost) Alert.alert('Not everything was saved', `Your booking request was sent. ${lost}`);
       router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: bookingId, fromCheckout: '1' } });
     }
   };
@@ -414,19 +425,28 @@ export default function RentABuddyCheckout() {
     await submitBooking(false);
   };
 
-  if (loading) return <TravelLoadingState label="Loading…" />;
-  if (error || !buddy) return <TravelErrorState title="Couldn't load" sub={error ?? undefined} onRetry={() => load(selectedPackage?.id)} />;
+  // The server refuses this at the very end; say it before anything is filled in.
+  if (!loading && !error && buddy && userId && buddy.userId === userId) return (
+    <View style={styles.page}>
+      <BuddyPageHeader title="Book a Buddy" />
+      <EmptyState icon={Users} title="This is your own profile" description="You cannot book yourself as a Buddy."
+        primaryAction={{ label: 'Open your Buddy dashboard', onPress: () => router.replace('/(rent-a-buddy)/buddy-dashboard' as any) }} />
+    </View>
+  );
+
+  if (loading || error || !buddy) return (
+    <View style={styles.page}>
+      <BuddyPageHeader title="Book a Buddy" />
+      {loading ? <TravelLoadingState label="Loading…" />
+        : <View style={{ paddingTop: space.lg }}><TravelErrorState title="Couldn't load" sub={error ?? undefined} onRetry={() => load(selectedPackage?.id)} /></View>}
+    </View>
+  );
 
   return (
     <KeyboardSafeScrollView style={styles.page}>
-      <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable style={styles.backBtn} onPress={() => router.canGoBack() ? router.back() : router.push('/(rent-a-buddy)/' as any)}>
-          <ArrowLeft size={20} color={color.ink} />
-        </Pressable>
-        <Text style={styles.headerTitle}>Book a Buddy</Text>
-      </View>
+      <BuddyPageHeader title="Book a Buddy" />
 
-      <ScrollView contentContainerStyle={{ paddingBottom: barInset }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <FormScrollView contentContainerStyle={{ paddingBottom: barInset }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {/* Feature-closed banner — persistent, above the form. */}
         {unavailableReason && (
           <View style={styles.unavailableBanner} accessibilityRole="alert" testID="booking-unavailable-banner">
@@ -496,7 +516,7 @@ export default function RentABuddyCheckout() {
                 style={[styles.pkgOption, !selectedPackage && styles.pkgOptionActive]}
                 onPress={() => { setSelectedPackage(null); }}
               >
-                <Text style={[styles.pkgOptionText, !selectedPackage && styles.pkgOptionTextActive]}>{hourlyRate == null ? 'Hourly price unavailable' : `Hourly rate ($${hourlyRate}/hr)`}</Text>
+                <Text style={[styles.pkgOptionText, !selectedPackage && styles.pkgOptionTextActive]}>{hourlyRate == null ? 'Hourly price unavailable' : `Hourly rate (${dollarsText(hourlyRate)}/hr)`}</Text>
               </Pressable>
               {packages.map(pkg => (
                 <Pressable
@@ -505,7 +525,7 @@ export default function RentABuddyCheckout() {
                   onPress={() => { setSelectedPackage(pkg); setDuration(pkg.durationH * 3600); setCategory(pkg.category as BuddyCategory); }}
                 >
                   <Text style={[styles.pkgOptionText, selectedPackage?.id === pkg.id && styles.pkgOptionTextActive]}>
-                    {pkg.title} · ${pkg.priceUsd} · {pkg.durationH}h
+                    {pkg.title} · {dollarsText(pkg.priceUsd)} · {pkg.durationH}h
                   </Text>
                 </Pressable>
               ))}
@@ -516,8 +536,9 @@ export default function RentABuddyCheckout() {
         {/* Category */}
         {!params.layoverSessionId && !selectedPackage && (
           <Section title="Type of experience">
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.xs }}>
-              {CATEGORIES.map(c => (
+            <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm, paddingVertical: space.xs }}>
+              {/* What this Buddy offers, and a wish of one's own; a Buddy without a list leaves the choice open. */}
+              {CATEGORIES.filter(c => !buddy.categories?.length || buddy.categories.includes(c.key) || c.key === 'other' || c.key === category).map(c => (
                 <Pressable
                   key={c.key}
                   style={[styles.catChip, category === c.key && styles.catChipActive]}
@@ -533,7 +554,7 @@ export default function RentABuddyCheckout() {
         {params.previousOuting && <ProductTerms title="Previously accepted outing" value={params.previousOuting}/>}
         {params.gapPreview && <ProductTerms value={params.gapPreview} title="Outing and firm return" />}
         {params.marketOfferId && <Section title="Marketplace proposal">
-          {!!params.marketStartsAt && <Text>Proposed start · {params.marketStartsAt}</Text>}
+          {!!params.marketStartsAt && <Text>Proposed start · {dayTime(params.marketStartsAt)}</Text>}
           {!!params.marketMessage && <Text>{params.marketMessage}</Text>}
           {!!params.marketServices && <ProductTerms value={params.marketServices} title="Included services" />}
           {!!params.marketAddons && <ProductTerms value={params.marketAddons} title="Offered add-ons" />}
@@ -608,11 +629,11 @@ export default function RentABuddyCheckout() {
         {/* Group size */}
         <Section title="Group size">
           <View style={styles.stepper}>
-            <Pressable style={styles.stepBtn} onPress={() => setGroupSize(g => Math.max(1, g - 1))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="One person less" style={styles.stepBtn} onPress={() => setGroupSize(g => Math.max(1, g - 1))}>
               <Text style={styles.stepBtnText}>−</Text>
             </Pressable>
             <Text style={styles.stepValue}>{groupSize} person{groupSize !== 1 ? 's' : ''}</Text>
-            <Pressable style={styles.stepBtn} onPress={() => setGroupSize(g => Math.min(20, g + 1))}>
+            <Pressable accessibilityRole="button" accessibilityLabel="One person more" style={styles.stepBtn} onPress={() => setGroupSize(g => Math.min(20, g + 1))}>
               <Text style={styles.stepBtnText}>+</Text>
             </Pressable>
           </View>
@@ -640,31 +661,35 @@ export default function RentABuddyCheckout() {
           <TextInput
             style={styles.input}
             value={customZone}
-            onChangeText={v => { setCustomZone(v); setZoneIndex(null); }}
+            onChangeText={v => { setCustomZone(v); setZoneIndex(null); }} maxLength={LONGEST_PLACE}
             placeholder="e.g. Louvre main entrance, near the pyramid"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
           />
         </Section>
 
         {/* Safety preferences */}
         <Section title="Safety preferences">
-          {SAFETY_PREFS.map(pref => (
-            <Pressable
-              key={pref.key}
-              style={styles.safePrefRow}
-              onPress={() => setSafetyPrefs(p => ({ ...p, [pref.key]: !p[pref.key] }))}
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={styles.safePrefLabel}>{pref.label}</Text>
-                <Text style={styles.safePrefSub}>{pref.sub}</Text>
-              </View>
-              <View style={[styles.safeToggle, safetyPrefs[pref.key] && styles.safeToggleOn]}>
-                <Text style={[styles.safeToggleText, safetyPrefs[pref.key] && styles.safeToggleTextOn]}>
-                  {safetyPrefs[pref.key] ? 'ON' : 'OFF'}
-                </Text>
-              </View>
-            </Pressable>
-          ))}
+          <Pressable
+            style={styles.safePrefRow}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: safeReturn }}
+            onPress={() => setSafeReturn(on => !on)}
+            testID="checkout-safe-return"
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={styles.safePrefLabel}>{SAFE_RETURN_CHECK_IN}</Text>
+              <Text style={styles.safePrefSub}>{SAFE_RETURN_CHECK_IN_SUB}{time ? '' : ' Without a start time it counts from when your Buddy starts the session in the app.'}</Text>
+            </View>
+            <View style={[styles.safeToggle, safeReturn && styles.safeToggleOn]}>
+              <Text style={[styles.safeToggleText, safeReturn && styles.safeToggleTextOn]}>{safeReturn ? 'ON' : 'OFF'}</Text>
+            </View>
+          </Pressable>
+          <View style={styles.safePrefRow} testID="checkout-share-location-help">
+            <View style={{ flex: 1 }}>
+              <Text style={styles.safePrefLabel}>Want to share your location?</Text>
+              <Text style={styles.safePrefSub}>You do this when you meet, not here. Open the session, and in its Safety panel tap Choose next to “Share location with Trusted Circle”. It needs a Safe Return timer with “Share my approximate area”, which you can start from there.</Text>
+            </View>
+          </View>
         </Section>
 
         {/* Notes */}
@@ -674,7 +699,7 @@ export default function RentABuddyCheckout() {
             value={notes}
             onChangeText={setNotes}
             placeholder="Tell your Buddy what you're hoping to experience…"
-            placeholderTextColor={color.haze}
+            placeholderTextColor={color.mute}
             multiline
             numberOfLines={3}
           />
@@ -689,9 +714,9 @@ export default function RentABuddyCheckout() {
                 onChangeText={label=>setMilestones(rows=>rows.map((r,n)=>i===n?{...r,label}:r))} />
               <TextInput style={styles.input} accessibilityLabel={`Milestone ${i+1} price in USD`} placeholder="USD" keyboardType="decimal-pad" value={m.price}
                 onChangeText={price=>setMilestones(rows=>rows.map((r,n)=>i===n?{...r,price}:r))} />
-              <Pressable accessibilityRole="button" onPress={()=>setMilestones(rows=>rows.filter((_,n)=>n!==i))}><Text>Remove milestone {i+1}</Text></Pressable>
+              <SmallButton label={`Remove milestone ${i+1}`} onPress={()=>setMilestones(rows=>rows.filter((_,n)=>n!==i))}/>
             </View>)}
-            {milestones.length<32 && <Pressable accessibilityRole="button" onPress={()=>setMilestones(rows=>[...rows,{label:'',price:''}])}><Text>Add a priced milestone</Text></Pressable>}
+            {milestones.length<32 && <SmallButton label="Add a priced milestone" onPress={()=>setMilestones(rows=>[...rows,{label:'',price:''}])}/>}
           </>}
         </Section>}
         <Section title="Booking total">
@@ -745,7 +770,7 @@ export default function RentABuddyCheckout() {
             I confirm this booking is for cultural, social, or practical travel support only. This platform does not facilitate dating or adult services.
           </Text>
         </Pressable>
-      </ScrollView>
+      </FormScrollView>
 
       {/* Confirm button */}
       <View style={[styles.stickyBottom, { paddingBottom: insets.bottom + space.md }]} onLayout={onBarLayout}>
@@ -753,15 +778,15 @@ export default function RentABuddyCheckout() {
         <Pressable
           style={({ pressed }) => [
             styles.confirmBtn,
-            (!policyAccepted || submitting || sent.locked || !!unavailableReason || !!ineligibleReason) && styles.confirmBtnDisabled,
+            held && styles.confirmBtnDisabled,
             pressed && { opacity: layout.pressedOpacity },
           ]}
           onPress={() => void once(handleBook)}
-          disabled={!policyAccepted || reviewedTotalMinor === null || submitting || sent.locked || !!unavailableReason || !!ineligibleReason}
+          disabled={held || reviewedTotalMinor === null}
           testID="checkout-confirm-btn"
         >
-          <CalendarCheck size={16} color={color.onInk} />
-          <Text style={styles.confirmBtnText}>
+          <CalendarCheck size={16} color={held ? color.mute : color.onInk} />
+          <Text style={[styles.confirmBtnText, held && { color: color.mute }]}>
             {unavailableReason
               ? 'Not available yet'
               : ineligibleReason ? 'Age requirement not met' : submitting ? 'Sending request…' : 'Request Booking'}
@@ -794,15 +819,15 @@ export default function RentABuddyCheckout() {
           <Text style={styles.headerTitle}>Review appointment offer</Text>
           {(offers?.options ?? []).map(option => (
             <View key={option.termsDigest} style={{ paddingVertical: space.md, gap: space.sm }}>
-              <Text style={styles.inputLabel}>{option.meetingPlace} · {date} at {time} ({timeZone})</Text>
-              <Text>{option.startsAt ? new Date(option.startsAt).toUTCString() : null}</Text>
-              <Text>{durationH} hours · {groupSize} travelers · USD {totalUsd?.toFixed(2)}</Text>
+              <Text style={styles.inputLabel}>{option.meetingPlace} · {appointmentWords({ date, time }, timeZone)}</Text>
+              <Text>{option.startsAt ? `On this phone's clock: ${dayTime(option.startsAt)}` : null}</Text>
+              <Text>{durationH} {Number(durationH) === 1 ? 'hour' : 'hours'} · {groupSize} {Number(groupSize) === 1 ? 'traveler' : 'travelers'} · USD {totalUsd?.toFixed(2)}</Text>
               {settlementTerms && <Text>Designated tip for {buddy.displayName || 'your Buddy'} · USD {(settlementTerms.tipMinor/100).toFixed(2)}</Text>}
               {settlementTerms?.milestones.map(m=><Text key={m.id}>{m.label} · USD {(m.amountMinor/100).toFixed(2)}</Text>)}
-              <Text>Service radius {option.radiusM} m{option.requireEta ? ' · Verified arrival required' : ''}</Text>
+              <Text>Service radius {option.radiusM / 1000} km{option.requireEta ? ' · Verified arrival required' : ''}</Text>
               {option.budgetMinor !== null && <Text>Budget USD {(option.budgetMinor/100).toFixed(2)}</Text>}
-              {Object.entries(option.required).map(([key,level]) => <Text key={key}>Required {key} · {level}/5</Text>)}
-              {Object.entries(option.preferred).map(([key,level]) => <Text key={key}>Preferred {key} · {level}/5</Text>)}
+              {Object.entries(option.required).map(([key,level]) => <Text key={key}>Required: {criterion.wish(key, level)}</Text>)}
+              {Object.entries(option.preferred).map(([key,level]) => <Text key={key}>Preferred: {criterion.wish(key, level)}</Text>)}
               <Pressable accessibilityRole="button" style={styles.pkgOption} disabled={submitting}
                 onPress={() => void once(() => submitBooking(offers!.acceptSafety,option))}>
                 <Text style={styles.pkgOptionText}>Request this offer</Text>
@@ -831,12 +856,6 @@ export default function RentABuddyCheckout() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.paper },
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
-    paddingHorizontal: space.lg, paddingBottom: space.md,
-    backgroundColor: color.paper, borderBottomWidth: 1, borderBottomColor: color.haze,
-  },
-  backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { ...t.heading, color: color.ink },
   unavailableBanner: {
     flexDirection: 'row', alignItems: 'flex-start', gap: space.sm,
@@ -886,12 +905,12 @@ const styles = StyleSheet.create({
     backgroundColor: color.paperRaised, borderRadius: radius.md,
     borderWidth: 1, borderColor: color.haze,
     paddingHorizontal: space.md, paddingVertical: space.sm,
-    ...t.body, color: color.ink,
+    ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink,
   },
   notesInput: { height: 80, textAlignVertical: 'top' },
   inputTrigger: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 },
   inputTriggerText: { ...t.body, color: color.ink, flex: 1 },
-  inputPlaceholder: { ...t.body, color: color.haze, flex: 1 },
+  inputPlaceholder: { ...t.body, color: color.mute, flex: 1 },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
   stepBtn: {
     width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2,
@@ -960,13 +979,13 @@ const styles = StyleSheet.create({
   policyText: { ...t.small, color: color.mute, flex: 1, lineHeight: 18 },
   stickyBottom: {
     position: 'absolute', bottom: 0, left: 0, right: 0,
-    flexDirection: 'row', alignItems: 'center', gap: space.md,
+    gap: space.md, // the notice above the button: side by side it pushed the button off a phone's screen
     backgroundColor: color.paperRaised, borderTopWidth: 1, borderTopColor: color.haze,
     paddingHorizontal: space.lg, paddingTop: space.md,
     ...shadow.float,
   },
   confirmBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
     backgroundColor: color.signal, borderRadius: radius.md, paddingVertical: space.md,
   },
   confirmBtnDisabled: { backgroundColor: color.haze },
@@ -1004,6 +1023,17 @@ const pol = StyleSheet.create({
   body: { ...t.body, color: color.mute, marginTop: space.sm, lineHeight: 20 },
 });
 
+/** What the server did not keep of a request that it took: its answer says so, or it is an older one and says nothing. */
+function whatWasNotKept(asked: Parameters<typeof createBooking>[0], kept: { booking: BuddyBooking | null; safeReturnStored?: boolean }): string {
+  return [
+    // The place of a layover is in its notes, whatever the server knows.
+    asked.meetupLocation && !asked.layoverSessionId && !kept.booking?.meetingPlace
+      ? 'We could not save the meeting place with it. When your Buddy accepts, tell them in the chat of the booking where you want to meet.' : '',
+    asked.safeReturnEnabled && kept.safeReturnStored !== true
+      ? 'We could not save the Safe Return check-in, and we will not ask you at the end of the session. Set a reminder of your own.' : '',
+  ].filter(Boolean).join(' ');
+}
+
 function layoverBookingWindowCopy(startsAt?:string,endsBy?:string,timezone?:string):string {
- try { if(!startsAt||!endsBy||!timezone)return 'Return to your layover to refresh the certified booking window.';const options:Intl.DateTimeFormatOptions={timeZone:timezone,month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'};return `Airport local time (${timezone}): start after ${new Date(startsAt).toLocaleString(undefined,options)} and finish before ${new Date(endsBy).toLocaleString(undefined,options)}.`; } catch { return 'Return to your layover to refresh the certified booking window.'; }
+ try { if(!startsAt||!endsBy||!timezone)return 'Return to your layover to refresh the certified booking window.';const options:Intl.DateTimeFormatOptions={timeZone:timezone,month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'};return `Airport local time (${zoneWords(timezone)}): start after ${new Date(startsAt).toLocaleString(undefined,options)} and finish before ${new Date(endsBy).toLocaleString(undefined,options)}.`; } catch { return 'Return to your layover to refresh the certified booking window.'; }
 }

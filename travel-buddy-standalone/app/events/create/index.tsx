@@ -16,16 +16,17 @@
  *                       published (a draft has no event id to invite against)
  *   9. Preview       — summary + Publish / Save as draft
  */
+import { codeWords } from '../../../src/lib/codeWords.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { WritingAssistControl } from '../../../src/platform/input-assistance/compass/WritingAssistControl.tsx';
 import { AI_WRITING_FIELD_IDS } from '../../../src/platform/input-assistance/compass/compassFields.ts';
 import {
   View, Text, TextInput, Pressable, StyleSheet,
-  ScrollView, Switch, Alert, ActivityIndicator, Image, Platform,
-} from 'react-native';
+  Switch, Alert, ActivityIndicator, Image, Platform,
+} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMediaPicker } from '../../../src/hooks/useMediaPicker.ts';
+import { useMediaPicker } from '../../../src/hooks/useMediaPicker.ts'; import { useLeaveQuestion } from '../../../src/hooks/useLeaveQuestion.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, ChevronRight, ChevronLeft,
@@ -42,11 +43,11 @@ import { listMyTrips, type TripRow } from '../../../src/services/trips';
 import { searchUsers, type TravelerSearchResult } from '../../../src/services/follows';
 import { uploadMedia, validateMedia } from '../../../src/services/media';
 import { formatEventLocation } from '../../../src/lib/location/formatEventLocation';
-import { resolvePickedPlace } from '../../../src/lib/location/applyPickedPlace'; import { showClock } from '../../../src/lib/meetupTime.ts';
+import { resolvePickedPlace } from '../../../src/lib/location/applyPickedPlace'; import { showClock, zoneWords } from '../../../src/lib/meetupTime.ts';
 import { GlobalCalendarPicker } from '../../../src/components/selectors/GlobalCalendarPicker';
 import { GlobalTimePicker } from '../../../src/components/selectors/GlobalTimePicker';
 import {
-  composeLocalDate, splitIso, defaultEndFor, validateEventTimes,
+  composeLocalDate, splitIso, defaultEndFor, endDayFor, eventWhen, validateEventTimes,
 } from '../../../src/lib/eventDateTime';
 import { GlobalPlacePicker } from '../../../src/components/selectors/GlobalPlacePicker';
 import { GEO_FIELD_IDS } from '../../../src/platform/input-assistance/geographic/geoFields.ts';
@@ -57,7 +58,7 @@ import { color, space, radius, type as t, shadow, aspect, dot} from '../../../sr
 // Global Input Intelligence — Phase 5 (Creation). Inline, NON-BLOCKING duplicate
 // detection (§20/§55) + §23 validation on the event title. Degrades to nothing
 // when the (parallel-PR) endpoint is absent; never blocks or changes submit.
-import { useCreationAssistance } from '../../../src/hooks/useCreationAssistance.ts'; import { useFeatureFlags } from '../../../src/context/FeatureFlagsContext';
+import { useCreationAssistance } from '../../../src/hooks/useCreationAssistance.ts'; import { useFeatureFlags } from '../../../src/context/FeatureFlagsContext'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../src/lib/errorCopy.ts';
 import {
   CreationAssist,
   CREATION_FIELD_IDS, reportServedTask, eventCreationServed,
@@ -79,8 +80,9 @@ function formatTimeLabel(timeStr: string): string {
   return composeLocalDate('2000-01-01', timeStr) ? showClock(timeStr) : timeStr;
 }
 
-function todayLocalDateStr(): string {
-  return splitIso(new Date().toISOString()).dateStr;
+/** Today, where the event is. */
+function todayLocalDateStr(zone: string | null): string {
+  return splitIso(new Date().toISOString(), zone).dateStr;
 }
 
 type Step = 'basics' | 'datetime' | 'location' | 'capacity' | 'age_trust' | 'privacy' | 'tickets' | 'invite' | 'preview';
@@ -138,7 +140,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     ready: !draftIdParam, creationUnconfirmed: false, pending: null as Promise<string | null> | null,
   });
   const currentDraft = useCallback(() => draft.current.active && currentDiscoveryScope().epoch === locationAccountEpoch, [locationAccountEpoch]);
-  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null); const [draftBegun, setDraftBegun] = useState(!!draftIdParam); // a draft was opened, or one may have been created
   const [locationPickerVisible, setLocationPickerVisible] = useState(false);
   const locationLifetime = useRef({ generation: 0, open: false });
   const locationGeneration = locationLifetime.current.generation;
@@ -167,14 +169,12 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
 
   // ── Step 2: Date/Time ───────────────────────────────────────────────────────
   // Date and time are collected separately (shared calendar + clock pickers,
-  // no manual text entry) and composed into local-timezone Date instants.
+  // no manual text entry): the hour on the clock of the event's place.
   const [startDateStr, setStartDateStr] = useState('');
   const [startTime, setStartTime]       = useState('');
   const [endDateStr, setEndDateStr]     = useState('');
   const [endTime, setEndTime]           = useState('');
   const [dtPicker, setDtPicker] = useState<null | 'startDate' | 'startTime' | 'endDate' | 'endTime'>(null);
-  const startDate = composeLocalDate(startDateStr, startTime);
-  const endDate   = composeLocalDate(endDateStr, endTime);
 
   // ── Step 3: Location ────────────────────────────────────────────────────────
   const [locationName, setLocationName] = useState(preLocation ?? '');
@@ -185,7 +185,10 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   // Destination timezone (from the selected place, e.g. Asia/Manila for
   // Cebu) — falls back to the device timezone only until a location has
   // been picked in Step 3, so Step 2's date/time display isn't misleading.
-  const [locationTimezone, setLocationTimezone] = useState<string | null>(null); const outcomeServed = useRef({ location: false, title: false }); // §45 G320: which Input fields served this event
+  const [locationTimezone, setLocationTimezone] = useState<string | null>(null);
+  const startDate = composeLocalDate(startDateStr, startTime, locationTimezone);
+  const endDate   = composeLocalDate(endDateStr, endTime, locationTimezone);
+  const outcomeServed = useRef({ location: false, title: false }); // §45 G320: which Input fields served this event
 
   // §20/§55 — as the event is titled, surface likely-existing Events/Places so
   // the user can confirm the intended entity instead of creating a duplicate, plus
@@ -237,7 +240,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   const [circles, setCircles] = useState<CircleRow[]>([]);
   const [trips, setTrips] = useState<TripRow[]>([]);
   const [circlesLoading, setCirclesLoading] = useState(false);
-  const [tripsLoading, setTripsLoading] = useState(false);
+  const [tripsLoading, setTripsLoading] = useState(false); const [tripsUnread, setTripsUnread] = useState(false); const [tripsAsked, askTripsAgain] = useState(0);
   // Show cover to non-members — only relevant for non-public events.
   // Auto-set to true when visibility is public; user controls it for private.
   const [showHeaderPublicly, setShowHeaderPublicly] = useState(false);
@@ -292,11 +295,11 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     if (d.category) setCategory(d.category);
     if (d.vibe) setVibe(d.vibe);
     if (d.startsAt) {
-      const p = splitIso(d.startsAt);
+      const p = splitIso(d.startsAt, d.timezone);
       setStartDateStr(p.dateStr); setStartTime(p.timeStr);
     }
     if (d.endsAt) {
-      const p = splitIso(d.endsAt);
+      const p = splitIso(d.endsAt, d.timezone);
       setEndDateStr(p.dateStr); setEndTime(p.timeStr);
     }
     if (d.locationName) setLocationName(d.locationName);
@@ -383,10 +386,10 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       getMyCircles().then((c) => { setCircles(c); setCirclesLoading(false); });
     }
     if (canChoose('trip') && trips.length === 0 && !tripsLoading) {
-      setTripsLoading(true);
-      listMyTrips().then((t) => { setTrips(t); setTripsLoading(false); });
+      setTripsLoading(true); setTripsUnread(false);
+      listMyTrips().then(setTrips, () => setTripsUnread(true)).finally(() => setTripsLoading(false));
     }
-  }, [step]);
+  }, [step, tripsAsked]);
 
   // ── Cover photo picker ───────────────────────────────────────────────────────
   async function handlePickCoverPhoto() {
@@ -424,7 +427,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       const uploadMsg =
         up.errorKind === 'rate_limited' ? 'Too many uploads — please wait a moment and try again.' :
         up.errorKind === 'invalid_payload' ? "This file couldn't be read — try a different photo." :
-        (up.message ?? 'Could not upload cover photo');
+        errorCopy(up.message, 'Could not upload cover photo');
       Alert.alert('Upload failed', uploadMsg);
       setCoverUri(null);
       return;
@@ -516,7 +519,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   // Timer, Next and explicit Save share the first creation receipt. Snapshot the
   // form now, but select POST or PATCH only once the preceding write has settled.
   async function persistDraft() {
-    cancelTimer();
+    cancelTimer(); setDraftBegun(true);
     const state = draft.current;
     const payload = buildPayload();
     const key = JSON.stringify(payload);
@@ -529,12 +532,12 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       if (state.saved === key) return null;
       if (state.id) {
         const res = await updateDraft(state.id, payload);
-        if (!res.ok) return res.message ?? 'Failed to save draft';
+        if (!res.ok) return errorCopy(res.message, 'Failed to save draft', unconfirmed);
         if (!res.data || (res.data.id !== undefined ? res.data.id !== state.id : res.data.ok !== true)) return unconfirmed;
       } else {
         state.creationUnconfirmed = true;
         const res = await createDraft(payload);
-        if (!res.ok) return res.message ?? 'Failed to save draft';
+        if (!res.ok) return errorCopy(res.message, 'Failed to save draft', unconfirmed);
         if (typeof res.data?.id !== 'string' || !res.data.id.trim()) return unconfirmed;
         state.id = res.data.id;
         state.creationUnconfirmed = false;
@@ -569,6 +572,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       const err = validateEventTimes(
         { dateStr: startDateStr, timeStr: startTime },
         { dateStr: endDateStr, timeStr: endTime },
+      locationTimezone,
       );
       if (err) { setError(err.message); return; }
     } if (step === 'privacy' && !canChoose(visibility)) { setError(CHOOSE_AGAIN); return; }
@@ -611,7 +615,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
         ? ' The people you picked to invite are not kept with the draft, so pick them again before you publish.'
         : '';
       Alert.alert('Draft saved', `You can resume this draft from My Events in your Passport menu.${inviteNote}`, [
-        { text: 'OK', onPress: () => { if (currentDraft()) router.back(); } },
+        { text: 'OK', onPress: () => { if (currentDraft()) { draft.current.active = !router.canGoBack(); router.back(); } } }, // saved: nothing to ask on the way back
       ]);
     }
   }
@@ -622,6 +626,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     const dtErr = validateEventTimes(
       { dateStr: startDateStr, timeStr: startTime },
       { dateStr: endDateStr, timeStr: endTime },
+      locationTimezone,
     );
     if (dtErr) { setError(`Date & Time: ${dtErr.message}`); return; }
 
@@ -674,16 +679,16 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
         // drafts backend is unavailable — never for validation/business-rule
         // failures, which must surface to the user instead of being bypassed.
         const fallback = await createEvent({ ...payload, title: title.trim() || 'Untitled', publishNow: true });
-        if (!fallback.ok || !fallback.data) { setError(fallback.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
+        if (!fallback.ok || !fallback.data) { setError(errorCopy(fallback.message, 'Failed to publish', UNCONFIRMED_CHANGE)); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
         eventId = fallback.data.id;
       } else {
-        setError(res.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false);
+        setError(errorCopy(res.message, 'Failed to publish', UNCONFIRMED_CHANGE)); reportServedTask(served, 'event_created', false);
         state.publishing = false; setSaving(false);
         return;
       }
     } else {
       const res = await createEvent({ ...payload, title: title.trim() || 'Untitled', publishNow: true });
-      if (!res.ok || !res.data) { setError(res.message ?? 'Failed to publish'); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
+      if (!res.ok || !res.data) { setError(errorCopy(res.message, 'Failed to publish', UNCONFIRMED_CHANGE)); reportServedTask(served, 'event_created', false); state.publishing = false; setSaving(false); return; }
       eventId = res.data.id;
     }
 
@@ -697,7 +702,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     const failedInvites = eventId && invitees.length > 0 ? await sendPendingInvites(eventId) : 0;
     if (!currentDraft()) return;
     setSaving(false);
-    reportServedTask(served, 'event_created', true); router.replace(`/event/${eventId}` as any); // §45 G320: a no-op without outcome-learning consent
+    reportServedTask(served, 'event_created', true); state.active = false; router.replace(`/event/${eventId}` as any); // §45 G320: a no-op without outcome-learning consent
     if (failedInvites > 0) {
       Alert.alert(
         'Some invites were not sent',
@@ -706,7 +711,8 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     }
   }
 
-  function handleDiscard() {
+  /** `go`: the way the person was going, which is back for the arrow. */
+  function handleDiscard(go: () => void = () => router.back()) {
     const state = draft.current;
     if (state.publishing || !currentDraft()) return;
     const scheduled = autosaveTimer.current !== null;
@@ -715,7 +721,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       if (!currentDraft()) return;
       state.active = false;
       cancelTimer();
-      router.back();
+      go();
     };
     const stay = () => { if (scheduled && currentDraft()) scheduleSave(); };
     if (!state.id && !state.pending && !state.creationUnconfirmed && !title.trim()) { leave(); return; }
@@ -725,11 +731,8 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
         ? 'Your unsaved changes will be lost. The saved draft will remain in your drafts.'
         : 'Your unsaved changes will be lost. No draft will be created.';
 
-    // Alert.alert has no native counterpart on web (react-native's Alert module
-    // is a no-op there), which made this header button appear completely dead
-    // in the web preview — tapping it fired handleDiscard but no dialog ever
-    // rendered and router.back() never ran. Mirror the window.confirm fallback
-    // already used in app/layover/[id].tsx for web.
+    // Alert.alert is a no-op on web, which left this button dead there. Mirror
+    // the window.confirm fallback already used in app/layover/[id].tsx.
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && window.confirm(`Discard changes?\n\n${msg}`)) {
         leave();
@@ -742,13 +745,15 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
       { text: 'Discard', style: 'destructive', onPress: leave },
     ]);
   }
+  // The iPhone's swipe and Android's back button ask the same; not once this screen is done with its draft.
+  useLeaveQuestion(!!title.trim() || draftBegun, go => { if (currentDraft()) handleDiscard(go); else go(); });
 
   return (
     <KeyboardSafeScrollView>
       <View style={[styles.container, { paddingTop: insets.top }]}>
         {/* Header */}
         <View style={styles.header}>
-          <Pressable onPress={handleDiscard} hitSlop={8} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Leave event creation">
+          <Pressable onPress={() => handleDiscard()} hitSlop={8} style={styles.headerBtn} accessibilityRole="button" accessibilityLabel="Leave event creation">
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
           <View style={styles.headerMid}>
@@ -780,7 +785,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           <Text style={styles.stepLabel}>{STEP_LABELS[step]}</Text>
         </View>
 
-        <ScrollView
+        <FormScrollView
           style={{ flex: 1 }}
           contentContainerStyle={styles.body}
           keyboardShouldPersistTaps="handled"
@@ -877,7 +882,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                               scheduleSave();
                             }}
                           >
-                            <Text style={styles.compassChipText}>{s.category}</Text>
+                            <Text style={styles.compassChipText}>{codeWords(s.category)}</Text>
                           </Pressable>
                           <Pressable
                             hitSlop={6}
@@ -994,9 +999,9 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 <View style={styles.infoBox}>
                   <Clock size={14} color={color.mute} />
                   <Text style={styles.infoText}>
-                    {startDate.toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                    {endDate ? ` – ${endDate.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}
-                    {` · ${locationTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone}`}
+                    {eventWhen(startDate.toISOString(), locationTimezone, false)}
+                    {endDate ? ` – ${eventWhen(endDate.toISOString(), locationTimezone, false)}` : ''}
+                    {` · ${zoneWords(locationTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone)}`}
                     {!locationTimezone ? ' (device time — pick a location in Step 3 for local time)' : ''}
                   </Text>
                 </View>
@@ -1007,7 +1012,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 visible={dtPicker === 'startDate'}
                 title="Start date"
                 value={startDateStr || null}
-                minDate={todayLocalDateStr()}
+                minDate={todayLocalDateStr(locationTimezone)}
                 onConfirm={(v) => {
                   if (v) setStartDateStr(v);
                   setDtPicker(null);
@@ -1027,14 +1032,14 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                 visible={dtPicker === 'endDate'}
                 title="End date"
                 value={endDateStr || startDateStr || null}
-                minDate={startDateStr || todayLocalDateStr()}
+                minDate={startDateStr || todayLocalDateStr(locationTimezone)}
                 onConfirm={(v) => {
                   if (v) {
                     setEndDateStr(v);
                     // Default the end time to start + 2h so an equal start/end
                     // pair can never be produced by defaults.
                     if (!endTime && startDateStr && startTime) {
-                      const def = defaultEndFor(startDateStr, startTime);
+                      const def = defaultEndFor(startDateStr, startTime, locationTimezone);
                       setEndTime(def.timeStr);
                       if (def.dateStr > v) setEndDateStr(def.dateStr);
                     }
@@ -1047,23 +1052,13 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
               <GlobalTimePicker
                 visible={dtPicker === 'endTime'}
                 title="End time"
-                value={endTime || (startDateStr && startTime ? defaultEndFor(startDateStr, startTime).timeStr : '20:00')}
+                value={endTime || (startDateStr && startTime ? defaultEndFor(startDateStr, startTime, locationTimezone).timeStr : '20:00')}
                 onChange={(v) => {
                   if (!v) return;
                   setEndTime(v);
                   // If no end date chosen yet, default to the start date —
                   // rolling to the next day for overnight events.
-                  if (!endDateStr && startDateStr) {
-                    const cand = composeLocalDate(startDateStr, v);
-                    const s = composeLocalDate(startDateStr, startTime || '00:00');
-                    if (cand && s && cand.getTime() <= s.getTime()) {
-                      const next = new Date(s); next.setDate(next.getDate() + 1);
-                      const pad = (n: number) => String(n).padStart(2, '0');
-                      setEndDateStr(`${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`);
-                    } else {
-                      setEndDateStr(startDateStr);
-                    }
-                  }
+                  if (!endDateStr && startDateStr) setEndDateStr(endDayFor(startDateStr, startTime, v, locationTimezone));
                   scheduleSave();
                 }}
                 onClose={() => setDtPicker(null)}
@@ -1395,6 +1390,11 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   <Text style={styles.label}>Which trip?</Text>
                   {tripsLoading ? (
                     <ActivityIndicator size="small" color={color.signal} style={{ marginTop: space.sm }} />
+                  ) : tripsUnread ? (
+                    <Pressable accessibilityRole="button" style={styles.infoBox} onPress={() => askTripsAgain((n) => n + 1)}>
+                      <MapPin size={14} color={color.mute} />
+                      <Text style={styles.infoText}>Your trips could not be loaded. Tap to try again.</Text>
+                    </Pressable>
                   ) : trips.length === 0 ? (
                     <View style={styles.infoBox}>
                       <MapPin size={14} color={color.mute} />
@@ -1459,7 +1459,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   <View style={styles.infoBox}>
                     <Ticket size={14} color={color.mute} />
                     <Text style={styles.infoText}>
-                      Portava does not process payments. Attendees will be directed to your external link for ticket purchase.
+                      Rumazi does not process payments. Attendees will be directed to your external link for ticket purchase.
                     </Text>
                   </View>
                 </>
@@ -1495,7 +1495,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                     const picked = invitedIds.has(u.id);
                     return (
                       <View key={u.id} style={styles.inviteRow}>
-                        <Avatar uri={u.avatarUrl ?? ''} size={36} />
+                        <Avatar uri={u.avatarUrl ?? ''} user={u} size={36} />
                         <View style={{ flex: 1 }}>
                           <Text style={styles.inviteName} numberOfLines={1}>
                             {u.displayName ?? u.username ?? ''}
@@ -1551,9 +1551,9 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   <CalendarClock size={13} color={color.mute} />
                   <Text style={styles.reviewMeta}>
                     {startDate
-                      ? startDate.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                      ? eventWhen(startDate.toISOString(), locationTimezone)
                       : 'Date TBD'}
-                    {endDate ? ` – ${endDate.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}` : ''}
+                    {endDate ? ` – ${eventWhen(endDate.toISOString(), locationTimezone, false)}` : ''}
                   </Text>
                 </View>
 
@@ -1647,7 +1647,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
           )}
 
           {step !== 'preview' && error ? <Text style={styles.errorText}>{error}</Text> : null}
-        </ScrollView>
+        </FormScrollView>
 
         {/* Navigation */}
         <View style={[styles.nav, { paddingBottom: insets.bottom + space.sm }]}>
@@ -1685,7 +1685,7 @@ const styles = StyleSheet.create({
   stepLabel:         { ...t.small, color: color.mute, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
   body:              { padding: space.lg, gap: space.sm, paddingBottom: space.xxl },
   label:             { ...t.small, color: color.mute, fontWeight: '700', marginTop: space.sm },
-  input:             { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: 10, ...t.body, color: color.ink },
+  input:             { backgroundColor: color.paperRaised, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: 10, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   textarea:          { height: 100 },
   locationRow:       { flexDirection: 'row', alignItems: 'center', gap: 8 },
   locationText:      { flex: 1, ...t.body, color: color.ink },

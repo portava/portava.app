@@ -13,6 +13,8 @@
  * This module never sharpens them.
  */
 
+import { eventDayThere } from "./eventStartText.js";
+
 export type MapResultType = "traveler" | "gem" | "event";
 
 export interface MapSearchResult {
@@ -107,14 +109,14 @@ export function normalizeEvent(ev: any): MapSearchResult {
         : null,
     preview: {
       title: ev.title ?? "Event",
-      subtitle: joinParts([ev.location_name, ev.starts_at ? String(ev.starts_at).slice(0, 10) : null], " · "),
+      subtitle: joinParts([ev.location_name, eventDayThere(ev)], " · "),
       thumbnailUrl: ev.cover_url ?? null,
       badges: ["event", ev.visibility === "friends_only" ? "friends only" : null].filter(Boolean) as string[],
     },
     permissions: {},
     actions: ["view", "join", "share", "directions", "add-to-trip", "report"],
     freshness: null,
-    rankingReason: ev.starts_at ? `starts ${String(ev.starts_at).slice(0, 10)}` : null,
+    rankingReason: ev.starts_at ? `starts ${eventDayThere(ev)}` : null,
   };
 }
 

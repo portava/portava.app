@@ -14,12 +14,13 @@ import { View } from 'react-native';
 // test could observe lucide sizing at
 // all, which is how a whole action row drifted out of alignment unnoticed —
 // see components/ui/__tests__/ActionRowIcon.component.test.tsx.
+// `aria-hidden` is forwarded so that a test sees which icons a screen reader is offered.
 // View's prop types reject unknown props; the test renderer just records them.
 const ProbeView = View as unknown as React.ComponentType<Record<string, unknown>>;
 
 const makeIcon = (name: string) =>
-  function MockIcon({ size, color }: { size?: number; color?: string; [key: string]: unknown }) {
-    return <ProbeView testID={`icon-${name}`} size={size} color={color} />;
+  function MockIcon({ size, color, 'aria-hidden': hidden }: { size?: number; color?: string; [key: string]: unknown }) {
+    return <ProbeView testID={`icon-${name}`} size={size} color={color} aria-hidden={hidden} />;
   };
 
 const cache: Record<string, ReturnType<typeof makeIcon>> = {};

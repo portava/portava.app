@@ -52,7 +52,7 @@ export function DiscoveryIntentModeSelector({ selected, onChange }: Props) {
   const capable = useDiscoveryIntentModeCapability();
   if (!capable) return null;
   return (
-    <ScrollView
+    <ScrollView keyboardShouldPersistTaps="handled"
       testID="discovery-intent-mode-selector"
       horizontal
       showsHorizontalScrollIndicator={false}
@@ -98,7 +98,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: space.sm,
-    paddingVertical: 4,
+    paddingVertical: 4, minHeight: 44,
     borderRadius: radius.pill,
     borderWidth: 1,
     borderColor: 'transparent',

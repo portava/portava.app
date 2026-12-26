@@ -26,9 +26,9 @@
  *
  * Run: node --import tsx/esm --test src/test/accountDeletionPostMediaUrls.test.ts
  */
-import { describe, it } from "node:test";
+import { describe, it } from "node:test"; import './helpers/withoutRulings.js';
 import assert from "node:assert/strict";
-import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js";
+import { accountPostFixture, accountDeletionAuthorizationFixture, PERMANENT_DELETION_TEST_OPTIONS } from "./helpers/accountDeletionAuthorizationFixture.js"; import { withFolders } from "./helpers/storageFolders.js";
 import {
   executeAccountDeletion,
   uploadSiblings,
@@ -81,6 +81,8 @@ function makeClient(opts: {
       lte(c: string, v: any) { q._filters.push(["lte", c, v]); return q; },
       in(c: string, v: any[]) { q._filters.push(["in", c, v]); return q; },
       or(expr: string) { q._filters.push(["or", expr]); return q; },
+      ilike(c: string, v: string) { q._filters.push(["ilike", c, v]); return q; },
+      range(from: number, to: number) { q._range = [from, to]; return q; },
       order() { return q; },
       limit(n: number) { q._limit = n; return q; },
       maybeSingle() { q._single = true; return q._run(); },
@@ -118,7 +120,7 @@ function makeClient(opts: {
       ops.push({ table: `rpc:${fn}`, op: "rpc", values: args });
       return { data: fn === 'erase_media_events_for_actor' ? { deleted: 0, more: false } : null, error: null };
     },
-    storage: {
+    storage: withFolders({
       from: (bucket: string) => ({
         remove: async (paths: string[]) => {
           ops.push({ table: `storage:${bucket}`, op: "remove", paths });
@@ -126,7 +128,7 @@ function makeClient(opts: {
           return { data: paths.map((p) => ({ name: p })), error: null };
         },
       }),
-    },
+    }),
     auth: {
       admin: {
         deleteUser: async (id: string) => { authDeleted.push(id); return { data: {}, error: null }; },
@@ -418,7 +420,7 @@ describe("account deletion — whose file a name leads to", () => {
     for (const refused of [0, 1, 2]) {
       const c = makeClient({ rows: { post_media: paths.map((storage_path) => ({ storage_bucket: POST_MEDIA_BUCKET, storage_path })) } }), from = c.storage.from;
       let group = 0;
-      (c.storage as any).from = (bucket: string) => ({ remove: async (names: string[]) => {
+      (c.storage as any).from = (bucket: string) => ({ ...from(bucket), remove: async (names: string[]) => {
         const reply = await from(bucket).remove(names);
         return group++ === refused ? { data: null, error: { message: "refused" } } : reply;
       } });

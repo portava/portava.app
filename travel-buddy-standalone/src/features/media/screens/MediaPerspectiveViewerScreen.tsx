@@ -138,9 +138,9 @@ export function MediaPerspectiveViewerScreen({
       <View style={styles.screen}>
         <TopBar entityLabel={input?.entityLabel ?? null} onClose={onClose} insetsTop={insets.top} />
         <View style={styles.emptyWrap}>
-          <Text style={styles.emptyTitle}>No perspective to show</Text>
+          <Text style={styles.emptyTitle}>Nothing to show here</Text>
           <Text style={styles.emptyBody}>
-            This view isn't available right now. Your other lenses still work.
+            This cannot be shown right now. Go back and try another one.
           </Text>
         </View>
       </View>

@@ -33,6 +33,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "POST /admin/trail-payments/:instruction/close",
     "POST /admin/trail-payments/:instruction/replaced",
     "POST /admin/trail-payments/:instruction/returns",
+    "POST /admin/trail-payments/:instruction/take-over",
     "GET /admin/trail-payments/find",
     "GET /admin/trail-payments/returns",
     "POST /admin/trail-payments/returns/:entry/correct",
@@ -258,6 +259,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "GET /rent-a-buddy/admin/bookings/:bookingId/sensitive",
     "POST /rent-a-buddy/bookings/:bookingId/approach",
     "POST /rent-a-buddy/bookings/:bookingId/rescue-meetup",
+    "PUT /rent-a-buddy/bookings/:bookingId/safety/safe-return",
     // routePlan.ts
     "GET /route-plans/:id",
     "GET /route-plans/:id/members",
@@ -344,6 +346,7 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
   // The account, its keys, and who can see or reach somebody.
   account: [
     "PATCH /appeals/:id",
+    "POST /appeals/:id/restoration/close",
     "POST /appeals/:id/restoration/retry",
     "POST /events/:id/cohosts",
     // admin.ts
@@ -501,6 +504,9 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "POST /rent-a-buddy/me/profile/submit",
     // restrict.ts
     "POST /users/:userId/restrict",
+    // returningAccounts.ts
+    "GET /admin/returning-accounts",
+    "POST /admin/returning-accounts/:id/decide",
     // reviews.ts
     "PATCH /reviews/:id",
     // sharedMoments.ts

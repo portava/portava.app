@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, FlatList, Image, Pressable, StyleSheet,
   ScrollView, TextInput, ActivityIndicator, Alert, Modal,
-} from 'react-native';
+} from 'react-native'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { Avatar } from './ui/Avatar.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { Zap, Users, Globe, BellOff, Search, MessageCirclePlus, Compass, Bot, ShieldOff, Flag, UserCheck, UserMinus } from 'lucide-react-native';
@@ -19,7 +19,7 @@ import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
 import { color, space, radius, type as t, typography, avatar } from '../theme/tokens.ts';
 import { TG_AVATAR } from '../theme/telegraphTokens.ts'; import { useTelegraphTheme, useTelegraphStyles, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
 import { TelegraphAvatar, TelegraphRow } from './telegraph/TelegraphPrimitives.tsx';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
+import { KeyboardSafeScrollView, KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
 import { useBottomInset } from '../hooks/useBottomInset.ts';
 import { useScreenTiming } from '../hooks/useScreenTiming.ts';
 import type { ThreadSummary, MessageRequest } from '../services/messaging.ts'; import { splitArchived } from '../features/telegraph/inbox/archivedThreads.ts'; import { UnarchiveAction } from '../features/telegraph/inbox/UnarchiveAction.tsx'; // owner ruling 2026-10-17 (unarchive) — on this line so no cited line moves
@@ -360,9 +360,10 @@ function EmptyState({ filter }: { filter: FilterKey }) {
 }
 
 interface Props {
+  /** Room above the list. 0 below a header, which has kept clear of the status bar itself; left out, the list does. */
   topInset?: number;
 }
-export function TelegraphInboxScreen({ topInset = 0 }: Props) {
+export function TelegraphInboxScreen({ topInset }: Props) {
   const { palette, styles: s } = useTelegraphTheme(makeStyles);
   const insets = useSafeAreaInsets();
   const bottomInset = useBottomInset();
@@ -440,7 +441,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
     return true;
   });
 
-  const pt = Math.max(insets.top, topInset);
+  const pt = topInset ?? insets.top;
 
   // Header, search bar, and filter chips — used as ListHeaderComponent so they
   // scroll with the list content rather than staying fixed above it.
@@ -515,7 +516,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
             animationType="slide"
             onRequestClose={() => setMessageSearchOpen(false)}
           >
-            <View style={s.messageSearchModal}>
+            <ClockRoom ground={palette.surface} /><View style={s.messageSearchModal}>
               <TelegraphSearchScreen
                 initialQuery={search.trim()}
                 onClose={() => setMessageSearchOpen(false)}
@@ -527,7 +528,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
             </View>
           </Modal>
 
-          <ScrollView
+          <ScrollView keyboardShouldPersistTaps="handled"
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={s.chipsRow}
@@ -588,7 +589,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
   if (!isAuthed) {
     return (
       <KeyboardSafeScrollView style={{ backgroundColor: palette.surface }}>
-        <FlatList
+        <FlatList keyboardShouldPersistTaps="handled"
           data={[]}
           keyExtractor={() => ''}
           ListHeaderComponent={listHeader}
@@ -626,7 +627,7 @@ export function TelegraphInboxScreen({ topInset = 0 }: Props) {
   // Loading / error / empty / thread list — single FlatList
   return (
     <KeyboardSafeScrollView style={{ backgroundColor: palette.surface }}>
-      <FlatList
+      <FlatList keyboardShouldPersistTaps="handled"
         data={
           error || (loading && !refreshing) || (active.length === 0 && archived.length === 0)
             ? []
@@ -907,8 +908,8 @@ function RequestCard({
 
       {/* Optional note sheet for "Something else" reports */}
       {showReportNote && (
-        <Modal visible animationType="slide" transparent onRequestClose={() => setShowReportNote(false)}>
-          <Pressable style={rc.reportOverlay} onPress={() => setShowReportNote(false)} />
+        <Modal visible animationType="slide" transparent onRequestClose={() => setShowReportNote(false)}><KeyboardSafeView contentContainerStyle={{ flexGrow: 1 }} scrollViewProps={{ bounces: false }}>
+          <Pressable accessible={false} style={rc.reportOverlay} onPress={() => setShowReportNote(false)} />
           <View style={rc.reportSheet}>
             <View style={rc.reportHandle} />
             <Text style={rc.reportTitle}>Report this person</Text>
@@ -938,7 +939,7 @@ function RequestCard({
               <Text style={rc.reportBackLabel}>Cancel</Text>
             </Pressable>
           </View>
-        </Modal>
+        </KeyboardSafeView></Modal>
       )}
     </View>
   );
@@ -1089,7 +1090,7 @@ function RequestsPane({
   });
 
   return (
-    <FlatList
+    <FlatList keyboardShouldPersistTaps="handled"
       data={uniqueRequests}
       keyExtractor={(item) => item.requestId}
       contentContainerStyle={{ paddingBottom: bottomInset }}
@@ -1206,7 +1207,7 @@ const makeStyles = (p: TelegraphPalette) => StyleSheet.create({
   searchInput: {
     flex: 1,
     height: 40,
-    ...t.body,
+    ...t.body, lineHeight: undefined,
     color: p.recvText,
   },
 

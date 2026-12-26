@@ -8,7 +8,7 @@ import { freshToken as freshApiToken } from './apiToken.ts';
 import { currentDiscoveryScope, invalidateDiscoveryCaches, isCurrentDiscoveryScope, onDiscoveryScopeChange, viewerKeyForToken, type DiscoveryScope } from './discoveryViewerScope.ts';
 import { captureObservedOwnerSnapshot, type MessagingOwnerRequest } from './observedOwnerSnapshot.ts';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
-import { withSensingZone } from './sensing/sensingZoneHint.ts';
+import { withSensingZone } from './sensing/sensingZoneHint.ts'; import type { CardFeedback } from '../types/hideableCard.ts';
 
 type AsyncStorageStub = {
   setItem(k: string, v: string): Promise<void>;
@@ -96,7 +96,7 @@ export interface CompassFeedItem {
   title?: string;
   score?: number;
   recommendationToken?: string;
-  explanationKey?: string;
+  explanationKey?: string; /** What can be hidden from it; `category` may be only the kind of card. */ feedback?: { category: string | null; hashtags: string[] };
   data?: Record<string, unknown>;
 }
 
@@ -166,7 +166,7 @@ function normalizeSectionResponse(raw: any): CompassFeedResponse {
         title:              inner.title ?? fi.title ?? undefined,
         score:              fi.finalScore ?? undefined,
         recommendationToken: fi.recommendationId ?? fi.recommendationToken ?? undefined,
-        explanationKey:     fi.explanationKey ?? undefined,
+        explanationKey:     fi.explanationKey ?? undefined, feedback: inner.feedback ?? undefined, // what the card's menu can hide
         data:               inner.data ?? undefined,
       };
     }),
@@ -187,7 +187,7 @@ function normalizeSectionResponse(raw: any): CompassFeedResponse {
         title:    inner.title ?? fi.title ?? undefined,
         data:     inner.data ?? undefined,
         recommendationToken: fi.recommendationId ?? fi.recommendationToken ?? undefined,
-        explanationKey:      fi.explanationKey ?? undefined,
+        explanationKey:      fi.explanationKey ?? undefined, feedback: inner.feedback ?? undefined,
       };
     }),
   };
@@ -367,8 +367,8 @@ export interface CompassPreferences {
   delayed_post_default?: boolean;
   visibility_sub_controls?: Record<string, boolean>;
   safety_preference?: string;
-  rent_buddy_discoverable?: boolean;
-}
+  rent_buddy_discoverable?: boolean; avoid_styles?: string[]; verified_users_only?: boolean; public_meetups_only?: boolean;
+} export type CompassListKey = 'interests' | 'travel_styles' | 'preferred_languages' | 'hidden_categories' | 'muted_hashtags' | 'exclude_budget_styles' | 'avoid_styles'; export type CompassPreferencesPatch = Partial<CompassPreferences> & { list_changes?: Partial<Record<CompassListKey, { add?: string[]; remove?: string[] }>> }; // one entry in or out of a list, whatever another phone saved meanwhile
 
 // ── City confidence ───────────────────────────────────────────────────────────
 
@@ -492,8 +492,8 @@ export async function fetchCompassPreferences(session?: MessagingOwnerRequest): 
 }
 
 export async function patchCompassPreferences(
-  patch: Partial<CompassPreferences>, session?: MessagingOwnerRequest,
-): Promise<{ ok: boolean; data?: CompassPreferences; error?: string }> {
+  patch: CompassPreferencesPatch, session?: MessagingOwnerRequest,
+): Promise<{ ok: boolean; data?: CompassPreferences; /** Hidden or muted before this request; missing from an older server. */ already?: { hidden_categories?: string[]; muted_hashtags?: string[] }; error?: string }> {
   if (!isSupabaseConfigured || !apiBase()) return notConfigured();
   try {
     const r = session ? await fetchOwnedApi('/api/compass/me/preferences', { owner: session, method: 'PATCH', body: patch }) : await authedFetch('/api/compass/me/preferences', {
@@ -502,7 +502,7 @@ export async function patchCompassPreferences(
     });
     if (!r.ok) return { ok: false, error: `http_${r.status}` };
     const body = await r.json();
-    return { ok: true, data: body.preferences };
+    if (session?.isCurrent()) await clearCachedFeed(session.ownerId).catch(() => {}); return { ok: true, data: body.preferences, already: body.already }; // picks kept on the phone were made for the old choices
   } catch {
     return { ok: false, error: 'network_error' };
   }
@@ -657,7 +657,7 @@ export interface CompassUiPlace {
    * How the hero image was sourced. Used by the client resolver to set the
    * correct priority and flag AI representations for disclosure.
    */
-  headerImageSource?: 'ai_generated' | 'provider' | 'user_upload' | 'official' | 'portava_media' | null;
+  headerImageSource?: 'ai_generated' | 'provider' | 'user_upload' | 'official' | 'portava_media' | null; /** What its card offers to hide; absent on older servers and on the viewer's own. */ feedback?: CardFeedback;
 }
 
 export interface CompassUiEvent {
@@ -666,6 +666,8 @@ export interface CompassUiEvent {
   city:        string | null;
   country:     string | null;
   startsAt:    string | null;
+  /** The zone of the event's place. Missing from an older server. */
+  timezone?:   string | null;
   category:    string | null;
   description: string | null;
   /** Phase 8 — data confidence label; absent on older server payloads. */
@@ -674,7 +676,7 @@ export interface CompassUiEvent {
   lat?:        number | null;
   lng?:        number | null;
   /** Signed recommendation token for outcome attribution; absent on older payloads. */
-  recommendationToken?: string;
+  recommendationToken?: string; /** As with a place. */ feedback?: CardFeedback;
 }
 
 export interface CompassUiPerson {
@@ -1925,6 +1927,8 @@ export interface CompassHomeEvent {
   city:     string | null;
   country:  string | null;
   startsAt: string | null;
+  /** The zone of the event's place. Missing from an older server. */
+  timezone?: string | null;
   category: string | null;
 }
 

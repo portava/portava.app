@@ -120,8 +120,10 @@ jest.mock('../../ui/DisplayMediaImage.tsx', () => ({
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
+/** Bookmarks of a community place use the uuid alone; the outcomes keep the id it was served under. */
+const BOOKMARK_ID = '9c1d2e3f-0000-0000-0000-000000000001';
 const PLACE: DiscoveryPlace = {
-  id:           'node/12345',
+  id:           `db/${BOOKMARK_ID}`,
   name:         'Café du Marché',
   category:     'food',
   type:         'café',
@@ -215,7 +217,7 @@ describe('PlaceCard — rank outcome wiring', () => {
 
     expect(mockReportSave).not.toHaveBeenCalled(); // not on the tap…
     await waitFor(() => expect(mockReportSave).toHaveBeenCalledWith(PLACE.id, PLACE.recommendationId)); // …on the confirmation
-    expect(mockSaveItem).toHaveBeenCalledWith('place', PLACE.id);
+    expect(mockSaveItem).toHaveBeenCalledWith('place', BOOKMARK_ID);
     expect(mockReportSave).toHaveBeenCalledTimes(1);
   });
 
@@ -244,7 +246,7 @@ describe('PlaceCard — rank outcome wiring', () => {
 
     fireEvent.press(getByTestId(`place-card-save-${PLACE.id}`));
 
-    await waitFor(() => expect(mockUnsaveItem).toHaveBeenCalledWith('place', PLACE.id));
+    await waitFor(() => expect(mockUnsaveItem).toHaveBeenCalledWith('place', BOOKMARK_ID));
     await new Promise((r) => setTimeout(r, 0));
     expect(mockReportSave).not.toHaveBeenCalled();
     expect(mockSaveItem).not.toHaveBeenCalled();

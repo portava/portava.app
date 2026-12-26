@@ -498,7 +498,7 @@ describe("the repository is clean, and the ratchet is honest", () => {
     // Kept separate from KNOWN_DEAD_LITERALS deliberately: merging them would
     // bury the filter list's progress (2, heading for 0) inside a combined 15.
     assert.equal(
-      Object.keys(KNOWN_DEAD_WRITE_LITERALS).length, 8, // Removing a gem no longer writes hidden_gems.status:deleted. 4405 made the Buddy booking chat a legal thread type. Report-linked removal writes posts.status; the invalid posts.post_status:removed entry is retired.
+      Object.keys(KNOWN_DEAD_WRITE_LITERALS).length, 3, // An approved appeal no longer writes event_rsvps.status:attending. Removing a gem no longer writes hidden_gems.status:deleted. 4405 made the Buddy booking chat a legal thread type. Report-linked removal writes posts.status; the invalid posts.post_status:removed entry is retired.
       "KNOWN_DEAD_WRITE_LITERALS is shrink-only. Every entry is a row the " +
         "database REJECTS — 22P02 on an enum, 23514 on a text CHECK — so unlike " +
         "the read side these are not quiet misses, they are writes that never " +

@@ -12,7 +12,7 @@
  * (tag_permission_approval_required_enabled, 3468, seeded FALSE). It decides no
  * consent: it only carries the person's own answer to the server.
  */
-import React, { useState } from 'react';
+import React, { useState } from 'react'; import { errorCopy } from '../lib/errorCopy.ts';
 import { View, Text, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import {
   approvePendingTag, declinePendingTag, pendingTagLine, type PendingTag,
@@ -33,7 +33,7 @@ export function PendingTagInbox({ tags, onAnswered }: Props) {
     const res = approve ? await approvePendingTag(tag.id) : await declinePendingTag(tag.id);
     setBusy(null);
     if (res.ok) onAnswered(tag.id);
-    else Alert.alert(approve ? 'Could not approve' : 'Could not decline', res.error ?? 'Please try again.');
+    else Alert.alert(approve ? 'Could not approve' : 'Could not decline', errorCopy(res.error, 'Please try again.'));
   };
 
   if (tags.length === 0) {

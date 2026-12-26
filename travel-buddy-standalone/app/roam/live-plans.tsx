@@ -6,11 +6,11 @@ import {
   CohostInvitations,
 } from "../../src/features/roam/PublicHosting.tsx";
 import React, { useRef, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native"; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { uuid } from "expo-modules-core";
 import { useSession } from "../../src/context/SessionContext";
-import { useFeatureFlags } from "../../src/context/FeatureFlagsContext";
+import { useFeatureFlags } from "../../src/context/FeatureFlagsContext"; import { errorCopy } from "../../src/lib/errorCopy.ts";
 import {
   Button,
   DeadlineButton,
@@ -36,20 +36,23 @@ import {
   AssistancePanel,
   HostAssistance,
 } from "../../src/features/roam/AssistedOffers.tsx";
+import { dayTime } from "../../src/lib/dateTime/dayTime.ts";
+import { receiptMessage } from "../../src/features/roam/receiptWords.ts";
 export default function LivePlans() {
   const { userId } = useSession();
   const { isEnabled } = useFeatureFlags();
-  if (!userId) return <Text>Live Plans are unavailable.</Text>;
   // People can withdraw from what they already joined while Live Plans are off.
   if (
+    !userId ||
     !isEnabled("shared_moments_enabled") ||
     !isEnabled("roam_public_live_plans_enabled")
   )
     return (
-      <View>
+      <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
+        <Stack.Screen options={{ title: "Live Plans", headerShown: true }} />
         <Text>Live Plans are unavailable.</Text>
         <InterruptedRoamActions />
-      </View>
+      </ScrollView>
     );
   return (
     <Panel key={userId} assisted={isEnabled("roam_assisted_offers_enabled")} />
@@ -107,7 +110,7 @@ function Panel({ assisted }: { assisted: boolean }) {
       setRows([]);
       setCards(null);
       setMessage(
-        err instanceof Error ? err.message : "Refresh to check the outcome.",
+        errorCopy(err, "Refresh to check the outcome."),
       );
     } finally {
       pending.current = false;
@@ -131,11 +134,7 @@ function Panel({ assisted }: { assisted: boolean }) {
       setCards(null);
       await refresh();
       if (!isCurrent()) return;
-      setMessage(
-        receipt.party
-          ? `Booking result: ${receipt.outcome} for ${receipt.party}.`
-          : `Outing result: ${receipt.outcome}.`,
-      );
+      setMessage(receiptMessage[receipt.outcome] ?? "Your outings below show where it stands.");
     });
   }
   const invalidSelection = busy || !city.trim() || !Number.isSafeInteger(Number(qty)) || Number(qty) < 1;
@@ -169,7 +168,7 @@ function Panel({ assisted }: { assisted: boolean }) {
     });
   }
   return (
-    <ScrollView contentContainerStyle={{ padding: 20, gap: 12 }}>
+    <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 20, gap: 12 }}>
       <Stack.Screen options={{ title: "Live Plans", headerShown: true }} />
       <InterruptedRoamActions />
       <CohostInvitations changed={refresh} revision={inviteRevision} />
@@ -215,9 +214,9 @@ function Panel({ assisted }: { assisted: boolean }) {
             {c.activity} · {c.place}
           </Text>
           <Text>
-            {c.upcoming && c.startsAt ? `Starts ${new Date(c.startsAt).toLocaleString()}. ` : ""}
+            {c.upcoming && c.startsAt ? `Starts ${dayTime(c.startsAt)}. ` : ""}
             {c.remaining} places available. Meet at {c.meeting} before{" "}
-            {new Date(c.meetUntil).toLocaleString()}.
+            {dayTime(c.meetUntil)}.
           </Text>
           <Button label="View outing details" run={() => router.push(("/roam/outing/" + c.id) as any)} />
           <Button
@@ -281,7 +280,7 @@ function Panel({ assisted }: { assisted: boolean }) {
       {publishing && (
         <>
           {!sources.length && (
-            <Text>No eligible public posts with a canonical venue.</Text>
+            <Text>You have no public post yet that names a place.</Text>
           )}
           {sources.map((s) => (
             <Button
@@ -328,6 +327,6 @@ function Panel({ assisted }: { assisted: boolean }) {
         </>
       )}
       {!!message && <Text accessibilityLiveRegion="polite">{message}</Text>}
-    </ScrollView>
+    </FormScrollView>
   );
 }

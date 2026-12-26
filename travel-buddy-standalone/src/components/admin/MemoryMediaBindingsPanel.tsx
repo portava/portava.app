@@ -1,8 +1,8 @@
 import React, {useCallback,useEffect,useRef,useState} from 'react';
-import {ActivityIndicator,Pressable,ScrollView,StyleSheet,Text,TextInput,View} from 'react-native';
+import {ActivityIndicator,Pressable,StyleSheet,Text,TextInput,View} from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import {useSession} from '../../context/SessionContext.tsx';
 import {getMemoryMediaBindings,reconcileMemoryMediaReference,type MemoryMediaBindingReview} from '../../services/adminMedia.ts';
-import {color,space,radius} from '../../theme/tokens.ts';
+import {color,space,radius} from '../../theme/tokens.ts'; import { staffErrorCopy } from '../../lib/errorCopy.ts';
 
 const labels:Record<MemoryMediaBindingReview['status'],string>={candidate:'Matching original found',external_reference:'External photo link',unsupported_reference:'Link needs investigation',missing_source:'Original not found',ambiguous_source:'Multiple originals found',owner_mismatch:'Ownership does not match',unavailable:'Source unavailable'};
 
@@ -22,7 +22,7 @@ export function MemoryMediaBindingsPanel() {
    if(!Array.isArray(result.data?.items)||!(result.data.nextCursor===null||typeof result.data.nextCursor==='string')
      ||result.data.items.some(item=>!item||!Object.hasOwn(labels,item.status)||typeof item.itemId!=='string'||typeof item.reviewedUrlHash!=='string'))throw new Error('The review response could not be verified.');
    setItems(result.data.items);setNext(result.data.nextCursor);setReasons({});setRefreshRequired(false);setLoaded(true);
-  }catch(e){if(run===epoch.current&&identity.current===userId){setError(e instanceof Error?e.message:'References could not be loaded.');setRefreshRequired(true);}}
+  }catch(e){if(run===epoch.current&&identity.current===userId){setError(staffErrorCopy(e, 'References could not be loaded.'));setRefreshRequired(true);}}
   finally{if(run===epoch.current){pending.current=false;setBusy(false);}}
  },[userId]);
  useEffect(()=>{
@@ -39,11 +39,11 @@ export function MemoryMediaBindingsPanel() {
    if(!result.ok)throw new Error(result.error);
    if(result.data?.ok!==true||result.data.itemId!==item.itemId||result.data.assetId!==item.assetId)throw new Error('The result could not be confirmed.');
    setItems(current=>current.filter(row=>row.itemId!==item.itemId));setMessage('Original linked. The Memory’s visibility is unchanged.');
-  }catch(e){if(run===epoch.current&&identity.current===userId){setError(`${e instanceof Error?e.message:'The result could not be confirmed.'} Refresh the review before another action.`);setRefreshRequired(true);}}
+  }catch(e){if(run===epoch.current&&identity.current===userId){setError(`${staffErrorCopy(e, 'The result could not be confirmed.')} Refresh the review before another action.`);setRefreshRequired(true);}}
   finally{if(run===epoch.current){pending.current=false;setBusy(false);}}
  }
  if(!userId)return null;
- return <ScrollView contentContainerStyle={styles.content}>
+ return <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content}>
   <Text style={styles.title}>Memory originals</Text>
   <Text>Review older photo links before recovery. Linking an original preserves the Memory’s privacy and does not publish or restore the photo.</Text>
   <Pressable accessibilityRole="button" accessibilityLabel="Refresh Memory references" disabled={busy} onPress={()=>void load()} style={styles.button}><Text>Refresh review</Text></Pressable>
@@ -62,6 +62,6 @@ export function MemoryMediaBindingsPanel() {
   </View>)}
   {next&&<Pressable accessibilityRole="button" disabled={busy||refreshRequired} onPress={()=>void load(next)} style={styles.button}><Text>Next page</Text></Pressable>}
   <Text>Refresh starts a new review of current records. New or changed references may appear on an earlier page.</Text>
- </ScrollView>;
+ </FormScrollView>;
 }
 const styles=StyleSheet.create({content:{padding:space.md,gap:space.md},title:{fontSize:17,fontWeight:'600',color:color.ink},item:{gap:space.sm,paddingVertical:space.md,borderBottomWidth:1,borderBottomColor:color.mute},button:{padding:space.sm,borderWidth:1,borderColor:color.mute,borderRadius:radius.md},input:{padding:space.sm,borderWidth:1,borderColor:color.mute,borderRadius:radius.md,color:color.ink}});

@@ -236,7 +236,7 @@ const REGISTRY: readonly ReadSite[] = [
     file: "compass/PassportRemembersService.ts",
     select: /^"id, stamp_definition_id, earned_at, visibility, is_revoked, display_on_passport"$/,
     verdict: "no_place",
-    why: "'What Portava Remembers' origin items: 'Stamp <id>', no place, no name",
+    why: "'What Rumazi Remembers' origin items: 'Stamp <id>', no place, no name",
   },
   // ── Trips ────────────────────────────────────────────────────────────────
   {
@@ -343,6 +343,7 @@ function walk(dir: string, out: string[] = []): string[] {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) {
       if (e.name === "test" || e.name === "__tests__" || e.name === "node_modules") continue;
+      if (p.endsWith(path.join("lib", "deletion", "proposals"))) continue; // names every table for the owner and reads none
       walk(p, out);
     } else if (e.name.endsWith(".ts") && !e.name.endsWith(".test.ts") && !e.name.endsWith(".d.ts")) {
       out.push(p);

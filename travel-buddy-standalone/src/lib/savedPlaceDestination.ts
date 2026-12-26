@@ -10,6 +10,14 @@ export function needsSavedPlaceKind(raw: string | null, kind?: PlaceKind): raw i
   return kind === undefined && typeof raw === 'string' && registryId.test(raw);
 }
 
+/**
+ * The library also lists a community place, and a map place that the server knows, under a uuid. The registry has no
+ * page for those: without one, what the viewer's own library says of the place is all there is to show.
+ */
+export function needsSavedPreview(id: string | null): id is string {
+  return id !== null && registryId.test(id);
+}
+
 export function savedPlacePath(raw: string | null, kind?: PlaceKind, summary?: Pick<SavedPlaceSummary, 'placeId'> & Partial<Pick<SavedPlaceSummary, 'key'>>): string | null {
   if (typeof raw !== 'string' || !raw || raw.length > 512 || summary && summary.placeId !== raw) return null;
   if (kind === 'hidden_gem') return singleId.test(raw) ? '/gems/' + raw : null;
@@ -25,10 +33,11 @@ export function savedPlacePath(raw: string | null, kind?: PlaceKind, summary?: P
   return mapId.test(raw) || summary ? path + '?savedPlaceId=' + encodeURIComponent(raw) : path;
 }
 
-export function savedPlacePreview(id: string, raw: string, places: SavedPlaceSummary[]): DiscoveryPlace | null {
-  if (!id || !raw || raw.length > 512 || (raw.startsWith('db/') ? raw.slice(3) : raw) !== id) return null;
-  if (!singleId.test(id) && !mapId.test(raw)) return null;
-  const matches = places.filter(p => p.placeId === raw);
+/** With `raw` null, `id` is the key under which the library lists the place: see needsSavedPreview. */
+export function savedPlacePreview(id: string, raw: string | null, places: SavedPlaceSummary[]): DiscoveryPlace | null {
+  if (!id || raw !== null && (!raw || raw.length > 512 || (raw.startsWith('db/') ? raw.slice(3) : raw) !== id)) return null;
+  if (raw !== null && !singleId.test(id) && !mapId.test(raw)) return null;
+  const matches = places.filter(p => raw === null ? p.key === id : p.placeId === raw);
   if (matches.length !== 1) return null;
   const place = matches[0]!;
   if (place.savedPlaceKind === 'hidden_gem' || !place.title.trim()) return null;
@@ -36,7 +45,7 @@ export function savedPlacePreview(id: string, raw: string, places: SavedPlaceSum
   const coords = typeof latitude === 'number' && Math.abs(latitude) <= 90 &&
     typeof longitude === 'number' && Math.abs(longitude) <= 180;
   return {
-    id: raw, name: place.title, category: 'for_you', type: null, description: null, distanceKm: null,
+    id: place.placeId, name: place.title, category: 'for_you', type: null, description: null, distanceKm: null,
     lat: coords ? latitude : null, lng: coords ? longitude : null, tags: [],
     address: [place.city, place.country].filter(Boolean).join(', ') || null,
     website: null, phone: null, openingHours: null, rating: null, isOpenNow: null,

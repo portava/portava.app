@@ -9,6 +9,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Check, X, Clock, DollarSign, MapPin } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../src/theme/tokens';
+import { buddyServiceName } from '../../src/lib/buddyServices.ts';
 import { TravelLoadingState, TravelErrorState, TravelEmptyState } from '../../src/components/primitives';
 import {
   getRequestOffers, acceptOffer, declineOffer,
@@ -61,8 +62,8 @@ function OfferCard({ offer, requestOpen, onAccept, onDecline, accepting, busy }:
         <Text style={card.priceSub}>
           {offer.depositAmountUsd > 0
             ? ` · $${offer.depositAmountUsd.toFixed(2)} deposit`
-            : ' · Full in-app'}
-          {offer.cashBalanceUsd > 0 ? ` + $${offer.cashBalanceUsd.toFixed(2)} cash` : ''}
+            : offer.cashBalanceUsd > 0 ? '' : ' · Full in-app'}
+          {offer.cashBalanceUsd > 0 ? `${offer.depositAmountUsd > 0 ? ' +' : ' ·'} $${offer.cashBalanceUsd.toFixed(2)} cash` : ''}
         </Text>
       </View>
 
@@ -83,17 +84,17 @@ function OfferCard({ offer, requestOpen, onAccept, onDecline, accepting, busy }:
       {offer.expiresAt && isActive ? (
         <View style={card.expiryRow}>
           <Clock size={12} color={color.warn} />
-          <Text style={card.expiryText}>Expires {new Date(offer.expiresAt).toLocaleString()}</Text>
+          <Text style={card.expiryText}>Expires {new Date(offer.expiresAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</Text>
         </View>
       ) : null}
 
       {isActive ? (
         <View style={card.actions}>
-          <Pressable style={[card.btn, card.declineBtn]} onPress={onDecline} disabled={busy}>
+          <Pressable accessibilityRole="button" style={[card.btn, card.declineBtn]} onPress={onDecline} disabled={busy}>
             <X size={16} color={color.signal} />
             <Text style={[card.btnLabel, { color: color.signal }]}>Decline</Text>
           </Pressable>
-          <Pressable style={[card.btn, card.acceptBtn]} onPress={onAccept} disabled={busy}>
+          <Pressable accessibilityRole="button" style={[card.btn, card.acceptBtn]} onPress={onAccept} disabled={busy}>
             {accepting
               ? <ActivityIndicator size="small" color="#fff" />
               : (
@@ -130,7 +131,7 @@ function RequestOffers({ requestId }: { requestId?: string }) {
   const now = useDeadlineClock([request?.expiresAt, ...offers.map((offer) => offer.expiresAt)]);
 
   const load = useCallback(async (silent = false) => {
-    if (!requestId) { setError('No request ID'); setLoading(false); return; }
+    if (!requestId) { setError('Open your offers from the request they belong to.'); setLoading(false); return; }
     const read = ++reads.current;
     if (!silent) setLoading(true);
 
@@ -170,7 +171,7 @@ function RequestOffers({ requestId }: { requestId?: string }) {
     setAcceptingId(null);
     if (visit !== visits.current) return;
     if(!result.ok){
-      if (isTemporaryFailure(result)) Alert.alert('Could not check this proposal', 'Portava did not answer, so nothing was accepted. Please try again.'); else Alert.alert(isBookingUnavailable(result.error)?'Not available yet':'Proposal unavailable',bookingErrorCopy(result.error));
+      if (isTemporaryFailure(result)) Alert.alert('Could not check this proposal', 'Rumazi did not answer, so nothing was accepted. Please try again.'); else Alert.alert(isBookingUnavailable(result.error)?'Not available yet':'Proposal unavailable',bookingErrorCopy(result.error));
       void load(true);
       return;
     }
@@ -205,9 +206,6 @@ function RequestOffers({ requestId }: { requestId?: string }) {
     void load(true); // also after a failure: the answer may have been recorded and only its reply lost
   }, [load]);
 
-  if (loading) return <TravelLoadingState label="Loading offers…" />;
-  if (error) return <TravelErrorState title="Failed to load offers" sub={error} onRetry={() => load()} />;
-
   const requestOpen = request?.status === 'open' && !deadlinePassed(request.expiresAt, now);
   const shown = offers.map((o) => (o.status === 'pending' && deadlinePassed(o.expiresAt, now) ? { ...o, status: 'expired' as const } : o));
   const pendingCount = requestOpen ? shown.filter((o) => o.status === 'pending').length : 0;
@@ -215,21 +213,24 @@ function RequestOffers({ requestId }: { requestId?: string }) {
   return (
     <View style={[s.root, { paddingTop: insets.top }]}>
       <View style={s.header}>
-        <Pressable onPress={() => router.back()} style={s.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={s.backBtn}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <View style={{ flex: 1 }}>
           <Text style={s.title}>Buddy Offers</Text>
           {request && (
-            <Text style={s.sub}>{request.city} · {request.category} · {request.durationMinutes / 60}h</Text>
+            <Text style={s.sub}>{request.city} · {buddyServiceName(request.category)} · {request.durationMinutes / 60}h</Text>
           )}
         </View>
-        {pendingCount > 0 && (
+        {pendingCount > 0 && !error && (
           <View style={s.badge}>
             <Text style={s.badgeText}>{pendingCount} pending</Text>
           </View>
         )}
       </View>
+      {loading ? <TravelLoadingState label="Loading offers…" />
+        : error ? <View style={{ paddingTop: space.lg }}><TravelErrorState title="Failed to load offers" sub={error} onRetry={() => load()} /></View>
+        : <>
       <StaleNote show={stale} onRetry={() => { void load(true); }} />
       <ScrollView
         contentContainerStyle={[s.content, { paddingBottom: insets.bottom + space.xxxl }]}
@@ -255,7 +256,7 @@ function RequestOffers({ requestId }: { requestId?: string }) {
             accepting={acceptingId === offer.id}
           />
         ))}
-      </ScrollView>
+      </ScrollView></>}
     </View>
   );
 }
@@ -275,8 +276,8 @@ const card = StyleSheet.create({
   wrap: { backgroundColor: color.paper, borderRadius: radius.lg, borderWidth: 1.5, borderColor: color.haze, padding: space.lg, marginBottom: space.md },
   inactive: { opacity: 0.6 },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.md },
-  buddyInfo: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  buddyName: { ...t.body, color: color.ink, fontWeight: '700' },
+  buddyInfo: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexShrink: 1 },
+  buddyName: { ...t.body, color: color.ink, fontWeight: '700', flexShrink: 1 },
   verifiedBadge: { backgroundColor: `${color.deep}15`, borderRadius: 20, paddingHorizontal: 6, paddingVertical: 2 },
   verifiedText: { ...t.small, color: color.deep, fontWeight: '600' },
   rating: { ...t.small, color: color.mute },
@@ -291,8 +292,8 @@ const card = StyleSheet.create({
   expiryRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, marginBottom: space.md },
   expiryText: { ...t.small, color: color.warn },
   actions: { flexDirection: 'row', gap: space.md, marginTop: space.md },
-  btn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, padding: space.md, borderRadius: radius.md, borderWidth: 1.5 },
+  btn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingVertical: space.md, paddingHorizontal: space.sm, borderRadius: radius.md, borderWidth: 1.5 },
   declineBtn: { borderColor: `${color.signal}40`, backgroundColor: `${color.signal}08` },
-  acceptBtn: { borderColor: color.deep, backgroundColor: color.deep },
+  acceptBtn: { flex: 1.9, borderColor: color.deep, backgroundColor: color.deep },
   btnLabel: { ...t.body, fontWeight: '700' },
 });

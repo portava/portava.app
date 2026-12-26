@@ -248,9 +248,16 @@ describe('TV-4a report handoff — queue, real wrappers and mocked HTTP', () => 
     }
     await screen.findByTestId('reason-input');
     await confirmReason();
+    if (slug === 'ban') { // a ban also says what it is for
+      expect(posts()).toEqual([]);
+      await fireEvent.press(screen.getByLabelText('Spam'));
+      await fireEvent.press(screen.getByLabelText('Harassment'));
+      expect(screen.getByLabelText('Spam').props.accessibilityState).toEqual({ checked: false });
+      await fireEvent.press(screen.getByTestId('reason-confirm-btn'));
+    } else expect(screen.queryByText('What is the ban for?')).toBeNull();
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(posts()[0].url.pathname).toBe(`/api/admin/users/${USER_ONE}/${slug}`);
-    expect(body(posts()[0])).toEqual({ reason: REASON, report_id: REPORT_ONE });
+    expect(body(posts()[0])).toEqual({ reason: REASON, report_id: REPORT_ONE, ...(slug === 'ban' && { offence: 'harassment' }) });
     await screen.findByTestId('action-warn');
   });
 
@@ -673,10 +680,13 @@ describe('the administrator reads their own account', () => {
     await searchUser('first');
     expect(await screen.findByText(/reports about you is only shown to other administrators/)).toBeTruthy();
     expect(screen.queryByText(/Reports about this user \(/)).toBeNull();
+    // Another administrator restores it: a restore also clears what a moderation left on the trust score (owner, 2026-12-25).
+    expect([screen.queryByTestId('action-restore') !== null, screen.queryByTestId('action-warn') !== null]).toEqual([false, true]);
     await searchUser('second');
     expect(await screen.findByText('Reports about this user (0)')).toBeTruthy();
     expect(screen.queryByText(/This is your own account/)).toBeNull();
     expect(screen.getByText('No moderation actions recorded.')).toBeTruthy();
+    expect(screen.queryByTestId('action-restore') !== null).toBe(true);
   });
   it('says that the log leaves out why a measure was taken and how reports were answered', async () => {
     const action = { id: 'a1', action_type: 'message_limit', reason: null, performed_by: null, created_at: '2026-12-18T10:00:00Z' };

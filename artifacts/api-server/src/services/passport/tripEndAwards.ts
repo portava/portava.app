@@ -147,7 +147,7 @@ const DONE = Infinity;
 export function _forgetSettledTrips(): void { tries = new Map(); }
 
 interface TripRow extends EndedTrip {
-  owner_id: string;
+  owner_id: string | null;
   end_date: string;
   timezone: string | null;
 }

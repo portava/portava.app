@@ -5,7 +5,7 @@
  * reason labels, and up to two action buttons.
  * Dismissible cards show an "×" button.
  */
-import React, { useCallback, useRef, useState } from 'react';
+import { HideCardMenu } from './compass/HideCardMenu.tsx'; import { fromFeedback } from '../services/hiddenChoices.ts'; import React, { useCallback, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,7 @@ import {
   StyleSheet,
   ActivityIndicator, Alert,
 } from 'react-native';
+import { notDone } from '../lib/notDone.ts';
 import { router } from 'expo-router';
 import { Users, X } from 'lucide-react-native';
 import { color, space, type as t } from '../theme/tokens.ts';
@@ -28,7 +29,7 @@ import { shareEventLink } from '../lib/shareEventLink.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { getActiveSession, confirmSafe, extendTimer } from '../services/safeReturn.ts';
 import { isLivePulseSession } from '../services/pendingVisibleEvidence.ts';
-import { useRankOutcome } from '../hooks/useRankOutcome.ts';
+import { useRankOutcome } from '../hooks/useRankOutcome.ts'; import { errorCopy } from '../lib/errorCopy.ts';
 
 interface LivePulseCardProps {
   item: LivePulseItem;
@@ -181,8 +182,8 @@ async function handleAction(
       // same rule useEventRsvp applies on the event screen.
       const res = await rsvpEvent(item.item_id, 'going').catch(() => null);
       if (!current()) return;
-      if (!res?.ok) Alert.alert('Could not RSVP', res?.message ?? 'Refresh the event and try again.');
-      else if (res.data?.status === 'waitlisted') Alert.alert('Added to waitlist', res.data.message);
+      if (!res?.ok) Alert.alert('Could not RSVP', errorCopy(res?.message, 'Refresh the event and try again.'));
+      else if (res.data?.status === 'waitlisted') Alert.alert('Added to waitlist', errorCopy(res.data.message, 'We will tell you when a place is free.'));
       else if (res.data?.status === 'going' && res.data.eventId === item.item_id) onOutcome?.('rsvp');
       onDone?.();
       break;
@@ -204,16 +205,19 @@ async function handleAction(
       const res = await saveEvent(item.item_id).catch(() => null);
       if (!current()) return;
       if (res?.ok) onOutcome?.('save');
+      else notDone('save this event', res?.message);
       onDone?.();
       break;
     }
-    case 'unsave_event':
+    case 'unsave_event': {
       // No outcome: rank_events has no "unsave" value, and downgrading an
       // already-recorded save is not something the outcome route supports.
-      await unsaveEvent(item.item_id).catch(() => null);
+      const res = await unsaveEvent(item.item_id).catch(() => null);
       if (!current()) return;
+      if (!res?.ok) notDone('remove this event from your saves', res?.message);
       onDone?.();
       break;
+    }
 
     // ── Gem / Compass actions ─────────────────────────────────────────────────
     case 'save_gem': {
@@ -392,7 +396,7 @@ export function LivePulseCard({ item, sessionId, onDismiss, onActionDone }: Live
         </TouchableOpacity>
       )}
 
-      <View pointerEvents="none" style={styles.summary}>
+      <HideCardMenu card={fromFeedback(item.feedback)} label={`Hide or mute from ${item.title}`} style={[styles.dismissBtn, dismissible && onDismiss ? styles.besideDismiss : null]} /><View pointerEvents="none" style={styles.summary}>
         {/* Header row: type label + status badge */}
         <View style={styles.headerRow}>
           <Text style={styles.typeLabel}>{typeLabel.toUpperCase()}</Text>
@@ -475,7 +479,7 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   summary: { gap: space.xs },
-  dismissBtn: {
+  besideDismiss: { right: 32 }, dismissBtn: {
     position: 'absolute',
     top: space.sm,
     right: space.sm,

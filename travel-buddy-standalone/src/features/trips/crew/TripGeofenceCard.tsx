@@ -24,7 +24,7 @@ import { isConfigured } from '../shared/auth.ts';
 import type { GeofenceResponse } from '../../../services/geofence.ts';
 import { GeofenceSettingsSheet } from '../../../components/itinerary/GeofenceSettingsSheet.tsx';
 import { PlanCheckInView } from '../../../components/itinerary/PlanCheckInView.tsx';
-import { HostAttendanceDashboard } from '../../../components/itinerary/HostAttendanceDashboard.tsx';
+import { HostAttendanceDashboard } from '../../../components/itinerary/HostAttendanceDashboard.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
 
 type Read = { state: 'ok'; data: GeofenceResponse } | { state: 'unavailable'; detail: string };
 
@@ -70,7 +70,7 @@ export function TripGeofenceCard({ tripId, isOwner, isMember, load = readGeofenc
           <CloudOff size={14} color={color.mute} />
           <View style={{ flex: 1 }}>
             <Text style={s.title}>Meetup check-in unavailable</Text>
-            <Text style={s.detail}>We couldn&apos;t read this trip&apos;s check-in point ({read.detail}).</Text>
+            <Text style={s.detail}>We couldn&apos;t read this trip&apos;s check-in point. {errorCopy(read.detail, '')}</Text>
             <Pressable onPress={() => void run()} style={s.button} testID="trip-geofence-retry" accessibilityRole="button"><Text style={s.buttonText}>Try again</Text></Pressable>
           </View>
         </View>
@@ -88,7 +88,9 @@ export function TripGeofenceCard({ tripId, isOwner, isMember, load = readGeofenc
         <View style={{ flex: 1 }}>
           <Text style={s.title}>Meetup check-in</Text>
           <Text style={s.detail}>
-            {geofence
+            {geofence?.placeMissing
+              ? 'The meeting place was lost. Choose it again so the crew can check in.'
+              : geofence
               ? `${geofence.locationLabel ?? geofence.venueName ?? geofence.neighborhood ?? geofence.city ?? 'Meetup point set'}${geofence.hostEnabled ? '' : ' · check-in is paused'}`
               : 'No check-in point yet. Set one so the crew can check in when they arrive.'}
           </Text>

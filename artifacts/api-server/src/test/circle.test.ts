@@ -1536,6 +1536,35 @@ describe("Notification pipeline", () => {
     assert.equal(notif.user_id, VIEWER_ID, "host-alert must target the trip owner, not the actor");
   });
 
+  for (const sharing of ["on", "off, and switched on later"]) {
+    it(`a call for help reaches the host alone; the members list never says so (sharing ${sharing})`, async () => {
+      const as = (id: string) => { const c = makeClient(id); _setTestClient(c as any, true); _setTestServiceClient(c as any); };
+      const listed = async () => {
+        as(VIEWER_ID);
+        const r = await req("GET", `/circle/contexts/trip/${TRIP_ID}/members`);
+        assert.equal(r.status, 200);
+        assert.doesNotMatch(JSON.stringify(r.body), /needs_?help/i);
+        return r.body.members.find((m: any) => m.userId === TARGET_ID);
+      };
+      if (sharing !== "on") state.circleVisibility[TARGET_ID].global_enabled = false;
+
+      as(TARGET_ID);
+      assert.equal((await req("POST", `/circle/contexts/trip/${TRIP_ID}/need-help`, { note: "SOS" }, TARGET_TOKEN)).status, 200);
+      await waitForPipeline();
+      assert.equal(state.circlePresence.find((p: any) => p.user_id === TARGET_ID)?.status, "needs_help", "the call is in the row the list is made from");
+      assert.deepEqual(state.notifications.filter((n: any) => n.event_type === "circle.need_help_host_alert").map((n: any) => n.user_id), [VIEWER_ID]);
+      assert.equal((await req("GET", `/circle/contexts/trip/${TRIP_ID}/my-presence`, undefined, TARGET_TOKEN)).body.status, "needs_help", "the caller's own row keeps it");
+
+      if (sharing !== "on") {
+        assert.equal(await listed(), undefined, "nobody sees anything of somebody who does not share");
+        state.circleVisibility[TARGET_ID].global_enabled = true;
+      }
+      const member = await listed();
+      assert.ok(member, "the caller is still in the list");
+      assert.equal(member.status, null, "no status, and above all not \"active\", which reads Available");
+    });
+  }
+
   it("POST /meeting-point triggers circle.meeting_point_updated notification to members", async () => {
     // Clear existing meeting point so POST (create) path is exercised.
     state.circleMeetingPoints = [];

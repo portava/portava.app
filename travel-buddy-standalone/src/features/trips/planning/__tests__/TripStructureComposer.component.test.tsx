@@ -228,7 +228,7 @@ it('a spine that could not be read is said, not drawn as a trip with no stages; 
   await render(<TripStructureComposer tripId="t1" loadStructure={loadStructure} />);
   await fireEvent.press(screen.getByTestId('structure-compose-leg'));
   await waitFor(() => screen.getByTestId('structure-compose-read-failed'));
-  expect(screen.getByText(/Couldn.t read this trip.s stages — HTTP 503/)).toBeTruthy();
+  expect(screen.getByText(/Couldn.t read this trip.s stages — the server gave no usable answer/)).toBeTruthy();
   expect(screen.queryByTestId('structure-compose-leg-needs-stages')).toBeNull();
   await fireEvent.press(screen.getByTestId('structure-compose-reread'));
   await waitFor(() => screen.getByTestId('structure-compose-leg-form'));

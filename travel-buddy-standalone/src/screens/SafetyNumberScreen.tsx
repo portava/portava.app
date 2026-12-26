@@ -38,7 +38,7 @@ interface Props {
    * session never used that key, so the number it produced verified nothing.
    */
   threadId: string;
-  onDismiss: () => void;
+  onDismiss: () => void; /** An iPhone sheet begins below the clock; everywhere else the header leaves room for it. */ belowClock?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -59,7 +59,7 @@ function formatSafetyNumber(raw: string): string[] {
 // Component
 // ---------------------------------------------------------------------------
 
-export function SafetyNumberScreen({ peerName, threadId, onDismiss }: Props) {
+export function SafetyNumberScreen({ peerName, threadId, onDismiss, belowClock = false }: Props) {
   const insets = useSafeAreaInsets();
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -89,7 +89,7 @@ export function SafetyNumberScreen({ peerName, threadId, onDismiss }: Props) {
   const handleShare = useCallback(async () => {
     if (!safetyNumber) return;
     await Share.share({
-      message: `Safety number with ${peerName} (Portava):\n${formatSafetyNumber(safetyNumber).join('\n')}`,
+      message: `Safety number with ${peerName} (Rumazi):\n${formatSafetyNumber(safetyNumber).join('\n')}`,
     });
   }, [safetyNumber, peerName]);
 
@@ -98,7 +98,7 @@ export function SafetyNumberScreen({ peerName, threadId, onDismiss }: Props) {
   return (
     <View style={[styles.container, { paddingBottom: insets.bottom + 16 }]}>
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, !belowClock && { paddingTop: insets.top + 16 }]}>
         <TouchableOpacity onPress={onDismiss} accessibilityLabel="Close safety number screen">
           <Text style={styles.closeBtn}>✕</Text>
         </TouchableOpacity>
@@ -107,13 +107,16 @@ export function SafetyNumberScreen({ peerName, threadId, onDismiss }: Props) {
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.subtitle}>
-          Your chat with <Text style={styles.peerName}>{peerName}</Text> is end-to-end encrypted.
-        </Text>
+        {/* Only with a number: without one nobody knows that the chat is encrypted, and there is nothing to compare. */}
+        {rows.length > 0 ? (<>
+          <Text style={styles.subtitle}>
+            Your chat with <Text style={styles.peerName}>{peerName}</Text> is end-to-end encrypted.
+          </Text>
 
-        <Text style={styles.instructions}>
-          Compare this number with {peerName} in person or via a trusted channel. If it matches on both devices, your conversation is private and has not been tampered with.
-        </Text>
+          <Text style={styles.instructions}>
+            Compare this number with {peerName} in person or via a trusted channel. If it matches on both devices, your conversation is private and has not been tampered with.
+          </Text>
+        </>) : null}
 
         {loading && (
           <ActivityIndicator style={styles.spinner} size="large" color="#4A90E2" />

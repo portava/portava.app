@@ -35,7 +35,7 @@ import { useSafeReturnSetup } from '../../src/components/safeReturn/useSafeRetur
 import { useLocationContext } from '../../src/context/LocationContext';
 import type { RouteStop, RouteLeg } from '../../src/services/routePlan';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
-import { useStickyBarInset } from '../../src/hooks/useBottomInset';
+import { useStickyBarInset } from '../../src/hooks/useBottomInset'; import { errorCopy } from '../../src/lib/errorCopy.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -107,7 +107,7 @@ function ActiveRoute() {
     } catch (e) {
       Alert.alert(
         status === 'arrived' ? 'Could not mark arrived' : 'Could not skip stop',
-        (e as Error)?.message || 'Please try again.',
+        errorCopy(e, 'Please try again.'),
       );
     }
   }, [markArrived, skipStop]);
@@ -231,7 +231,7 @@ function ActiveRoute() {
       // button turns into "Leave Route" now, not at the next poll.
       await refreshMembers();
     } catch (e) {
-      Alert.alert('Could not join route', (e as Error).message ?? 'Please try again.');
+      Alert.alert('Could not join route', errorCopy(e, 'Please try again.'));
     } finally {
       setMembershipLoading(false);
     }
@@ -250,7 +250,7 @@ function ActiveRoute() {
             await leaveRoutePlan(id);
             await refreshMembers();
           } catch (e) {
-            Alert.alert('Could not leave route', (e as Error).message ?? 'Please try again.');
+            Alert.alert('Could not leave route', errorCopy(e, 'Please try again.'));
           } finally {
             setMembershipLoading(false);
           }
@@ -282,7 +282,7 @@ function ActiveRoute() {
     } catch (e) {
       Alert.alert(
         "Couldn't start this route",
-        e instanceof Error ? e.message : 'Please try again.',
+        errorCopy(e, 'Please try again.'),
       );
     } finally {
       setStartingRoute(false);
@@ -312,7 +312,7 @@ function ActiveRoute() {
               .catch((e) => {
                 Alert.alert(
                   "Couldn't end this route",
-                  e instanceof Error ? e.message : 'It may still show as active.',
+                  errorCopy(e, 'It may still show as active.'),
                 );
               })
               .finally(() => router.back());
@@ -329,6 +329,7 @@ function ActiveRoute() {
   if (loading) {
     return (
       <View style={styles.centered}>
+        <Stack.Screen options={{ title: 'Route', headerShown: true }} />
         <ActivityIndicator size="large" color={color.deep} />
         <Text style={styles.loadingText}>Loading route…</Text>
       </View>
@@ -338,6 +339,7 @@ function ActiveRoute() {
   if (!fullPlan) {
     return (
       <View style={styles.centered}>
+        <Stack.Screen options={{ title: 'Route', headerShown: true }} />
         <Text style={styles.errorText}>{error ?? 'Route not found'}</Text>
         <Pressable onPress={() => router.back()} style={styles.backBtn}>
           <Text style={styles.backBtnText}>Go back</Text>
@@ -351,7 +353,7 @@ function ActiveRoute() {
 
   return (
     <>
-      <Stack.Screen options={{ title: plan.title, headerBackTitle: 'Back' }} />
+      <Stack.Screen options={{ title: plan.title, headerShown: true }} />
 
       <View style={styles.root}>
         <ScrollView contentContainerStyle={[styles.content, { paddingBottom: barInset }]} showsVerticalScrollIndicator={false} onScroll={navBarScrollHandler} scrollEventThrottle={16}>
@@ -551,7 +553,7 @@ function ActiveRoute() {
                         await requestRoundTripFare(plan.id, stops[0].id, stop.id);
                         Alert.alert('Quote request recorded', `Round trip from ${stops[0].title} to ${stop.title}.`);
                       } catch (error) {
-                        Alert.alert('Quote unavailable', error instanceof Error ? error.message : 'Please try again.');
+                        Alert.alert('Quote unavailable', errorCopy(error, 'Please try again.'));
                       }
                     }}>
                     <Text style={styles.legModeText}>Request round-trip fare from {stops[0].title}</Text>

@@ -25,7 +25,7 @@
  * THE REFERENCES HAVE TO BE THERE STILL. `post:<id>` in external_place_references is the
  * only record of which post added which place. A withdrawal that finds none has nothing
  * to do and says so, and the place would stay. So no step may delete them before the posts
- * go, a ruling on that table included: right after the claim would be too early for it. */
+ * go, the approved ruling on that table included (LEFT_TO_THE_POSTS, approvedRulings.ts). */
 import { withdrawGoneAuthorsPost, withdrawLeavingPost, withdrawPostPlace } from '../../lib/places/postPlace.js';
 import { ownedIds } from './erasureHolds.js';
 

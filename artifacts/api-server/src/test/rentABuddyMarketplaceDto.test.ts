@@ -189,6 +189,7 @@ function buildQuery(rows: any[]) {
     // positive assertion here would fail for a reason that has nothing to do
     // with what this suite is testing.
     or() { return q; },
+    in(col: string, vals: any[]) { out = out.filter((r) => vals.includes(r[col])); return q; },
     maybeSingle() { return Promise.resolve({ data: out[0] ?? null, error: null }); },
     then(resolve: (v: any) => void, reject?: (e: any) => void) {
       return Promise.resolve({ data: out, count: out.length, error: null }).then(resolve, reject);

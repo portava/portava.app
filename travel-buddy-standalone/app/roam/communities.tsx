@@ -1,11 +1,11 @@
 import React, { useCallback, useRef, useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View, Alert } from "react-native";
 import { mediaReturnHeader } from "../../src/components/ui/RouteBackButton.tsx";
 import { Stack, useFocusEffect } from "expo-router";
 import { useSession } from "../../src/context/SessionContext";
 import { useFeatureFlags } from "../../src/context/FeatureFlagsContext";
 import { Button } from "../../src/features/sharedMoments/RoamOutingsPanel";
-import { fetchOwnedApi } from "../../src/services/ownedApiRequest";
+import { fetchOwnedApi } from "../../src/services/ownedApiRequest"; import { errorCopy } from "../../src/lib/errorCopy.ts";
 
 type Community = {
   id: string;
@@ -67,7 +67,7 @@ function Directory() {
         setSelected(null);
         setMore(false);
         setMessage(
-          err instanceof Error ? err.message : "Refresh to try again.",
+          errorCopy(err, "Refresh to try again."),
         );
       }
     } finally {
@@ -176,7 +176,16 @@ function Directory() {
                 <Button
                   label="Stop publishing and remove subscriptions"
                   disabled={busy}
-                  run={() => void change(group, "disable")}
+                  run={() =>
+                    Alert.alert(
+                      `Stop publishing ${group.name}?`,
+                      "Nobody can see it in the list any more, and everyone who follows it stops following it. You can publish it again, but they have to follow it again themselves.",
+                      [
+                        { text: "Keep it", style: "cancel" },
+                        { text: "Stop publishing", style: "destructive", onPress: () => void change(group, "disable") },
+                      ],
+                    )
+                  }
                 />
               )}
             </View>

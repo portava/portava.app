@@ -1,6 +1,8 @@
 import { watchTrips } from "../../services/roamOutings.ts";
 import React, { useState } from "react";
-import { Button, Modal, Text, TextInput, View } from "react-native";
+import { Modal, Text } from "react-native"; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../components/ui/FormScrollView.tsx';
+import { TextBox } from "../../components/ui/TextBox.tsx";
+import { SmallButton } from '../../components/ui/SmallButton.tsx';
 export function WatchPlanningChoice({
   city,
   select,
@@ -8,7 +10,7 @@ export function WatchPlanningChoice({
   city?: string;
   select: (city: string | null, trip?: string) => Promise<void>;
 }) {
-  const [open, setOpen] = useState(false),
+  const insets = useSafeAreaInsets(); const [open, setOpen] = useState(false),
     [value, setValue] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
@@ -29,8 +31,8 @@ export function WatchPlanningChoice({
   }
   return (
     <>
-      <Button
-        title={city ? `Planning · ${city}` : "Plan for a city"}
+      <SmallButton
+        label={city ? `Planning · ${city}` : "Plan for a city"}
         onPress={() => {
           setTrips([]);
           setValue(city ?? "");
@@ -43,11 +45,11 @@ export function WatchPlanningChoice({
         onRequestClose={() => setOpen(false)}
         animationType="slide"
         presentationStyle="pageSheet"
-      >
-        <View style={{ padding: 24, gap: 16 }}>
+      ><ClockRoom sheet ground="#fff" />
+        <FormScrollView sheetTop={insets.top} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ padding: 24, gap: 16 }}>
           <Text>Choose the city for your For You feed</Text>
-          <Button
-            title="Choose one of my trips"
+          <SmallButton
+            label="Choose one of my trips"
             onPress={() => {
               void watchTrips()
                 .then((v) => setTrips(v.trips))
@@ -55,38 +57,38 @@ export function WatchPlanningChoice({
             }}
           />
           {trips.map((t) => (
-            <Button
+            <SmallButton
               key={t.id}
               disabled={busy}
-              title={t.title + " · " + t.city}
+              label={t.title + " · " + t.city}
               onPress={() => void apply(t.city, t.id)}
             />
           ))}
-          <TextInput
-            accessibilityLabel="Planning city"
+          <TextBox
+            label="Planning city"
             value={value}
             onChangeText={setValue}
             maxLength={120}
           />
-          <Button
-            title="Use this city for 15 minutes"
+          <SmallButton
+            label="Use this city for 15 minutes"
             disabled={busy || !value.trim()}
             onPress={() => void apply(value.trim())}
           />
           {!!city && (
-            <Button
-              title="Clear planning city"
+            <SmallButton
+              label="Clear planning city"
               disabled={busy}
               onPress={() => void apply(null)}
             />
           )}
-          <Button
-            title="Close"
+          <SmallButton
+            label="Close"
             disabled={busy}
             onPress={() => setOpen(false)}
           />
           {!!error && <Text accessibilityLiveRegion="polite">{error}</Text>}
-        </View>
+        </FormScrollView>
       </Modal>
     </>
   );

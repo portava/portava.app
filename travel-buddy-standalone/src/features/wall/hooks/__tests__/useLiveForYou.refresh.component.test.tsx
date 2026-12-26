@@ -1,11 +1,16 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { useLiveForYou } from '../useLiveForYou.ts';
 import { fetchLiveForYou, type FetchLiveResult } from '../../services/wallApi.ts';
+import { _resetHiddenChoices, hideChoice, showAgain } from '../../../../services/hiddenChoices.ts';
 import { setDiscoveryViewerFromSession } from '../../../../services/discoveryViewerScope.ts';
 
 // NOTE: the network seam is controlled here to exercise delayed/failed responses;
 // importing its real Supabase client would require a configured native session.
 jest.mock('../../services/wallApi.ts', () => ({ fetchLiveForYou: jest.fn() }));
+jest.mock('../../../../services/compass.ts', () => ({ ...jest.requireActual('../../../../services/compass.ts'), patchCompassPreferences: async () => ({ ok: true }) }));
+jest.mock('../../../../services/messagingOwnerRequest.ts', () => ({
+  ...jest.requireActual('../../../../services/messagingOwnerRequest.ts'), captureMessagingOwnerRequest: () => ({ ownerId: 'me', sessionId: 's', isCurrent: () => true }),
+}));
 const fetchMock = fetchLiveForYou as jest.Mock;
 const ok = (id: string): FetchLiveResult => ({
   ok: true, degraded: false,
@@ -84,5 +89,21 @@ it('handles a thrown transport error and can retry', async () => {
   await act(async () => { pending[0](ok('recovered')); });
   expect(result.current.error).toBeNull();
   expect(result.current.items[0].id).toBe('recovered');
+  unmount();
+});
+
+it('an item leaves at once when its category is hidden or its topic muted, and returns', async () => {
+  _resetHiddenChoices();
+  const { result, unmount } = await renderHook(() => useLiveForYou());
+  const item = (id: string, feedback?: object) => ({ id, feedback, validUntil: new Date(Date.now() + 300_000).toISOString() } as never);
+  await act(async () => { pending[0]({ ok: true, degraded: false, liveForYou: [item('bar', { category: 'nightlife', hashtags: [] }), item('gem', { category: 'viewpoint', hashtags: ['quiet'] }), item('crowd')] }); });
+  const ids = () => result.current.items.map((one) => one.id);
+  await act(async () => { await hideChoice('category', 'nightlife'); });
+  expect(ids()).toEqual(['gem', 'crowd']);
+  await act(async () => { await hideChoice('topic', 'quiet'); });
+  expect(ids()).toEqual(['crowd']);
+  expect(result.current.stale).toBe(false);
+  await act(async () => { showAgain('category', 'nightlife'); });
+  expect(ids()).toEqual(['bar', 'crowd']);
   unmount();
 });

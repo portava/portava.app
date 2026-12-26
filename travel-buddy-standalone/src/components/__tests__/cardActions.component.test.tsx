@@ -85,3 +85,13 @@ it('keeps a recommendation the chat cannot open as a preview, without a share bu
   await screen.findByLabelText('Preview Bar');
   expect(screen.getByText('Tap a card to preview it.')).toBeTruthy();
 });
+
+test('the small event card does not ask a host for an answer, and shows the whole time', async () => {
+  const card = (hosting: boolean) => <EventCard id="event" title="Walk" state="open" startsAt="2099-08-01T18:00:00Z" timezone="Asia/Tokyo" goingCount={1} onPress={jest.fn()} onRsvp={jest.fn()} hosting={hosting} />;
+  const view = await render(card(false));
+  expect(view.getByRole('button', { name: 'RSVP to event' })).toBeTruthy();
+  expect(view.getByText(/\(Tokyo time\)$/).props.numberOfLines).toBe(2);
+  await view.rerender(card(true));
+  expect(view.queryByRole('button', { name: 'RSVP to event' })).toBeNull();
+  expect(view.getByText('You host this')).toBeTruthy();
+});

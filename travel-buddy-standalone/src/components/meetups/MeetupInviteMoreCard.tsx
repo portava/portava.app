@@ -19,7 +19,7 @@ import {
 } from '../../services/friends.ts';
 import { canInviteMore, inviteCandidateSource, summarizeInviteResult } from '../../lib/meetupInvites.ts';
 import { Avatar } from '../ui.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
 
 interface Props {
   meetup: Pick<MeetupDetail, 'id' | 'isCreator' | 'canManage' | 'status' | 'tripId' | 'circleOwnerId' | 'creatorId'>;
@@ -54,7 +54,7 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
       const r = await getMyFriends();
       users = r.ok && r.data ? r.data.friends : null; message = r.message;
     }
-    if (!users) { setCandidates({ status: 'error', message: message ?? "We couldn't load who you can invite." }); return; }
+    if (!users) { setCandidates({ status: 'error', message: errorCopy(message, "We couldn't load who you can invite.") }); return; }
     setCandidates({ status: 'ready', users: users.filter((u) => u.id !== meetup.creatorId) });
   }, [source, meetup.tripId, meetup.circleOwnerId, meetup.creatorId]);
 
@@ -83,7 +83,7 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
     setResult(null);
     const r = await inviteToMeetup(meetup.id, [...selected]);
     setSending(false);
-    if (!r.ok || !r.data) { setError(r.message ?? 'The invites were not sent. Please try again.'); return; }
+    if (!r.ok || !r.data) { setError(errorCopy(r.message, 'The invites were not sent. Please try again.', UNCONFIRMED_CHANGE)); return; }
     setResult(summarizeInviteResult(r.data));
     setSelected(new Set());
     onInvited?.();
@@ -138,7 +138,7 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
                   accessibilityState={{ checked: on }}
                   accessibilityLabel={u.name || `@${u.handle}`}
                 >
-                  <Avatar uri={u.avatarUrl ?? ''} size={32} />
+                  <Avatar uri={u.avatarUrl ?? ''} user={u} size={32} />
                   <View style={{ flex: 1 }}>
                     <Text style={s.name} numberOfLines={1}>{u.name || `@${u.handle}`}</Text>
                     {u.name && u.handle ? <Text style={s.handle}>@{u.handle}</Text> : null}
@@ -176,7 +176,7 @@ const s = StyleSheet.create({
   muted:    { ...t.small, color: color.mute, textAlign: 'center' },
   retryBtn: { paddingHorizontal: space.lg, paddingVertical: space.sm, backgroundColor: color.signal, borderRadius: radius.pill },
   retryText:{ ...t.small, color: color.onInk, fontWeight: '700' },
-  search:   { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm, ...t.body, color: color.ink },
+  search:   { backgroundColor: color.paper, borderRadius: radius.md, borderWidth: 1, borderColor: color.haze, paddingHorizontal: space.md, paddingVertical: space.sm, ...t.body, lineHeight: undefined, minHeight: 44, color: color.ink },
   row:      { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 6 },
   name:     { ...t.body, color: color.ink, fontWeight: '600' },
   handle:   { ...t.small, color: color.mute },

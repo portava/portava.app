@@ -13,10 +13,11 @@
  *   S5  503 → unavailable: a failed read is never an empty list
  *   S6  a thrown fetch → network; an unparseable or shapeless body → unavailable
  *   S7  the labels a card prints, per kind
+ *   S8  an answer that never comes ends after 15 s, so an old page does not stay for good
  *
  * Run: node --import tsx --test src/services/__tests__/discoveryRecommendations.test.ts
  */
-import { describe, it, beforeEach, afterEach } from 'node:test';
+import { describe, it, beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getOutputKindRecommendations,
@@ -96,6 +97,27 @@ describe('getOutputKindRecommendations (§94)', () => {
     assert.deepEqual(await getOutputKindRecommendations('trails'), { ok: false, reason: 'unavailable' });
     answer(200, { kind: 'trails' });
     assert.deepEqual(await getOutputKindRecommendations('trails'), { ok: false, reason: 'unavailable' });
+  });
+
+  it('S8 an answer that never comes ends after 15 s', async () => {
+    // The transport here does not honour the abort signal, as native code sometimes does not.
+    for (const [stage, reason, stall] of [
+      ['the request', 'network', async () => new Promise<Response>(() => {})],
+      ['its body', 'unavailable', async () => ({ ok: true, status: 200, json: () => new Promise(() => {}) }) as unknown as Response],
+    ] as const) {
+      mock.timers.enable({ apis: ['setTimeout'] });
+      try {
+        globalThis.fetch = stall as typeof fetch;
+        let result: unknown = 'still waiting';
+        void getOutputKindRecommendations('trails').then((r) => { result = r; });
+        const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+        await settle();
+        mock.timers.tick(14_999); await settle();
+        assert.equal(result, 'still waiting', stage);
+        mock.timers.tick(1); await settle();
+        assert.deepEqual(result, { ok: false, reason }, stage);
+      } finally { mock.timers.reset(); }
+    }
   });
 
   it('S7 what a card prints, per kind', () => {

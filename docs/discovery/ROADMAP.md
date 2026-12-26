@@ -45,8 +45,8 @@
 > | | The signal that existed | What it would have said |
 > |---|---|---|
 > | 1 | `app.ts:48` — fires whenever `ALLOWED_ORIGINS` is unset and the hardcoded fallback is in use | that production's CORS allowlist is not the one anyone configured |
-> | 2 | `places.ts:330` — `"Google Places Autocomplete non-OK"`, carrying Google's own `status` | that destination search has been returning empty with a working key |
-> | 3 | `places.ts:490` — `"Places API (New) is disabled on this Google Cloud project"`, with the activation URL | exactly which API needed enabling, and when |
+> | 2 | `places.ts:331` — `"Google Places Autocomplete non-OK"`, carrying Google's own `status` | that destination search has been returning empty with a working key |
+> | 3 | `places.ts:491` — `"Places API (New) is disabled on this Google Cloud project"`, with the activation URL | exactly which API needed enabling, and when |
 >
 > **All three were found by probing production from outside, not by reading the
 > logs the code already writes.** That is the finding.
@@ -613,7 +613,7 @@ rows understated what had landed** (C and D), and **six claims were confirmed as
 | **B** | `PARKED`, exit criterion UNMET | **Unchanged.** Nothing in the tree bears on it: the blocker is a platform routing rule, and the two things that would lift it (a deployed frontend, or a non-browser probe harness) are still recorded-not-scheduled. **Kept exactly as written** |
 | **C1** | `NOT STARTED` (correct, but for the wrong reason) | The **Stage-0 serve-point log** at points 4/5 has existed since 2026-08-14 (`489d26b8a`) — `routes/discovery.ts:2138#CACHE_B_HIT` and `:2241#COMPASS_FRESH_RANK`. **That is not C1.** C1 is the *shadow* comparison at 4/5, and `logDiscoveryShadowServe` still has exactly one call site — `routes/discovery.ts:1960#logDiscoveryShadowServe`, inside `serveCachedPlaces`, so serve points **1–3 only**. C1 is genuinely NOT STARTED; the instrumentation that looks like it is a different phase's work. |
 | **C2** | (unlabelled) | **DONE.** The exit is "the decision is written down in `lib/discoveryShadow.ts` and in the packet, with the tautology argument". It is: `lib/discoveryShadow.ts:22-27#cold-fetch`, naming the extraction, the self-comparison and the tautology. |
-| **C3** | `NOT STARTED` | **IN PROGRESS** — PR #252, 2026-08-31, **5 of 6 requirements met**. `lib/discoveryDivergenceReport.ts` (pure aggregation), `src/scripts/reportDiscoveryDivergence.ts` (read-only CLI behind the audit front door), `src/test/discoveryDivergenceReport.test.ts`, `package.json` → `report:discovery-divergence`, registered in `READ_ONLY_AUDIT_ENTRY_POINTS` with a written reason (`scripts/check-guard-coverage.mjs:264-271#reportDiscoveryDivergence`). Requirement 2 is unmet — see below. |
+| **C3** | `NOT STARTED` | **IN PROGRESS** — PR #252, 2026-08-31, **5 of 6 requirements met**. `lib/discoveryDivergenceReport.ts` (pure aggregation), `src/scripts/reportDiscoveryDivergence.ts` (read-only CLI behind the audit front door), `src/test/discoveryDivergenceReport.test.ts`, `package.json` → `report:discovery-divergence`, registered in `READ_ONLY_AUDIT_ENTRY_POINTS` with a written reason (`scripts/check-guard-coverage.mjs:279-286#reportDiscoveryDivergence`). Requirement 2 is unmet — see below. |
 | **D** | `ON EXPLICIT HOLD` | The **machinery landed inert** — PR #250, 2026-08-31, `routes/discovery.ts:1833#pdeCohort`. The hold is real and unchanged, but it is a hold on the *flip*, not on the build; reading the row as "nothing exists" was wrong in a way that would have caused someone to build it twice. |
 | **E** | `❄️ FROZEN` | **Still frozen and still unbuilt** — no Phase-E measurement runbook exists (`phase-b3-probe-runbook.md` is B3's probe, not step 1's sequence), and step 3 is undischarged. One thing changed *around* it: the instrument step 3 reads was corrected by #366 and #387, so the check is owed a **fresh** reading. Recorded on the row rather than left for whoever runs it to discover |
 | **F** | `❄️ FROZEN`, two gates stand | **Both gates verified SHUT in code**, not assumed: `2091:70-73`. A third owner hold — the step-7/8 modifiers behind `discovery_ranking_modifiers_enabled` (`2289:70-74`) — now exists and is **not** one of the two; named so it is not miscounted as a gate opening or a gate added |
@@ -779,7 +779,7 @@ autoscale instances are *running*. Both were checked, and they agree.
 | Method | Evidence |
 |---|---|
 | **Git** | `tree(a384e29fa) == tree(origin/bughunt-20260805) == tree(HEAD)` = `2014ada7`. #55, #56, #57, #58, #61, #62, #63, #64 all in history. |
-| **Live, decisive** | `GET /api/places/photo` on production returns a **`places.googleapis.com/v1/places/{id}/photos/{ref}/media`** URL. That construction exists **only** in the clean tree (`places.ts:510`). The drift's `/places/photo` calls `places-api.foursquare.com` and **cannot emit that shape** under any input. |
+| **Live, decisive** | `GET /api/places/photo` on production returns a **`places.googleapis.com/v1/places/{id}/photos/{ref}/media`** URL. That construction exists **only** in the clean tree (`places.ts:511`). The drift's `/places/photo` calls `places-api.foursquare.com` and **cannot emit that shape** under any input. |
 | **Live, corroborating** | `/api/places/fsq-photo` returns the wire string `foursquare_quota_exhausted`, introduced by **#61** (`9b9b120da`). So the running build is at or past #61 — and #55, #56, #57, #58 are all ancestors of #61. |
 
 **Method note for whoever verifies a deploy next.** The useful discriminator was
@@ -799,7 +799,7 @@ Places API (New) enablement was blocked on billing activation. **That cleared.**
 
 The route reads **`GOOGLE_MAPS_API_KEY`**, which is the only name the repository
 uses. **`GOOGLE_PLACES_API_KEY` is referenced nowhere as a `process.env` read** —
-only in a comment at `places.ts:444` and a test docstring. A secret provisioned
+only in a comment at `places.ts:445` and a test docstring. A secret provisioned
 under that name is **inert by design, not broken**, and #64 exists so that this
 class of thing reports itself honestly.
 
@@ -860,7 +860,7 @@ status body. **Places API (New) is enabled; the legacy Places API apparently is
 not.**
 
 It is **not** caused by the drift — the clean tree is correctly on the legacy
-endpoint, and the drift is the tree that moved *off* it. `places.ts:289`
+endpoint, and the drift is the tree that moved *off* it. `places.ts:290`
 documents the route as degrading to an empty list on non-OK, which is honest but
 silent: the caller cannot distinguish "no such city" from "the API is off".
 
@@ -1194,7 +1194,7 @@ Two separate problems, and the second is the more serious:
 a server-held `FOURSQUARE_API_KEY` (`lib/foursquarePlaces.ts:41#FOURSQUARE_API_KEY`),
 same API version (`lib/foursquarePlaces.ts:16#FSQ_API_VERSION`) *(both re-cited
 2026-09-05; they read lines 35 and 15 and the file has moved under them)*. A
-`GET /places/photo` endpoint already exists (`routes/places.ts:774#/places/photo`) but is
+`GET /places/photo` endpoint already exists (`routes/places.ts:776#/places/photo`) but is
 **Google-backed**, so it is a sibling rather than a drop-in.
 
 **Steps**
@@ -1439,7 +1439,7 @@ A read-only report over `discovery_shadow_serves`, modelled on
 | 3 — breaks down by `cohort_reason` | **MET** | Part of the group key, `discoveryDivergenceReport.ts:148-149#groupKey` |
 | 4 — separates `sort_by` | **MET** | Also part of the group key, same line; `null` renders as `default` |
 | 5 — surfaces `pde_suppressed_writes` | **MET** | `meanSuppressedWrites` per group, printed on the cost line (`discoveryDivergenceReport.ts:241-250#formatGroup`, in `formatGroup`) |
-| 6 — read-only, front door, registered with a reason | **MET** | Guard imported at `reportDiscoveryDivergence.ts:15#ciProdReadOnlyAuditGuard`; registered with a written reason at `scripts/check-guard-coverage.mjs:264-271#reportDiscoveryDivergence` |
+| 6 — read-only, front door, registered with a reason | **MET** | Guard imported at `reportDiscoveryDivergence.ts:15#ciProdReadOnlyAuditGuard`; registered with a written reason at `scripts/check-guard-coverage.mjs:279-286#reportDiscoveryDivergence` |
 
 **Exit:** the report runs, and against today's empty table it exits **refusing a
 verdict**. That refusal is the passing state at this point in the timeline.

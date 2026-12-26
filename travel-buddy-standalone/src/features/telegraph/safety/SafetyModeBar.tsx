@@ -37,7 +37,7 @@ import { sendTypedMessage } from '../kinds/kindsApi.ts';
 import { alreadyThere } from '../kinds/otherShares.ts';
 import { EmergencyHelpSheet } from '../../../components/safeReturn/EmergencyHelpSheet.tsx';
 import { SafeReturnSetupSheet } from '../../../components/safeReturn/SafeReturnSetupSheet.tsx';
-import { endSafeReturnCheck, SAFE_RETURN_CHECKING, useSafeReturnSetup } from '../../../components/safeReturn/useSafeReturnSetup.ts';
+import { endSafeReturnCheck, SAFE_RETURN_CHECKING, useSafeReturnSetup } from '../../../components/safeReturn/useSafeReturnSetup.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
 import {
   deprioritizesEntertainment,
   fetchSafetyMode,
@@ -231,7 +231,7 @@ function ConversationSafetyBar({
         const arrived = result.ok ? alreadyThere(result.data.createdAt, kind === 'check_in' ? '"I\'m OK"' : '"I need help"') : null;
         const unconfirmed = result.ok || mayBeInChat(result);
         // The words of a lost connection say nothing about the status, so an uncertain one has its own.
-        const message = arrived ?? (result.ok || unconfirmed ? STATUS_UNCONFIRMED : result.message ?? 'Your status was not sent.');
+        const message = arrived ?? (result.ok || unconfirmed ? STATUS_UNCONFIRMED : errorCopy(result.message, 'Your status was not sent.'));
         if (unconfirmed && active.current) onUnconfirmed?.();
         const failed = {
           text: message,

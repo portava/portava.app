@@ -18,7 +18,7 @@ import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 import {
   listPendingGems,
   listReportedGems,
@@ -64,11 +64,11 @@ export default function AdminHiddenGemsScreen() {
     if (which === 'pending') {
       setPending({ state: 'loading' });
       const r = await listPendingGems();
-      setPending(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: r.error });
+      setPending(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: staffErrorCopy(r.error, 'The Hidden Gems could not be loaded.') });
     } else {
       setReported({ state: 'loading' });
       const r = await listReportedGems();
-      setReported(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: r.error });
+      setReported(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: staffErrorCopy(r.error, 'The reported Hidden Gems could not be loaded.') });
     }
   }, []);
 
@@ -88,7 +88,7 @@ export default function AdminHiddenGemsScreen() {
     const r = await run();
     setBusyId(null);
     if (!r.ok) {
-      setRowError((e) => ({ ...e, [id]: (r as { error?: string }).error ?? 'The decision was not recorded.' }));
+      setRowError((e) => ({ ...e, [id]: staffErrorCopy((r as { error?: string }).error, 'The decision was not recorded.') }));
       return;
     }
     // Recorded on the server: only now does the row leave its queue.

@@ -70,3 +70,13 @@ export function postTileStill(post: {
   if (isVideo) return { uri: item?.thumbnail_url ?? post.mediaThumbnailUrl ?? derivedVideoPosterRef(first), isVideo };
   return { uri: item?.thumbnail_url ?? first, isVideo };
 }
+
+/** The still of a passport postcard. `mediaUrl` names its file; a video's poster is the one recorded with that very file, else the one stored beside it. */
+export function postcardStill(card: {
+  mediaUrl: string | null;
+  media?: ReadonlyArray<{ url: string; media_type: string; thumbnail_url: string | null }> | null;
+}): { uri: string | null; isVideo: boolean } {
+  const item = card.media?.find((m) => m.url === card.mediaUrl);
+  if (!refPlaysAsVideo(card.mediaUrl, { mediaType: item?.media_type })) return { uri: card.mediaUrl, isVideo: false };
+  return { uri: item?.thumbnail_url ?? derivedVideoPosterRef(card.mediaUrl), isVideo: true };
+}

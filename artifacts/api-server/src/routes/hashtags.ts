@@ -29,7 +29,7 @@ import { requireUser, sendError } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { nameVisibilitySet } from '../lib/publicIdentity.js';
 
-import { requireAdmin } from "../lib/requireAdmin.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
 import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from '../lib/exclusionSet.js';
 
 const router = Router();
@@ -697,7 +697,7 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
       // Live membership table is circle_memberships(user_id = circle owner,
       // other_id = member) — membership is keyed by circle OWNER, not circle id.
       const { data: circles } = await sc.from('circles').select('id, name, owner_id, visibility').in('id', sourceIds);
-      const ownerIds = [...new Set((circles ?? []).map((c: any) => c.owner_id as string))];
+      const ownerIds = [...new Set((circles ?? []).map((c: any) => c.owner_id as string).filter(Boolean))]; // for one null, a circle whose owner is gone, the database refuses the read below for all of them
       let viewerCircleOwnerIds = new Set<string>();
       if (ownerIds.length > 0) {
         const { data: memberRows } = await sc
@@ -717,12 +717,12 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
     try {
       // Events are public by nature; filter out those by blocked organizers
       const { data: events } = await sc
-        .from('events').select('id, title, location_name, starts_at, ends_at, host_id').in('id', sourceIds);
+        .from('events').select('id, title, location_name, starts_at, ends_at, host_id, location_lat, location_lng').in('id', sourceIds).not('host_id', 'is', null); // without a host an event is offered to nobody new
       const items = (events ?? [])
         .filter((e: any) => !isExcluded(feedBlockedSet, e.host_id))
         .map((e: any) => ({
           id: e.id, type: 'event', name: e.title, location: e.location_name ?? null,
-          startAt: e.starts_at ?? null, endAt: e.ends_at ?? null,
+          startAt: e.starts_at ?? null, endAt: e.ends_at ?? null, timezone: timezoneForCoords(e.location_lat, e.location_lng),
         }));
       res.status(200).json({ items, posts: [], hasMore: items.length === limit, nextCursor, tab, scope });
     } catch { res.status(200).json({ items: [], posts: [], hasMore: false, nextCursor: null, tab, scope }); }
@@ -968,53 +968,53 @@ router.post('/admin/hashtags/merge', async (req, res) => {
 
   // Re-point hashtag_usage rows: delete rows that would conflict on the unique
   // (hashtag_id, source_type, source_id) index, then update the rest.
-  const { data: tgtUsage } = await sc
+  const { data: tgtUsage, error: tgtUsageErr } = await sc
     .from('hashtag_usage')
     .select('source_type, source_id')
-    .eq('hashtag_id', tgtRow.id);
+    .eq('hashtag_id', tgtRow.id); if (tgtUsageErr) { sendError(res, 'db_error', tgtUsageErr.message); return; }
   const tgtSet = new Set<string>(
     (tgtUsage ?? []).map((r: any) => `${r.source_type}:${r.source_id}`),
   );
 
-  const { data: srcUsage } = await sc
+  const { data: srcUsage, error: srcUsageErr } = await sc
     .from('hashtag_usage')
     .select('id, source_type, source_id')
-    .eq('hashtag_id', srcRow.id);
+    .eq('hashtag_id', srcRow.id); if (srcUsageErr) { sendError(res, 'db_error', srcUsageErr.message); return; }
 
   const conflictIds = (srcUsage ?? [])
     .filter((r: any) => tgtSet.has(`${r.source_type}:${r.source_id}`))
     .map((r: any) => r.id);
   if (conflictIds.length > 0) {
-    await sc.from('hashtag_usage').delete().in('id', conflictIds);
+    { const { error: refused } = await sc.from('hashtag_usage').delete().in('id', conflictIds); if (refused) { sendError(res, 'db_error', refused.message); return; } }
   }
 
   // Update remaining source rows to point to target
-  await sc.from('hashtag_usage')
+  { const { error: refused } = await sc.from('hashtag_usage')
     .update({ hashtag_id: tgtRow.id })
-    .eq('hashtag_id', srcRow.id);
+    .eq('hashtag_id', srcRow.id); if (refused) { sendError(res, 'db_error', refused.message); return; } }
 
   // Re-point user_hashtag_follows from source → target (ignore duplicates)
-  const { data: srcFollows } = await sc
+  const { data: srcFollows, error: srcFollowsErr } = await sc
     .from('user_hashtag_follows')
     .select('user_id')
-    .eq('hashtag_id', srcRow.id);
+    .eq('hashtag_id', srcRow.id); if (srcFollowsErr) { sendError(res, 'db_error', srcFollowsErr.message); return; } // unread, the followers would be deleted below
 
   for (const f of (srcFollows ?? []) as any[]) {
-    await sc.from('user_hashtag_follows')
-      .upsert({ user_id: f.user_id, hashtag_id: tgtRow.id }, { onConflict: 'user_id,hashtag_id', ignoreDuplicates: true });
+    { const { error: refused } = await sc.from('user_hashtag_follows')
+      .upsert({ user_id: f.user_id, hashtag_id: tgtRow.id }, { onConflict: 'user_id,hashtag_id', ignoreDuplicates: true }); if (refused) { sendError(res, 'db_error', refused.message); return; } }
   }
 
   // Delete source follows + source hashtag row
-  await sc.from('user_hashtag_follows').delete().eq('hashtag_id', srcRow.id);
+  { const { error: refused } = await sc.from('user_hashtag_follows').delete().eq('hashtag_id', srcRow.id); if (refused) { sendError(res, 'db_error', refused.message); return; } }
 
-  // Update target usage_count to combined total
+  { const { error: refused } = await sc.from('hashtags').delete().eq('id', srcRow.id); if (refused) { sendError(res, 'db_error', refused.message); return; } }
+
+  // Update target usage_count to combined total. Last: after a refusal the merge is sent again, and must not count the source twice.
   const combinedCount = (srcRow.usage_count ?? 0) + (tgtRow.usage_count ?? 0);
-  await sc.from('hashtags').update({
+  { const { error: refused } = await sc.from('hashtags').update({
     usage_count: combinedCount,
     updated_at: new Date().toISOString(),
-  }).eq('id', tgtRow.id);
-
-  await sc.from('hashtags').delete().eq('id', srcRow.id);
+  }).eq('id', tgtRow.id); if (refused) { sendError(res, 'db_error', 'The hashtags are merged, but the number of uses could not be updated.', { exposeDetail: true }); return; } }
 
   res.status(200).json({ ok: true, merged: sourceSlug, into: targetSlug, combinedUsageCount: combinedCount });
 });

@@ -20,7 +20,7 @@ consent gate) are:
 > what a place is like right now.
 >
 > Your identity and exact location aren't shown publicly with the signal.
-> Portava uses your contribution to generate aggregated place intelligence.
+> Rumazi uses your contribution to generate aggregated place intelligence.
 >
 > You can turn Intelligence Contributions off anytime in Privacy settings.
 

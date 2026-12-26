@@ -32,7 +32,7 @@ jest.mock('react-native', () => {
 });
 
 import React from 'react';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { PlaceDetailSheet } from '../PlaceDetailSheet.tsx';
 import type { DiscoveryPlace } from '../../../services/discovery.ts';
 
@@ -163,6 +163,17 @@ describe('PlaceDetailSheet — "Already know it"', () => {
 
     expect(mockRecordAlreadyKnown).toHaveBeenCalledTimes(1);
     expect(mockReportTap).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers "Plan" only where there is a plan to put the place into', async () => {
+    const onAddToPlan = jest.fn();
+    const view = await render(<PlaceDetailSheet place={PLACE} visible onClose={jest.fn()} onAddToPlan={onAddToPlan} />);
+    await act(async () => { fireEvent.press(view.getByText('Plan')); });
+    expect(onAddToPlan).toHaveBeenCalledWith(PLACE);
+    await view.rerender(<PlaceDetailSheet place={PLACE} visible onClose={jest.fn()} saveId={null} />);
+    expect(view.queryByText('Plan')).toBeNull();
+    expect(view.queryByText('Save to Trip')).toBeNull();
+    expect(view.getByText('Directions')).toBeTruthy();
   });
 
   it('is hidden when no served rank context was passed (Layover card)', async () => {

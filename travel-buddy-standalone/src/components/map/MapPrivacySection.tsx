@@ -32,7 +32,7 @@ function Controls() {
   const words = consent?.disclosure;
   return <>
     <SettingsSection title="Protected places" subtitle="Choose an area on the map for home, work, or school. Only a rounded center and 1.5 km protective radius are stored, visible only to you. These areas suppress your location and route contributions.">
-      {places === null ? <FieldHint>Protected places have not loaded.</FieldHint> : (['home', 'work', 'school'] as ProtectedCategory[]).map(category => {
+      {places === null ? <FieldHint inRow>Protected places have not loaded.</FieldHint> : (['home', 'work', 'school'] as ProtectedCategory[]).map(category => {
         const saved = places.some(place => place.category === category);
         return <React.Fragment key={category}>
           <SettingsRow title={`${category[0].toUpperCase()}${category.slice(1)}${saved ? ' · protected' : ''}`} subtitle={saved ? 'Choose a different area' : 'Choose an area on the map'} disabled={busy} onPress={() => router.push({ pathname: '/map', params: { protectArea: category } } as never)} />
@@ -43,7 +43,7 @@ function Controls() {
     <SettingsSection title={words?.title ?? 'Route contributions'} subtitle={words ? [words.what, words.who, words.retention, words.off].join(' ') : 'Route contributions are unavailable until the disclosure is ready.'}>
       {consent ? <ToggleRow title="Contribute to area route trends" value={consent.granted} disabled={busy || consent.withdrawalPending === true || (!consent.granted && (!consent.available || !words))} onValueChange={value => { if (!value) setConsent(previous => previous ? { ...previous, granted: false, current: false, withdrawalPending: true } : previous); void change(() => setMapRouteConsent(value, value ? words?.version : undefined)); }} switchTestID="map-route-flow-consent" /> : null}
       {consent?.withdrawalPending ? <SettingsRow title="Retry route withdrawal" disabled={busy} onPress={() => { void change(() => setMapRouteConsent(false)); }} /> : null}
-      {failure ? <><FieldHint tone="error">{failure}</FieldHint><SettingsRow title="Retry loading map privacy" onPress={() => setAttempt(value => value + 1)} /></> : null}
+      {failure ? <><FieldHint inRow tone="error">{failure}</FieldHint><SettingsRow title="Retry loading map privacy" onPress={() => setAttempt(value => value + 1)} /></> : null}
     </SettingsSection>
   </>;
 }

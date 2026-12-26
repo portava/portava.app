@@ -1,5 +1,5 @@
 /**
- * Current registry: 79 schedulers; 28 reported, 13 durable, 49 with no trace (the trip departure notices, which only log, and the three Roam workers — coordinator, delivery worker, slate retention — report nothing yet; the retired automatic account-erasure scheduler left the no-trace set and the Higgsfield generation worker reports).
+ * Current registry: 82 schedulers; 31 reported, 14 durable, 49 with no trace (the trip departure notices, which only log, and the three Roam workers — coordinator, delivery worker, slate retention — report nothing yet; the retired automatic account-erasure scheduler left the no-trace set and the Higgsfield generation worker reports).
  * Which background schedulers this process starts, and how anyone could tell
  * whether each one is still running.
  *
@@ -75,7 +75,7 @@ export const STARTED_SCHEDULERS: readonly SchedulerRow[] = [
   { start: "startCallSweepScheduler", reportedAs: ["callSweepScheduler"] },
   { start: "startCompassAbuseScanScheduler" },
   { start: "startCompassSearchDecayFlushScheduler" },
-  { start: "startCompassSenseScheduler" },
+  { start: "startCompassSenseScheduler" }, { start: "startCompassNoticeScheduler", reportedAs: ["compassNotices"], persists: ["compass_notices"] },
   { start: "startCorrectionSweep" },
   { start: "startCreatorActivityScoreScheduler" },
   { start: "startCreatorAttributionScheduler" },
@@ -98,7 +98,7 @@ export const STARTED_SCHEDULERS: readonly SchedulerRow[] = [
   { start: "startIntelPromotionScheduler" },
   { start: "startMapNavigationRetentionScheduler" },
   { start: "startTripNearbyRetentionScheduler", reportedAs: ["tripNearbyRetention"] },
-  { start: "startForwardMediaSweep", reportedAs: ["telegraphForwardMediaSweep"] }, { start: "startTrailFareReleaseSweep", reportedAs: ["trailFareRelease"] },
+  { start: "startForwardMediaSweep", reportedAs: ["telegraphForwardMediaSweep"] }, { start: "startVoiceUploadSweep", reportedAs: ["voiceUploadSweep"] }, { start: "startReturningAccountsSweep", reportedAs: ["returningAccounts"] }, { start: "startTrailFareReleaseSweep", reportedAs: ["trailFareRelease"] },
   { start: "startOutcomeRetention", reportedAs: ["telegraphOutcomeRetention"] },
   { start: "startIntelRetentionScheduler" },
   { start: "startIntelRewardScheduler" },

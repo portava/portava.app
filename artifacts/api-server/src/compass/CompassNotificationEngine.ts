@@ -45,7 +45,7 @@ import {
   type AttentionRelevance,
   type AttentionRoute,
 } from "../lib/attentionEngine.js";
-import { readDeliveredInWindow } from "../lib/contextKernelRead.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
+import { readDeliveredInWindow } from "../lib/contextKernelRead.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js"; import { CHOICE_COLUMNS, NOTICE_KINDS, choiceSlug, parseCompassChoices, type BudgetStyle, type Avoidable } from "../lib/compassChoices.js"; import { noticeEventType, noticeKindOf, noticeSwitch } from "../lib/compassNoticeSwitches.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -116,7 +116,7 @@ export interface NotificationDecision {
   priorityLevel:     number;
   strippedPayload:   NotificationPayload;
   /** The Attention Engine's decision, for a world change; null for every other class. */
-  attention:         AttentionDecision | null; /** Set when the decision rests on a switch that could not be read, not on its position. */ stateUnknown?: "category_block";
+  attention:         AttentionDecision | null; /** Set when the decision rests on a switch that could not be read, not on its position. */ stateUnknown?: "category_block" | "notice_switch";
 }
 
 // ── Attention Engine adapter (Sensing §15) ────────────────────────────────────
@@ -194,7 +194,7 @@ export const ATTENTION_BY_EVENT_TYPE: Readonly<Record<string, Readonly<{ relevan
     "compass.live.live_ride_home":        { relevance: "trip_stop", urgency: 0.7 },
     "compass.recommendation":             { relevance: "followed",  urgency: 0.5 },
     "compass.daily_brief":                { relevance: "followed",  urgency: 0.3 },
-    "digest.compass":                     { relevance: "followed",  urgency: 0.3 },
+    "digest.compass":                     { relevance: "followed",  urgency: 0.3 }, ...Object.fromEntries(NOTICE_KINDS.map((kind) => [noticeEventType(kind), { relevance: "saved" as const, urgency: 0.7 }])), // the person keeps a switch on for exactly this kind, and gets two of these a day at most (compass/CompassNoticeProducer.ts): worth a push
   });
 
 function isRelevance(v: unknown): v is AttentionRelevance {
@@ -327,11 +327,11 @@ export function isQuietHours(
       ? nowMinutes
       : localMinutesOfDay(new Date(), timezone ?? null);
 
-  if (start <= end) {
+  if (start < end) {
     // Same-day window (e.g. 08:00–20:00)
     return now >= start && now < end;
   } else {
-    // Overnight window (e.g. 22:00–07:00)
+    // Overnight window (e.g. 22:00–07:00). The same time twice is the whole day, as for a push.
     return now >= start || now < end;
   }
 }
@@ -345,7 +345,7 @@ interface UserNotifPrefs {
   quietEnd:        string | null;
   /** IANA timezone quiet hours are evaluated in; null → server time. */
   timezone:        string | null;
-  mutedCategories: string[];
+  mutedCategories: string[]; /** What was hidden or muted in Compass itself: for suggestions only, so hiding "food" never costs somebody a booking notice. */ hiddenInCompass: string[]; avoid: Avoidable[]; excludedBudgets: BudgetStyle[];
   compassEnabled:  boolean;
 }
 
@@ -357,7 +357,7 @@ async function loadUserNotifPrefs(
     const [{ data, error: prefsErr }, { data: notifPrefsRow, error: notifErr }] = await Promise.all([
       db
         .from("compass_user_preferences")
-        .select("compass_enabled, exclude_budget_styles, muted_topics, category_weights")
+        .select(`${CHOICE_COLUMNS}, compass_enabled, category_weights`)
         .eq("user_id", userId)
         .maybeSingle(),
       db
@@ -397,32 +397,32 @@ async function loadUserNotifPrefs(
       quietEnd   = quietEndEntry?.replace("quiet_end:", "") ?? null;
     }
 
-    // Build muted-category set from three sources:
-    //   1. exclude_budget_styles — explicit lifestyle preferences (no_clubs, no_alcohol, …)
-    //   2. category_weights with negative values — every category a user has hidden via
-    //      hide_category / show_less feedback. Any weight < 0 means the user actively
-    //      deprioritised that category, so we suppress push notifications for it too.
+    // "No alcohol" and "no clubs" are stored in the same column as the budget
+    // styles, and neither is a category. The shared reader keeps the two lists
+    // apart (lib/compassChoices.ts): `avoid` stops nightlife below, and a
+    // budget style stops a suggestion that carries that style.
+    const choices = parseCompassChoices(data as unknown as Record<string, unknown> | null);
+
+    // Muted categories: category_weights with negative values — every category a
+    // user has hidden via hide_category / show_less feedback. Any weight < 0
+    // means the user actively deprioritised that category, so we suppress push
+    // notifications for it too.
     const categoryWeights: Record<string, number> =
       (row.category_weights as Record<string, number>) ?? {};
-    const weightMutedCats = Object.entries(categoryWeights)
+    const mutedCats: string[] = Object.entries(categoryWeights)
       .filter(([, w]) => w < 0)
       .map(([cat]) => cat);
-
-    const mutedCats: string[] = [
-      ...((row.exclude_budget_styles as string[]) ?? []),
-      ...weightMutedCats,
-    ];
 
     return {
       readFailed:      Boolean(prefsErr) || Boolean(notifErr),
       quietStart,
       quietEnd,
       timezone:        ((notifPrefsRow as any)?.timezone as string | null) ?? null,
-      mutedCategories: mutedCats,
+      mutedCategories: mutedCats, hiddenInCompass: [...choices.hiddenCategories, ...choices.mutedTopics], avoid: choices.avoid, excludedBudgets: choices.excludedBudgets,
       compassEnabled:  row.compass_enabled !== false,
     };
   } catch {
-    return { readFailed: true, quietStart: null, quietEnd: null, timezone: null, mutedCategories: [], compassEnabled: true };
+    return { readFailed: true, quietStart: null, quietEnd: null, timezone: null, mutedCategories: [], hiddenInCompass: [], avoid: [], excludedBudgets: [], compassEnabled: true };
   }
 }
 
@@ -539,7 +539,7 @@ export async function evaluateNotification(
   if (level <= SAFETY_OVERRIDE_THRESHOLD) {
     return decide("sent");
   }
-
+  const kind = noticeKindOf(payload.data?.eventType), allowed = db && kind ? await noticeSwitch(db, userId, payload.data?.eventType) : "allowed"; if (allowed === "off") return decide("suppressed_category_muted", `notice_off:${kind}`); if (allowed === "unreadable") return { ...decide("suppressed_category_muted", `notice_switch_unknown:${kind}`), stateUnknown: "notice_switch" }; // the switches of the Compass Preferences page, asked again at the moment of sending
   // ── Safety filter step 1: sender–recipient block relationship ─────────────────
   // Mirror CompassSafetyFilter's "author_blocked_by_viewer" and
   // "viewer_blocked_by_author" hard-block checks. A blocked sender must never
@@ -769,7 +769,7 @@ export async function evaluateNotification(
   // ── User preferences (best-effort; fail-open for higher-priority levels) ─────
   const prefs: UserNotifPrefs = db
     ? await loadUserNotifPrefs(db, userId)
-    : { readFailed: false, quietStart: null, quietEnd: null, timezone: null, mutedCategories: [], compassEnabled: true };
+    : { readFailed: false, quietStart: null, quietEnd: null, timezone: null, mutedCategories: [], hiddenInCompass: [], avoid: [], excludedBudgets: [], compassEnabled: true };
 
   // ── Quiet hours check (levels 3–10) ──────────────────────────────────────────
   if (prefs.quietStart && prefs.quietEnd) {
@@ -783,21 +783,21 @@ export async function evaluateNotification(
     const catLower = payload.category.toLowerCase();
     const muted = prefs.mutedCategories.some(
       (m) => m.toLowerCase() === catLower,
-    );
+    ) || (isWorldChangeType(payload.type) && prefs.hiddenInCompass.includes(choiceSlug(payload.category)));
     if (muted) {
       return decide("suppressed_category_muted", `category_muted:${payload.category}`);
     }
   }
 
-  // ── Nightlife suppression for users with no_clubs / no_alcohol preference ────
+  // ── Nightlife for somebody who avoids clubs or alcohol; a budget style they left out ──
   if (
-    payload.category &&
-    ["nightlife", "clubs", "alcohol"].includes(payload.category.toLowerCase()) &&
-    prefs.mutedCategories.some((m) =>
-      ["clubs", "no_clubs", "alcohol", "no_alcohol"].includes(m.toLowerCase()),
-    )
+    prefs.avoid.length > 0 && payload.category &&
+    ["nightlife", "clubs", "alcohol"].includes(payload.category.toLowerCase())
   ) {
     return decide("suppressed_ignored_category", "nightlife_preference");
+  }
+  if (isWorldChangeType(payload.type) && prefs.excludedBudgets.includes(payload.data?.["budgetStyle"] as BudgetStyle)) {
+    return decide("suppressed_ignored_category", "budget_preference");
   }
 
   // ── Attention Engine (Sensing §15 `:176`) — MANDATORY for a world change ─────

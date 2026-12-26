@@ -21,7 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
 import { useSession } from '../../src/context/SessionContext';
-import { useRequireAdmin } from '../../src/hooks/useRequireAdmin';
+import { useRequireAdmin } from '../../src/hooks/useRequireAdmin'; import { staffErrorCopy } from '../../src/lib/errorCopy';
 import {
   buildAirportProfileBody,
   buildCautionZoneBody,
@@ -97,13 +97,13 @@ export default function AdminAirportsScreen() {
   const load = useCallback(async () => {
     setProfiles({ state: 'loading' });
     const r = await listAirportProfiles();
-    setProfiles(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: r.error });
+    setProfiles(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: staffErrorCopy(r.error, 'The airports could not be loaded.') });
   }, []);
 
   const loadZones = useCallback(async (iata: string) => {
     setZones({ state: 'loading' });
     const r = await listCautionZones(iata);
-    setZones(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: r.error });
+    setZones(r.ok ? { state: 'ready', rows: r.data } : { state: 'error', message: staffErrorCopy(r.error, 'The caution zones could not be loaded.') });
   }, []);
 
   useEffect(() => {
@@ -142,7 +142,7 @@ export default function AdminAirportsScreen() {
     setSaving(true);
     const r = await upsertAirportProfile(built.body);
     setSaving(false);
-    if (!r.ok) { setFormError(r.error); return; }
+    if (!r.ok) { setFormError(staffErrorCopy(r.error, 'The airport was not saved.')); return; }
     setNotice(`Saved ${built.body.iataCode}.`);
     setSelected(built.body.iataCode);
     setZoneForm((z) => ({ ...z, iataCode: built.body.iataCode }));
@@ -157,7 +157,7 @@ export default function AdminAirportsScreen() {
     setZoneSaving(true);
     const r = await createCautionZone(built.body);
     setZoneSaving(false);
-    if (!r.ok) { setZoneError(r.error); return; }
+    if (!r.ok) { setZoneError(staffErrorCopy(r.error, 'The zone was not saved.')); return; }
     setZoneForm((z) => ({ ...z, name: '', note: '' }));
     void loadZones(built.body.iataCode);
   }, [zoneForm, loadZones]);

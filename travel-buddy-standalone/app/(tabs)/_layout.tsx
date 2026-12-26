@@ -22,7 +22,7 @@ import { useLocationContext } from '../../src/context/LocationContext';
 import { getDiscoveryCategoryCountsBatch, getDiscoveryPlaces } from '../../src/services/discovery';
 import { LocationPermissionPrompt } from '../../src/components/LocationPermissionPrompt'; import { ManualCityPicker } from '../../src/components/ManualCityPicker';
 import { floatingTabBarMetrics, FLOATING_TAB_BAR_MAX_FONT_SCALE } from '../../src/components/navigation/floatingTabBarGeometry.ts';
-import { isTabPathActive } from '../../src/navigation/tabPath.ts'; import { onlyFrontPage } from '../../src/navigation/onlyFrontPage.ts';
+import { isTabPathActive } from '../../src/navigation/tabPath.ts'; import { onlySignIn } from '../../src/navigation/onlySignIn.ts'; import { onceNoPickerIsOpen } from '../../src/lib/media/phonePicker.ts';
 
 const NAV_ITEMS = [
   { href: '/(tabs)/', label: 'Pulse', icon: Activity, match: ['/(tabs)/', '/(tabs)/trips', '/(tabs)/events'] },
@@ -58,7 +58,7 @@ function DesktopSidebar({
     <View style={[ds.sidebar, { paddingTop: insets.top + space.xl, paddingBottom: insets.bottom + space.lg }]}>
       <View style={ds.brand}>
         <View style={ds.brandIcon}><Plane size={18} color={color.onInk} /></View>
-        <Text style={ds.brandName}>Portava</Text>
+        <Text style={ds.brandName}>Rumazi</Text>
       </View>
 
       <View style={ds.navLinks}>
@@ -182,8 +182,10 @@ export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifi
 
   const TAB_HITSLOP = { top: 10, bottom: 10, left: 6, right: 6 };
 
-  // Renders a standard tab item (icon + animated label).
-  function TabItem({
+  // Draws a standard tab item (icon + animated label). Called, not used as an
+  // element: a component made in here is a new one on every update of the bar,
+  // and a touch that is down at that moment is lost.
+  function tabItem({
     href,
     label,
     icon: Icon,
@@ -243,15 +245,15 @@ export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifi
         )}
 
         {/* Pulse, Discovery */}
-        <TabItem href={NAV_ITEMS[0].href} label={NAV_ITEMS[0].label} icon={NAV_ITEMS[0].icon} match={NAV_ITEMS[0].match} badge={pendingTripInvites} />
-        <TabItem href={NAV_ITEMS[1].href} label={NAV_ITEMS[1].label} icon={NAV_ITEMS[1].icon} match={NAV_ITEMS[1].match} badge={newHighlights} />
+        {tabItem({ ...NAV_ITEMS[0], badge: pendingTripInvites })}
+        {tabItem({ ...NAV_ITEMS[1], badge: newHighlights })}
 
         {/* Center: Media */}
-        <TabItem href={NAV_ITEMS[2].href} label={NAV_ITEMS[2].label} icon={NAV_ITEMS[2].icon} match={NAV_ITEMS[2].match} />
+        {tabItem({ ...NAV_ITEMS[2] })}
 
         {/* RAB, Passport */}
-        <TabItem href={NAV_ITEMS[3].href} label={NAV_ITEMS[3].label} icon={NAV_ITEMS[3].icon} match={NAV_ITEMS[3].match} />
-        <TabItem href={NAV_ITEMS[4].href} label={NAV_ITEMS[4].label} icon={NAV_ITEMS[4].icon} match={NAV_ITEMS[4].match} badge={unreadNotifications} />
+        {tabItem({ ...NAV_ITEMS[3] })}
+        {tabItem({ ...NAV_ITEMS[4], badge: unreadNotifications })}
 
       </Animated.View>
     </View>
@@ -359,7 +361,7 @@ export default function TabLayout() {
 
   const navigation = useNavigation(); useEffect(() => {
     if (configured && !loading && !isAuthed) {
-      navigation.dispatch(onlyFrontPage); router.replace('/(auth)/sign-in' as any); // these tabs too: they would stay below the next person's
+      return onceNoPickerIsOpen(() => navigation.dispatch(onlySignIn)); // these tabs go too
     }
   }, [configured, loading, isAuthed, navigation]);
 
