@@ -125,9 +125,9 @@ Goes already. One of the 312 undecided tables.
 
 Goes already. One of the 312 undecided tables.
 
-- **Holds:** How many emergency contacts a Buddy had when a booking started.
-- **Why:** It only says something about you at one moment, and nobody uses it.
-- **Shown by:** measured: user_id gone, booking_id gone; written at src/routes/rentABuddy.ts:3632 for the Buddy who starts the booking: two yes-or-no answers and a number, never a contact. No code reads it. 2138, MON-14.
+- **Holds:** Whether a traveller wants to be asked after a Buddy session if they are all right. And how many emergency contacts a Buddy had when a booking started.
+- **Why:** It is about your own safety at one booking, and nobody else needs it.
+- **Shown by:** measured: user_id gone, booking_id gone; written at src/lib/rentBuddySafeReturn.ts:53 for the traveller, whose choice is read at :148 when the session is over, and at src/routes/rentABuddy.ts:3632 for the Buddy who starts the booking: two yes-or-no answers and a number, never a contact. 2138, MON-14.
 
 ## `safe_return_pending_alerts`
 

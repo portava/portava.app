@@ -4,7 +4,7 @@ import Svg, { Circle, Line, Polyline } from 'react-native-svg';
 import { color, space, type as t } from '../../theme/tokens.ts';
 import { projectRoutedPoint, routedMapState, routingTermsExist, type RoutedMapData, type RoutedReturnContract } from '../../lib/layoverRoutedMap.ts';
 import type { AbortReturnRoute } from '../../services/layover.ts';
-import { fmtClock, travelModeWords } from './layoverFormat.ts';
+import { fmtClock, legMinutesWords, travelModeWords } from './layoverFormat.ts';
 
 const SIZE = 240;
 export function LayoverRoutedMapPanel({ data, currentSnapshotId, selectedRecommendationIds = [], timezone, nowMs, offline = false, budgetActive = false, abortRoute }: {
@@ -61,7 +61,7 @@ export function RoutedReturnItinerary({ contract, timezone, expiresAt, nowMs, la
     <Text style={styles.heading}>Return to the airport</Text>
     <Text style={styles.note}>Allow {route.conservativeMinutes} min for the return ({route.minutes} min measured).</Text>
     <Text style={styles.note}>Leave by {fmtClock(contract.leaveBy, timezone)} · airport by {fmtClock(contract.hardReturnBy, timezone)}.</Text>
-    <Text style={styles.note}>Route forecast for {fmtClock(route.departAt, timezone)}: {route.conveyances.map(l => `${travelModeWords(l.mode)} ${l.minutes} min`).join(' → ') || `${travelModeWords(route.mode)} ${route.minutes} min`} → airport.</Text>
+    <Text style={styles.note}>Route if you leave at {fmtClock(route.departAt, timezone)}: {route.conveyances.map(l => `${travelModeWords(l.mode)} ${legMinutesWords(l)}`).join(' → ') || `${travelModeWords(route.mode)} ${route.minutes} min`} → airport.</Text>
     {stale ? <Text style={styles.warning}>Return timing is stale; this is the last saved route.</Text> : null}
     {late ? <Text style={styles.warning}>This route does not meet the return deadline.</Text> : null}
   </View>;

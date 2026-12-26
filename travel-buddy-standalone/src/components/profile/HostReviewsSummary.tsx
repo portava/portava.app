@@ -9,7 +9,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable } from 'react-native';
-import { getUserReviews, type Review } from '../../services/reviews.ts';
+import { getUserReviews, type Review } from '../../services/reviews.ts'; import { ReviewPhotos } from '../ReviewPhotos.tsx';
 import { color, space, type as t } from '../../theme/tokens.ts';
 
 function StarLine({ rating }: { rating: number }) {
@@ -88,7 +88,7 @@ export function HostReviewsSummary({ userId }: { userId: string }) {
             <Text style={{ ...t.body, color: color.ink, fontSize: 13 }} numberOfLines={3}>
               {r.body}
             </Text>
-          ) : null}
+          ) : null}<ReviewPhotos photos={r.photos} />
         </View>
       ))}
     </View>

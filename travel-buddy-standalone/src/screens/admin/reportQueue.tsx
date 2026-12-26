@@ -62,7 +62,7 @@ type QueuePage<R> = {
 };
 
 type QueueRead<R, F> = (opts: {page: number; limit: number; status: F}, context: OwnedApiContext) => Promise<QueuePage<R>>;
-type Decision = (context: OwnedApiContext) => Promise<{report: {status: string}; audit: unknown} | {removed: true}>;
+type Decision<R> = (context: OwnedApiContext) => Promise<{report: {status: string}; audit: unknown; /** What else the answer says of the row. */ row?: Partial<R>} | {removed: true}>;
 
 /** The admin queues share session, paging and prompt lifetimes. Each keeps its own
  * status vocabulary, review contract and server-side permission checks. */
@@ -182,7 +182,7 @@ export function useReportQueue<R extends {id: string; status: string}, F extends
     showPrompt(currentPrompt.current);
   };
 
-  const decide = async (report: R, write: Decision, confirmation?: Prompt) => {
+  const decide = async (report: R, write: Decision<R>, confirmation?: Prompt) => {
     if (!isCurrentRow(report) || currentPrompt.current !== (confirmation ?? null)) return;
     cancelPrompt();
     closeDetail?.();
@@ -204,7 +204,7 @@ export function useReportQueue<R extends {id: string; status: string}, F extends
         }
         return;
       }
-      rows.current = rows.current.map(r => r === report ? { ...r, status: receipt.report.status } : r);
+      rows.current = rows.current.map(r => r === report ? { ...r, ...receipt.row, status: receipt.report.status } : r);
       showRows(rows.current);
       if (receipt.audit === 'skipped_no_owner' || receipt.audit === 'skipped_owner_lookup_failed') {
         Alert.alert('Report closed without a user audit', receipt.audit === 'skipped_no_owner'

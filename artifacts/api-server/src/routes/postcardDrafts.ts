@@ -4,6 +4,7 @@ import { requireUser } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { isKillSwitchEngaged } from '../lib/featureFlags.js';
 import { carriesPlace, heldColumns, holdsNewPosts } from '../lib/delayedPosting.js';
+import { syncPostPlace } from '../lib/places/postPlace.js';
 import { processTagging } from '../services/tagging/TaggingService.js';
 type Client = NonNullable<ReturnType<typeof getServiceClient>>;
 type Held = { visibility: 'public' | 'trip_only'; venue: string | null; at: { lat: number | null; lng: number | null }; radius: number };
@@ -74,6 +75,7 @@ export async function publishPostcardDraft(sc: Client, actor: string, postId: st
         return { ok: false, error: result?.error ?? 'unavailable' };
     if (held && !await holdPostcard(sc, actor, postId, held))
         return { ok: false, error: 'unavailable' };
+    await syncPostPlace(sc, postId); // published: from now on it may add its place, or stands behind the one it was matched to. One that waits: when it is released
     const { data: post } = await sc.from('posts').select('content, post_status').eq('id', postId).eq('author_id', actor).maybeSingle();
     // One that waits: when it is published (lib/postReleaseEffects).
     if (post?.content && post.post_status === 'published')
@@ -133,6 +135,12 @@ export function postcardDraftRouter(onPublished: (sc: Client, postId: string, us
         }
         if (result.absent) {
             res.json({ ok: true });
+            return;
+        }
+        // Also a postcard that was already out can be withdrawn here. The exact place
+        // only it had added goes with it, and until it has, the app asks again.
+        if (!(await syncPostPlace(sc, req.params.id)).ok) {
+            res.status(503).json({ error: 'cleanup_pending' });
             return;
         }
         // Cancellation withdraws the post immediately. Only the expiry worker

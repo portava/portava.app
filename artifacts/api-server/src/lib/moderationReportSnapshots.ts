@@ -25,14 +25,14 @@
  * ── WHAT IS SHOWN, AND WHAT IS NOT ──────────────────────────────────────────
  * The minimum a moderator needs to judge the report: the text (truncated to
  * SNAPSHOT_EXCERPT_CHARS), who is accountable for it, and whether it has since
- * been deleted. Never a coordinate, never an email or phone, never media URLs.
- * A DELETED message or comment shows no text: the author removed it, and the
- * report row still carries the reporter's own `details`.
+ * been deleted. Never a coordinate, never an email or phone, never media URLs:
+ * of the photos of a review only how many. A DELETED message or comment shows no
+ * text: its author removed it, and the report still has the reporter's `details`.
  *
  * Columns are the schema's (baseline 20260819 + migrations), not the generated
  * types: posts.content/author_id/deleted_at, posts_comments.body/user_id/
  * deleted_at, messages.body/sender_id/deleted_at, events.title/host_id/
- * starts_at/city/state, reviews.body/rating/reviewer_id/entity_type/state,
+ * starts_at/city/state, reviews.body/rating/reviewer_id/entity_type/state/photos,
  * rent_buddy_profiles.display_name/tagline/user_id/status, media_assets.
  * media_type/caption/owner_user_id/moderation_status, profiles.name/handle/
  * account_status, places.name/address.
@@ -45,7 +45,7 @@
  */
 export { resolveContentOwnerDetailed } from "./contentOwner.js";
 import { probeSchemaReadiness, readFlagState } from "./capability/schemaCapability.js";
-import { logger } from "./logger.js";
+import { logger } from "./logger.js"; import { storedReviewPhotos } from "./reviewPhotos.js";
 import { SCHEMA_PROBE_SENTINEL_ID, type CapabilityDefinition } from "./capability/schemaRequirement.js";
 
 export const SNAPSHOT_EXCERPT_CHARS = 280;
@@ -114,8 +114,8 @@ const READERS: Readonly<Record<string, Reader>> = {
     shape: (r) => ({ title: excerpt(r.title), startsAt: r.starts_at ?? null, city: r.city ?? null, eventState: r.state ?? null, accountableUserId: r.host_id ?? null }),
   },
   review: {
-    table: "reviews", select: "id, reviewer_id, entity_type, entity_id, rating, body, state", key: "id",
-    shape: (r) => ({ excerpt: excerpt(r.body), rating: r.rating ?? null, reviewedEntityType: r.entity_type ?? null, reviewedEntityId: r.entity_id ?? null, reviewState: r.state ?? null, accountableUserId: r.reviewer_id ?? null }),
+    table: "reviews", select: "id, reviewer_id, entity_type, entity_id, rating, body, state, photos", key: "id",
+    shape: (r) => ({ excerpt: excerpt(r.body), rating: r.rating ?? null, photoCount: storedReviewPhotos(r.photos).length, reviewedEntityType: r.entity_type ?? null, reviewedEntityId: r.entity_id ?? null, reviewState: r.state ?? null, accountableUserId: r.reviewer_id ?? null }),
   },
   buddy_listing: {
     table: "rent_buddy_profiles", select: "id, user_id, display_name, tagline, status", key: "id",

@@ -582,3 +582,12 @@ export async function readRestrictionSubject(
     .maybeSingle();
   return { data: (data as any) ?? null, error };
 }
+
+/** The same for many, with what an administrator reads who decides an appeal about them (lib/appealSubject.ts). The reason stays out: it can name a reporter. */
+export async function readRestrictionSubjects(
+  db: SupabaseClient,
+  restrictionIds: readonly string[],
+): Promise<{ data: Array<{ id: string; user_id: string; restriction_type: string; lifted_at: string | null }> | null; error: unknown }> {
+  const { data, error } = await db.from("trust_restrictions").select("id, user_id, restriction_type, lifted_at").in("id", [...restrictionIds]);
+  return { data: (data as any) ?? null, error };
+}

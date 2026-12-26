@@ -115,8 +115,10 @@ function makeReqClient() {
       _filters: [] as Array<[string, string, any]>,
       _insertData: null as any,
       _maybeSingle: false,
+      _columns: null as string[] | null,
 
-      select() { return this; },
+      // Only the columns the route asks for: a gate that reads one it did not select must fail here, as it does in PostgREST.
+      select(columns = "*") { this._columns = /[*(]/.test(columns) ? null : columns.split(",").map((c) => c.trim()); return this; },
       insert(data: any) { this._insertData = data; return this; },
       eq(col: string, val: any) { this._filters.push(["eq", col, val]); return this; },
       lte(col: string, val: any) { this._filters.push(["lte", col, val]); return this; },
@@ -180,7 +182,8 @@ function makeReqClient() {
           buddy_availability_exceptions: rstate.availabilityExceptions,
         };
         if (t in tableMap) {
-          const rows = this._applyEq(tableMap[t]);
+          const columns = this._columns;
+          const rows = this._applyEq(tableMap[t]).map((r) => (columns ? Object.fromEntries(columns.map((c) => [c, r[c]])) : r));
           if (this._maybeSingle) return { data: rows[0] ?? null, error: null };
           return { data: rows, count: rows.length, error: null };
         }
@@ -546,6 +549,44 @@ describe("C1 — public_meetup_required blocks a private/undeclared meetup", () 
     const r = await req("POST", path, reqBody(), TRAVELER_TOKEN);
     assert.equal(r.status, 201, JSON.stringify(r.body));
     assert.equal(rstate.insertedBookings.length, 1);
+  });
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// The meeting place has to be public — the rule of POST /rent-a-buddy/bookings
+// ══════════════════════════════════════════════════════════════════════════════
+
+describe("the short request refuses a private meeting place, as POST /bookings does", () => {
+  beforeEach(() => {
+    resetReqState();
+    const client = withVerifiedBookingParties(makeReqClient(), [TRAVELER_ID, BUDDY_USER]);
+    _setTestClient(client as any, true);
+    _setTestServiceClient(client as any);
+    rstate.travelerProfiles = [verifiedAdultProfile()];
+  });
+
+  const send = (over: Record<string, unknown>) => req("POST", `/api/rent-a-buddy/buddies/${BUDDY_PROF}/request`, reqBody(over), TRAVELER_TOKEN);
+
+  it("REFUSES it (400 invalid_location) and creates no booking; a public place, and none, are taken (201)", async () => {
+    rstate.buddyProfiles[0].new_buddy_public_only = true;
+    for (const over of [{ meetupLocation: "my apartment" }, { meetupLocation: "my flat" }, { meetupLocation: { type: "private" } }, { meetupType: "private" }, { meetupType: "public", meetupLocation: "my room" }]) {
+      const r = await send(over);
+      assert.deepEqual([r.status, r.body.error], [400, "invalid_location"], `${JSON.stringify(over)}: ${JSON.stringify(r.body)}`);
+      assert.equal(rstate.insertedBookings.length, 0);
+    }
+    for (const [i, over] of [{ meetupLocation: "Hotel lobby" }, { meetupType: "public" }, {}].entries()) {
+      const r = await send(over);
+      assert.equal(r.status, 201, `${JSON.stringify(over)}: ${JSON.stringify(r.body)}`);
+      assert.equal(rstate.insertedBookings.length, i + 1);
+    }
+  });
+
+  it("does not take the word of a restricted account that its own flat is public (403 public_meetup_required)", async () => {
+    rstate.userLimits = [{ user_id: TRAVELER_ID, public_meetup_required: true }];
+    const refused = await send({ meetupType: "public", meetupLocation: "my flat" });
+    assert.deepEqual([refused.status, refused.body.error, rstate.insertedBookings.length], [403, "public_meetup_required", 0]);
+    const taken = await send({ meetupType: "public", meetupLocation: "Hotel lobby" });
+    assert.deepEqual([taken.status, rstate.insertedBookings.length], [201, 1]);
   });
 });
 
