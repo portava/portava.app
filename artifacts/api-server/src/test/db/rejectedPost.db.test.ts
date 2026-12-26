@@ -41,7 +41,7 @@ describe("a post that a moderator rejects", { skip: PRESSED_SKIP_REASON }, () =>
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => { (req as any).log = { info() {}, warn() {}, debug() {}, error: (o: any, m: string) => { errors.push(`${m} ${o?.err?.message ?? ""}`); } }; next(); });
-    for (const name of ["adminMedia", "featured", "posts", "pulse", "mediaFeed", "wall", "discoverySearch", "profileTabs", "notifications"]) {
+    for (const name of ["adminMedia", "featured", "posts", "pulse", "mediaFeed", "wall", "discoverySearch", "profileTabs", "notifications", "contentStamps", "admin", "appeals", "placeLiving"]) {
       app.use("/api", (await import(`../../routes/${name}.js`)).default);
     }
     server = createServer(app);
@@ -189,6 +189,195 @@ describe("a post that a moderator rejects", { skip: PRESSED_SKIP_REASON }, () =>
     assert.equal((await moderate(rejected, { action: "approve", target: "post" })).status, 200);
     assert.equal((await stored(rejected)).post_status, "published");
     assert.deepEqual(await told(), [{ user_id: stranger.id }]);
+  });
+
+  /** A legacy report about the post, as "Report" in the app files it. */
+  async function reported(id: string): Promise<string> {
+    const report = randomUUID();
+    await db.exec(`INSERT INTO reports(id,reporter_id,target_type,target_id,reason_code) VALUES ('${report}','${stranger.id}','post','${id}','spam')`);
+    return report;
+  }
+  const hide = async (id: string) => call(moderator, "POST", `/admin/reports/${await reported(id)}/hide-content`, { reason: REASON });
+  /** The audited removal of a reported post: previewed, then confirmed. It leaves status 'deleted'. */
+  async function remove(id: string): Promise<void> {
+    const report = randomUUID();
+    await db.exec(`INSERT INTO moderation_reports(id,reporter_id,subject_type,subject_id,subject_user_id,category) VALUES ('${report}','${stranger.id}','post','${id}','${author.id}','spam')`);
+    const context = (await db.client.rpc("get_reported_content_removal_context", { p_admin_id: moderator.id, p_type: "post", p_id: id, p_report_id: report })) as any;
+    assert.equal(context.error, null, JSON.stringify(context.error));
+    const done = await db.client.rpc("remove_reported_content", { p_admin_id: moderator.id, p_type: "post", p_id: id, p_report_id: report, p_operation_id: randomUUID(),
+      p_reason: REASON, p_expected_content_token: context.data.contentToken, p_expected_report_token: context.data.reportToken });
+    assert.equal(done.error, null, JSON.stringify(done.error));
+    assert.equal((await stored(id)).status, "deleted");
+  }
+  /** hide-content as it was before it wrote post_status: the value of the author's own archive, and the audit entry. */
+  async function hiddenTheOldWay(id: string): Promise<void> {
+    assert.equal((await hide(id)).status, 200);
+    await db.exec(`UPDATE posts SET status='hidden', post_status='published' WHERE id='${id}'`);
+  }
+  async function appeal(id: string): Promise<Reply> {
+    const filed = await call(author, "POST", "/appeals", { targetType: "post", targetId: id, reason: "Synthetic appeal text." });
+    assert.equal(filed.status, 201, JSON.stringify(filed.body));
+    assert.equal((await call(moderator, "PATCH", `/appeals/${filed.body.id}`, { state: "under_review" })).status, 200);
+    return call(moderator, "PATCH", `/appeals/${filed.body.id}`, { state: "approved" });
+  }
+  const TAKEN_DOWN: Record<string, (id: string) => Promise<unknown>> = {
+    "rejected": (id) => moderate(id, { action: "reject", target: "post", reason: REASON }),
+    "hidden from a report": hide,
+    "hidden from a report before this change": hiddenTheOldWay,
+    "removed from a report": remove,
+  };
+
+  it("hidden from a report, leaves every list as well; the report moves to review and the audit is as before", async () => {
+    const id = await post(); await feature(id);
+    const answer = await hide(id);
+    assert.deepEqual([answer.status, answer.body.contentHidden, answer.body.status], [200, true, "in_review"]);
+    assert.deepEqual(await stored(id), { status: "active", post_status: "canceled", deleted_at: null });
+    assert.deepEqual(await whereSeen(id), HIDDEN_FROM_ALL);
+    assert.deepEqual((await audits(id)).map((a) => [a.action_type, a.target_user_id, a.reason]), [["content_removed", author.id, REASON]]);
+    assert.equal((await moderate(id, { action: "approve", target: "post" })).status, 200);
+    assert.deepEqual(await whereSeen(id), Object.keys(PLACES));
+  });
+
+  for (const [how, takeDown] of Object.entries(TAKEN_DOWN)) {
+    it(`${how}: its author cannot bring it back, an approved appeal does`, async () => {
+      const id = await post(); await feature(id); await takeDown(id);
+      assert.deepEqual(await whereSeen(id), HIDDEN_FROM_ALL);
+      for (const [method, path, body] of [["PATCH", "", { status: "active" }], ["POST", "/archive", undefined], ["PATCH", "", { status: "active", visibility: "public" }],
+        ["POST", "/publish-now-without-location", undefined], ["PATCH", "", { status: "hidden" }]] as const) {
+        await call(author, method, `/posts/${id}${path}`, body);
+        assert.deepEqual(await whereSeen(id), HIDDEN_FROM_ALL, `after ${method} ${path} ${JSON.stringify(body)}`);
+      }
+
+      // Where the author could, they archived it last. What they did themselves is left alone.
+      const answer = await appeal(id);
+      assert.deepEqual([answer.status, answer.body.state], [200, "approved"], JSON.stringify(answer.body));
+      const kept = (await stored(id)).status === "hidden";
+      assert.equal(answer.body.stateKept === undefined, !kept, JSON.stringify(answer.body));
+      if (kept) assert.equal((await call(author, "PATCH", `/posts/${id}`, { status: "active" })).status, 200);
+      assert.deepEqual(await stored(id), { status: "active", post_status: "published", deleted_at: null });
+      assert.deepEqual(await whereSeen(id), Object.keys(PLACES));
+      assert.equal((await audits(id)).at(-1)!.action_type, "content_approved");
+
+      // It is an ordinary post again: archiving it and taking it out again is the author's own business.
+      assert.equal((await call(author, "POST", `/posts/${id}/archive`)).status, 200);
+      assert.deepEqual(await whereSeen(id), HIDDEN_FROM_ALL);
+      assert.equal((await call(author, "PATCH", `/posts/${id}`, { status: "active" })).status, 200);
+      assert.deepEqual(await whereSeen(id), Object.keys(PLACES));
+    });
+  }
+
+  it("a post hidden before this change comes back when a moderator approves it; an archived one does not", async () => {
+    const [hidden, archived] = [await post(), await post()];
+    await hiddenTheOldWay(hidden);
+    assert.equal((await call(author, "POST", `/posts/${archived}/archive`)).status, 200);
+    for (const id of [hidden, archived]) assert.equal((await moderate(id, { action: "approve", target: "post" })).status, 200);
+    assert.deepEqual([(await stored(hidden)).status, (await stored(archived)).status], ["active", "hidden"]);
+  });
+
+  it("an appeal does not bring back what no moderator took down, and does not say so", async () => {
+    const [deleted, both] = [await post(), await post()];
+    assert.equal((await call(author, "DELETE", `/posts/${deleted}`)).status, 204);
+    const refused = await appeal(deleted);
+    assert.deepEqual([refused.status, refused.body.error], [422, "reversal_failed"], JSON.stringify(refused.body));
+    // Removed by a moderator, and then deleted by its author: the removal is lifted, the deletion stays.
+    await remove(both);
+    assert.equal((await call(author, "DELETE", `/posts/${both}`)).status, 204);
+    const upheld = await appeal(both);
+    assert.deepEqual([upheld.status, upheld.body.reversalAction, upheld.body.stateKept], [200, "post_removal_reversed", "the author deleted the post"], JSON.stringify(upheld.body));
+    const said = (await db.query(`SELECT body FROM notifications WHERE metadata->>'appealId'='${upheld.body.id}'`))[0]!["body"];
+    assert.match(String(said), /archived, deleted or cancelled it yourself/);
+    for (const id of [deleted, both]) { assert.equal((await stored(id)).status, "deleted"); assert.notEqual((await stored(id)).deleted_at, null); }
+  });
+
+  it("does not go out, and nobody is told that it is live, if it was deleted, archived or hidden while it waited", async () => {
+    const waits = { post_status: "'pending_delay'", publish_eligible_at: "now() - interval '1 minute'" };
+    const [deleted, archived, hidden, control] = [await post(waits), await post(waits), await post(waits), await post(waits)];
+    assert.equal((await call(author, "DELETE", `/posts/${deleted}`)).status, 204);
+    assert.equal((await call(author, "POST", `/posts/${archived}/archive`)).status, 200);
+    assert.equal((await hide(hidden)).status, 200);
+    const report = await runDelayedPostPublisher({ client: db.client });
+    assert.deepEqual([report.published, report.errors], [1, 0]);
+    assert.deepEqual(await Promise.all([deleted, archived, hidden, control].map(async (id) => (await stored(id)).post_status)), ["pending_delay", "pending_delay", "canceled", "published"]);
+    // Taken out of the archive, it goes out on the next run.
+    assert.equal((await call(author, "PATCH", `/posts/${archived}`, { status: "active" })).status, 200);
+    assert.equal((await runDelayedPostPublisher({ client: db.client })).published, 1);
+    assert.equal((await stored(archived)).post_status, "published");
+  });
+
+  it("takes no likes, comments, saves or reactions from others; its author can still read the comments", async () => {
+    await db.setFlags({ MEDIA_COMMENTS_ENABLED: true });
+    const id = await post(), comment = randomUUID();
+    await db.exec(`INSERT INTO posts_comments(id,post_id,user_id,body) VALUES ('${comment}','${id}','${author.id}','synthetic')`);
+    const ENGAGE: [string, string, unknown?][] = [
+      ["POST", `/posts/${id}/like`], ["POST", `/posts/${id}/save`], ["POST", `/posts/${id}/comments`, { body: "synthetic" }], ["GET", `/posts/${id}/comments`],
+      ["GET", `/posts/${id}/reactions`], ["POST", `/posts/${id}/reactions`, { emoji: "❤️" }], ["POST", `/posts/${id}/comments/${comment}/like`],
+      ["GET", `/posts/${id}/comments/${comment}/replies`], ["POST", `/posts/${id}/comments/${comment}/replies`, { body: "synthetic" }],
+      ["POST", `/media/${id}/like`], ["POST", `/media/${id}/save`], ["GET", `/media/${id}/comments`],
+      ["POST", "/stamps", { entityType: "post", entityId: id }], ["POST", "/stamps", { entityType: "media", entityId: id }],
+    ];
+    const tryAll = async () => { const out: Record<string, number> = {}; for (const [m, p, b] of ENGAGE) out[`${m} ${p.replace(id, ":id").replace(comment, ":comment")} ${(b as any)?.entityType ?? ""}`] = (await call(stranger, m, p, b)).status; return out; };
+    const count = async () => (await db.query(`SELECT (SELECT count(*) FROM content_stamps WHERE entity_id='${id}') + (SELECT count(*) FROM post_saves WHERE post_id='${id}') + (SELECT count(*) FROM posts_comments WHERE post_id='${id}')
+      + (SELECT count(*) FROM post_reactions WHERE post_id='${id}') + (SELECT count(*) FROM comment_likes WHERE comment_id='${comment}') AS n`))[0]!["n"];
+
+    const before = await tryAll();
+    assert.deepEqual(Object.entries(before).filter(([, status]) => status >= 300), [], "control: all of it works on a post that is out");
+    const written = await count();
+    await moderate(id, { action: "reject", target: "post", reason: REASON });
+    const after = await tryAll();
+    assert.deepEqual(Object.entries(after).filter(([, status]) => status !== 404), []);
+    assert.equal(await count(), written);
+    // Taking one's own back stays possible.
+    for (const [m, p] of [["DELETE", `/posts/${id}/like`], ["DELETE", `/posts/${id}/save`], ["DELETE", `/posts/${id}/reactions`], ["DELETE", `/posts/${id}/comments/${comment}/like`]] as const) assert.equal((await call(stranger, m, p)).status, 200, p);
+    assert.equal((await call(author, "GET", `/posts/${id}/comments`)).status, 200);
+    assert.equal((await call(author, "GET", `/posts/${id}/comments/${comment}/replies`)).status, 200);
+  });
+
+  it("is not a source of stamps, and its likes count for nothing", async () => {
+    const [id, control] = [await post(), await post()];
+    const { awardStamp } = await import("../../services/passport/StampAwardEngine.js"), { CreatorSignalAggregator } = await import("../../services/ranking/CreatorActivityScoreService.js");
+    await moderate(id, { action: "reject", target: "post", reason: REASON });
+    const award = async (sourceId: string) => JSON.stringify(await awardStamp(db.client, { userId: author.id, definitionSlug: "first_trip_completed", sourceType: "posts", sourceId }));
+    assert.match(await award(id), /"awarded":false.*source_invalid_status:canceled/);
+    assert.doesNotMatch(await award(control), /source_invalid_status/);
+    const counted: string[] = await (new CreatorSignalAggregator(db.client) as any)._fetchAuthoredPostIds(new Set(), author.id, "2000-01-01");
+    assert.deepEqual([counted.includes(id), counted.includes(control)], [false, true]);
+  });
+
+  it("does not count for the rating of its place, nor towards the stamp for ten posts", async () => {
+    const { awardSocialPostStamps } = await import("../../routes/posts.js");
+    const place = randomUUID(), busy = await db.seedUser("tenposts"), own = Array.from({ length: 10 }, () => randomUUID());
+    await db.setFlags({ external_places_enabled: true, live_places_enabled: true });
+    await db.exec(`INSERT INTO places(id,name,normalized_name,city,status) VALUES ('${place}','Synthetic','synthetic','${CITY}','active');
+      UPDATE stamp_definitions SET is_active=true WHERE slug='storyteller';
+      ${own.map((id) => `INSERT INTO posts(id,author_id,content,visibility) VALUES ('${id}','${busy.id}','synthetic','public');`).join("")}`);
+    const [id, liked] = [await post({ canonical_place_id: `'${place}'` }), await post({ canonical_place_id: `'${place}'` })];
+    const rated = async () => {
+      await db.exec(`DELETE FROM place_living_cache WHERE place_id='${place}'`);
+      const page = await call(null, "GET", `/places/${place}/living`);
+      assert.equal(page.status, 200, JSON.stringify(page.body));
+      return page.body.rating?.voteCount;
+    };
+    assert.equal(await rated(), 2, "control");
+    await moderate(id, { action: "reject", target: "post", reason: REASON });
+    assert.equal(await rated(), 1);
+    assert.ok(liked);
+
+    await moderate(own[9]!, { action: "reject", target: "post", reason: REASON });
+    assert.deepEqual(await awardSocialPostStamps(db.client, busy.id, own[0]!, false), []);
+    await moderate(own[9]!, { action: "approve", target: "post" });
+    assert.ok((await awardSocialPostStamps(db.client, busy.id, own[0]!, false)).includes("storyteller"), "control: ten that are out");
+  });
+
+  it("delete is refused for everything but a file, and nothing is changed", async () => {
+    const id = await post(), gem = randomUUID(), report = await reported(id);
+    await db.exec(`INSERT INTO hidden_gems(id,name,category,city,submitted_by,status) VALUES ('${gem}','Synthetic','food','${CITY}','${author.id}','active')`);
+    for (const [target, thing] of [["post", id], [undefined, id], ["hidden_gem", gem], ["report", report]] as const) {
+      const answer = await moderate(thing, { action: "delete", ...(target ? { target } : {}), reason: REASON });
+      assert.deepEqual([answer.status, answer.body.error], [400, "invalid_payload"], `${target}: ${JSON.stringify(answer.body)}`);
+    }
+    assert.deepEqual(await stored(id), { status: "active", post_status: "published", deleted_at: null });
+    assert.deepEqual(await db.query(`SELECT status::text FROM hidden_gems WHERE id='${gem}' UNION ALL SELECT status FROM reports WHERE id='${report}'`), [{ status: "active" }, { status: "open" }]);
+    assert.equal((await audits(id)).length + (await audits(gem)).length, 0);
   });
 
   it("every other decision of this route stores a value that its column has", async () => {

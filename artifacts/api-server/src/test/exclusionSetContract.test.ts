@@ -244,9 +244,9 @@ describe("CreatorSignalAggregator: an unreadable block list zeroes only the bloc
   const rows = (): Rows => ({
     blocks: BLOCK_ROWS,
     posts: [
-      { id: FRIEND_POST,  author_id: FRIEND,  status: "active", created_at: NOW },
-      { id: BLOCKED_POST, author_id: BLOCKED, status: "active", created_at: NOW },
-      { id: MY_POST,      author_id: ME,      status: "active", created_at: NOW },
+      { id: FRIEND_POST,  author_id: FRIEND,  status: "active", post_status: "published", created_at: NOW },
+      { id: BLOCKED_POST, author_id: BLOCKED, status: "active", post_status: "published", created_at: NOW },
+      { id: MY_POST,      author_id: ME,      status: "active", post_status: "published", created_at: NOW },
     ],
     posts_comments: [
       { post_id: FRIEND_POST,  user_id: ME, created_at: NOW, deleted_at: null },

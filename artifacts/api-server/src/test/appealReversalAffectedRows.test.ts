@@ -65,7 +65,7 @@ function makeClient(tables: Record<string, Row[]>): Spec & { client: any } {
       insert(p: any) { verb = "insert"; payload = p; return b; },
       update(p: any) { verb = "update"; payload = p; return b; },
       delete() { verb = "delete"; return b; },
-      eq(c: string, v: any) { preds.push((r) => r[c] === v); return b; },
+      eq(c: string, v: any) { const [col, key] = c.split("->>"); preds.push((r) => (key ? r[col!]?.[key] : r[c]) === v); return b; }, // a "metadata->>target_id" filter reads inside the jsonb column, as PostgREST does
       neq(c: string, v: any) { preds.push((r) => r[c] !== v); return b; },
       in(c: string, v: any[]) { preds.push((r) => v.includes(r[c])); return b; },
       is(c: string, v: any) { preds.push((r) => (v === null ? r[c] == null : r[c] === v)); return b; },
@@ -109,9 +109,9 @@ const CONTENT_CASES: Array<{
 }> = [
   {
     targetType: "post", table: "posts", ownerCol: "author_id",
-    row: { id: TARGET, deleted_at: "2026-01-01T00:00:00Z" },
+    row: { id: TARGET, status: "deleted", post_status: "published", deleted_at: "2026-01-01T00:00:00Z" }, extra: { moderation_actions: [{ target_user_id: OWNER, action_type: "content_removed", created_at: "2026-01-01T00:00:00Z", metadata: { command: "REMOVE_REPORTED_CONTENT_V1", target_type: "post", target_id: TARGET, previous_status: "active" } }] }, // the audited removal (4004) and its entry
     restoredAction: "post_restored",
-    assertRestored: (r) => assert.equal(r.deleted_at, null),
+    assertRestored: (r) => { assert.equal(r.deleted_at, null); assert.equal(r.status, "active"); },
   },
   {
     targetType: "memory", table: "memories", ownerCol: "owner_id",

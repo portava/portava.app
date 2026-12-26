@@ -165,7 +165,7 @@ function makeFakeClient(store: FakeStore = {}) {
             filters.push([column, value]);
             return builder;
           },
-          in: (_column: string, _values: any[]) => builder,
+          in: (_column: string, _values: any[]) => builder, is: (_column: string, _value: any) => builder,
           lte: (_column: string, _value: any) => Promise.resolve({ data: store.posts ?? [], error: null }),
           limit: (_count: number) => builder,
           maybeSingle: async () =>

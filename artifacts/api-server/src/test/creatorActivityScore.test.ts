@@ -493,7 +493,7 @@ describe("CreatorSignalAggregator — blocked-account exclusion", () => {
         { user_id: FRIEND_ID,  post_id: "p-mine", created_at: ago1d },
         { user_id: BLOCKED_ID, post_id: "p-mine", created_at: ago1d },
       ],
-      posts: [{ id: "p-mine", author_id: CREATOR_ID, status: "active", created_at: ago1d }],
+      posts: [{ id: "p-mine", author_id: CREATOR_ID, status: "active", post_status: "published", created_at: ago1d }],
       events: [], trips: [], reviews: [], discovery_places: [],
       trust_profiles: [],
     });
@@ -520,7 +520,7 @@ describe("CreatorSignalAggregator — self-engagement exclusion", () => {
         { user_id: CREATOR_ID, post_id: "p-mine", created_at: ago1d },
         { user_id: FRIEND_ID,  post_id: "p-mine", created_at: ago1d },
       ],
-      posts: [{ id: "p-mine", author_id: CREATOR_ID, status: "active", created_at: ago1d }],
+      posts: [{ id: "p-mine", author_id: CREATOR_ID, status: "active", post_status: "published", created_at: ago1d }],
       events: [], trips: [], reviews: [], discovery_places: [],
       trust_profiles: [],
     });
@@ -577,7 +577,7 @@ describe("CreatorSignalAggregator — end-to-end signal wiring", () => {
     const dbClean = makeFakeDb({
       blocks: [],
       post_saves: [{ user_id: FRIEND_ID, post_id: "p-mine", created_at: ago1d }],
-      posts: [{ id: "p-mine", author_id: CREATOR_ID, status: "active", created_at: ago1d }],
+      posts: [{ id: "p-mine", author_id: CREATOR_ID, status: "active", post_status: "published", created_at: ago1d }],
       events: [], trips: [], reviews: [], discovery_places: [],
       trust_profiles: [],
     });
@@ -595,7 +595,7 @@ describe("CreatorSignalAggregator — end-to-end signal wiring", () => {
         { user_id: BLOCKED_ID, post_id: "p-mine", created_at: ago1d },
         { user_id: BLOCKED_ID, post_id: "p-mine", created_at: ago1d },
       ],
-      posts: [{ id: "p-mine", author_id: CREATOR_ID, status: "active", created_at: ago1d }],
+      posts: [{ id: "p-mine", author_id: CREATOR_ID, status: "active", post_status: "published", created_at: ago1d }],
       events: [], trips: [], reviews: [], discovery_places: [],
       trust_profiles: [],
     });

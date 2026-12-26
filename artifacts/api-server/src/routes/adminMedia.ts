@@ -33,7 +33,7 @@ import { listMemoryMediaBindings, reconcileMemoryMediaBinding, MemoryMediaBindin
 import { resolveStoragePath } from "../lib/storagePath.js";
 import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js";
 import { logModerationAction, checkContentReportLink } from "../lib/moderationAudit.js"; import { UNRESOLVED_REPORT_STATUSES, exactListCount, listTotalRefusal, parseLegacyReportStatusFilter, parseListPage } from "../lib/moderationCounts.js"; import { moveLegacyReport, LEGACY_REPORT_CLOSE_READ } from "../lib/legacyReportClose.js";
-import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js"; import type { DelayedPostStatus } from "../lib/postSchemas.js"; import { POST_REJECTED, comesOutOnApproval, tellAuthorPostRejected } from "../lib/postRejection.js";
+import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js"; import type { DelayedPostStatus } from "../lib/postSchemas.js"; import { POST_REJECTED, comesOutOnApproval, hiddenByModerator, tellAuthorPostRejected } from "../lib/postRejection.js";
 
 const router = Router();
 
@@ -675,7 +675,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
     sendError(res, "invalid_payload", parsed.error.errors[0]?.message ?? "Invalid body");
     return;
   }
-  const { action, target, reason } = parsed.data;
+  const { action, target, reason } = parsed.data; if (action === "delete" && target !== "post_media") { sendError(res, "invalid_payload", "Only a photo or video can be deleted here (target post_media). To take anything else down, reject it."); return; } // it fell through to "flag", and answered ok for a deletion
   const now = new Date().toISOString();
 
   /**
@@ -742,7 +742,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
     const newStatus: DelayedPostStatus =
       action === "approve" ? "published" :
       action === "reject"  ? POST_REJECTED : // was "removed", which the column's type does not have: PostgreSQL refused every rejection
-      "pending_safety_review"; const { data: before } = await sc.from("posts").select("post_status").eq("id", id).maybeSingle();
+      "pending_safety_review"; const { data: before } = await sc.from("posts").select("id, author_id, status, post_status").eq("id", id).maybeSingle(); const hidden = action === "approve" && before ? await hiddenByModerator(sc, before as any) : false; if (hidden === "unreadable") { sendError(res, "degraded_unavailable", "Who hid this post could not be read. Nothing was changed. Please try again."); return; }
 
     const { data: updated, error } = await sc
       .from("posts")
@@ -754,7 +754,7 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
     if (!updated || (updated as any[]).length === 0) {
       res.status(404).json({ error: "not_found", message: "Post not found" });
       return;
-    } if (newStatus === "published" && comesOutOnApproval((before as any)?.post_status)) await afterRelease(sc, id, req.log);
+    } if (hidden) { const { error: stillHidden } = await sc.from("posts").update({ status: "active" }).eq("id", id).eq("status", "hidden"); if (stillHidden) { sendError(res, "db_error", stillHidden.message); return; } } if (newStatus === "published" && comesOutOnApproval((before as any)?.post_status)) await afterRelease(sc, id, req.log);
 
     // Audit against the post OWNER (fail-closed). Skip the user-scoped row only
     // when no accountable owner resolves — never fabricate one, and never skip

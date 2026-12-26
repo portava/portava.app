@@ -22,7 +22,7 @@ import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError, isAcceptedTripMember } from "../lib/http.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
 import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js"; import { readEventViewAccess } from "../lib/eventViewAccess.js"; import { gemRefusal, GEM_DOOR_COLUMNS } from "../services/hiddenGems/gemDoor.js";
-import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
+import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js"; import { isPostPublished } from "../lib/postVisibility.js";
 import {
   stampEntity,
   unstampEntity,
@@ -60,12 +60,12 @@ async function verifyPostStampAccess(
   // 1. Existence + active status
   const { data: post, error: postErr } = await sc
     .from("posts")
-    .select("id, author_id, visibility, trip_id")
+    .select("id, author_id, visibility, trip_id, post_status")
     .eq("id", postId)
     .eq("status", "active")
     .maybeSingle();
   if (postErr) { sendError(res, "db_error", postErr.message); return false; }
-  if (!post) { sendError(res, "not_found", "Post not found"); return false; }
+  if (!post || ((post as any).author_id !== userId && !isPostPublished(post as any))) { sendError(res, "not_found", "Post not found"); return false; }
 
   const p = post as {
     id: string;
@@ -119,9 +119,9 @@ async function verifyMediaStampAccess(
   // ── Try posts first (most media items are Watch-feed posts) ─────────────────
   const { data: postRow } = await sc
     .from("posts")
-    .select("id, author_id, status, visibility, trip_id")
+    .select("id, author_id, status, visibility, trip_id, post_status")
     .eq("id", mediaId)
-    .maybeSingle();
+    .maybeSingle(); if (postRow && (postRow as any).author_id !== userId && !isPostPublished(postRow as any)) { sendError(res, "not_found", "Media item not found"); return false; }
 
   if (postRow && (postRow as any).status === "active") {
     const authorId: string = (postRow as any).author_id;

@@ -108,7 +108,7 @@ async function publishPost(db: any, post: any): Promise<boolean> {
 
   const { data: out, error } = await db
     .from("posts").update(patch).eq("id", post.id)
-    .eq("post_status", post.post_status).select("id"); // cancelled or released meanwhile: not ours
+    .eq("post_status", post.post_status).eq("status", "active").select("id"); // cancelled, released, deleted or archived meanwhile: not ours
 
   if (error || !out?.length) {
     logger.warn({ err: error, postId: post.id }, "delayedPostPublisher: failed to publish post");
@@ -188,7 +188,7 @@ export async function runDelayedPostPublisher(opts?: { client?: any }): Promise<
   const { data: posts, error: queryErr } = await db
     .from("posts")
     .select("id, author_id, canonical_place_id, created_at, visibility, status, publish_at, location_privacy_mode, original_lat, original_lng, post_status, public_location_label, venue_name")
-    .in("post_status", ["pending_location_exit", "pending_delay"])
+    .eq("status", "active").is("deleted_at", null).in("post_status", ["pending_location_exit", "pending_delay"]) // one that was deleted or archived while it waited does not go out, and its author is not told so
     .lte("publish_eligible_at", now);
 
   if (queryErr) {

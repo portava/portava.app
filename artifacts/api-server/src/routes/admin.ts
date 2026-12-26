@@ -38,7 +38,7 @@ import { executeAccountDeletion, reconcileAccountDeletion } from "../services/ac
 import { runSchemaDriftCheck, getCachedSchemaDriftResult } from "../lib/schemaDriftCheck";
 import { logAdminAccess, accessReason } from "../lib/adminAudit.js";
 import { resolveStoragePath } from "../lib/storagePath.js";
-import { logModerationAction, auditReportAction, checkActionReportLink, checkContentReportLink, reportLinkColumnId } from "../lib/moderationAudit.js"; import { applyAccountRestriction, revokeAccountRestrictions, parseRestrictionEnd, recordModerationNotApplied, notAppliedAuditNote } from "../lib/accountModeration.js"; import { countOpenReportsAgainst, exactListCount, LEGACY_REPORT_STATUSES, UNRESOLVED_REPORT_STATUSES } from "../lib/moderationCounts.js"; import { moveLegacyReport, moveLegacyReports, describeLegacyBulkFailure, LEGACY_REPORT_CLOSE_READ, type LegacyReportRow } from "../lib/legacyReportClose.js"; import { readReportedVenueQueue } from "../lib/reportedVenueQueue.js"; import { applyEventModeration, decideModeratedEventState, decideRestoredEventVisibility, stateKeptRecordOf, type ModeratedEventRow, type EventModerationStateIntent } from "../lib/eventModerationClaim.js"; // same line: admin.ts is cited by line
+import { POST_REJECTED } from "../lib/postRejection.js"; import { logModerationAction, auditReportAction, checkActionReportLink, checkContentReportLink, reportLinkColumnId } from "../lib/moderationAudit.js"; import { applyAccountRestriction, revokeAccountRestrictions, parseRestrictionEnd, recordModerationNotApplied, notAppliedAuditNote } from "../lib/accountModeration.js"; import { countOpenReportsAgainst, exactListCount, LEGACY_REPORT_STATUSES, UNRESOLVED_REPORT_STATUSES } from "../lib/moderationCounts.js"; import { moveLegacyReport, moveLegacyReports, describeLegacyBulkFailure, LEGACY_REPORT_CLOSE_READ, type LegacyReportRow } from "../lib/legacyReportClose.js"; import { readReportedVenueQueue } from "../lib/reportedVenueQueue.js"; import { applyEventModeration, decideModeratedEventState, decideRestoredEventVisibility, stateKeptRecordOf, type ModeratedEventRow, type EventModerationStateIntent } from "../lib/eventModerationClaim.js"; // same line: admin.ts is cited by line
 import { loadCapturedReportContent, loadModerationSubjectSnapshots, resolveContentOwnerDetailed, MODERATION_REPORT_CATEGORIES, MODERATION_REPORT_STATUSES, MODERATION_REPORT_TRANSITIONS, type ModerationReportStatus } from "../lib/moderationReportSnapshots.js"; import { reportedAccountIsGone } from "../lib/contentOwner.js";
 import { pickRestriction, isRestrictionRowInForce } from "../lib/accountStateGate.js";
 import { requireAdmin } from "../lib/requireAdmin.js"; import { computeAttemptsPerVerifiedUser } from "../services/identityVerification/attemptMetrics.js"; // same line on purpose: a new import line shifts every anchored citation into this file
@@ -2376,7 +2376,7 @@ router.post("/admin/reports/:id/dismiss", async (req, res) => {
  * Also moves an UNRESOLVED report to "in_review"; a resolved or dismissed one stays closed.
  *
  * Supported target_types:
- *   post  — sets posts.status = 'hidden' (the moderation status, not delayed-release lifecycle)
+ *   post  — sets posts.post_status = 'canceled', as a rejection does: its author cannot undo it (lib/postRejection.ts)
  *   trip  — sets trips.visibility = 'private'
  *   event — sets events.visibility = 'invite_only'
  *   (other types: report is moved to in_review but no content mutation is applied)
@@ -2428,7 +2428,7 @@ router.post("/admin/reports/:id/hide-content", async (req, res) => {
     // happened. The kernel's trip path already answers TRIP_NOT_FOUND here; the
     // other target types now agree with it instead of contradicting it.
     const { data: hiddenRows, error } = await sc.from("posts")
-      .update({ status: "hidden", updated_at: now })
+      .update({ post_status: POST_REJECTED, updated_at: now })
       .eq("id", target_id)
       .select("id");
     if (error) { sendError(res, "db_error", error.message); return; }

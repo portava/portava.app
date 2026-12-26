@@ -8,7 +8,7 @@
 
 import { randomUUID } from "node:crypto";
 import { recordTrustEvent } from "../trust/TrustEventService.js";
-import { executeTripCommand, tripKernelClient } from "../../domain/trips/commands/tripKernel.js"; import { reverseModeratedEventOnAppeal } from "../../lib/eventModerationClaim.js"; import { isEndedMembership } from "../../domain/trips/invariants/tripMembership.js"; // the event case: through the transition authority (wave 5, honesty 3)
+import { executeTripCommand, tripKernelClient } from "../../domain/trips/commands/tripKernel.js"; import { reverseModeratedEventOnAppeal } from "../../lib/eventModerationClaim.js"; import { isEndedMembership } from "../../domain/trips/invariants/tripMembership.js"; import { undoPostRemoval } from "../../lib/postRejection.js"; // the event case: through the transition authority (wave 5, honesty 3)
 
 export interface Appeal {
   id: string;
@@ -219,24 +219,24 @@ export async function resolveAppeal(
     // ── Content restoration ─────────────────────────────────────────────────
 
     case "post": {
-      const { data, error } = await sc
-        .from("posts")
-        .update({ deleted_at: null, updated_at: new Date().toISOString() })
-        .eq("id", target_id)
-        // author_id, not user_id: `posts` has no user_id column (see the
-        // canonical POST_COLUMNS list in routes/posts.ts). The old filter made
-        // every post-appeal restore fail with an undefined-column error, which
-        // this function then reported as a silent "noop" — the appeal resolved
-        // while the post stayed deleted. The sibling memory case already uses
-        // that table's own owner_id, so the per-table naming was known.
-        .eq("author_id", appellant_id)
-        .select("id");
-      if (error) return { ok: false, action: "noop", reason: `post restore failed: ${error.message}` };
-      // Zero matched rows resolves as `error: null`, so the ownership filter
-      // above fails SILENTLY: the post is someone else's, or gone. The old code
-      // read only `error` and answered "post_restored" either way.
-      if (affectedRows(data) === 0) return matchedNothing(appeal, "post restore");
-      return { ok: true, action: "post_restored" };
+      // This used to clear `deleted_at` alone and answer "post_restored". None
+      // of the ways a moderator takes a post down is undone by that: a rejected
+      // or hidden post has no `deleted_at`, and a removed one also carries
+      // `status = 'deleted'`. The appellant was told that it was reversed, and
+      // the post stayed away. lib/postRejection.ts knows what each of them wrote.
+      const undone = await undoPostRemoval(sc, {
+        id: appeal.id, postId: target_id, authorId: appellant_id,
+        moderatorId: appeal.moderator_id ?? null, note: appeal.resolution_note,
+      });
+      // No row: the post is someone else's, or gone.
+      if (undone === null) return matchedNothing(appeal, "post restore");
+      if (!undone.ok) return { ok: false, action: "noop", reason: undone.reason };
+      // `stateKept`: the removal is lifted, but the author's own archive or
+      // deletion stands, so the post is not back and is not said to be.
+      const { stateKept, replayed } = undone;
+      return stateKept
+        ? { ok: true, action: "post_removal_reversed", stateKept }
+        : { ok: true, action: "post_restored", ...(replayed ? { replayed } : {}) };
     }
 
     case "memory": {

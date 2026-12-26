@@ -33,7 +33,7 @@ const RESTORATION_PENDING_SENTENCE =
   "A moderator still needs to restore this by hand.";
 
 /** Where an admin can see every restoration an approved appeal still owes. */
-const RESTORATION_QUEUE_PATH = "/api/appeals/restorations/pending";
+const RESTORATION_QUEUE_PATH = "/api/appeals/restorations/pending"; const POST_AS_THE_AUTHOR_LEFT_IT = "Your post is no longer removed. You archived, deleted or cancelled it yourself, and that was not changed.";
 
 // ── POST /api/appeals ─────────────────────────────────────────────────────────
 
@@ -402,8 +402,8 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
       body:              restorationDeferred
         ? `Your appeal was approved.${resolutionNote ? ` ${resolutionNote}` : ""} ${pendingOf(reversal)?.appellantMessage ?? (reversal as { appellantMessage?: string }).appellantMessage ?? RESTORATION_PENDING_SENTENCE}`
         : (resolutionNote
-            ? `Your appeal was approved. ${resolutionNote}${reversal!.action === "event_visibility_restored_state_kept" ? " Your event is visible again. Its status was not changed." : ""}`
-            : (reversal!.action === "event_visibility_restored_state_kept" ? "Your appeal was approved and your event is visible again. Its status was not changed." : "Your appeal was approved and the action has been reversed.")), // a KEPT state (wave 5): the hide was reversed, the event's own state stands, so it is not "the action has been reversed"
+            ? `Your appeal was approved. ${resolutionNote}${reversal!.action === "event_visibility_restored_state_kept" ? " Your event is visible again. Its status was not changed." : reversal!.action === "post_removal_reversed" ? ` ${POST_AS_THE_AUTHOR_LEFT_IT}` : ""}`
+            : (reversal!.action === "event_visibility_restored_state_kept" ? "Your appeal was approved and your event is visible again. Its status was not changed." : reversal!.action === "post_removal_reversed" ? `Your appeal was approved. ${POST_AS_THE_AUTHOR_LEFT_IT}` : "Your appeal was approved and the action has been reversed.")), // a KEPT state (wave 5): the hide was reversed, the event's own state stands, so it is not "the action has been reversed"
       action_url:        "/appeals",
       metadata: {
         appealId:       id,
@@ -466,7 +466,7 @@ router.patch("/appeals/:id", asyncHandler(async (req, res) => {
           reversalAction: reversal.action,
           // The admin who approved must see, in the response to their own
           // request, that the restoration is still owed.
-          restored:       !restorationDeferred,
+          restored:       !restorationDeferred, ...((reversal as { stateKept?: string }).stateKept ? { stateKept: (reversal as { stateKept?: string }).stateKept } : {}),
           ...(restorationDeferred
             ? {
                 restorationRequired: (reversal as any).reason,

@@ -40,7 +40,7 @@ function makeFakeClient(posts: any[]) {
     from(table: string) {
       if (table === "posts") {
         return {
-          select: (_cols: string) => ({
+          select: (_cols: string) => ({ eq() { return this; }, is() { return this; }, // status and deleted_at: every fixture here is an active post
             in: (_col: string, _vals: string[]) => ({
               /**
                * Honour the lte filter: only return posts whose

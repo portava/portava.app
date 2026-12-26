@@ -21,7 +21,7 @@ function client(postsAnswer: { data: unknown; error: unknown }, jobHealthRow: Re
     upserts,
     from(table: string) {
       const b: any = {
-        select: () => b, in: () => b, lte: () => b, eq: () => b,
+        select: () => b, in: () => b, lte: () => b, eq: () => b, is: () => b,
         maybeSingle: () => Promise.resolve({ data: table === "job_health" ? jobHealthRow : null, error: null }),
         upsert: (row: Record<string, unknown>) => { if (table === "job_health") upserts.push(row); return Promise.resolve({ data: null, error: null }); },
         then: (f: any, r: any) => Promise.resolve(table === "posts" ? postsAnswer : { data: [], error: null }).then(f, r),

@@ -1171,7 +1171,7 @@ export class CreatorSignalAggregator {
       .from("posts")
       .select("id")
       .eq("author_id", userId)
-      .eq("status", "active")
+      .eq("status", "active").eq("post_status", "published")
       .gte("created_at", ago90d));
     return rows.map((r) => String(r?.id ?? "")).filter(Boolean);
   }

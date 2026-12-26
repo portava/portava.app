@@ -119,8 +119,8 @@ async function validateSource(
         return { valid: false, reason: `source_invalid_status:${(data as any).status}` };
       }
     } else if (sourceType === "posts") {
-      const { data } = await sc.from("posts").select("status").eq("id", sourceId).maybeSingle();
-      if (!data) return { valid: false, reason: "source_not_found" };
+      const { data } = await sc.from("posts").select("status, post_status").eq("id", sourceId).maybeSingle();
+      if (!data) return { valid: false, reason: "source_not_found" }; if ((data as any).post_status === "canceled") return { valid: false, reason: "source_invalid_status:canceled" }; // taken down by a moderator (lib/postRejection.ts), or called off by its author
       if (INVALID_POST_STATUSES.has((data as any).status)) {
         return { valid: false, reason: `source_invalid_status:${(data as any).status}` };
       }
