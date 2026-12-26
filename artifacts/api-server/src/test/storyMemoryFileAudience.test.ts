@@ -473,7 +473,7 @@ describe("the file of a memory in the passport has the audience of the passport"
   const AUDIENCES: Record<string, Person[]> = {
     public: NOT_BLOCKED,
     circle_only: ["owner", "friend"],
-    trip_crew: ["owner", "onTrip", "onlyTheTripsRecord"], // the passport counts the record of a trip as the trip
+    trip_crew: ["owner", "onTrip"], // on a trip together now: the restored record of an ended one is not (test/tripRecordAudience.test.ts)
     private: ["owner"],
   };
   for (const [visibility, people] of Object.entries(AUDIENCES)) {
@@ -495,7 +495,7 @@ describe("the file of a memory in the passport has the audience of the passport"
 
   it("the owner's choice for all memories counts for the file as well", async () => {
     inPassport(entry());
-    for (const [memories_visible, people] of Object.entries({ private: ["owner"], friends_only: ["owner", "friend", "onTrip", "onlyTheTripsRecord"], public: NOT_BLOCKED })) {
+    for (const [memories_visible, people] of Object.entries({ private: ["owner"], friends_only: ["owner", "friend", "onTrip"], public: NOT_BLOCKED })) {
       w.tables.passport_visibility_preferences = [{ user_id: OWNER, stamps_visible: "public", memories_visible }];
       assert.deepEqual(await whoSeesEntry(), people, `${memories_visible}: the passport`);
       assert.deepEqual(await whoOpens(), people, `${memories_visible}: the file`);

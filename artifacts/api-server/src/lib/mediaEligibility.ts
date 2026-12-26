@@ -562,6 +562,7 @@ export async function loadViewerTripIds(
     return new Set(data);
   }
   const tripIds = new Set<string>();
+  const recordOnly = new Set<string>(); // given back the record of an ended trip only: no current place, also not through owning it
 
   const [memberOutcome, ownerOutcome] = await Promise.allSettled([
     sc.from("trip_members").select("trip_id, permissions").eq("user_id", viewerUserId).eq("status","accepted").in("role", ACCEPTED_TRIP_ROLES),
@@ -574,9 +575,8 @@ export async function loadViewerTripIds(
       console.warn("loadViewerTripIds: trip_members read failed (non-fatal):", error);
     } else {
       for (const row of data ?? []) {
-        if (retainedAccessOf(row) === "retained_record_only") continue;
         const id = (row as any)?.trip_id;
-        if (id) tripIds.add(String(id));
+        if (id) (retainedAccessOf(row) === "retained_record_only" ? recordOnly : tripIds).add(String(id));
       }
     }
   } else {
@@ -590,7 +590,7 @@ export async function loadViewerTripIds(
     } else {
       for (const row of data ?? []) {
         const id = (row as any)?.id;
-        if (id) tripIds.add(String(id));
+        if (id && !recordOnly.has(String(id))) tripIds.add(String(id)); // the row wins, as in requireTripMember
       }
     }
   } else {

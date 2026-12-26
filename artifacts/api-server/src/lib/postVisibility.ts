@@ -71,8 +71,8 @@ export interface ReadDecision {
 /**
  * Decide whether `viewerId` may read `post`.
  *
- * `viewerIsTripMember` must be the result of an ACCEPTED-membership check for
- * `post.trip_id`. `viewerIsFollower` must be the result of a "does the viewer
+ * `viewerIsTripMember` must say whether the viewer is on `post.trip_id` NOW
+ * (lib/http.ts isLiveTripMember). `viewerIsFollower` must be the result of a "does the viewer
  * follow the author" check (a `user_follows` row with follower_id = viewer,
  * following_id = author). The caller supplies both rather than this function
  * fetching them, so the common cases (author, public) cost no query at all — and

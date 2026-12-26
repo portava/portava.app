@@ -12,9 +12,9 @@
  */
 import { Router } from 'express';
 import { createHash } from 'node:crypto';
-import { requireUser, sendError, isAcceptedTripMember } from '../lib/http.js';
+import { requireUser, sendError, isAcceptedTripMember, isLiveTripMember } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
-import { isBlockedBetween } from '../lib/blockGuard.js';
+import { isBlockedBetween } from '../lib/blockGuard.js'; import { retainedAccessOf } from '../lib/tripRetainedRecordGuard.js';
 import { asyncHandler } from '../lib/asyncHandler.js'; import { withoutBlockedMembers } from '../lib/circleMembers.js'; import { EventAccessUnavailableError, readEventViewAccess } from '../lib/eventViewAccess.js';
 import { createAuthorizedTranslationService } from '../services/platformTranslation.js';
 import { languageDisplayName, TRANSLATION_ENABLED } from '../lib/translation.js';
@@ -76,12 +76,12 @@ async function authorizePost(
     if ((post as any).author_id !== viewerId) return null;
   }
 
-  // trip_only: must be accepted trip member
+  // trip_only: a current place on the trip, or the author, who reads their own post
   if (visibility === 'trip_only') {
     const tripId = (post as any).trip_id as string | null;
     if (!tripId) return null;
-    // Use user-scoped client for RLS-based membership check
-    const isMember = await isAcceptedTripMember(sc, tripId, viewerId);
+    // The rule of GET /posts/:postId (routes/posts.ts)
+    const isMember = (post as any).author_id === viewerId || await isLiveTripMember(sc, tripId, viewerId);
     if (!isMember) return null;
   }
 
@@ -210,7 +210,7 @@ async function authorizeEvent(
     if (!e.trip_id) return null;
     const { data: tripMem } = await sc
       .from('trip_members')
-      .select('role, status')
+      .select('role, status, permissions')
       .eq('trip_id', e.trip_id)
       .eq('user_id', viewerId)
       .maybeSingle();
@@ -218,7 +218,7 @@ async function authorizeEvent(
     const tm = tripMem as any;
     const acceptedRoles = ['owner', 'co_host', 'member', 'viewer'];
     if (!acceptedRoles.includes(tm.role)) return null;
-    if (tm.status != null && tm.status !== 'accepted') return null;
+    if (tm.status != null && tm.status !== 'accepted' || retainedAccessOf(tm) === 'retained_record_only') return null;
     return e;
   }
 

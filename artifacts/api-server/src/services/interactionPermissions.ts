@@ -642,13 +642,13 @@ export async function resolveInteractionPermissions(
   const [sharedTrip, sharedCircle, rabPreBooking] = await Promise.all([
     // shared trip: two-step (viewer's trips → check if target is also member)
     (async (): Promise<boolean> => {
-      const { data: vTrips, error: vTripsErr } = await sc.from("trip_members").select("trip_id").eq("user_id", viewerId).in("role", ["owner", "member"]).eq("status", "accepted");
+      const { data: vTrips, error: vTripsErr } = await sc.from("trip_members").select("trip_id, permissions").eq("user_id", viewerId).in("role", ["owner", "member"]).eq("status", "accepted");
       if (vTripsErr) { noteContextFailure("trip_members(viewer)", vTripsErr); return false; }
-      const ids = (vTrips ?? []).map((m: any) => m.trip_id as string);
+      const ids = (vTrips ?? []).filter((m) => retainedAccessOf(m) !== "retained_record_only").map((m: any) => m.trip_id as string); // both on it now: a restored record of an ended trip is no shared trip
       if (ids.length === 0) return false;
-      const { data: shared, error: sharedErr } = await sc.from("trip_members").select("trip_id").eq("user_id", targetUserId).in("role", ["owner", "member"]).eq("status", "accepted").in("trip_id", ids).limit(1).maybeSingle();
+      const { data: shared, error: sharedErr } = await sc.from("trip_members").select("trip_id, permissions").eq("user_id", targetUserId).in("role", ["owner", "member"]).eq("status", "accepted").in("trip_id", ids);
       if (sharedErr) { noteContextFailure("trip_members(target)", sharedErr); return false; }
-      return Boolean(shared);
+      return (shared ?? []).some((m) => retainedAccessOf(m) !== "retained_record_only");
     })().catch((err) => { noteContextFailure("trip_members", err, true); return false; }),
 
     // shared circle
@@ -921,4 +921,4 @@ export function protectiveOnly(v: InteractionPermissions, degradedReads: readonl
   return out as unknown as InteractionPermissions;
 }
 
-import { circleWithConsent } from "../lib/messagingPermissions.js";
+import { circleWithConsent } from "../lib/messagingPermissions.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";

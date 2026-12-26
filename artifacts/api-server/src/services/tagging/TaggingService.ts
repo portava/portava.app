@@ -21,7 +21,7 @@ import {
   MAX_TAGS_PER_HOUR,
   checkHourlyTagLimit,
 } from './tagPolicy.js';
-import { readBlockExclusions, isExcluded } from '../../lib/exclusionSet.js'; import { withoutBlockedSeats } from '../../lib/circleSeat.js';
+import { readBlockExclusions, isExcluded } from '../../lib/exclusionSet.js'; import { withoutBlockedSeats } from '../../lib/circleSeat.js'; import { retainedAccessOf } from '../../lib/tripRetainedRecordGuard.js';
 
 // ─── Regex ────────────────────────────────────────────────────────────────────
 
@@ -151,15 +151,15 @@ async function filterByContentVisibility(
     if (visibility === 'private') return []; // Only author can see — no notifications
 
     if (visibility === 'trip_only') {
-      // Only trip members can see — check membership via posts.trip_id
+      // Only the trip's current people can see it: a restored record of an ended trip is told nothing
       const tripId = (post as any).trip_id ?? null;
       if (!tripId) return []; // No trip association — suppress
       const { data: memberRows } = await db
         .from('trip_members')
-        .select('user_id')
+        .select('user_id, permissions')
         .eq('trip_id', tripId).eq('status', 'accepted')
         .in('user_id', taggedIds);
-      const memberSet = new Set((memberRows ?? []).map((r: any) => r.user_id as string));
+      const memberSet = new Set((memberRows ?? []).filter((r) => retainedAccessOf(r) !== 'retained_record_only').map((r: any) => r.user_id as string));
       return taggedIds.filter(id => memberSet.has(id));
     }
 

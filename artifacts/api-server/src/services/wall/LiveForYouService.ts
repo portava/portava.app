@@ -850,8 +850,8 @@ interface TripPlanItemRow {
  *
  * TRIP-SCOPED AUTHORIZATION
  * =========================
- * `viewerTripIds` is the caller's accepted-membership set (routes/wall.ts reads
- * trip_members with `status == null || status === 'accepted'`). Both reads below
+ * `viewerTripIds` is the set of trips the caller is on now (routes/wall.ts
+ * loadViewerContext: not a restored record of an ended trip). Both reads below
  * are keyed on those trip ids, so this producer can only ever surface a trip the
  * viewer is already a member of. It never reads another user's trip, and it
  * never names a PERSON: "crew gathering" is the trip's own plan, not anybody's

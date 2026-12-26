@@ -15,7 +15,7 @@ import { decisionNeeded, leftAfterMeters, newPostMode, waitingColumns } from "..
 import {
   requireUser,
   sendError,
-  isAcceptedTripMember,
+  isAcceptedTripMember, isLiveTripMember,
   tripExists,
 } from "../lib/http";
 import {
@@ -689,7 +689,7 @@ router.post("/posts", async (req, res) => {
       // invited-but-not-accepted, declined, removed, or non-member all land here
       sendError(res, "not_member", "You must be an accepted member of this trip to post to it");
       return;
-    }
+    } if (await refuseRetainedTripWrite(res, flagSc, tripId, user.id)) return; // given back the record of an ended trip only: read, not write
   }
 
   // SERVER-OWNED location verification. Client verification flags are never
@@ -1574,9 +1574,9 @@ router.get("/posts", async (req, res) => {
 /* ===========================================================================
  * GET /trips/:tripId/posts  — a trip's feed
  * ===========================================================================
- * - requires accepted membership to view trip_only content
+ * - requires a current place on the trip to view trip_only content (isLiveTripMember)
  * - returns active posts attached to that trip that the user may see:
- *     public (anyone who can load the trip) + trip_only (accepted members)
+ *     public (anyone who can load the trip) + trip_only (the trip's current people) + all their own
  *   excludes other users' private posts.
  */
 router.get("/trips/:tripId/posts", async (req, res) => {
@@ -1594,7 +1594,7 @@ router.get("/trips/:tripId/posts", async (req, res) => {
     return;
   }
 
-  const accepted = await isAcceptedTripMember(client, tripId, user.id);
+  const accepted = await isLiveTripMember(client, tripId, user.id);
 
   // Non-members may only ever see public trip-attached posts; accepted members
   // additionally see trip_only. Nobody sees another user's private post.
@@ -1627,8 +1627,8 @@ router.get("/trips/:tripId/posts", async (req, res) => {
       `visibility.eq.public,visibility.eq.trip_only,and(visibility.eq.private,author_id.eq.${user.id})`,
     );
   } else {
-    // public only, plus own private
-    q = q.or(`visibility.eq.public,and(visibility.eq.private,author_id.eq.${user.id})`);
+    // public only, plus their own: an author reads their own post at any visibility, as on GET /posts/:postId
+    q = q.or(`visibility.eq.public,and(visibility.eq.private,author_id.eq.${user.id}),and(visibility.eq.trip_only,author_id.eq.${user.id})`);
   }
 
   const { data, error } = await q;
@@ -1907,7 +1907,7 @@ router.get("/posts/:postId", async (req, res) => {
   // that a private post with this id exists, which is itself a disclosure to
   // someone who may only be guessing ids.
   const viewerIsTripMember = needsTripMembershipCheck(post, user.id)
-    ? await isAcceptedTripMember(client, post.trip_id, user.id)
+    ? await isLiveTripMember(client, post.trip_id, user.id)
     : false;
 
   // followers_only posts are readable by the author's followers. Resolve the
@@ -1940,7 +1940,7 @@ router.get("/posts/:postId", async (req, res) => {
   // Unlike reading their own post, sharing a trip-only post also requires
   // current trip membership for the author, as on the receipt route.
   const canEngage = post.visibility !== "private" && (post.visibility !== "trip_only"
-    || viewerIsTripMember || (isAuthor && !!post.trip_id && await isAcceptedTripMember(client, post.trip_id, user.id)));
+    || viewerIsTripMember || (isAuthor && !!post.trip_id && await isLiveTripMember(client, post.trip_id, user.id)));
   const sharing = postSharePolicy({ visibility: post.visibility, sharing_disabled, reposting_disabled }, isAuthor, canEngage && isPublished);
   if (shareCheck) {
     res.json({id:post.id, ...sharing});
@@ -2439,19 +2439,19 @@ function isValidUuid(s: string) {
   return /^[0-9a-f-]{36}$/i.test(s);
 }
 
-/** Returns true if the caller may engage with a post; sends 403 and returns false otherwise. */
+/** Returns true if the caller may engage with a post; sends 403 and returns false otherwise. A restored record of an ended trip counts only where `place` says so: somebody reads what is under their own post, or takes back what they did. */
 async function checkEngagePermission(
   res: any,
   post: { visibility: string; trip_id: string | null },
   userId: string,
-  userClient: any,
+  userClient: any, place: "current" | "or_record" = "current",
 ): Promise<boolean> {
   if (post.visibility === "private") {
     sendError(res, "forbidden", "Cannot engage with a private post");
     return false;
   }
   if (post.visibility === "trip_only") {
-    if (!post.trip_id || !(await isAcceptedTripMember(userClient, post.trip_id, userId))) {
+    if (!post.trip_id || !(await (place === "current" ? isLiveTripMember : isAcceptedTripMember)(userClient, post.trip_id, userId))) {
       sendError(res, "forbidden", "Only accepted trip members can engage with this post");
       return false;
     }
@@ -2558,7 +2558,7 @@ router.delete("/posts/:postId/save", async (req, res) => {
   // Allow unsave even if post is no longer accessible (idempotent removal)
   const { data: post } = await sc
     .from("posts").select("id, visibility, trip_id").eq("id", postId).maybeSingle();
-  if (post && !(await checkEngagePermission(res, post as any, user.id, client))) return;
+  if (post && !(await checkEngagePermission(res, post as any, user.id, client, "or_record"))) return;
 
   const unfiled = await removeFromOwnCollections(sc, user.id, "post", postId); if (!unfiled.ok) { sendError(res, "db_error", unfiled.error); return; } const { error: delErr } = await sc // first out of any collection it was filed in (lib/collectionUnfile.ts); a failure there changes nothing
     .from("post_saves").delete().eq("post_id", postId).eq("user_id", user.id);
@@ -2824,7 +2824,7 @@ router.post("/posts/:postId/comments", async (req, res) => {
     }
     if (commentsSetting === "trip_crew") {
       const tripId = (post as any).trip_id as string | null;
-      if (!tripId || !(await isAcceptedTripMember(client, tripId, callerId))) {
+      if (!tripId || !(await isLiveTripMember(client, tripId, callerId))) {
         sendError(res, "comments_limited", "Only trip crew can comment on this post");
         return;
       }
@@ -3010,9 +3010,9 @@ router.get("/posts/:postId/reactions", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
-  const { data: post } = await sc.from("posts").select("id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
+  const { data: post } = await sc.from("posts").select("id, author_id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
-  if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
+  if (!(await checkEngagePermission(res, post as any, user.id, client, post.author_id === user.id ? "or_record" : "current"))) return;
 
   const { data: rows, error } = await sc
     .from("post_reactions").select("emoji, user_id").eq("post_id", postId);
@@ -3097,7 +3097,7 @@ router.delete("/posts/:postId/reactions", async (req, res) => {
 
   const { data: post } = await sc.from("posts").select("id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
-  if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
+  if (!(await checkEngagePermission(res, post as any, user.id, client, "or_record"))) return;
 
   { const { error: refused } = await sc.from("post_reactions").delete().eq("post_id", postId).eq("user_id", user.id); if (refused) { sendError(res, "db_error", refused.message); return; } }
 
@@ -3228,7 +3228,7 @@ router.post("/posts/:postId/share", async (req, res) => {
   }
   // The same live author, membership and follower checks as the comments
   // reader. A prior share sheet may have opened before access was withdrawn.
-  if (!(await checkPostCommentsReadPermission(res, post, user.id, client))) return;
+  if (!(await checkPostCommentsReadPermission(res, post, user.id, client, "current"))) return;
   if (!postSharePolicy(post, post.author_id === user.id, true).canShare) {
     sendError(res, "sharing_disabled", "Sharing is disabled for this post"); return;
   }
@@ -3311,7 +3311,7 @@ router.delete("/posts/:postId/comments/:commentId/like", async (req, res) => {
 
   const { data: post } = await sc.from("posts").select("id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
-  if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
+  if (!(await checkEngagePermission(res, post as any, user.id, client, "or_record"))) return;
 
   const { data: comment } = await sc
     .from("posts_comments").select("id, post_id").eq("id", commentId).is("deleted_at", null).maybeSingle();
@@ -3384,7 +3384,7 @@ router.get("/posts/:postId/comments/:commentId/replies", async (req, res) => {
 
   const { data: post } = await sc.from("posts").select("id, author_id, visibility, trip_id").eq("id", postId).eq("status", "active").maybeSingle();
   if (!post) { sendError(res, "not_found", "Post not found"); return; }
-  if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
+  if (!(await checkEngagePermission(res, post as any, user.id, client, post.author_id === user.id ? "or_record" : "current"))) return;
 
   const { data: parent } = await sc.from("posts_comments").select("id, post_id").eq("id", commentId).is("deleted_at", null).maybeSingle();
   if (!parent || (parent as any).post_id !== postId) { sendError(res, "not_found", "Comment not found"); return; }
@@ -3512,7 +3512,7 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
     }
     if (commentsSetting === "trip_crew") {
       const tripId = (post as any).trip_id as string | null;
-      if (!tripId || !(await isAcceptedTripMember(client, tripId, callerId))) { sendError(res, "comments_limited", "Only trip crew can comment on this post"); return; }
+      if (!tripId || !(await isLiveTripMember(client, tripId, callerId))) { sendError(res, "comments_limited", "Only trip crew can comment on this post"); return; }
     }
     if (commentsSetting === "verified") {
       const { data: profile, error: verifiedErr } = await sc.from("profiles").select("verified").eq("id", callerId).maybeSingle();
@@ -3726,7 +3726,7 @@ async function checkPostCommentsReadPermission(
   res: import("express").Response,
   post: { author_id: string; visibility: string; trip_id: string | null; post_status?: string | null; deleted_at?: string | null },
   userId: string,
-  userClient: SupabaseClient,
+  userClient: SupabaseClient, authorsPlace: "current" | "or_record" = "or_record", // what the author needs: the comments under their own post stay readable, sharing or writing there asks for "current"
 ): Promise<boolean> {
   const sc = getServiceClient();
   if (!sc || post.deleted_at != null || !(await filterCurrentPostAuthors(sc, userId, [post])).length) {
@@ -3734,7 +3734,7 @@ async function checkPostCommentsReadPermission(
     return false;
   }
   if (post.author_id === userId) {
-    return checkEngagePermission(res, post, userId, userClient);
+    return checkEngagePermission(res, post, userId, userClient, authorsPlace);
   }
   if (!isPostPublished(post)) {
     sendError(res, "not_found", "Post not found");
@@ -3742,7 +3742,7 @@ async function checkPostCommentsReadPermission(
   }
 
   const viewerIsTripMember = needsTripMembershipCheck(post, userId)
-    ? await isAcceptedTripMember(userClient, post.trip_id!, userId)
+    ? await isLiveTripMember(userClient, post.trip_id!, userId)
     : false;
   let viewerIsFollower = false;
   if (needsFollowerCheck(post, userId)) {
@@ -3784,7 +3784,7 @@ const handleCommentTyping = async (req: Request, res: Response) => {
   if (error) return sendError(res, 'degraded_unavailable', 'Comment activity is unavailable');
   if (!post) return sendError(res, 'not_found', 'Post not found');
   if (post.author_id !== auth.user.id && isExcluded(await readPairExclusion(sc, auth.user.id, post.author_id), post.author_id)) return sendError(res, 'not_found', 'Post not found');
-  if (!(await checkPostCommentsReadPermission(res, post, auth.user.id, auth.client))) return;
+  if (!(await checkPostCommentsReadPermission(res, post, auth.user.id, auth.client, req.method === 'POST' ? "current" : "or_record"))) return;
   res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'POST') {
     if (typeof req.body?.typing !== 'boolean') return sendError(res, 'invalid_payload', 'typing must be a boolean');
@@ -3839,7 +3839,7 @@ async function commentTypingEligible(sc: SupabaseClient, post: { author_id: stri
   }
   if (setting === 'trip_crew') {
     if (!post.trip_id) return false;
-    try { return await isAcceptedTripMember(sc, post.trip_id, userId); } catch { return null; }
+    try { return await isLiveTripMember(sc, post.trip_id, userId); } catch { return null; }
   }
   if (setting === 'verified') {
     const { data, error } = await sc.from('profiles').select('verified').eq('id', userId).maybeSingle();
@@ -3853,7 +3853,7 @@ import { checkPostMentions, enrichPostSpans, savePostMentions, savedMentionRecei
 import { isExactObjectPath } from "../lib/mediaUrl.js";
 
 // Declared below so that no cited line above moves; ESM hoists imports.
-import { choicesForRecommendations, keepRecommendations, liftLanguages, readUntilEnough, recommendedPost, removesNothing } from "../lib/recommendationChoices.js";
+import { choicesForRecommendations, keepRecommendations, liftLanguages, readUntilEnough, recommendedPost, removesNothing } from "../lib/recommendationChoices.js"; import { refuseRetainedTripWrite } from "../lib/tripRetainedRecordGuard.js";
 
 /** Only a post that waits for a place or a time goes out by its author's word; under review, removed or canceled, it does not. */
 function isWaiting(status: string): boolean { return status === "pending_location_exit" || status === "pending_delay"; }

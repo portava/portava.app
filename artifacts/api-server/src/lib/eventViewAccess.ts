@@ -1,6 +1,6 @@
-import type { SupabaseClient } from "@supabase/supabase-js"; import { withoutBlockedMembers } from "./circleMembers.js"; import { isExcluded, readBlockExclusions } from "./exclusionSet.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { withoutBlockedMembers } from "./circleMembers.js"; import { isExcluded, readBlockExclusions } from "./exclusionSet.js"; import { retainedAccessOf } from "./tripRetainedRecordGuard.js";
 
-const TRIP_ROLES: readonly string[] = ["owner", "co_host", "member", "viewer"]; export type EventViewAccess = "allowed" | "denied" | "unavailable";
+const TRIP_ROLES: readonly string[] = ["owner", "co_host", "member", "viewer"]; type TripPlace = { role: string; status: string; permissions?: unknown }; export type EventViewAccess = "allowed" | "denied" | "unavailable";
 
 interface EventAccessSubject {
   id: string;
@@ -31,7 +31,7 @@ export async function savedEventIds(
   roles: Map<string, string>, friends: Set<string>, rsvps: Map<string, string>,
 ) {
   const circles = new Set<string>();
-  const trips = new Map<string, { role: string; status: string }>();
+  const trips = new Map<string, TripPlace>();
   const circleIds = new Set<string>(), tripIds = new Set<string>();
   for (const event of events) {
     if (event.host_id === viewerId) continue;
@@ -48,7 +48,7 @@ export async function savedEventIds(
     }
   }
   if (tripIds.size) {
-    const { data, error } = await client.from("trip_members").select("trip_id, role, status")
+    const { data, error } = await client.from("trip_members").select("trip_id, role, status, permissions")
       .eq("user_id", viewerId).in("trip_id", [...tripIds]);
     if (error || !Array.isArray(data)) throw new EventAccessUnavailableError("trip_members", error);
     for (const member of data) {
@@ -73,7 +73,7 @@ export async function readEventViewAccess(client: SupabaseClient, event: EventAc
 
 async function resolveEventViewAccess(client: SupabaseClient, event: EventAccessSubject, viewerId: string, page?: {
   roles: Map<string, string>; friends: Set<string>; rsvps: Map<string, string>;
-  circles: Set<string>; trips: Map<string, { role: string; status: string }>;
+  circles: Set<string>; trips: Map<string, TripPlace>;
 }): Promise<EventViewAccess> {
   if (!event || typeof event.id !== "string" || !event.id || event.host_id !== null && (typeof event.host_id !== "string" || !event.host_id) || !viewerId) return "unavailable";
   if (event.host_id === viewerId) return "allowed";
@@ -93,10 +93,10 @@ async function resolveEventViewAccess(client: SupabaseClient, event: EventAccess
     }
     if (event.visibility === "trip") {
       if (!event.trip_id) return "denied";
-      const member = page ? page.trips.get(event.trip_id) : await readAccessRow(client.from("trip_members").select("role, status")
+      const member = page ? page.trips.get(event.trip_id) : await readAccessRow(client.from("trip_members").select("role, status, permissions")
         .eq("trip_id", event.trip_id).eq("user_id", viewerId).maybeSingle(), "role");
       if (member && (typeof member.status !== "string" || member.status === "")) return "unavailable";
-      return member?.status === "accepted" && TRIP_ROLES.includes(String(member.role)) ? "allowed" : "denied";
+      return member?.status === "accepted" && TRIP_ROLES.includes(String(member.role)) && retainedAccessOf(member) !== "retained_record_only" ? "allowed" : "denied"; // the restored record of an ended trip is no current place on it (lib/http.ts isLiveTripMember)
     }
     if (event.visibility === "friends_only") {
       const friendship = page ? page.friends.has(event.host_id) : await readAccessRow(client.from("user_friendships").select("user_a")
@@ -144,9 +144,9 @@ export async function whoMayHearOfEvent(client: SupabaseClient, eventId: string,
     const some = heard.slice(i, i + AUDIENCE_CHUNK);
     const members = ofCircle
       ? await withoutBlockedMembers<{ data: any; error: unknown }>(client, { ownerId: groupId }, client.from("circle_memberships").select("other_id").eq("user_id", groupId).in("other_id", some))
-      : await client.from("trip_members").select("user_id, role").eq("trip_id", groupId).eq("status", "accepted").in("user_id", some);
+      : await client.from("trip_members").select("user_id, role, permissions").eq("trip_id", groupId).eq("status", "accepted").in("user_id", some);
     if (members.error || !Array.isArray(members.data)) throw ofCircle ? new EventAccessUnavailableError("circle_memberships", members.error) : new EventAccessUnavailableError("trip_members", members.error);
-    for (const m of members.data as any[]) if (ofCircle || TRIP_ROLES.includes(String(m.role))) inside.add(ofCircle ? m.other_id : m.user_id);
+    for (const m of members.data as any[]) if (ofCircle || TRIP_ROLES.includes(String(m.role)) && retainedAccessOf(m) !== "retained_record_only") inside.add(ofCircle ? m.other_id : m.user_id);
   }
   const outside = groupId ? heard.filter((id) => !inside.has(id)) : [];
   for (let i = 0; i < outside.length; i += AUDIENCE_CHUNK) {

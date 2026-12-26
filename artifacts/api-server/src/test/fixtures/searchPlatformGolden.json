@@ -11750,7 +11750,7 @@
         },
         {
           "table": "trip_members",
-          "cols": "trip_id"
+          "cols": "trip_id, permissions"
         },
         {
           "table": "profiles",
@@ -11778,7 +11778,7 @@
         },
         {
           "table": "trip_members",
-          "cols": "trip_id"
+          "cols": "trip_id, permissions"
         },
         {
           "table": "circle_memberships",

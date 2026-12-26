@@ -44,7 +44,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchBlockedSet } from "../../lib/blocks.js"; import { withPrivateCopy } from "../../lib/locationPrivateCopy.js"; import { readManyCompassChoices } from "../../lib/compassChoices.js";
-import { isKillSwitchEngaged } from "../../lib/featureFlags.js";
+import { isKillSwitchEngaged } from "../../lib/featureFlags.js"; import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";
 import {
   canMessage,
   type MessagePermissionVerdict,
@@ -338,22 +338,22 @@ export async function loadReachablePeople(
 
   const tripsQ = await db
     .from("trip_members")
-    .select("trip_id")
+    .select("trip_id, permissions")
     .eq("user_id", viewerId)
     .eq("status", "accepted")
     .limit(TRIP_SCAN_CAP);
   if (tripsQ.error) {
     return { ok: false, stage: "trips", message: tripsQ.error.message };
   }
-  const tripIds = [...new Set((tripsQ.data ?? []).map((r: any) => r.trip_id as string))].filter(
-    Boolean,
+  const tripIds = [...new Set((tripsQ.data ?? []).filter((r) => retainedAccessOf(r) !== "retained_record_only").map((r: any) => r.trip_id as string))].filter(
+    Boolean, // who is on a trip now: a restored record of an ended one is no current place, here and for the peers below
   );
 
   const tripPeerCount = new Map<string, number>();
   if (tripIds.length > 0) {
     const peersQ = await db
       .from("trip_members")
-      .select("user_id, trip_id")
+      .select("user_id, trip_id, permissions")
       .in("trip_id", tripIds)
       .eq("status", "accepted");
     if (peersQ.error) {
@@ -361,7 +361,7 @@ export async function loadReachablePeople(
     }
     for (const row of (peersQ.data ?? []) as any[]) {
       const id = row.user_id as string;
-      if (!id || id === viewerId) continue;
+      if (!id || id === viewerId || retainedAccessOf(row) === "retained_record_only") continue;
       tripPeerCount.set(id, (tripPeerCount.get(id) ?? 0) + 1);
     }
   }

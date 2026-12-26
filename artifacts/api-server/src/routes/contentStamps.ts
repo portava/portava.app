@@ -20,7 +20,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { requireUser, sendError, isAcceptedTripMember } from "../lib/http.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
+import { requireUser, sendError, isLiveTripMember } from "../lib/http.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
 import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js"; import { readEventViewAccess } from "../lib/eventViewAccess.js"; import { gemRefusal, GEM_DOOR_COLUMNS } from "../services/hiddenGems/gemDoor.js";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js";
 import {
@@ -96,7 +96,7 @@ async function verifyPostStampAccess(
     return false;
   }
   if (p.visibility === "trip_only") {
-    if (!p.trip_id || !(await isAcceptedTripMember(userClient, p.trip_id, userId))) {
+    if (!p.trip_id || !(await isLiveTripMember(userClient, p.trip_id, userId))) {
       sendError(res, "forbidden", "Only accepted trip members can stamp this post");
       return false;
     }
@@ -161,9 +161,9 @@ async function verifyMediaStampAccess(
       }
     }
 
-    // trip_only media requires accepted trip membership.
+    // trip_only media requires a current place on the trip.
     if (visibility === "trip_only") {
-      if (!tripId || !(await isAcceptedTripMember(sc, tripId, userId))) {
+      if (!tripId || !(await isLiveTripMember(sc, tripId, userId))) {
         sendError(res, "not_found", "Media item not found");
         return false;
       }
@@ -242,7 +242,7 @@ async function verifyGemStampAccess(
  *                     user_friendships row with the host, OR has any RSVP/role
  *  - "circle"       → viewer must be in circle_memberships for the event's circle_id
  *  - "trip"         → viewer must be a trip_members row with accepted/null status +
- *                     an accepted role (isTripEventMember semantics)
+ *                     an accepted role, not a restored record only (isTripEventMember semantics)
  *  - "invite_only" / unknown → viewer must have an RSVP or role row
  *
  * Block check always applies. Host always passes.
@@ -319,12 +319,12 @@ async function verifyEventStampAccess(
     // Mirror isTripEventMember: role must be in accepted list; null status = accepted (legacy).
     if (!ev.trip_id) { sendError(res, "not_found", "Event not found"); return false; }
     const { data: member } = await sc
-      .from("trip_members").select("role, status")
+      .from("trip_members").select("role, status, permissions")
       .eq("trip_id", ev.trip_id).eq("user_id", viewerId).maybeSingle();
     if (member) {
-      const m = member as { role: string; status?: string | null };
+      const m = member as { role: string; status?: string | null; permissions?: unknown };
       const acceptedRoles = ["owner", "co_host", "member", "viewer"];
-      if (acceptedRoles.includes(m.role) && (m.status == null || m.status === "accepted")) {
+      if (acceptedRoles.includes(m.role) && (m.status == null || m.status === "accepted") && retainedAccessOf(m) !== "retained_record_only") {
         return true;
       }
     }
@@ -519,9 +519,9 @@ async function verifyMemoryStampAccess(
   if (vis === "trip_crew") {
     if (!mem.trip_id) { sendError(res, "not_found", "Memory not found"); return false; }
     const { data: member } = await sc
-      .from("trip_members").select("user_id")
+      .from("trip_members").select("user_id, permissions")
       .eq("trip_id", mem.trip_id).eq("status", "accepted").eq("user_id", viewerId).maybeSingle();
-    if (!member) { sendError(res, "not_found", "Memory not found"); return false; }
+    if (!member || retainedAccessOf(member) === "retained_record_only") { sendError(res, "not_found", "Memory not found"); return false; }
     return true;
   }
 
