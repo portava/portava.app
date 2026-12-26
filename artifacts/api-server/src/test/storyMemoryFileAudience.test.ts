@@ -163,10 +163,10 @@ const AUDIENCE: Record<string, { row: Row; people: Person[] }> = {
   custom: { row: { allowed_user_ids: [PEOPLE.follower, PEOPLE.stranger, PEOPLE.blockedByOwner] }, people: ["owner", "stranger", "follower"] },
 };
 const STORY_AUDIENCE = { ...AUDIENCE, close_friends: { row: { close_friends_only: true }, people: ["owner", "closeFriend"] as Person[] } };
-/** The page of a memory opens for the trip's record too, so its photo does. */
+/** A memory has no close friends, and an audience of nobody. Its crew is the crew of a story:
+ *  who only holds the record of the ended trip is in neither. */
 const MEMORY_AUDIENCE = {
   ...AUDIENCE,
-  trip_crew: { row: { trip_id: TRIP }, people: ["owner", "onTrip", "onlyTheTripsRecord"] as Person[] },
   only_me: { row: { allowed_user_ids: [PEOPLE.friend] }, people: ["owner"] as Person[] },
 };
 
@@ -260,7 +260,7 @@ describe("the file of a memory has the audience of the memory", () => {
 
   it("every memory of the owner with this photo opens it for its own people", async () => {
     remember(memory({ visibility: "only_me" }), memory({ visibility: "friends_only" }), memory({ visibility: "trip_crew", trip_id: TRIP }));
-    assert.deepEqual(await whoOpens(), ["owner", "friend", "onTrip", "onlyTheTripsRecord"]);
+    assert.deepEqual(await whoOpens(), ["owner", "friend", "onTrip"]);
   });
 
   it("the full address of the file is the same photo", async () => {
