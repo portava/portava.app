@@ -11885,3 +11885,33 @@ The product enters flights since 2026-10-21 (`travel-buddy-standalone/src/featur
 | TR4 Trips owns execution | W | **W** | **Stated reason corrected:** flights are issued by the product, and neither flag holds the row any more. **Still W:** no product surface issues START_PLAN (`travel-buddy-standalone/src/services/tripCommands.ts:58#START_PLAN', 'SKIP_PLAN', 'START_STAGE', 'COMPLETE_STAGE'` is a list of names and issues nothing). |
 
 TR284 keeps its own reason, which is true: no product surface issues SET_TRANSPORT_STATE. 451 = 336 C / 113 W / 2 N / 0 X, as above.
+
+## The record of an ended trip is no place among its people (2026-12-26) — NO ROW MOVES
+
+After an appeal about a trip that has ended, a person's place comes back only as a record (§86.3, §91). Such a person may read the trip and change nothing. `isLiveTripMember` already said that the record gives no audience of the trip's people now, and files, notices and Stories followed it. Everything else that asks who is on a trip counted an accepted row, so this person saw what was meant for the crew, and the crew saw theirs.
+
+Two shared answers now, for one row and for rows a query has narrowed (`artifacts/api-server/src/lib/tripRetainedRecordGuard.ts:186#export function isCurrentCrew(`, `artifacts/api-server/src/lib/tripRetainedRecordGuard.ts:195#export function onTripNow(`). A row that is only a record is still a row, so the trip's owner does not count again through `trips.owner_id`. An unread membership opens nothing, as before. What follows them:
+
+- **Posts for a trip's people:** the page, the trip's list, likes, comments and replies, saves, sharing one's own (`artifacts/api-server/src/routes/posts.ts:2443#async function checkEngagePermission(`), who liked it (`artifacts/api-server/src/lib/postLikersGate.ts:172#return await isLiveTripMember(sc, tripId, viewerId);`), the Wall (`artifacts/api-server/src/routes/wall.ts:298#if (isCurrentCrew(r)) ctx.viewerTripIds.add(`), a collection's preview, the stamp, the translation, and the notice for somebody who is named in it. The author keeps their own post. The audience is the trip's people, so a post stays when its author leaves the trip, as before. A new post or postcard on the trip is refused with `trip_record_read_only`.
+- **Events for a trip's people:** the page, the lists, answering, joining and the waitlist (`artifacts/api-server/src/routes/events.ts:4595#if (!data || !onTripNow(data)) return false;`), the notices (`artifacts/api-server/src/lib/eventViewAccess.ts:131#export async function whoMayHearOfEvent(`), the stamp and the translation. A co-host or moderator keeps it whatever their place.
+- **Between two people:** the crew's view of a Passport (`artifacts/api-server/src/services/passport/PassportProjectionService.ts:517#async function resolveSharedTripRole(`), who may write to whom (`artifacts/api-server/src/lib/messagingPermissions.ts:233#return { shared: (shared ?? []).some(onTripNow)`; `artifacts/api-server/src/services/interactionPermissions.ts:651#return (shared ?? []).some(onTripNow);`) and the people somebody can reach now (`artifacts/api-server/src/services/telegraph/reachablePeopleQuery.ts:286#export async function loadReachablePeople(`). It counts for both. All shared trips are asked, so a trip both are on now still counts beside a record.
+- **Highlights and Memories:** census-highlights-memories, December 26.
+
+Left as they are, on purpose: the pages of the trip itself, with its translation and its stamp; what somebody did and where they were (the Passport's journeys and stamps, My World, the trips two people have in common); an origin somebody names in a message request, which opens nothing; and a chat's list of actions, whose writes §86.3 refuses.
+
+Still open in the database: the rules on `posts`, `post_media` and `highlights` count an accepted row too (`artifacts/api-server/src/migrations/2337_trip_crew_rls_membership_convergence.sql:645#CREATE POLICY "posts_select_policy" ON public.posts`, `artifacts/api-server/src/migrations/2337_trip_crew_rls_membership_convergence.sql:368#CREATE OR REPLACE FUNCTION authz.shares_accepted_trip(`). A migration has to leave the record out there, and not in `authz.accepted_trip_ids`, which the trip's own tables ask as well. None is written here.
+
+Found, not changed here: a group for finding friends on a trip lets in every accepted row (`artifacts/api-server/src/routes/locateFriends.ts:130#export const SCOPE_MEMBERSHIP_VERIFIERS`).
+
+Evidence: 33 cases over the real routes, for somebody on the trip, somebody with only the record and a stranger, and again once the record is a full place (`artifacts/api-server/src/test/tripRetainedRecordAudience.test.ts:116#a post for a trip's people`). 30 are red on the code before.
+
+- NOT-GRADED: artifacts/api-server/src/migrations/2337_trip_crew_rls_membership_convergence.sql — named for what is still open in the database; no row here rests on it
+- NOT-GRADED: artifacts/api-server/src/routes/posts.ts — a reader of the rule about the record; the posts are graded elsewhere
+- NOT-GRADED: artifacts/api-server/src/lib/postLikersGate.ts — a reader of the rule about the record; the posts are graded elsewhere
+- NOT-GRADED: artifacts/api-server/src/routes/wall.ts — a reader of the rule about the record; census-wall grades it
+- NOT-GRADED: artifacts/api-server/src/lib/eventViewAccess.ts — a reader of the rule about the record; the events are graded elsewhere
+- NOT-GRADED: artifacts/api-server/src/services/passport/PassportProjectionService.ts — a reader of the rule about the record; census-passport grades it
+- NOT-GRADED: artifacts/api-server/src/lib/messagingPermissions.ts — a reader of the rule about the record; census-telegraph grades it
+- NOT-GRADED: artifacts/api-server/src/services/interactionPermissions.ts — a reader of the rule about the record; census-telegraph grades it
+- NOT-GRADED: artifacts/api-server/src/services/telegraph/reachablePeopleQuery.ts — a reader of the rule about the record; census-telegraph grades it
+- NOT-GRADED: artifacts/api-server/src/test/tripRetainedRecordAudience.test.ts — the evidence of this section; no row here rests on it alone
