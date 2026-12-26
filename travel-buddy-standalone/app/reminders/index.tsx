@@ -5,6 +5,7 @@
  * the Upcoming/Past pattern used by app/meetups/index.tsx). This screen has
  * no auth guard from a parent layout — it checks useSession() itself.
  */
+import { RouteBackButton, returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import React, { useCallback, useState } from 'react';
 import { View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
@@ -84,6 +85,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   if (!configured || !isAuthed) {
     return (
       <View style={[styles.container, styles.center, { paddingTop: insets.top }]}>
+        <RouteBackButton fallback="/" />
         <Text style={styles.emptySub}>Sign in to see your reminders.</Text>
       </View>
     );
@@ -95,7 +97,7 @@ function OpenedScreen({ current }: { current: () => boolean }) {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => returnToPreviousScreen('/(tabs)/passport')} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle}>Reminders</Text>

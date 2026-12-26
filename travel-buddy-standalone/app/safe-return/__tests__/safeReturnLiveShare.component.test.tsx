@@ -24,7 +24,7 @@ const mockReplace = jest.fn();
 let mockParams: Record<string, string> = { shareId: 'share-1' };
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  router: { push: jest.fn(), back: jest.fn(), replace: (...a: unknown[]) => mockReplace(...a) },
+  router: { push: jest.fn(), back: jest.fn(), canGoBack: () => false, replace: (...a: unknown[]) => mockReplace(...a) },
   useLocalSearchParams: () => mockParams,
   useFocusEffect: (fn: () => void) => require('react').useEffect(fn, [fn]),
 }));
@@ -117,9 +117,12 @@ test('403 says it was not shared with you', async () => {
 });
 
 test('a link with no share id says so and reads nothing', async () => {
+  mockReplace.mockClear();
   mockParams = { shareId: '' };
   const view = await render(<SafeReturnLiveShareScreen />);
   expect(view.getByTestId('live-share-bad-link')).toBeTruthy();
+  await fireEvent.press(view.getByLabelText('Back'));
+  expect(mockReplace).toHaveBeenCalledWith('/');
   expect(fetchMock).not.toHaveBeenCalled();
 });
 

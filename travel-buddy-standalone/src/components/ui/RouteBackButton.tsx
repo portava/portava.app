@@ -4,14 +4,15 @@ import { router } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
 import { color } from '../../theme/tokens.ts';
 
-type ReturnTab = '/(tabs)/media' | '/(tabs)/discovery' | '/(tabs)/events';
+type ReturnRoute = '/' | '/reminders' | '/(tabs)/passport' | '/(tabs)/messages'
+  | '/(tabs)/media' | '/(tabs)/discovery' | '/(tabs)/events';
 
-export function returnToPreviousScreen(fallback: ReturnTab) {
+export function returnToPreviousScreen(fallback: ReturnRoute) {
   if (router.canGoBack()) router.back();
   else router.replace(fallback);
 }
 
-export function RouteBackButton({ fallback, dark = false }: { fallback: ReturnTab; dark?: boolean }) {
+export function RouteBackButton({ fallback, dark = false }: { fallback: ReturnRoute; dark?: boolean }) {
   const tint = dark ? color.onInk : color.ink;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel="Back"

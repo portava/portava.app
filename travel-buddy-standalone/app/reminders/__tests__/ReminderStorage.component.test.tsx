@@ -9,16 +9,19 @@ import { emitObservedAuthEvent, observedOwnerSession, seedObservedOwnerSession }
 import { _setTestNotifier, createReminder, getReminder, reconcileReminderNotifications } from '../../../src/services/reminders.ts';
 import List from '../index';
 import Detail from '../[id]';
+import NewReminder from '../new';
 
+let mockHistory = true;
+let mockSignedIn = true;
 let mockViewer = 'user-1';
 let mockId = '';
 // NOTE: intentionally exhaustive — only the active auth user is needed by these screens.
 jest.mock('../../../src/context/SessionContext', () => ({
-  useSession: () => ({ userId: mockViewer, isAuthed: true, configured: true }),
+  useSession: () => ({ userId: mockViewer, isAuthed: mockSignedIn, configured: true }),
 }));
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  router: { back: jest.fn(), push: jest.fn() },
+  router: { back: jest.fn(), push: jest.fn(), replace: jest.fn(), canGoBack: () => mockHistory },
   useLocalSearchParams: () => ({ id: mockId }),
 }));
 // NOTE: intentionally exhaustive — no device keyboard in this test.
@@ -35,6 +38,8 @@ jest.mock('react-native-safe-area-context', () => ({
 const alerts = new Map<string, string>();
 let cancelWorks = true;
 beforeEach(async () => {
+  mockHistory = true;
+  mockSignedIn = true;
   mockViewer = 'user-1';
   alerts.clear();
   cancelWorks = true;
@@ -107,5 +112,57 @@ it('keeps the detail visible when cancellation is uncertain and lets the user re
   cancelWorks = true;
   await remove();
   await waitFor(() => expect(router.back).toHaveBeenCalledTimes(1));
+  expect(await getReminder(mockId)).toBeNull();
+});
+
+describe.each([
+  ['list', List, '/(tabs)/passport'],
+  ['detail', Detail, '/reminders'],
+  ['new', NewReminder, '/reminders'],
+] as const)('%s navigation', (_name, Screen, fallback) => {
+  it('returns to the previous page when opened inside the app', async () => {
+    const view = await render(<Screen />);
+    await fireEvent.press(await view.findByRole('button', { name: 'Back' }));
+    expect(router.back).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it('leaves a direct link even without a previous page', async () => {
+    mockHistory = false;
+    const view = await render(<Screen />);
+    await fireEvent.press(await view.findByRole('button', { name: 'Back' }));
+    expect(router.replace).toHaveBeenCalledWith(fallback);
+    expect(router.back).not.toHaveBeenCalled();
+  });
+
+  it('can leave a signed-out direct link without carrying private parameters', async () => {
+    mockHistory = false;
+    mockSignedIn = false;
+    const view = await render(<Screen />);
+    expect(view.getByText(/^Sign in to/)).toBeTruthy();
+    expect(view.queryByText('Private hotel')).toBeNull();
+    await fireEvent.press(view.getByRole('button', { name: 'Back' }));
+    expect(router.replace).toHaveBeenCalledWith('/');
+    expect(router.back).not.toHaveBeenCalled();
+  });
+});
+
+it('leaves an expired reminder link', async () => {
+  mockHistory = false;
+  mockId = 'missing';
+  const view = await render(<Detail />);
+  expect(await view.findByText('This reminder no longer exists.')).toBeTruthy();
+  await fireEvent.press(view.getByRole('button', { name: 'Back' }));
+  expect(router.replace).toHaveBeenCalledWith('/reminders');
+});
+
+it('leaves a direct link after a confirmed deletion', async () => {
+  mockHistory = false;
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const view = await render(<Detail />);
+  await fireEvent.press(await view.findByRole('button', { name: 'Delete reminder' }));
+  const confirm = alert.mock.calls.at(-1)?.[2]?.find(item => item.style === 'destructive');
+  await act(async () => { await confirm!.onPress!(); });
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/reminders'));
   expect(await getReminder(mockId)).toBeNull();
 });

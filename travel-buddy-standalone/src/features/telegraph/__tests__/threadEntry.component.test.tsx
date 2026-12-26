@@ -31,7 +31,7 @@ const mockNoop = () => {};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'), useLocalSearchParams: () => mockParams,
   useFocusEffect: (effect: () => void) => require('react').useEffect(effect, [effect]),
-  router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() },
+  router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: jest.fn(() => true) },
 }));
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -94,6 +94,7 @@ function header(threadId = 'thread', threadType = 'direct', peer = 'other') {
 beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
+  jest.mocked(router.canGoBack).mockReset().mockReturnValue(true);
   mockBlocked.clear();
   mockMessages.length = 0;
   mockSending = false;
@@ -394,6 +395,10 @@ it.each(['direct', 'circle'] as const)('exposes separate %s conversation actions
   await fireEvent.press(button('Remove attachment'));
   expect(clearMedia).toHaveBeenCalledTimes(1);
   await fireEvent.press(button('Back'));
+  expect(router.back).toHaveBeenCalledTimes(1);
+  jest.mocked(router.canGoBack).mockReturnValueOnce(false);
+  await fireEvent.press(button('Back'));
+  expect(router.replace).toHaveBeenCalledWith('/(tabs)/messages');
   expect(router.back).toHaveBeenCalledTimes(1);
   await fireEvent.press(button('Translation settings'));
   expect(view.getByText('Auto-translate messages')).toBeTruthy();

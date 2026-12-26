@@ -7,7 +7,8 @@
  */
 
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { router } from 'expo-router';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react-native';
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -22,7 +23,7 @@ jest.mock('expo-router', () => {
     ...actual,
     useLocalSearchParams: () => ({ id: 'pc-1' }),
     useFocusEffect: (cb: () => void | (() => void)) => react.useEffect(cb, []),
-    router: { back: jest.fn(), push: jest.fn() },
+    router: { back: jest.fn(), push: jest.fn(), replace: jest.fn(), canGoBack: () => false },
   };
 });
 
@@ -30,7 +31,10 @@ jest.mock('expo-router', () => {
 // native chains; the postcard's text content is what we assert. Each stub below
 // is intentionally exhaustive for the single export the viewer imports.
 // NOTE: intentional stub — AppHeader chrome is not under test.
-jest.mock('../../../src/components/ui/AppHeader', () => ({ AppHeader: () => null }));
+jest.mock('../../../src/components/ui/AppHeader', () => ({
+  AppHeader: ({ onBack }: { onBack: () => void }) =>
+    require('react').createElement(require('react-native').Pressable, { accessibilityLabel: 'Back', onPress: onBack }),
+}));
 // NOTE: intentional stub — CachedImage pulls the media-signing chain.
 jest.mock('../../../src/components/CachedImage', () => ({ CachedImage: () => null }));
 // NOTE: intentional stub — the native video player is not under test.
@@ -125,6 +129,8 @@ it('shows a calm error (no crash) when the postcard is not found', async () => {
 
   await waitFor(() => expect(screen.getByTestId('postcard-error')).toBeTruthy());
   expect(screen.getByTestId('postcard-error')).toHaveTextContent('Postcard not found.');
+  await fireEvent.press(screen.getByLabelText('Back'));
+  expect(router.replace).toHaveBeenCalledWith('/');
   expect(screen.queryByTestId('postcard-story')).toBeNull();
 });
 
