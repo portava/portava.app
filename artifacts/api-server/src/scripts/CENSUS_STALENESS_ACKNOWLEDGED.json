@@ -6382,18 +6382,18 @@
         "travel-buddy-standalone/app/map/__tests__/tripLayoverMarker.component.test.tsx": "d8d406d7177f905bd2be2e5bcbcda1601273b2b2",
         "travel-buddy-standalone/src/components/map/__tests__/EntityMarkers.layover.component.test.tsx": "71c1fa09bf186ca5f45b771fe95d6b47a630199e",
         "travel-buddy-standalone/src/components/map/__tests__/MapCarousel.shorterList.component.test.tsx": "f12fe6760939817668a9b6f77da9828f4d2977c3",
-        "travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx": "8a2adfc82ecc61951a5e8adedacad8082935c37b",
-        "travel-buddy-standalone/src/components/map/UserPositionMarker.tsx": "f96c155befadfdf449374c2a418aec63a21d269b",
+        "travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx": "eae0865d7b56275145bbb4b6e096a3e3629daa02",
+        "travel-buddy-standalone/src/components/map/UserPositionMarker.tsx": "1107d5948f00870a72d66475071168dc641137c0",
         "travel-buddy-standalone/src/components/map/__tests__/UserPositionMarker.component.test.tsx": "2052f0efa3707d214726c7750266195e490adc2c",
-        "travel-buddy-standalone/src/components/map/MapTopControls.tsx": "c876dc7efc09cb2f4a920bc7f4f055335cb3d234",
-        "travel-buddy-standalone/src/components/map/__tests__/MapTopControls.recenter.component.test.tsx": "fb3ec97539a9760949bf923396c12db6fb0fb875",
-        "travel-buddy-standalone/src/components/map/__tests__/liveMapPosition.component.test.tsx": "9a3f68ad58e95b0e17765058e52d3ba0fc33e44e",
-        "travel-buddy-standalone/src/features/map/live/mapLivePosition.ts": "c5634a7f09fa76fad55f2b80c7a37809d8b6e4ff",
+        "travel-buddy-standalone/src/components/map/MapTopControls.tsx": "7bad354f28dfdd0b7f84eb87b61355a999371844",
+        "travel-buddy-standalone/src/components/map/__tests__/MapTopControls.recenter.component.test.tsx": "a24af804dc5998b34f761fef51497428fe323c8a",
+        "travel-buddy-standalone/src/components/map/__tests__/liveMapPosition.component.test.tsx": "23cc86facd3613952516d6c5bac13be8a7a90cf5",
+        "travel-buddy-standalone/src/features/map/live/mapLivePosition.ts": "e321237db414cc69818544c6331f1f1b92a861fd",
         "travel-buddy-standalone/src/features/map/live/useMapLiveSource.ts": "7e89533553599b4d7cbc50d75602b43283d457a7",
         "travel-buddy-standalone/src/stores/mapStore.tsx": "a9470fc153a67c544f214140fca8a672eee6986d",
         "travel-buddy-standalone/app/map/index.tsx": "ed59553fc230492dd2a8f97605ab7ef1c289bde5",
-        "travel-buddy-standalone/app/map/__tests__/cameraStaysPut.component.test.tsx": "6270e2e7b6fcd918cfd1474452a31678620f9167",
-        "travel-buddy-standalone/src/features/map/live/mapLivePosition.test.ts": "1f6ef2b0901b0c71a6fe8c8133bc80f7a1f87275",
+        "travel-buddy-standalone/app/map/__tests__/cameraStaysPut.component.test.tsx": "fe926cc081493180bc9439b6d13e1af52e974a05",
+        "travel-buddy-standalone/src/features/map/live/mapLivePosition.test.ts": "87db2827df0af6919e9ed89108ab074080025704",
         "travel-buddy-standalone/app/map/__tests__/bottomOfMap.component.test.tsx": "1aeaf3dff2ce1e1a07b961d44a512c679c2eda4f",
         "travel-buddy-standalone/src/components/map/MapCredit.tsx": "90a282012254ee9a0dd02bee6cf8879ebe56642d",
         "travel-buddy-standalone/src/components/map/__tests__/MapCredit.component.test.tsx": "34a4b09da93d23f2b331d115790f32cdc2e03f8c",
@@ -6444,7 +6444,9 @@
       "review20261224SmallCorrections": "Hiding a kind of place from a card of a search made a new list of results, and the full-screen map took it for a new search: it jumped to the nearest result after a drag and ended following the person. It now goes by the search itself. Two cases in the camera test fail without this. What is shown and what is hidden did not change, and no grade moves.",
       "review20261224PressedButtons": "Repairs from pressing every button of a built app, 2026-12-24, read file by file against this census. Cards say each thing once, use words for stored codes and the event's own hours; the closed card and the bar at the bottom cover nothing. No layer, privacy projection, telemetry event or gate changed. New: MapCredit.tsx names OpenStreetMap on the map, mapBottomLayout.ts stacks what stands at the bottom so that nothing covers the bar; both with tests. The map opens with nothing chosen, its strip of cards stays on the card a person or a link chose, and the Time Machine crosses no notice line and offers the way back to now.",
       "review20261225MapCameraType": "The camera handle of the top controls has the type of the installed map SDK now, no longer any type at all, and the test of its recenter button takes the same type. The comment at the head of the card strip names the camera method that is called. The stand-in of the camera in the test of the layover pins offers no method any more that the SDK does not have. What the button and the cards do is unchanged. No grade moves.",
-      "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. No verdict moves."
+      "review20261226MapRecenterGps": "After a relaunch, Recenter starts the live GPS of the full-screen map, only where the phone already allows a precise position; nothing is saved, and the city, the search and the saved position stay. Closing a search and the zoom and north buttons no longer lead to a jump to a pin, and a search goes to its nearest result also on a map that opened empty. No verdict moves: M43's dot is drawn as before, and also from the live position.",
+      "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. No verdict moves.",
+      "rc_round_20261226_e": "The branch with the map buttons was joined. Read against this census: after a relaunch, Recenter starts the live position of the full-screen map where the phone already allows a precise one, and nothing is saved; the dot is also drawn from the live position alone. Closing a search and the zoom and north buttons lead to no jump to a pin any more. What is drawn, its precision and its gates are unchanged. No grade moves."
     },
     {
       "census": "census-input-intelligence.md",
@@ -8763,8 +8765,8 @@
         "travel-buddy-standalone/src/components/layover/LayoverJourneyCard.tsx": "3ec4dd14bf9c8e3c6be231e62a228485cd9fa898",
         "travel-buddy-standalone/src/components/layover/__tests__/LayoverJourneyCard.component.test.tsx": "7db97c56e5b1f519d50440be1c9f6bdc71f0487f",
         "travel-buddy-standalone/src/features/trips/layover/TripRunningLayover.tsx": "6a06a8e9fa0cd483f75d996b3a606b1ef5bf3932",
-        "travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx": "8a2adfc82ecc61951a5e8adedacad8082935c37b",
-        "travel-buddy-standalone/src/components/map/UserPositionMarker.tsx": "f96c155befadfdf449374c2a418aec63a21d269b",
+        "travel-buddy-standalone/src/components/discovery/DiscoveryMapView.tsx": "eae0865d7b56275145bbb4b6e096a3e3629daa02",
+        "travel-buddy-standalone/src/components/map/UserPositionMarker.tsx": "1107d5948f00870a72d66475071168dc641137c0",
         "travel-buddy-standalone/src/components/layover/LayoverHero.tsx": "df9e6b25e1df6937cf1fc4e9fac06ee121270e33",
         "travel-buddy-standalone/src/components/layover/__tests__/LayoverDiscoveryCard.component.test.tsx": "5c280eea61852a078c8018d36dca8b9e7e799e14",
         "travel-buddy-standalone/src/components/layover/__tests__/LayoverFlightChangeCard.component.test.tsx": "44ec9bafec9795c666ea33aa568caee8703dab07",
@@ -8816,7 +8818,8 @@
       "review20261225CompassRepairs": "routes/compass.ts: saving a hidden kind or topic also answers which of them were hidden before, from the row that is read anyway. No other request, right or rating changes.",
       "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. No verdict moves.",
       "review20261224SharedPlaces": "2026-12-24 shared list of towns. Airport.ts marks the airport dataset's town centre as curated, because lib/canonicalLocations.ts now stores a town's centre only from a search provider or a table we curate. The canonical city a session is bound to, and every layover decision, are unchanged. No cited line moves. NO ROW MOVES; nothing re-measured.",
-      "rc_round_20261226_d": "The rest of the finished branches was joined, and the corrections of the review were made. The joined files hold the changes of each side as its own entry describes them. New by the corrections: a word that only an unread Vietnamese or Arabic list has, and the name of a place, close no Buddy profile; an approved appeal shows a post again only when the record of a moderator's decision is there, and says of a trip that nothing was changed; the rule of 15 people behind a typical pattern is in the server, and its database file is kept as a proposal without a number. No verdict moves by the join."
+      "rc_round_20261226_d": "The rest of the finished branches was joined, and the corrections of the review were made. The joined files hold the changes of each side as its own entry describes them. New by the corrections: a word that only an unread Vietnamese or Arabic list has, and the name of a place, close no Buddy profile; an approved appeal shows a post again only when the record of a moderator's decision is there, and says of a trip that nothing was changed; the rule of 15 people behind a typical pattern is in the server, and its database file is kept as a proposal without a number. No verdict moves by the join.",
+      "rc_round_20261226_e": "The branch with the map buttons was joined. The map that also draws the layover pins keeps to the person without a saved position too, and its first step after them can come closer. The layover pins, their times and their panels are unchanged. No grade moves."
     }
   ],
   "retired": [
