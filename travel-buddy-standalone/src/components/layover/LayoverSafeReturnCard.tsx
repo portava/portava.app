@@ -337,7 +337,7 @@ function LayoverAbortRouteSummary({ route, timezone, nowMs }: { route: AbortRetu
     <Text style={styles.contractSub}>{route.mode === 'walk' ? 'Walk' : 'Drive'}: {route.minutes} min estimated; allow {route.conservativeMinutes} min.</Text>
     {expired ? <Text testID="contract-route-expired" style={styles.stale}>Last route estimate has expired. Check current conditions before relying on it.</Text> : null}
     {!route.canMeetDeadline ? <Text testID="contract-route-late" style={styles.stale}>This route is estimated to reach the airport after your required return time. Head back now and contact the airline.</Text> : null}
-    {route.conveyances.map((leg, i) => <Text key={i} style={styles.contractSub}>{i + 1}. {travelModeWords(leg.mode)}: {leg.minutes} min{leg.endsAt ? ` · there at ${fmtClock(leg.endsAt, timezone)}` : ''}</Text>)}
+    {route.conveyances.map((leg, i) => <Text key={i} style={styles.contractSub}>{i + 1}. {travelModeWords(leg.mode)}: {leg.minutes} min{legArrivalWords(leg.endsAt, route.departAt, timezone)}</Text>)}
   </View>;
 }
 
@@ -368,3 +368,16 @@ function LayoverReturnProduct({sessionId,initial}:{sessionId:string;initial:Layo
 }
 
 import { LayoverBuddyAbortToggle, BuddyAbortNotice } from './LayoverBuddyAbortToggle.tsx';
+
+import { isInstant } from '../../features/trips/planning/tripStructurePayloads.ts';
+/**
+ * " · there at about 5:20 PM if you leave at 5:00 PM", or nothing.
+ *
+ * An older server sends a stop's name in `endsAt`. "Is it a date?" is not enough
+ * to tell: `new Date('Terminal 2')` is 1 February 2001 in V8, so only a full
+ * timestamp counts. The clock is an estimate for one departure, so both are said.
+ */
+function legArrivalWords(endsAt: string | null, departAt: string, timezone: string | null): string {
+  if (!isInstant(endsAt) || !isInstant(departAt)) return '';
+  return ` · there at about ${fmtClock(endsAt, timezone)} if you leave at ${fmtClock(departAt, timezone)}`;
+}
