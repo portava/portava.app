@@ -32,9 +32,10 @@
  *                        so this is not a fix that shouts "pending" at
  *                        everybody.
  *   restored, no note    still says the action has been reversed.
- *   nothing taken back   (a warning, a member who was never gone, a decision that
- *                        is not in force) neither the person nor the administrator
- *                        is told that anything was reversed, note or no note.
+ *   nothing taken back   (a warning, a member who was never gone, an RSVP that is
+ *                        still there, a decision that is not in force) neither the
+ *                        person nor the administrator is told that anything was
+ *                        reversed, note or no note.
  *   the admin's own response carries restored:false and the queue path, so the
  *   fact that the appeal SUCCEEDED and the fact that the restoration did NOT
  *   are reported as two different facts in the same body.
@@ -54,6 +55,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import app from "../app.js";
 import { _setTestClient } from "../lib/http.js";
+import { RSVP_ANSWERS } from "./helpers/eventRsvpAnswers.js";
 
 const APPELLANT = "aaaaaaaa-0000-0000-0000-000000000001";
 const ADMIN     = "cccccccc-0000-0000-0000-000000000003";
@@ -278,6 +280,8 @@ const NOTHING_TAKEN_BACK: Array<{ kind: string; action: string; says: string; of
   { kind: "account_warning", action: "account_warning_acknowledged", says: "The approval does not remove the warning by itself: a moderator has to do that by hand.",
     of: () => spec([], { target_type: "account_warning" }) },
   { kind: "trip_membership", action: "trip_membership_already_present", says: "You are on the trip, so there was nothing to restore.", of: () => spec([{ ...MEMBER }]) },
+  ...RSVP_ANSWERS.map((status) => ({ kind: `event_membership with the RSVP '${status}'`, action: "event_membership_already_present", says: "You still have your RSVP for this event, and your answer was not changed.",
+    of: () => spec([], { target_type: "event_membership" }, { event_rsvps: [{ ...mine("event_id", "user_id", "status", status), updated_at: GONE }] }) })),
   ...TAKEN_BACK.map(({ kind, table, row, not }) => ({ kind, action: "decision_not_in_force", says: NOT_IN_FORCE, of: () => spec([], { target_type: kind }, { [table]: [row(not)] }) })),
 ];
 
@@ -300,7 +304,7 @@ describe("an approval says that something was reversed only when it was", () => 
       assert.deepEqual([notice.metadata.restored, notice.metadata.reversalAction, notice.metadata.restorationPending], [false, action, undefined]);
       // And it is true: what stood before the approval stands as it was.
       for (const { table, column } of TAKEN_BACK) assert.equal(s.tables[table]?.[0]?.[column], before[table]?.[0]?.[column], table);
-      assert.deepEqual(s.tables.trip_members, before.trip_members);
+      assert.deepEqual([s.tables.trip_members, s.tables.event_rsvps], [before.trip_members, before.event_rsvps]);
     });
   }
 

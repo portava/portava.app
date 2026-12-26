@@ -36,7 +36,7 @@ const GIVES_BACK: Readonly<Record<string, string>> = {
   highlight: 'The highlight is visible again.',
   event: 'The event goes back to how it was before the decision. A decision that a moderator made after the appeal stands.',
   trip: 'The trip goes back to planning.',
-  event_membership: 'They are on the event again, if their answer is still there. If not, it has to be restored by hand.',
+  event_membership: 'An RSVP that is still there stays as it is. One that is gone has to be restored by hand.',
   trip_membership: 'They get their place on the trip back. If the crew is full, the place stays owed.',
   review: 'The review is published again.',
   trust_score_event: 'The entry no longer counts against their trust.',

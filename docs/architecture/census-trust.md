@@ -6008,3 +6008,23 @@ The owner decided that somebody who was banned and signs up again begins with a 
 One part works at once. TRV2-10 (b) above says that an upheld objection adds a small positive and reverses nothing. Since this change it also lifts the limit that the dismissed event had brought, by its source event, and the score is worked out again (`undoDismissedEvent` in `services/trust/returningStart.ts`). The rest of the question stays with the owner: what a revoked verification does to its award, and how long evidence about an erased person is kept. So TRV2-10 stays CV.
 
 Rows: none move. Headline unchanged: 90 / 15 / 1 / 2 of 108.
+
+### Correction (2026-12-25) — an appeal about a place at an event can be approved while the RSVP exists
+
+*No migration and no switch. **NO ROW MOVES.***
+
+An approval wrote `attending` to `event_rsvps.status`, whose labels are going, maybe, interested and cant_go. The database
+refuses that, so PATCH /api/appeals/:id answered 422 every time the person had an RSVP. The write is gone. The owner decided
+on 2026-12-25 that an RSVP which still exists stays as it is, whatever it answers: "going" could overrule the person's own
+answer and the capacity of the event. The approval reads the row and answers `event_membership_already_present`
+(`artifacts/api-server/src/services/appeals/resolveAppeal.ts:343#return { ok: true, action: "event_membership_already_present" };`): nothing restored, nothing owed, and the person is told that their RSVP
+stands. An RSVP that is gone is deferred to a person, as before.
+
+A host can also change somebody's answer without removing them (`artifacts/api-server/src/routes/events.ts:5360#router.patch("/events/:id/attendees/:userId/status"`). That counts as nothing owed as well.
+
+Tests: `artifacts/api-server/src/test/appealReversalAffectedRows.test.ts` (what is written),
+`artifacts/api-server/src/test/appealRestoreDeferredNotice.test.ts` (what is told) and
+`artifacts/api-server/src/test/appealRestorePendingQueue.test.ts` (what is owed). They take the answers from the schema.
+Every defect put back turned one red.
+
+- NOT-GRADED: artifacts/api-server/src/test/appealRestorePendingQueue.test.ts — this correction's own test; no Trust row rests on it.
