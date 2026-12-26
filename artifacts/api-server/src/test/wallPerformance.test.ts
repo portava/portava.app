@@ -667,6 +667,8 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
   const WARM_ROUND_TRIP_DEPTH_RATCHET = 33;
   /** Of those, the rounds the context-thread stage owns (depth with the stage on minus off). Recorded 8. */
   const CONTEXT_THREAD_STAGE_DEPTH_RATCHET = 9;
+  /** WRITE statements for one 20-item first page. Recorded 2 (150 before PERF-004: one per scored candidate). */
+  const FIRST_PAGE_WRITE_STATEMENTS_RATCHET = 4;
 
   const ledger: Record<string, unknown> = {};
   const tally = (xs: readonly string[]): Record<string, number> => {
@@ -837,6 +839,16 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
     assert.ok(page.rankEvents.rows >= page.rankEvents.statements && page.rankEvents.rows > 0, "no rank_events row was captured — the row recorder is not wired to the fake");
     assert.equal(page.rankEvents.distinctSessions, 1, "one page's analytics rows must all carry that page's one session");
     assert.deepStrictEqual(page.page.envelope.keys, ["generatedAt", "items", "liveForYou", "mode", "nextCursor"], "the response has a top-level field the page record does not know how to compare");
+    // PERF-004: the ranker scores the whole candidate pool for every page and
+    // records each candidate. Those rows travel 128 to a statement now, so the
+    // page writes 2 statements where it wrote 150 — and must still write every row.
+    assert.ok(
+      page.writes <= FIRST_PAGE_WRITE_STATEMENTS_RATCHET,
+      `one first page issued ${page.writes} write statements, over the recorded ratchet of ${FIRST_PAGE_WRITE_STATEMENTS_RATCHET} ` +
+        `(${JSON.stringify(page.writesByTable)}). The ranking analytics are going out one row to a statement again.`,
+    );
+    assert.equal(page.rankEvents.rows, POSTS, `the page recorded ${page.rankEvents.rows} analytics rows for a pool of ${POSTS} candidates — batching must not drop or repeat a row`);
+    assert.equal(page.rankEvents.distinctItems, POSTS, "an analytics row is repeated, or a candidate has none");
     assert.ok(
       page.calls <= FIRST_PAGE_READ_RATCHET,
       `${page.calls} calls here but the ratchet above holds ${FIRST_PAGE_READ_RATCHET} — the two counts disagree`,

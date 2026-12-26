@@ -1,0 +1,17 @@
+# PERF-004 mutation runs, 2026-12-26T15:54:40Z. Each line: a wrong version of the code, then how wallRankAnalyticsBatch.test.ts (21 cases) answers. Files restored after each.
+M1 the Wall asks for per-candidate writes again (the change reverted): ℹ pass 11 ℹ fail 10 
+M2 the ranker forgets the last partial batch (no final flush): ℹ pass 1 ℹ fail 20 
+M3 the batch grows without bound (flush only at the end): ℹ pass 12 ℹ fail 9 
+M4 a refused batch is not split (every row of it is lost): ℹ pass 17 ℹ fail 4 
+M5 a timed-out batch is replayed by halves: ℹ pass 20 ℹ fail 1 
+M6 the split drops the middle row: ℹ pass 17 ℹ fail 4 
+M7 the split sends the first half twice: ℹ pass 17 ℹ fail 4 
+M8 batched rows lose their session id: ℹ pass 16 ℹ fail 5 
+M9 the Wall writes on the weight-profile name: ℹ pass 16 ℹ fail 5 
+M0 unmutated candidate: ℹ pass 21 ℹ fail 0 
+
+# The structural benchmark (9 cases) with the change reverted, 2026-12-26T15:55:15Z:
+  ✖ PERF-000: one first page, reads counted apart from writes (15.75725ms)
+ℹ pass 8
+ℹ fail 1
+  AssertionError [ERR_ASSERTION]: one first page issued 150 write statements, over the recorded ratchet of 4 ({"rank_events":150}). The ranking analytics are going out one row to a statement again.

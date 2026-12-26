@@ -1,0 +1,205 @@
+# PERF-004 test at the BASELINE: src/services/wall/WallRankingService.ts as in 9ab87ed60e  (captured before the change)
+# cmd: node --import tsx/esm --test src/test/wallRankAnalyticsBatch.test.ts
+▶ ranker — batching the scored rows changes how they travel, not what they are
+  ✔ 1 candidates: the same rows and the same ranking, one statement per 128 scored (18.707667ms)
+  ✔ 2 candidates: the same rows and the same ranking, one statement per 128 scored (2.682625ms)
+  ✔ 127 candidates: the same rows and the same ranking, one statement per 128 scored (8.219708ms)
+  ✔ 128 candidates: the same rows and the same ranking, one statement per 128 scored (11.112084ms)
+  ✔ 129 candidates: the same rows and the same ranking, one statement per 128 scored (8.235167ms)
+  ✔ 150 candidates: the same rows and the same ranking, one statement per 128 scored (9.547667ms)
+  ✔ 256 candidates: the same rows and the same ranking, one statement per 128 scored (12.694792ms)
+  ✔ 300 candidates: the same rows and the same ranking, one statement per 128 scored (13.759167ms)
+✔ ranker — batching the scored rows changes how they travel, not what they are (86.730708ms)
+▶ rankForYou — every For You ranking batches its scored rows
+  ✔ 1 candidates: one row per distinct candidate on the wall surface, in 1 statement(s) (2.452708ms)
+  ✖ 20 candidates: one row per distinct candidate on the wall surface, in 1 statement(s) (4.289125ms)
+  ✖ 128 candidates: one row per distinct candidate on the wall surface, in 1 statement(s) (4.10975ms)
+  ✖ 129 candidates: one row per distinct candidate on the wall surface, in 2 statement(s) (5.593666ms)
+  ✖ 150 candidates: one row per distinct candidate on the wall surface, in 2 statement(s) (8.048875ms)
+  ✖ a later page of the same session records the pool again, batched the same way (18.410791ms)
+  ✖ the page is the same whether the rows are written, unanswered, thrown, or not written at all (9.876708ms)
+✖ rankForYou — every For You ranking batches its scored rows (53.96875ms)
+▶ rankForYou — a refused row costs only itself; a lost request is logged and not replayed
+  ✖ one row refused by a check constraint (23514): the other 149 land exactly once (9.064917ms)
+  ✖ one row refused by an invalid value (22P02): the other 149 land exactly once (4.9845ms)
+  ✔ refused rows in both batches, three in all: every other row lands exactly once (8.611375ms)
+  ✖ a statement that times out loses its own rows and no others, and is not sent again (6.55ms)
+  ✖ a statement that throws is logged once and not sent again (4.150541ms)
+  ✔ when the database refuses EVERY row, nothing lands, every row is reported, and the work is bounded (4.315792ms)
+✖ rankForYou — a refused row costs only itself; a lost request is logged and not replayed (38.158125ms)
+ℹ tests 21
+ℹ suites 3
+ℹ pass 11
+ℹ fail 10
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2566.228209
+
+✖ failing tests:
+
+test at src/test/wallRankAnalyticsBatch.test.ts:1:7947
+✖ 20 candidates: one row per distinct candidate on the wall surface, in 1 statement(s) (4.289125ms)
+  AssertionError [ERR_ASSERTION]: 20 candidates took 20 statements
+  
+  20 !== 1
+  
+      at TestContext.<anonymous> (/Users/areyouok/build/portava.app/.claude/worktrees/perf-004/artifacts/api-server/src/test/wallRankAnalyticsBatch.test.ts:258:14)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 20,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at src/test/wallRankAnalyticsBatch.test.ts:1:7947
+✖ 128 candidates: one row per distinct candidate on the wall surface, in 1 statement(s) (4.10975ms)
+  AssertionError [ERR_ASSERTION]: 128 candidates took 128 statements
+  
+  128 !== 1
+  
+      at TestContext.<anonymous> (/Users/areyouok/build/portava.app/.claude/worktrees/perf-004/artifacts/api-server/src/test/wallRankAnalyticsBatch.test.ts:258:14)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 128,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at src/test/wallRankAnalyticsBatch.test.ts:1:7947
+✖ 129 candidates: one row per distinct candidate on the wall surface, in 2 statement(s) (5.593666ms)
+  AssertionError [ERR_ASSERTION]: 129 candidates took 129 statements
+  
+  129 !== 2
+  
+      at TestContext.<anonymous> (/Users/areyouok/build/portava.app/.claude/worktrees/perf-004/artifacts/api-server/src/test/wallRankAnalyticsBatch.test.ts:258:14)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 129,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at src/test/wallRankAnalyticsBatch.test.ts:1:7947
+✖ 150 candidates: one row per distinct candidate on the wall surface, in 2 statement(s) (8.048875ms)
+  AssertionError [ERR_ASSERTION]: 150 candidates took 150 statements
+  
+  150 !== 2
+  
+      at TestContext.<anonymous> (/Users/areyouok/build/portava.app/.claude/worktrees/perf-004/artifacts/api-server/src/test/wallRankAnalyticsBatch.test.ts:258:14)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 150,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at src/test/wallRankAnalyticsBatch.test.ts:1:8848
+✖ a later page of the same session records the pool again, batched the same way (18.410791ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  150 !== 2
+  
+      at TestContext.<anonymous> (/Users/areyouok/build/portava.app/.claude/worktrees/perf-004/artifacts/api-server/src/test/wallRankAnalyticsBatch.test.ts:268:12)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 150,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at src/test/wallRankAnalyticsBatch.test.ts:1:9568
+✖ the page is the same whether the rows are written, unanswered, thrown, or not written at all (9.876708ms)
+  AssertionError [ERR_ASSERTION]: the writes were not even issued
+  
+  150 !== 2
+  
+      at TestContext.<anonymous> (/Users/areyouok/build/portava.app/.claude/worktrees/perf-004/artifacts/api-server/src/test/wallRankAnalyticsBatch.test.ts:293:12)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 150,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at src/test/wallRankAnalyticsBatch.test.ts:1:11417
+✖ one row refused by a check constraint (23514): the other 149 land exactly once (9.064917ms)
+  AssertionError [ERR_ASSERTION]: isolating one refused row took 150 statements
+      at TestContext.<anonymous> (/Users/areyouok/build/portava.app/.claude/worktrees/perf-004/artifacts/api-server/src/test/wallRankAnalyticsBatch.test.ts:322:14)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1771:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at src/test/wallRankAnalyticsBatch.test.ts:1:11417
+✖ one row refused by an invalid value (22P02): the other 149 land exactly once (4.9845ms)
+  AssertionError [ERR_ASSERTION]: isolating one refused row took 150 statements
+      at TestContext.<anonymous> (/Users/areyouok/build/portava.app/.claude/worktrees/perf-004/artifacts/api-server/src/test/wallRankAnalyticsBatch.test.ts:322:14)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at src/test/wallRankAnalyticsBatch.test.ts:1:12292
+✖ a statement that times out loses its own rows and no others, and is not sent again (6.55ms)
+  AssertionError [ERR_ASSERTION]: a timed-out batch was replayed — its outcome on the server is unknown, so this can duplicate rows
+  
+  150 !== 2
+  
+      at TestContext.<anonymous> (/Users/areyouok/build/portava.app/.claude/worktrees/perf-004/artifacts/api-server/src/test/wallRankAnalyticsBatch.test.ts:338:12)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 150,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at src/test/wallRankAnalyticsBatch.test.ts:1:12877
+✖ a statement that throws is logged once and not sent again (4.150541ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  150 !== 2
+  
+      at TestContext.<anonymous> (/Users/areyouok/build/portava.app/.claude/worktrees/perf-004/artifacts/api-server/src/test/wallRankAnalyticsBatch.test.ts:348:12)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Suite.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 150,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

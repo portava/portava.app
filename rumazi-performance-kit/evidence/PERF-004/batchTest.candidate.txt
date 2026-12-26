@@ -1,0 +1,37 @@
+# PERF-004 test at the candidate: 9ab87ed60e + working tree  2026-12-26T15:45:44Z
+# cmd: node --import tsx/esm --test src/test/wallRankAnalyticsBatch.test.ts
+▶ ranker — batching the scored rows changes how they travel, not what they are
+  ✔ 1 candidates: the same rows and the same ranking, one statement per 128 scored (11.840667ms)
+  ✔ 2 candidates: the same rows and the same ranking, one statement per 128 scored (7.030625ms)
+  ✔ 127 candidates: the same rows and the same ranking, one statement per 128 scored (6.068ms)
+  ✔ 128 candidates: the same rows and the same ranking, one statement per 128 scored (8.464666ms)
+  ✔ 129 candidates: the same rows and the same ranking, one statement per 128 scored (5.971334ms)
+  ✔ 150 candidates: the same rows and the same ranking, one statement per 128 scored (6.154792ms)
+  ✔ 256 candidates: the same rows and the same ranking, one statement per 128 scored (10.783541ms)
+  ✔ 300 candidates: the same rows and the same ranking, one statement per 128 scored (13.827667ms)
+✔ ranker — batching the scored rows changes how they travel, not what they are (71.748333ms)
+▶ rankForYou — every For You ranking batches its scored rows
+  ✔ 1 candidates: one row per distinct candidate on the wall surface, in 1 statement(s) (2.5085ms)
+  ✔ 20 candidates: one row per distinct candidate on the wall surface, in 1 statement(s) (3.166208ms)
+  ✔ 128 candidates: one row per distinct candidate on the wall surface, in 1 statement(s) (3.108458ms)
+  ✔ 129 candidates: one row per distinct candidate on the wall surface, in 2 statement(s) (3.353583ms)
+  ✔ 150 candidates: one row per distinct candidate on the wall surface, in 2 statement(s) (7.60525ms)
+  ✔ a later page of the same session records the pool again, batched the same way (7.003292ms)
+  ✔ the page is the same whether the rows are written, unanswered, thrown, or not written at all (11.921625ms)
+✔ rankForYou — every For You ranking batches its scored rows (39.478125ms)
+▶ rankForYou — a refused row costs only itself; a lost request is logged and not replayed
+  ✔ one row refused by a check constraint (23514): the other 149 land exactly once (11.969458ms)
+  ✔ one row refused by an invalid value (22P02): the other 149 land exactly once (5.135792ms)
+  ✔ refused rows in both batches, three in all: every other row lands exactly once (3.50025ms)
+  ✔ a statement that times out loses its own rows and no others, and is not sent again (1.586709ms)
+  ✔ a statement that throws is logged once and not sent again (4.848125ms)
+  ✔ when the database refuses EVERY row, nothing lands, every row is reported, and the work is bounded (29.622208ms)
+✔ rankForYou — a refused row costs only itself; a lost request is logged and not replayed (57.569542ms)
+ℹ tests 21
+ℹ suites 3
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2535.813375
