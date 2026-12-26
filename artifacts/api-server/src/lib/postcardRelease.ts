@@ -7,7 +7,7 @@
  * reader that shows it to somebody else, or draws a conclusion from it for
  * them, asks the post, each time. Its words are read from the post for everybody,
  * the author too (`withPostText`): the copy still has what an edit took away. The
- * author's `note` on a card is not a copy; it is served as it is. `can_see_postcard` (4424) is the same rule in
+ * author's `note` on a card is not a copy; it is served as it is. `can_see_postcard` (4425) is the same rule in
  * the database. The copy's own audience can only narrow it further ("Make
  * private", or an owner who hides one card).
  *

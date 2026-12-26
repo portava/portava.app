@@ -112,6 +112,8 @@ export default function ReviewComposerScreen() {
 
   // Photo attachments — only for non-event entity types (events have no photos column)
   const mediaComposer = useMediaComposer('review');
+  /** The photos the review has now. Null: not known, or a new review. */
+  const [savedPhotos, setSavedPhotos] = useState<string[] | null>(null);
 
   const navBarScrollHandler = useNavBarScrollHandler();
 
@@ -131,6 +133,7 @@ export default function ReviewComposerScreen() {
       .then((result) => {
         if (result.exists && result.reviewId) {
           setExistingReviewId(result.reviewId);
+          if (result.photos) { setSavedPhotos(result.photos); mediaComposer.preSeedFromUrls(result.photos); }
           // Even in edit mode, check for a draft saved after an offline
           // updateReview failure — the draft represents unsaved edits and
           // takes precedence over the server's last-saved values.
@@ -210,14 +213,14 @@ export default function ReviewComposerScreen() {
     setSaving(true);
     try {
       // Upload any pending photos before submitting (non-event only).
-      // Only computed when the user actually picked photos; omitted otherwise
-      // so an edit that touches only rating/body/tags never clears existing photos.
+      // Only sent when they differ from what the review has, so an edit that
+      // touches only rating/body/tags never changes its photos.
       //
       // uploadAll() only processes `idle` items — it skips `done` and `error` ones.
       // We snapshot items BEFORE the upload to:
       //   1. Block immediately if any item is already in `error` (won't be retried)
-      //   2. Capture already-done URLs (stable, won't change) to merge into payload
-      //   3. Derive new URLs from the result map (avoids stale React state)
+      //   2. Send already-done URLs (stable, won't change) and the new ones from
+      //      the result map (avoids stale React state), in the order of the tray
       let photosPayload: string[] | undefined;
       if (entityType !== 'event' && mediaComposer.items.length > 0) {
         const itemsBefore = mediaComposer.items;
@@ -233,11 +236,6 @@ export default function ReviewComposerScreen() {
           setSaving(false);
           return;
         }
-
-        // Capture already-uploaded URLs; uploadAll() won't touch done items.
-        const alreadyDoneUrls = itemsBefore
-          .filter((i) => i.uploadState === 'done' && i.uploadedUrl)
-          .map((i) => i.uploadedUrl!);
 
         // Upload idle items; result map is keyed by item id.
         const uploadResults = await mediaComposer.uploadAll();
@@ -255,13 +253,13 @@ export default function ReviewComposerScreen() {
           return;
         }
 
-        // Combine already-done URLs with newly uploaded ones.
-        const newlyUploadedUrls = [...uploadResults.values()]
-          .filter((r): r is NonNullable<typeof r> => r !== null && r.ok && r.url !== null)
-          .map((r) => r.url!);
-
-        photosPayload = [...alreadyDoneUrls, ...newlyUploadedUrls];
+        photosPayload = itemsBefore
+          .map((i) => uploadResults.get(i.id)?.url ?? i.uploadedUrl)
+          .filter((url): url is string => !!url);
+      } else if (savedPhotos) {
+        photosPayload = []; // every photo it had was taken out
       }
+      if (savedPhotos && JSON.stringify(photosPayload) === JSON.stringify(savedPhotos)) photosPayload = undefined;
 
       if (isEditing && existingReviewId) {
         await updateReview(existingReviewId, {
@@ -424,6 +422,7 @@ export default function ReviewComposerScreen() {
       {entityType !== 'event' && (
         <View style={s.section}>
           <Text style={s.label}>Photos (optional, up to 3)</Text>
+          <Text style={s.photoNote}>Everyone who can read your review can see its photos.</Text>
           {mediaComposer.items.length > 0 && (
             <MediaAttachmentTray composer={mediaComposer} />
           )}
@@ -443,7 +442,11 @@ export default function ReviewComposerScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={s.toggleLabel}>Post anonymously</Text>
-            <Text style={s.toggleSub}>Your name won't appear on the review</Text>
+            <Text style={s.toggleSub}>
+              {anonymous && entityType !== 'event'
+                ? "Your name won't appear on the review or its photos. What a photo shows can still give you away."
+                : "Your name won't appear on the review"}
+            </Text>
           </View>
         </Pressable>
       </View>
@@ -585,4 +588,5 @@ const s = StyleSheet.create({
   cancelBtnText: { fontSize: 15, color: '#6B7280' },
 
   photoPickerBtn: { marginTop: 8 },
+  photoNote: { fontSize: 13, color: '#6B7280', marginBottom: 8 },
 });

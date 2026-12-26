@@ -48,7 +48,7 @@ import { readCanonicalPlaceVisibility } from "../../lib/places/placeGovernance.j
  * this module and dropped.
  */
 import { haversineKm } from "../../lib/mapSearch.js"; import { withPlanTimesOfTrips } from "../../server/trips/planItemTimes.js";
-import { isEvidenceEligible } from "../../lib/media/mediaEvidenceEligibility.js";
+import { isEvidenceEligible } from "../../lib/media/mediaEvidenceEligibility.js"; import { readOwnContributorIdentities } from "../../lib/intelConsent.js";
 import { verifyMissionNonce, isWellFormedMissionNonceToken } from "../../lib/intelMissionNonce.js";
 import { CLAIM_TYPES, PRESENCE_LEVELS, type PresenceLevel } from "../../lib/intelContracts.js";
 
@@ -291,11 +291,11 @@ async function checkDwell(
       return { held: true, bucket: dwellBucket(captureMs - fix.atMs), source: "location_snapshots" };
     }
   }
-
+  const own = await readOwnContributorIdentities(sc, req.actorId); if (!own.ok) throw new Error(`contributor ids unreadable: ${own.reason}`); // reports are stored under an id that changes every week (3002)
   const { data: priors, error: priorErr } = await sc
     .from("intel_observations")
     .select("observed_at, presence_attestation")
-    .eq("actor_id", req.actorId)
+    .in("actor_id", own.identities)
     .eq("subject_id", req.subjectId)
     .gte("observed_at", fromIso)
     .lte("observed_at", untilIso)

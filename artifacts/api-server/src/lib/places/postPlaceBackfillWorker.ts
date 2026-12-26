@@ -7,6 +7,12 @@
  * attempts resolvePostPlace using the post's own location_name +
  * location_lat/location_lng, and updates canonical_place_id on success.
  *
+ * `places` is served to everybody, so resolvePostPlace (./postPlace) adds a place
+ * only for a post everybody may see with its place. Every other post here — a
+ * postcard draft, a private or a held post — can only be matched to a place that
+ * exists, and stays in this selection until there is one. A post whose location
+ * was taken off is not selected: it keeps no place.
+ *
  * Stops automatically when the backlog reaches 0 (timer cleared).
  *
  * Exported for tests:
@@ -14,7 +20,7 @@
  */
 
 import { getServiceClient } from "../supabase.js";
-import { resolvePostPlace } from "./placeResolve.js";
+import { resolvePostPlace } from "./postPlace.js";
 import { classifyBuckets, incrementBucketCounts } from "./bucketClassifier.js";
 import { enqueueLivingCacheInvalidation } from "./placeCollections.js";
 import { ensurePlaceDay, isEligiblePlaceDayPost } from "./placeDays.js";
@@ -25,6 +31,34 @@ const BATCH_SIZE = 200;
 // Persistent run counter (survives across ticks in the same process).
 let _runCount = 0;
 let _timer: ReturnType<typeof setInterval> | null = null;
+/** Where the last full page ended (a post id); null: start at the beginning. */
+let _pageAfter: string | null = null;
+
+const BACKLOG_COLUMNS =
+  "id, location_name, location_lat, location_lng, location_city, location_country, created_at, visibility, status, post_status, publish_at";
+
+/** The posts still to resolve: a town but no venue, and a location that was not taken off. */
+function backlog(sc: any) {
+  return sc
+    .from("posts")
+    .select(BACKLOG_COLUMNS)
+    .is("canonical_place_id", null)
+    .not("canonical_location_id", "is", null)
+    .not("location_privacy_mode", "eq", "hidden");
+}
+
+/**
+ * A FULL first page may be the same 200 posts on every tick: those that match no
+ * place stay in the backlog, and would keep the posts behind them from their turn
+ * for ever. Then the backlog is walked by id instead, one page per tick.
+ */
+async function nextPage(sc: any): Promise<{ data: any[] | null; error: any }> {
+  const query = _pageAfter ? backlog(sc).gt("id", _pageAfter) : backlog(sc);
+  const result = await query.order("id", { ascending: true }).limit(BATCH_SIZE);
+  const rows = result.data ?? [];
+  _pageAfter = rows.length === BATCH_SIZE ? rows[rows.length - 1].id : null; // a short page is the last one: start over
+  return result;
+}
 
 /**
  * One processing tick. Exported so tests can inject a fake client and assert
@@ -45,12 +79,8 @@ export async function runBackfillTick(scOverride?: any): Promise<{
 
   // Select posts that have a city-level canonical location but no venue-level place.
   // We only need the post's own stored coordinates and name — no join required.
-  const { data: rows, error } = await sc
-    .from("posts")
-    .select("id, location_name, location_lat, location_lng, location_city, location_country, created_at, visibility, status, post_status, publish_at")
-    .is("canonical_place_id", null)
-    .not("canonical_location_id", "is", null)
-    .limit(BATCH_SIZE);
+  let { data: rows, error } = await backlog(sc).limit(BATCH_SIZE);
+  if (!error && rows?.length === BATCH_SIZE) ({ data: rows, error } = await nextPage(sc));
 
   if (error) {
     console.error(JSON.stringify({
@@ -95,14 +125,7 @@ export async function runBackfillTick(scOverride?: any): Promise<{
     }
 
     try {
-      const result = await resolvePostPlace(sc, {
-        postId: row.id,
-        locationName: row.location_name,
-        latitude: row.location_lat,
-        longitude: row.location_lng,
-        city: row.location_city ?? null,
-        countryCode: row.location_country ?? null,
-      });
+      const result = await resolvePostPlace(sc, row.id);
 
       if (result?.placeId) {
         const { error: updateErr } = await sc
@@ -115,7 +138,7 @@ export async function runBackfillTick(scOverride?: any): Promise<{
           updated++;
           // Enqueue living cache invalidation for this place (best-effort).
           void enqueueLivingCacheInvalidation(result.placeId, sc);
-          if (isEligiblePlaceDayPost(row)) {
+          if (result.listed && isEligiblePlaceDayPost(result.post)) { // a post that does not show its place opens no public day there
             void ensurePlaceDay(sc, result.placeId, new Date(row.created_at ?? Date.now()));
           }
         } else {

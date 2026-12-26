@@ -38,8 +38,8 @@ import { runDelayedPostPublisher } from "../../lib/delayedPostPublisher.js";
 const TOWN = "Testhaven", VENUE = "Lantern Kiosk", CAPTION = "paper lantern drift";
 const POINT = { lat: -31.246813, lng: -98.135792 };
 const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-const MIGRATION = () => file("../../migrations/4424_postcard_follows_post.sql");
-const ROLLBACK = () => file("../../../../../db/rollback/2026-12-26-4424-postcard-follows-post-rollback.sql");
+const MIGRATION = () => file("../../migrations/4425_postcard_follows_post.sql");
+const ROLLBACK = () => file("../../../../../db/rollback/2026-12-26-4425-postcard-follows-post-rollback.sql");
 
 type Who = "stranger" | "follower" | "nobody";
 
@@ -548,7 +548,7 @@ describe("the copy of a post in the passport follows its post", { skip: PRESSED_
       const before = await told("stranger");
       const cancelled = await post();
       await call("POST", `/posts/${cancelled}/cancel-delayed-publish`, {}, 200);
-      const kept = await post();
+      const kept = await post(THERE);
       await call("PATCH", `/posts/${kept}`, { visibility: "private" }, 200);
       await release(kept);
       // As the app does it: private, and then out of the waiting list. The author is still there, and their phone has proved it.
@@ -560,6 +560,45 @@ describe("the copy of a post in the passport follows its post", { skip: PRESSED_
       assert.deepEqual([await earned(), await heard()], [[], 0]);
       assert.deepEqual(await told("stranger"), before, "nor the town");
       for (const id of [kept, now, byHand]) await assertOwnListHas(id);
+    });
+
+    /** It is out at once: the author chose to show the town, or nobody. */
+    const AT_ONCE = { ...THERE, locationPrivacyMode: "city_only" };
+    const towns = async () => (await db.query<{ city: string }>(`SELECT city FROM public.passport_stamps WHERE user_id = ${lit(author.id)}`)).map((row) => row.city);
+
+    it("a post that is private from the start tells others nothing, not even the town, until it is opened", async () => {
+      const people = ["nobody", "stranger", "follower"] as const;
+      const before = await Promise.all(people.map(told));
+      const id = await post({ ...AT_ONCE, visibility: "private" });
+      assert.deepEqual(await db.query(`SELECT post_status::text AS s FROM public.posts WHERE id = ${lit(id)}`), [{ s: "published" }], "it does not wait");
+      assert.deepEqual(await Promise.all(people.map(told)), before);
+      assert.deepEqual([await earned(), await towns(), await heard()], [[], [], 0]);
+      await assertTheAuthorKeeps(id);
+
+      await call("PATCH", `/posts/${id}`, { content: CAPTION, visibility: "public" }, 200);
+      assert.deepEqual([await earned(), await towns(), await heard()], [["first_post", "first_postcard"], [TOWN.toLowerCase()], 2]);
+      assert.ok((await metAt("nobody", id)).includes("the stamps"), "the town is told now");
+      await assertOnTheWall(id, "opened");
+      // Closed and opened again, it earns nothing twice.
+      for (const visibility of ["private", "public"]) await call("PATCH", `/posts/${id}`, { visibility }, 200);
+      assert.deepEqual([await earned(), await towns(), await heard()], [["first_post", "first_postcard"], [TOWN.toLowerCase()], 2]);
+    });
+    const assertTheAuthorKeeps = async (id: string) => {
+      const mine = (await call("GET", "/me/passport/postcards", undefined, 200)).postcards.find((card: any) => card.postId === id);
+      assert.deepEqual([mine?.caption, mine?.locationCity], [CAPTION, TOWN]);
+    };
+
+    it("one that is opened while it waits earns nothing before it is out", async () => {
+      const id = await post({ ...THERE, visibility: "private" });
+      await call("PATCH", `/posts/${id}`, { visibility: "public" }, 200);
+      assert.deepEqual([await earned(), await towns()], [[], []]);
+      await release(id);
+      assert.deepEqual([await earned(), await towns()], [["first_post", "first_postcard"], [TOWN.toLowerCase()]]);
+    });
+
+    it("a post for everybody that is out at once earns the stamp of its town at once, as before", async () => {
+      await post(AT_ONCE);
+      assert.deepEqual(await towns(), [TOWN.toLowerCase()]);
     });
 
     it("somebody who posted before there were stamps earns them with a waiting post when that is out", async () => {
@@ -578,9 +617,22 @@ describe("the copy of a post in the passport follows its post", { skip: PRESSED_
       await release(waits);
       assert.ok((await earned()).includes("storyteller"));
     });
+
+    it("so does the 25th with a photo, and one without a photo does not earn that stamp", async () => {
+      await db.exec(`INSERT INTO public.posts(author_id, content, visibility, status, post_status, media_count) SELECT ${lit(author.id)}, 'earlier ' || n, 'public', 'active', 'published', 1 FROM generate_series(1, 23) n`);
+      const waits = await post(), out = await post();
+      await release(out);
+      assert.ok(!(await earned()).includes("photographer"), "24 are out, the 25th waits");
+      await release(waits);
+      assert.ok((await earned()).includes("photographer"));
+      await db.exec(`DELETE FROM public.user_stamps; DELETE FROM public.stamp_award_events`);
+      const words = (await call("POST", "/posts", { content: CAPTION, visibility: "public", locationName: VENUE, locationCity: TOWN, locationCountry: "Portugal", locationLat: POINT.lat, locationLng: POINT.lng, locationSource: "manual", locationPrivacyMode: "delayed_until_exit" }, 201)).id;
+      await release(words);
+      assert.deepEqual(await earned(), ["first_post", "storyteller"], "nor that of a postcard");
+    });
   });
 
-  // ── the database's own rule (4424) ─────────────────────────────────────────
+  // ── the database's own rule (4425) ─────────────────────────────────────────
 
   describe("read through the database, with the app's public key", () => {
     before(() => db.exec("GRANT SELECT ON public.passport_postcards TO anon, authenticated")); // as it is without 4399
@@ -628,7 +680,7 @@ describe("the copy of a post in the passport follows its post", { skip: PRESSED_
       assert.deepEqual(await readers(id), ["author"]);
     });
 
-    it("NEGATIVE CONTROL: with 4424 taken back everybody reads the copy of a waiting post, and applying it again ends that", async () => {
+    it("NEGATIVE CONTROL: with 4425 taken back everybody reads the copy of a waiting post, and applying it again ends that", async () => {
       const id = await post();
       try {
         await db.exec(ROLLBACK());

@@ -201,7 +201,7 @@ describe("schema-strict: GET /trips/:id/reviews reads reviews, then one batch of
     assert.deepEqual(strict.deadColumnErrors, []);
     assert.deepEqual(Object.keys(r.body).sort(), ["avgRating", "limit", "page", "reviews", "total"]);
     assert.deepEqual(r.body.reviews.map((x: any) => x.id), ["r-opted", "r-plain", "r-anon", "r-self"]);
-    for (const x of r.body.reviews) assert.deepEqual(Object.keys(x).sort(), ["anonymous", "body", "createdAt", "id", "rating", "reviewer", "tags"]);
+    for (const x of r.body.reviews) assert.deepEqual(Object.keys(x).sort(), ["anonymous", "body", "createdAt", "id", "photos", "rating", "reviewer", "tags"]);
     assert.deepEqual(reviewerOf(r.body, "r-opted"), {
       id: OPTED, handle: "opted", displayName: "opted display", avatarUrl: "https://cdn.invalid/opted.png", verificationLevel: "basic_verified",
     });
@@ -245,10 +245,10 @@ describe("schema-strict: GET /users/:id/reviews merges trip and event reviews ov
     assert.deepEqual(strict.deadColumnErrors, []);
     assert.deepEqual(Object.keys(r.body).sort(), ["avgRating", "reviewCount", "reviews"]);
     assert.deepEqual(r.body.reviews.map((x: any) => x.id), ["e-plain", "r-opted", "r-plain", "r-anon", "r-self"]);
-    for (const x of r.body.reviews) assert.deepEqual(Object.keys(x).sort(), ["anonymous", "body", "createdAt", "entityId", "entityType", "id", "rating", "reviewer", "tags"]);
+    for (const x of r.body.reviews) assert.deepEqual(Object.keys(x).sort(), ["anonymous", "body", "createdAt", "entityId", "entityType", "id", "photos", "rating", "reviewer", "tags"]);
     const event = r.body.reviews[0];
     assert.deepEqual(event, {
-      id: "e-plain", rating: 1, body: "event body", tags: [], entityType: "event", entityId: EVENT, anonymous: false,
+      id: "e-plain", rating: 1, body: "event body", tags: [], photos: [], entityType: "event", entityId: EVENT, anonymous: false,
       createdAt: "2026-09-06T00:00:00.000Z",
       reviewer: { id: PLAIN, handle: "plain", displayName: null, avatarUrl: "https://cdn.invalid/plain.png", verificationLevel: "basic_verified" },
     });

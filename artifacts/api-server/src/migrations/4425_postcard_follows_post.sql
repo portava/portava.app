@@ -12,18 +12,18 @@
 --
 -- No row, column, right or policy changes: rows written earlier are covered, because the post is asked at each read. The API
 -- reads with the service role and has the same rule in lib/postcardRelease.ts; server and file can go out in either order.
--- 4399 takes the client roles' right to read this table away as a whole; this holds before it and without it.
--- Safe to run again. Rollback: db/rollback/2026-12-26-4424-postcard-follows-post-rollback.sql.
+-- 4399 takes the client roles' right to read this table away as a whole; where it is applied nothing is open, and this is the second lock.
+-- Safe to run again. Rollback: db/rollback/2026-12-26-4425-postcard-follows-post-rollback.sql.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $pre$
 BEGIN
   IF to_regprocedure('public.can_see_post(uuid)') IS NULL OR to_regprocedure('public.can_see_postcard(uuid)') IS NULL
      OR to_regprocedure('public.is_accepted_trip_member(uuid)') IS NULL THEN
-    RAISE EXCEPTION 'PRECONDITION FAILED (4424): can_see_post, can_see_postcard and is_accepted_trip_member must exist'; END IF;
+    RAISE EXCEPTION 'PRECONDITION FAILED (4425): can_see_post, can_see_postcard and is_accepted_trip_member must exist'; END IF;
   IF (SELECT atttypid FROM pg_attribute WHERE attrelid = 'public.posts'::regclass AND attname = 'post_status' AND NOT attisdropped)
      IS DISTINCT FROM to_regtype('public.delayed_post_status') THEN
-    RAISE EXCEPTION 'PRECONDITION FAILED (4424): posts.post_status must be a delayed_post_status'; END IF;
+    RAISE EXCEPTION 'PRECONDITION FAILED (4425): posts.post_status must be a delayed_post_status'; END IF;
 END $pre$;
 
 CREATE OR REPLACE FUNCTION public.can_see_postcard(pc_id uuid)
@@ -49,7 +49,7 @@ AS $function$
   );
 $function$;
 COMMENT ON FUNCTION public.can_see_postcard(uuid) IS
-  '4424: the copy of a post in the passport: its author, or whoever can see the released post now, within the copy''s own audience. Same rule as lib/postcardRelease.ts.';
+  '4425: the copy of a post in the passport: its author, or whoever can see the released post now, within the copy''s own audience. Same rule as lib/postcardRelease.ts.';
 COMMIT;
 
 DO $post$
@@ -58,8 +58,8 @@ BEGIN
   SELECT p.prosecdef, p.provolatile, p.proconfig, p.prosrc INTO f FROM pg_proc p WHERE p.oid = 'public.can_see_postcard(uuid)'::regprocedure;
   IF NOT f.prosecdef OR f.provolatile <> 's' OR f.proconfig IS DISTINCT FROM ARRAY['search_path=public, pg_catalog']
      OR position('can_see_post(p.id)' IN f.prosrc) = 0 OR position('p.post_status = ''published''' IN f.prosrc) = 0 THEN
-    RAISE EXCEPTION 'POSTCONDITION FAILED (4424): can_see_postcard does not ask the post'; END IF;
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4425): can_see_postcard does not ask the post'; END IF;
   IF NOT EXISTS (SELECT FROM pg_policies WHERE schemaname = 'public' AND tablename = 'passport_postcards' AND policyname = 'postcards_select'
                   AND qual LIKE '%can_see_postcard(id)%') THEN
-    RAISE EXCEPTION 'POSTCONDITION FAILED (4424): postcards_select does not ask can_see_postcard'; END IF;
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4425): postcards_select does not ask can_see_postcard'; END IF;
 END $post$;

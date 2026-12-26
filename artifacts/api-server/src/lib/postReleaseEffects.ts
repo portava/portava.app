@@ -1,8 +1,8 @@
 /**
  * What other people learn from a post being published: the stamps that it earns
- * its author, and the notices of those who are mentioned. A post that waits
- * must not tell either before it is out, so every way out ends in afterRelease:
- * the publisher, "release now", a change of its privacy, and a moderator.
+ * its author, and the notices of those who are mentioned. A post that waits or is
+ * private must not tell either before it is out, so every way out ends in afterRelease:
+ * the publisher, "release now", a change of privacy or audience, and a moderator.
  *
  * Everything here may be repeated. A city or milestone stamp is given once, a
  * tag is one row per post and person, and nobody is told twice.
@@ -104,7 +104,7 @@ export async function afterRelease(sc: SupabaseClient, postId: string, log: Log)
     ]);
     if (found.error) throw found.error;
     const post = found.data as any, card = cards.data as any;
-    if (!post || post.status !== "active" || post.post_status !== "published") return;
+    if (!post || post.status !== "active" || post.post_status !== "published" || post.visibility === "private") return; // a private one: when it is opened
     if (card?.stamp_eligible === true && card.stamp_revoked !== true && post.location_city) {
       await awardVerifiedCity(sc, { userId: post.author_id, postId, postcardId: card.id, city: post.location_city, country: post.location_country ?? null }, log);
     }
@@ -124,24 +124,33 @@ export async function afterRelease(sc: SupabaseClient, postId: string, log: Log)
  * The stamps for posting itself: the first post, the tenth, the first postcard.
  * They name no place, but others see them, and when they were earned. A post
  * that is out at once earns them where it is made (routes/posts.ts); one from the
- * postcard composer, or written by a visit to a hidden gem, never did. One that
- * was made private while it waited is out for nobody else, so it tells nobody
- * either: the next post earns them. Never throws.
+ * postcard composer, or written by a visit to a hidden gem, never did. Never throws.
  */
 async function awardPosting(sc: SupabaseClient, post: any, hasPostcard: boolean, log: Log): Promise<void> {
-  if (post.visibility === "private" || post.postcard_draft_state || post.category === "hidden_gem_checkin") return;
+  if (post.postcard_draft_state || post.category === "hidden_gem_checkin") return;
   const tell = async (sourceType: "posts" | "postcards", params: Record<string, string>) => {
     const row = await new NotificationService(sc).create({ userId: post.author_id, eventType: "passport.stamp_earned", sourceType, sourceId: post.id, params });
     if (row) await new NotificationRouter(sc).route(row);
   };
+  const out = () => sc.from("posts").select("id", { count: "exact", head: true }).eq("author_id", post.author_id).eq("status", "active").eq("post_status", "published");
   try {
-    if (hasPostcard) {
-      const first = await awardStamp(sc, placelessAward({ userId: post.author_id, definitionSlug: "first_postcard", sourceType: "postcards", sourceId: post.id }));
-      if (first.awarded) await tell("postcards", { location: FIRST_POSTCARD_STAMP_LOCATION_TEXT });
+    const [all, withPhoto] = await Promise.all([out(), out().gt("media_count", 0)]);
+    const posts = all.count ?? 0, hasPhoto = post.media_count > 0 || (post.media_urls ?? []).length > 0;
+    // The counts of awardSocialPostStamps (routes/posts.ts). A scheduled job runs this, so it does not load that file.
+    const slugs = [
+      ...(hasPostcard ? ["first_postcard"] : []),
+      ...(posts >= 1 ? ["first_post"] : []),
+      ...(posts >= 10 ? ["storyteller"] : []),
+      ...(hasPhoto && (withPhoto.count ?? 0) >= 25 ? ["photographer"] : []),
+    ];
+    const given: string[] = [];
+    for (const definitionSlug of slugs) {
+      const { awarded } = await awardStamp(sc, placelessAward({ userId: post.author_id, definitionSlug, sourceType: definitionSlug === "first_postcard" ? "postcards" : "posts", sourceId: post.id }));
+      if (awarded) given.push(definitionSlug);
     }
-    const { awardSocialPostStamps } = await import("../routes/posts.js"); // asked for here: that file imports this one
-    const slugs = await awardSocialPostStamps(sc, post.author_id, post.id, post.media_count > 0 || (post.media_urls ?? []).length > 0);
-    if (slugs.length > 0) await tell("posts", { stamps: slugs.join(","), count: String(slugs.length) });
+    const social = given.filter((slug) => slug !== "first_postcard");
+    if (social.length < given.length) await tell("postcards", { location: FIRST_POSTCARD_STAMP_LOCATION_TEXT });
+    if (social.length > 0) await tell("posts", { stamps: social.join(","), count: String(social.length) });
   } catch (err) {
     log?.warn?.({ err, postId: post.id }, "the stamps for posting could not be given");
   }

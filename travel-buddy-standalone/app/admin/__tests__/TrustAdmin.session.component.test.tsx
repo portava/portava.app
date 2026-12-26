@@ -24,9 +24,10 @@ jest.mock('../../../src/hooks/useRequireAdmin', () => ({
   useRequireAdmin: jest.fn(),
 }));
 let mockRole: 'admin' | 'user' | null = 'admin';
+let mockViewer = 'admin-one';
 jest.mock('../../../src/context/SessionContext', () => ({
   ...jest.requireActual('../../../src/context/SessionContext'),
-  useSession: () => ({ isAuthed: true, loading: false, userId: 'admin-one', roleLoaded: mockRole !== null, role: mockRole }),
+  useSession: () => ({ isAuthed: true, loading: false, userId: mockViewer, roleLoaded: mockRole !== null, role: mockRole }),
 }));
 jest.mock('../../../src/services/apiToken', () => ({
   ...jest.requireActual('../../../src/services/apiToken'),
@@ -69,6 +70,7 @@ beforeEach(() => {
   mockTarget=user;
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   mockRole = 'admin';
+  mockViewer = 'admin-one';
   setDiscoveryViewerFromSession('admin-one');
   seedObservedOwnerSession('admin-one','initial');
   jest.mocked(freshToken).mockReset().mockResolvedValue(observedOwnerAccessToken('admin-one','initial'));
@@ -383,3 +385,46 @@ it('shows the unseen flag after the last loaded decision, without an empty queue
   await screen.findByText(other);
   expect(calls.filter(c => c.init?.method === 'GET')).toHaveLength(2);
 }, 30000);
+
+describe('lifting a restriction', () => {
+  const restricted = () => ok({ ...detail, restrictions: [{ id: other, restriction_type: 'messaging', reason: 'Spam', expires_at: null, lifted_at: null, created_at: '2026-12-01T00:00:00Z' }] });
+  const seen = (words: string | RegExp) => screen.queryByText(words) !== null;
+  /** Opens the record of `user`, looked at by `viewer`. */
+  async function open(viewer: string) {
+    mockViewer = viewer;
+    setDiscoveryViewerFromSession(viewer);
+    seedObservedOwnerSession(viewer, 'initial');
+    jest.mocked(freshToken).mockResolvedValue(observedOwnerAccessToken(viewer, 'initial'));
+    await render(<Detail/>);
+    await reason('review account');
+    await screen.findByText('Spam');
+  }
+  it('is not offered on the own record, and the page says who can', async () => {
+    responder = restricted;
+    await open(user);
+    expect([seen('Lift'), seen('This is a restriction of your own. Another administrator has to lift it.')]).toEqual([false, true]);
+  });
+  const scored = () => ok({ ...detail, caps: [{ id: user, category: 'respect_safety', ceilingScore: 40, reasonCode: 'admin_override', expiresAt: null, createdAt: '2026-12-01T00:00:00Z' }],
+    restrictions: [{ id: other, restriction_type: 'messaging', reason: 'Spam', expires_at: null, lifted_at: '2026-12-02T00:00:00Z', created_at: '2026-12-01T00:00:00Z' }] });
+  it.each([[user, false], [other, true]])('entries and caps are decided by another administrator, seen by %s', async (viewer, offered) => {
+    responder = scored;
+    mockViewer = viewer;
+    setDiscoveryViewerFromSession(viewer);
+    seedObservedOwnerSession(viewer, 'initial');
+    jest.mocked(freshToken).mockResolvedValue(observedOwnerAccessToken(viewer, 'initial'));
+    await render(<Detail/>);
+    await reason('review account');
+    await screen.findByText('pending_review');
+    expect(['Confirm', 'Dismiss', 'Lift'].map(seen)).toEqual([offered, offered, offered]);
+    expect(seen(/your own trust score\. Another administrator/)).toBe(!offered);
+  });
+  it('is offered for somebody else, and sent', async () => {
+    responder = c => c.init?.method === 'POST' ? ok({ ok: true, restrictionId: other, userId: user }) : restricted();
+    await open(other);
+    expect(seen(/restriction of your own/)).toBe(false);
+    await fireEvent.press(screen.getByText('Lift'));
+    await reason('served');
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(posted()[0]!.url).toBe(`https://api.test/api/admin/trust/restrictions/${other}/remove`);
+  });
+});
