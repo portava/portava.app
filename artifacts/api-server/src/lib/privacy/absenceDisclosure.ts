@@ -59,12 +59,12 @@ export function absenceDisclosure(trip: AbsenceDisclosureInput, now: number, gua
 /**
  * Of these trips, those whose dates this viewer is not told, for a page about a PERSON: their Passport and the list of
  * their trips (the owner's decision of 2026-12-26). The rule of the trip page: with the guard on, a trip that has not
- * begun, unless the viewer is on it. When that cannot be read the dates are withheld. The person's own view does not ask.
+ * begun, unless the viewer is on it. When it cannot be read who is on it, the dates are withheld. The person's own view does not ask.
  */
 export async function tripsWithoutDates(
-  sc: SupabaseClient, viewerId: string | null | undefined, trips: ReadonlyArray<AbsenceDisclosureInput & { id: string }>, now = Date.now(),
+  sc: SupabaseClient, viewerId: string | null | undefined, trips: ReadonlyArray<AbsenceDisclosureInput & { id: string; owner_id?: string | null }>, now = Date.now(),
 ): Promise<ReadonlySet<string>> {
-  const ahead = trips.filter((t) => absenceDisclosure(t, now, true).withholdDates).map((t) => t.id);
+  const ahead = trips.filter((t) => absenceDisclosure(t, now, true).withholdDates && !(viewerId && t.owner_id === viewerId)).map((t) => t.id);
   if (ahead.length === 0 || !(await isFlagEnabled(sc, "trip_absence_guard_enabled"))) return new Set();
   const withheld = new Set(ahead);
   if (!viewerId) return withheld;

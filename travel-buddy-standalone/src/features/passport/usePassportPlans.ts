@@ -70,7 +70,7 @@ export interface TripOverlap {
   /** Intersection window (null when either side hid exact dates). */
   startDate: string | null;
   endDate: string | null;
-  /** e.g. "You'll both be in Bangkok Sep 14–17", or "You both plan a trip to Bangkok" when no common day is known. */
+  /** e.g. "You'll both be in Bangkok Sep 14–17", or "You both have a trip to Bangkok" when no common day is known. */
   label: string;
   /** The owner's trip id for this overlap. */
   tripId: string;
@@ -83,15 +83,13 @@ export interface TripOverlap {
  */
 export function computeTripOverlap(myPlans: PlanProjection[], theirPlans: PlanProjection[]): TripOverlap[] {
   const out: TripOverlap[] = [];
-  const seen = new Set<string>();
+  const met = new Set<string>(), undated = new Map<string, number>(); // cities with a common day that is known; where the card of a city without one stands
 
   for (const tp of theirPlans) {
     const key = normCity(tp.destinationCity);
-    if (!key || seen.has(key)) continue;
+    if (!key || met.has(key)) continue;
     const mine = myPlans.filter((mp) => normCity(mp.destinationCity) === key);
     if (mine.length === 0) continue;
-    seen.add(key);
-
     let start: string | null = null;
     let end: string | null = null;
     for (const mp of mine) {
@@ -111,14 +109,16 @@ export function computeTripOverlap(myPlans: PlanProjection[], theirPlans: PlanPr
     }
 
     const dateStr = start ? formatTripDateRange(start, end) : '';
-    out.push({
+    const card: TripOverlap = {
       city: tp.destinationCity as string,
       country: tp.destinationCountry,
       startDate: start,
       endDate: end,
-      label: dateStr ? `You'll both be in ${tp.destinationCity} ${dateStr}` : `You both plan a trip to ${tp.destinationCity}`, // without the dates, or on other days, nobody knows that they meet
+      label: dateStr ? `You'll both be in ${tp.destinationCity} ${dateStr}` : `You both have a trip to ${tp.destinationCity}`, // without the dates, or on other days, nobody knows that they meet
       tripId: tp.tripId,
-    });
+    };
+    const at = undated.get(key); // one card for a city: a trip on which they meet stands before one without known days
+    if (start) { met.add(key); if (at === undefined) out.push(card); else out[at] = card; } else if (at === undefined) { undated.set(key, out.length); out.push(card); }
   }
   return out;
 }

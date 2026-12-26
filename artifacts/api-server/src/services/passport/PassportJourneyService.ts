@@ -870,7 +870,7 @@ function pickFeatured(
     const weight = journeyWeight({
       memoryCount: at.memories.length,
       stampCount: at.stamps.length,
-      durationDays: durationDaysOf(t.start_date, t.end_date) ?? 0,
+      durationDays: t.dates_withheld ? 0 : durationDaysOf(t.start_date, t.end_date) ?? 0,
       completed: t.status === "completed",
     });
     if (weight <= 0) continue;

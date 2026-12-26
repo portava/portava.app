@@ -176,7 +176,15 @@ describe('computeTripOverlap', () => {
 
   it('does not say that people meet who are there on other days', () => {
     const later: PlanProjection = { ...bangkokTheirs, startDate: '2026-11-01', endDate: '2026-11-05' };
-    expect(computeTripOverlap([bangkokMine], [later])[0].label).toBe('You both plan a trip to Bangkok');
+    expect(computeTripOverlap([bangkokMine], [later])[0].label).toBe('You both have a trip to Bangkok');
+  });
+
+  it('finds the common days behind a trip to the same city without dates, and shows one card', () => {
+    const hidden: PlanProjection = { ...bangkokTheirs, tripId: 'hidden', startDate: null, endDate: null };
+    for (const theirs of [[hidden, bangkokTheirs], [bangkokTheirs, hidden]]) {
+      const cards = computeTripOverlap([bangkokMine], theirs);
+      expect(cards.map((c) => [c.tripId, c.label])).toEqual([['trip-bkk-them', "You'll both be in Bangkok Sep 14–17"]]);
+    }
   });
 
   it('reports a city overlap without dates when exact dates are hidden', () => {
@@ -184,7 +192,7 @@ describe('computeTripOverlap', () => {
     const overlaps = computeTripOverlap([bangkokMine], [hidden]);
     expect(overlaps).toHaveLength(1);
     expect(overlaps[0].startDate).toBeNull();
-    expect(overlaps[0].label).toBe('You both plan a trip to Bangkok');
+    expect(overlaps[0].label).toBe('You both have a trip to Bangkok');
   });
 });
 

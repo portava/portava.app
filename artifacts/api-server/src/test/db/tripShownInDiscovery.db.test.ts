@@ -230,6 +230,14 @@ describe("a public trip is found until its owner switches that off", { skip: PRE
     const crew = [(await plans(friend)).dates, (await journeys(friend)).all, dates(await list(friend))] as const;
     assert.deepEqual([crew[0][ahead], crew[1][ahead]![0], crew[2][ahead]], [day(1), day(1), day(1)], "somebody on that trip");
     assert.deepEqual([crew[0][later], crew[1][later]![0], crew[2][later]], [null, null, null], "but not of the person's other trips");
+    // Which journey stands out does not tell the length: the long trip ahead counts no more than a short one.
+    const featured = async () => (await app.call("GET", `/api/passport/${host.id}/projection`, stranger)).body.projection.featuredJourney?.tripId ?? null;
+    const before = await featured();
+    await db.exec(`UPDATE public.trips SET end_date = end_date + 900 WHERE id = '${later}'`);
+    assert.equal(await featured(), before);
+    // An older trip can lack the row that says its organizer is on it.
+    await db.exec(`DELETE FROM public.trip_members WHERE trip_id = '${ahead}' AND user_id = '${host.id}'`);
+    assert.equal(Object.fromEntries((await app.call("GET", `/api/passport/${friend.id}/projection`, host)).body.projection.upcomingPlans.map((p: any) => [p.tripId, p.startDate]))[ahead], day(1), "the organizer, on the Passport of somebody on the trip");
     await db.setFlag("trip_absence_guard_enabled", false);
     assert.deepEqual([(await plans(stranger)).dates[ahead], dates(await list(stranger))[ahead]], [day(1), day(1)], "with the guard off, as before");
   }));

@@ -33,7 +33,7 @@ Plans marked "Only me", places kept private, plans for chosen people and layover
 
 The Passport withholds the dates of a trip until it begins, as the trip page does (`artifacts/api-server/src/lib/privacy/absenceDisclosure.ts:64#export async function tripsWithoutDates(`). This holds for the plans, the journeys, the featured journey, the yearbook and the older list of a person's trips, signed in or not, and for "buddies" and "invite" trips. The person and everybody on the trip still see the dates. The year, the length and the events of such a journey are left out too, because they would tell the date. It follows the same switch, `trip_absence_guard_enabled`.
 
-The app used to say "You'll both be in Bangkok" for any two trips to one city. It now says so only with a common day that it knows, otherwise "You both plan a trip to Bangkok". An app installed before still says the old sentence, without the days.
+The app used to say "You'll both be in Bangkok" for any two trips to one city. It now says so only with a common day that it knows, otherwise "You both have a trip to Bangkok". An app installed before still says the old sentence, without the days.
 
 ## Open
 
