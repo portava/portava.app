@@ -163,12 +163,14 @@ describe("a post that a moderator rejects", { skip: PRESSED_SKIP_REASON }, () =>
     assert.equal((await call(author, "PATCH", `/posts/${id}/location-privacy`, { locationPrivacyMode: "none" })).status, 403);
     assert.deepEqual(await stored(id), { status: "active", post_status: "private", deleted_at: null });
     assert.deepEqual(await whereSeen(id), HIDDEN_FROM_ALL);
-    // They may call it off. That is no way out either.
-    assert.equal((await call(author, "POST", `/posts/${id}/cancel-delayed-publish`)).status, 200);
+    // Nor can they cancel it, which would put their own word in the place of the moderator's. One that was cancelled before that was refused goes back under review.
+    assert.equal((await call(author, "POST", `/posts/${id}/cancel-delayed-publish`)).status, 403);
+    assert.equal((await stored(id)).post_status, "private");
+    await db.exec(`UPDATE posts SET post_status='canceled' WHERE id='${id}'`);
     await call(author, "PATCH", `/posts/${id}`, { status: "active", visibility: "public" });
     assert.notEqual((await call(author, "POST", `/posts/${id}/publish-now-without-location`)).status, 200);
     assert.notEqual((await call(author, "PATCH", `/posts/${id}/location-privacy`, { locationPrivacyMode: "none" })).status, 200);
-    assert.equal((await stored(id)).post_status, "canceled");
+    assert.equal((await stored(id)).post_status, "pending_safety_review");
     assert.deepEqual(await whereSeen(id), HIDDEN_FROM_ALL);
   });
 

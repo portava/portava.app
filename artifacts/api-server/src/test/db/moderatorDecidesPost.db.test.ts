@@ -376,7 +376,8 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
     }
     const during = await waiting();
     await decided(during, "flag");
-    await cancels(during);
+    assert.equal((await cancels(during)).status, 403, "a review is not ended by its author (lib/authorRelease.ts)");
+    await set(during, "post_status = 'canceled'"); // until 2026-12-26 it was
     assert.equal((await decide(during, "approve")).status, 409);
     const twice = await waiting();
     await decided(twice, "flag");

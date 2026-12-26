@@ -15,7 +15,7 @@ import { awardStamp } from "../services/passport/StampAwardEngine.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import { processTagging } from "../services/tagging/TaggingService.js";
-import { userTagText } from "../routes/postEntityMentions.js";
+import { userTagText } from "../routes/postEntityMentions.js"; import { returnPassportCopy } from "./authorRelease.js";
 
 type Log = { warn?: (o: object, m: string) => void; error?: (o: object, m: string) => void };
 interface Visit { userId: string; postId: string; postcardId: string; city: string; country: string | null }
@@ -104,7 +104,7 @@ export async function afterRelease(sc: SupabaseClient, postId: string, log: Log)
     ]);
     if (found.error) throw found.error;
     const post = found.data as any, card = cards.data as any;
-    if (!post || post.status !== "active" || post.post_status !== "published" || post.visibility === "private") return; // a private one: when it is opened
+    if (!post || post.status !== "active" || post.post_status !== "published" || post.visibility === "private") return; await returnPassportCopy(sc, post, log); // a private one: when it is opened. The copy: of a post that was cancelled, and posted again
     if (card?.stamp_eligible === true && card.stamp_revoked !== true && post.location_city) {
       await awardVerifiedCity(sc, { userId: post.author_id, postId, postcardId: card.id, city: post.location_city, country: post.location_country ?? null }, log);
     }
