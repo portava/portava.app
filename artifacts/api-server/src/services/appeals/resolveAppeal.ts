@@ -784,10 +784,10 @@ import { classifyEventRestoration, laterDecisionOn, readEventRecords, thatStands
 async function restorePost(sc: any, appeal: Appeal): Promise<ReversalResult> {
   const { appellant_id, target_id } = appeal;
   // author_id, not user_id: `posts` has no user_id column (routes/posts.ts POST_COLUMNS).
-  const { data: post, error } = await sc.from("posts").select("status, deleted_at, post_status").eq("id", target_id).eq("author_id", appellant_id).maybeSingle();
+  const { data: post, error } = await sc.from("posts").select("status, deleted_at, post_status, author_id, published_at, publish_eligible_at, publish_after_exit").eq("id", target_id).eq("author_id", appellant_id).maybeSingle();
   if (error) return { ok: false, action: "noop", reason: `post restore failed: ${error.message}` };
   if (!post) return matchedNothing(appeal, "post restore");
-  const deleted = post.deleted_at != null, rejected = !deleted && post.post_status === "private"; // only the media review's "reject" writes it (routes/adminMedia.ts)
+  const deleted = post.deleted_at != null, rejected = post.post_status === UNDER_REVIEW.reject; // by the media review
   if (!deleted && !rejected && post.status !== "hidden") return NOT_IN_FORCE;
 
   const { data: actions, error: unread } = await sc.from("moderation_actions").select("metadata, created_at")
@@ -797,17 +797,20 @@ async function restorePost(sc: any, appeal: Appeal): Promise<ReversalResult> {
   const removal = records.find((r) => r.metadata.command === REMOVAL_COMMAND && Date.parse(r.created_at) === Date.parse(post.deleted_at));
   const hidden = records.some((r) => r.metadata.command !== REMOVAL_COMMAND);
   const taken = deleted ? !!removal : hidden; // by a moderator, and not archived or deleted by its author
-  if (!taken && !rejected) return NOT_IN_FORCE;
+  if (!taken && (deleted || !rejected)) return NOT_IN_FORCE;
 
   // Archived by its author before a moderator removed it: it goes back into the archive. A rejection has left the status alone.
   const status = !taken ? post.status : removal?.metadata.previous_status === "hidden" && !hidden ? "hidden" : "active";
-  const asRead = sc.from("posts").update({ deleted_at: null, status, ...(rejected ? { post_status: "published" } : {}), updated_at: new Date().toISOString() })
+  // One that waited when it was rejected waits again, and one that its author had cancelled stays cancelled.
+  const before = rejected ? await stateBeforeReview(sc, target_id, post) : null;
+  if (before && !before.ok) return { ok: false, action: "noop", reason: `post restore failed: ${before.message}` };
+  const asRead = sc.from("posts").update({ deleted_at: null, status, ...(before ? { post_status: before.state } : {}), updated_at: new Date().toISOString() })
     .eq("id", target_id).eq("author_id", appellant_id).eq("status", post.status);
-  const asRejected = rejected ? asRead.eq("post_status", "private") : asRead;
+  const asRejected = rejected ? asRead.eq("post_status", UNDER_REVIEW.reject) : asRead;
   const { data, error: unwritten } = await (deleted ? asRejected.eq("deleted_at", post.deleted_at) : asRejected.is("deleted_at", null)).select("id");
   if (unwritten) return { ok: false, action: "noop", reason: `post restore failed: ${unwritten.message}` };
   if (affectedRows(data) === 0) return matchedNothing(appeal, "post restore"); // a write that matched nothing is no error
-  if (rejected) await afterRelease(sc, target_id, console); // as an approval by the media review: it may never have been out
+  if (before?.state === "published") await afterRelease(sc, target_id, console); // its stamps and notices, as after an approval by the media review
   await syncPostPlace(sc, target_id); // the place only this post had added comes back with it
   return { ok: true, action: "post_restored" };
 }
@@ -816,3 +819,4 @@ const REMOVAL_COMMAND = "REMOVE_REPORTED_CONTENT_V1";
 
 import { syncPostPlace } from "../../lib/places/postPlace.js";
 import { afterRelease } from "../../lib/postReleaseEffects.js";
+import { stateBeforeReview, UNDER_REVIEW } from "../../lib/postReview.js";

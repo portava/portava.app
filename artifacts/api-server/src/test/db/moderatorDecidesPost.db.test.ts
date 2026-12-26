@@ -489,6 +489,62 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
     await assertOthersSee(id, EVERYWHERE.alone);
   });
 
+  it("a rejected post that waited waits again after an approved appeal, and one that was cancelled stays so", async () => {
+    const mentions = (over: Record<string, unknown> = {}) => posted({ content: `paper lantern drift with @${stranger.handle}`, locationPrivacyMode: "delayed_until_exit", showPlaceNow: undefined, ...over });
+    const cancelled = async () => { const id = await mentions(); await cancels(id); return id; };
+    const forATime = () => mentions({ locationPrivacyMode: "delayed_until_time", publishAfterTime: new Date(Date.now() + 86_400_000).toISOString() });
+    const ids: string[] = [], waits: string[] = [];
+    for (const [post, was, before] of [[mentions, "pending_location_exit", ["reject"]], [forATime, "pending_delay", ["flag", "reject"]], [cancelled, "canceled", ["reject"]]] as const) {
+      const id = await post();
+      assert.equal(await state(id), was);
+      for (const action of before) await decided(id, action);
+      assert.deepEqual(await appealed(id), { was: "hidden", restored: true, action: "post_restored" });
+      assert.deepEqual(await row(id), { post_status: was, status: "active", deleted: false });
+      ids.push(id);
+      if (was !== "canceled") waits.push(id);
+    }
+    await jobRuns(); // nothing is due
+    await assertOthersSee(ids, []);
+    for (const id of ids) assert.equal(await told(id), 0);
+
+    // The wait is a real one: it ends as it would have without a moderator.
+    assert.equal((await leaves(ids[0]!)).status, 200);
+    await later();
+    await assertOthersSee(waits, EVERYWHERE.alone);
+    for (const id of waits) assert.equal(await told(id), 1);
+    assert.equal(await state(ids[2]!), "canceled");
+    await assertOthersSee(ids[2]!, []);
+  });
+
+  it("a rejected post that was then removed for a report is back from both after an approved appeal", async () => {
+    const id = await posted();
+    await decided(id, "reject");
+    // As remove_reported_content (migration 4004) leaves it: the post and its record in one moment.
+    await db.exec(`WITH gone AS (UPDATE public.posts SET deleted_at = now(), status = 'deleted' WHERE id = ${lit(id)} RETURNING id, author_id, deleted_at)
+      INSERT INTO public.moderation_actions(target_user_id, performed_by, action_type, created_at, metadata)
+      SELECT author_id, ${lit(moderator.id)}, 'content_removed', deleted_at, jsonb_build_object('command', 'REMOVE_REPORTED_CONTENT_V1', 'target_type', 'post', 'target_id', id, 'previous_status', 'active', 'previous_post_status', 'private') FROM gone`);
+    assert.deepEqual(await appealed(id), { was: "removed", restored: true, action: "post_restored" });
+    assert.deepEqual(await row(id), { post_status: "published", status: "active", deleted: false });
+    await assertOthersSee(id, EVERYWHERE.alone);
+  });
+
+  it("an appeal that cannot find out what the post was gives nothing back, and can still be decided", async () => {
+    const id = await waiting();
+    await set(id, "post_status = 'private'");
+    const { appeal, approve } = await appeals(id);
+    let met = false;
+    const answer = await between(approve, async (table, method) => {
+      if (table !== "delayed_post_location_events" || method !== "GET") return;
+      met = true;
+      return new Response(JSON.stringify({ code: "XX000", message: "synthetic failure" }), { status: 500, headers: { "content-type": "application/json" } });
+    });
+    assert.ok(met, "it was not asked");
+    assert.deepEqual([answer.status, answer.body.error, await state(id)], [422, "reversal_failed", "private"]);
+    assert.equal((await one<{ state: string }>(`SELECT state::text FROM public.appeals WHERE id = ${lit(appeal)}`)).state, "under_review");
+    assert.equal((await approve()).status, 200);
+    assert.equal(await state(id), "pending_location_exit");
+  });
+
   it("what its author did with a rejected post stays: archived, deleted or cancelled", async () => {
     const archived = await posted(), deleted = await posted(), cancelled = await posted();
     for (const id of [archived, deleted, cancelled]) await decided(id, "reject");
