@@ -3621,7 +3621,7 @@
         "travel-buddy-standalone/src/features/media/types/mediaTimeline.ts": "f0adad2acc22dc8daab426c8f88c4b72e10ffa98",
         "artifacts/api-server/src/lib/mediaAccess.ts": "d3f0e51a78edb2f564872bfd24136b308cf36bbf",
         "artifacts/api-server/src/routes/highlights.ts": "41edddeb54c567c155844c7393d3296f3a8f57e0",
-        "artifacts/api-server/src/test/helpers/ownedFilesWorld.ts": "864fa591d250c809e975b8535aa73364a382d5b9",
+        "artifacts/api-server/src/test/helpers/ownedFilesWorld.ts": "7ca21e1427c1ed66e52b3033a3092ed8b0d101e4",
         "artifacts/api-server/src/test/highlightFileAudience.test.ts": "0e30421626eb826446ac4fef82475eae762847fe",
         "artifacts/api-server/src/routes/stories.ts": "725088fd59b8662cb31494e0f7932167f9ad05ff",
         "artifacts/api-server/src/lib/intelContracts.ts": "f7bb77241e3e7e3bc205eb7f0a5367ead5c223bc",
@@ -3804,7 +3804,8 @@
       "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. No verdict moves.",
       "review20261225StoryMemoryOwnerAndFile": "lib/mediaAccess.ts: the file of a story is opened by the rule of the story's page, the file of a memory by the rule of the memory's page, without a photo its owner has hidden. Moderation, blocks, the attachment of a post, messages, covers and generated pictures are decided as before; a post that was taken down or deleted still closes its photo. routes/stories.ts also asks for the owner's account, and a person who only holds the record of an ended trip is no crew. ownedFilesWorld.ts models the joined read of a photo with its memory. highlightFileAudience.test.ts: one expectation follows, a story for the circle opens for the circle. No cited line moved and no verdict changes.",
       "review20261225PassportMemoryFile": "lib/mediaAccess.ts: the file of a memory in the passport opens for the people the passport shows that memory to, asked only when no other object opens it: the owner's active memories, their choice for all of them, the audience of each one, friends only for a private profile, nobody for a closed account. The photo of a private passport memory stays closed, as the sweep's proof says. Every other object is decided as before. No cited line moved and no verdict changes.",
-      "review20261225MemoryVideoCovers": "app/destinations/[city].tsx: a memory whose file is a video shows the poster stored beside that video, with a play mark, or the marked grey tile without one; it handed the video file to an image before. The poster goes through the same signing as every other picture, so nobody sees more than before. The postcard list of this page, which the census names, is unchanged. No verdict moves."
+      "review20261225MemoryVideoCovers": "app/destinations/[city].tsx: a memory whose file is a video shows the poster stored beside that video, with a play mark, or the marked grey tile without one; it handed the video file to an image before. The poster goes through the same signing as every other picture, so nobody sees more than before. The postcard list of this page, which the census names, is unchanged. No verdict moves.",
+      "review20261226TripRecordCrewMap": "test/helpers/ownedFilesWorld.ts, the stand-in for the database, compares a stored list with the text PostgreSQL writes for it. Until now such a comparison never matched, and no suite of this census asks for one. No media file, address or grade changes."
     },
     {
       "census": "census-sensing.md",
@@ -4969,6 +4970,7 @@
         "artifacts/api-server/src/test/db/profileAvatarUrlStorageOnly.db.test.ts",
         "travel-buddy-standalone/src/components/map/EntityMarkers.tsx",
         "artifacts/api-server/src/domain/trips/projections/TripCompassTrailReview.ts",
+        "artifacts/api-server/src/domain/trips/projections/TripMapCrewPresence.ts",
         "artifacts/api-server/src/domain/trips/replay/golden.json",
         "artifacts/api-server/src/domain/trips/services/TripDecisionLedger.ts",
         "artifacts/api-server/src/domain/trips/services/TripExperienceCompiler.ts",
@@ -5721,7 +5723,7 @@
         "artifacts/api-server/src/domain/trips/projections/TripSafetyProjection.ts": "b39d4ef3b4da5d6c366cec7fc0260e79cda6d4d6",
         "artifacts/api-server/src/domain/trips/services/TripCrewShareEndedNotice.ts": "10ec57acea243440b5cc8c63e243b6a7883a49cc",
         "artifacts/api-server/src/domain/trips/services/TripCrewSharesAgain.ts": "aa8eaea5ea9c74906a6412c6dba1008f4737b23f",
-        "artifacts/api-server/src/domain/trips/services/TripCrewSharingStanding.ts": "9dc74e3188407eec665b62953cfe14ab14f90757",
+        "artifacts/api-server/src/domain/trips/services/TripCrewSharingStanding.ts": "448c583146dfd7f81c0128a8fde37bb1aaff4bf5",
         "artifacts/api-server/src/domain/trips/services/TripOwnArrivals.ts": "87aec320ce22823fc48b56bbff0b449f55d4abcb",
         "artifacts/api-server/src/domain/trips/services/TripPlaceCatalogIds.ts": "6bb9fc52f81f8b3aa8afb4f0a32b221a49eaf2b4",
         "artifacts/api-server/src/routes/tripPresence.ts": "968f91f3f2043a14708fbe1a07bc0a9c42eb5136",
@@ -6057,7 +6059,8 @@
       "review20261225CompassSettings": "Join of the Compass settings with the version before it. src/services/compass.ts: a place and an event of an answer may carry what their card offers to hide, and the zone of the event's place from the other side stays. Both are optional fields of a type; no request and no session rule changed.",
       "review20261225CompassRepairs": "routes/compass.ts: saving a hidden kind or topic also answers which of them were hidden before, from the row that is read anyway. The app's Undo then leaves an older choice alone. The two indexes for the lists of events have the number 4423; their test reads them from there and is otherwise the same. No other request, right or rating changes.",
       "review20261224Overlaps": "A plan is compared with what is on each day that it runs into, and not only with what is on its first day, so the timeline and the plan also mark the overlap of a plan that began the day before. A stay is compared on its first day only, as going out during a stay is no conflict; so is what may be a journey but lasts two days or longer, a hired car for example. Two plans that share several days are compared once and are one conflict. A layover keeps its own rule and meets each plan once. What a time means, and whether it is known exactly, is unchanged. No verdict moves.",
-      "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. No verdict moves."
+      "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. No verdict moves.",
+      "review20261226TripRecordCrewMap": "domain/trips/services/TripCrewSharingStanding.ts: a place that is only the restored record of an ended trip is no seat for sharing. Such a person is not chosen for a share, theirs is ended by the sweep, and they are taken off the shares of others, also as the organizer. The crew map, its readers, the list of live shares and the attendance at a meeting place follow the same rule; the section of 2026-12-26 at the end of the census names each place, and what stays possible. Who else may share, when a share ends and what a card shows are unchanged. No verdict moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",
@@ -7949,13 +7952,13 @@
         "artifacts/api-server/src/test/telegraphShare.test.ts": "efe805fbdd67ec2329002ad470181d51cab3e0fa",
         "artifacts/api-server/src/routes/safeReturn.ts": "dd2c9d9f121a7fabce8787a63ece3a57818789ab",
         "artifacts/api-server/src/routes/compass.ts": "ec61560b49a472effae857ed6297685a4866b5df",
-        "artifacts/api-server/src/routes/geofence.ts": "4acd07d7c3a165d941046aa050495d5b42492fd5",
+        "artifacts/api-server/src/routes/geofence.ts": "90bf48de27a0c7dbc54fa85897b08a6fca0fc689",
         "artifacts/api-server/src/server/trips/projectionWorkers/tripReminderScheduler.ts": "8979b0f6a05bc383ce46594cc62554117a73f196",
         "travel-buddy-standalone/src/features/highlights/HighlightPrivacySheet.tsx": "ee83ecd6d9a61aa74f007ca7642a457245cd36d5",
         "travel-buddy-standalone/src/features/passport/MyWorldScreen.tsx": "e129ff3a87398b85c89c66044a4830f298418fa7",
         "artifacts/api-server/src/lib/mediaAccess.ts": "d3f0e51a78edb2f564872bfd24136b308cf36bbf",
         "artifacts/api-server/src/routes/highlights.ts": "41edddeb54c567c155844c7393d3296f3a8f57e0",
-        "artifacts/api-server/src/test/helpers/ownedFilesWorld.ts": "864fa591d250c809e975b8535aa73364a382d5b9",
+        "artifacts/api-server/src/test/helpers/ownedFilesWorld.ts": "7ca21e1427c1ed66e52b3033a3092ed8b0d101e4",
         "artifacts/api-server/src/test/highlightFileAudience.test.ts": "0e30421626eb826446ac4fef82475eae762847fe",
         "artifacts/api-server/src/routes/stories.ts": "725088fd59b8662cb31494e0f7932167f9ad05ff",
         "artifacts/api-server/src/compass/ProjectedMemoryPrompt.ts": "0302ed00dc691d71d02789ee521635e52f3c03e1",
@@ -8056,7 +8059,8 @@
       "review20261225HighlightOwner": "Two changes to who may open a highlight are joined: its file follows its audience, and it closes for others while its owner is banned, suspended, deactivated or waiting for deletion. The page and the file ask the record's own gate, which now holds the question about the owner's account, so that question is asked in one place and once. The entries of December 25 describe both. No verdict moves.",
       "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. No verdict moves.",
       "review20261225StoryMemoryOwnerAndFile": "The closing section of the census describes this change: stories and memories follow the account of their owner at every door, and their file follows their page. lib/highlightOwnerAccounts.ts is now lib/contentOwnerAccounts.ts, with the same rule for highlights. ownedFilesWorld.ts models the joined read of a photo with its memory; highlightFileAudience.test.ts has one expectation changed, a story for the circle opens for the circle. No cited line moved; no verdict and no total changes.",
-      "review20261225PassportMemoryFile": "lib/mediaAccess.ts: the branch of the memories also asks the passport's own memories, by the passport's rule (passportShowsMemory); this section names it. The owner keeps the photo of a story deleted long ago while such a memory holds it. No cited line moved and no verdict changes."
+      "review20261225PassportMemoryFile": "lib/mediaAccess.ts: the branch of the memories also asks the passport's own memories, by the passport's rule (passportShowsMemory); this section names it. The owner keeps the photo of a story deleted long ago while such a memory holds it. No cited line moved and no verdict changes.",
+      "review20261226TripRecordCrewMap": "routes/geofence.ts: the attendance at a meeting place opens for an organizer who is on the trip now, and expects who is on it now; the restored record of an ended trip is neither. Checking in, and the suggested memory that follows a check-in, are unchanged. test/helpers/ownedFilesWorld.ts compares a stored list with the text PostgreSQL writes for it; no file rule changes. No verdict moves."
     },
     {
       "review20261222CrewAndEvent": "D42-7 updates the existing crew location card and component test. Expiry and refresh now remove unavailable positions from both card and map. Late responses cannot restore them after unmount. No grant, precision or retention policy changed. A remote stop still requires a fresh read.",
