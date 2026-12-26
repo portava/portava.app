@@ -10,7 +10,7 @@ BEGIN
 END $guard$;
 DROP TRIGGER IF EXISTS safety_ban_lifted ON public.user_account_states;
 DROP TABLE IF EXISTS public.account_ending_notices, public.safety_reviews, public.safety_restrictions, public.matching_exclusions, public.safety_match_checks, public.safety_matches, public.safety_match_signs, public.safety_cases;
-DROP FUNCTION IF EXISTS public.safety_ban_lifted(), public.safety_case_clock(), public.safety_case_ended(), public.safety_restriction_end(uuid,text,uuid), public.safety_case_end(text,text), public.safety_case_confirm(text,uuid),
+DROP FUNCTION IF EXISTS public.safety_ban_lifted(), public.safety_case_clock(), public.safety_case_ended(), public.safety_case_still_open(), public.safety_match_ask(uuid,uuid,text,text), public.safety_match_explain(uuid,uuid,text), public.account_ending_notice_withdraw(uuid,uuid), public.safety_restriction_end(uuid,text,uuid), public.safety_case_end(text,text), public.safety_case_confirm(text,uuid,text),
   public.safety_case_propose(uuid,uuid,text,text,text,text,text,timestamptz,integer), public.safety_admin(uuid), public.safety_case_longest(text), public.safety_cases_to_sign(integer), public.safety_accounts_to_check(integer), public.safety_forget(),
-  public.safety_match_decide(uuid,text,uuid,text), public.safety_restriction_impose(jsonb), public.safety_restriction_extend(uuid,integer,text,uuid), public.safety_review_decide(uuid,uuid,text,text,boolean), public.safety_review_delay(uuid,uuid,timestamptz,text), public.safety_review_numbers(), public.account_ending_notice_give(uuid,text,text,timestamptz,text,uuid);
+  public.safety_match_decide(uuid,text,uuid,text), public.safety_restriction_impose(jsonb), public.safety_restriction_extend(uuid,integer,text,uuid,text,text), public.safety_review_decide(uuid,uuid,text,text,boolean), public.safety_review_delay(uuid,uuid,timestamptz,text), public.safety_review_numbers(), public.account_ending_notice_give(uuid,text,text,timestamptz,text,uuid);
 COMMIT;

@@ -1043,6 +1043,15 @@ export function provenance(): Provenance {
   note(out.tables, "voice_upload_notes", voiceNotes);
   for (const c of voiceDdl.columns.get("voice_upload_notes") ?? []) note(out.columns, `voice_upload_notes.${c}`, voiceNotes);
   note(out.functions, "voice_upload_unsent", voiceNotes);
+  // And for the five planned countries: five proposals that wait for their numbers together. Each file is named with one function
+  // and one table that it has to declare, so that an empty or a renamed one is noticed.
+  for (const [name, table, fn] of [["market_activation", "market_evidence", "market_feature_ready"], ["safety_review", "safety_restrictions", "safety_restriction_impose"], ["records_and_requests", "legal_holds", "retention_apply"],
+    ["child_safety", "child_safety_incidents", "child_safety_open"], ["market_sellers", "guide_eligibility", "guide_eligible"]] as const) {
+    const file = `src/test/db/proposals/${name}.sql`, ddl = declarationsIn(fs.readFileSync(path.join(API_ROOT, file), "utf8"));
+    if (!ddl.tables.has(table) || !ddl.functions.has(fn)) throw new Error(`Missing declaration in ${file}`);
+    for (const t of ddl.tables) { note(out.tables, t, file); for (const c of ddl.columns.get(t) ?? []) note(out.columns, `${t}.${c}`, file); }
+    for (const f of ddl.functions) note(out.functions, f, file);
+  }
   provCache = out;
   return out;
 }

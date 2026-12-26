@@ -240,13 +240,12 @@ export const KNOWN_WRITERLESS_READS: Record<
   // ── THE FIVE PLANNED COUNTRIES (brief of 2026-12-26). The writer is a function of the database, on purpose: the server may not
   // write these tables itself. It stands in a proposal without a number, which this check does not read. Once the file has a
   // number the writer is found and the entry goes stale, which this check says.
-  safety_restrictions: { readers: 3, classification: "external-seed", note: "Written by safety_restriction_impose() in safety_review.sql (src/test/db/proposals), called with rpc. The switch in front of it is off." },
+  safety_restrictions: { readers: 6, classification: "external-seed", note: "Written by safety_restriction_impose() in safety_review.sql (src/test/db/proposals), called with rpc. The switch in front of it is off." },
   safety_cases: { readers: 2, classification: "external-seed", note: "Written by safety_case_propose() in safety_review.sql (src/test/db/proposals), called with rpc. The switch in front of it is off." },
   account_ending_notices: { readers: 1, classification: "external-seed", note: "Written by account_ending_notice_give() in safety_review.sql (src/test/db/proposals), called with rpc. The switch in front of it is off." },
   guide_eligibility: { readers: 1, classification: "external-seed", note: "Written by guide_eligibility_decide() in market_sellers.sql (src/test/db/proposals), called with rpc. The switch in front of it is off." },
   legal_holds: { readers: 1, classification: "external-seed", note: "Written by legal_hold_place() in records_and_requests.sql (src/test/db/proposals), called with rpc. The switch in front of it is off." },
   retention_failures: { readers: 1, classification: "external-seed", note: "Written by retention_failed() in records_and_requests.sql (src/test/db/proposals), called with rpc. The switch in front of it is off." },
-  retention_tombstones: { readers: 1, classification: "external-seed", note: "Written by retention_apply() in records_and_requests.sql (src/test/db/proposals), called with rpc. The switch in front of it is off." },
   child_safety_contacts: { readers: 1, classification: "human-allowlist", note: "The current contact of each authority, written by the owner of the database by hand after somebody confirmed it (child_safety.sql). Empty until then, and the page says so." },
 };
 

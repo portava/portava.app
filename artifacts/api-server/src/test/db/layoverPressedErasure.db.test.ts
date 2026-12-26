@@ -125,4 +125,5 @@ describe("B1-P decision ledger retention (P13)", { skip: PRESSED_SKIP_REASON }, 
 });
 
 import { enableSyntheticDeletion } from '../helpers/permanentDeletionRollout.js';
+import '../helpers/withoutRulings.js';
 enableSyntheticDeletion();

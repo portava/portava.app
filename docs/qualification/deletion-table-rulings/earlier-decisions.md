@@ -618,6 +618,14 @@ Note. Built and switched off until a lawyer has agreed: `docs/qualification/retu
 
 ⚠ Contradiction: `MIG/2140_deletion_receipt.sql:29-35` says that the owner ruled out a keyed hash of a person. That stays true for the receipt of a deletion, and for everybody who was not banned.
 
+**MOD-22 · owner · 2026-12-26.** Points to: *something new*, and replaces MOD-21. The owner sent a planning brief for five countries and asked for it to be carried out. An account of somebody who was banned before begins like every other one. A match of contact details only starts a review by a person. The codes stay for 90 days, one year or two years from the decision, and deleting the account does not make that longer.
+
+> “Disable automatic scores of 40, 25 or 10, the 90-day cap and any hidden ranking penalties.” — planning brief, page 2
+
+> “Two years after deletion has no automatic approval.” — planning brief, page 2
+
+Note. Built and switched off until everything is confirmed for all five countries: `docs/qualification/five-markets/README.md`. No table of the 312 changes.
+
 ## Staff and admin logs
 
 **ADM-1 · engineer, applying the owner's rulings · 2026-08-23.** Points to: *without the person*. What an administrator did stays. The administrator's name goes when that administrator deletes their own account.

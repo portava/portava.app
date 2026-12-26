@@ -140,4 +140,5 @@ describe('L205 independent service role ownership and audit boundaries',{skip:PR
 import { keepConstraintsUndeclared } from "./pressedLayoverApp.js"; // census-layover §83: this suite owns its constraint declarations under PRESSED_BASE
 
 import { enableSyntheticDeletion } from '../helpers/permanentDeletionRollout.js';
+import '../helpers/withoutRulings.js';
 enableSyntheticDeletion();

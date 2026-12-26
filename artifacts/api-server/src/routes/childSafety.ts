@@ -3,8 +3,8 @@
  *   POST /admin/child-safety               opens an incident and blocks the upload. Any administrator
  *   GET  /admin/child-safety               what is open, danger first. Trained people only, as everything below
  *   GET  /admin/child-safety/:id           one, written into its log
- *   POST /admin/child-safety/:id           { step: 'decide' | 'blocked' | 'order' | 'done' | 'close', ... }
- *   POST /admin/child-safety/:id/preserve  moves the files out of the account into the restricted place */
+ *   POST /admin/child-safety/:id           { step: 'decide' | 'blocked' | 'complete' | 'order' | 'done' | 'close', ... }
+ *   POST /admin/child-safety/:id/preserve  { evidence? } moves the files out of the account into the restricted place */
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../lib/asyncHandler.js';
@@ -13,7 +13,7 @@ import { DUTIES } from '../lib/markets/childSafetyDuties.js';
 import { MARKETS } from '../lib/markets/markets.js';
 import { requireAdmin } from '../lib/requireAdmin.js';
 import { marketFeatureState } from '../services/markets/activation.js';
-import { openIncident, preserveEvidence, readIncidents, takeStep } from '../services/safety/childSafety.js';
+import { openIncident, openOne, preserveEvidence, readIncidents, takeStep } from '../services/safety/childSafety.js';
 
 const router = Router(), uuid = z.string().uuid(), WHAT = new Map(DUTIES.map(duty => [duty.id, duty.what]));
 function refuse(res: Response, { why, message }: { why: 'off' | 'not_trained' | 'refused' | 'failed'; message: string }): void {
@@ -38,10 +38,10 @@ router.get('/admin/child-safety', asyncHandler(async (req, res) => {
 router.get('/admin/child-safety/:id', asyncHandler(async (req, res) => {
   const admin = await requireAdmin(req, res); if (!admin) return;
   const id = uuid.safeParse(req.params.id); if (!id.success) { sendError(res, 'invalid_payload', 'id'); return; }
-  const done = await readIncidents(admin.sc, admin.userId, id.data); if (!done.ok) { refuse(res, done); return; }
+  const done = await openOne(admin.sc, admin.userId, id.data); if (!done.ok) { refuse(res, done); return; }
   if (!done.value[0]) { sendError(res, 'not_found', 'There is no such incident.'); return; } res.setHeader('Cache-Control', 'no-store'); res.json(shown(done.value[0]));
 }));
-const stepSchema = z.discriminatedUnion('step', [z.object({ step: z.literal('decide'), known: z.boolean(), note: z.string().trim().min(10).max(1000), markets: z.array(z.enum(MARKETS)).max(5).optional() }), z.object({ step: z.literal('blocked') }), z.object({ step: z.literal('order') }),
+const stepSchema = z.discriminatedUnion('step', [z.object({ step: z.literal('decide'), known: z.boolean(), note: z.string().trim().min(10).max(1000), markets: z.array(z.enum(MARKETS)).max(5).optional() }), z.object({ step: z.literal('blocked') }), z.object({ step: z.literal('complete'), account_id: uuid.optional(), nobody: z.boolean().optional() }), z.object({ step: z.literal('order') }),
   z.object({ step: z.literal('done'), duty: z.enum(DUTIES.filter(duty => duty.kind === 'do').map(duty => duty.id) as [string, ...string[]]), reference: z.string().trim().min(3).max(300).optional() }), z.object({ step: z.literal('close') })]);
 router.post('/admin/child-safety/:id', asyncHandler(async (req, res) => {
   const admin = await requireAdmin(req, res); if (!admin) return;
@@ -51,6 +51,7 @@ router.post('/admin/child-safety/:id', asyncHandler(async (req, res) => {
 router.post('/admin/child-safety/:id/preserve', asyncHandler(async (req, res) => {
   const admin = await requireAdmin(req, res); if (!admin) return;
   const id = uuid.safeParse(req.params.id); if (!id.success) { sendError(res, 'invalid_payload', 'id'); return; }
-  const done = await preserveEvidence(admin.sc, id.data, admin.userId); if (!done.ok) { refuse(res, done); return; } res.json({ ok: true });
+  const evidence = z.string().trim().min(10).max(300).optional().safeParse(req.body?.evidence); if (!evidence.success) { sendError(res, 'invalid_payload', 'Say where the evidence is, in at least ten letters, and without describing it.'); return; }
+  const done = await preserveEvidence(admin.sc, id.data, admin.userId, evidence.data); if (!done.ok) { refuse(res, done); return; } res.json({ ok: true });
 }));
 export default router;

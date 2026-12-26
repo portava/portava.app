@@ -4,17 +4,19 @@
  *    runs after a stop, because otherwise something would last longer than it may. There is nothing to end while none of it was
  *    ever switched on.
  *  - Late: child safety duties, objections and matches that nobody has answered in time. It says how many, and nobody's name.
+ *  - Lines for a restored database: what ended or was taken out since the last look goes into the log of the server as well,
+ *    because the list in the database is as old as the backup (retentionPlan.ts, replayAfterRestore).
  *  - Taking out: services/retention/retentionPlan.ts, which does not even read while its switch is off.
  *
  * On a database without the five proposals each question comes back as unknown, and that is no failure. */
 import { boundedServiceFetch } from './boundedServiceFetch.js';
 import { logger } from './logger.js';
 import { getServiceClient } from './supabase.js';
-import { runRetention, type Done } from '../services/retention/retentionPlan.js';
+import { restoreLines, runRetention, type Done } from '../services/retention/retentionPlan.js';
 
 const HOUR = 3_600_000, FIRST_MS = 10 * 60_000, DAY = 24 * HOUR, ABSENT = new Set(['PGRST202', 'PGRST205', '42883', '42P01']);
 export interface HourResult { ended: number; late: { childSafety: number; objections: number; matches: number }; retention: Done | null }
-const state = { lastAttemptAt: null as string | null, lastSuccessAt: null as string | null, consecutiveFailures: 0, last: null as HourResult | null, retentionAt: 0 };
+const state = { lastAttemptAt: null as string | null, lastSuccessAt: null as string | null, consecutiveFailures: 0, last: null as HourResult | null, retentionAt: 0, linesUpTo: 0 };
 export const getFiveMarketsJobStatus = () => ({ ...state });
 
 async function ask<T>(sc: any, name: string, unknown: T): Promise<T> {
@@ -30,6 +32,8 @@ export async function runFiveMarketsJob(sc: any = getServiceClient(boundedServic
     const childSafety = await part(() => ask(sc, 'child_safety_overdue', 0), 0), ended = await part(() => ask(sc, 'safety_forget', 0), 0), numbers = await part(() => ask<Record<string, number>>(sc, 'safety_review_numbers', {}), {});
     let retention: Done | null = null;
     if (now - state.retentionAt >= DAY) { retention = await part<Done | null>(() => runRetention(sc, new Date(now)), null); if (retention) state.retentionAt = now; if (retention && retention.failed + retention.unreadable.length > 0) failed.push(new Error('retention is not finished')); }
+    // From a little earlier than the last line on, and after a start of the server a day back: the same line twice does no harm.
+    const lines = await part(() => restoreLines(sc, new Date(state.linesUpTo ? state.linesUpTo - 5 * 60_000 : now - DAY)), null); if (lines) { for (const line of lines) logger.info({ restoreLine: line }, 'five countries: keep this line as long as any backup lives'); state.linesUpTo = now; }
     const late = { childSafety, objections: numbers.reviews_overdue ?? 0, matches: numbers.matches_overdue ?? 0 }; state.last = { ended, late, retention };
     if (late.childSafety > 0) logger.error({ late }, 'child safety: a duty is late. A trained person has to act now'); else if (late.objections + late.matches > 0) logger.warn({ late }, 'five countries: somebody waits for an answer longer than promised');
     if (failed.length > 0) throw failed[0];

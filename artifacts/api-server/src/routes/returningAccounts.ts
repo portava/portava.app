@@ -2,9 +2,10 @@
  *
  *   GET  /admin/returning-accounts?state=open|decided&page=1
  *   POST /admin/returning-accounts/:id/decide      { decision: 'not_them' | 'no_action', reason }
+ *   POST /admin/returning-accounts/:id/ask         asks the person before anybody decides
  *   GET  /admin/safety-cases?state=proposed|active|ended&page=1
  *   POST /admin/safety-cases                       makes a case from a ban that is in force, one by one
- *   POST /admin/safety-cases/:ref/confirm          by a second person, and again at the latest after six months
+ *   POST /admin/safety-cases/:ref/confirm          { note } by a second person, and again at the latest after six months
  *   POST /admin/safety-cases/:ref/end              { why: 'overturned' | 'mistaken_identity' }
  *
  * A match changes nothing for the person. If it needs a restriction, that is POST /admin/safety-restrictions with the match
@@ -18,7 +19,7 @@ import { MARKETS } from '../lib/markets/markets.js';
 import { parseListPage } from '../lib/moderationCounts.js';
 import { requireAdmin } from '../lib/requireAdmin.js';
 import { banReturnKey, banReturnState } from '../services/moderation/returningAccounts.js';
-import { said, type Refusal } from '../services/moderation/safetyRestrictions.js';
+import { askAboutMatch, said, type Refusal } from '../services/moderation/safetyRestrictions.js';
 
 const router = Router();
 export function refuse(res: Response, { why, message }: { why: Refusal; message: string }): void {
@@ -27,7 +28,7 @@ export function refuse(res: Response, { why, message }: { why: Refusal; message:
   else sendError(res, 'conflict', message);
 }
 const OFF = { why: 'off' as const, message: 'This is switched off until everything is confirmed for all five countries.' };
-const MATCH = 'id, user_id, case_ref, matched_on, review_priority, state, look_due_at, expires_at, decided_at, created_at';
+const MATCH = 'id, user_id, case_ref, matched_on, review_priority, state, look_due_at, expires_at, decided_at, created_at, asked_at, explanation, explained_at';
 
 router.get('/admin/returning-accounts', asyncHandler(async (req, res) => {
   const admin = await requireAdmin(req, res);
@@ -67,6 +68,15 @@ router.post('/admin/returning-accounts/:id/decide', asyncHandler(async (req, res
   res.json({ ok: true, state: parsed.data.decision });
 }));
 
+router.post('/admin/returning-accounts/:id/ask', asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const id = z.string().uuid().safeParse(req.params.id); if (!id.success) { sendError(res, 'invalid_payload', 'id'); return; }
+  if (await banReturnState(admin.sc) !== 'on') { refuse(res, OFF); return; }
+  const done = await askAboutMatch(admin.sc, id.data, admin.userId); if (!done.ok) { refuse(res, done); return; }
+  res.json({ ok: true });
+}));
+
 // ── Cases ───────────────────────────────────────────────────────────────────
 router.get('/admin/safety-cases', asyncHandler(async (req, res) => {
   const admin = await requireAdmin(req, res);
@@ -75,11 +85,11 @@ router.get('/admin/safety-cases', asyncHandler(async (req, res) => {
   if (!state.success) { sendError(res, 'invalid_payload', 'state is proposed, active or ended'); return; }
   if (await banReturnState(admin.sc) !== 'on') { res.json({ enabled: false, cases: [], page: 1, more: false }); return; }
   const { page, limit } = parseListPage(req.query, 50, 100);
-  const { data, error } = await admin.sc.from('safety_cases').select('case_ref, subject_user_id, market, offence, severity, finding, authority, evidence_ref, appeal_status, decided_at, expires_at, review_due_at, proposed_by, state, ended_why')
+  const { data, error } = await admin.sc.from('safety_cases').select('case_ref, subject_user_id, market, offence, severity, finding, authority, evidence_ref, appeal_status, decided_at, expires_at, review_due_at, reviews, proposed_by, state, ended_why')
     .eq('state', state.data).order('expires_at', { ascending: true }).order('case_ref', { ascending: true }).range((page - 1) * limit, page * limit);
   if (error) { sendError(res, 'db_error', error.message); return; }
   void logAdminAccess(admin.sc, admin.userId, 'profile', 'list', 'view', accessReason(req));
-  res.json({ enabled: true, page, more: (data as any[]).length > limit, cases: (data as any[]).slice(0, limit).map(({ proposed_by, ...each }) => ({ ...each, proposed_by_me: proposed_by === admin.userId })) });
+  res.json({ enabled: true, page, more: (data as any[]).length > limit, cases: (data as any[]).slice(0, limit).map(({ proposed_by, reviews, ...each }) => ({ ...each, reviews: (reviews as any[]).map(({ at, note }) => ({ at, note })), proposed_by_me: proposed_by === admin.userId })) });
 }));
 const caseSchema = z.object({ userId: z.string().uuid(), market: z.enum(MARKETS), offence: z.string().max(40), finding: z.string().trim().min(20).max(2000), authority: z.string().trim().min(5).max(500),
   evidenceRef: z.string().trim().min(3).max(300), noticeGivenAt: z.string().datetime({ offset: true }), days: z.number().int().min(1).max(730).optional() });
@@ -98,7 +108,8 @@ router.post('/admin/safety-cases/:ref/confirm', asyncHandler(async (req, res) =>
   const admin = await requireAdmin(req, res);
   if (!admin) return;
   if (await banReturnState(admin.sc) !== 'on') { refuse(res, OFF); return; }
-  const { data, error } = await admin.sc.rpc('safety_case_confirm', { p_case: String(req.params.ref), p_by: admin.userId });
+  const note = z.string().trim().min(20).max(1000).safeParse(req.body?.note); if (!note.success) { sendError(res, 'invalid_payload', 'Say what you looked at, in at least 20 letters.'); return; }
+  const { data, error } = await admin.sc.rpc('safety_case_confirm', { p_case: String(req.params.ref), p_by: admin.userId, p_note: note.data });
   if (error) { refuse(res, said(error)); return; }
   if (data !== true) { sendError(res, 'conflict', 'This case is over, or there is none.'); return; }
   res.json({ ok: true });

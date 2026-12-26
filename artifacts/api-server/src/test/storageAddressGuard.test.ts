@@ -41,7 +41,7 @@ before(async () => {
     const [, action = "", rest = ""] = /^\/storage\/v1\/object\/((?:upload\/sign|sign|info|list)\/)?([^?]*)/.exec(req.url ?? "") ?? [];
     let file = rest; try { file = decodeURIComponent(rest); } catch { /* stays as sent */ }
     let body: any = null; try { body = JSON.parse(text); } catch { /* not JSON */ }
-    if (req.url === "/rest/v1/rpc/child_safety_paths_held") { res.writeHead(200, { "content-type": "application/json" }); res.end("false"); return; } // asked before a file is removed or replaced (heldFilesGuard.test.ts)
+    if (req.url === "/rest/v1/rpc/child_safety_closed_files") { res.writeHead(200, { "content-type": "application/json" }); res.end("[]"); return; } if (req.url === "/rest/v1/rpc/child_safety_paths_held") { res.writeHead(200, { "content-type": "application/json" }); res.end("false"); return; } // asked before a file is removed or replaced (heldFilesGuard.test.ts)
     sent.push({ method: req.method!, action, file, body });
     const path = file.slice(file.indexOf("/") + 1);
     const answer = (value: unknown, status = 200) => { res.writeHead(status, { "content-type": "application/json" }); res.end(req.method === "HEAD" ? undefined : JSON.stringify(value)); };

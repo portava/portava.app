@@ -67,7 +67,7 @@ describe('how long a record stays', () => {
       ['any', 'alert_excerpt', { closed: '2026-01-01' }, {}, '2026-01-31'], ['any', 'alert_decision', { closed: '2026-01-01' }, {}, '2026-06-30'],
     ];
     for (const [market, record, days, condition, expected] of cases) assert.equal(until(market, record, days, condition), expected, `${market} ${record} ${JSON.stringify(days)} ${JSON.stringify(condition)}`);
-    assert.deepEqual([...new Set(cases.map(([, record]) => record))].sort(), [...RECORD_KINDS].sort(), 'every kind has a case'); assert.ok(until('TH', 'traffic_data', { created: '2026-01-01' }, { orderedMonths: 99 }) <= '2028-04-01', 'never more than two years and the 90 days');
+    assert.deepEqual([...new Set(cases.map(([, record]) => record))].sort(), [...RECORD_KINDS].sort(), 'every kind has a case'); assert.deepEqual([6, 24, 99, 1].map(orderedMonths => until('TH', 'traffic_data', { created: '2026-01-01' }, { orderedMonths })), ['2026-07-01', '2028-01-01', '2028-01-01', '2026-04-01'], 'the longer of the two, and never more than two years');
   });
   it('is the longest of all rules that were assigned, and no answer as long as one thing is missing', () => {
     const days = { fiscal_year_end: at('2026-12-31T00:00:00Z'), return_due: at('2027-02-28T00:00:00Z') }, both = keepUntil([{ market: 'US', record: 'company_return' }, { market: 'VN', record: 'accounting_voucher' }, { market: 'JP', record: 'tax_books' }], days); assert.equal(both.until && day(both.until), '2036-12-31'); assert.equal(both.until && both.rules.length, 3);

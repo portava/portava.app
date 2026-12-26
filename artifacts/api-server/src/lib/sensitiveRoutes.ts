@@ -344,6 +344,51 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
   ],
   // The account, its keys, and who can see or reach somebody.
   account: [
+    // childSafety.ts
+    "GET /admin/child-safety",
+    "POST /admin/child-safety",
+    "GET /admin/child-safety/:id",
+    "POST /admin/child-safety/:id",
+    "POST /admin/child-safety/:id/preserve",
+    // guideEligibility.ts
+    "POST /admin/guide-eligibility",
+    "GET /admin/guide-eligibility/:userId",
+    // privacyRequests.ts
+    "GET /admin/legal-holds",
+    "POST /admin/legal-holds",
+    "POST /admin/legal-holds/:id",
+    "POST /admin/legal-holds/:id/read",
+    "GET /admin/market-readiness",
+    "GET /admin/privacy-requests",
+    "POST /admin/privacy-requests/:id",
+    "GET /admin/retention-plan",
+    "GET /me/privacy-requests",
+    "POST /me/privacy-requests",
+    // returningAccounts.ts
+    "GET /admin/returning-accounts",
+    "POST /admin/returning-accounts/:id/ask",
+    "POST /admin/returning-accounts/:id/decide",
+    "GET /admin/safety-cases",
+    "POST /admin/safety-cases",
+    "POST /admin/safety-cases/:ref/confirm",
+    "POST /admin/safety-cases/:ref/end",
+    // safetyReview.ts
+    "POST /admin/account-ending-notices",
+    "POST /admin/account-ending-notices/withdraw",
+    "POST /admin/safety-restrictions",
+    "POST /admin/safety-restrictions/:id/extend",
+    "GET /admin/safety-reviews",
+    "POST /admin/safety-reviews/:id/decide",
+    "POST /admin/safety-reviews/:id/delay",
+    "POST /admin/safety-reviews/:id/look",
+    "GET /me/safety-restrictions",
+    "POST /me/safety-restrictions/explain",
+    "POST /me/safety-restrictions/object",
+    // sellerTax.ts
+    "POST /admin/seller-tax/:userId/read",
+    "POST /admin/seller-tax/:userId/step",
+    "GET /me/seller-tax",
+    "POST /me/seller-tax",
     "PATCH /appeals/:id",
     "POST /appeals/:id/restoration/retry",
     "POST /events/:id/cohosts",
@@ -502,9 +547,6 @@ export const SENSITIVE_ROUTES: Readonly<Record<SensitiveCategory, readonly strin
     "POST /rent-a-buddy/me/profile/submit",
     // restrict.ts
     "POST /users/:userId/restrict",
-    // returningAccounts.ts
-    "GET /admin/returning-accounts",
-    "POST /admin/returning-accounts/:id/decide",
     // reviews.ts
     "PATCH /reviews/:id",
     // sharedMoments.ts

@@ -1,7 +1,8 @@
 /** Somebody who was banned and signed up again: what a ban can be for, and what the team answers about a match.
  *   GET  /api/admin/returning-accounts?state=open|decided&page=1
  *   POST /api/admin/returning-accounts/:id/decide  { decision, reason }
- *   GET  /api/admin/safety-cases?state=proposed    POST /api/admin/safety-cases/:ref/confirm
+ *   POST /api/admin/returning-accounts/:id/ask      asks the person before anybody decides
+ *   GET, POST /api/admin/safety-cases               POST /api/admin/safety-cases/:ref/confirm, /end
  * A match changes nothing for the person. A restriction is a decision of its own (fiveMarkets.ts). */
 import { z } from 'zod';
 import { adminGet, adminPost, type AdminApiResult, type AdminRequestOptions } from './adminApi.ts';
@@ -17,7 +18,7 @@ export const offenceLabel = (value: string): string => BAN_OFFENCES.find(offence
 const ruling = z.object({ case_ref: z.string(), offence: z.string(), finding: z.string().nullable(), authority: z.string().nullable(), evidence_ref: z.string().nullable(), decided_at: z.string(), appeal_status: z.string(), expires_at: z.string() });
 const row = z.object({
   id: z.string().uuid(), user_id: z.string().uuid(), case_ref: z.string(), matched_on: z.enum(['email', 'phone']), review_priority: z.enum(['standard', 'raised', 'urgent']), state: z.enum(['review', 'not_them', 'no_action', 'restricted']),
-  look_due_at: z.string(), expires_at: z.string(), decided_at: z.string().nullable(), created_at: z.string(), overdue: z.boolean(), handle: z.string().nullable(), display_name: z.string().nullable(), case: ruling.nullable(),
+  look_due_at: z.string(), expires_at: z.string(), decided_at: z.string().nullable(), created_at: z.string(), overdue: z.boolean(), handle: z.string().nullable(), display_name: z.string().nullable(), asked_at: z.string().nullable(), explanation: z.string().nullable(), explained_at: z.string().nullable(), case: ruling.nullable(),
 });
 const page = z.object({ enabled: z.boolean(), ready: z.boolean(), accounts: z.array(row), page: z.number(), more: z.boolean() });
 export type ReturningAccount = z.infer<typeof row>;
@@ -36,3 +37,18 @@ export async function decideReturningAccount(id: string, decision: ReturningDeci
   if (!result.ok) return result;
   return result.data?.ok === true && result.data.state === decision ? { ok: true, data: true } : { ok: false, uncertain: true, error: 'The decision could not be confirmed. Refresh the list before you try again.' };
 }
+export async function askReturningAccount(id: string, session: Session): Promise<AdminApiResult<true>> { return clear(await adminPost<{ ok?: unknown }>(`/api/admin/returning-accounts/${encodeURIComponent(id)}/ask`, {}, { session })); }
+
+// ── Cases: which bans may be matched at all ─────────────────────────────────
+const safetyCase = z.object({ case_ref: z.string(), subject_user_id: z.string().nullable(), market: z.string(), offence: z.string(), finding: z.string().nullable(), authority: z.string().nullable(), evidence_ref: z.string().nullable(), decided_at: z.string(), expires_at: z.string(), review_due_at: z.string().nullable(), state: z.enum(['proposed', 'active', 'ended']), proposed_by_me: z.boolean(), reviews: z.array(z.object({ at: z.string(), note: z.string() })) });
+export type SafetyCase = z.infer<typeof safetyCase>;
+const casePage = z.object({ enabled: z.boolean(), cases: z.array(safetyCase), more: z.boolean() });
+export async function listSafetyCases(state: 'proposed' | 'active', session: Session): Promise<AdminApiResult<z.infer<typeof casePage>>> {
+  const result = await adminGet<unknown>(`/api/admin/safety-cases?state=${state}`, { session }); if (!result.ok) return result;
+  const parsed = casePage.safeParse(result.data); return parsed.success ? { ok: true, data: parsed.data } : { ok: false, error: 'The list could not be read.' };
+}
+export interface NewCase { userId: string; market: string; offence: string; finding: string; authority: string; evidenceRef: string; noticeGivenAt: string }
+const clear = (result: AdminApiResult<{ ok?: unknown; caseRef?: unknown }>): AdminApiResult<true> => (!result.ok ? result : result.data?.ok === true || typeof result.data?.caseRef === 'string' ? { ok: true, data: true } : { ok: false, uncertain: true, error: 'It could not be confirmed. Refresh the list before you try again.' });
+export const proposeSafetyCase = async (body: NewCase, session: Session): Promise<AdminApiResult<true>> => clear(await adminPost('/api/admin/safety-cases', body, { session }));
+export const confirmSafetyCase = async (ref: string, note: string, session: Session): Promise<AdminApiResult<true>> => clear(await adminPost(`/api/admin/safety-cases/${encodeURIComponent(ref)}/confirm`, { note }, { session }));
+export const endSafetyCase = async (ref: string, why: 'overturned' | 'mistaken_identity', session: Session): Promise<AdminApiResult<true>> => clear(await adminPost(`/api/admin/safety-cases/${encodeURIComponent(ref)}/end`, { why }, { session }));

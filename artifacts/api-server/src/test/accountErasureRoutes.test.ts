@@ -36,7 +36,7 @@ const NOBODY_SIGNED_IN: ReadonlyArray<readonly [why: string, routes: readonly st
   ["another service with a key of its own; the sensing key goes with the account", [
     "POST /layover/events", "POST /route-plans/:planId/trail-quotes", "POST /route-plans/:planId/quotes", "POST /route-plans/:planId/event-menu-fares",
     "POST /v1/sensing/contributions", "POST /v1/sensing/revoke", "POST /v1/sensing/session"]],
-  ["nobody is signed in yet, or any more", ["POST /auth/lookup-username", "POST /auth/signup", "POST /crash-report", "POST /devices/:id/unregister", "DELETE /media/file/session"]],
+  ["nobody is signed in yet, or any more", ["POST /safety-review", "POST /safety-review/status", "POST /auth/lookup-username", "POST /auth/signup", "POST /crash-report", "POST /devices/:id/unregister", "DELETE /media/file/session"]],
   ["it only reads, whoever asks", ["POST /stamps/catalog/batch"]],
   ["it does nothing yet and says so", ["POST /rent-a-buddy/bookings/:bookingId/pay-deposit", "POST /rent-a-buddy/bookings/:bookingId/pay-full", "POST /rent-a-buddy/bookings/:bookingId/reschedule"]],
 ];

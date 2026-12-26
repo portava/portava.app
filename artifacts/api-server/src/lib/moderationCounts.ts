@@ -272,3 +272,6 @@ export function parseVocabularyFilter(
  */
 export const PLACE_IMAGE_REPORT_STATUSES = ["pending", "reviewed_accepted", "reviewed_rejected"] as const;
 export const PLACE_IMAGE_REPORT_STATUS_FILTERS: readonly string[] = [...PLACE_IMAGE_REPORT_STATUSES, "all"];
+
+/** Closed because nothing was found. Its words may go earlier than those of a report that was acted on (services/retention). */
+export const DISMISSED_REPORT_STATUSES: readonly LegacyReportStatus[] = ["dismissed"];

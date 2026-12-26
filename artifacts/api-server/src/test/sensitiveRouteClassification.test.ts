@@ -143,6 +143,7 @@ const ASKS_ITSELF: readonly string[] = [
 ];
 
 const ORDINARY: ReadonlyArray<readonly [reason: string, routes: readonly string[]]> = [
+  ["Nobody signs in here: somebody who was signed out has to be able to object. The case number and its code are the proof", ["POST /safety-review", "POST /safety-review/status"]],
   ["Admin work outside the four groups: catalogue, settings, queues, analytics", [
     "GET /admin/circle/reports",
     "GET /admin/compass/safety-filters",

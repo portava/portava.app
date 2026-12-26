@@ -9,7 +9,11 @@ import { toCountryCode } from '../../lib/countryCodes.js';
 import { isMarket, MARKET, type Market } from '../../lib/markets/markets.js';
 import { marketFeatureState } from './activation.js';
 
-export const marketLaunched = async (sc: any, country: unknown): Promise<boolean> => !isMarket(country) || await marketFeatureState(sc, 'payments') === 'on';
+/** `country` can be what a Buddy typed about themselves: "th", " Th" and "Thailand" are Thailand. Text that nobody can read is a no. */
+export async function marketLaunched(sc: any, country: unknown): Promise<boolean> {
+  const code = toCountryCode(typeof country === 'string' ? country : null); if (code === null) return false;
+  return !isMarket(code) || await marketFeatureState(sc, 'payments') === 'on';
+}
 /** `country`: where the Buddy works, as their Buddy page says it. */
 export async function guideMayWork(sc: any, userId: string, country?: string | null): Promise<boolean> {
   try {

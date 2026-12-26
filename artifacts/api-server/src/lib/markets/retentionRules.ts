@@ -20,6 +20,7 @@ export interface RetentionRule {
   readonly id: string; readonly market: Market | 'any'; readonly record: RecordKind;
   /** The later of these begins the period. All that are named have to be known, except after `or`. */
   readonly from: readonly StartEvent[]; readonly or?: true;
+  /** The longer of the two counts: 90 days, or the months of an order. */
   readonly months: (condition: Condition) => number; readonly days?: number;
   /** The period begins on the day after. */
   readonly dayAfter?: true;
@@ -57,7 +58,7 @@ export type KeepAnswer = { until: Date; rules: string[] } | { until: null; missi
 const added = (start: Date, count: number, days: number): Date => {
   const day = start.getUTCDate(), at = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + count, 1, start.getUTCHours(), start.getUTCMinutes(), start.getUTCSeconds()));
   at.setUTCDate(Math.min(day, new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 0)).getUTCDate())); // 29 February ends on the 28th, 31 August on the last day
-  return new Date(at.getTime() + days * 86_400_000);
+  return new Date(Math.max(at.getTime(), start.getTime() + days * 86_400_000));
 };
 /** The last day on which any rule still wants the record. `assigned`: which country and kind it was assigned to, and there can be
  * several. Without one, with an unknown one, or without the day on which a period begins, there is no answer. */

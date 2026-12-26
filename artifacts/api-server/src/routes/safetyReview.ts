@@ -11,9 +11,15 @@
  *   POST /admin/safety-reviews/:id/delay            a new date, agreed to by somebody else
  *   POST /admin/safety-reviews/:id/decide           by somebody else than who imposed it
  *   POST /admin/account-ending-notices              before an account ends for good
+ *   POST /admin/account-ending-notices/withdraw     takes it back
+ *   GET  /me/safety-restrictions                    one's own, with the words of the notice
+ *   POST /me/safety-restrictions/object             { id, statement }        without the code
+ *   POST /me/safety-restrictions/explain            { id, statement }        answers a question about a match
+ *
+ * THE THREE UNDER /me are open to a held account as well (lib/restrictedAccountAccess.ts).
  *
  * THE FIRST TWO NEED NO SIGN-IN: somebody who cannot sign in must be able to object and to report danger. They answer the same
- * way whether an account exists or not, and for one case number only ten times an hour. While this is switched off a request without a case number
+ * way whether an account exists or not, and for one case number and one address only ten times an hour. While this is switched off a request without a case number
  * is refused. An objection to a restriction that exists is always taken. */
 import { Router, type Request } from 'express';
 import { z } from 'zod';
@@ -26,30 +32,35 @@ import { parseListPage } from '../lib/moderationCounts.js';
 import { clientAddressKey, isPublicAddress } from '../lib/clientIp.js';
 import { checkRateLimit, sweepRateLimitBuckets } from '../lib/rateLimit.js';
 import { requireAdmin } from '../lib/requireAdmin.js';
+import { requireUser } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { marketFeatureState } from '../services/markets/activation.js';
-import { askWithoutCase, decideReview, extendRestriction, imposeRestriction, objectTo, RESTRICTED_FEATURES, said, statusOf } from '../services/moderation/safetyRestrictions.js';
+import { askWithoutCase, decideReview, delayReview, explainMatch, extendRestriction, giveEndingNotice, imposeRestriction, mineOf, objectTo, objectToMine, RESTRICTED_FEATURES, statusOf, withdrawEndingNotice } from '../services/moderation/safetyRestrictions.js';
 import type { RestrictedFeature } from '../lib/markets/notices.js';
 import { refuse } from './returningAccounts.js';
 
 const router = Router(), HOUR = 3_600_000;
-export const CASE_HOURLY = 10, OPEN_HOURLY = 30;
+export const CASE_HOURLY = 10, CASE_HOURLY_ALL = 200, OPEN_HOURLY = 30;
 const uuid = z.string().uuid(), statement = z.string().trim().min(10).max(3000);
 const ours = z.object({ caseNumber: z.string().trim().min(5).max(40), code: z.string().trim().min(5).max(40) });
 const askSchema = z.union([ours.extend({ statement }).strict(), z.object({ kind: z.enum(['contact', 'danger']), contact: z.string().trim().min(5).max(200), statement, market: z.enum(MARKETS).optional() }).strict()]);
 let sweptAt = 0;
-/** Tries for one case number count together, wherever they come from: that stops somebody who guesses the code, and nobody else.
+/** Tries for one case number count for the address they come from, ten an hour, and for all addresses together, 200. So somebody
+ * else who tries codes does not shut out the person. A code has 58 bits, and 200 tries an hour find none.
  * Requests without a case number count for the address they come from. Behind a proxy that hides it nobody is counted, because
  * then one budget would shut out everybody (lib/publicRateLimit.ts). */
-function often(req: Request, res: any, what: 'case' | 'open', key: string | null, budget: number): boolean {
+function often(res: any, what: 'case' | 'all' | 'open', key: string | null, budget: number): boolean {
   const now = Date.now(), id = `safety-review-${what}`;
-  if (now - sweptAt > HOUR / 6) { sweptAt = now; for (const each of ['case', 'open']) sweepRateLimitBuckets(`safety-review-${each}`, HOUR, now); }
+  if (now - sweptAt > HOUR / 6) { sweptAt = now; for (const each of ['case', 'all', 'open']) sweepRateLimitBuckets(`safety-review-${each}`, HOUR, now); }
   const limit = key ? checkRateLimit(id, key, budget, HOUR) : { allowed: true, retryAfterMs: 0 };
   if (limit.allowed) return false;
   res.setHeader('Retry-After', String(Math.ceil(limit.retryAfterMs / 1000))); sendError(res, 'rate_limited', 'Too many tries. Please wait. If somebody is in danger now, call the emergency services.'); return true;
 }
-const caseKey = (caseNumber: string) => caseNumber.trim().toUpperCase();
 const addressKey = (req: Request) => (req.ip && isPublicAddress(req.ip) ? clientAddressKey(req.ip) : null);
+function triedOften(req: Request, res: any, caseNumber: string): boolean {
+  const number = caseNumber.trim().toUpperCase(), from = addressKey(req);
+  return (from !== null && often(res, 'case', `${number} ${from}`, CASE_HOURLY)) || often(res, 'all', number, CASE_HOURLY_ALL);
+}
 function client(res: any): any {
   const sc = getServiceClient();
   if (!sc) sendError(res, 'server_not_configured', 'Service client not ready'); return sc;
@@ -58,7 +69,7 @@ function client(res: any): any {
 router.post('/safety-review', asyncHandler(async (req, res) => {
   const parsed = askSchema.safeParse(req.body);
   if (!parsed.success) { sendError(res, 'invalid_payload', 'Send the case number, the code and what you want to say, or how we can reach you.'); return; }
-  if ('caseNumber' in parsed.data ? often(req, res, 'case', caseKey(parsed.data.caseNumber), CASE_HOURLY) : often(req, res, 'open', addressKey(req), OPEN_HOURLY)) return;
+  if ('caseNumber' in parsed.data ? triedOften(req, res, parsed.data.caseNumber) : often(res, 'open', addressKey(req), OPEN_HOURLY)) return;
   const sc = client(res); if (!sc) return;
   res.setHeader('Cache-Control', 'no-store');
   if ('caseNumber' in parsed.data) {
@@ -76,7 +87,7 @@ router.post('/safety-review', asyncHandler(async (req, res) => {
 }));
 router.post('/safety-review/status', asyncHandler(async (req, res) => {
   const parsed = ours.safeParse(req.body); if (!parsed.success) { sendError(res, 'invalid_payload', 'Send the case number and the code.'); return; }
-  if (often(req, res, 'case', caseKey(parsed.data.caseNumber), CASE_HOURLY)) return;
+  if (triedOften(req, res, parsed.data.caseNumber)) return;
   const sc = client(res); if (!sc) return;
   res.setHeader('Cache-Control', 'no-store');
   const found = await statusOf(sc, parsed.data.caseNumber, parsed.data.code);
@@ -85,9 +96,30 @@ router.post('/safety-review/status', asyncHandler(async (req, res) => {
   sendError(res, 'not_found', 'The case number and the code do not fit together.');
 }));
 
+// ── One's own, signed in ────────────────────────────────────────────────────
+router.get("/me/safety-restrictions", asyncHandler(async (req, res) => {
+  const auth = await requireUser(req, res); if (!auth) return; const sc = client(res); if (!sc) return;
+  res.setHeader('Cache-Control', 'no-store');
+  const mine = await mineOf(sc, auth.user.id); if (mine.failed) { sendError(res, 'db_error', 'It could not be read. Try again.', { exposeDetail: true }); return; }
+  res.json({ restrictions: mine.restrictions, questions: mine.questions });
+}));
+const mineSchema = z.object({ id: uuid, statement });
+router.post("/me/safety-restrictions/object", asyncHandler(async (req, res) => {
+  const auth = await requireUser(req, res); if (!auth) return; const parsed = mineSchema.safeParse(req.body);
+  if (!parsed.success) { sendError(res, 'invalid_payload', 'Say what is wrong, in at least 10 letters.'); return; }
+  const sc = client(res); if (!sc) return; const done = await objectToMine(sc, auth.user.id, parsed.data.id, parsed.data.statement);
+  if (!done.ok) { refuse(res, done); return; } res.status(201).json({ received: true, ...done.value });
+}));
+router.post("/me/safety-restrictions/explain", asyncHandler(async (req, res) => {
+  const auth = await requireUser(req, res); if (!auth) return; const parsed = mineSchema.safeParse(req.body);
+  if (!parsed.success) { sendError(res, 'invalid_payload', 'Say what we should know, in at least 10 letters.'); return; }
+  const sc = client(res); if (!sc) return; const done = await explainMatch(sc, auth.user.id, parsed.data.id, parsed.data.statement);
+  if (!done.ok) { refuse(res, done); return; } res.json({ ok: true });
+}));
+
 // ── The team ────────────────────────────────────────────────────────────────
 const imposeSchema = z.object({ userId: uuid, matchId: uuid.optional(), features: z.array(z.enum(RESTRICTED_FEATURES as [RestrictedFeature, ...RestrictedFeature[]])).min(1), hours: z.number().int().min(1).max(336), reasons: z.string().trim().min(20).max(2000), facts: z.string().trim().min(20).max(2000),
-  urgent: z.boolean().default(false), corroboration: z.string().trim().max(2000).optional(), earlierRulingRead: z.boolean().optional(), personHeard: z.boolean().optional() });
+  urgent: z.boolean().default(false), corroboration: z.string().trim().max(2000).optional(), earlierRulingRead: z.boolean().optional() });
 router.post('/admin/safety-restrictions', asyncHandler(async (req, res) => {
   const admin = await requireAdmin(req, res); if (!admin) return;
   const parsed = imposeSchema.safeParse(req.body);
@@ -134,30 +166,29 @@ router.post('/admin/safety-reviews/:id/delay', asyncHandler(async (req, res) => 
   const admin = await requireAdmin(req, res); if (!admin) return;
   const id = uuid.safeParse(req.params.id), parsed = z.object({ until: z.string().datetime({ offset: true }), reason: z.string().trim().min(20).max(1000) }).safeParse(req.body);
   if (!id.success || !parsed.success) { sendError(res, 'invalid_payload', 'Say until when and why, in at least 20 letters.'); return; }
-  const { data, error } = await admin.sc.rpc('safety_review_delay', { p_review: id.data, p_by: admin.userId, p_until: parsed.data.until, p_reason: parsed.data.reason });
-  if (error) { refuse(res, said(error)); return; }
-  if (data !== true) { sendError(res, 'conflict', 'This is answered already.'); return; }
+  const done = await delayReview(admin.sc, { id: id.data, by: admin.userId, ...parsed.data }); if (!done.ok) { refuse(res, done); return; }
   res.json({ ok: true });
 }));
 router.post('/admin/safety-reviews/:id/decide', asyncHandler(async (req, res) => {
   const admin = await requireAdmin(req, res); if (!admin) return;
-  const id = uuid.safeParse(req.params.id), parsed = z.object({ outcome: z.enum(['lifted', 'changed', 'kept', 'answered']), reasons: z.string().trim().min(20).max(3000), mistaken: z.boolean().default(false) }).safeParse(req.body);
+  const id = uuid.safeParse(req.params.id), parsed = z.object({ outcome: z.enum(['lifted', 'kept', 'answered']), reasons: z.string().trim().min(20).max(3000), mistaken: z.boolean().default(false) }).safeParse(req.body);
   if (!id.success || !parsed.success) { sendError(res, 'invalid_payload', 'Pick an outcome and give the reasons, in at least 20 letters.'); return; }
   const done = await decideReview(admin.sc, { id: id.data, by: admin.userId, ...parsed.data });
   if (!done.ok) { refuse(res, done); return; }
   res.json({ ok: true });
 }));
-const endingSchema = z.object({ userId: uuid, market: z.enum(MARKETS), reasons: z.string().trim().min(20).max(2000), days: z.number().int().min(0).max(90), exception: z.string().trim().min(20).max(1000).optional() });
+const endingSchema = z.object({ userId: uuid, reasons: z.string().trim().min(20).max(2000), days: z.number().int().min(0).max(90), exception: z.string().trim().min(20).max(1000).optional() });
 router.post('/admin/account-ending-notices', asyncHandler(async (req, res) => {
   const admin = await requireAdmin(req, res); if (!admin) return;
   const parsed = endingSchema.safeParse(req.body); if (!parsed.success) { sendError(res, 'invalid_payload', parsed.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; ')); return; }
-  if (await marketFeatureState(admin.sc, 'safety_review') !== 'on') { refuse(res, { why: 'off', message: 'This is switched off until everything is confirmed for all five countries.' }); return; }
-  const { userId, market, reasons, days, exception } = parsed.data, now = Date.now();
-  if (userId === admin.userId) { sendError(res, 'conflict', 'You cannot decide this about your own account.'); return; }
-  const effective = new Date(now + days * 24 * HOUR + 60_000).toISOString();
-  const { data, error } = await admin.sc.rpc('account_ending_notice_give', { p_user: userId, p_market: market, p_reasons: reasons, p_effective_at: effective, p_exception: exception ?? null, p_by: admin.userId });
-  if (error) { refuse(res, said(error)); return; }
-  res.status(201).json({ effectiveAt: data });
+  const done = await giveEndingNotice(admin.sc, { ...parsed.data, by: admin.userId }); if (!done.ok) { refuse(res, done); return; }
+  res.status(201).json(done.value);
+}));
+router.post('/admin/account-ending-notices/withdraw', asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res); if (!admin) return;
+  const who = uuid.safeParse(req.body?.userId); if (!who.success) { sendError(res, 'invalid_payload', 'userId'); return; }
+  const done = await withdrawEndingNotice(admin.sc, who.data, admin.userId); if (!done.ok) { refuse(res, done); return; }
+  res.json({ ok: true });
 }));
 
 export default router;

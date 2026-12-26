@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Linking, Text, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { SettingsScreen, SettingsSection, SettingsRow } from '../../src/components/settings/SettingsUI';
@@ -6,6 +6,9 @@ import { accountAppealContact } from '../../src/lib/accountAppealContact';
 import { ANONYMOUS_VIEWER, currentDiscoveryScope } from '../../src/services/discoveryViewerScope.ts';
 import { useSession } from '../../src/context/SessionContext'; import { mayLogOut } from '../../src/features/trips/crew/ownShares.ts';
 import { requestPushRegistration } from '../../src/services/pushTokenService';
+import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
+import { mySafety } from '../../src/services/fiveMarkets.ts';
+import { captureMessagingOwnerRequest } from '../../src/services/messagingOwnerRequest.ts';
 
 /** Public route: a GoTrue-locked account must not need a working login to find help. */
 export default function AccountAccessScreen() {
@@ -13,6 +16,13 @@ export default function AccountAccessScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const contact = accountAppealContact();
+  // Shown while reviews are switched on, and also after a stop to somebody who has a restriction or a question open.
+  const { isEnabled } = useFeatureFlags(), [mine, setMine] = useState(false);
+  useEffect(() => {
+    let current = true; const owner = isAuthed ? captureMessagingOwnerRequest() : null; if (!owner) { setMine(false); return; }
+    void mySafety({ owner, isCurrent: () => current }).then(result => { if (current && result.ok) setMine(result.data.restrictions.length + result.data.questions.length > 0); });
+    return () => { current = false; };
+  }, [isAuthed]);
   async function openContact() {
     if (!contact || busy) return;
     setBusy(true); setError(null);
@@ -39,7 +49,7 @@ export default function AccountAccessScreen() {
       {contact ? <SettingsRow title={busy ? 'Opening…' : 'Request an account review'} onPress={() => { void openContact(); }} disabled={busy} />
         : <Text accessibilityRole="alert" style={styles.body}>An external account-review contact is not available here yet. If you received a moderation notice, use the contact or appeal instructions in that notice.</Text>}
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-      <SettingsRow title="Request review with a case number" subtitle="The number and the code are in the notice you received" onPress={() => router.push('/safety-review')} />
+      {mine || isEnabled('safety_review_enabled') ? <SettingsRow title={mine ? 'What is restricted, and why' : 'Request review with a case number'} subtitle={mine ? 'Read the reasons and object' : 'The number and the code are in the notice you received'} onPress={() => router.push('/safety-review')} /> : null}
       {isAuthed ? <>
         <SettingsRow title="In-app restrictions & appeals" onPress={() => router.push('/appeals')} />
         <SettingsRow title={busy ? 'Please wait…' : 'Sign out of this device'} onPress={() => { void signOut(); }} disabled={busy} />

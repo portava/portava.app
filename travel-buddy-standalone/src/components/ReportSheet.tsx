@@ -29,8 +29,7 @@ import { useBlockedIds } from '../context/BlockedIdsContext.tsx';
 import { useMediaComposer } from '../hooks/useMediaComposer.ts';
 import { MediaPickerButton } from './ui/MediaPickerButton.tsx';
 import { MediaAttachmentTray } from './ui/MediaAttachmentTray.tsx';
-import { errorCopy } from '../lib/errorCopy.ts';
-import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
+import { errorCopy } from '../lib/errorCopy.ts'; import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -72,9 +71,7 @@ export function ReportSheet({
   onReported,
 }: ReportSheetProps) {
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [category, setCategory] = useState<ModerationCategory | null>(null); const { isEnabled } = useFeatureFlags();
-  // First, so that nobody has to look for it. Only while somebody is there who acts on it at once.
-  const categories: readonly ModerationCategory[] = isEnabled('child_safety_desk_enabled') ? ['child_safety', ...CATEGORIES] : CATEGORIES;
+  const [category, setCategory] = useState<ModerationCategory | null>(null); const { isEnabled } = useFeatureFlags(), categories: readonly ModerationCategory[] = isEnabled('child_safety_desk_enabled') ? ['child_safety', ...CATEGORIES] : CATEGORIES; // first, so that nobody has to look for it, and only while somebody is there who acts on it at once
   const [details, setDetails] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [blockBusy, setBlockBusy] = useState(false);

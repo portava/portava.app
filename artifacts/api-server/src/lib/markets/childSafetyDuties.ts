@@ -20,7 +20,8 @@ export interface Duty {
   readonly since?: string;
   readonly what: string;
 }
-const YEAR = 365 * 24 + 6, HALF_YEAR = 184 * 24;
+/** 366 days, so that it is never shorter than a year of the calendar. */
+const YEAR = 366 * 24, HALF_YEAR = 184 * 24;
 export const DUTIES: readonly Duty[] = Object.freeze([
   { id: 'block', markets: 'all', from: 'opened', hours: 0, ours: true, kind: 'do', what: 'Block access to it at once.' },
   { id: 'triage', markets: 'all', from: 'opened', hours: 1, ours: true, kind: 'do', what: 'A trained person decides what it is. If a child is in danger now, call the emergency services first.' },

@@ -136,7 +136,7 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
   }
 
   if (existing && await addToOpenReport(sc, req.log, existing as any, { category, details, imageUrl })) { // new words join the open report; if they cannot, they are filed below
-    if (toDesk) await openFromReport(sc, { subjectType, subjectId, reporterId: user.id, reportId: (existing as any).id }); res.status(200).json({
+    if (toDesk) await openFromReport(sc, { subjectType, subjectId, category, reporterId: user.id, reportId: (existing as any).id }); res.status(200).json({
       reportId: (existing as any).id,
       message:  "Thanks — our team will review this.",
     });
@@ -265,7 +265,7 @@ router.post("/moderation/report", asyncHandler(async (req, res) => {
     }
   }
 
-  if (toDesk) await openFromReport(sc, { subjectType, subjectId, reporterId: user.id, reportId: (report as any).id as string }); res.status(201).json({
+  if (toDesk) await openFromReport(sc, { subjectType, subjectId, category, reporterId: user.id, reportId: (report as any).id as string }); res.status(201).json({
     reportId: (report as any).id as string,
     message:  "Thanks — our team will review this.",
   });

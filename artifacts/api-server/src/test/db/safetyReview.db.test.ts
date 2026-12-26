@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import adminRouter from '../../routes/admin.js';
 import returningRouter from '../../routes/returningAccounts.js';
-import safetyRouter, { CASE_HOURLY } from '../../routes/safetyReview.js';
+import safetyRouter, { CASE_HOURLY, CASE_HOURLY_ALL } from '../../routes/safetyReview.js';
 import { MARKETS, type Market } from '../../lib/markets/markets.js';
 import { codesOf, sweepReturningAccounts } from '../../services/moderation/returningAccounts.js';
 import { getRestrictionState } from '../../services/trust/TrustRestrictionService.js';
@@ -19,7 +19,7 @@ const KEY = 'synthetic-key-for-this-test-only-000000', DAY = 86_400_000;
 const FINDING = 'SYNTHETIC finding with enough words', LONG = 'SYNTHETIC reasons that are long enough to be read';
 
 describe('PROPOSED: a match is looked at by a person, and a restriction can be objected to', { skip: !HAVE_DB }, () => {
-  const w = marketWorld(['market_activation', 'safety_review']), { owner, one, all, call, signUp, staff, send, box, number } = w;
+  const w = marketWorld(['market_activation', 'safety_review']), { owner, server, one, all, call, signUp, staff, send, box, number } = w;
   before(async () => { await w.open([adminRouter, returningRouter, safetyRouter]); process.env.BAN_RETURN_KEY = KEY; await w.turnOn('returning_review'); await w.turnOn('safety_review'); });
   after(async () => { delete process.env.BAN_RETURN_KEY; await w.close(); });
   beforeEach(async () => { w.fresh(...Object.values(staff)); await sweep(); });
@@ -32,7 +32,7 @@ describe('PROPOSED: a match is looked at by a person, and a restriction can be o
     void offence; return id;
   }
   const propose = (userId: string, over: Json = {}, as = 'first') => call('POST', '/admin/safety-cases', { userId, market: 'TH', offence: 'harassment', finding: FINDING, authority: 'SYNTHETIC rule', evidenceRef: 'SYNTHETIC-1', noticeGivenAt: new Date(Date.now() - 1000).toISOString(), ...over }, as);
-  const confirm = (ref: string, as = 'second') => call('POST', `/admin/safety-cases/${ref}/confirm`, {}, as);
+  const confirm = (ref: string, as = 'second', note: string | undefined = LONG) => call('POST', `/admin/safety-cases/${ref}/confirm`, { note }, as);
   /** A ban with a confirmed case, its signs made, and the old account deleted. Then somebody signs up. */
   async function back({ by = 'email', offence = 'harassment', country = 'TH', keep = false }: { by?: 'email' | 'phone' | 'both'; offence?: string; country?: Market; keep?: boolean } = {}) {
     const email = box(), phone = number(), old = await banned({ email, phone, country }), made = await propose(old, { offence, market: country }); assert.equal(made.status, 201, JSON.stringify(made.body));
@@ -47,7 +47,10 @@ describe('PROPOSED: a match is looked at by a person, and a restriction can be o
     (SELECT count(*) FROM public.user_account_states WHERE user_id=$1 AND (expires_at IS NULL OR expires_at>now()))::int AS holds,(SELECT count(*) FROM public.trust_profiles WHERE user_id=$1 AND overall_score IS NOT NULL)::int AS scores,(SELECT count(*) FROM public.notifications WHERE user_id=$1)::int AS notices`, [id]))!;
   const NOTHING = { events: 0, caps: 0, limits: 0, holds: 0, scores: 0, notices: 0 };
   const impose = (userId: string, over: Json = {}, as = 'first') => call('POST', '/admin/safety-restrictions', { userId, features: ['hosting'], hours: 24, reasons: LONG, facts: 'SYNTHETIC facts that are long enough to be read', ...over }, as);
-  const FROM_MATCH = { corroboration: 'SYNTHETIC: the photos are the same as before', earlierRulingRead: true, personHeard: true };
+  const FROM_MATCH = { corroboration: 'SYNTHETIC: the photos are the same as before', earlierRulingRead: true };
+  const ask = (matchId: string, as = 'first') => call('POST', `/admin/returning-accounts/${matchId}/ask`, {}, as), explain = (id: string, matchId: string, statement = 'SYNTHETIC: I got this number last month') => call('POST', '/me/safety-restrictions/explain', { id: matchId, statement }, id);
+  /** The person was asked and has answered. */
+  const heard = async (id: string) => { const match = (await matchOf(id))!; assert.equal((await ask(match.id)).status, 200); assert.equal((await explain(id, match.id)).status, 200); return match.id as string; };
   const noticeOf = async (id: string) => (await one("SELECT title,body,action_url FROM public.notifications WHERE user_id=$1 AND source_type='safety_restriction' ORDER BY created_at DESC LIMIT 1", [id]))!;
   /** Restricted, with what the person can read about it. */
   async function restricted(over: Json = {}, who: Parameters<typeof signUp>[0] = {}) {
@@ -140,10 +143,18 @@ describe('PROPOSED: a match is looked at by a person, and a restriction can be o
   it('needs a second person, and is not matched before', async () => {
     const old = await banned(), ref = (await propose(old)).body.caseRef; await sweep(); assert.deepEqual(await signsOf(ref), []);
     const same = await confirm(ref, 'first'); assert.equal(same.status, 409); assert.match(same.body.message, /Somebody else/); assert.equal((await caseOf(ref))!.state, 'proposed');
-    assert.equal((await confirm(ref)).status, 200); await sweep(); assert.equal((await signsOf(ref)).length, 1); assert.equal((await confirm(ref, 'first')).status, 200, 'the look after six months can be anybody of the team');
+    assert.equal((await confirm(ref)).status, 200); await sweep(); assert.equal((await signsOf(ref)).length, 1); assert.equal((await confirm(ref, 'first')).status, 409, 'and who proposed it does not look at it again alone'); assert.equal((await confirm(ref, 'third', '')).status, 400, 'without a word about it');
+    assert.equal((await confirm(ref, 'third', 'SYNTHETIC: looked at it again after a while')).status, 200); assert.deepEqual((await caseOf(ref))!.reviews.map((each: Json) => [each.by, each.note]), [[staff.second, LONG], [staff.third, 'SYNTHETIC: looked at it again after a while']]);
   });
   it('puts together nothing about an account that was deleted before', async () => {
     const old = await banned(), ref = (await propose(old)).body.caseRef; await confirm(ref); await gone(old); await sweep(); assert.deepEqual(await signsOf(ref), []);
+  });
+  it('an appeal that comes in meanwhile stops the confirmation, what was wrong once is not matched again, and a ban that became shorter ends its case', async () => {
+    const appeal = (id: string, state: string) => owner.query("INSERT INTO public.appeals(appellant_id,target_type,target_id,reason,state) VALUES($1,'account_warning',$2,'SYNTHETIC reason',$3)", [id, randomUUID(), state]);
+    const old = await banned(), ref = (await propose(old)).body.caseRef; await appeal(old, 'submitted'); const answer = await confirm(ref); assert.equal(answer.status, 409); assert.match(answer.body.message, /appeal is open/); await owner.query("UPDATE public.appeals SET state='approved' WHERE appellant_id=$1", [old]); assert.match((await confirm(ref)).body.message, /appeal was accepted/); assert.equal((await caseOf(ref))!.state, 'proposed');
+    const wrong = await banned(), once = (await propose(wrong)).body.caseRef; await confirm(once); await call('POST', `/admin/safety-cases/${once}/end`, { why: 'mistaken_identity' }); await owner.query("UPDATE public.safety_cases SET ended_at=now()-interval '200 days' WHERE case_ref=$1", [once]); await sweep(); assert.match((await propose(wrong)).body.message, /turned out to be wrong/);
+    const { id, old: other, ref: long } = await back({ keep: true, by: 'phone' }), until = new Date(Date.now() + 5 * DAY); await owner.query("UPDATE public.user_account_states SET expires_at=$2 WHERE user_id=$1 AND state='banned'", [other, until]); await gone(other);
+    const ends = [(await caseOf(long))!, ...await signsOf(long), (await matchOf(id))!].map(row => +row.expires_at); assert.equal(ends.length, 4); assert.deepEqual([...new Set(ends)], [+until], 'also when the account is gone');
   });
   for (const [how, run] of Object.entries({
     'the ban is lifted': (ref: string, old: string) => call('POST', `/admin/users/${old}/restore`, { reason: 'SYNTHETIC' }).then(answer => assert.equal(answer.status, 200, JSON.stringify(answer.body))),
@@ -165,24 +176,69 @@ describe('PROPOSED: a match is looked at by a person, and a restriction can be o
   });
   it('30 days after its end a case keeps no words, after 180 days nothing, and an open objection keeps both', async () => {
     const { id, ref } = await back(), age = (days: number) => owner.query("UPDATE public.safety_cases SET ended_at=now()-make_interval(days=>$2) WHERE case_ref=$1", [ref, days]);
-    const done = await impose(id, { matchId: (await matchOf(id))!.id, ...FROM_MATCH }), notice = await noticeOf(id), code = /Code: (\w+)/.exec(notice.body)![1]!, asked = await object(done.body.caseNumber, code); assert.equal(asked.status, 201);
+    const done = await impose(id, { matchId: await heard(id), ...FROM_MATCH }), notice = await noticeOf(id), code = /Code: (\w+)/.exec(notice.body)![1]!, asked = await object(done.body.caseNumber, code); assert.equal(asked.status, 201);
     await call('POST', `/admin/safety-cases/${ref}/end`, { why: 'overturned' }); await age(200); await sweep(); assert.equal((await caseOf(ref))!.finding, FINDING, 'the objection is open');
     const review = (await reviewOf(asked.body.reference))!; assert.equal((await call('POST', `/admin/safety-reviews/${review.id}/decide`, { outcome: 'kept', reasons: LONG }, 'second')).status, 200);
     await age(29); await sweep(); assert.equal((await caseOf(ref))!.finding, FINDING); await age(31); await sweep(); const row = (await caseOf(ref))!; assert.deepEqual([row.finding, row.authority, row.evidence_ref], [null, null, null]);
-    await age(181); await sweep(); assert.equal(await caseOf(ref), undefined);
+    await age(181); await sweep(); assert.deepEqual([(await caseOf(ref))!.ended_why, (await caseOf(ref))!.reviews], ['overturned', []], 'that it was wrong is remembered, without a word, as long as the ban could have been matched');
+    await owner.query("UPDATE public.safety_cases SET expires_at=decided_at+interval '1 second' WHERE case_ref=$1", [ref]); await sweep(); assert.equal(await caseOf(ref), undefined);
   });
 
   // ── 3 and 4: restrictions ─────────────────────────────────────────────────
   it('a match alone restricts nobody: it needs support, the earlier ruling, and the person unless it is urgent', async () => {
     const { id } = await back({ by: 'phone' }), matchId = (await matchOf(id))!.id;
-    for (const over of [{}, { corroboration: 'too short', earlierRulingRead: true, personHeard: true }, { ...FROM_MATCH, earlierRulingRead: false }, { ...FROM_MATCH, personHeard: false }]) { const answer = await impose(id, { matchId, ...over }); assert.equal(answer.status, 409); assert.match(answer.body.message, /A match alone is not enough/); }
-    assert.deepEqual([(await matchOf(id))!.state, await against(id)], ['review', NOTHING]);
-    assert.equal((await impose(id, { matchId, ...FROM_MATCH, personHeard: false, urgent: true })).status, 201); assert.equal((await matchOf(id))!.state, 'restricted');
+    for (const over of [{}, { corroboration: 'too short', earlierRulingRead: true }, { ...FROM_MATCH, earlierRulingRead: false }]) { const answer = await impose(id, { matchId, ...over }); assert.equal(answer.status, 409); assert.match(answer.body.message, /A match alone is not enough/); }
+    const unheard = await impose(id, { matchId, ...FROM_MATCH }); assert.equal(unheard.status, 409); assert.match(unheard.body.message, /Ask the person first/); assert.deepEqual([(await matchOf(id))!.state, await against(id)], ['review', NOTHING]);
+    assert.equal((await impose(id, { matchId, ...FROM_MATCH, urgent: true })).status, 201); assert.equal((await matchOf(id))!.state, 'restricted');
     assert.equal((await impose(await signUp(), { matchId, ...FROM_MATCH })).status, 409, 'the match of somebody else');
+  });
+  it('asks the person first: they hear that nothing has changed, answer in their own words, or have 72 hours', async () => {
+    const { id } = await back({ by: 'phone', country: 'PH' }), matchId = (await matchOf(id))!.id, mine = async () => (await call('GET', '/me/safety-restrictions', undefined, id)).body;
+    assert.equal((await explain(id, matchId)).status, 409, 'nobody has asked'); assert.deepEqual((await mine()).questions, []); assert.equal((await ask(matchId)).status, 200); assert.equal((await ask(matchId, 'second')).status, 409, 'once');
+    const question = (await mine()).questions[0]; assert.deepEqual([question.id, question.answered], [matchId, false]); assert.match(question.words[0].body, /Nothing has changed for you/); assert.deepEqual({ ...await against(id), notices: 0 }, NOTHING, 'being asked is no penalty');
+    assert.equal((await impose(id, { matchId, ...FROM_MATCH })).status, 409, 'asked, and still inside the 72 hours'); assert.equal((await explain(await signUp(), matchId)).status, 409, 'somebody else'); assert.equal((await explain(id, matchId)).status, 200);
+    const seen = (await call('GET', '/admin/returning-accounts')).body.accounts.find((each: Json) => each.id === matchId); assert.equal(seen.explanation, 'SYNTHETIC: I got this number last month'); assert.equal((await impose(id, { matchId, ...FROM_MATCH })).status, 201);
+    const { id: silent } = await back({ by: 'phone' }), other = (await matchOf(silent))!.id; await ask(other); await owner.query("UPDATE public.safety_matches SET asked_at=now()-interval '73 hours' WHERE id=$1", [other]); assert.equal((await impose(silent, { matchId: other, ...FROM_MATCH })).status, 201, 'who says nothing cannot stop it for ever');
+  });
+  it('somebody whose whole account is held can still read why, with number and code, and object without the code', async () => {
+    const { id, caseNumber, code, row } = await restricted({ features: ['account'], urgent: true }, { country: 'JP', language: 'ja' }); w.fresh(id);
+    const mine = await call('GET', '/me/safety-restrictions', undefined, id); assert.equal(mine.status, 200, JSON.stringify(mine.body));
+    const own = mine.body.restrictions[0]; assert.deepEqual([own.caseNumber, own.inForce, own.reasons, own.features], [caseNumber, true, LONG, ['account']]); assert.ok(own.words[0].body.includes(code)); for (const secret of [staff.first!, 'imposed_by', 'code_sha256']) assert.ok(!JSON.stringify(mine.body).includes(secret), secret);
+    assert.equal((await call('POST', '/me/safety-restrictions/object', { id: row.id, statement: LONG }, await signUp())).status, 409, 'somebody else'); assert.equal((await call('POST', '/me/safety-restrictions/object', { id: row.id, statement: LONG }, id)).status, 201);
+    assert.equal((await call('GET', '/me/safety-restrictions', undefined, id)).body.restrictions[0].reviews.length, 1); assert.deepEqual((await call('GET', '/me/safety-restrictions', undefined, await signUp())).body, { restrictions: [], questions: [] });
+  });
+  it('an urgent one is looked at by a second person within a day, also when nobody objects', async () => {
+    const { id, row } = await restricted({ urgent: true }), check = async () => (await one("SELECT * FROM public.safety_reviews WHERE restriction_id=$1 AND kind='urgent_check'", [row.id]))!, open = await check(); assert.ok(Math.abs(open.look_due_at - open.received_at - DAY) < 1000);
+    const decide = (as: string, outcome = 'kept') => call('POST', `/admin/safety-reviews/${open.id}/decide`, { outcome, reasons: LONG }, as); assert.equal((await decide('first')).status, 409, 'not who decided it'); assert.equal((await decide('second')).status, 200); assert.equal((await against(id)).notices, 1, 'nothing new for the person');
+    const calm = await restricted(); assert.equal(await one('SELECT 1 FROM public.safety_reviews WHERE restriction_id=$1', [calm.row.id]), undefined);
+    const wrong = await restricted({ urgent: true }), asked = await object(wrong.caseNumber, wrong.code), its = (await one("SELECT id FROM public.safety_reviews WHERE restriction_id=$1 AND kind='urgent_check'", [wrong.row.id]))!; assert.equal(asked.status, 201, 'and the person can object beside it');
+    assert.equal((await call('POST', `/admin/safety-reviews/${its.id}/decide`, { outcome: 'lifted', reasons: LONG }, 'second')).status, 200); assert.equal((await reviewOf(asked.body.reference))!.outcome, 'lifted', 'the objection is answered with it'); assert.deepEqual([(await against(wrong.id)).limits, (await against(wrong.id)).notices], [0, 2]);
+  });
+  it('nobody makes it longer by deciding it again, and there is an end in all', async () => {
+    const { id, row } = await restricted({ hours: 336 }); assert.equal((await impose(id)).status, 409, 'while it is in force'); await owner.query("SELECT public.safety_restriction_end($1,'expired',NULL)", [row.id]);
+    const again = await impose(id); assert.equal(again.status, 409); assert.match(again.body.message, /Somebody else/); assert.equal((await impose(id, { features: ['messaging'] })).status, 201, 'another feature is another decision'); assert.equal((await impose(id, {}, 'second')).status, 201);
+    await owner.query("UPDATE public.safety_restrictions SET starts_at=now()-interval '80 days', first_end=now()-interval '70 days', ends_at=now()-interval '1 day', state='expired', ended_at=now()-interval '1 day' WHERE user_id=$1 AND 'hosting'=ANY(features) AND imposed_by=$2", [id, staff.second]); const most = await impose(id, { hours: 336 }, 'third'); assert.equal(most.status, 409); assert.match(most.body.message, /at most 90 days/);
+    const held = await restricted({ features: ['account'], hours: 72, urgent: true }); await owner.query("UPDATE public.safety_restrictions SET starts_at=now()-interval '13 days', first_end=now()-interval '11 days' WHERE id=$1", [held.row.id]); assert.match((await call('POST', `/admin/safety-restrictions/${held.row.id}/extend`, { hours: 72, reason: LONG }, 'second')).body.message, /14 for the whole account/);
+  });
+  it('making it longer is told to the person, brings back nothing that was ended, and who agreed to it does not judge it', async () => {
+    const { id, row, caseNumber, code } = await restricted({ features: ['account'], urgent: true }), extend = (as: string, reason = LONG) => call('POST', `/admin/safety-restrictions/${row.id}/extend`, { hours: 24, reason }, as);
+    assert.equal((await extend('second', 'Because @the_reporter said that it goes on')).status, 409); assert.equal((await extend('second')).status, 200); const told = (await noticeOf(id)); assert.ok(told.body.includes(LONG) && told.body.includes(caseNumber) && !told.body.includes(code)); assert.match(told.title, /lasts longer/);
+    const review = (await reviewOf((await object(caseNumber, code)).body.reference))!; assert.equal((await call('POST', `/admin/safety-reviews/${review.id}/decide`, { outcome: 'kept', reasons: LONG }, 'second')).status, 409);
+    assert.equal((await call('POST', `/admin/users/${id}/restore`, { reason: 'SYNTHETIC' })).status, 200); assert.equal((await against(id)).holds, 0); const back = await extend('third'); assert.equal(back.status, 409); assert.match(back.body.message, /ended in another way/); assert.equal((await against(id)).holds, 0, 'and it stays ended');
+  });
+  it('nothing hangs on a case that ends in the same moment, and nothing new on one that is over', async () => {
+    const { id, ref } = await back({ by: 'phone', keep: true }), matchId = await heard(id), deciding = await server.connect(), sign = (await signsOf(ref))[0]!;
+    try {
+      await deciding.query('BEGIN'); await deciding.query('SELECT public.safety_restriction_impose($1::jsonb)', [JSON.stringify({ case_number: 'RS-0000000001', code_sha256: '0'.repeat(64), user_id: id, match_id: matchId, market: 'TH', features: ['hosting'], hours: 24, reasons: LONG, facts: LONG, automation: LONG, imposed_by: staff.first, title: 'SYNTHETIC', notice: 'SYNTHETIC', corroboration: LONG, earlier_ruling_read: true })]);
+      const ending = owner.query("SELECT public.safety_case_end($1,'mistaken_identity')", [ref]); await new Promise(done => setTimeout(done, 300)); await deciding.query('COMMIT'); await ending;
+    } finally { deciding.release(); }
+    assert.deepEqual([(await caseOf(ref))!.state, (await against(id)).limits, (await matchOf(id))!.state], ['ended', 0, 'ended']); const late = await signUp();
+    await owner.query("INSERT INTO public.safety_match_signs(case_ref,kind,code,review_priority,expires_at) VALUES($1,'phone',$2,'raised',now()+interval '1 day')", [ref, sign.code]); await owner.query("INSERT INTO public.safety_matches(user_id,case_ref,matched_on,review_priority,look_due_at,expires_at) VALUES($1,$2,'phone','raised',now(),now()+interval '1 day')", [late, ref]);
+    assert.deepEqual([(await signsOf(ref)).length, await matchOf(late)], [0, undefined], 'the job was a moment too late'); assert.equal((await impose(id, { matchId, ...FROM_MATCH, urgent: true }, 'second')).status, 409);
   });
   for (const [market, words] of Object.entries({ US: /temporarily paused/, VN: /tạm dừng/, JP: /一時的に停止/, PH: /Pansamantala/, TH: /หยุดชั่วคราว/ })) it(`${market}: the person hears in the same moment what, why, which facts, what a machine did, until when, and how to object`, async () => {
     const { id, notice, caseNumber, row } = await restricted({ features: ['hosting', 'messaging'] }, { country: market, language: { US: 'en', VN: 'vi', JP: 'ja', PH: 'fil', TH: 'th' }[market] });
-    assert.match(notice.body, words); for (const part of ['We temporarily paused: hosting, sending messages', LONG, 'SYNTHETIC facts', 'No machine was involved', 'Until: ', caseNumber, 'Request review', 'within 24 hours', 'when you are signed out']) assert.ok(notice.body.includes(part), part);
+    assert.match(notice.body, words); for (const part of ['We temporarily paused: hosting, sending messages', LONG, 'SYNTHETIC facts', 'No machine was involved', 'your posts are not boosted either', 'Until: ', caseNumber, 'Request review', 'within 24 hours', 'when you are signed out']) assert.ok(notice.body.includes(part), part);
     assert.equal(notice.action_url, `/safety-review?case=${caseNumber}`); assert.equal(row.market, market); assert.equal((await against(id)).limits, 2);
     const told = (await one("SELECT created_at FROM public.notifications WHERE user_id=$1 AND source_type='safety_restriction'", [id]))!; assert.ok(told.created_at <= row.starts_at, 'not later than the restriction');
     assert.deepEqual((await getRestrictionState(w.it.bridge.client as any, id)).activeRestrictions.sort(), ['hosting', 'messaging']);
@@ -220,7 +276,9 @@ describe('PROPOSED: a match is looked at by a person, and a restriction can be o
   });
   it('a wrong number and a wrong code look the same, and a code is guessed ten times an hour at most', async () => {
     const { caseNumber, code } = await restricted(), wrong = await object(caseNumber, 'AAAAAAAAAAAA'), none = await object('RS-0000000000', code); assert.deepEqual([wrong.status, wrong.body], [404, wrong.body]); assert.deepEqual(wrong.body, none.body); assert.equal(none.status, 404);
-    for (let tries = 1; tries < CASE_HOURLY; tries++) assert.equal((await object(caseNumber, 'AAAAAAAAAAAA')).status, 404); assert.equal((await object(caseNumber, code)).status, 429); assert.equal((await one('SELECT count(*)::int AS n FROM public.safety_reviews v JOIN public.safety_restrictions r ON r.id=v.restriction_id WHERE r.case_number=$1', [caseNumber]))!.n, 0);
+    const from = (address: string, secret: string) => call('POST', '/safety-review/status', { caseNumber, code: secret }, null, address);
+    for (let tries = 0; tries < CASE_HOURLY; tries++) assert.equal((await from('203.0.113.7', 'AAAAAAAAAAAA')).status, 404); assert.equal((await from('203.0.113.7', code)).status, 429); assert.equal((await from('198.51.100.9', code)).status, 200, 'the person is somewhere else, and is not shut out');
+    let refusedAt = 0; for (let tries = 0; tries < CASE_HOURLY_ALL && refusedAt === 0; tries++) if ((await from(`198.51.${tries % 250}.20`, 'AAAAAAAAAAAA')).status === 429) refusedAt = tries; assert.ok(refusedAt > CASE_HOURLY_ALL / 2, `all together have an end too: ${refusedAt}`); assert.equal((await one('SELECT count(*)::int AS n FROM public.safety_reviews v JOIN public.safety_restrictions r ON r.id=v.restriction_id WHERE r.case_number=$1', [caseNumber]))!.n, 0);
     const stored = JSON.stringify(await one('SELECT * FROM public.safety_restrictions WHERE case_number=$1', [caseNumber])); assert.ok(!stored.includes(code), 'the code itself is not stored beside the case');
   });
   it('somebody without a case number is heard, about a number that used to be somebody else\'s and about danger, and learns nothing about any account', async () => {
@@ -250,7 +308,8 @@ describe('PROPOSED: a match is looked at by a person, and a restriction can be o
     const until = (days: number) => ({ until: new Date(+review.decide_due_at + days * DAY).toISOString(), reason: LONG }), numbers = async () => (await one('SELECT public.safety_review_numbers() AS n'))!.n, was = (await numbers()).reviews_overdue;
     assert.equal((await delay(until(2), 'third')).status, 409, 'nobody has looked'); assert.equal((await call('POST', `/admin/safety-reviews/${review.id}/look`, {}, 'second')).status, 200); assert.equal((await call('POST', `/admin/safety-reviews/${review.id}/look`, {}, 'third')).status, 409);
     for (const as of ['second', 'first']) assert.equal((await delay(until(2), as)).status, 409, as); assert.equal((await delay(until(8), 'third')).status, 409); assert.equal((await delay({ ...until(2), reason: 'short' }, 'third')).status, 400); assert.equal((await delay(until(2), 'third')).status, 200);
-    const now = (await reviewOf(review.reference))!; assert.deepEqual([now.decide_due_at - review.decide_due_at, now.delay_approved_by], [2 * DAY, staff.third]);
+    const now = (await reviewOf(review.reference))!; assert.deepEqual([now.decide_due_at - review.decide_due_at, now.delay_approved_by], [2 * DAY, staff.third]); assert.match((await one("SELECT body FROM public.notifications WHERE source_type='safety_review' AND source_id=$1", [review.id]))!.body, /We now aim to decide by .* Why: SYNTHETIC/); assert.equal((await delay({ ...until(3), reason: 'Because @the_reporter is on holiday' }, 'third')).status, 409);
+    assert.equal((await delay(until(9), 'third')).status, 200); assert.equal((await delay(until(15), 'third')).status, 409, 'never more than 17 days in all');
     await owner.query("UPDATE public.safety_reviews SET decide_due_at=now()-interval '1 minute' WHERE id=$1", [review.id]); const row = (await call('GET', '/admin/safety-reviews', undefined, 'second')).body.reviews.find((each: Json) => each.id === review.id); assert.equal(row.overdue, true); assert.equal((await numbers()).reviews_overdue, was + 1);
   });
   it('counts wrong matches, accepted objections and what ran out without an answer', async () => {
@@ -262,14 +321,23 @@ describe('PROPOSED: a match is looked at by a person, and a restriction can be o
 
   // ── Before an account ends for good ───────────────────────────────────────
   it('Thailand: no ban for good without 30 days of notice or a named exception. Elsewhere, and while it is off, as before', async () => {
-    const ban = (id: string) => call('POST', `/admin/users/${id}/ban`, { reason: 'SYNTHETIC' }), other = (id: string) => call('POST', `/admin/users/${id}/moderation-action`, { action_type: 'permanent_ban', reason: 'SYNTHETIC' }), held = async (id: string) => (await against(id)).holds;
-    const notice = (userId: string, over: Json = {}) => call('POST', '/admin/account-ending-notices', { userId, market: 'TH', reasons: LONG, days: 30, ...over });
-    const thai = await signUp({ country: 'TH' }), first = await ban(thai); assert.equal(first.status, 409, JSON.stringify(first.body)); assert.match(first.body.message, /30 days/); assert.equal(await held(thai), 0);
+    const ban = (id: string) => call('POST', `/admin/users/${id}/ban`, { reason: 'SYNTHETIC' }), other = (id: string) => call('PATCH', `/admin/users/${id}/moderation-action`, { action_type: 'permanent_ban', reason: 'SYNTHETIC' }), held = async (id: string) => (await against(id)).holds;
+    const notice = (userId: string, over: Json = {}) => call('POST', '/admin/account-ending-notices', { userId, reasons: LONG, days: 30, ...over });
+    const thai = await signUp({ country: 'TH' }), first = await ban(thai); assert.equal(first.status, 409, JSON.stringify(first.body)); assert.match(first.body.message, /30 days/); assert.equal((await other(thai)).status, 409); assert.equal(await held(thai), 0);
     assert.equal((await notice(thai, { days: 29 })).status, 409); assert.equal((await notice(thai)).status, 201); assert.match((await one("SELECT body FROM public.notifications WHERE user_id=$1", [thai]))!.body, /Your account ends on .*object/); assert.equal((await ban(thai)).status, 409, 'not before the day'); assert.equal(await held(thai), 0);
-    await owner.query("UPDATE public.account_ending_notices SET notified_at=now()-interval '31 days', effective_at=now()-interval '1 day' WHERE user_id=$1", [thai]); assert.equal((await ban(thai)).status, 200); assert.equal(await held(thai), 1);
-    const serious = await signUp({ country: 'TH' }); assert.equal((await notice(serious, { days: 0, exception: 'SYNTHETIC: a serious violation that the terms name' })).status, 201); await owner.query("UPDATE public.account_ending_notices SET notified_at=now()-interval '2 minutes', effective_at=now()-interval '1 minute' WHERE user_id=$1", [serious]); assert.equal((await ban(serious)).status, 200);
-    for (const country of ['US', 'VN', 'JP', 'PH', 'FR', null]) assert.equal((await ban(await signUp({ country }))).status, 200, String(country)); void other;
+    await owner.query("UPDATE public.account_ending_notices SET notified_at=now()-interval '31 days', effective_at=now()-interval '1 day', expires_at=now()+interval '1 day' WHERE user_id=$1", [thai]); assert.equal((await ban(thai)).status, 200); assert.equal(await held(thai), 1);
+    const serious = await signUp({ country: 'TH' }); assert.equal((await notice(serious, { days: 0, exception: 'SYNTHETIC: a serious violation that the terms name' })).status, 201); await owner.query("UPDATE public.account_ending_notices SET notified_at=now()-interval '2 minutes', effective_at=now()-interval '1 minute', expires_at=now()+interval '1 day' WHERE user_id=$1", [serious]); assert.equal((await ban(serious)).status, 200);
+    for (const country of ['US', 'VN', 'JP', 'PH', 'FR', null]) assert.equal((await ban(await signUp({ country }))).status, 200, String(country));
     await w.flag('safety_review', false); assert.equal((await ban(await signUp({ country: 'TH' }))).status, 200); await w.flag('safety_review', true);
+  });
+
+  it('Thailand: the country is the one of the profile, a notice does not stand for ever, and a suspension without an end needs one too', async () => {
+    const thai = await signUp({ country: 'TH' }), notice = (over: Json = {}) => call('POST', '/admin/account-ending-notices', { userId: thai, reasons: LONG, days: 30, ...over }), suspend = (body: Json) => call('POST', `/admin/users/${thai}/suspend`, { reason: 'SYNTHETIC', ...body }), holds = async () => (await against(thai)).holds;
+    assert.equal((await notice({ market: 'US', days: 0 })).status, 409, 'a country in the request changes nothing'); assert.equal((await suspend({})).status, 409); assert.equal((await call('PATCH', `/admin/users/${thai}/moderation-action`, { action_type: 'temporary_suspension', reason: 'SYNTHETIC' })).status, 409); assert.equal(await holds(), 0);
+    await owner.query("UPDATE public.profiles SET country_code='US' WHERE id=$1", [thai]); assert.equal((await notice({ days: 0 })).status, 201); await owner.query("UPDATE public.profiles SET country_code='TH' WHERE id=$1", [thai]); await owner.query("UPDATE public.account_ending_notices SET notified_at=now()-interval '2 minutes', effective_at=now()-interval '1 minute', expires_at=now()+interval '1 day' WHERE user_id=$1", [thai]);
+    assert.equal((await suspend({})).status, 409, 'a notice for another country is none'); assert.equal((await notice()).status, 409, 'one at a time'); assert.equal((await call('POST', '/admin/account-ending-notices/withdraw', { userId: thai })).status, 200); assert.equal((await call('POST', '/admin/account-ending-notices/withdraw', { userId: thai })).status, 409);
+    assert.equal((await notice()).status, 201); await owner.query("UPDATE public.account_ending_notices SET notified_at=now()-interval '62 days', effective_at=now()-interval '31 days', expires_at=now()-interval '1 day' WHERE user_id=$1 AND withdrawn_at IS NULL", [thai]); assert.equal((await suspend({})).status, 409, 'its time is over'); assert.equal((await notice()).status, 201, 'a new one takes its place'); assert.equal(await holds(), 0);
+    assert.equal((await suspend({ expires_at: new Date(Date.now() + DAY).toISOString() })).status, 200, 'with an end it is a suspension');
   });
 
   // ── The file itself ───────────────────────────────────────────────────────
@@ -278,13 +346,22 @@ describe('PROPOSED: a match is looked at by a person, and a restriction can be o
     for (const role of ['anon', 'authenticated']) { for (const table of tables) await refused(() => send(`SELECT count(*) FROM public.${table}`, [], role), /permission denied/); await refused(() => send('SELECT public.safety_review_numbers()', [], role), /permission denied/); await refused(() => send("SELECT public.safety_case_end('SC-000000000000','lifted')", [], role), /permission denied/); }
     for (const sql of ["UPDATE public.safety_cases SET state='active'", "UPDATE public.safety_restrictions SET ends_at=now()", "INSERT INTO public.safety_restrictions(case_number) VALUES('x')", "UPDATE public.safety_reviews SET outcome='kept'", "UPDATE public.safety_matches SET state='restricted'", 'DELETE FROM public.safety_reviews', "SELECT public.safety_restriction_end(gen_random_uuid(),'lifted',NULL)"]) await refused(() => send(sql), /permission denied/);
   });
+  it('takes nothing out while both features are stopped, and still ends what is over', async () => {
+    const { ref } = await back({ keep: true }), { row } = await restricted(); await owner.query("UPDATE public.safety_cases SET expires_at=decided_at+interval '1 second', review_due_at=now() WHERE case_ref=$1", [ref]); await owner.query("UPDATE public.safety_restrictions SET starts_at=now()-interval '2 days', first_end=now()-interval '1 day', ends_at=now()-interval '1 day' WHERE id=$1", [row.id]); const id = await signUp(); await owner.query("INSERT INTO public.safety_match_checks(user_id,checked_at,forget_at) VALUES($1,now()-interval '30 days',now()-interval '1 second')", [id]);
+    for (const feature of ['returning_review', 'safety_review'] as const) await w.command(feature, 'stop'); await send('SELECT public.safety_forget()'); assert.deepEqual([(await caseOf(ref))!.state, (await one('SELECT state FROM public.safety_restrictions WHERE id=$1', [row.id]))!.state], ['ended', 'expired']); assert.ok(await one('SELECT 1 FROM public.safety_match_checks WHERE user_id=$1', [id]));
+    for (const feature of ['returning_review', 'safety_review'] as const) await w.command(feature); await send('SELECT public.safety_forget()'); assert.equal(await one('SELECT 1 FROM public.safety_match_checks WHERE user_id=$1', [id]), undefined);
+  });
   it('applies twice without a change, refuses to go while somebody waits, and leaves 4422 as it was', async () => {
     const was = await w.catalog(); await owner.query(proposalFile('safety_review')); assert.deepEqual(await w.catalog(), was);
     for (const feature of ['returning_review', 'safety_review'] as const) await w.flag(feature, false);
     await refused(() => owner.query(proposalFile('safety_review.rollback')), /in force or an appeal is open/); await owner.query('ROLLBACK');
-    await owner.query("UPDATE public.safety_reviews SET outcome=CASE kind WHEN 'appeal' THEN 'kept' ELSE 'answered' END, outcome_reasons='SYNTHETIC reasons that are long enough', decided_at=now() WHERE outcome IS NULL; SELECT public.safety_restriction_end(id,'lifted',NULL) FROM public.safety_restrictions WHERE state='active'");
+    await owner.query("UPDATE public.safety_reviews SET outcome=CASE WHEN restriction_id IS NOT NULL THEN 'kept' ELSE 'answered' END, outcome_reasons='SYNTHETIC reasons that are long enough', decided_at=now() WHERE outcome IS NULL; SELECT public.safety_restriction_end(id,'lifted',NULL) FROM public.safety_restrictions WHERE state='active'");
     await owner.query(proposalFile('safety_review.rollback')); await owner.query((await import('node:fs')).readFileSync(new URL('../../migrations/4422_returning_after_ban.sql', import.meta.url), 'utf8')); await owner.query(proposalFile('market_activation.rollback'));
     // The rights that this copy gives a client on everything new are the only difference.
     const plain = (lines: string[]) => lines.map(line => line.replace(/\{.*\}/, '')).sort(); assert.deepEqual(plain(await w.catalog()), plain(w.it.pristine));
+  });
+  it('does not start where the tables of 4422 hold a row, and loses none of it', async () => {
+    await owner.query(proposalFile('market_activation')); await owner.query("INSERT INTO public.ban_return_signs(code,kind,offence,banned_at,keep_until) VALUES(repeat('a',64),'email','spam',now(),now()+interval '1 day')");
+    await refused(() => owner.query(proposalFile('safety_review')), /4422 holds rows/); await owner.query('ROLLBACK'); assert.equal((await owner.query('SELECT count(*)::int AS n FROM public.ban_return_signs')).rows[0].n, 1);
   });
 });

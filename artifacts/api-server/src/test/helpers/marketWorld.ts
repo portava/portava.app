@@ -46,7 +46,7 @@ export function marketWorld(proposals: readonly string[]) {
     _setTestClient(it.bridge.client, true); _setTestServiceClient(it.bridge.client);
     for (const name of ['second', 'third']) { staff[name] = await world.person(name); await owner.query("UPDATE public.profiles SET role='admin' WHERE id=$1", [staff[name]]); }
     Object.assign(tokens, staff);
-    const app = express(); app.use(express.json()); app.use((req: any, _res, next) => { req.log = { info() {}, warn() {}, error() {}, debug() {} }; next(); }); if (routers.length > 0) app.use('/api', ...routers);
+    const app = express(); app.set('trust proxy', true); app.use(express.json()); app.use((req: any, _res, next) => { req.log = { info() {}, warn() {}, error() {}, debug() {} }; next(); }); if (routers.length > 0) app.use('/api', ...routers);
     http = await new Promise<Server>(up => { const s = app.listen(0, '127.0.0.1', () => up(s)); }); it.url = `http://127.0.0.1:${(http.address() as AddressInfo).port}/api`;
   }
   async function close(): Promise<void> { http?.close(); http?.closeAllConnections(); _setTestClient(null, false); _setTestServiceClient(null); await world.close(); }
@@ -60,8 +60,8 @@ export function marketWorld(proposals: readonly string[]) {
   const flag = (feature: Feature, on: boolean) => owner.query('UPDATE public.feature_flags SET enabled=$2 WHERE flag=$1', [FEATURE_FLAG[feature], on]);
   const turnOn = async (feature: Feature) => { await confirm(feature); await command(feature); if (FEATURE_FLAG[feature]) await flag(feature, true); };
 
-  const call = async (method: string, path: string, body?: Json, as: string | null = 'first') => {
-    const answer = await fetch(it.url + path, { method, headers: { ...(as && { authorization: `Bearer ${as}` }), 'content-type': 'application/json' }, ...(body && { body: JSON.stringify(body) }) }), text = await answer.text();
+  const call = async (method: string, path: string, body?: Json, as: string | null = 'first', from?: string) => {
+    const answer = await fetch(it.url + path, { method, headers: { ...(as && { authorization: `Bearer ${as}` }), ...(from && { 'x-forwarded-for': from }), 'content-type': 'application/json' }, ...(body && { body: JSON.stringify(body) }) }), text = await answer.text();
     return { status: answer.status, body: (text ? JSON.parse(text) : null) as any };
   };
   const box = () => `someone.${randomBytes(6).toString('hex')}@example.invalid`, number = () => `+4479${Math.floor(1e7 + Math.random() * 8.9e7)}`;

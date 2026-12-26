@@ -8,6 +8,7 @@
 --   child_safety_contacts   the current contact of each authority. Written by hand as well. Empty until somebody confirmed them
 --   child_safety_incidents  what happened when: opened, blocked, known, sent, preserved. It never describes or holds content
 --   child_safety_files      which files belong to it. While it is held nobody can remove, replace or open one of them
+--   child_safety_blocked    which uploads were hidden by it, and how they stood before, so that they can come back
 --   child_safety_duties     what has to be done until when (src/lib/markets/childSafetyDuties.ts), and what may not go before when
 --   child_safety_log        who did or read what. Only grows
 --
@@ -44,6 +45,10 @@ CREATE TABLE IF NOT EXISTS public.child_safety_incidents (
   submitted_at timestamptz,
   order_received_at timestamptz,
   preserved_at timestamptz,
+  -- Where the evidence is when there was no file to move, for example words in a conversation. A reference, no content.
+  evidence_ref text CHECK (length(btrim(evidence_ref)) BETWEEN 10 AND 300),
+  -- What could not be found out when it was opened. Nothing is preserved and nothing is closed before it is.
+  open_ends text[] NOT NULL DEFAULT '{}' CHECK (open_ends <@ ARRAY['account','files']),
   decided_at timestamptz,
   decided_by uuid,
   -- Why it was decided so. Not what is to be seen.
@@ -56,6 +61,8 @@ CREATE INDEX IF NOT EXISTS child_safety_asset ON public.child_safety_incidents (
 CREATE INDEX IF NOT EXISTS child_safety_account ON public.child_safety_incidents (account_id) WHERE account_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS public.child_safety_files (
   incident_id uuid NOT NULL REFERENCES public.child_safety_incidents(id) ON DELETE RESTRICT, bucket text NOT NULL, path text NOT NULL, kind text NOT NULL CHECK (kind IN ('original','preserved')), PRIMARY KEY (incident_id, bucket, path));
+CREATE TABLE IF NOT EXISTS public.child_safety_blocked (
+  incident_id uuid NOT NULL REFERENCES public.child_safety_incidents(id) ON DELETE RESTRICT, list text NOT NULL CHECK (list IN ('media_assets','post_media')), row_id uuid NOT NULL, was text NOT NULL, PRIMARY KEY (incident_id, list, row_id));
 CREATE INDEX IF NOT EXISTS child_safety_files_path ON public.child_safety_files (bucket, path);
 CREATE TABLE IF NOT EXISTS public.child_safety_duties (
   incident_id uuid NOT NULL REFERENCES public.child_safety_incidents(id) ON DELETE RESTRICT, duty_id text NOT NULL CHECK (duty_id ~ '^[a-z0-9_]{3,40}$'), kind text NOT NULL CHECK (kind IN ('do','keep')), due_at timestamptz NOT NULL, ours boolean NOT NULL,
@@ -72,16 +79,24 @@ CREATE OR REPLACE FUNCTION public.child_safety_trained(p_user uuid) RETURNS bool
 $fn$;
 -- Evidence is held from the first moment, and for something that is known until every period is over and every duty is done.
 CREATE OR REPLACE FUNCTION public.child_safety_held(p_incident uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
-  SELECT coalesce((SELECT i.state='triage' OR (i.state='known' AND (i.preserved_at IS NULL OR EXISTS (SELECT 1 FROM public.child_safety_duties d WHERE d.incident_id=i.id AND ((d.kind='do' AND d.done_at IS NULL) OR (d.kind='keep' AND d.due_at>pg_catalog.now())))
-      -- The company is in the United States, so its report is due wherever this happened, and its year begins only when it was sent.
-      OR i.submitted_at IS NULL)) FROM public.child_safety_incidents i WHERE i.id=p_incident), false);
+  -- The list of duties comes from the server a moment later, and that can fail. So the long periods are here a second time and count
+  -- from what has happened. The company is in the United States: its report is due wherever this happened, and its year begins only
+  -- when it was sent. An order of an authority holds for a year in every state, also when it was closed before.
+  SELECT coalesce((SELECT i.state='triage' OR coalesce(i.submitted_at>pg_catalog.now()-interval '1 year',false) OR coalesce(i.order_received_at>pg_catalog.now()-interval '1 year',false)
+      OR (i.state='known' AND (i.preserved_at IS NULL OR i.submitted_at IS NULL OR (coalesce(i.transaction_at>pg_catalog.now()-interval '1 year',false) AND (i.markets='{}' OR 'PH'=ANY(i.markets)))
+        OR EXISTS (SELECT 1 FROM public.child_safety_duties d WHERE d.incident_id=i.id AND ((d.kind='do' AND d.done_at IS NULL) OR (d.kind='keep' AND d.due_at>pg_catalog.now()))))) FROM public.child_safety_incidents i WHERE i.id=p_incident), false);
 $fn$;
 CREATE OR REPLACE FUNCTION public.child_safety_paths_held(p_bucket text, p_paths text[]) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
   SELECT EXISTS (SELECT 1 FROM public.child_safety_files f WHERE f.bucket=p_bucket AND f.path=ANY(p_paths) AND public.child_safety_held(f.incident_id));
 $fn$;
+-- What nobody may open: everything held that was hidden or put into the restricted place. The server keeps this list for a few
+-- seconds and signs no address for it.
+CREATE OR REPLACE FUNCTION public.child_safety_closed_files() RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
+  SELECT coalesce(pg_catalog.jsonb_agg(DISTINCT pg_catalog.jsonb_build_array(f.bucket,f.path)),'[]') FROM public.child_safety_files f JOIN public.child_safety_incidents i ON i.id=f.incident_id WHERE (i.blocked_at IS NOT NULL OR f.kind='preserved') AND public.child_safety_held(i.id);
+$fn$;
 -- Yes: nothing about this account waits for a trained person, for its evidence to be preserved, or for a report.
 CREATE OR REPLACE FUNCTION public.child_safety_account_free(p_user uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
-  SELECT NOT EXISTS (SELECT 1 FROM public.child_safety_incidents i WHERE i.account_id=p_user AND (i.state='triage' OR (i.state='known' AND (i.preserved_at IS NULL OR EXISTS (SELECT 1 FROM public.child_safety_duties d WHERE d.incident_id=i.id AND d.kind='do' AND d.done_at IS NULL)))));
+  SELECT NOT EXISTS (SELECT 1 FROM public.child_safety_incidents i WHERE i.account_id=p_user AND (i.state='triage' OR (i.state='known' AND (i.preserved_at IS NULL OR i.submitted_at IS NULL OR EXISTS (SELECT 1 FROM public.child_safety_duties d WHERE d.incident_id=i.id AND d.kind='do' AND d.done_at IS NULL)))));
 $fn$;
 
 -- ── The barrier ─────────────────────────────────────────────────────────────
@@ -99,37 +114,75 @@ END;$fn$;
 CREATE OR REPLACE TRIGGER aa_child_safety_media_guard BEFORE UPDATE OR DELETE ON public.media_assets FOR EACH ROW EXECUTE FUNCTION public.child_safety_media_guard();
 CREATE OR REPLACE TRIGGER aa_child_safety_media_guard BEFORE UPDATE OR DELETE ON public.post_media FOR EACH ROW EXECUTE FUNCTION public.child_safety_media_guard();
 -- Signed-in people reach the storage without our server. A held file is not there for them: not to open, replace or remove.
-DROP POLICY IF EXISTS child_safety_held_files ON storage.objects;
-CREATE POLICY child_safety_held_files ON storage.objects AS RESTRICTIVE FOR ALL TO anon, authenticated USING (NOT public.child_safety_paths_held(bucket_id, ARRAY[name])) WITH CHECK (NOT public.child_safety_paths_held(bucket_id, ARRAY[name]));
+-- The two questions of the rule lie in `authz`, which the web address of the database does not offer, and their names say nothing:
+-- otherwise anybody could ask whether a file is being looked at.
+CREATE OR REPLACE FUNCTION authz.stored_file_opens(p_bucket text, p_name text) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
+  SELECT NOT EXISTS (SELECT 1 FROM public.child_safety_files f JOIN public.child_safety_incidents i ON i.id=f.incident_id WHERE f.bucket=p_bucket AND f.path=p_name AND (i.blocked_at IS NOT NULL OR f.kind='preserved') AND public.child_safety_held(i.id));
+$fn$;
+CREATE OR REPLACE FUNCTION authz.stored_file_changes(p_bucket text, p_name text) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
+  SELECT NOT EXISTS (SELECT 1 FROM public.child_safety_files f WHERE f.bucket=p_bucket AND f.path=p_name AND public.child_safety_held(f.incident_id));
+$fn$;
+DROP POLICY IF EXISTS child_safety_held_files ON storage.objects; DROP POLICY IF EXISTS stored_files_open ON storage.objects; DROP POLICY IF EXISTS stored_files_new ON storage.objects; DROP POLICY IF EXISTS stored_files_change ON storage.objects; DROP POLICY IF EXISTS stored_files_go ON storage.objects;
+CREATE POLICY stored_files_open ON storage.objects AS RESTRICTIVE FOR SELECT TO anon, authenticated USING (authz.stored_file_opens(bucket_id, name));
+CREATE POLICY stored_files_new ON storage.objects AS RESTRICTIVE FOR INSERT TO anon, authenticated WITH CHECK (authz.stored_file_changes(bucket_id, name));
+CREATE POLICY stored_files_change ON storage.objects AS RESTRICTIVE FOR UPDATE TO anon, authenticated USING (authz.stored_file_changes(bucket_id, name)) WITH CHECK (authz.stored_file_changes(bucket_id, name));
+CREATE POLICY stored_files_go ON storage.objects AS RESTRICTIVE FOR DELETE TO anon, authenticated USING (authz.stored_file_changes(bucket_id, name));
 CREATE OR REPLACE FUNCTION public.child_safety_deletion_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
 BEGIN IF NOT public.child_safety_account_free(NEW.user_id) THEN RAISE EXCEPTION 'child_safety_hold' USING HINT='A safety check has to be finished first.'; END IF; RETURN NEW; END;$fn$;
 CREATE OR REPLACE TRIGGER child_safety_deletion_guard BEFORE UPDATE ON public.user_deletion_requests FOR EACH ROW WHEN (NEW.status='executing' AND OLD.status IS DISTINCT FROM 'executing' AND NEW.user_id IS NOT NULL) EXECUTE FUNCTION public.child_safety_deletion_guard();
 
 -- ── What happens ────────────────────────────────────────────────────────────
--- Opens an incident and blocks the upload in the same step. A second report about the same thing joins the open one.
+-- Hides every upload that belongs to it, and remembers how each one stood.
+CREATE OR REPLACE FUNCTION public.child_safety_block(p_incident uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.child_safety_files WHERE incident_id=p_incident) THEN RETURN; END IF;
+  INSERT INTO public.child_safety_blocked(incident_id,list,row_id,was) SELECT DISTINCT p_incident,'media_assets',a.id,a.moderation_status FROM public.media_assets a JOIN public.child_safety_files f ON f.bucket=a.storage_bucket AND f.path=a.storage_path WHERE f.incident_id=p_incident AND a.moderation_status NOT IN ('rejected','removed','owner_deleted') ON CONFLICT DO NOTHING;
+  INSERT INTO public.child_safety_blocked(incident_id,list,row_id,was) SELECT DISTINCT p_incident,'post_media',m.id,m.moderation_status FROM public.post_media m JOIN public.child_safety_files f ON f.bucket=coalesce(m.storage_bucket,'post-media') AND f.path=m.storage_path WHERE f.incident_id=p_incident AND m.moderation_status<>'rejected' ON CONFLICT DO NOTHING;
+  UPDATE public.media_assets a SET moderation_status='rejected', updated_at=pg_catalog.now() FROM public.child_safety_blocked b WHERE b.incident_id=p_incident AND b.list='media_assets' AND a.id=b.row_id AND a.moderation_status NOT IN ('rejected','removed','owner_deleted');
+  UPDATE public.post_media m SET moderation_status='rejected' FROM public.child_safety_blocked b WHERE b.incident_id=p_incident AND b.list='post_media' AND m.id=b.row_id AND m.moderation_status<>'rejected';
+  UPDATE public.child_safety_incidents SET blocked_at=pg_catalog.now() WHERE id=p_incident AND blocked_at IS NULL;
+END;$fn$;
+-- It was something else: what was hidden for it comes back as it was, unless another check still holds it, and its owner hears of
+-- it. Not what the check was about.
+CREATE OR REPLACE FUNCTION public.child_safety_unblock(p_incident uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
+DECLARE again integer := 0; n integer; owner uuid;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.child_safety_files f WHERE f.incident_id=p_incident AND (f.kind='preserved' OR public.child_safety_paths_held(f.bucket,ARRAY[f.path]))) THEN RETURN; END IF;
+  UPDATE public.media_assets a SET moderation_status=b.was, updated_at=pg_catalog.now() FROM public.child_safety_blocked b WHERE b.incident_id=p_incident AND b.list='media_assets' AND a.id=b.row_id AND a.moderation_status='rejected'; GET DIAGNOSTICS n=ROW_COUNT; again := again+n;
+  UPDATE public.post_media m SET moderation_status=b.was FROM public.child_safety_blocked b WHERE b.incident_id=p_incident AND b.list='post_media' AND m.id=b.row_id AND m.moderation_status='rejected'; GET DIAGNOSTICS n=ROW_COUNT; again := again+n;
+  SELECT account_id INTO owner FROM public.child_safety_incidents WHERE id=p_incident;
+  IF again>0 AND EXISTS (SELECT 1 FROM public.profiles WHERE id=owner) THEN INSERT INTO public.notifications(user_id,category,event_type,priority,title,body,source_type,source_id,metadata)
+    VALUES(owner,'account','admin.account_notice','normal','Your post is visible again','We hid something that you posted while a person looked at it. Nothing was wrong with it, and it is visible again. We are sorry.','content_check',p_incident::text,'{}'); END IF;
+END;$fn$;
+-- Opens an incident and hides the upload in the same step. A second report about the same thing joins the open one. `block` is no
+-- for a report that only says "too young", and one member alone does not hide again what a trained person has already cleared.
 CREATE OR REPLACE FUNCTION public.child_safety_open(p jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $fn$
-DECLARE i public.child_safety_incidents; kind text := p->>'subject_type'; subject uuid := (p->>'subject_id')::uuid; asset record; files integer := 0;
+DECLARE i public.child_safety_incidents; kind text := p->>'subject_type'; subject uuid := (p->>'subject_id')::uuid; asset record; whose uuid := (p->>'account_id')::uuid; ends text[] := '{}'; hide boolean := coalesce((p->>'block')::boolean,true);
 BEGIN
   IF public.market_feature_ready('child_safety') IS DISTINCT FROM true THEN RAISE EXCEPTION 'market_feature_not_ready: child_safety'; END IF;
   PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(kind||':'||subject,0));
   SELECT * INTO i FROM public.child_safety_incidents WHERE subject_type=kind AND subject_id=subject AND state IN ('triage','known') FOR UPDATE;
   IF FOUND THEN
     UPDATE public.child_safety_incidents SET danger_now=danger_now OR coalesce((p->>'danger_now')::boolean,false), reported_by_user_at=least(reported_by_user_at,CASE WHEN p->>'source'='member_report' THEN pg_catalog.now() END) WHERE id=i.id RETURNING * INTO i;
-    INSERT INTO public.child_safety_log(incident_id,who,what) VALUES(i.id,(p->>'by')::uuid,'reported again: '||(p->>'source')); RETURN pg_catalog.jsonb_build_object('id',i.id,'reference',i.reference,'again',true);
+    INSERT INTO public.child_safety_log(incident_id,who,what) VALUES(i.id,(p->>'by')::uuid,'reported again: '||(p->>'source'));
+    IF hide AND i.blocked_at IS NULL THEN PERFORM public.child_safety_block(i.id); END IF; RETURN pg_catalog.jsonb_build_object('id',i.id,'reference',i.reference,'again',true);
   END IF;
-  INSERT INTO public.child_safety_incidents(reference,source,subject_type,subject_id,media_asset_id,account_id,report_id,markets,danger_now,reported_by_user_at,transaction_at)
-    VALUES(p->>'reference',p->>'source',kind,subject,CASE WHEN kind='media_asset' THEN subject END,(p->>'account_id')::uuid,(p->>'report_id')::uuid,coalesce((SELECT array_agg(DISTINCT m) FROM pg_catalog.jsonb_array_elements_text(p->'markets') m),'{}'),coalesce((p->>'danger_now')::boolean,false),CASE WHEN p->>'source'='member_report' THEN pg_catalog.now() END,(p->>'transaction_at')::timestamptz) RETURNING * INTO i;
+  IF p->>'source'='member_report' AND EXISTS (SELECT 1 FROM public.child_safety_incidents x WHERE x.subject_type=kind AND x.subject_id=subject AND x.state='not_confirmed') THEN hide := false; END IF;
+  -- Whose account it is, is looked up here and never left to the caller: without it the account could be erased meanwhile.
+  whose := coalesce(CASE kind WHEN 'user' THEN subject WHEN 'message' THEN (SELECT m.sender_id FROM public.messages m WHERE m.id=subject) WHEN 'event' THEN (SELECT e.host_id FROM public.events e WHERE e.id=subject) WHEN 'post' THEN (SELECT q.author_id FROM public.posts q WHERE q.id=subject)
+    WHEN 'media_asset' THEN (SELECT a.owner_user_id FROM public.media_assets a WHERE a.id=subject) END, whose);
+  IF whose IS NULL THEN ends := ends||'account'::text; END IF; IF (p->>'files_unread')::boolean THEN ends := ends||'files'::text; END IF;
+  INSERT INTO public.child_safety_incidents(reference,source,subject_type,subject_id,media_asset_id,account_id,open_ends,report_id,markets,danger_now,reported_by_user_at,transaction_at)
+    VALUES(p->>'reference',p->>'source',kind,subject,CASE WHEN kind='media_asset' THEN subject END,whose,ends,(p->>'report_id')::uuid,coalesce((SELECT array_agg(DISTINCT m) FROM pg_catalog.jsonb_array_elements_text(p->'markets') m),'{}'),coalesce((p->>'danger_now')::boolean,false),CASE WHEN p->>'source'='member_report' THEN pg_catalog.now() END,(p->>'transaction_at')::timestamptz) RETURNING * INTO i;
   -- Every file of it, whichever of the two lists names it.
   FOR asset IN SELECT a.id,a.owner_user_id AS owner,a.storage_bucket AS bucket,ARRAY[a.storage_path,a.thumbnail_path] AS paths,a.created_at FROM public.media_assets a WHERE kind='media_asset' AND a.id=subject
       UNION ALL SELECT NULL,m.user_id,m.storage_bucket,ARRAY[m.storage_path,m.thumbnail_storage_path,m.feed_storage_path],m.created_at FROM public.post_media m WHERE (kind='post' AND m.post_id=subject) OR (kind='media_asset' AND (m.storage_bucket,m.storage_path) IN (SELECT a.storage_bucket,a.storage_path FROM public.media_assets a WHERE a.id=subject)) LOOP
-    INSERT INTO public.child_safety_files(incident_id,bucket,path,kind) SELECT i.id,coalesce(asset.bucket,'post-media'),f,'original' FROM unnest(asset.paths) f WHERE f IS NOT NULL ON CONFLICT DO NOTHING; files := files+1;
-    UPDATE public.child_safety_incidents SET account_id=coalesce(account_id,asset.owner), transaction_at=least(transaction_at,asset.created_at) WHERE id=i.id;
+    INSERT INTO public.child_safety_files(incident_id,bucket,path,kind) SELECT i.id,coalesce(asset.bucket,'post-media'),f,'original' FROM unnest(asset.paths) f WHERE f IS NOT NULL ON CONFLICT DO NOTHING;
+    UPDATE public.child_safety_incidents SET transaction_at=least(transaction_at,asset.created_at) WHERE id=i.id;
   END LOOP;
-  IF files>0 THEN
-    UPDATE public.media_assets a SET moderation_status='rejected', updated_at=pg_catalog.now() FROM public.child_safety_files f WHERE f.incident_id=i.id AND a.storage_bucket=f.bucket AND a.storage_path=f.path AND a.moderation_status NOT IN ('rejected','removed','owner_deleted');
-    UPDATE public.post_media m SET moderation_status='rejected' FROM public.child_safety_files f WHERE f.incident_id=i.id AND coalesce(m.storage_bucket,'post-media')=f.bucket AND m.storage_path=f.path AND m.moderation_status IS DISTINCT FROM 'rejected';
-    UPDATE public.child_safety_incidents SET blocked_at=pg_catalog.now() WHERE id=i.id;
-  END IF;
+  -- What the server found in a message, an event or a report, whose files stand there as addresses.
+  INSERT INTO public.child_safety_files(incident_id,bucket,path,kind) SELECT i.id,x->>'bucket',x->>'path','original' FROM pg_catalog.jsonb_array_elements(coalesce(p->'files','[]')) x ON CONFLICT DO NOTHING;
+  IF hide THEN PERFORM public.child_safety_block(i.id); END IF;
   INSERT INTO public.child_safety_log(incident_id,who,what) VALUES(i.id,(p->>'by')::uuid,'opened: '||(p->>'source'));
   RETURN pg_catalog.jsonb_build_object('id',i.id,'reference',i.reference,'again',false);
 END;$fn$;
@@ -150,6 +203,15 @@ BEGIN
     UPDATE public.child_safety_incidents SET state=CASE WHEN (p->>'known')::boolean THEN 'known' ELSE 'not_confirmed' END, known_at=CASE WHEN (p->>'known')::boolean THEN pg_catalog.now() END, decided_at=pg_catalog.now(), decided_by=p_by, decision_note=p->>'note',
       markets=CASE WHEN p ? 'markets' THEN coalesce((SELECT array_agg(DISTINCT m) FROM pg_catalog.jsonb_array_elements_text(p->'markets') m),'{}') ELSE markets END WHERE id=i.id;
     UPDATE public.child_safety_duties SET done_at=pg_catalog.now(), done_by=p_by WHERE incident_id=i.id AND duty_id='triage' AND done_at IS NULL;
+    -- What is known is hidden now at the latest. What is not comes back.
+    IF (p->>'known')::boolean THEN PERFORM public.child_safety_block(i.id); ELSE PERFORM public.child_safety_unblock(i.id); END IF;
+  ELSIF step='complete' THEN
+    -- What was missing at the beginning: whose account it is, or what files there are. `nobody`: it was looked for and there is none.
+    IF i.state NOT IN ('triage','known') THEN RETURN false; END IF;
+    INSERT INTO public.child_safety_files(incident_id,bucket,path,kind) SELECT i.id,x->>'bucket',x->>'path','original' FROM pg_catalog.jsonb_array_elements(coalesce(p->'files','[]')) x WHERE i.preserved_at IS NULL ON CONFLICT DO NOTHING;
+    UPDATE public.child_safety_incidents SET account_id=coalesce(account_id,(p->>'account_id')::uuid),
+      open_ends=ARRAY(SELECT e FROM unnest(open_ends) e WHERE NOT (e='account' AND (p->>'account_id' IS NOT NULL OR (p->>'nobody')::boolean IS TRUE)) AND NOT (e='files' AND (p->>'files_read')::boolean IS TRUE)) WHERE id=i.id;
+    IF i.blocked_at IS NOT NULL OR i.state='known' THEN PERFORM public.child_safety_block(i.id); END IF;
   ELSIF step='blocked' THEN IF i.blocked_at IS NOT NULL THEN RETURN false; END IF; UPDATE public.child_safety_incidents SET blocked_at=pg_catalog.now() WHERE id=i.id;
   ELSIF step='order' THEN UPDATE public.child_safety_incidents SET order_received_at=greatest(order_received_at,pg_catalog.now()) WHERE id=i.id;
   ELSIF step='done' THEN
@@ -159,17 +221,23 @@ BEGIN
     IF p->>'duty'='us_report' THEN UPDATE public.child_safety_incidents SET submitted_at=pg_catalog.now() WHERE id=i.id; END IF;
   ELSIF step='preserved' THEN
     IF i.state<>'known' OR i.preserved_at IS NOT NULL THEN RETURN false; END IF;
+    IF i.open_ends<>'{}' THEN RAISE EXCEPTION 'child_safety_incomplete'; END IF;
     PERFORM pg_catalog.set_config('portava.child_safety_step','yes',true);
     FOR moved IN SELECT x FROM pg_catalog.jsonb_array_elements(coalesce(p->'moved','[]')) x LOOP
       IF moved->>'toBucket' NOT IN ('post-media','generated-media-private') OR moved->>'to' NOT LIKE '\_retained/child-safety/'||i.id||'/%' OR NOT EXISTS (SELECT 1 FROM public.child_safety_files f WHERE f.incident_id=i.id AND f.bucket=moved->>'bucket' AND f.path=moved->>'from') THEN RAISE EXCEPTION 'child_safety_wrong_place'; END IF;
       INSERT INTO public.child_safety_files(incident_id,bucket,path,kind) VALUES(i.id,moved->>'toBucket',moved->>'to','preserved') ON CONFLICT DO NOTHING;
+      -- Another incident about the same file finds it where it is now.
+      INSERT INTO public.child_safety_files(incident_id,bucket,path,kind) SELECT o.incident_id,moved->>'toBucket',moved->>'to','preserved' FROM public.child_safety_files o WHERE o.incident_id<>i.id AND o.bucket=moved->>'bucket' AND o.path=moved->>'from' ON CONFLICT DO NOTHING;
+      DELETE FROM public.child_safety_files o WHERE o.incident_id<>i.id AND o.bucket=moved->>'bucket' AND o.path=moved->>'from';
     END LOOP;
     IF EXISTS (SELECT 1 FROM public.child_safety_files f WHERE f.incident_id=i.id AND f.kind='original' AND NOT EXISTS (SELECT 1 FROM pg_catalog.jsonb_array_elements(coalesce(p->'moved','[]')) x WHERE x->>'bucket'=f.bucket AND x->>'from'=f.path)) THEN RAISE EXCEPTION 'child_safety_not_all_preserved'; END IF;
-    UPDATE public.child_safety_incidents SET preserved_at=pg_catalog.now() WHERE id=i.id;
+    -- Without any file somebody has to say where the evidence is. Otherwise the account would be free, and nothing was kept.
+    IF length(btrim(coalesce(p->>'evidence','')))<10 AND NOT EXISTS (SELECT 1 FROM public.child_safety_files f WHERE f.incident_id=i.id AND f.kind='preserved') THEN RAISE EXCEPTION 'child_safety_nothing_preserved'; END IF;
+    UPDATE public.child_safety_incidents SET preserved_at=pg_catalog.now(), evidence_ref=p->>'evidence' WHERE id=i.id;
     DELETE FROM public.child_safety_files WHERE incident_id=i.id AND kind='original'; -- nothing is there any more, so the records of the account can go
     PERFORM pg_catalog.set_config('portava.child_safety_step','',true);
   ELSIF step='close' THEN
-    IF i.state<>'known' OR public.child_safety_held(i.id) THEN RAISE EXCEPTION 'child_safety_still_held'; END IF; UPDATE public.child_safety_incidents SET state='closed' WHERE id=i.id;
+    IF i.state<>'known' OR i.open_ends<>'{}' OR public.child_safety_held(i.id) THEN RAISE EXCEPTION 'child_safety_still_held'; END IF; UPDATE public.child_safety_incidents SET state='closed' WHERE id=i.id;
   ELSE RAISE EXCEPTION 'child_safety_unknown_step'; END IF;
   INSERT INTO public.child_safety_log(incident_id,who,what) VALUES(i.id,p_by,step||coalesce(': '||(p->>'duty'),'')); RETURN true;
 END;$fn$;
@@ -191,7 +259,9 @@ BEGIN
   RETURN (SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('bucket',f.bucket,'path',f.path) ORDER BY f.path),'[]') FROM public.child_safety_files f JOIN public.child_safety_incidents i ON i.id=f.incident_id WHERE f.incident_id=p_incident AND f.kind='original' AND i.state='known');
 END;$fn$;
 CREATE OR REPLACE FUNCTION public.child_safety_overdue() RETURNS integer LANGUAGE sql STABLE SECURITY DEFINER SET search_path='' AS $fn$
-  SELECT count(*)::integer FROM public.child_safety_duties d JOIN public.child_safety_incidents i ON i.id=d.incident_id WHERE d.kind='do' AND d.done_at IS NULL AND d.due_at<=pg_catalog.now() AND i.state IN ('triage','known') AND NOT (d.duty_id='block' AND i.blocked_at IS NOT NULL);
+  SELECT (SELECT count(*)::integer FROM public.child_safety_duties d JOIN public.child_safety_incidents i ON i.id=d.incident_id WHERE d.kind='do' AND d.done_at IS NULL AND d.due_at<=pg_catalog.now() AND i.state IN ('triage','known') AND NOT (d.duty_id='block' AND i.blocked_at IS NOT NULL))
+    -- And what has no list of duties, because storing it failed.
+    +(SELECT count(*)::integer FROM public.child_safety_incidents i WHERE (i.state='triage' AND i.opened_at<=pg_catalog.now()-interval '1 hour' AND NOT EXISTS (SELECT 1 FROM public.child_safety_duties d WHERE d.incident_id=i.id AND d.duty_id='triage')) OR (i.state='known' AND i.submitted_at IS NULL AND i.known_at<=pg_catalog.now()-interval '4 hours' AND NOT EXISTS (SELECT 1 FROM public.child_safety_duties d WHERE d.incident_id=i.id AND d.duty_id='us_report')));
 $fn$;
 
 -- A member can say what it is. The server takes the word only while the desk is switched on.
@@ -201,14 +271,14 @@ ALTER TABLE public.moderation_reports ADD CONSTRAINT moderation_reports_category
 DO $rights$
 DECLARE t text; f regprocedure;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['child_safety_staff','child_safety_contacts','child_safety_incidents','child_safety_files','child_safety_duties','child_safety_log'] LOOP
+  FOREACH t IN ARRAY ARRAY['child_safety_staff','child_safety_contacts','child_safety_incidents','child_safety_files','child_safety_blocked','child_safety_duties','child_safety_log'] LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY',t); EXECUTE format('REVOKE ALL ON public.%I FROM PUBLIC,anon,authenticated,service_role',t); END LOOP;
   GRANT SELECT ON public.child_safety_contacts TO service_role;
   FOR f IN SELECT p.oid::regprocedure FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND p.proname LIKE 'child\_safety\_%' LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC,anon,authenticated,service_role',f);
-    IF f::text ~ '(paths_held|account_free|_open|duties_set|_step|_read|_files_of|_overdue)\(' THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role',f); END IF; END LOOP;
-  -- The rule on the storage is asked as the signed-in person. It answers yes or no about one name.
-  GRANT EXECUTE ON FUNCTION public.child_safety_paths_held(text,text[]) TO anon, authenticated;
+    IF f::text ~ '(paths_held|closed_files|account_free|_open|duties_set|_step|_read|_files_of|_overdue)\(' THEN EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO service_role',f); END IF; END LOOP;
+  -- The rule on the storage is asked as the signed-in person.
+  REVOKE ALL ON FUNCTION authz.stored_file_opens(text,text), authz.stored_file_changes(text,text) FROM PUBLIC; GRANT EXECUTE ON FUNCTION authz.stored_file_opens(text,text), authz.stored_file_changes(text,text) TO anon, authenticated;
 END $rights$;
 COMMENT ON TABLE public.child_safety_incidents IS 'What happened when in a child safety incident. Never describes or holds content. Read through child_safety_read(), which logs it.';
 COMMIT;

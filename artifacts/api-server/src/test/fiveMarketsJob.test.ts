@@ -9,8 +9,12 @@ const HOUR = 3_600_000; let clock = Date.parse('2027-01-01T00:00:00Z'); const ne
 describe('the hourly job', () => {
   it('finds nothing and fails nothing on a database without the proposals, and takes nothing out while that is off', async () => {
     const { sc, asked } = database({}), done = await runFiveMarketsJob(sc, next(48)); assert.equal(done.consecutiveFailures, 0); assert.deepEqual(done.last, { ended: 0, late: { childSafety: 0, objections: 0, matches: 0 }, retention: { ran: false, why: 'off', planned: 0, results: {}, failed: 0, unreadable: [] } });
-    assert.deepEqual(asked, ['child_safety_overdue', 'safety_forget', 'safety_review_numbers', 'feature_flags']); assert.equal(fiveMarketsJobDetail(), 'nothing is late');
+    assert.deepEqual(asked, ['child_safety_overdue', 'safety_forget', 'safety_review_numbers', 'feature_flags', 'restore_list']); assert.equal(fiveMarketsJobDetail(), 'nothing is late');
     const soon = database({}); await runFiveMarketsJob(soon.sc, next()); assert.ok(!soon.asked.includes('feature_flags'), 'once a day'); const day = database({}); await runFiveMarketsJob(day.sc, next(24)); assert.ok(day.asked.includes('feature_flags'));
+  });
+  it('writes down what ended for a database that is restored later, from the last look on, and tries again what it could not read', async () => {
+    const since: string[] = [], db = (answer: { data?: unknown; error?: { code: string } }) => { const { sc } = database({}); return { ...sc, rpc: async (name: string, args?: any) => { if (name !== 'restore_list') return sc.rpc(name); since.push(args.p_since); return { data: null, error: null, ...answer }; } }; };
+    const first = next(); await runFiveMarketsJob(db({ data: [] }), first); await runFiveMarketsJob(db({ error: { code: '57014' } }), next()); await runFiveMarketsJob(db({ data: [{ table: 'reports', id: 'x', action: 'delete', at: 'y' }] }), next()); assert.equal(since[1], new Date(first - 5 * 60_000).toISOString()); assert.equal(since[2], since[1], 'nothing is left out after a failure');
   });
   it('says what is late, and tries every part also when one fails', async () => {
     const all = database({ child_safety_overdue: { data: 2 }, safety_forget: { data: 3 }, safety_review_numbers: { data: { reviews_overdue: 4, matches_overdue: 5 } } }), done = await runFiveMarketsJob(all.sc, next()); assert.deepEqual([done.last!.ended, done.last!.late, done.consecutiveFailures], [3, { childSafety: 2, objections: 4, matches: 5 }, 0]); assert.equal(fiveMarketsJobDetail(), 'late: 2 child safety duties, 4 objections, 5 matches');
