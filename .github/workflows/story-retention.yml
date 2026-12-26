@@ -66,31 +66,86 @@ jobs:
   purge:
     name: Run one retention pass
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       # FAIL CLOSED ON CONFIGURATION. A missing URL or secret must not look
       # like a quiet success: this workflow's whole purpose is that somebody
       # finds out when the purge is not happening.
+      #
+      # THE ADDRESS HAS NO DEFAULT. It used to fall back to https://rumazi.com,
+      # and the API stopped answering there on 2026-11-19. A default that was
+      # right once hides the move; an empty variable names what is missing.
       - name: Refuse to run unconfigured
         env:
-          APP_BASE_URL: ${{ vars.PORTAVA_APP_BASE_URL || 'https://rumazi.com' }}
+          APP_BASE_URL: ${{ vars.PORTAVA_APP_BASE_URL }}
           CLEANUP_ADMIN_SECRET: ${{ secrets.CLEANUP_ADMIN_SECRET }}
         run: |
           set -euo pipefail
           missing=0
           if [ -z "${APP_BASE_URL}" ]; then
-            echo "::error::no app URL: the repository variable PORTAVA_APP_BASE_URL is empty and the rumazi.com default did not apply"
+            echo "::error::no server address: set the repository variable PORTAVA_APP_BASE_URL to the address of the API server (the one the app itself calls), not of the website"
             missing=1
+          else
+            # The key travels in a header, so never over plain HTTP. 127.0.0.1
+            # is for storyRetentionWorkflow.test.ts, which runs these steps.
+            case "${APP_BASE_URL}" in
+              https://*|http://127.0.0.1:*) ;;
+              *)
+                echo "::error::the repository variable PORTAVA_APP_BASE_URL must start with https://"
+                missing=1
+                ;;
+            esac
           fi
           if [ -z "${CLEANUP_ADMIN_SECRET}" ]; then
-            echo "::error::repository secret CLEANUP_ADMIN_SECRET is not set; it must match the value in the Replit deployment"
+            echo "::error::repository secret CLEANUP_ADMIN_SECRET is not set; it must match the value on the API server"
             missing=1
           fi
           exit "${missing}"
 
+      # THE KEY GOES TO THE API AND TO NOBODY ELSE. Another host at a configured
+      # address can answer anything: from 2026-11-19 it was a placeholder page
+      # (404), from the start of December an empty 200. So the address first has
+      # to answer the public health page the way the API does, JSON and the
+      # build header, and this request carries no key.
+      #
+      # A sleeping server needs up to a minute to start and may answer 502 or 503
+      # until then. curl's --retry covers those and a timeout; a 404 or a page of
+      # HTML is an answer, and is not asked again.
+      - name: Check that the address is the API server
+        env:
+          APP_BASE_URL: ${{ vars.PORTAVA_APP_BASE_URL }}
+          RETRY_PAUSE_SECONDS: '15'
+        run: |
+          set -euo pipefail
+          body_file="$(mktemp)"
+          head_file="$(mktemp)"
+          set +e
+          code="$(
+            curl --silent --show-error \
+                 --max-time 90 \
+                 --retry 4 --retry-delay "${RETRY_PAUSE_SECONDS}" --retry-max-time 240 \
+                 --output "${body_file}" \
+                 --dump-header "${head_file}" \
+                 --write-out '%{http_code}' \
+                 "${APP_BASE_URL%/}/api/healthz"
+          )"
+          set -e
+          echo "GET /api/healthz: HTTP ${code}"
+
+          if [ "${code}" = "000" ]; then
+            echo "::error::nothing answers at the configured address (timeout, DNS, or the server is not running). The purge did not run and the key was not sent."
+            exit 1
+          fi
+          if [ "${code}" != "200" ] \
+             || ! jq -e '.status == "ok"' "${body_file}" >/dev/null 2>&1 \
+             || ! grep -qi '^x-portava-build:' "${head_file}"; then
+            echo "::error::something answers at the configured address, but it is not the API server. Correct the repository variable PORTAVA_APP_BASE_URL. The purge did not run and the key was not sent."
+            exit 1
+          fi
+
       - name: POST /api/admin/jobs/story-retention
         env:
-          APP_BASE_URL: ${{ vars.PORTAVA_APP_BASE_URL || 'https://rumazi.com' }}
+          APP_BASE_URL: ${{ vars.PORTAVA_APP_BASE_URL }}
           CLEANUP_ADMIN_SECRET: ${{ secrets.CLEANUP_ADMIN_SECRET }}
         run: |
           set -euo pipefail
@@ -122,11 +177,19 @@ jobs:
               echo "::notice::another pass holds the lease; this run did no work, which is not a failure"
               exit 0
               ;;
+            401)
+              echo "::error::the server refused the key: CLEANUP_ADMIN_SECRET in this repository is not the value on the API server. The purge did not run."
+              exit 1
+              ;;
             000)
               echo "::error::the app did not answer at all (timeout, DNS, or the deployment is not serving). The purge did not run."
               exit 1
               ;;
             *)
+              if jq -e '.error == "cleanup_secret_not_configured"' "${body_file}" >/dev/null 2>&1; then
+                echo "::error::the API server has no CLEANUP_ADMIN_SECRET. Set it there, with the same value as in this repository. The purge did not run."
+                exit 1
+              fi
               echo "::error::the retention pass did not succeed (HTTP ${code}). See the failure list in the body above."
               exit 1
               ;;

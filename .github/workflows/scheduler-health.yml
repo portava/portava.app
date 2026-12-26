@@ -59,9 +59,14 @@ jobs:
     steps:
       - name: Ask the app
         env:
-          APP_BASE_URL: ${{ vars.PORTAVA_APP_BASE_URL || 'https://rumazi.com' }}
+          # No default: see "THE ADDRESS HAS NO DEFAULT" in story-retention.yml.
+          APP_BASE_URL: ${{ vars.PORTAVA_APP_BASE_URL }}
         run: |
           set -euo pipefail
+          if [ -z "${APP_BASE_URL}" ]; then
+            echo "::error::no server address: set the repository variable PORTAVA_APP_BASE_URL to the address of the API server (the one the app itself calls), not of the website"
+            exit 1
+          fi
           body_file="$(mktemp)"
           # No --retry: curl retries on 503, and a 503 is the answer this run
           # exists to report. --max-time allows for a cold start. `-e` is
@@ -80,8 +85,13 @@ jobs:
           set -e
           echo "HTTP ${code} (curl exit ${curl_exit})"
 
-          if [ "${code}" = "000" ] || ! jq -e . "${body_file}" >/dev/null 2>&1; then
-            echo "::error::the app did not answer with JSON (HTTP ${code}): timeout, DNS, or the deployment is not serving"
+          if [ "${code}" = "000" ]; then
+            echo "::error::nothing answers at the configured address: timeout, DNS, or the server is not running"
+            exit 1
+          fi
+          # `.jobs` is what only the API's answer has: any host can answer JSON.
+          if ! jq -e '.jobs | type == "array"' "${body_file}" >/dev/null 2>&1; then
+            echo "::error::something answers at the configured address (HTTP ${code}), but it is not the API server. Correct the repository variable PORTAVA_APP_BASE_URL."
             head -c 2000 "${body_file}"
             exit 1
           fi

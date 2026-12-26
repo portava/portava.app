@@ -1,5 +1,8 @@
 # Keeping the background jobs running
 
+**2026-12-26:** the API no longer answers at `rumazi.com`, so what this page says about that address
+is history. Both workflows need its new one, see [below](#story-retention-needs-an-address-and-a-secret).
+
 As of 2026-11-04. The API process starts 69 schedulers (`artifacts/api-server/src/index.ts`,
 counted by `artifacts/api-server/src/lib/schedulerCoverage.ts`). Every one is a timer inside that
 process. Production runs the process on Replit Autoscale, which stops a container after about
@@ -78,15 +81,31 @@ What it does not show: whether one particular scheduler's loop has died while th
 45 of the 69 schedulers still report nothing of their own (`coverage.unobservable` in the same
 response lists them).
 
-## Story retention needs one secret
+## Story retention needs an address and a secret
 
-`story-retention.yml` has failed every run since 2026-10-03 because the repository has no
-`CLEANUP_ADMIN_SECRET` secret and no `PORTAVA_APP_BASE_URL` variable. The URL now defaults to
-`https://rumazi.com`. The secret has to be set by the owner, with the same value in two places:
+The address of the API is not the address of the website. Since 2026-11-19 the API no longer answers
+at `https://rumazi.com`, which both workflows had as their default. The last pass that
+`story-retention.yml` could ask for was on 2026-11-19 at 03:35 UTC; until 26 December it posted to
+whatever answered there, first a placeholder page (404), from the start of December an empty 200.
+The purge itself had no fault.
 
-1. Replit app "port", Secrets: `CLEANUP_ADMIN_SECRET` (any long random string, for example the
-   output of `openssl rand -hex 32`). If it already exists, reuse its value.
-2. GitHub, portava/portava.app, Settings, Secrets and variables, Actions, New repository secret:
-   `CLEANUP_ADMIN_SECRET` with the same value.
+Now neither workflow has a default, and `story-retention.yml` asks the public health page first. It
+sends the key only if the answer is the API's: JSON with `status: ok`, and the `X-Portava-Build`
+header. `artifacts/api-server/src/test/storyRetentionWorkflow.test.ts` runs the steps of both files.
 
-The Replit secret takes effect on the next publish.
+The owner sets two things:
+
+1. GitHub, portava/portava.app, Settings, Secrets and variables, Actions, tab Variables:
+   `PORTAVA_APP_BASE_URL`, the address of the API server that the app itself calls. It is printed in
+   the public log of each run.
+2. `CLEANUP_ADMIN_SECRET`, the same value in two places: in the environment of the API server, and in
+   GitHub under Settings, Secrets and variables, Actions, tab Secrets. Take a new random string, for
+   example the output of `openssl rand -hex 32`, because GitHub does not show the old one.
+
+The server reads its secret when it starts. To check, open the Actions tab, "Story retention purge",
+"Run workflow": green means that a pass ran and succeeded, and a red run names what is missing.
+
+The server also runs a pass of its own 90 seconds after each start and then every hour it stays
+awake (`artifacts/api-server/src/lib/storyRetentionScheduler.ts`). So a wrong address stops the
+purge only for the time in which nobody uses the app. `GET /api/healthz/schedulers` on the API tells
+when a pass last succeeded.
