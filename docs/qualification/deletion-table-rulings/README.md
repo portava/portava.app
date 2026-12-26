@@ -105,7 +105,6 @@ The yes works without these answers, and each says in its file what it assumes.
 - **A trip or an event without its organizer.** Nobody can invite, change or cancel it any more. Should somebody else take over, or should an event that is still to come be called off?
 - **A circle without its owner.** Only its name would stay, and nobody can open it. It could also go.
 - **Hidden places.** Hidden gems go with the account, places shared in Discovery stay. One rule for both would be clearer.
-- **Places that only one person's posts put on the list.** They stay today.
 - **A timer for a safe return that is still running.** Should the deletion wait until it is over?
 - **An open report or warning about somebody who wants to leave.** Should the deletion wait until the team has decided?
 - **Cash on which a Buddy and a traveller disagree.** It stops the deletion of both, and nobody but the two can end that. Should the team be able to close such a case?
