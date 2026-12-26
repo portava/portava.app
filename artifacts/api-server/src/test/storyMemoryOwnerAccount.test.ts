@@ -24,6 +24,7 @@ import { _setTestClient, _clearTestClient } from "../lib/http.js";
 import { _markPostgrestBackedForTest } from "../lib/supabase.js";
 import { logger } from "../lib/logger.js";
 import { authorizeMediaAccess } from "../lib/mediaAccess.js";
+import { askOwners } from "../lib/contentOwnerAccounts.js";
 import { checkStoryAccess } from "../routes/stories.js";
 import { canReadMemory } from "../services/memory/memoryReadPolicy.js";
 import { executeMemoryCompassTool } from "../compass/MemoryCompassTools.js";
@@ -351,6 +352,49 @@ describe("the page of a list", () => {
     assert.deepEqual(seen, [theirs.slice(0, 3).map((m) => m.id), theirs.slice(3).map((m) => m.id)]);
   });
 
+  it("the public list goes on behind more closed accounts than one request asks about", async () => {
+    const gone = Array.from({ length: 950 }, (_, i) => person(1000 + i));
+    w.tables.profiles!.push(...gone.map((id) => profile(id, { account_status: "deactivated" })));
+    const theirs = memory(NEIGHBOUR, { created_at: inHours(-2000) });
+    w.tables.memories = [...gone.map((id, i) => memory(id, { created_at: inHours(-1 - i) })), theirs];
+    const first = await gives(VIEWER, "/memories?limit=3");
+    assert.deepEqual(first.memories, []);
+    assert.ok(first.nextCursor, "an empty page that is not the last one says where to go on");
+    const next = await gives(VIEWER, `/memories?limit=3&cursor=${encodeURIComponent(first.nextCursor)}`);
+    assert.deepEqual(next.memories.map((m: any) => m.id), [theirs.id]);
+    assert.equal(next.nextCursor, null);
+  });
+
+  it("the list of one place leaves out a closed account, and says so when an account cannot be read", async () => {
+    const theirs = memory(NEIGHBOUR, { created_at: inHours(-3) });
+    w.tables.memories!.push(theirs);
+    const here = "/memories?city=Da%20Nang";
+    assert.deepEqual(await memoryIds(VIEWER, here), [M.id, theirs.id], "control");
+    for (const [name, restriction] of Object.entries(RESTRICTIONS)) {
+      restriction.begin();
+      assert.deepEqual(await memoryIds(VIEWER, here), [theirs.id], name);
+      restriction.end();
+    }
+    ownersUnreadable = true;
+    assert.equal((await call(VIEWER, "GET", here)).status, 503);
+  });
+
+  it("a shared experience keeps its people, and links to no memory of a closed account", async () => {
+    const experience = randomUUID();
+    w.tables.memory_shared_experiences = [{ id: experience, host_id: OWNER, host_memory_id: M.id }];
+    Object.assign(w.tables.memory_shared_experience_invitations![0]!, { status: "accepted", experience_id: experience });
+    const host = async () => (await gives(VIEWER, `/memories/${M.id}/shared-experience`)).sharedExperience.members.find((m: any) => m.role === "host");
+    assert.equal((await host()).memoryId, M.id, "control");
+    RESTRICTIONS.banned.begin();
+    const closed = await host();
+    assert.deepEqual([closed.userId, closed.memoryId], [OWNER, null]);
+  });
+
+  it("an owner nobody asked about is closed", async () => {
+    const owners = await askOwners(client, VIEWER, [NEIGHBOUR], undefined, "test");
+    assert.deepEqual([VIEWER, NEIGHBOUR, OWNER].map((id) => owners.isOpen(id)), [true, true, false]);
+  });
+
   it("the stories of everybody else stay in the feed", async () => {
     const theirs = story(NEIGHBOUR);
     w.tables.stories!.push(theirs);
@@ -407,14 +451,34 @@ describe("an account that cannot be read", () => {
     assert.deepEqual(await openDoors(VIEWER, MEMORY_DOORS), Object.keys(MEMORY_DOORS), "control");
   });
 
-  it("an owner who is missing from the answer is not taken for a free one", async () => {
-    w.tables.profiles = w.tables.profiles!.filter((p) => p.id !== OWNER);
-    assert.equal((await call(VIEWER, "GET", "/stories/feed")).status, 503);
-    assert.equal((await call(VIEWER, "GET", `/stories/${S.id}`)).status, 404);
-    assert.equal((await call(VIEWER, "GET", "/memories")).status, 503);
-    assert.equal((await call(VIEWER, "GET", `/memories/${M.id}`)).status, 404);
-    assert.equal(await STORY_DOORS["the picture"]!(VIEWER), false);
-    assert.equal(await MEMORY_DOORS["the picture"]!(VIEWER), false);
+  it("one account that comes back broken, or not at all, closes itself and nobody else's list", async () => {
+    const theirStory = story(NEIGHBOUR), theirMemory = memory(NEIGHBOUR);
+    w.tables.stories!.push(theirStory);
+    w.tables.memories!.push(theirMemory);
+    w.tables.memory_saves!.push({ memory_id: theirMemory.id, user_id: VIEWER, created_at: inHours(-1) });
+    const lists: Record<string, [() => Promise<string[]>, Row, Row]> = {
+      "the story feed": [() => storyFeed(VIEWER), S, theirStory],
+      "the public list": [() => memoryIds(VIEWER, "/memories"), M, theirMemory],
+      "the list of one place": [() => memoryIds(VIEWER, "/memories?city=Da%20Nang"), M, theirMemory],
+      "what the reader saved": [() => memoryIds(VIEWER, "/me/saved-memories"), M, theirMemory],
+    };
+    for (const [name, [list, ofOwner, ofNeighbour]] of Object.entries(lists)) assert.deepEqual((await list()).sort(), [ofOwner.id, ofNeighbour.id].sort(), `${name}: control`);
+    const broken: Record<string, () => void> = {
+      "the restrictions are not a list": () => { ownerRow().user_account_states = null; },
+      "there is no profile": () => { w.tables.profiles = w.tables.profiles!.filter((p) => p.id !== OWNER); },
+    };
+    for (const [what, breaks] of Object.entries(broken)) {
+      breaks();
+      for (const [name, [list, , ofNeighbour]] of Object.entries(lists)) {
+        logged = [];
+        assert.deepEqual(await list(), [ofNeighbour.id], `${what}: ${name}`);
+        assert.equal(says().length, 1, `${what}: ${name}: ${logged.join("\n")}`);
+      }
+      assert.equal((await call(VIEWER, "GET", `/stories/${S.id}`)).status, 404, what);
+      assert.equal((await call(VIEWER, "GET", `/memories/${M.id}`)).status, 404, what);
+      assert.equal(await STORY_DOORS["the picture"]!(VIEWER), false, what);
+      assert.equal(await MEMORY_DOORS["the picture"]!(VIEWER), false, what);
+    }
   });
 
   it("leaves the reader's own memories and stories alone", async () => {

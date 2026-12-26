@@ -377,6 +377,27 @@ describe("one photo in more than one place", () => {
     assert.deepEqual(await whoOpens(), ["owner", "inCircle"], "a post with the file attached");
   });
 
+  it("whatever a listed post refuses, the memory still shows the photo to its own readers", async () => {
+    // A private profile: the post is for followers, the memory for one person who follows nobody.
+    w.tables.profiles!.find((p) => p.id === OWNER)!.is_private = true;
+    w.tables.posts = [post()];
+    const byPost = await whoOpens();
+    assert.ok(byPost.includes("follower") && !byPost.includes("stranger"), byPost.join(", "));
+    remember(memory({ visibility: "custom", allowed_user_ids: [PEOPLE.stranger] }));
+    assert.deepEqual((await whoOpens()).filter((who) => !byPost.includes(who)), ["stranger"], "a private profile");
+    w.tables.profiles!.find((p) => p.id === OWNER)!.is_private = false;
+
+    w.tables.posts = [post({ visibility: "trip_only", trip_id: TRIP })];
+    remember(memory({ visibility: "circle_only" }));
+    assert.deepEqual(await whoOpens(), ["owner", "inCircle", "onTrip"], "a post for a trip");
+
+    const asset = randomUUID();
+    w.tables.media_assets = [{ id: asset, owner_user_id: OWNER, storage_bucket: "post-media", storage_path: PATH, moderation_status: "active", deleted_at: null }];
+    w.tables.posts = [post()];
+    w.tables.media_attachments = [{ id: randomUUID(), media_asset_id: asset, entity_type: "post", entity_id: w.tables.posts[0]!.id, visibility_override: "private" }];
+    assert.deepEqual(await whoOpens(), ["owner", "inCircle"], "a photo the post keeps to its owner");
+  });
+
   it("a post that was taken down or deleted keeps the photo closed in the memory", async () => {
     remember(memory());
     for (const gone of [{ status: "removed" }, { deleted_at: inHours(-1) }, { post_status: "draft" }]) {

@@ -4035,7 +4035,7 @@ interface OwnerSets {
 
 /**
  * Asks for the accounts of one batch's owners, in one read, and sorts them into
- * the two sets. False when an account could not be read: the list then says so,
+ * the two sets. False when the accounts could not be read: the list then says so,
  * because it cannot tell a short list from a hidden one.
  */
 async function openOwnersOf(a: OwnerSets & { sc: any; log: RouteLog; viewerId: string; rows: any[]; where: string }): Promise<boolean> {

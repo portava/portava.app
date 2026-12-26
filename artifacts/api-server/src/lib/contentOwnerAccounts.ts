@@ -16,8 +16,8 @@
  *
  * AN ACCOUNT THAT CANNOT BE READ closes what it decides, and only that, and is
  * logged: "not read" is never "no ban". On the real database that includes an
- * owner who is missing from the answer, which the foreign key of each
- * `owner_id` makes impossible. Only an injected test double, which
+ * owner without a profile: `owner_id` of a story or a memory names the sign-in
+ * account, not the profile. Only an injected test double, which
  * lib/supabase.ts never records, may leave the profile or its restrictions out.
  *
  * The caller is never asked about: an owner keeps seeing their own. `null` is a
@@ -69,7 +69,15 @@ function refusalOf(account: AccountRow | undefined, realDatabase: boolean, nowMs
 export async function refusedOwners(
   sc: SupabaseClient | null, viewerId: string | null, ownerIds: readonly string[], log: Log | undefined, where: string,
 ): Promise<ReadonlyMap<string, OwnerRefusal>> {
+  return (await judgeOwners(sc, viewerId, ownerIds, log, where)).refused;
+}
+
+/** `readFailed`: a read gave no answer at all. One account that came back broken is refused alone and does not set it. */
+async function judgeOwners(
+  sc: SupabaseClient | null, viewerId: string | null, ownerIds: readonly string[], log: Log | undefined, where: string,
+): Promise<{ refused: ReadonlyMap<string, OwnerRefusal>; readFailed: boolean }> {
   const refused = new Map<string, OwnerRefusal>();
+  let readFailed = false;
   const owners = [...new Set(ownerIds)].filter((id) => id !== viewerId);
   const parts: string[][] = [];
   for (let i = 0; i < owners.length; i += BLOCK_AMONG_CHUNK) parts.push(owners.slice(i, i + BLOCK_AMONG_CHUNK));
@@ -79,7 +87,7 @@ export async function refusedOwners(
   let reason: unknown = "an account came back without its restrictions, or not at all";
   await Promise.all(parts.map(async (ids) => {
     const read = sc ? await readAccounts(sc, ids) : { ok: false as const, reason: "no service client" };
-    if (!read.ok) reason = read.reason;
+    if (!read.ok) { reason = read.reason; readFailed = true; }
     for (const id of ids) {
       const refusal = read.ok ? refusalOf(read.byId.get(id), realDatabase, nowMs) : "owner_unreadable";
       if (refusal) refused.set(id, refusal);
@@ -90,7 +98,7 @@ export async function refusedOwners(
   if (unreadable > 0) {
     (log ?? logger).error({ err: reason, owners: unreadable, where }, "the account of an owner could not be read — what they published is withheld");
   }
-  return refused;
+  return { refused, readFailed };
 }
 
 /** The rows of a list whose owner's account does not close them, in the order they came. */
@@ -110,7 +118,7 @@ export async function withoutRefusedOwners<T extends { owner_id: string }>(
  */
 export interface AskedOwners {
   readonly refused: ReadonlyMap<string, OwnerRefusal>;
-  /** At least one account could not be read: the page cannot say "there is nothing". */
+  /** The accounts could not be read: the page cannot say "there is nothing". One broken account closes only itself. */
   readonly unreadable: boolean;
   isOpen(ownerId: string): boolean;
 }
@@ -118,11 +126,11 @@ export interface AskedOwners {
 export async function askOwners(
   sc: SupabaseClient | null, viewerId: string | null, ownerIds: readonly string[], log: Log | undefined, where: string,
 ): Promise<AskedOwners> {
-  const refused = await refusedOwners(sc, viewerId, ownerIds, log, where);
+  const { refused, readFailed } = await judgeOwners(sc, viewerId, ownerIds, log, where);
   const asked = new Set(ownerIds);
   return {
     refused,
-    unreadable: [...refused.values()].includes("owner_unreadable"),
+    unreadable: readFailed,
     isOpen: (ownerId) => ownerId === viewerId || (asked.has(ownerId) && !refused.has(ownerId)),
   };
 }
