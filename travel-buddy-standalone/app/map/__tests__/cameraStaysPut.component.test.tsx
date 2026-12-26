@@ -479,9 +479,10 @@ describe('Recenter after a relaunch, when the app has only the position it saved
     expect(sentTo()).toEqual([[120.985, 14.605], [120.986, 14.606]]);
   });
 
-  it('draws the person and leaves the map when the first position comes too late', async () => {
+  it.each([[false], [true]])('draws the person and leaves the map when the first position comes too late (zoomed meanwhile: %s)', async (zoomed) => {
     await relaunched();
     await recenter();
+    if (zoomed) await fireEvent.press(screen.getByLabelText('Zoom out'));
     await act(async () => { jest.advanceTimersByTime(WISH_LASTS_MS); });
     await fix(14.605, 120.985);
     expect(dot()).toBeTruthy();

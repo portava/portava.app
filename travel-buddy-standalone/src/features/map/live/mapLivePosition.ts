@@ -73,7 +73,8 @@ export function createMapLive(): MapLive {
   let goingToPin = false;
   let inSearch = false;
   let firstZoom: number | undefined;
-  let wishedAt = 0;
+  /** When somebody asked for a position that is not there yet. */
+  let wishedAt: number | null = null;
   const listeners = new Set<() => void>();
   const set = (next: Partial<LiveState>) => {
     state = { ...state, ...next };
@@ -86,11 +87,12 @@ export function createMapLive(): MapLive {
     subscribe: (changed) => { listeners.add(changed); return () => { listeners.delete(changed); }; },
     setFix: (fix) => {
       if (!fix && !state.fix) return;
-      const tooLate = firstZoom !== undefined && Date.now() - wishedAt > WISH_LASTS_MS;
+      const tooLate = fix !== null && wishedAt !== null && Date.now() - wishedAt > WISH_LASTS_MS;
+      if (fix) wishedAt = null;
       set(tooLate ? { fix, following: false } : { fix });
     },
     setBearing: (bearing) => { if (bearing !== state.bearing) set({ bearing }); },
-    follow: (settleMs, zoom) => { hold(settleMs); firstZoom = zoom; wishedAt = Date.now(); reached = state.fix; if (!state.following) set({ following: true }); },
+    follow: (settleMs, zoom) => { hold(settleMs); firstZoom = zoom; wishedAt = zoom === undefined ? null : Date.now(); reached = state.fix; if (!state.following) set({ following: true }); },
     takeFirstZoom: () => { const zoom = firstZoom; firstZoom = undefined; return zoom; },
     unfollow,
     place: () => {
