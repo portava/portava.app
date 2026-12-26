@@ -485,7 +485,7 @@ describe("TV-4a — removing reported CONTENT (POST /admin/media/:id/moderate, P
     assert.equal(r.status, 200, r.text);
     assert.ok(!("report_id" in t.moderation_actions[0]));
     assert.equal(t.moderation_actions[0].metadata.report_id, REPORT);
-    assert.equal(t.posts[0].post_status, "removed");
+    assert.equal(t.posts[0].post_status, "private");
   });
 
   it("an owner lookup that cannot run is 503 and the post is untouched; a missing post is 404", async () => {

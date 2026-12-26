@@ -52,7 +52,7 @@ async function prepareHeldPostcard(sc: Client, actor: string, postId: string): P
 }
 async function holdPostcard(sc: Client, actor: string, postId: string, held: Held): Promise<boolean> {
     const { error } = await sc.from('posts').update({ ...heldColumns(held.venue, held.at, held.radius), visibility: held.visibility, published_at: null })
-        .eq('id', postId).eq('author_id', actor).eq('location_privacy_mode', 'none');
+        .eq('id', postId).eq('author_id', actor).eq('location_privacy_mode', 'none').eq('post_status', 'published'); // one that was put under review meanwhile stays there
     return !error;
 }
 export async function publishPostcardDraft(sc: Client, actor: string, postId: string): Promise<{

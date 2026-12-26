@@ -20,7 +20,7 @@
  *            reviewed_by, reviewed_at — status: open|in_review|resolved|dismissed (lib/moderationCounts.ts)
  *   hidden_gems: status enum = pending|active|hidden|merged
  *                (no reviewed_by/reviewed_at/review_notes columns)
- *   posts: post_status column (not moderation_status); pending_safety_review for flagging
+ *   posts: post_status column (not moderation_status); pending_safety_review for flagging, private for a rejection
  *   post_media: processing_status, moderation_status (on post_media, not posts)
  */
 
@@ -739,22 +739,22 @@ router.post("/admin/media/:id/moderate", asyncHandler(async (req, res) => {
 
   // Each branch selects the updated row (count) to detect zero-match (false positive).
   if (target === "post") {
-    const newStatus =
+    const newStatus: PostState =
       action === "approve" ? "published" :
-      action === "reject"  ? "removed" :
+      action === "reject"  ? "private" : // its author's alone, and no author route sends a post out from it
       "pending_safety_review"; const { data: before } = await sc.from("posts").select("post_status").eq("id", id).maybeSingle();
 
-    const { data: updated, error } = await sc
+    const write = sc
       .from("posts")
       .update({ post_status: newStatus })
-      .eq("id", id)
+      .eq("id", id); const { data: updated, error } = await (action === "approve" ? write.neq("post_status", CANCELLED_BY_AUTHOR) : write)
       .select("id");
 
     if (error) { sendError(res, "db_error", error.message); return; }
-    if (!updated || (updated as any[]).length === 0) {
+    if (!updated || (updated as any[]).length === 0) { if (action === "approve" && await refusedAsCancelled(res, sc, id)) return;
       res.status(404).json({ error: "not_found", message: "Post not found" });
       return;
-    } if (newStatus === "published" && String((before as any)?.post_status ?? "").startsWith("pending_")) await afterRelease(sc, id, req.log);
+    } if (newStatus === "published" && (before as any)?.post_status !== "published") await afterRelease(sc, id, req.log); // also out of a rejection: it may never have been out
 
     // Audit against the post OWNER (fail-closed). Skip the user-scoped row only
     // when no accountable owner resolves — never fabricate one, and never skip
@@ -1016,3 +1016,23 @@ async function retryModerationCas(
 }
 
 import { isExactObjectPath } from "../lib/mediaUrl.js";
+
+// ── a moderator decides about a post ─────────────────────────────────────────
+
+/** What the database can store. Typed, because the client here is not: a word it does not know is refused there, and nothing changes. */
+type PostState = Database["public"]["Enums"]["delayed_post_status"];
+const CANCELLED_BY_AUTHOR: PostState = "canceled";
+
+/**
+ * To approve a post is to find nothing wrong with it. Whether it is posted at all
+ * stays its author's choice, so one that they have cancelled is not published.
+ * Asked when an approval has changed nothing: true, and answered, unless the post
+ * is not there.
+ */
+async function refusedAsCancelled(res: Parameters<typeof sendError>[0], sc: any, id: string): Promise<boolean> {
+  const { data: post, error } = await sc.from("posts").select("id").eq("id", id).maybeSingle();
+  if (error) { sendError(res, "db_error", error.message); return true; }
+  if (post) sendError(res, "conflict", "The author has cancelled this post, so it was not published. Nothing was changed.");
+  return Boolean(post);
+}
+import type { Database } from "../lib/database.types.js"; // here, so that no cited line above moves

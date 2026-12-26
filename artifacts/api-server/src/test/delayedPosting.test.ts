@@ -282,7 +282,7 @@ describe("a place that nobody can watch", () => {
 describe("a post that a moderator holds", () => {
   it("is not sent out by its author, neither at once nor by a change of its privacy", async () => {
     await setting(true);
-    for (const held of ["pending_safety_review", "removed"]) {
+    for (const held of ["pending_safety_review", "private"]) {
       const id = await publish(cafe);
       row(id).post_status = held;
       assert.equal((await as("ana", "POST", `/posts/${id}/publish-now-without-location`)).status, 403);
