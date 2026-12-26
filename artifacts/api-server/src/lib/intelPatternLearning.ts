@@ -4,7 +4,10 @@
  * No I/O. Turns FINALIZED intel observations (append-only firsthand reports —
  * NOT the mutable live projection, spec §21) into recurring cohort patterns,
  * enforcing the Table-19 minimums so a pattern is NEVER derived below its cohort
- * floor. lib/intelPatternScheduler.ts supplies the rows and persists the output.
+ * floor. In two steps, because only the database can say how many people stand
+ * behind a set of stored contributor ids (lib/intelConsent.readPatternCohorts):
+ * collectPatternGroups sorts the reports, derivePatterns decides on the counts.
+ * lib/intelPatternScheduler.ts supplies the rows and persists the output.
  *
  * ELIGIBILITY (Table 18) is a hard gate here, mirrored by the DB CHECK on
  * intel_historical_patterns: "A live observation does not become a historical
@@ -21,6 +24,7 @@
  * supports them, but this core does not fabricate them from observations.
  */
 import { PRIVACY_THRESHOLD_V1 } from "./intelContracts.js";
+import type { GroupReport, PatternCohort } from "./intelConsent.js";
 
 export const PATTERN_KINDS = [
   "typical_crowd_by_weekday_hour",
@@ -31,21 +35,25 @@ export const PATTERN_KINDS = [
 ] as const;
 export type PatternKind = (typeof PATTERN_KINDS)[number];
 
+/** The fewest people a stored pattern may stand on, for every kind: the number both readers ask for too. */
+const MIN_PEOPLE = PRIVACY_THRESHOLD_V1.minUniqueActors;
+
 /**
  * Table 19 minimum cohorts + rolling windows. `cohortMetric` says WHICH count the
- * kind's minimum applies to (and which count becomes the row's cohort_size the DB
- * CHECK re-verifies): "independent qualifying visits" (distinct actor×date) vs raw
- * report count.
+ * kind's `minCohort` applies to (and which count becomes the row's cohort_size the DB
+ * CHECK re-verifies): "independent qualifying visits" (distinct person×date) vs raw
+ * report count. `minContributors` is the number of different PEOPLE; the table's CHECK
+ * asks for the same since migration 4425.
  */
 export const PATTERN_MINIMUMS: Record<
   PatternKind,
   { cohortMetric: "independent_visits" | "reports"; minCohort: number; minDates: number; minContributors: number; windowDays: number }
 > = {
-  typical_crowd_by_weekday_hour: { cohortMetric: "independent_visits", minCohort: 8,  minDates: 4, minContributors: 0, windowDays: 120 },
-  peak_arrival_time:             { cohortMetric: "independent_visits", minCohort: 12, minDates: 6, minContributors: 0, windowDays: 180 },
-  typical_crowd_mix:             { cohortMetric: "reports",            minCohort: 15, minDates: 0, minContributors: 5, windowDays: 120 },
-  recurring_queue:               { cohortMetric: "independent_visits", minCohort: 10, minDates: 5, minContributors: 0, windowDays: 90 },
-  venue_to_venue_movement:       { cohortMetric: "independent_visits", minCohort: PRIVACY_THRESHOLD_V1.minUniqueActors, minDates: 4, minContributors: PRIVACY_THRESHOLD_V1.minUniqueActors, windowDays: 120 },
+  typical_crowd_by_weekday_hour: { cohortMetric: "independent_visits", minCohort: 8,  minDates: 4, minContributors: MIN_PEOPLE, windowDays: 120 },
+  peak_arrival_time:             { cohortMetric: "independent_visits", minCohort: 12, minDates: 6, minContributors: MIN_PEOPLE, windowDays: 180 },
+  typical_crowd_mix:             { cohortMetric: "reports",            minCohort: 15, minDates: 0, minContributors: MIN_PEOPLE, windowDays: 120 },
+  recurring_queue:               { cohortMetric: "independent_visits", minCohort: 10, minDates: 5, minContributors: MIN_PEOPLE, windowDays: 90 },
+  venue_to_venue_movement:       { cohortMetric: "independent_visits", minCohort: MIN_PEOPLE, minDates: 4, minContributors: MIN_PEOPLE, windowDays: 120 },
 };
 
 /** Which observation claim_type feeds which OBSERVATION-derived pattern kind. */
@@ -61,9 +69,8 @@ export interface FinalizedObservation {
   claimType: string;
   value: unknown;
   observedAt: string; // ISO
-  /** The PERSON — never the stored contributor id, which changes every 7 days (lib/intelConsent.readContributorPersons). */
-  actorId?: string | null;
-  groupKey?: string | null;
+  /** As stored. It changes every 7 days (migration 3002), so counting these is not counting people. */
+  contributorId?: string | null;
 }
 
 export interface DerivedPattern {
@@ -75,7 +82,7 @@ export interface DerivedPattern {
   dow: number;         // 0..6, UTC
   valueJson: unknown;  // the modal/typical value
   cohortSize: number;  // the kind's cohortMetric count (what the DB CHECK re-verifies)
-  distinctContributors: number;
+  distinctContributors: number; // different people whose consent is valid now
   distinctDates: number;
   windowDays: number;
   confidence: number;  // 0..1, conservative
@@ -106,103 +113,117 @@ function stableValueKey(v: unknown): string {
   );
 }
 
-interface Bucket {
+const zk = (z: string | null | undefined): string => z ?? "";
+
+/** The reports of one place, zone, claim type, weekday and hour, ready to be counted. */
+export interface PatternGroup {
   subjectId: string;
   zoneId: string | null;
   claimType: string;
+  patternKind: PatternKind;
   hour: number;
   dow: number;
-  reports: number;
-  actorDatePairs: Set<string>;      // independent qualifying visits
-  actors: Set<string>;
-  dates: Set<string>;
-  valueCounts: Map<string, { count: number; value: unknown }>;
+  reports: GroupReport[];
+  /** What `GroupReport.value` numbers, in the order of the value keys. */
+  values: unknown[];
 }
 
-const zk = (z: string | null | undefined): string => z ?? "";
-
 /**
- * Derive recurring patterns from finalized observations. `now` bounds the rolling
- * window per kind; an observation older than the kind's window is excluded from
- * that kind. A bucket that fails its Table-19 minimum produces nothing.
+ * Sort finalized observations into the groups that patterns are made of. `now`
+ * bounds the rolling window per kind; an observation older than the kind's window
+ * is excluded from that kind.
+ *
+ * A group that cannot reach its minimum is left out here already: it never holds
+ * more people than stored contributor ids, nor more dates than its reports have.
+ * Whether one that stays does reach it, only its count can say.
  */
-export function derivePatterns(
+export function collectPatternGroups(
   observations: readonly FinalizedObservation[],
   opts: { now?: Date } = {},
-): DerivedPattern[] {
-  const now = opts.now ?? new Date();
-  const nowMs = now.getTime();
-  const buckets = new Map<string, Bucket>();
+): PatternGroup[] {
+  const nowMs = (opts.now ?? new Date()).getTime();
+  const byScope = new Map<string, Omit<PatternGroup, "reports" | "values"> & {
+    reports: { contributorId: string; key: string; at: string }[];
+    contributors: Set<string>;
+    dates: Set<string>;
+    valueOf: Map<string, unknown>;
+  }>();
 
   for (const o of observations) {
     const kind = CLAIM_TYPE_PATTERN_KIND[o.claimType];
     if (!kind) continue;                       // no observation-derived kind for this type
-    if (!o.subjectId || o.value == null) continue;
-    const min = PATTERN_MINIMUMS[kind];
+    if (!o.subjectId || !o.contributorId || o.value == null) continue;
     const t = Date.parse(o.observedAt);
     if (Number.isNaN(t)) continue;             // a bad timestamp is not a qualifying data point
-    if (t < nowMs - min.windowDays * 24 * 60 * 60 * 1000) continue; // outside the rolling window
+    if (t < nowMs - PATTERN_MINIMUMS[kind].windowDays * 24 * 60 * 60 * 1000) continue; // outside the rolling window
     const hd = hourDow(o.observedAt);
     const dk = dateKey(o.observedAt);
     if (!hd || !dk) continue;
 
-    const key = JSON.stringify([o.subjectId, zk(o.zoneId), o.claimType, hd.hour, hd.dow]);
-    let b = buckets.get(key);
-    if (!b) {
-      b = {
-        subjectId: o.subjectId, zoneId: o.zoneId ?? null, claimType: o.claimType,
-        hour: hd.hour, dow: hd.dow, reports: 0,
-        actorDatePairs: new Set(), actors: new Set(), dates: new Set(), valueCounts: new Map(),
+    const scope = JSON.stringify([o.subjectId, zk(o.zoneId), o.claimType, hd.hour, hd.dow]);
+    let g = byScope.get(scope);
+    if (!g) {
+      g = {
+        subjectId: o.subjectId, zoneId: o.zoneId ?? null, claimType: o.claimType, patternKind: kind,
+        hour: hd.hour, dow: hd.dow, reports: [], contributors: new Set(), dates: new Set(), valueOf: new Map(),
       };
-      buckets.set(key, b);
+      byScope.set(scope, g);
     }
-    b.reports += 1;
-    if (o.actorId) { b.actors.add(o.actorId); b.actorDatePairs.add(`${o.actorId}|${dk}`); }
-    b.dates.add(dk);
-    const vk = stableValueKey(o.value);
-    const vc = b.valueCounts.get(vk);
-    if (vc) vc.count += 1; else b.valueCounts.set(vk, { count: 1, value: o.value });
+    const key = stableValueKey(o.value);
+    if (!g.valueOf.has(key)) g.valueOf.set(key, o.value);
+    g.reports.push({ contributorId: o.contributorId, key, at: new Date(t).toISOString() });
+    g.contributors.add(o.contributorId);
+    g.dates.add(dk);
   }
 
+  const out: PatternGroup[] = [];
+  for (const { reports, contributors, dates, valueOf, ...scope } of byScope.values()) {
+    const min = PATTERN_MINIMUMS[scope.patternKind];
+    if (contributors.size < min.minContributors || dates.size < min.minDates) continue;
+    // Numbered by key, so that a tie goes to the same value whatever order the reports came in.
+    const keys = [...valueOf.keys()].sort();
+    const numberOf = new Map(keys.map((key, i) => [key, i]));
+    out.push({
+      ...scope,
+      values: keys.map((key) => valueOf.get(key)),
+      reports: reports.map((r) => ({ contributorId: r.contributorId, value: numberOf.get(r.key)!, at: r.at })),
+    });
+  }
+  return out;
+}
+
+/**
+ * The patterns these groups make, given how many people stand behind each.
+ * `cohorts` holds the count of a group under the group itself. A group that is
+ * missing there has too few people, and one that fails any other Table-19 minimum
+ * produces nothing either.
+ */
+export function derivePatterns(cohorts: ReadonlyMap<PatternGroup, PatternCohort>): DerivedPattern[] {
   const out: DerivedPattern[] = [];
-  for (const b of buckets.values()) {
-    const kind = CLAIM_TYPE_PATTERN_KIND[b.claimType];
-    if (!kind) continue;
-    const min = PATTERN_MINIMUMS[kind];
-    const independentVisits = b.actorDatePairs.size;
-    const distinctContributors = b.actors.size;
-    const distinctDates = b.dates.size;
-    const cohortSize = min.cohortMetric === "independent_visits" ? independentVisits : b.reports;
+  for (const [g, c] of cohorts) {
+    const min = PATTERN_MINIMUMS[g.patternKind];
+    const cohortSize = min.cohortMetric === "independent_visits" ? c.visits : c.reports;
 
     // Table-19 / Table-18 eligibility — ALL floors must clear, else no pattern.
-    if (cohortSize < min.minCohort) continue;
-    if (min.minDates > 0 && distinctDates < min.minDates) continue;
-    if (min.minContributors > 0 && distinctContributors < min.minContributors) continue;
+    if (cohortSize < min.minCohort || c.dates < min.minDates || c.people < min.minContributors) continue;
 
-    // Modal (typical) value — deterministic tie-break by value key for replayability.
-    let best: { count: number; value: unknown; vk: string } | null = null;
-    for (const [vk, { count, value }] of b.valueCounts) {
-      if (!best || count > best.count || (count === best.count && vk < best.vk)) best = { count, value, vk };
-    }
-    if (!best) continue;
-
-    // Conservative confidence: how dominant the modal value is, damped by how far
-    // past the minimum the cohort reached. Bounded [0,1]; never overstated.
-    const dominance = best.count / (cohortSize > 0 ? Math.max(cohortSize, b.reports) : 1);
+    // Conservative confidence: the share of people who last reported the typical value
+    // (one vote each, however often they reported), damped by how far past the minimum
+    // the cohort reached. Bounded [0,1]; never overstated.
     const depth = Math.min(1, cohortSize / (min.minCohort * 2));
-    const confidence = Math.max(0, Math.min(1, dominance * depth));
+    const confidence = Math.max(0, Math.min(1, (c.votes / c.people) * depth));
 
     out.push({
-      subjectId: b.subjectId,
-      zoneId: b.zoneId,
-      claimFamily: b.claimType,
-      patternKind: kind,
-      timeBand: `hour_${String(b.hour).padStart(2, "0")}`,
-      dow: b.dow,
-      valueJson: best.value,
+      subjectId: g.subjectId,
+      zoneId: g.zoneId,
+      claimFamily: g.claimType,
+      patternKind: g.patternKind,
+      timeBand: `hour_${String(g.hour).padStart(2, "0")}`,
+      dow: g.dow,
+      valueJson: g.values[c.value],
       cohortSize,
-      distinctContributors,
-      distinctDates,
+      distinctContributors: c.people,
+      distinctDates: c.dates,
       windowDays: min.windowDays,
       confidence,
     });
@@ -433,6 +454,17 @@ export function patternWindowPassed(row: { computed_at?: unknown; window_days?: 
   const computedMs = Date.parse(String(row.computed_at));
   const windowDays = typeof row.window_days === "number" ? row.window_days : 0;
   return !(computedMs + windowDays * 24 * 60 * 60 * 1000 > nowMs);
+}
+
+/**
+ * The confidence a reader may return: rounded down to a step of 0.05. Unrounded it
+ * is a fraction like 11/17, which gives away how many people there are, and that is
+ * what the coarse cohort bucket beside it is there to hide. The steps meet every
+ * floor of CONFIDENCE_BAND_FLOOR, so the band is the same as before rounding.
+ */
+export function publishedConfidence(stored: unknown): number | null {
+  if (typeof stored !== "number" || !Number.isFinite(stored)) return null;
+  return Math.floor(stored * 20) / 20;
 }
 
 /** Scope keys (subject|zone|family) of derived patterns — for `deriveInvalidations`. */

@@ -413,9 +413,8 @@ describe("DEFECT 3 — the 'typical' rung enforces the SAME k-floor as the live 
   };
 
   it("a pattern derivable from a SINGLE contributor does not serve and carries no badge", async () => {
-    // Table-19 lets this through at the DB: 'typical_crowd_by_weekday_hour' needs
-    // 8 independent VISITS across 4 dates and sets minContributors to 0, so one
-    // person's routine satisfies the CHECK.
+    // The table can hold this: until migration 4425 its CHECK asked for 8 VISITS
+    // across 4 dates and for no number of people, so one person's routine passed.
     const out = await readTypicalPatterns(
       patternClient([pattern({ cohort_size: 8, distinct_contributors: 1 })]), "p1", { now: PNOW });
     assert.deepEqual(out, [], "a one-person routine must not be published as a typical pattern");
@@ -431,7 +430,7 @@ describe("DEFECT 3 — the 'typical' rung enforces the SAME k-floor as the live 
     assert.equal(atFloor.length, 1, "exactly k contributors serves");
     assert.equal(atFloor[0].state, "typical");
     assert.equal(atFloor[0].sourceClass, "historical_pattern");
-    assert.equal(atFloor[0].sourceCountBucket, "several");
+    assert.equal(atFloor[0].sourceCountBucket, "few", "k people, not their 30 visits");
   });
 
   it("a row with no contributor count at all is withheld (fail-closed, not assumed large)", async () => {

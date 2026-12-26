@@ -673,43 +673,74 @@ export async function readContributorPayees(
   return { ok: true, accountFor, via: "token_rpc", consentingAccounts: accounts.length };
 }
 
-export type ContributorPersonsAnswer =
-  | {
-      ok: true;
-      /**
-       * stored contributor id -> a label for the PERSON behind it. Two ids with
-       * the same label are one person. An id that is absent belongs to nobody who
-       * consents now. A label means something inside this one answer only.
-       */
-      personFor: Map<string, string>;
-    }
-  /** WHO is behind the ids is unknown. Never "nobody": the caller must withhold. */
-  | { ok: false; reason: Extract<ContributorPayeeAnswer, { ok: false }>["reason"] };
+/** Migration 4424: groups of reports in, how many people stand behind each out. Numbers only. */
+export const PATTERN_COHORTS_RPC = "intel_pattern_cohorts";
+/** Reports sent in one call. A larger group goes alone; the function itself refuses more than 200,000. */
+const REPORTS_PER_CALL = 50_000;
+
+/** One report of a group, as far as counting needs it. */
+export interface GroupReport {
+  /** As stored: a token that changes every 7 days (3002). */
+  contributorId: string;
+  /** The caller's number for the value reported. */
+  value: number;
+  at: string; // ISO
+}
+
+export interface PatternCohort {
+  /** Different people whose consent is valid now. */
+  people: number;
+  /** Person × UTC date. */
+  visits: number;
+  reports: number;
+  dates: number;
+  /** The value most people reported last, and how many of them did. */
+  value: number;
+  votes: number;
+}
+
+export type PatternCohortsAnswer<G> =
+  /** A group that is absent has fewer than PRIVACY_THRESHOLD_V1.minUniqueActors people. That is a MEASURED answer. */
+  | { ok: true; cohorts: Map<G, PatternCohort> }
+  /** The count is unknown. Never "nobody": the caller must withhold. */
+  | { ok: false; reason: "function_absent" | "count_failed"; detail: string };
 
 /**
- * For a set of STORED contributor ids, which of them are the same person.
+ * For groups of reports, how many consenting PEOPLE stand behind each.
  *
- * A stored id changes every 7 days (migration 3002), so over more than a week
- * the number of different ids is not the number of people. A reader that counts
- * people over a longer time has to ask here first.
+ * A stored contributor id changes every 7 days (migration 3002), so over more than
+ * a week the number of different ids is not the number of people, and only the
+ * database can say which ids are one person. Its function does not say that
+ * either: it returns counts, and none for a group below the k-anonymity floor. No
+ * account, and no link between two ids, reaches this process.
  *
- * It is `readContributorPayees` with the account taken out: the same accounts
- * are considered, so consent is part of the answer, but what leaves this module
- * is a label counted up from 1, and a refusal carries no detail because that text
- * can name an account.
+ * One group is never split over two calls: the counts of two halves cannot be added.
  */
-export async function readContributorPersons(
+export async function readPatternCohorts<G extends { reports: readonly GroupReport[] }>(
   sc: any,
-  storedContributorIds: readonly (string | null | undefined)[],
-): Promise<ContributorPersonsAnswer> {
-  const payees = await readContributorPayees(sc, storedContributorIds);
-  if (!payees.ok) return { ok: false, reason: payees.reason };
-  const labels = new Map<string, string>();
-  const personFor = new Map<string, string>();
-  for (const [storedId, account] of payees.accountFor) {
-    let label = labels.get(account);
-    if (label === undefined) labels.set(account, (label = String(labels.size + 1)));
-    personFor.set(storedId, label);
+  groups: readonly G[],
+): Promise<PatternCohortsAnswer<G>> {
+  const cohorts = new Map<G, PatternCohort>();
+  for (let from = 0; from < groups.length;) {
+    let to = from, size = 0;
+    do { size += groups[to]!.reports.length; to += 1; } while (to < groups.length && size + groups[to]!.reports.length <= REPORTS_PER_CALL);
+
+    const p_group: number[] = [], p_contributor: string[] = [], p_value: number[] = [], p_at: string[] = [];
+    for (let i = from; i < to; i++) {
+      for (const r of groups[i]!.reports) { p_group.push(i); p_contributor.push(r.contributorId); p_value.push(r.value); p_at.push(r.at); }
+    }
+    const res = await callRpc(sc, PATTERN_COHORTS_RPC, { p_group, p_contributor, p_value, p_at });
+    if (res.kind !== "ok") return { ok: false, reason: res.kind === "absent" ? "function_absent" : "count_failed", detail: res.detail };
+    if (!Array.isArray(res.data)) return { ok: false, reason: "count_failed", detail: `${PATTERN_COHORTS_RPC}: the answer was not a list` };
+    for (const row of res.data as unknown[]) {
+      const [group, people, visits, reports, dates, value, votes] = Array.isArray(row) && row.length === 7 && row.every(Number.isSafeInteger) ? row as number[] : [];
+      const asked = group !== undefined && group >= from && group < to ? groups[group] : undefined;
+      if (!asked || cohorts.has(asked) || !asked.reports.some((r) => r.value === value)) {
+        return { ok: false, reason: "count_failed", detail: `${PATTERN_COHORTS_RPC}: the answer does not fit the question` };
+      }
+      cohorts.set(asked, { people: people!, visits: visits!, reports: reports!, dates: dates!, value: value!, votes: votes! });
+    }
+    from = to;
   }
-  return { ok: true, personFor };
+  return { ok: true, cohorts };
 }

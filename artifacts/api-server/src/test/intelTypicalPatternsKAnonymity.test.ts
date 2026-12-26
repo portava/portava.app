@@ -2,12 +2,12 @@
  * GET /v1/experiences/:id/typical-patterns withholds a pattern whose number of
  * contributors is below the k-anonymity floor.
  *
- * A row of intel_historical_patterns can stand on ONE person: the nightly job
- * (lib/intelPatternLearning, PATTERN_MINIMUMS) and the table's CHECK (migration
- * 2279) count visits and dates, and for three of the five kinds they ask for no
- * number of contributors. lib/liveClaimRead.readTypicalPatterns refuses such a
- * row. This route reads the same table itself and did not, so one person's eight
- * weekly visits came back as a pattern of the place.
+ * A row of intel_historical_patterns can stand on ONE person: until migrations 4424
+ * and 4425 the nightly job and the table's CHECK counted visits and dates, and for
+ * three of the five kinds they asked for no number of contributors. The table is
+ * append-only, so such rows stay. lib/liveClaimRead.readTypicalPatterns refuses them.
+ * This route reads the same table itself and did not, so one person's eight weekly
+ * visits came back as a pattern of the place.
  *
  * WHAT RUNS HERE. The real route and the installed supabase-js client, over
  * helpers/postgrestOracle; the first case also runs the real job and asks
@@ -125,7 +125,7 @@ describe("§12 GET /v1/experiences/:id/typical-patterns — the k-anonymity floo
   before(() => { mock.timers.enable({ apis: ["Date"], now: NOW }); });
   after(async () => { mock.timers.reset(); await app?.close(); _setTestClient(null, false); });
 
-  it("one person's eight visits are stored by the job and returned by no route; a pattern at the floor is returned by both", async () => {
+  it("one person's eight visits make no pattern; one at the floor is returned by both routes", async () => {
     // Same weekday and hour, one visit a week, under the ids the table holds: they
     // change every week (migration 3002). What the job makes of them is the
     // subject of intelPatternPeople.test.ts.
@@ -141,10 +141,8 @@ describe("§12 GET /v1/experiences/:id/typical-patterns — the k-anonymity floo
     });
     await runPatternLearningPass({ client: db.client, now: NOW });
 
-    // Both rows are in the table, so what a route leaves out is withheld, not missing.
     assert.deepEqual(
-      db.rows("intel_historical_patterns").map((r) => [r.subject_id, r.cohort_size, r.distinct_contributors]),
-      [[PLACE, 8, 1], [OTHER_PLACE, K, K]],
+      db.rows("intel_historical_patterns").map((r) => [r.subject_id, r.cohort_size, r.distinct_contributors]), [[OTHER_PLACE, K, K]],
     );
 
     const one = await get(PLACE, "typical-patterns");
@@ -203,6 +201,20 @@ describe("§12 GET /v1/experiences/:id/typical-patterns — the k-anonymity floo
       values(await returned([pattern({ value_json: { level: "lively" }, distinct_contributors: 1, computed_at: daysAgo(2) }), pattern()])),
       [{ level: "busy" }],
     );
+  });
+
+  it("returns no number from which the people or their reports can be worked out", async () => {
+    // 11 of 17 people and 41 of 64 reports: unrounded, each fraction names its own number.
+    const db = await serve({ patterns: [pattern({ cohort_size: 90, distinct_contributors: 17, confidence: 11 / 17 })] });
+    const said = async () => {
+      const [typical] = (await get(PLACE, "typical-patterns")).body.patterns, [live] = (await get(PLACE, "live-state")).body.claims;
+      return [[typical.confidence, typical.band, typical.cohort_bucket], [live.confidence, live.band, live.sourceCountBucket]];
+    };
+    // The bucket is of 17 people and not of 90 visits.
+    assert.deepEqual(await said(), [[0.6, "likely_current", "few"], [0.6, "likely_current", "few"]]);
+    assert.notEqual(sourceCountBucket(90), sourceCountBucket(17), "the premise");
+    Object.assign(db.rows("intel_historical_patterns")[0]!, { distinct_contributors: 64, confidence: 41 / 64 });
+    assert.deepEqual(await said(), [[0.6, "likely_current", "several"], [0.6, "likely_current", "several"]]);
   });
 
   it("counts a row without a number as zero", async () => {

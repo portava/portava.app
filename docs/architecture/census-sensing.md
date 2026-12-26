@@ -6145,7 +6145,7 @@ handing every caller `[]`. Discovery's rank read asks; these did not, so a snaps
   bridge answered 409 `no_opportunity`: now `artifacts/api-server/src/lib/contextKernelRead.ts:79#readable: opts.readable && !liveClaimReadFailed(envelopes)`,
   which refuses `live_intelligence_unavailable`;
 - the §19 live-state read model — `unknown` after a failed read was indistinguishable from silence:
-  the resolver now carries the mark (`artifacts/api-server/src/lib/liveClaimRead.ts:624#return { state: "unknown", claims: carryLiveClaimReadFailure(live, [])`),
+  the resolver now carries the mark (`artifacts/api-server/src/lib/liveClaimRead.ts:621#return { state: "unknown", claims: carryLiveClaimReadFailure(live, [])`),
   the route serves `live_read_failed` (`artifacts/api-server/src/routes/intelReadModels.ts:206#claims, live_read_failed:`),
   and a failed read no longer shares a real `unknown` answer's ETag;
 - the Compass decision (census-compass §29.3) and the Wall moments (census-wall §18) — same mark.

@@ -1,9 +1,10 @@
 /**
  * IG §12 historical pattern learning — the pure aggregator + the scheduler pass.
  *
- * Proves: Table-19 minimums are a hard floor (a below-minimum bucket yields NO
- * pattern); the modal value is chosen deterministically; the rolling window
- * excludes stale observations; invalidation tombstones fire on retracted/superseded
+ * Proves: the minimums are a hard floor (a below-minimum bucket yields NO pattern);
+ * the typical value is the one most PEOPLE reported last; the rolling window
+ * excludes stale observations; the number of people comes from the database or not
+ * at all; a published confidence does not name its own fraction; invalidation tombstones fire on retracted/superseded
  * source claims and are self-healing (skipped when a fresh pattern replaces the
  * scope this pass); the producer is flag-gated (intel_pattern_learning) and
  * fail-closed.
@@ -11,90 +12,152 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  collectPatternGroups,
   derivePatterns,
   deriveInvalidations,
+  publishedConfidence,
   scopeKeysOf,
+  PATTERN_KINDS,
   PATTERN_MINIMUMS,
+  type DerivedPattern,
   type FinalizedObservation,
   type ExistingPattern,
 } from "../lib/intelPatternLearning.js";
+import { readPatternCohorts, type GroupReport } from "../lib/intelConsent.js";
+import { confidenceBand, PRIVACY_THRESHOLD_V1 } from "../lib/intelContracts.js";
 import { runPatternLearningPass } from "../lib/intelPatternScheduler.js";
+import { countCohorts, type CohortArgs } from "./helpers/storedContributors.js";
 
 const NOW = new Date("2026-09-04T20:00:00.000Z");
 const NOW_MS = NOW.getTime();
 const DAY = 24 * 60 * 60 * 1000;
 
+const K = PRIVACY_THRESHOLD_V1.minUniqueActors;
+
 /**
- * A crowd.level observation by `actor` `weeksAgo` weeks back, hour 20 UTC.
+ * A crowd.level observation by `person` `weeksAgo` weeks back, hour 20 UTC.
  * Stepping in WEEKS keeps every point in the SAME (weekday × hour) bucket — which
  * is exactly what "typical crowd by weekday/hour" aggregates — while giving each a
  * distinct calendar date.
  */
-function obs(actor: string, weeksAgo: number, level: string, extra: Partial<FinalizedObservation> = {}): FinalizedObservation {
+function obs(person: string, weeksAgo: number, level: string, extra: Partial<FinalizedObservation> = {}): FinalizedObservation {
   const d = new Date(NOW_MS - weeksAgo * 7 * DAY);
   d.setUTCHours(20, 0, 0, 0);
-  return { subjectId: "p1", zoneId: "z1", claimType: "crowd.level", value: { level }, observedAt: d.toISOString(), actorId: actor, ...extra };
+  return { subjectId: "p1", zoneId: "z1", claimType: "crowd.level", value: { level }, observedAt: d.toISOString(), contributorId: person, ...extra };
+}
+/** `n` people, one visit each, over `dates` weeks. */
+const people = (n: number, dates: number, level = "busy", extra: Partial<FinalizedObservation> = {}) =>
+  Array.from({ length: n }, (_, i) => obs(`a${i}`, (i % dates) + 1, level, extra));
+
+/** A database that counts as migration 4424's function does. Here every contributor id is one consenting person. */
+const counting = { rpc: async (_fn: string, args: CohortArgs) => ({ data: countCohorts(args, (id) => id), error: null }) };
+async function derive(observations: FinalizedObservation[], client: unknown = counting): Promise<DerivedPattern[]> {
+  const counted = await readPatternCohorts(client, collectPatternGroups(observations, { now: NOW }));
+  assert.ok(counted.ok);
+  return derivePatterns(counted.cohorts);
 }
 
-// ── derivePatterns (pure) ─────────────────────────────────────────────────────
-describe("derivePatterns — Table-19 minimum is a hard floor", () => {
-  it("emits NOTHING below the independent-visit minimum (crowd → 8 visits / 4 dates)", () => {
-    // 7 distinct actors on 7 distinct dates: below the 8-visit floor.
-    const observations = Array.from({ length: 7 }, (_, i) => obs(`a${i}`, i + 1, "busy"));
-    assert.equal(derivePatterns(observations, { now: NOW }).length, 0);
+// ── collectPatternGroups + derivePatterns ─────────────────────────────────────
+describe("derivePatterns — the minimum is a hard floor", () => {
+  it("asks for the readers' number of people, for every kind", () => {
+    for (const kind of PATTERN_KINDS) assert.equal(PATTERN_MINIMUMS[kind].minContributors, K, kind);
   });
 
-  it("emits a pattern once the floor is cleared, with the modal value", () => {
-    // 8 distinct actors across 8 distinct dates, mostly 'busy'.
-    const observations = [
-      ...Array.from({ length: 6 }, (_, i) => obs(`a${i}`, i + 1, "busy")),
-      obs("a6", 7, "packed"),
-      obs("a7", 8, "quiet"),
-    ];
-    const p = derivePatterns(observations, { now: NOW });
-    assert.equal(p.length, 1);
-    assert.equal(p[0].patternKind, "typical_crowd_by_weekday_hour");
-    assert.deepEqual(p[0].valueJson, { level: "busy" });
-    assert.equal(p[0].cohortSize, 8);
-    assert.equal(p[0].distinctDates, 8);
-    assert.equal(p[0].timeBand, "hour_20");
-    assert.ok(p[0].confidence > 0 && p[0].confidence <= 1);
+  it("emits NOTHING with one person too few, and a pattern with enough", async () => {
+    assert.deepEqual(await derive(people(K - 1, 8)), []);
+    const [p, ...more] = await derive(people(K, 8));
+    assert.deepEqual(more, []);
+    assert.deepEqual([p!.patternKind, p!.timeBand, p!.valueJson], ["typical_crowd_by_weekday_hour", "hour_20", { level: "busy" }]);
+    assert.deepEqual([p!.cohortSize, p!.distinctContributors, p!.distinctDates, p!.windowDays], [K, K, 8, 120]);
+    assert.ok(p!.confidence > 0 && p!.confidence <= 1);
   });
 
-  it("counts a single actor's repeated same-day reports as ONE independent visit", () => {
-    // 8 reports but all by one actor on one date ⇒ 1 independent visit ⇒ no pattern.
-    const d = new Date(NOW_MS - DAY); d.setUTCHours(20, 0, 0, 0);
-    const observations = Array.from({ length: 8 }, () =>
-      ({ subjectId: "p1", zoneId: "z1", claimType: "crowd.level", value: { level: "busy" }, observedAt: d.toISOString(), actorId: "solo" }) as FinalizedObservation);
-    assert.equal(derivePatterns(observations, { now: NOW }).length, 0);
+  it("emits NOTHING on one date too few (crowd → 4 dates, queue → 5)", async () => {
+    const queue = { claimType: "queue.wait", value: { wait: "short" } };
+    assert.deepEqual([(await derive(people(K, 3))).length, (await derive(people(K, 4))).length], [0, 1]);
+    assert.deepEqual([(await derive(people(K, 4, "", queue))).length, (await derive(people(K, 5, "", queue))).length], [0, 1]);
   });
 
-  it("excludes observations outside the kind's rolling window (crowd = 120d)", () => {
-    const win = PATTERN_MINIMUMS.typical_crowd_by_weekday_hour.windowDays;
-    // 8 qualifying visits but all older than the window ⇒ excluded ⇒ no pattern.
-    const observations = Array.from({ length: 8 }, (_, i) => obs(`a${i}`, win + 5 + i, "busy"));
-    assert.equal(derivePatterns(observations, { now: NOW }).length, 0);
+  it("decides on what the database counted, not on what was sent", async () => {
+    // Enough people on three dates, and one who has withdrawn on a fourth.
+    const reports = [...people(K, 3), obs("gone", 4, "busy")];
+    const withoutGone = { rpc: async (_fn: string, args: CohortArgs) => ({ data: countCohorts(args, (id) => (id === "gone" ? undefined : id)), error: null }) };
+    assert.deepEqual([(await derive(reports)).length, (await derive(reports, withoutGone)).length], [1, 0]);
+    // The job keeps its own minimum, should the database's function ever answer about fewer people.
+    const [group] = collectPatternGroups(people(K, 4), { now: NOW });
+    const count = (n: number) => derivePatterns(new Map([[group!, { people: n, visits: 40, reports: 40, dates: 8, value: 0, votes: n }]])).length;
+    assert.deepEqual([count(K - 1), count(K)], [0, 1]);
   });
 
-  it("crowd.mix needs 15 reports AND >= 5 independent contributors", () => {
-    const mix = (actor: string, i: number): FinalizedObservation => {
-      const d = new Date(NOW_MS - (i + 1) * 7 * DAY); d.setUTCHours(20, 0, 0, 0); // same weekday × hour bucket
-      return { subjectId: "p1", zoneId: "z1", claimType: "crowd.mix", value: { band: "mixed" }, observedAt: d.toISOString(), actorId: actor };
-    };
-    // 15 reports but only 4 contributors ⇒ below the contributor floor ⇒ nothing.
-    const fourContributors = Array.from({ length: 15 }, (_, i) => mix(`a${i % 4}`, i));
-    assert.equal(derivePatterns(fourContributors, { now: NOW }).length, 0);
-    // 15 reports across 5 contributors ⇒ qualifies.
-    const fiveContributors = Array.from({ length: 15 }, (_, i) => mix(`a${i % 5}`, i));
-    const p = derivePatterns(fiveContributors, { now: NOW });
-    assert.equal(p.length, 1);
-    assert.equal(p[0].patternKind, "typical_crowd_mix");
+  it("takes the value most people reported last, and its share as confidence, however often one person reports", async () => {
+    // Nine say busy once. Six say quiet, one of them on eight more dates.
+    const p = await derive([...people(9, 4), ...Array.from({ length: 6 }, (_, i) => obs(`b${i}`, 1, "quiet")), ...Array.from({ length: 8 }, (_, i) => obs("b0", i + 2, "quiet"))]);
+    assert.deepEqual(p.map((x) => [x.valueJson, x.cohortSize, x.confidence]), [[{ level: "busy" }, 23, 9 / K]]);
+    // A tie goes to the same value whatever order the reports came in.
+    const tie = [...people(8, 4, "packed"), ...Array.from({ length: 8 }, (_, i) => obs(`b${i}`, (i % 4) + 1, "busy"))];
+    for (const order of [tie, [...tie].reverse()]) assert.deepEqual((await derive(order))[0]!.valueJson, { level: "busy" });
   });
 
-  it("ignores claim types with no observation-derived pattern kind", () => {
-    const observations = Array.from({ length: 20 }, (_, i) =>
-      ({ subjectId: "p1", zoneId: "z1", claimType: "music.current", value: { genre: "house" }, observedAt: new Date(NOW_MS - (i + 1) * DAY).toISOString(), actorId: `a${i}` }) as FinalizedObservation);
-    assert.equal(derivePatterns(observations, { now: NOW }).length, 0);
+  it("excludes observations outside the kind's rolling window (crowd = 120d)", async () => {
+    const weeks = Math.ceil(PATTERN_MINIMUMS.typical_crowd_by_weekday_hour.windowDays / 7);
+    assert.deepEqual(await derive(people(K, 8).map((o, i) => ({ ...o, observedAt: obs("", weeks + (i % 8), "").observedAt }))), []);
+  });
+
+  it("crowd.mix needs no number of dates", async () => {
+    const p = await derive(people(K, 1, "", { claimType: "crowd.mix", value: { band: "mixed" } }));
+    assert.deepEqual(p.map((x) => [x.patternKind, x.distinctDates]), [["typical_crowd_mix", 1]]);
+  });
+
+  it("ignores claim types with no observation-derived pattern kind", async () => {
+    assert.deepEqual(await derive(people(20, 8, "", { claimType: "music.current", value: { genre: "house" } })), []);
+  });
+});
+
+describe("readPatternCohorts — what is sent, and which answers are believed", () => {
+  const group = (size: number) => ({ reports: Array.from({ length: size }, (_, i): GroupReport => ({ contributorId: `c${i}`, value: 0, at: NOW.toISOString() })) });
+
+  it("sends only groups that can still reach the minimum", async () => {
+    // Fifteen visits of one person whose id did not change, and fifteen ids on two dates.
+    const few = [...Array.from({ length: K }, (_, i) => obs("solo", i + 1, "busy")), ...people(K, 2, "busy", { zoneId: "z2" })];
+    assert.deepEqual(collectPatternGroups(few, { now: NOW }), []);
+  });
+
+  it("never splits a group over two calls, because two halves cannot be added", async () => {
+    const calls: number[][] = [];
+    const sc = { rpc: async (_fn: string, { p_group, p_contributor, p_value, p_at }: CohortArgs) => {
+      assert.ok([p_contributor, p_value, p_at].every((list) => list.length === p_group.length));
+      calls.push([0, 1, 2, 3].map((g) => p_group.filter((x) => x === g).length));
+      return { data: [...new Set(p_group)].map((g) => [g, K + g, 0, 0, 0, 0, 0]), error: null };
+    } };
+    const groups = [group(30_000), group(30_000), group(10_000), group(60_000)];
+    const counted = await readPatternCohorts(sc, groups);
+    assert.deepEqual(calls, [[30_000, 0, 0, 0], [0, 30_000, 10_000, 0], [0, 0, 0, 60_000]]);
+    assert.ok(counted.ok);
+    assert.deepEqual(groups.map((g) => counted.cohorts.get(g)?.people), [K, K + 1, K + 2, K + 3]);
+  });
+
+  it("asks nothing about nothing, and gives up on the first call that fails", async () => {
+    let calls = 0;
+    const sc = { rpc: async () => { calls += 1; return calls === 1 ? { data: [], error: null } : { data: null, error: { code: "57014", message: "timeout" } }; } };
+    assert.deepEqual(await readPatternCohorts(sc, []), { ok: true, cohorts: new Map() });
+    assert.equal(calls, 0);
+    const counted = await readPatternCohorts(sc, [group(30_000), group(30_000), group(30_000)]);
+    assert.deepEqual([calls, counted.ok, counted.ok ? "" : counted.reason], [2, false, "count_failed"]);
+  });
+});
+
+describe("publishedConfidence — a share that does not name its own fraction", () => {
+  it("keeps the band, never overstates, and fits several numbers of people", () => {
+    const fits = new Map<number, Set<number>>();
+    for (let n = K; n < 25; n++) for (let votes = 1; votes <= n; votes++) {
+      const shown = publishedConfidence(votes / n)!;
+      assert.ok(shown <= votes / n + 1e-9 && votes / n - shown < 0.05, `${votes}/${n}`);
+      assert.equal(confidenceBand(shown), confidenceBand(votes / n), `${votes}/${n}`);
+      (fits.get(shown) ?? fits.set(shown, new Set()).get(shown)!).add(n);
+    }
+    for (const [shown, numbers] of fits) assert.ok(numbers.size >= 4, `${shown} fits only ${[...numbers]}`);
+    for (let step = 0; step <= 20; step++) assert.equal(publishedConfidence(step / 20), step / 20, "a step stays what it is");
+    for (const none of [null, undefined, "0.6", Number.NaN]) assert.equal(publishedConfidence(none), null);
   });
 });
 
@@ -179,11 +242,8 @@ function makeDb(cfg: { flags: Record<string, boolean>; tables: Record<string, an
     }
     return b;
   }
-  return { from, _inserted: inserted };
+  return { from, rpc: counting.rpc, _inserted: inserted };
 }
-
-/** The job counts only people who consent now. */
-const consenting = (n: number) => Array.from({ length: n }, (_, i) => ({ user_id: `a${i}`, enabled: true, withdrawn_at: null }));
 
 const obsRow = (actor: string, weeksAgo: number, level: string) => {
   const d = new Date(NOW_MS - weeksAgo * 7 * DAY); d.setUTCHours(20, 0, 0, 0); // same weekday × hour bucket
@@ -192,7 +252,7 @@ const obsRow = (actor: string, weeksAgo: number, level: string) => {
 
 describe("intelPatternScheduler — flag gating (fail-closed)", () => {
   it("is an inert no-op when intel_pattern_learning is off", async () => {
-    const rows = Array.from({ length: 8 }, (_, i) => obsRow(`a${i}`, i + 1, "busy"));
+    const rows = Array.from({ length: K }, (_, i) => obsRow(`a${i}`, i + 1, "busy"));
     const db = makeDb({ flags: { intel_pattern_learning: false }, tables: { intel_observations: rows } });
     const r = await runPatternLearningPass({ client: db as any, now: NOW });
     assert.equal(r.skipped, true);
@@ -201,8 +261,8 @@ describe("intelPatternScheduler — flag gating (fail-closed)", () => {
   });
 
   it("writes qualifying patterns when enabled", async () => {
-    const rows = Array.from({ length: 8 }, (_, i) => obsRow(`a${i}`, i + 1, "busy"));
-    const db = makeDb({ flags: { intel_pattern_learning: true }, tables: { intel_observations: rows, intel_contribution_consent: consenting(rows.length) } });
+    const rows = Array.from({ length: K }, (_, i) => obsRow(`a${i}`, i + 1, "busy"));
+    const db = makeDb({ flags: { intel_pattern_learning: true }, tables: { intel_observations: rows } });
     const r = await runPatternLearningPass({ client: db as any, now: NOW });
     assert.equal(r.skipped, false);
     assert.equal(r.patternsWritten, 1);
@@ -211,13 +271,12 @@ describe("intelPatternScheduler — flag gating (fail-closed)", () => {
     assert.equal(written[0].pattern_kind, "typical_crowd_by_weekday_hour");
     assert.equal(written[0].source_label, "historical_pattern");
     assert.equal(written[0].is_invalidation, undefined); // fresh pattern row, not a tombstone
-    assert.ok(written[0].cohort_size >= 8);
-    assert.equal(written[0].distinct_contributors, 8);
+    assert.deepEqual([written[0].cohort_size, written[0].distinct_contributors], [K, K]);
   });
 
   it("writes nothing (not skipped) when no bucket clears its minimum", async () => {
     const rows = Array.from({ length: 3 }, (_, i) => obsRow(`a${i}`, i + 1, "busy"));
-    const db = makeDb({ flags: { intel_pattern_learning: true }, tables: { intel_observations: rows, intel_contribution_consent: consenting(rows.length) } });
+    const db = makeDb({ flags: { intel_pattern_learning: true }, tables: { intel_observations: rows } });
     const r = await runPatternLearningPass({ client: db as any, now: NOW });
     assert.equal(r.skipped, false);
     assert.equal(r.patternsWritten, 0);

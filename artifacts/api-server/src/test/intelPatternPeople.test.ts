@@ -6,12 +6,13 @@
  * PRIVACY_THRESHOLD_V1.minUniqueActors distinct_contributors. That is only worth
  * what the number is. The job counted stored contributor ids over up to 120 days,
  * and since migration 3002 such an id changes every week. It also counted people
- * who had withdrawn their consent, and it left an old row standing when too
- * little was left to derive a new one.
+ * who had withdrawn their consent, it left an old row standing when too little was
+ * left to derive a new one, and it let one person's many reports outvote others.
  *
  * WHAT RUNS HERE. The real job, both real routes and the installed supabase-js
  * client over helpers/postgrestOracle, with contributor ids in the form the table
- * holds (helpers/storedContributors). Each case asks the routes, not the job.
+ * holds (helpers/storedContributors). Each case asks the routes, not the job. The
+ * same over PostgreSQL and the real ids: src/test/db/intelPatternCohorts.db.test.ts.
  *
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/intelPatternPeople.test.ts
@@ -21,7 +22,6 @@ import assert from "node:assert/strict";
 
 import intelReadModelsRouter from "../routes/intelReadModels.js";
 import { _setTestClient } from "../lib/http.js";
-import { MAX_PAYEE_ACCOUNTS } from "../lib/intelConsent.js";
 import { PRIVACY_THRESHOLD_V1 } from "../lib/intelContracts.js";
 import { runPatternLearningPass } from "../lib/intelPatternScheduler.js";
 import { mountRouterApp, type ProjectionApp } from "./helpers/fakeMapDb.js";
@@ -64,9 +64,9 @@ const pattern = (over: Row = {}): Row => ({
 let app: ProjectionApp | null = null;
 
 /** A database with these rows, everybody up to number 60 consenting, and the two routes on top of it. */
-async function world(rows: { observations?: Row[]; patterns?: Row[]; people?: number }, over: Partial<OracleWorld> = {}) {
+async function world(rows: { observations?: Row[]; patterns?: Row[] }, over: Partial<OracleWorld> = {}) {
   await app?.close();
-  const consent = Array.from({ length: rows.people ?? 60 }, (_, i) => consentRow(account(i + 1)));
+  const consent = Array.from({ length: 60 }, (_, i) => consentRow(account(i + 1)));
   const db = makeOracle({
     tables: {
       profiles: [{ id: VIEWER, account_status: "active" }],
@@ -116,14 +116,24 @@ describe("§12 nightly pattern job — people, consent and lost evidence", () =>
     const db = await world({ observations: [...visits(PLACE, 1, K), ...visits(PLACE_2, 2, 8, 2), ...enough(PLACE_3, 4)] });
     await db.pass();
 
-    // All three are stored, each with its number of people beside its number of visits.
     assert.deepEqual(
-      db.patterns.map((r) => [r.subject_id, r.cohort_size, r.distinct_contributors]),
-      [[PLACE, K, 1], [PLACE_2, 16, 2], [PLACE_3, K, K]],
+      db.patterns.map((r) => [r.subject_id, r.cohort_size, r.distinct_contributors]), [[PLACE_3, K, K]],
+      "fifteen visits, sixteen visits and fifteen people: only the last is stored",
     );
     assert.deepEqual(await shown(PLACE), WITHHELD);
     assert.deepEqual(await shown(PLACE_2), WITHHELD);
     assert.deepEqual(await shown(PLACE_3), SHOWN);
+  });
+
+  it("one person's many reports do not outvote fourteen others", async () => {
+    const quiet = enough(PLACE).slice(1).map((r) => ({ ...r, value: { level: "quiet" } }));
+    const db = await world({ observations: [...visits(PLACE, 1, K), ...quiet] });
+    await db.pass();
+    assert.deepEqual((await shown(PLACE)).typical, ["quiet"]);
+    // Everybody's last word counts, not their most frequent one.
+    db.observations.push(...Array.from({ length: K - 1 }, (_, i) => visit(PLACE, i + 2, 0, { value: { level: "busy" } })));
+    await db.pass(1);
+    assert.deepEqual((await shown(PLACE)).typical, ["busy"]);
   });
 
   it("a number stored before the job counted people is gone after one pass", async () => {
@@ -148,7 +158,7 @@ describe("§12 nightly pattern job — people, consent and lost evidence", () =>
       Object.assign(db.consent[0]!, end);
       await db.pass(1);
       assert.deepEqual(await shown(PLACE), WITHHELD, "one of exactly enough people is gone");
-      assert.equal(db.patterns.at(-1)!.distinct_contributors, K - 1);
+      assert.deepEqual([db.patterns.length, db.patterns.at(-1)!.invalidation_reason], [2, "no_longer_qualifies"]);
     }
   });
 
@@ -169,19 +179,21 @@ describe("§12 nightly pattern job — people, consent and lost evidence", () =>
     assert.deepEqual(tombstones.map((r) => [r.subject_id, r.invalidation_reason, r.dow]), [[PLACE, "no_longer_qualifies", 5]]);
   });
 
-  it("writes nothing at all when it cannot tell who is behind the reports, or cannot read everything", async () => {
+  it("writes nothing at all when it cannot tell how many people are behind the reports, or cannot read everything", async () => {
     const failed = { code: "57014", message: "canceling statement due to statement timeout" };
-    const rpcFails = Object.fromEntries(Object.keys(contributorRpcs([])).map((fn) => [fn, () => ({ data: null, error: failed })]));
-    const broken: [string, Partial<OracleWorld>, string, number?][] = [
-      ["who", { rpc: rpcFails }, "contributors_unresolved"],
-      ["consent", { failReads: { intel_contribution_consent: failed } }, "contributors_unresolved"],
-      ["more consenting people than one pass resolves", {}, "contributors_unresolved", MAX_PAYEE_ACCOUNTS + 1],
+    const answers = (data: unknown, error: unknown = null) => ({ rpc: { intel_pattern_cohorts: () => ({ data, error }) } });
+    const broken: [string, Partial<OracleWorld>, string][] = [
+      ["the count fails", answers(null, failed), "people_uncounted"],
+      ["the function is not there", { rpc: {} }, "people_uncounted"],
+      ["the answer is no list", answers(null), "people_uncounted"],
+      ["the answer is about a group nobody asked for", answers([[7, K, K, K, 4, 0, K]]), "people_uncounted"],
+      ["the answer names a value nobody reported", answers([[0, K, K, K, 4, 3, K]]), "people_uncounted"],
       ["observations", { failReads: { intel_observations: failed } }, "error"],
       ["stored patterns", { failReads: { intel_historical_patterns: failed } }, "error"],
     ];
-    for (const [what, over, reason, people] of broken) {
+    for (const [what, over, reason] of broken) {
       // One place would get a new row, the other would lose its pattern.
-      const db = await world({ observations: enough(PLACE), patterns: [pattern({ subject_id: PLACE_2 })], people }, over);
+      const db = await world({ observations: enough(PLACE), patterns: [pattern({ subject_id: PLACE_2 })] }, over);
       const result = await db.pass();
       assert.deepEqual([result.reason, db.patterns.length], [reason, 1], `${what}: unknown is neither "nobody" nor "gone"`);
     }

@@ -1,6 +1,6 @@
 # Applied Migrations
 
-> Pending release supplement: [4410 Story receipts](qualification/story-recovery/apply-4410.md) follows 4399 and requires separate approval. Hosted status is unverified.
+> Pending release supplement: [4410 Story receipts](qualification/story-recovery/apply-4410.md) follows 4399 and requires separate approval. Hosted status is unverified. 4424 goes in before or together with the server whose nightly pattern job asks for it; 4425 only after that job has run once, which it checks.
 
 All migrations have been applied to production Supabase unless noted otherwise.
 

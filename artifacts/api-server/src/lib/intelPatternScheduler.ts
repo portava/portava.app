@@ -3,12 +3,13 @@
  *
  * The nightly autonomous pass (spec §21 "Pattern learning nightly from finalized
  * outcomes; never from mutable live projection alone"). Each run:
- *   1. reads ALL finalized intel_observations inside the widest Table-19 window
- *      and keeps those of people who consent now, each under the person's label:
- *      the stored contributor id changes every 7 days (migration 3002), so over
- *      this window it would count one person again every week,
- *   2. derives recurring cohort patterns (lib/intelPatternLearning.derivePatterns),
- *      Table-19 minimums enforced there and re-verified by the DB CHECK,
+ *   1. reads ALL finalized intel_observations inside the widest Table-19 window,
+ *   2. sorts them into groups and has the database count the people who consent now
+ *      behind each (lib/intelConsent.readPatternCohorts, migration 4424): the stored
+ *      contributor id changes every 7 days, so ids cannot be counted as people here,
+ *      and derives recurring cohort patterns from the counts
+ *      (lib/intelPatternLearning.derivePatterns), Table-19 minimums enforced there
+ *      and re-verified by the DB CHECK,
  *   3. writes tombstones for served patterns whose source claim family was
  *      retracted/superseded/corrected (spec §12 "Pattern invalidation") and for
  *      those this pass did not derive again — one per CURRENTLY SERVED pattern,
@@ -16,7 +17,7 @@
  *      liveClaimRead.readTypicalPatterns can actually match it, and skipping
  *      scopes already retired so the pass is idempotent night over night,
  *   4. INSERTs the derived patterns (append-only — supersession is a new row).
- * When the reports, the people or the stored patterns could not be read whole, the
+ * When the reports, the counts or the stored patterns could not be read whole, the
  * pass writes NOTHING: on a partial set a missing one means "not seen", not "gone".
  * The claims are the exception. A pattern they would withdraw and this pass did not
  * derive is withdrawn without them, only under another reason.
@@ -29,6 +30,7 @@ import { getServiceClient } from "./supabase.js";
 import { logger } from "./logger.js";
 import { isFlagEnabled } from "./featureFlags.js";
 import {
+  collectPatternGroups,
   derivePatterns,
   deriveInvalidations,
   deriveLapsed,
@@ -43,7 +45,7 @@ import {
   type StoredPatternRow,
   type PatternKind,
 } from "./intelPatternLearning.js";
-import { readContributorPersons } from "./intelConsent.js";
+import { readPatternCohorts } from "./intelConsent.js";
 import { readAllByIdKeyset } from "./keysetRead.js";
 
 const PATTERN_FLAG = "intel_pattern_learning";
@@ -63,7 +65,7 @@ let _timer: ReturnType<typeof setTimeout> | null = null; let _generation = 0; //
 
 export interface PatternPassResult {
   skipped: boolean;
-  reason: "disabled" | "no_client" | "contributors_unresolved" | "error" | null;
+  reason: "disabled" | "no_client" | "people_uncounted" | "error" | null;
   observations: number;
   patternsWritten: number;
   invalidationsWritten: number;
@@ -102,7 +104,7 @@ export async function runPatternLearningPass(opts: { client?: any; now?: Date } 
     // 1. finalized observations for the produced families, inside the widest window.
     const obsRead = await readAllByIdKeyset(() => db
       .from("intel_observations")
-      .select("id, subject_id, zone_id, claim_type, value, observed_at, actor_id, group_key, moderation_state")
+      .select("id, subject_id, zone_id, claim_type, value, observed_at, actor_id, moderation_state")
       .in("claim_type", PRODUCED_CLAIM_TYPES)
       .gte("observed_at", windowIso), MAX_OBS);
     if (!obsRead.ok || obsRead.truncated) {
@@ -113,28 +115,25 @@ export async function runPatternLearningPass(opts: { client?: any; now?: Date } 
     const eligible = obsRead.rows
       .filter((r) => r.moderation_state == null || r.moderation_state === "allowed" || r.moderation_state === "pending");
 
-    // Who is behind them. Without this answer neither the people nor their consent
-    // are known, and a pattern written anyway would claim both.
-    const persons = await readContributorPersons(db, eligible.map((r) => r.actor_id));
-    if (!persons.ok) {
-      logger.warn({ reason: persons.reason }, "pattern pass: contributors could not be resolved — nothing written");
-      return { ...empty, reason: "contributors_unresolved" };
-    }
-    const observations: FinalizedObservation[] = eligible.flatMap((r) => {
-      const person = persons.personFor.get(r.actor_id);
+    const groups = collectPatternGroups(eligible.flatMap((r): FinalizedObservation[] =>
       // No subject = seen in a zone, at no known place (3002). It is a pattern of none.
-      return person === undefined || r.subject_id == null ? [] : [{
+      r.subject_id == null ? [] : [{
         subjectId: String(r.subject_id),
         zoneId: r.zone_id ?? null,
         claimType: String(r.claim_type),
         value: r.value,
         observedAt: String(r.observed_at),
-        actorId: person,
-        groupKey: r.group_key ?? null,
-      }];
-    });
+        contributorId: r.actor_id ?? null,
+      }]), { now });
 
-    const patterns = derivePatterns(observations, { now });
+    // How many people are behind each. Without this answer neither the people nor their
+    // consent are known, and a pattern written anyway would claim both.
+    const counted = await readPatternCohorts(db, groups);
+    if (!counted.ok) {
+      logger.warn({ reason: counted.reason, detail: counted.detail }, "pattern pass: the people behind the reports could not be counted — nothing written");
+      return { ...empty, reason: "people_uncounted" };
+    }
+    const patterns = derivePatterns(counted.cohorts);
 
     // 3. invalidations — retracted/superseded/rejected claims vs currently-served patterns.
     const { data: claimData, error: claimErr } = await db
@@ -224,9 +223,9 @@ export async function runPatternLearningPass(opts: { client?: any; now?: Date } 
     }
 
     if (patternsWritten > 0 || invalidationsWritten > 0) {
-      logger.info({ observations: observations.length, patternsWritten, invalidationsWritten }, "pattern learning pass complete");
+      logger.info({ observations: eligible.length, patternsWritten, invalidationsWritten }, "pattern learning pass complete");
     }
-    return { skipped: false, reason: withdrawalFailed ? "error" : null, observations: observations.length, patternsWritten, invalidationsWritten };
+    return { skipped: false, reason: withdrawalFailed ? "error" : null, observations: eligible.length, patternsWritten, invalidationsWritten };
   } catch (err) {
     logger.warn({ err }, "pattern learning pass threw");
     return { ...empty, reason: "error" };
