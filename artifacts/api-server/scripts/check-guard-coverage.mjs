@@ -61,7 +61,22 @@ import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const PKG_ROOT = resolve(HERE, '..'); // artifacts/api-server
+
+// WHICH TREE IS JUDGED: this checkout, or the copy of artifacts/api-server named
+// by `--package-root <dir>`. guardCoverageReachability.test.ts names one, to put
+// its probe files into a copy: a probe in the real src/ is seen by every other
+// test that walks src/ at that moment, and is gone when that test reads it.
+// An argument and not an environment variable, so that nothing a job exports can
+// point this check away from the checkout. Anything else on the command line is
+// refused, so that a misspelt option cannot pass for a judged folder.
+const args = process.argv.slice(2);
+if (args.length > 0 && !(args.length === 2 && args[0] === '--package-root' && args[1] !== '')) {
+  console.error(
+    `::error::check-guard-coverage takes no argument, or --package-root <dir>. Got: ${JSON.stringify(args)}`,
+  );
+  process.exit(1);
+}
+const PKG_ROOT = resolve(args[1] ?? join(HERE, '..')); // artifacts/api-server
 const REPO_ROOT = resolve(PKG_ROOT, '..', '..');
 const SRC = join(PKG_ROOT, 'src');
 
@@ -2379,6 +2394,7 @@ for (const [file] of exemptByFile) {
 // ─────────────────────────────────────────────────────────────────────────────
 // Report.
 // ─────────────────────────────────────────────────────────────────────────────
+if (args.length > 0) notes.push(`NOT THIS CHECKOUT: --package-root named ${PKG_ROOT}, and only that was judged.`);
 notes.push(
   `${sourceFiles.length} source file(s) scanned under artifacts/api-server/src/; ${reachable.length} can ` +
     `reach Supabase directly; ${guarded.length} import a guard (${guardedStrict.length} strict, ` +
