@@ -82,7 +82,7 @@ export const map: Translation<typeof en> = {
   badge_community: "コミュニティが確認済み",
   badge_guide: "ガイドが確認済み",
   badge_gps_verified: "GPSで確認済み",
-  badge_admin: "Portavaが確認済み",
+  badge_admin: "Rumaziが確認済み",
   precision_city: "都市単位の精度",
   precision_area: "エリア単位の精度",
   freshness_live: "ライブ",

@@ -45,7 +45,7 @@ export const inputReason: Translation<typeof en> = {
   noAddress: "我们找不到与该地址匹配的地点",
   createInstead: "我们找不到匹配项，请改为新建",
   keptAsText: "无法识别的地址，按你输入的文字保留",
-  separateListing: "与 Portava 地点“{place}”不同的另一条目",
+  separateListing: "与 Rumazi 地点“{place}”不同的另一条目",
   cityInCountry: "{city} 位于{country}，而不是{other}",
   endBeforeStart: "结束日期早于开始日期",
   overlapsTrip: "这些日期与“{trip}”重叠",

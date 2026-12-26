@@ -13,7 +13,7 @@ export const messages: Sentences = {
   "We could not check this conversation's settings right now": "Não foi possível verificar as configurações desta conversa no momento",
   "A system message must name what it is": "Uma mensagem do sistema precisa dizer o que ela é",
   "Send it as an ordinary message instead": "Envie-a como uma mensagem comum",
-  "That kind of system message is written by Portava, not sent from the app": "Esse tipo de mensagem do sistema é escrito pelo Portava, não enviado pelo app",
+  "That kind of system message is written by Rumazi, not sent from the app": "Esse tipo de mensagem do sistema é escrito pelo Rumazi, não enviado pelo app",
   "An ordinary message does not carry a subtype": "Uma mensagem comum não tem subtipo",
   "This conversation is archived": "Esta conversa está arquivada",
   "New messages cannot be sent into it": "Não é possível enviar novas mensagens para ela",

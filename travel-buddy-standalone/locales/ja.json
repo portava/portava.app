@@ -1,18 +1,18 @@
 {
   "ios": {
-    "NSCalendarsUsageDescription": "Portavaは確定した集まりをカレンダーに追加し、予定を見逃さないようにします。",
-    "NSCalendarsFullAccessUsageDescription": "Portavaは確定した集まりをカレンダーに追加し、予定を見逃さないようにします。",
-    "NSRemindersUsageDescription": "Portavaにリマインダーへのアクセスを許可してください。",
-    "NSRemindersFullAccessUsageDescription": "Portavaにリマインダーへのアクセスを許可してください。",
-    "NSLocationWhenInUseUsageDescription": "Portavaは位置情報を使って近くの場所を表示し、場所を離れた後に投稿を自動で公開します。",
-    "NSLocationAlwaysAndWhenInUseUsageDescription": "Portavaはバックグラウンドでも位置情報を使って、ルートの進み具合の記録、チェックイン、場所を離れた後の投稿の自動公開を行います。",
-    "NSLocationAlwaysUsageDescription": "Portavaはバックグラウンドでも位置情報を使って、ルートの進み具合の記録、チェックイン、場所を離れた後の投稿の自動公開を行います。",
-    "NSCameraUsageDescription": "Portavaはビデオ通話と、投稿やパスポートへの写真の追加にカメラを使います。",
-    "NSPhotoLibraryUsageDescription": "Portavaは旅行の写真やプロフィール写真をアップロードするために、写真ライブラリにアクセスします。",
-    "NSPhotoLibraryAddUsageDescription": "Portavaは写真や動画の保存を選んだときに、それを写真ライブラリに追加します。",
-    "NSMicrophoneUsageDescription": "Portavaは音声通話とビデオ通話、動画の投稿、そしてマイクボタンを押している間のデバイス上での音声入力にマイクを使います。",
-    "NSSpeechRecognitionUsageDescription": "Portavaはマイクボタンを押している間、このデバイス上で話した言葉を文字にします。音声がサーバーに送信されたり保存されたりすることはありません。",
-    "NSMotionUsageDescription": "Portavaはこのデバイスでおおまかな動きを読み取り、場所の混み具合を調べます。読み取った値は端末内で段階に分けられ、元の動きのデータが端末の外に出ることはありません。",
-    "NSBluetoothAlwaysUsageDescription": "近くのチェックポイントをオンにすると、この画面を開いている間、PortavaはBluetoothを使って、同じくオンにしている旅行メンバーを探します。やり取りするのは一時的なコードだけです。"
+    "NSCalendarsUsageDescription": "Rumaziは確定した集まりをカレンダーに追加し、予定を見逃さないようにします。",
+    "NSCalendarsFullAccessUsageDescription": "Rumaziは確定した集まりをカレンダーに追加し、予定を見逃さないようにします。",
+    "NSRemindersUsageDescription": "Rumaziにリマインダーへのアクセスを許可してください。",
+    "NSRemindersFullAccessUsageDescription": "Rumaziにリマインダーへのアクセスを許可してください。",
+    "NSLocationWhenInUseUsageDescription": "Rumaziは位置情報を使って近くの場所を表示し、場所を離れた後に投稿を自動で公開します。",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "Rumaziはバックグラウンドでも位置情報を使って、ルートの進み具合の記録、チェックイン、場所を離れた後の投稿の自動公開を行います。",
+    "NSLocationAlwaysUsageDescription": "Rumaziはバックグラウンドでも位置情報を使って、ルートの進み具合の記録、チェックイン、場所を離れた後の投稿の自動公開を行います。",
+    "NSCameraUsageDescription": "Rumaziはビデオ通話と、投稿やパスポートへの写真の追加にカメラを使います。",
+    "NSPhotoLibraryUsageDescription": "Rumaziは旅行の写真やプロフィール写真をアップロードするために、写真ライブラリにアクセスします。",
+    "NSPhotoLibraryAddUsageDescription": "Rumaziは写真や動画の保存を選んだときに、それを写真ライブラリに追加します。",
+    "NSMicrophoneUsageDescription": "Rumaziは音声通話とビデオ通話、動画の投稿、そしてマイクボタンを押している間のデバイス上での音声入力にマイクを使います。",
+    "NSSpeechRecognitionUsageDescription": "Rumaziはマイクボタンを押している間、このデバイス上で話した言葉を文字にします。音声がサーバーに送信されたり保存されたりすることはありません。",
+    "NSMotionUsageDescription": "Rumaziはこのデバイスでおおまかな動きを読み取り、場所の混み具合を調べます。読み取った値は端末内で段階に分けられ、元の動きのデータが端末の外に出ることはありません。",
+    "NSBluetoothAlwaysUsageDescription": "近くのチェックポイントをオンにすると、この画面を開いている間、RumaziはBluetoothを使って、同じくオンにしている旅行メンバーを探します。やり取りするのは一時的なコードだけです。"
   }
 }

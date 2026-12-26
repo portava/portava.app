@@ -143,10 +143,10 @@ export const media: Translation<typeof en> = {
   savedPlace: "Địa điểm đã lưu",
   savedRoute: "Tuyến đường đã lưu",
   stop: "Điểm dừng",
-  aboutGeneration: "Câu lệnh của bạn được gửi đến Higgsfield (và ByteDance đối với video) để tạo bản nháp bằng AI. Bản nháp ở chế độ riêng tư trong Portava cho đến khi bạn chọn chia sẻ. Cảnh được tạo ra không phải là bằng chứng về một địa điểm hay lượt ghé thăm có thật. Bản nháp hết hạn sau 7 ngày.",
+  aboutGeneration: "Câu lệnh của bạn được gửi đến Higgsfield (và ByteDance đối với video) để tạo bản nháp bằng AI. Bản nháp ở chế độ riêng tư trong Rumazi cho đến khi bạn chọn chia sẻ. Cảnh được tạo ra không phải là bằng chứng về một địa điểm hay lượt ghé thăm có thật. Bản nháp hết hạn sau 7 ngày.",
   imageModel: "Ảnh Higgsfield",
   videoModel: "Video Higgsfield",
-  aboutScenesManaged: "Khi được bạn cho phép, Portava gửi ảnh hoặc ảnh bìa video đã được đổi kích thước đến điểm cuối Hugging Face dành riêng cho Portava để gợi ý các cảnh du lịch chung. Kết quả chưa được xác minh. Portava không nhận dạng khuôn mặt và không suy ra vị trí chính xác.",
-  aboutScenesLocal: "Khi được bạn cho phép, Portava xử lý ảnh hoặc ảnh bìa video đã được đổi kích thước trên hệ thống của chính mình để gợi ý các cảnh du lịch chung, chưa được xác minh. Portava không nhận dạng khuôn mặt và không suy ra vị trí chính xác.",
+  aboutScenesManaged: "Khi được bạn cho phép, Rumazi gửi ảnh hoặc ảnh bìa video đã được đổi kích thước đến điểm cuối Hugging Face dành riêng cho Rumazi để gợi ý các cảnh du lịch chung. Kết quả chưa được xác minh. Rumazi không nhận dạng khuôn mặt và không suy ra vị trí chính xác.",
+  aboutScenesLocal: "Khi được bạn cho phép, Rumazi xử lý ảnh hoặc ảnh bìa video đã được đổi kích thước trên hệ thống của chính mình để gợi ý các cảnh du lịch chung, chưa được xác minh. Rumazi không nhận dạng khuôn mặt và không suy ra vị trí chính xác.",
   aboutDubbing: "Tôi cho phép một giọng nói tổng hợp có sẵn, được ghi nhãn rõ ràng, đọc phụ đề dịch mà tôi đã phê duyệt. Việc này không sao chép giọng nói của tôi. Âm thanh gốc của tôi được giữ nguyên. Tôi có thể rút lại sự cho phép và xóa âm thanh đã tạo.",
 };

@@ -156,7 +156,7 @@ export const circle: Translation<typeof en> = {
   noOneTrustedCircleYetInviteFriend: 'ยังไม่มีใครในแวดวงที่ไว้ใจของคุณ เชิญเพื่อน แล้วเพื่อนจะเข้าร่วมเมื่อตอบรับ',
   removeFromYourCircle: 'นำ {primaryIdentityText} ออกจากแวดวงของคุณ',
   inviteAFriend: 'เชิญเพื่อน',
-  everyFriendHaveAlreadyCircleHaveNo: 'เพื่อนทุกคนของคุณอยู่ในแวดวงแล้ว หรือคุณยังไม่มีเพื่อนใน Portava',
+  everyFriendHaveAlreadyCircleHaveNo: 'เพื่อนทุกคนของคุณอยู่ในแวดวงแล้ว หรือคุณยังไม่มีเพื่อนใน Rumazi',
   invited: 'เชิญแล้ว',
   inviteToYourCircle: 'เชิญ {primaryIdentityText} เข้าแวดวงของคุณ',
   circlesYouBelongTo: 'แวดวงที่คุณอยู่',

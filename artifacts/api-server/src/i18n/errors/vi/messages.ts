@@ -13,7 +13,7 @@ export const messages: Sentences = {
   "We could not check this conversation's settings right now": "Không thể kiểm tra cài đặt của cuộc trò chuyện này lúc này",
   "A system message must name what it is": "Tin nhắn hệ thống phải nêu rõ loại của nó",
   "Send it as an ordinary message instead": "Hãy gửi dưới dạng tin nhắn thông thường",
-  "That kind of system message is written by Portava, not sent from the app": "Loại tin nhắn hệ thống đó do Portava viết, không gửi từ ứng dụng",
+  "That kind of system message is written by Rumazi, not sent from the app": "Loại tin nhắn hệ thống đó do Rumazi viết, không gửi từ ứng dụng",
   "An ordinary message does not carry a subtype": "Tin nhắn thông thường không có loại phụ",
   "This conversation is archived": "Cuộc trò chuyện này đã được lưu trữ",
   "New messages cannot be sent into it": "Không thể gửi tin nhắn mới vào đây",

@@ -156,7 +156,7 @@ export const safety = {
   checkWhoCanSeeAreaTryAgain: 'Check who can see your area and try again. If you need someone now, contact them another way.',
   yourExistingShareActiveWeCouldntConfirm: "Your existing share is active. We couldn't confirm whether {contactName} was notified. Check with them directly.",
   yourExistingShareActiveNotifiedSeeBelow: 'Your existing share is active and {contactName} was notified. See below when it stops.',
-  isntPortavaSoTheyWerentNotifiedApp: "{contactName} isn't on Portava, so they weren't notified in the app. Let them know another way that you're sharing your location.",
+  isntPortavaSoTheyWerentNotifiedApp: "{contactName} isn't on Rumazi, so they weren't notified in the app. Let them know another way that you're sharing your location.",
   sharingStartedButWasntNotifiedAppLink: "Sharing started, but {contactName} wasn't notified in the app. A link you shared with them earlier may have stopped. Let them know another way.",
   checkingLocationShares: 'Checking location shares',
   couldNotCheckWhoCanSeeArea: 'Could not check who can see your area. Sharing may still be active.',
@@ -397,7 +397,7 @@ export const safety = {
   contactAreaVisible1Hour: 'Your approximate area is now visible to your contact for 1 hour.',
   contactNoticeNotConfirmed: "Your existing share is active. We couldn't confirm whether your contact was notified. Check with them directly.",
   contactAlreadyNotified: 'Your existing share is active and your contact was notified. See below when it stops.',
-  contactNotOnPortava: "Your contact isn't on Portava, so they weren't notified in the app. Let them know another way that you're sharing your location.",
+  contactNotOnPortava: "Your contact isn't on Rumazi, so they weren't notified in the app. Let them know another way that you're sharing your location.",
   contactNotNotifiedShareStarted: "Sharing started, but your contact wasn't notified in the app. A link you shared with them earlier may have stopped. Let them know another way.",
   reachesNumber: '{reaches} {number}',
 } as const;

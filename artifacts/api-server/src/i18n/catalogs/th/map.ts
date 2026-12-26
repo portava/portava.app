@@ -82,7 +82,7 @@ export const map: Translation<typeof en> = {
   badge_community: "ชุมชนยืนยันแล้ว",
   badge_guide: "ไกด์ยืนยันแล้ว",
   badge_gps_verified: "ยืนยันด้วย GPS แล้ว",
-  badge_admin: "Portava ยืนยันแล้ว",
+  badge_admin: "Rumazi ยืนยันแล้ว",
   precision_city: "ละเอียดระดับเมือง",
   precision_area: "ละเอียดระดับย่าน",
   freshness_live: "ข้อมูลสด",

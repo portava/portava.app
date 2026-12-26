@@ -483,9 +483,9 @@ describe('Event detail sharing', () => {
 
 describe('Texts of the event page that leave the app', () => {
   it.each([
-    ['en', 'Check out this event on Portava: Rooftop supper club'],
-    ['vi', 'Xem sự kiện này trên Portava nhé: Rooftop supper club'],
-    ['ar', 'إليك هذه الفعالية على Portava: Rooftop supper club'], // without the invisible marks that hold a value on our own screens
+    ['en', 'Check out this event on Rumazi: Rooftop supper club'],
+    ['vi', 'Xem sự kiện này trên Rumazi nhé: Rooftop supper club'],
+    ['ar', 'إليك هذه الفعالية على Rumazi: Rooftop supper club'], // without the invisible marks that hold a value on our own screens
   ] as const)('the invitation is in the language of the person who sends it (%s)', async (locale, text) => {
     const open = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
     await mountAs(LATER);

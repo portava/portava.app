@@ -159,7 +159,7 @@ export const safety: Translation<typeof en> = {
   checkWhoCanSeeAreaTryAgain: 'Verifique quem pode ver sua área e tente novamente. Se você precisa de alguém agora, entre em contato de outra forma.',
   yourExistingShareActiveWeCouldntConfirm: 'Seu compartilhamento atual está ativo. Não foi possível confirmar se {contactName} recebeu o aviso. Confirme diretamente com essa pessoa.',
   yourExistingShareActiveNotifiedSeeBelow: 'Seu compartilhamento atual está ativo e {contactName} recebeu o aviso. Veja abaixo quando ele termina.',
-  isntPortavaSoTheyWerentNotifiedApp: '{contactName} não está no Portava, por isso não recebeu o aviso no app. Avise de outra forma que você está compartilhando sua localização.',
+  isntPortavaSoTheyWerentNotifiedApp: '{contactName} não está no Rumazi, por isso não recebeu o aviso no app. Avise de outra forma que você está compartilhando sua localização.',
   sharingStartedButWasntNotifiedAppLink: 'O compartilhamento começou, mas {contactName} não recebeu o aviso no app. Um link que você compartilhou antes com essa pessoa pode ter parado de funcionar. Avise de outra forma.',
   checkingLocationShares: 'Verificando os compartilhamentos de localização',
   couldNotCheckWhoCanSeeArea: 'Não foi possível verificar quem pode ver sua área. O compartilhamento ainda pode estar ativo.',
@@ -400,7 +400,7 @@ export const safety: Translation<typeof en> = {
   contactAreaVisible1Hour: 'Agora seu contato pode ver sua área aproximada por 1 hora.',
   contactNoticeNotConfirmed: 'Seu compartilhamento atual está ativo. Não foi possível confirmar se seu contato recebeu o aviso. Confirme diretamente com essa pessoa.',
   contactAlreadyNotified: 'Seu compartilhamento atual está ativo e seu contato recebeu o aviso. Veja abaixo quando ele termina.',
-  contactNotOnPortava: 'Seu contato não está no Portava, por isso não recebeu o aviso no app. Avise de outra forma que você está compartilhando sua localização.',
+  contactNotOnPortava: 'Seu contato não está no Rumazi, por isso não recebeu o aviso no app. Avise de outra forma que você está compartilhando sua localização.',
   contactNotNotifiedShareStarted: 'O compartilhamento começou, mas seu contato não recebeu o aviso no app. Um link que você compartilhou antes com essa pessoa pode ter parado de funcionar. Avise de outra forma.',
   reachesNumber: '{reaches} {number}',
 };

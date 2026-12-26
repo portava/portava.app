@@ -78,14 +78,14 @@ export const ORIGINAL_LANGUAGE_UNDETERMINED = "und";
  */
 export const MEMORY_NARRATIVE_AI_DISCLOSURE_VERSION = "memory_narrative_ai_v1";
 export const MEMORY_NARRATIVE_AI_DISCLOSURE_TEXT =
-  "Optional AI summaries. When you ask for one, Portava sends a few facts about that one Memory to an AI " +
+  "Optional AI summaries. When you ask for one, Rumazi sends a few facts about that one Memory to an AI " +
   "service (OpenAI, through our hosting provider's AI integration) to draft a short summary: your title and " +
   "caption exactly as you wrote them, the date, the city and country as stored with the Memory (less, or " +
   "none, if you set its location to show less), and " +
   "how many photos and tagged people it has. Map coordinates, the names of people you tagged, photo captions " +
   "and anything someone else wrote are never sent. Memories you set to not resurface, to keep private forever, " +
   "or to not personalize are never sent. The draft is checked against those facts, shown only to you, and " +
-  "not saved by Portava unless you choose to use it. You can turn this off at any time.";
+  "not saved by Rumazi unless you choose to use it. You can turn this off at any time.";
 
 // ── Inputs ────────────────────────────────────────────────────────────────────
 

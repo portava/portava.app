@@ -33,7 +33,7 @@ export const chat: Translation<typeof en> = {
   bookingReminder: "항상 공개된 장소에서 만나세요. 믿을 수 있는 사람에게 일정을 공유해 두세요.",
   locationShared: "위치 공유됨",
   cannotShowYet: "이 버전의 앱에서는 아직 표시할 수 없는 내용을 보냈어요",
-  sharedFromPortava: "Portava의 콘텐츠를 공유했어요",
+  sharedFromPortava: "Rumazi의 콘텐츠를 공유했어요",
   sharedPlace: "장소를 공유했어요",
   sharedTrip: "여행을 공유했어요",
   sharedEvent: "이벤트를 공유했어요",

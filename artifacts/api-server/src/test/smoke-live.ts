@@ -69,7 +69,7 @@ async function hit(
 // ── Main ────────────────────────────────────────────────────────────────────
 
 async function run() {
-  console.log("=== Travel Buddy live smoke test (migration §10) ===\n");
+  console.log("=== Rumazi live smoke test (migration §10) ===\n");
 
   // 1. Create a temporary test user
   const email = `smoke-test-${Date.now()}@example.invalid`;

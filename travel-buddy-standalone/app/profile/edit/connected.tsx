@@ -245,7 +245,7 @@ function ViewerConnected({userId}: {userId:string | null}) {
           />
           <SettingsDivider />
           <SettingsRow
-            title={tr('profile.handlePosts', { handle: '@Portava' })}
+            title={tr('profile.rumaziPosts')}
             subtitle={tr('profile.createScheduleCuratedTravelContent')}
             onPress={() => router.push('/admin/portava-posts' as any)}
           />

@@ -93,7 +93,7 @@ export const input: Translation<typeof en> = {
   microphoneSpeechPermissionsRequired: 'يلزم إذن الميكروفون والتعرّف على الكلام.',
   onDeviceSpeechUnavailableLanguage: 'التعرّف على الكلام على الجهاز غير متاح لهذه اللغة.',
   speechInputCouldNotFinishTryAgain: 'تعذّر إكمال الإدخال الصوتي. يُرجى إعادة المحاولة.',
-  locationAccessOffPortava: 'الوصول إلى الموقع غير مفعّل لـ Portava.',
+  locationAccessOffPortava: 'الوصول إلى الموقع غير مفعّل لـ Rumazi.',
   couldntWorkOutWhereTryAgainShare: 'تعذّر تحديد مكانك. يُرجى إعادة المحاولة، أو مشاركة نقطة لقاء بدلًا من ذلك.',
   couldntReadLocationTryAgain: 'تعذّرت قراءة موقعك. يُرجى إعادة المحاولة.',
   findingPlacesToMeet: 'جارٍ البحث عن أماكن للقاء…',

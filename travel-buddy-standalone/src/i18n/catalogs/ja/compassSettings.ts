@@ -53,7 +53,7 @@ export const compassSettings: Translation<typeof en> = {
   noticeEvents: '興味に合うイベント',
   compassSense: 'コンパスセンス',
   senseNotLoaded: 'コンパスセンスの設定を読み込めませんでした。「オフ」という意味ではなく、設定を読み取れなかった状態です。',
-  senseIntro: '本当に役立つことがあるときだけ、先回りして知らせます。1日の件数の上限とおやすみ時間は、Portavaのサーバーが必ず守ります。',
+  senseIntro: '本当に役立つことがあるときだけ、先回りして知らせます。1日の件数の上限とおやすみ時間は、Rumaziのサーバーが必ず守ります。',
   presenceLevel: 'お知らせのレベル',
   sensePassive: '受動',
   sensePassiveNote: 'コンパスセンスは何も知らせません',

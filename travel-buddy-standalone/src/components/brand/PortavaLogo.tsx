@@ -40,7 +40,7 @@ const WARM_STOPS = [
   { offset: '100%', color: '#FFA51F' },
 ];
 
-// Cool gradient (descender, paper-plane, wordmark A): teal -> deep cyan.
+// Cool gradient (descender, paper-plane): teal -> deep cyan.
 const COOL_STOPS = [
   { offset: '0%', color: '#20E3D7' },
   { offset: '100%', color: '#0897B7' },
@@ -160,45 +160,22 @@ export function PortavaWordmark({
 }) {
   const height = WORDMARK_HEIGHTS[size];
   const letterSpacing = WORDMARK_LETTER_SPACING[size];
-  const finalASize = height * 1.05;
   const textColor = variant === 'dark' ? '#11110F' : '#FFFFFF';
 
+  // One colour for all letters: a turquoise A in the middle of the word was lost on the sign-in photo.
   return (
-    <View style={[styles.wordmarkRow, ltrBox()]}>
+    <View style={ltrBox()}>
       <Text
-        style={[styles.wordmarkText, { fontSize: height, letterSpacing, color: textColor }]}
+        style={[styles.wordmarkText, { fontSize: height, letterSpacing, marginRight: -letterSpacing /* rtl-ok: the space behind the last letter, inside an ltrBox */, color: textColor }]}
         accessibilityLabel={tr('ui.portava')}
       >
-        {'PORTAV' /* i18n-ignore: the letters of the logo, the last one is drawn */}
+        {'RUMAZI' /* i18n-ignore: the letters of the logo */}
       </Text>
-      <Svg
-        width={finalASize * 0.72}
-        height={finalASize}
-        viewBox="0 0 100 140"
-        fill="none"
-        style={{ marginLeft: letterSpacing /* rtl-ok: the last letter of the name */ }}
-      >
-        <Defs>
-          <LinearGradient id="wm-a" x1="0" y1="0" x2="1" y2="1">
-            {COOL_STOPS.map((s) => (
-              <Stop key={s.offset} offset={s.offset} stopColor={s.color} />
-            ))}
-          </LinearGradient>
-        </Defs>
-        <Path
-          d="M 4 138 L 42 4 L 58 4 L 96 138 L 76 138 L 66 106 L 34 106 L 24 138 Z M 40 88 L 60 88 L 50 50 Z"
-          fill="url(#wm-a)"
-        />
-      </Svg>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wordmarkRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-  },
   wordmarkText: {
     color: '#FFFFFF',
     fontWeight: '700',

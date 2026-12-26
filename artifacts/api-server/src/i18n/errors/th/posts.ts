@@ -208,6 +208,8 @@ export const posts: Sentences = {
   "The story could not be recovered": "ไม่สามารถกู้คืนสตอรี่ได้",
   "A story in state '{storyState}' cannot be reposted": "โพสต์สตอรี่ที่มีสถานะ “{storyState}” อีกครั้งไม่ได้",
   "The story could not be reposted": "ไม่สามารถโพสต์สตอรี่อีกครั้งได้",
+  "Could not check your account": "ไม่สามารถตรวจสอบบัญชีของคุณได้",
+  "Your account is not active, so this story cannot be posted again": "บัญชีของคุณไม่ได้เปิดใช้งานอยู่ จึงไม่สามารถโพสต์สตอรี่นี้อีกครั้งได้",
   "Cannot tag yourself": "แท็กตัวเองไม่ได้",
   "Tagging is temporarily disabled": "การแท็กปิดให้บริการชั่วคราว",
   "Location tags require a friend connection": "การแท็กตำแหน่งต้องเป็นเพื่อนกันก่อน",

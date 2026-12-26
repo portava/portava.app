@@ -53,7 +53,7 @@ export const compassSettings: Translation<typeof en> = {
   noticeEvents: '내 관심사에 맞는 이벤트',
   compassSense: '나침반 감지',
   senseNotLoaded: '나침반 감지 설정을 불러오지 못했어요. 꺼져 있다는 뜻이 아니라, 설정을 읽지 못한 거예요.',
-  senseIntro: '정말 도움이 되는 일이 있을 때만 먼저 알려 드리고, 그 외에는 조용히 있어요. 하루 알림 한도와 방해 금지 시간은 모두 Portava 서버에서 지켜요.',
+  senseIntro: '정말 도움이 되는 일이 있을 때만 먼저 알려 드리고, 그 외에는 조용히 있어요. 하루 알림 한도와 방해 금지 시간은 모두 Rumazi 서버에서 지켜요.',
   presenceLevel: '알림 수준',
   sensePassive: '수동',
   sensePassiveNote: '나침반 감지가 알림을 보내지 않아요',

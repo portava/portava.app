@@ -159,7 +159,7 @@ export const safety: Translation<typeof en> = {
   checkWhoCanSeeAreaTryAgain: '自分のエリアを見られる人を確認して、もう一度お試しください。今すぐ誰かの助けが必要な場合は、別の方法で連絡してください。',
   yourExistingShareActiveWeCouldntConfirm: '以前からの共有が有効です。{contactName}さんに通知されたかどうかは確認できませんでした。本人に直接確認してください。',
   yourExistingShareActiveNotifiedSeeBelow: '以前からの共有が有効で、{contactName}さんに通知しました。停止する時刻は下で確認できます。',
-  isntPortavaSoTheyWerentNotifiedApp: '{contactName}さんはPortavaを使っていないため、アプリでは通知されていません。位置情報を共有していることを、別の方法で知らせてください。',
+  isntPortavaSoTheyWerentNotifiedApp: '{contactName}さんはRumaziを使っていないため、アプリでは通知されていません。位置情報を共有していることを、別の方法で知らせてください。',
   sharingStartedButWasntNotifiedAppLink: '共有を開始しましたが、{contactName}さんにはアプリで通知されていません。以前共有したリンクは使えなくなっている可能性があります。別の方法で知らせてください。',
   checkingLocationShares: '位置情報の共有を確認しています',
   couldNotCheckWhoCanSeeArea: '自分のエリアを誰が見られるか確認できませんでした。共有がまだ続いている可能性があります。',
@@ -400,7 +400,7 @@ export const safety: Translation<typeof en> = {
   contactAreaVisible1Hour: 'これから1時間、連絡先におおよそのエリアが表示されます。',
   contactNoticeNotConfirmed: '以前からの共有が有効です。連絡先に通知されたかどうかは確認できませんでした。相手に直接確認してください。',
   contactAlreadyNotified: '以前からの共有が有効で、連絡先に通知しました。停止する時刻は下で確認できます。',
-  contactNotOnPortava: 'この連絡先の人はPortavaを使っていないため、アプリでは通知されていません。位置情報を共有していることを、別の方法で知らせてください。',
+  contactNotOnPortava: 'この連絡先の人はRumaziを使っていないため、アプリでは通知されていません。位置情報を共有していることを、別の方法で知らせてください。',
   contactNotNotifiedShareStarted: '共有を開始しましたが、連絡先にはアプリで通知されていません。以前共有したリンクは使えなくなっている可能性があります。別の方法で知らせてください。',
   reachesNumber: '{reaches} {number}',
 };

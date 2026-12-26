@@ -560,7 +560,7 @@ export const codes = {
   action: 'action',
   announcement: 'announcement',
   memory_note: 'memory note',
-  portava_object: 'portava object',
+  portava_object: 'Rumazi object',
   system: 'system',
   walk: 'walk',
   bike: 'bike',

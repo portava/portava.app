@@ -143,10 +143,10 @@ export const media: Translation<typeof en> = {
   savedPlace: "Lieu enregistré",
   savedRoute: "Trajet enregistré",
   stop: "Arrêt",
-  aboutGeneration: "Votre demande est envoyée à Higgsfield (et à ByteDance pour la vidéo) pour créer un brouillon par IA. Il reste privé dans Portava tant que vous ne choisissez pas de le partager. Les scènes générées ne prouvent ni l’existence d’un lieu ni une visite. Les brouillons expirent après 7 jours.",
+  aboutGeneration: "Votre demande est envoyée à Higgsfield (et à ByteDance pour la vidéo) pour créer un brouillon par IA. Il reste privé dans Rumazi tant que vous ne choisissez pas de le partager. Les scènes générées ne prouvent ni l’existence d’un lieu ni une visite. Les brouillons expirent après 7 jours.",
   imageModel: "Image Higgsfield",
   videoModel: "Vidéo Higgsfield",
-  aboutScenesManaged: "Avec votre autorisation, Portava envoie une photo réduite ou l’image de couverture d’une vidéo à son point d’accès dédié Hugging Face pour suggérer des scènes de voyage générales. Les résultats ne sont pas vérifiés. Aucune identification de visage ni déduction de position précise n’est effectuée.",
-  aboutScenesLocal: "Avec votre autorisation, Portava traite une photo réduite ou l’image de couverture d’une vidéo sur son propre serveur pour suggérer des scènes de voyage générales non vérifiées. Aucune identification de visage ni déduction de position précise n’est effectuée.",
+  aboutScenesManaged: "Avec votre autorisation, Rumazi envoie une photo réduite ou l’image de couverture d’une vidéo à son point d’accès dédié Hugging Face pour suggérer des scènes de voyage générales. Les résultats ne sont pas vérifiés. Aucune identification de visage ni déduction de position précise n’est effectuée.",
+  aboutScenesLocal: "Avec votre autorisation, Rumazi traite une photo réduite ou l’image de couverture d’une vidéo sur son propre serveur pour suggérer des scènes de voyage générales non vérifiées. Aucune identification de visage ni déduction de position précise n’est effectuée.",
   aboutDubbing: "J’autorise une voix de synthèse standard, clairement indiquée comme telle, à lire mes sous-titres traduits et approuvés. Ma voix n’est pas clonée. Mon audio d’origine reste inchangé. Je peux retirer cette autorisation et supprimer l’audio généré.",
 };

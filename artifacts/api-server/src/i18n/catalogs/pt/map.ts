@@ -82,7 +82,7 @@ export const map: Translation<typeof en> = {
   badge_community: "verificado pela comunidade",
   badge_guide: "verificado por um guia",
   badge_gps_verified: "verificado por GPS",
-  badge_admin: "verificado pelo Portava",
+  badge_admin: "verificado pelo Rumazi",
   precision_city: "precisão de cidade",
   precision_area: "precisão de área",
   freshness_live: "ao vivo",

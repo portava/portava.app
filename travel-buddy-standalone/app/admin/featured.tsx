@@ -179,8 +179,8 @@ export default function AdminFeaturedScreen() {
 
   const onReseed = () => {
     Alert.alert(
-      'Reseed from @Portava?',
-      'This will add @Portava\'s top posts to the Featured carousel for any category that doesn\'t already have a live row. Existing live rows are left unchanged.',
+      'Reseed from Rumazi?',
+      'This will add Rumazi\'s top posts to the Featured carousel for any category that doesn\'t already have a live row. Existing live rows are left unchanged.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -214,7 +214,7 @@ export default function AdminFeaturedScreen() {
         </Pressable>
         <View style={s.headerRow}>
           <View>
-            <Text style={s.title}>Featured by @Portava</Text>
+            <Text style={s.title}>Featured by Rumazi</Text>
             <Text style={s.subtitle}>{total} total</Text>
           </View>
           <Pressable
@@ -225,7 +225,7 @@ export default function AdminFeaturedScreen() {
             {reseeding ? (
               <ActivityIndicator size="small" color="#FFFFFF" />
             ) : (
-              <Text style={s.reseedBtnText}>Reseed from @Portava</Text>
+              <Text style={s.reseedBtnText}>Reseed from Rumazi</Text>
             )}
           </Pressable>
         </View>
@@ -281,7 +281,7 @@ export default function AdminFeaturedScreen() {
             <View style={s.emptyWrap}>
               <Text style={s.emptyTitle}>No featured rows yet</Text>
               <Text style={s.emptyBody}>
-                Tap "Reseed from @Portava" above to populate the Featured carousel from @Portava's top posts.
+                Tap "Reseed from Rumazi" above to populate the Featured carousel from Rumazi's top posts.
               </Text>
             </View>
           }

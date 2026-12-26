@@ -184,7 +184,7 @@ export default function PortavaPostsScreen() {
           <Text style={s.backText}>← Back</Text>
         </Pressable>
         <View style={s.headerRow}>
-          <Text style={s.title}>@Portava Posts</Text>
+          <Text style={s.title}>Rumazi Posts</Text>
           <View style={s.headerActions}>
             <Pressable style={s.featuredBtn} onPress={() => router.push('/admin/featured' as any)}>
               <Text style={s.featuredBtnText}>Featured ★</Text>

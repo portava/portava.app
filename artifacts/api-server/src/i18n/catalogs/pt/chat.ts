@@ -33,7 +33,7 @@ export const chat: Translation<typeof en> = {
   bookingReminder: "Encontrem-se sempre em locais públicos. Compartilhe seu roteiro com alguém de confiança.",
   locationShared: "Localização compartilhada",
   cannotShowYet: "Enviou algo que esta versão do app ainda não consegue mostrar",
-  sharedFromPortava: "Compartilhou algo do Portava",
+  sharedFromPortava: "Compartilhou algo do Rumazi",
   sharedPlace: "Compartilhou um lugar",
   sharedTrip: "Compartilhou uma viagem",
   sharedEvent: "Compartilhou um evento",

@@ -94,7 +94,7 @@ export const input: Translation<typeof en> = {
   microphoneSpeechPermissionsRequired: '마이크와 음성 인식 권한이 필요해요.',
   onDeviceSpeechUnavailableLanguage: '이 언어는 기기 내 음성 인식을 이용할 수 없어요.',
   speechInputCouldNotFinishTryAgain: '음성 입력을 마치지 못했어요. 다시 시도해 주세요.',
-  locationAccessOffPortava: 'Portava의 위치 접근 권한이 꺼져 있어요.',
+  locationAccessOffPortava: 'Rumazi의 위치 접근 권한이 꺼져 있어요.',
   couldntWorkOutWhereTryAgainShare: '현재 위치를 알아내지 못했어요. 다시 시도하거나 만나는 곳을 공유해 주세요.',
   couldntReadLocationTryAgain: '위치를 읽지 못했어요. 다시 시도해 주세요.',
   findingPlacesToMeet: '만날 곳을 찾는 중…',

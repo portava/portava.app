@@ -133,7 +133,7 @@ describe('L148 — the traveller reports, the server decides the state', () => {
     // The server's previous state and where it came from.
     expect(shownText(screen.getByTestId('layover-disruption-previous'))).toMatch(/On schedule — nothing had been reported/);
     // The source is said: there is no flight feed.
-    expect(screen.getByText(/Source: your report\. Portava has no flight feed\./)).toBeTruthy();
+    expect(screen.getByText(/Source: your report\. Rumazi has no flight feed\./)).toBeTruthy();
     expect(screen.getByText(/Total delay counted from your original departure: 30m/)).toBeTruthy();
     expect(onReported).toHaveBeenCalledTimes(1);
   });
@@ -262,9 +262,9 @@ describe('L231 — a cancellation moves to CANCELLED, states the recovery postur
 
     // The posture, said as it is. Nothing is offered that does not exist (census L145 is N).
     expect(screen.getByTestId('layover-disruption-recovery')).toBeTruthy();
-    expect(screen.getByText('Rebooking: unavailable — Portava has no connection to any airline, so it cannot rebook you.')).toBeTruthy();
-    expect(screen.getByText('Airline contact: unavailable — Portava has no airline contact directory.')).toBeTruthy();
-    expect(screen.getByText('Airport help desk: unavailable — Portava has no directory of airport help desks.')).toBeTruthy();
+    expect(screen.getByText('Rebooking: unavailable — Rumazi has no connection to any airline, so it cannot rebook you.')).toBeTruthy();
+    expect(screen.getByText('Airline contact: unavailable — Rumazi has no airline contact directory.')).toBeTruthy();
+    expect(screen.getByText('Airport help desk: unavailable — Rumazi has no directory of airport help desks.')).toBeTruthy();
     expect(screen.queryByText(/listed as available/)).toBeNull();
 
     // REBOOKING / RECOVERY next; the delay chain is not offered to a cancelled flight.
@@ -344,7 +344,7 @@ describe('failures are said, never turned into a state', () => {
     const { onReported } = await mount();
     await fireEvent.press(screen.getByTestId('layover-disruption-report-on_time'));
     await waitFor(() => expect(screen.getByTestId('layover-disruption-error')).toBeTruthy());
-    expect(screen.getByText(/Could not reach Portava\. Nothing was reported/)).toBeTruthy();
+    expect(screen.getByText(/Could not reach Rumazi\. Nothing was reported/)).toBeTruthy();
     expect(screen.queryByTestId('layover-disruption-status')).toBeNull();
     expect(onReported).not.toHaveBeenCalled();
   });

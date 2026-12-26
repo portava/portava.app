@@ -43,7 +43,7 @@ const plain = (text: string) => text.replace(/[\u200e\u200f\u2066-\u2069]/g, '')
 const SAYS = {
   vi: {
     label: 'Mai, 2 tin, chưa xem hết', deleted: 'Sẽ bị xóa sau 2 ngày', kept: 'Đối tượng xem của bạn thấy tin này trong 24 giờ, sau đó tin được giữ trong kho lưu trữ riêng tư của bạn trong 1 năm.',
-    reply: 'Đã trả lời tin của bạn: Đẹp quá!', note: 'Portava sẽ không tự nhắc lại nội dung này. Bạn vẫn có thể tự tìm lại.', surfaces: 'Áp dụng cho: kỷ niệm được nhắc lại và bản công khai của khoảnh khắc nổi bật này.', area: 'Khu phố',
+    reply: 'Đã trả lời tin của bạn: Đẹp quá!', note: 'Rumazi sẽ không tự nhắc lại nội dung này. Bạn vẫn có thể tự tìm lại.', surfaces: 'Áp dụng cho: kỷ niệm được nhắc lại và bản công khai của khoảnh khắc nổi bật này.', area: 'Khu phố',
   },
   ar: {
     label: 'Mai، قصتان لم تُشاهدا بالكامل', deleted: 'المتبقي على الحذف: يومان', kept: 'تظهر لجمهورك (المدة: 24 ساعة)، ثم تُحفظ في أرشيفك الخاص (المدة: سنة).',

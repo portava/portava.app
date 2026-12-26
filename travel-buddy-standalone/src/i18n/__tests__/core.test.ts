@@ -21,11 +21,11 @@ afterEach(() => setActiveLocale('en', null));
 describe('tr', () => {
   it('uses the active language, and English for a text that is not translated yet', () => {
     setActiveLocale('ar', { stamps: {} });
-    assert.equal(tr('stamps.portava'), 'PORTAVA');
+    assert.equal(tr('stamps.portava'), 'RUMAZI');
     setActiveLocale('ar', { stamps: { portava: 'بورتافا' } });
     assert.equal(tr('stamps.portava'), 'بورتافا');
     setActiveLocale('en', null);
-    assert.equal(tr('stamps.portava'), 'PORTAVA');
+    assert.equal(tr('stamps.portava'), 'RUMAZI');
   });
 
   it('keeps a value in its own direction inside right-to-left text only', () => {

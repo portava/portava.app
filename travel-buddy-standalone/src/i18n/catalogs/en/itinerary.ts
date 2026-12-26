@@ -887,7 +887,7 @@ export const itinerary = {
   whereThinkingOfStaying: 'Where are you thinking of staying?',
   noPlaceWithThatName: 'No place found with that name.',
   reviewMayNotBeSaved: 'This review may not be saved. Open it again to see what is stored.',
-  couldNotReadThisReservation: 'Portava could not read this reservation. Try again.',
+  couldNotReadThisReservation: 'Rumazi could not read this reservation. Try again.',
   searchAPlace: 'Search a place',
   noteForThisTripOptional: 'Note for this trip (optional)',
   otherTravelersWithoutNames: 'Other travelers. They are shown without names, because this says something about their passport.',

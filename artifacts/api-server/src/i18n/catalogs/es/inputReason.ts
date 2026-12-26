@@ -45,7 +45,7 @@ export const inputReason: Translation<typeof en> = {
   noAddress: "No encontramos esa dirección",
   createInstead: "No encontramos nada que coincida: créalo",
   keptAsText: "Dirección no reconocida: se deja como la escribiste",
-  separateListing: "Una ficha distinta del lugar de Portava “{place}”",
+  separateListing: "Una ficha distinta del lugar de Rumazi “{place}”",
   cityInCountry: "{city} está en {country}, no en {other}",
   endBeforeStart: "La fecha de fin es anterior a la de inicio",
   overlapsTrip: "Estas fechas coinciden con “{trip}”",

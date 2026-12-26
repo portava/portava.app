@@ -117,7 +117,7 @@ const SHOWN = new Set([
   "prompt", "badges", "rankingReason", "explanation", "lastUpdateLabel", "disclosure", "omitted", "notIncluded",
 ]);
 /** Words that are the same in every language. */
-const SAME = new Set(["portava", "telegraph", "video", "higgsfield", "bytedance", "hugging", "face", "sections"]);
+const SAME = new Set(["rumazi", "telegraph", "video", "higgsfield", "bytedance", "hugging", "face", "sections"]);
 
 type Leaf = [path: string, field: string, value: unknown];
 const leaves = (value: unknown, path = "", field = ""): Leaf[] =>
@@ -423,8 +423,8 @@ describe("photos and videos", () => {
 
     const time = await inEveryLanguage(app.ask(`/media/timeline?placeId=${id(1)}`), NAMES);
     const bands = (answer: Answer) => Object.values<Row>(answer.bands).map((band) => [band.label, ...band.items.filter((item: Row) => item.itemKind !== "media").map((item: Row) => item.label)]);
-    assert.deepEqual(bands(time.en), [["Earlier"], ["Now", "crowd.level"], ["Typically", "Typical pattern · crowd.level"], ["Likely next", "Portava prediction · queue.wait"]]);
-    assert.deepEqual(bands(time.vi), [["Trước đó"], ["Hiện tại", "mức độ đông"], ["Thường thấy", "Tình hình thường thấy · mức độ đông"], ["Có thể tiếp theo", "Dự đoán của Portava · thời gian xếp hàng"]]);
+    assert.deepEqual(bands(time.en), [["Earlier"], ["Now", "crowd.level"], ["Typically", "Typical pattern · crowd.level"], ["Likely next", "Rumazi prediction · queue.wait"]]);
+    assert.deepEqual(bands(time.vi), [["Trước đó"], ["Hiện tại", "mức độ đông"], ["Thường thấy", "Tình hình thường thấy · mức độ đông"], ["Có thể tiếp theo", "Dự đoán của Rumazi · thời gian xếp hàng"]]);
   });
 
   it("finds a word in a sentence where particles are written onto it, or where no spaces are", () => {

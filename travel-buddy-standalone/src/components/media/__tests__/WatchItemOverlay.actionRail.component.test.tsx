@@ -158,7 +158,7 @@ describe('WatchItemOverlay action rail touch targets', () => {
     },
   );
 
-  it.each([['en', 'Check this out on Portava!'], ['vi', 'Xem thử trên Portava nhé!'], ['ar', 'إليك هذا على Portava!']] as const)('Share sends the caption, and without one a text in the language of the app (%s)', async (locale, text) => {
+  it.each([['en', 'Check this out on Rumazi!'], ['vi', 'Xem thử trên Rumazi nhé!'], ['ar', 'إليك هذا على Rumazi!']] as const)('Share sends the caption, and without one a text in the language of the app (%s)', async (locale, text) => {
     const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
     for (const [caption, message] of [['', text], ['Hello world!', 'Hello world!']] as const) {
       await renderOverlay({ caption });

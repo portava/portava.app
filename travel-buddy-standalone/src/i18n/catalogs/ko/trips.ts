@@ -287,7 +287,7 @@ export const trips: Translation<typeof en> = {
   noMatches: '검색 결과가 없어요',
   noCircleMembersYet: '아직 서클 멤버가 없어요',
   tryDifferentNameHandle: '다른 이름이나 사용자 이름으로 찾아보세요.',
-  followPeoplePortavaInviteThemTrips: 'Portava에서 사람을 팔로우하면 내 여행에 초대할 수 있어요.',
+  followPeoplePortavaInviteThemTrips: 'Rumazi에서 사람을 팔로우하면 내 여행에 초대할 수 있어요.',
   limitReached: '한도 도달',
   accepted: '{maxUses}명 중 {useCount}명 수락',
   revokeInviteLink: '초대 링크 사용 중지',

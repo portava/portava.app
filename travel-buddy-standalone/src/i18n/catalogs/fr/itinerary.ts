@@ -890,7 +890,7 @@ export const itinerary: Translation<typeof en> = {
   whereThinkingOfStaying: 'Où pensez-vous loger ?',
   noPlaceWithThatName: 'Aucun lieu trouvé avec ce nom.',
   reviewMayNotBeSaved: 'Cette vérification n’est peut-être pas enregistrée. Rouvrez-la pour voir ce qui a été conservé.',
-  couldNotReadThisReservation: 'Portava n’a pas pu lire cette réservation. Réessayez.',
+  couldNotReadThisReservation: 'Rumazi n’a pas pu lire cette réservation. Réessayez.',
   searchAPlace: 'Rechercher un lieu',
   noteForThisTripOptional: 'Note pour ce voyage (facultatif)',
   otherTravelersWithoutNames: 'Autres voyageurs. Leurs noms ne sont pas affichés, car ces informations révèlent quelque chose sur leur passeport.',

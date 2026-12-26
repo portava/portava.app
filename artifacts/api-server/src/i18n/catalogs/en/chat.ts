@@ -35,7 +35,7 @@ export const chat = {
   locationShared: "Location shared",
   // What an app that cannot draw a message shows instead (services/telegraph/structuredSchemas.ts)
   cannotShowYet: "Sent something this version of the app can't show yet",
-  sharedFromPortava: "Shared something from Portava",
+  sharedFromPortava: "Shared something from Rumazi",
   sharedPlace: "Shared a place",
   sharedTrip: "Shared a trip",
   sharedEvent: "Shared an event",

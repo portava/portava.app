@@ -562,7 +562,7 @@ export const codes: Translation<typeof en> = {
   action: 'hành động',
   announcement: 'thông báo',
   memory_note: 'ghi chú kỷ niệm',
-  portava_object: 'mục Portava',
+  portava_object: 'mục Rumazi',
   system: 'tin hệ thống',
   walk: 'đi bộ',
   bike: 'xe đạp',

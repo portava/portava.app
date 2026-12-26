@@ -94,7 +94,7 @@ export const input: Translation<typeof en> = {
   microphoneSpeechPermissionsRequired: 'マイクと音声認識の許可が必要です。',
   onDeviceSpeechUnavailableLanguage: 'この言語では、端末上での音声認識を利用できません。',
   speechInputCouldNotFinishTryAgain: '音声入力を完了できませんでした。もう一度お試しください。',
-  locationAccessOffPortava: 'Portavaの位置情報へのアクセスがオフです。',
+  locationAccessOffPortava: 'Rumaziの位置情報へのアクセスがオフです。',
   couldntWorkOutWhereTryAgainShare: '現在地を特定できませんでした。もう一度試すか、代わりに待ち合わせ場所を共有してください。',
   couldntReadLocationTryAgain: '位置情報を読み取れませんでした。もう一度お試しください。',
   findingPlacesToMeet: '会う場所を探しています…',

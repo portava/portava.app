@@ -14,7 +14,7 @@ export const buddyMoney = {
   tip: "Tip (100% to your Buddy, no platform commission)",
   tax: "Tax",
   total: "Total charged now",
-  commission: "Portava commission ({rate} of the service price, paid from it — not added to your total)",
+  commission: "Rumazi commission ({rate} of the service price, paid from it — not added to your total)",
   buddyReceives: "Your Buddy receives (service after commission, plus any tip)",
   refundPolicy: "Full refund if your Buddy cancels, the service is unavailable, a safety report is upheld, or you cancel before the service starts. After the service starts, contact support. Fees are refunded with the payment when a refund applies.",
   paymentSubmitted: "Payment submitted. Your booking is marked paid when the payment provider confirms it.",

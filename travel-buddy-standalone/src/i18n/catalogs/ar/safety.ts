@@ -159,7 +159,7 @@ export const safety: Translation<typeof en> = {
   checkWhoCanSeeAreaTryAgain: 'يُرجى التحقق ممن يمكنه رؤية منطقتك وإعادة المحاولة. إذا كنت بحاجة إلى شخص الآن، يُرجى التواصل معه بطريقة أخرى.',
   yourExistingShareActiveWeCouldntConfirm: 'مشاركتك الحالية نشطة. تعذّر علينا تأكيد ما إذا كان قد تم إشعار {contactName}. يُرجى التأكد من ذلك مباشرةً مع هذا الشخص.',
   yourExistingShareActiveNotifiedSeeBelow: 'مشاركتك الحالية نشطة وتم إشعار {contactName}. يظهر أدناه موعد توقفها.',
-  isntPortavaSoTheyWerentNotifiedApp: 'لا يوجد حساب لـ {contactName} على Portava، لذا لم يصل أي إشعار داخل التطبيق. يُرجى إبلاغ هذا الشخص بطريقة أخرى بأن مشاركة موقعك جارية.',
+  isntPortavaSoTheyWerentNotifiedApp: 'لا يوجد حساب لـ {contactName} على Rumazi، لذا لم يصل أي إشعار داخل التطبيق. يُرجى إبلاغ هذا الشخص بطريقة أخرى بأن مشاركة موقعك جارية.',
   sharingStartedButWasntNotifiedAppLink: 'بدأت المشاركة، لكن لم يتم إشعار {contactName} داخل التطبيق. ربما توقف رابط شاركته مع هذا الشخص سابقًا. يُرجى إبلاغه بطريقة أخرى.',
   checkingLocationShares: 'جارٍ التحقق من مشاركات الموقع',
   couldNotCheckWhoCanSeeArea: 'تعذّر التحقق ممن يمكنه رؤية منطقتك. قد تكون المشاركة لا تزال نشطة.',
@@ -400,7 +400,7 @@ export const safety: Translation<typeof en> = {
   contactAreaVisible1Hour: 'أصبح بإمكان جهة اتصالك رؤية منطقتك التقريبية لمدة ساعة واحدة.',
   contactNoticeNotConfirmed: 'مشاركتك الحالية نشطة. تعذّر علينا تأكيد ما إذا كان قد تم إشعار جهة اتصالك. يُرجى التأكد من ذلك مباشرةً مع هذا الشخص.',
   contactAlreadyNotified: 'مشاركتك الحالية نشطة وتم إشعار جهة اتصالك. يظهر أدناه موعد توقفها.',
-  contactNotOnPortava: 'لا يوجد حساب لجهة اتصالك على Portava، لذا لم يصل أي إشعار داخل التطبيق. يُرجى إبلاغ هذا الشخص بطريقة أخرى بأن مشاركة موقعك جارية.',
+  contactNotOnPortava: 'لا يوجد حساب لجهة اتصالك على Rumazi، لذا لم يصل أي إشعار داخل التطبيق. يُرجى إبلاغ هذا الشخص بطريقة أخرى بأن مشاركة موقعك جارية.',
   contactNotNotifiedShareStarted: 'بدأت المشاركة، لكن لم يتم إشعار جهة اتصالك داخل التطبيق. ربما توقف رابط شاركته مع هذا الشخص سابقًا. يُرجى إبلاغه بطريقة أخرى.',
   reachesNumber: '{reaches} {number}',
 };

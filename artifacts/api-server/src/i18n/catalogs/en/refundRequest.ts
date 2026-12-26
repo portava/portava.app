@@ -7,5 +7,5 @@ export const refundRequest = {
   wrongCharge: "The amount or the number of payments is wrong",
   other: "Something else",
   addedAt: "Added {at} UTC: {said}",
-  addedByPortava: "Added by Portava: this booking was cancelled, and money was taken for it.",
+  addedByPortava: "Added by Rumazi: this booking was cancelled, and money was taken for it.",
 } as const;

@@ -39,7 +39,7 @@ import { NotificationRouter as NotifRouter } from "../services/notifications/Not
 import { readStampsHiddenOwners } from "../services/passport/PassportPrivacyGuard.js";
 import { isBlockedBetween } from "../lib/blockGuard.js"; import { readBlockExclusions } from "../lib/exclusionSet.js"; import { decidePresenceAward, presenceEvidenceSchema, refusePresenceAward } from "../services/passport/presenceAwardEvidence.js"; import { readStampPresenceView, withPresencePlaces } from "../services/passport/stampPresenceView.js";
 
-const router = Router(); router.use("/stamps", answersInReadersLanguage(stampsForReader));
+const router = Router(); router.use("/stamps", answersInReadersLanguage(stampsForReader, { english: true }));
 
 // ── Guard: Stamp System v2 tables (stamp_definitions, user_stamps, etc.) are
 // created by migration 0081 which may not yet be applied to production.

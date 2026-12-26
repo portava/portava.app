@@ -14,7 +14,7 @@ export const buddyMoney: Translation<typeof en> = {
   tip: "Tiền tip (100% cho bạn đồng hành của bạn, nền tảng không thu hoa hồng)",
   tax: "Thuế",
   total: "Tổng số tiền thu ngay",
-  commission: "Hoa hồng của Portava ({rate} giá dịch vụ, trích từ giá đó — không cộng thêm vào tổng của bạn)",
+  commission: "Hoa hồng của Rumazi ({rate} giá dịch vụ, trích từ giá đó — không cộng thêm vào tổng của bạn)",
   buddyReceives: "Bạn đồng hành của bạn nhận được (giá dịch vụ sau hoa hồng, cộng tiền tip nếu có)",
   refundPolicy: "Hoàn tiền toàn bộ nếu bạn đồng hành của bạn hủy, dịch vụ không khả dụng, một báo cáo an toàn được xác nhận là đúng, hoặc bạn hủy trước khi dịch vụ bắt đầu. Sau khi dịch vụ bắt đầu, hãy liên hệ bộ phận hỗ trợ. Khi được hoàn tiền, các khoản phí được hoàn cùng với khoản thanh toán.",
   paymentSubmitted: "Đã gửi thanh toán. Lượt đặt của bạn được đánh dấu là đã thanh toán khi nhà cung cấp dịch vụ thanh toán xác nhận.",

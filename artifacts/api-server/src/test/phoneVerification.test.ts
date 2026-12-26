@@ -313,9 +313,9 @@ describe("confirming a challenge", () => {
 describe("the language of the message", () => {
   it("is the asker's, and the code stands in it as plain digits that a phone can pick out", async () => {
     for (const [locale, text] of [
-      ["en", "Your Portava verification code is ######. It expires in 10 minutes."],
-      ["vi", "Mã xác minh Portava của bạn là ######. Mã hết hạn sau 10 phút."],
-      ["ar", "رمز التحقق الخاص بك في Portava هو ######. تنتهي صلاحيته خلال 10 دقائق."],
+      ["en", "Your Rumazi verification code is ######. It expires in 10 minutes."],
+      ["vi", "Mã xác minh Rumazi của bạn là ######. Mã hết hạn sau 10 phút."],
+      ["ar", "رمز التحقق الخاص بك في Rumazi هو ######. تنتهي صلاحيته خلال 10 دقائق."],
     ] as const) {
       _resetMockOutbox();
       const u = freshUser();

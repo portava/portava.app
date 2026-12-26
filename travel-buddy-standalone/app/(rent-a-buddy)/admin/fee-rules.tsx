@@ -48,7 +48,7 @@ const LEVEL_LABELS: Record<string, string> = {
 
 // Both requests end when no answer comes. Saving writes the rates below as
 // they are, so the same save again changes nothing more.
-const NO_READ = { data: null, error: new Error('Portava did not answer. Please try again.') };
+const NO_READ = { data: null, error: new Error('Rumazi did not answer. Please try again.') };
 
 
 async function loadFeeRules(): Promise<FeeRule[]> {
@@ -178,8 +178,8 @@ export default function FeeRulesEditor() {
       'platform_fee_basis_points', 'traveler_service_fee_usd', 'traveler_service_fee_pct',
     ] as const).every((k) => Number(n[k]) === Number(r[k]))));
     Alert.alert(...changeNotice(res, 'Error', undefined, !now ? REPEAT_IS_SAFE : saved
-      ? 'Portava did not answer. The rules were read again and show what is saved now.'
-      : 'Portava did not answer, and your changes are not saved yet. What you entered is still here, so you can save it again.'));
+      ? 'Rumazi did not answer. The rules were read again and show what is saved now.'
+      : 'Rumazi did not answer, and your changes are not saved yet. What you entered is still here, so you can save it again.'));
   }, [rules]);
 
   if (loading) return <TravelLoadingState label="Loading fee rules…" />;

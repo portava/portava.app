@@ -430,7 +430,7 @@ describe("a language that cannot be read", () => {
 
 const forms = (entry: string | PluralEntry): Array<[string, string]> => (typeof entry === "string" ? [["", entry]] : Object.entries(entry) as Array<[string, string]>);
 const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!);
-const words = (text: string) => text.replace(/\{\w+\}/g, " ").replace(/Portava/g, " ").replace(/[^\p{L}]+/gu, " ").trim();
+const words = (text: string) => text.replace(/\{\w+\}/g, " ").replace(/Rumazi/g, " ").replace(/[^\p{L}]+/gu, " ").trim();
 
 /** The files of the notices. src/test/composedTexts.test.ts compares the values and plural forms of all files. */
 const NOTICES = new Set(["notifications", "safety", "bookings", "eventNotices", "tripNotices", "nudges"]);

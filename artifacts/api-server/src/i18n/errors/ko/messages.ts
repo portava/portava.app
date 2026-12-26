@@ -13,7 +13,7 @@ export const messages: Sentences = {
   "We could not check this conversation's settings right now": "지금은 이 대화의 설정을 확인하지 못했어요",
   "A system message must name what it is": "시스템 메시지에는 종류를 표시해야 해요",
   "Send it as an ordinary message instead": "일반 메시지로 보내 주세요",
-  "That kind of system message is written by Portava, not sent from the app": "이 종류의 시스템 메시지는 Portava가 작성하며 앱에서 보낼 수 없어요",
+  "That kind of system message is written by Rumazi, not sent from the app": "이 종류의 시스템 메시지는 Rumazi가 작성하며 앱에서 보낼 수 없어요",
   "An ordinary message does not carry a subtype": "일반 메시지에는 하위 종류를 넣을 수 없어요",
   "This conversation is archived": "보관된 대화예요",
   "New messages cannot be sent into it": "새 메시지를 보낼 수 없어요",

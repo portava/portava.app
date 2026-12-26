@@ -45,7 +45,7 @@ export const inputReason: Translation<typeof en> = {
   noAddress: "เราไม่พบสถานที่ที่ตรงกับที่อยู่นั้น",
   createInstead: "เราไม่พบรายการที่ตรงกัน สร้างใหม่แทนได้",
   keptAsText: "ไม่รู้จักที่อยู่นี้ จึงเก็บไว้ตามที่พิมพ์",
-  separateListing: "เป็นคนละรายการกับสถานที่ “{place}” ใน Portava",
+  separateListing: "เป็นคนละรายการกับสถานที่ “{place}” ใน Rumazi",
   cityInCountry: "{city} อยู่ใน{country} ไม่ใช่{other}",
   endBeforeStart: "วันสิ้นสุดอยู่ก่อนวันเริ่ม",
   overlapsTrip: "วันที่เหล่านี้ซ้อนกับ “{trip}”",

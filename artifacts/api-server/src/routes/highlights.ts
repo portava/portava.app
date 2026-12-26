@@ -570,7 +570,7 @@ export type HighlightViewRefusal =
   | "blocks_unreadable"   // the two-way blocks read failed — withheld
   | "blocked"             // a block in either direction
   | "invisible"           // canViewHighlight: inactive, or visibility not met
-  | "membership_unreadable" | "projection_unreadable" | HighlightOwnerRefusal // the last: the owner's account
+  | "membership_unreadable" | "projection_unreadable" | OwnerRefusal // the last: the owner's account
   | "withheld";           // a §10/§11 owner decision refuses public_projection
 
 export type HighlightViewVerdict =
@@ -679,7 +679,7 @@ async function decideHighlightRecordAccess(
   // absence. The owner is never refused their own record.
   if (viewerId !== ownerId) {
     const [owners, inputs] = await Promise.all([
-      refusedHighlightOwners(sc, viewerId, [ownerId], log, "resolveViewAccess"), readProjectionInputs(sc, [ownerId], [highlightId])]);
+      refusedOwners(sc, viewerId, [ownerId], log, "resolveViewAccess"), readProjectionInputs(sc, [ownerId], [highlightId])]);
     const closed = owners.get(ownerId);
     if (closed) return notFound(closed);
     if (strictReads && (inputs.controls.state === "unreadable" || inputs.policies.state === "unreadable")) return notFound("projection_unreadable");
@@ -788,7 +788,7 @@ export async function decideHighlightViewAccessMany(
   if (visibleToViewer.length > 0) {
     const ownerIds = [...new Set(visibleToViewer.map((r) => r.owner_id))];
     const [owners, inputs] = await Promise.all([
-      refusedHighlightOwners(sc, viewerId, ownerIds, log, "decideHighlightViewAccessMany"),
+      refusedOwners(sc, viewerId, ownerIds, log, "decideHighlightViewAccessMany"),
       readProjectionInputs(sc, ownerIds, visibleToViewer.map((r) => r.id)),
     ]);
     const projectable = new Set(
@@ -3240,7 +3240,7 @@ router.get("/highlights/:id/actions", asyncHandler(async (req: Request, res: Res
 import { asyncHandler } from "../lib/asyncHandler.js";
 import type { Request } from "express";
 import { buildHighlightActionMenu } from "../services/highlights/highlightActions.js";
-import { refusedHighlightOwners, withoutRefusedOwners, type HighlightOwnerRefusal } from "../lib/highlightOwnerAccounts.js";
+import { refusedOwners, withoutRefusedOwners, type OwnerRefusal } from "../lib/contentOwnerAccounts.js";
 
 // Keep after all /highlights/<static> routes: a saved ID grants no read access.
 router.get("/highlights/:id", asyncHandler(async (req: Request, res: Response) => {

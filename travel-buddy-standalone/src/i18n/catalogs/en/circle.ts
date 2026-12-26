@@ -153,7 +153,7 @@ export const circle = {
   noOneTrustedCircleYetInviteFriend: 'No one is in your trusted circle yet. Invite a friend — they join when they accept.',
   removeFromYourCircle: 'Remove {primaryIdentityText} from your circle',
   inviteAFriend: 'Invite a friend',
-  everyFriendHaveAlreadyCircleHaveNo: 'Every friend you have is already in your circle — or you have no friends on Portava yet.',
+  everyFriendHaveAlreadyCircleHaveNo: 'Every friend you have is already in your circle — or you have no friends on Rumazi yet.',
   invited: 'Invited',
   inviteToYourCircle: 'Invite {primaryIdentityText} to your circle',
   circlesYouBelongTo: 'Circles you belong to',

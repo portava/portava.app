@@ -434,7 +434,7 @@ describe("GET /og/:type/:id — OG meta-tag correctness", () => {
     });
 
     it("generic event title shown", () => {
-      assert.ok(html.includes("Private Event on Portava"));
+      assert.ok(html.includes("Private Event on Rumazi"));
     });
 
     it("real event title NOT in response", () => {
@@ -512,7 +512,7 @@ describe("GET /og/:type/:id — OG meta-tag correctness", () => {
     });
 
     it("generic trip title shown", () => {
-      assert.ok(html.includes("Private Trip on Portava"));
+      assert.ok(html.includes("Private Trip on Rumazi"));
     });
 
     it("real trip title NOT in response", () => {
@@ -594,19 +594,19 @@ describe("GET /og/:type/:id in the language the chat app or browser asks for", (
   };
 
   it("public things", async () => {
-    assert.deepEqual(await card("vi", "profile/alice_pub"), ["vi ltr", "@alice_pub trên Portava", "Xem hộ chiếu du lịch của @alice_pub trên Portava."]);
-    assert.deepEqual(await card("vi", `event/${PLAIN_EVENT}`), ["vi ltr", "Picnic · Portava", "Một sự kiện công khai trên Portava."]);
-    assert.deepEqual(await card("ar", `trip/${PUB_TRIP}`), ["ar rtl", "Summer in Japan · Portava", "رحلة إلى \u2068\u200F\u2068Tokyo\u2069، \u2068اليابان\u2069\u2069 على Portava."]);
-    assert.deepEqual(await card("en", `trip/${PUB_TRIP}`), ["en ltr", "Summer in Japan · Portava", "A trip to Tokyo, Japan on Portava."]);
-    assert.deepEqual(await card("ko-KR,ko;q=0.9,en-US;q=0.8", `trip/${PUB_TRIP}`), ["ko ltr", "Summer in Japan · Portava", "Portava의 Tokyo, 일본 여행이에요."]);
-    assert.deepEqual(await card("zh-CN,zh;q=0.9,en;q=0.8", `trip/${PUB_TRIP}`), ["zh-Hans ltr", "Summer in Japan · Portava", "Portava 上的 Tokyo，日本之旅。"]);
-    assert.deepEqual(await card("zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7", `trip/${PUB_TRIP}`), ["en ltr", "Summer in Japan · Portava", "A trip to Tokyo, Japan on Portava."], "Traditional Chinese is another way of writing");
+    assert.deepEqual(await card("vi", "profile/alice_pub"), ["vi ltr", "@alice_pub trên Rumazi", "Xem hộ chiếu du lịch của @alice_pub trên Rumazi."]);
+    assert.deepEqual(await card("vi", `event/${PLAIN_EVENT}`), ["vi ltr", "Picnic · Rumazi", "Một sự kiện công khai trên Rumazi."]);
+    assert.deepEqual(await card("ar", `trip/${PUB_TRIP}`), ["ar rtl", "Summer in Japan · Rumazi", "رحلة إلى \u2068\u200F\u2068Tokyo\u2069، \u2068اليابان\u2069\u2069 على Rumazi."]);
+    assert.deepEqual(await card("en", `trip/${PUB_TRIP}`), ["en ltr", "Summer in Japan · Rumazi", "A trip to Tokyo, Japan on Rumazi."]);
+    assert.deepEqual(await card("ko-KR,ko;q=0.9,en-US;q=0.8", `trip/${PUB_TRIP}`), ["ko ltr", "Summer in Japan · Rumazi", "Rumazi의 Tokyo, 일본 여행이에요."]);
+    assert.deepEqual(await card("zh-CN,zh;q=0.9,en;q=0.8", `trip/${PUB_TRIP}`), ["zh-Hans ltr", "Summer in Japan · Rumazi", "Rumazi 上的 Tokyo，日本之旅。"]);
+    assert.deepEqual(await card("zh-TW,zh;q=0.9,en-US;q=0.8,en;q=0.7", `trip/${PUB_TRIP}`), ["en ltr", "Summer in Japan · Rumazi", "A trip to Tokyo, Japan on Rumazi."], "Traditional Chinese is another way of writing");
   });
 
   it("private things stay as silent as in English", async () => {
-    assert.deepEqual(await card("vi", "profile/bob_priv"), ["vi ltr", "Hồ sơ riêng tư", "Hồ sơ này ở chế độ riêng tư trên Portava."]);
-    assert.deepEqual(await card("vi", `event/${PRIV_EVENT}`), ["vi ltr", "Sự kiện riêng tư trên Portava", "Sự kiện này trên Portava chỉ dành cho người được mời."]);
-    assert.deepEqual(await card("ar", `trip/${PRIV_TRIP}`), ["ar rtl", "رحلة خاصة على Portava", "هذه الرحلة خاصة على Portava."]);
+    assert.deepEqual(await card("vi", "profile/bob_priv"), ["vi ltr", "Hồ sơ riêng tư", "Hồ sơ này ở chế độ riêng tư trên Rumazi."]);
+    assert.deepEqual(await card("vi", `event/${PRIV_EVENT}`), ["vi ltr", "Sự kiện riêng tư trên Rumazi", "Sự kiện này trên Rumazi chỉ dành cho người được mời."]);
+    assert.deepEqual(await card("ar", `trip/${PRIV_TRIP}`), ["ar rtl", "رحلة خاصة على Rumazi", "هذه الرحلة خاصة على Rumazi."]);
     for (const language of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"]) for (const path of ["profile/bob_priv", `event/${PRIV_EVENT}`, `trip/${PRIV_TRIP}`]) assert.equal((await answer(language, path)).cache, "no-store");
   });
 

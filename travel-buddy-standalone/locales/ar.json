@@ -1,18 +1,18 @@
 {
   "ios": {
-    "NSCalendarsUsageDescription": "يضيف Portava اللقاءات المؤكدة إلى تقويمك حتى لا يفوتك أي موعد.",
-    "NSCalendarsFullAccessUsageDescription": "يضيف Portava اللقاءات المؤكدة إلى تقويمك حتى لا يفوتك أي موعد.",
-    "NSRemindersUsageDescription": "السماح لتطبيق Portava بالوصول إلى تذكيراتك.",
-    "NSRemindersFullAccessUsageDescription": "السماح لتطبيق Portava بالوصول إلى تذكيراتك.",
-    "NSLocationWhenInUseUsageDescription": "يستخدم Portava موقعك لعرض الأماكن القريبة ولنشر المنشورات تلقائيًا بعد مغادرة المكان.",
-    "NSLocationAlwaysAndWhenInUseUsageDescription": "يستخدم Portava موقعك في الخلفية لمتابعة التقدم على المسار وتفعيل تسجيل الوصول ونشر منشورك تلقائيًا بعد مغادرة المكان.",
-    "NSLocationAlwaysUsageDescription": "يستخدم Portava موقعك في الخلفية لمتابعة التقدم على المسار وتفعيل تسجيل الوصول ونشر منشورك تلقائيًا بعد مغادرة المكان.",
-    "NSCameraUsageDescription": "يستخدم Portava الكاميرا لمكالمات الفيديو ولإضافة الصور إلى المنشورات وإلى جواز السفر في التطبيق.",
-    "NSPhotoLibraryUsageDescription": "يصل Portava إلى مكتبة الصور حتى يمكنك رفع صور الرحلات وصورة ملفك الشخصي.",
-    "NSPhotoLibraryAddUsageDescription": "يضيف Portava الصور والفيديوهات إلى مكتبة الصور عند اختيار حفظها فيها.",
-    "NSMicrophoneUsageDescription": "يستخدم Portava الميكروفون للمكالمات الصوتية ومكالمات الفيديو ومنشورات الفيديو وللإملاء على الجهاز أثناء الضغط المطوّل على زر الميكروفون.",
-    "NSSpeechRecognitionUsageDescription": "يحوّل Portava كلامك إلى نص على هذا الجهاز أثناء الضغط المطوّل على زر الميكروفون. لا يُرسَل الصوت إلى أي خادم ولا يُحفَظ.",
-    "NSMotionUsageDescription": "يقرأ Portava بيانات حركة تقريبية على هذا الجهاز لمعرفة مدى ازدحام المكان. تُحوَّل القراءات إلى مستويات عامة على هاتفك، ولا تغادره بيانات الحركة الأصلية أبدًا.",
-    "NSBluetoothAlwaysUsageDescription": "عند تشغيل نقاط التحقق القريبة، يستخدم Portava البلوتوث للعثور على أعضاء رحلتك الذين فعّلوا هذه الميزة ما دامت هذه الشاشة مفتوحة. لا يتم تبادل سوى رموز مؤقتة."
+    "NSCalendarsUsageDescription": "يضيف Rumazi اللقاءات المؤكدة إلى تقويمك حتى لا يفوتك أي موعد.",
+    "NSCalendarsFullAccessUsageDescription": "يضيف Rumazi اللقاءات المؤكدة إلى تقويمك حتى لا يفوتك أي موعد.",
+    "NSRemindersUsageDescription": "السماح لتطبيق Rumazi بالوصول إلى تذكيراتك.",
+    "NSRemindersFullAccessUsageDescription": "السماح لتطبيق Rumazi بالوصول إلى تذكيراتك.",
+    "NSLocationWhenInUseUsageDescription": "يستخدم Rumazi موقعك لعرض الأماكن القريبة ولنشر المنشورات تلقائيًا بعد مغادرة المكان.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "يستخدم Rumazi موقعك في الخلفية لمتابعة التقدم على المسار وتفعيل تسجيل الوصول ونشر منشورك تلقائيًا بعد مغادرة المكان.",
+    "NSLocationAlwaysUsageDescription": "يستخدم Rumazi موقعك في الخلفية لمتابعة التقدم على المسار وتفعيل تسجيل الوصول ونشر منشورك تلقائيًا بعد مغادرة المكان.",
+    "NSCameraUsageDescription": "يستخدم Rumazi الكاميرا لمكالمات الفيديو ولإضافة الصور إلى المنشورات وإلى جواز السفر في التطبيق.",
+    "NSPhotoLibraryUsageDescription": "يصل Rumazi إلى مكتبة الصور حتى يمكنك رفع صور الرحلات وصورة ملفك الشخصي.",
+    "NSPhotoLibraryAddUsageDescription": "يضيف Rumazi الصور والفيديوهات إلى مكتبة الصور عند اختيار حفظها فيها.",
+    "NSMicrophoneUsageDescription": "يستخدم Rumazi الميكروفون للمكالمات الصوتية ومكالمات الفيديو ومنشورات الفيديو وللإملاء على الجهاز أثناء الضغط المطوّل على زر الميكروفون.",
+    "NSSpeechRecognitionUsageDescription": "يحوّل Rumazi كلامك إلى نص على هذا الجهاز أثناء الضغط المطوّل على زر الميكروفون. لا يُرسَل الصوت إلى أي خادم ولا يُحفَظ.",
+    "NSMotionUsageDescription": "يقرأ Rumazi بيانات حركة تقريبية على هذا الجهاز لمعرفة مدى ازدحام المكان. تُحوَّل القراءات إلى مستويات عامة على هاتفك، ولا تغادره بيانات الحركة الأصلية أبدًا.",
+    "NSBluetoothAlwaysUsageDescription": "عند تشغيل نقاط التحقق القريبة، يستخدم Rumazi البلوتوث للعثور على أعضاء رحلتك الذين فعّلوا هذه الميزة ما دامت هذه الشاشة مفتوحة. لا يتم تبادل سوى رموز مؤقتة."
   }
 }

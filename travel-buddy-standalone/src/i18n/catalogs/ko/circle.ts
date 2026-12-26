@@ -156,7 +156,7 @@ export const circle: Translation<typeof en> = {
   noOneTrustedCircleYetInviteFriend: '아직 신뢰 서클에 아무도 없어요. 친구를 초대해 보세요. 친구가 수락하면 서클에 들어와요.',
   removeFromYourCircle: '{primaryIdentityText}님을 내 서클에서 제거',
   inviteAFriend: '친구 초대',
-  everyFriendHaveAlreadyCircleHaveNo: '모든 친구가 이미 서클에 있거나, 아직 Portava에 친구가 없어요.',
+  everyFriendHaveAlreadyCircleHaveNo: '모든 친구가 이미 서클에 있거나, 아직 Rumazi에 친구가 없어요.',
   invited: '초대됨',
   inviteToYourCircle: '{primaryIdentityText}님을 내 서클에 초대',
   circlesYouBelongTo: '내가 속한 서클',

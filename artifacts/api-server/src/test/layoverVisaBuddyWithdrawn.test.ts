@@ -210,7 +210,7 @@ describe("B. the served layover list never offers a buddy who offers visa or ent
   });
 });
 
-describe("C. nothing Portava writes on the path offers it, and no Visa Buddy capability exists", () => {
+describe("C. nothing Rumazi writes on the path offers it, and no Visa Buddy capability exists", () => {
   it("C1. the buddies handler, the layover buddy gate and the People card carry no visa/entry-help copy", () => {
     const airport = read(path.join(API_SRC, "routes/airport.ts"));
     const start = airport.indexOf('router.get("/airport/sessions/:id/buddies"');

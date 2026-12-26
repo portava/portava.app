@@ -143,10 +143,10 @@ export const media: Translation<typeof en> = {
   savedPlace: "收藏的地点",
   savedRoute: "收藏的路线",
   stop: "停留点",
-  aboutGeneration: "你的提示词会发送给 Higgsfield（视频还会发送给 ByteDance），用于生成 AI 草稿。在你选择分享之前，草稿在 Portava 中仅你自己可见。生成的场景不能证明真实的地点或到访。草稿会在 7 天后过期。",
+  aboutGeneration: "你的提示词会发送给 Higgsfield（视频还会发送给 ByteDance），用于生成 AI 草稿。在你选择分享之前，草稿在 Rumazi 中仅你自己可见。生成的场景不能证明真实的地点或到访。草稿会在 7 天后过期。",
   imageModel: "Higgsfield 图片",
   videoModel: "Higgsfield 视频",
-  aboutScenesManaged: "经你许可，Portava 会把缩小尺寸的照片或视频封面发送到其专用的 Hugging Face 端点，用于提示一般的旅行场景。结果未经核实。不会进行人脸识别或精确位置推断。",
-  aboutScenesLocal: "经你许可，Portava 会在自己的处理服务器上处理缩小尺寸的照片或视频封面，用于提示未经核实的一般旅行场景。不会进行人脸识别或精确位置推断。",
+  aboutScenesManaged: "经你许可，Rumazi 会把缩小尺寸的照片或视频封面发送到其专用的 Hugging Face 端点，用于提示一般的旅行场景。结果未经核实。不会进行人脸识别或精确位置推断。",
+  aboutScenesLocal: "经你许可，Rumazi 会在自己的处理服务器上处理缩小尺寸的照片或视频封面，用于提示未经核实的一般旅行场景。不会进行人脸识别或精确位置推断。",
   aboutDubbing: "我授权使用明确标注的通用合成语音朗读我认可的翻译字幕。这不会克隆我的声音。我的原声保持不变。我可以撤回许可并移除生成的音频。",
 };

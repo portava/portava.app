@@ -384,7 +384,7 @@ describe('a report, an early end and a flag', () => {
     await open([later()]);
     await pick(label); await choose('Flag it');
     expect(posts).toEqual([]);
-    expect(last().slice(0, 2)).toEqual(['Is this the right booking?', `Your next booking, ${whoAndWhen(rows[0]!)}, which has not begun.\n\nPortava has no start of this session.`]);
+    expect(last().slice(0, 2)).toEqual(['Is this the right booking?', `Your next booking, ${whoAndWhen(rows[0]!)}, which has not begun.\n\nRumazi has no start of this session.`]);
     await choose('Yes, send it');
     expect(posts).toHaveLength(1);
   });

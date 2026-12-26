@@ -93,7 +93,7 @@ export const input: Translation<typeof en> = {
   microphoneSpeechPermissionsRequired: 'Cần có quyền micrô và nhận dạng giọng nói.',
   onDeviceSpeechUnavailableLanguage: 'Không có nhận dạng giọng nói trên thiết bị cho ngôn ngữ này.',
   speechInputCouldNotFinishTryAgain: 'Không thể hoàn tất việc nhập bằng giọng nói. Hãy thử lại.',
-  locationAccessOffPortava: 'Quyền truy cập vị trí của Portava đang tắt.',
+  locationAccessOffPortava: 'Quyền truy cập vị trí của Rumazi đang tắt.',
   couldntWorkOutWhereTryAgainShare: 'Không xác định được bạn đang ở đâu. Hãy thử lại, hoặc chia sẻ một điểm hẹn.',
   couldntReadLocationTryAgain: 'Không đọc được vị trí của bạn. Hãy thử lại.',
   findingPlacesToMeet: 'Đang tìm nơi gặp nhau…',

@@ -45,7 +45,7 @@ export const inputReason: Translation<typeof en> = {
   noAddress: "Không tìm thấy địa điểm nào khớp với địa chỉ đó",
   createInstead: "Không tìm thấy mục nào khớp — hãy tạo mới",
   keptAsText: "Không nhận ra địa chỉ — giữ nguyên như bạn nhập",
-  separateListing: "Một mục riêng, khác với địa điểm “{place}” trên Portava",
+  separateListing: "Một mục riêng, khác với địa điểm “{place}” trên Rumazi",
   cityInCountry: "{city} ở {country}, không phải {other}",
   endBeforeStart: "Ngày kết thúc trước ngày bắt đầu",
   overlapsTrip: "Các ngày này trùng với “{trip}”",

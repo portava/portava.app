@@ -31,7 +31,7 @@ import {
   BadgeCheck,
 } from 'lucide-react-native';
 import { ChevronRight } from '../icons/directional.tsx';
-import { CachedImage } from '../CachedImage.tsx';
+import { CachedImage } from '../CachedImage.tsx'; import { MemoryCover } from '../ui/MemoryCover.tsx'; import { SharedVideoPlayer } from '../ui/SharedVideoPlayer.tsx'; import { memoryCoverStill } from '../../lib/media/memoryCover.ts';
 import { PP, fmtMonthYear } from '../../theme/passportTokens.ts';
 import { space, radius, type as t, icon, avatar, aspect } from '../../theme/tokens.ts';
 import { usePassportProjection, type UsePassportProjectionResult } from '../../hooks/usePassportProjection.ts';
@@ -165,7 +165,7 @@ function MemoryThumb({ memory }: { memory: PassportMemoryView }) {
         accessibilityRole="button" accessibilityLabel={tr('passport.memory2', { title })}>
         <View style={s.memoryImgWrap}>
           {memory.photoUrl ? (
-            <CachedImage source={{ uri: memory.photoUrl }} style={s.memoryImg} fallbackLabel="" />
+            <MemoryCover uri={memory.photoUrl} style={s.memoryImg}><CachedImage source={{ uri: memory.photoUrl }} style={s.memoryImg} fallbackLabel="" /></MemoryCover>
           ) : (
             <View style={[s.memoryImg, s.memoryImgEmpty]}><Camera size={icon.s18} color={PP.inkMuted} /></View>
           )}
@@ -175,11 +175,11 @@ function MemoryThumb({ memory }: { memory: PassportMemoryView }) {
       {open && (
         <Modal visible transparent animationType="fade" onRequestClose={close}>
           <View style={s.memoryBackdrop} accessibilityViewIsModal onAccessibilityEscape={close}>
-            <ScrollView style={s.memoryCard} testID="passport-memory-detail">
+            <ScrollView keyboardShouldPersistTaps="handled" style={s.memoryCard} testID="passport-memory-detail">
               <Pressable accessibilityLabel={tr('passport.closeMemory')} accessibilityRole="button" onPress={close} style={s.memoryClose}>
                 <Text style={s.memoryCloseText}>{tr('common.close')}</Text>
               </Pressable>
-              {memory.photoUrl ? (
+              {memory.photoUrl && memoryCoverStill(memory.photoUrl).isVideo ? <SharedVideoPlayer uri={memory.photoUrl} style={s.memoryPhoto} /> : memory.photoUrl ? (
                 <CachedImage source={{ uri: memory.photoUrl }} style={s.memoryPhoto} resizeMode="contain" fallbackLabel={title} />
               ) : null}
               <View style={s.memoryCaption}>
@@ -323,7 +323,7 @@ export function PassportHomePreviews({
       {memories.length > 0 ? (
         <View testID="passport-preview-memories" style={s.section}>
           <SectionHeader label={tr('passport.memories')} />
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.hstrip}>
+          <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.hstrip}>
             {memories.map((m) => (
               <MemoryThumb key={m.id} memory={m} />
             ))}

@@ -13,7 +13,7 @@ export const messages: Sentences = {
   "We could not check this conversation's settings right now": "暂时无法查询此对话的设置",
   "A system message must name what it is": "系统消息必须注明其类型",
   "Send it as an ordinary message instead": "请改为以普通消息发送",
-  "That kind of system message is written by Portava, not sent from the app": "这类系统消息由 Portava 生成，不能从应用中发送",
+  "That kind of system message is written by Rumazi, not sent from the app": "这类系统消息由 Rumazi 生成，不能从应用中发送",
   "An ordinary message does not carry a subtype": "普通消息不能带有子类型",
   "This conversation is archived": "此对话已归档",
   "New messages cannot be sent into it": "无法再发送新消息",

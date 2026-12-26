@@ -61,7 +61,7 @@ it('asks before it restarts, in both languages, and Cancel changes nothing', asy
   await pick('ar');
   const [title, message, buttons] = questions()[0];
   expect(title).toBe('Change to العربية?');
-  expect(message).toContain('Portava restarts. Anything you have not sent or saved is lost, such as text you are writing or a voice message that is waiting to be sent.');
+  expect(message).toContain('Rumazi restarts. Anything you have not sent or saved is lost, such as text you are writing or a voice message that is waiting to be sent.');
   expect(message).toContain('أو رسالة صوتية في انتظار الإرسال');
   expect(buttons!.map((button) => button.text)).toEqual(['Cancel / إلغاء', 'Restart / إعادة التشغيل']);
   await answer(0);
@@ -125,7 +125,7 @@ it.each([['refuses', true], ['does not come back from', false]])('says that the 
   await pick('vi');
   await answer(1);
   await act(async () => { jest.advanceTimersByTime(10_000); });
-  expect(questions().at(-1)!.slice(0, 2)).toEqual(['Language saved', 'Close Portava completely and open it again to see it in Tiếng Việt.']);
+  expect(questions().at(-1)!.slice(0, 2)).toEqual(['Language saved', 'Close Rumazi completely and open it again to see it in Tiếng Việt.']);
   expect([JSON.parse(phone.file!).choice, picked(), locked()]).toEqual(['vi', ['vi'], false]);
 });
 
@@ -144,7 +144,7 @@ it('can be used in a language that runs right to left, back to the language of t
   expect(screen.getByText('لغة التطبيق')).toBeTruthy();
   for (const name of ['\u200fEnglish', '\u200fTiếng Việt', 'العربية']) expect(screen.getByText(name)).toBeTruthy();
   await pick('phone');
-  expect(questions()[0][1]).toContain('Portava sẽ khởi động lại.');
+  expect(questions()[0][1]).toContain('Rumazi sẽ khởi động lại.');
   await answer(1);
   expect([JSON.parse(phone.file!).choice, phone.allowRTL, phone.forceRTL, phone.reloads]).toEqual(['phone', false, false, 1]);
 });

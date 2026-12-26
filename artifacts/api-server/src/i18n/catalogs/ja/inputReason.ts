@@ -45,7 +45,7 @@ export const inputReason: Translation<typeof en> = {
   noAddress: "住所に一致する場所が見つかりませんでした",
   createInstead: "一致するものが見つかりませんでした。新しく作成してください",
   keptAsText: "認識できない住所です。入力したまま残します",
-  separateListing: "Portavaの場所「{place}」とは別の掲載です",
+  separateListing: "Rumaziの場所「{place}」とは別の掲載です",
   cityInCountry: "{city}は{other}ではなく{country}にあります",
   endBeforeStart: "終了日が開始日より前です",
   overlapsTrip: "日程が「{trip}」と重なっています",

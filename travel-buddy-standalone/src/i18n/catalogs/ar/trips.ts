@@ -287,7 +287,7 @@ export const trips: Translation<typeof en> = {
   noMatches: 'لا توجد نتائج مطابقة',
   noCircleMembersYet: 'لا أعضاء في الدائرة بعد',
   tryDifferentNameHandle: 'يُرجى تجربة اسم أو اسم مستخدم آخر.',
-  followPeoplePortavaInviteThemTrips: 'يمكنك متابعة أشخاص على Portava لدعوتهم إلى رحلاتك.',
+  followPeoplePortavaInviteThemTrips: 'يمكنك متابعة أشخاص على Rumazi لدعوتهم إلى رحلاتك.',
   limitReached: 'تم بلوغ الحد الأقصى',
   accepted: 'تم قبول {useCount} من {maxUses}',
   revokeInviteLink: 'إبطال رابط الدعوة',

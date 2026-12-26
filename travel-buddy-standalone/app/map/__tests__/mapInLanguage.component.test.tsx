@@ -90,12 +90,12 @@ jest.mock('../../../src/components/discovery/DiscoveryMapView', () => {
 
 const WORDS = {
   vi: {
-    chip: 'Dành cho bạn', crowd: 'Rất đông · Đang đông dần', share: 'Chia sẻ', shared: 'Xem Cộng Cà Phê trên Portava nhé!',
+    chip: 'Dành cho bạn', crowd: 'Rất đông · Đang đông dần', share: 'Chia sẻ', shared: 'Xem Cộng Cà Phê trên Rumazi nhé!',
     report: 'Báo cáo', question: 'Ở đây đông đến mức nào?', answer: 'Đông',
     spot: 'Gần 16.05°B, 108.22°Đ', meetHere: 'Hẹn gặp ở đây', friends: 'Bạn bè', create: 'Tạo điểm hẹn', pin: 'Vị trí đã ghim',
   },
   ar: {
-    chip: 'لك', crowd: 'مزدحم جدًا · يزداد ازدحامًا', share: 'مشاركة', shared: 'إليك Cộng Cà Phê على Portava!',
+    chip: 'لك', crowd: 'مزدحم جدًا · يزداد ازدحامًا', share: 'مشاركة', shared: 'إليك Cộng Cà Phê على Rumazi!',
     report: 'إبلاغ', question: 'ما مدى الازدحام؟', answer: 'مزدحم',
     spot: 'بالقرب من 16.05° شمالًا، 108.22° شرقًا', meetHere: 'اللقاء هنا', friends: 'الأصدقاء', create: 'إنشاء نقطة اللقاء', pin: 'موقع مثبَّت',
   },

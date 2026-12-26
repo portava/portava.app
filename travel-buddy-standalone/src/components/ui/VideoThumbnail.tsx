@@ -18,7 +18,7 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { Play } from 'lucide-react-native';
-import { color, radius, avatar } from '../../theme/tokens.ts';
+import { color, radius, avatar, icon } from '../../theme/tokens.ts';
 import { useHydratedMedia } from '../../services/mediaUrl.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts'; import { tr } from '../../i18n/index.ts';
 
@@ -28,6 +28,10 @@ export interface VideoThumbnailProps {
   duration?: number | null;
   style?: StyleProp<ViewStyle>;
   onPress?: () => void;
+  /** Spoken name. Default: 'Play video'; a card that opens something else says what it shows. */
+  accessibilityLabel?: string;
+  /** A smaller play mark, for a tile of about 64 points or less. */
+  small?: boolean;
 }
 
 function formatDuration(seconds: number): string {
@@ -36,7 +40,7 @@ function formatDuration(seconds: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
-export function VideoThumbnail({ posterUri, duration, style, onPress }: VideoThumbnailProps) {
+export function VideoThumbnail({ posterUri, duration, style, onPress, accessibilityLabel = tr('media.playVideo'), small = false }: VideoThumbnailProps) {
   // Hydrate the poster URL through the signed-URL layer.
   // undefined = still loading (show image with plain URI); null = server rejected
   const { resolved: hydratedMap, sources } = useHydratedMedia(posterUri ? [posterUri] : []);
@@ -63,8 +67,8 @@ export function VideoThumbnail({ posterUri, duration, style, onPress }: VideoThu
   // or not this particular usage is independently tappable.
   const Container = onPress ? Pressable : View;
   const containerProps = onPress
-    ? { onPress, accessibilityRole: 'button' as const, accessibilityLabel: tr('media.playVideo') }
-    : { accessibilityLabel: tr('media.playVideo') };
+    ? { onPress, accessibilityRole: 'button' as const, accessibilityLabel }
+    : { accessibilityLabel };
 
   return (
     <Container
@@ -94,8 +98,8 @@ export function VideoThumbnail({ posterUri, duration, style, onPress }: VideoThu
 
       {/* Play triangle overlay */}
       <View style={s.playOverlay} pointerEvents="none">
-        <View style={s.playBtn}>
-          <Play size={22} color="#fff" fill="#fff" />
+        <View style={[s.playBtn, small && s.playBtnSmall]}>
+          <Play size={small ? icon.s14 : icon.s22} color="#fff" fill="#fff" />
         </View>
       </View>
 
@@ -131,6 +135,7 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  playBtnSmall: { width: avatar.s28, height: avatar.s28, borderRadius: avatar.s28 / 2 },
   durationBadge: {
     position: 'absolute',
     bottom: 6,

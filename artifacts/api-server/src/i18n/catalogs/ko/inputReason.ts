@@ -45,7 +45,7 @@ export const inputReason: Translation<typeof en> = {
   noAddress: "그 주소와 일치하는 곳을 찾지 못했어요",
   createInstead: "일치하는 항목을 찾지 못했어요. 대신 새로 만들어 보세요",
   keptAsText: "인식되지 않는 주소예요. 입력한 그대로 저장돼요",
-  separateListing: "Portava에 등록된 “{place}” 장소와 다른 항목",
+  separateListing: "Rumazi에 등록된 “{place}” 장소와 다른 항목",
   cityInCountry: "{city} 위치: {country} ({other} 아님)",
   endBeforeStart: "종료일이 시작일보다 빨라요",
   overlapsTrip: "이 날짜는 “{trip}” 여행과 겹쳐요",

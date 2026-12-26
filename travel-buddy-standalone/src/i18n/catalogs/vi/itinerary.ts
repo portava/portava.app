@@ -890,7 +890,7 @@ export const itinerary: Translation<typeof en> = {
   whereThinkingOfStaying: 'Bạn đang định ở đâu?',
   noPlaceWithThatName: 'Không tìm thấy địa điểm nào có tên đó.',
   reviewMayNotBeSaved: 'Có thể phần xem lại này chưa được lưu. Hãy mở lại để xem nội dung đã lưu.',
-  couldNotReadThisReservation: 'Portava không đọc được lượt đặt này. Hãy thử lại.',
+  couldNotReadThisReservation: 'Rumazi không đọc được lượt đặt này. Hãy thử lại.',
   searchAPlace: 'Tìm địa điểm',
   noteForThisTripOptional: 'Ghi chú cho chuyến đi này (không bắt buộc)',
   otherTravelersWithoutNames: 'Những du khách khác. Họ được hiển thị không kèm tên, vì thông tin này cho biết đôi điều về hộ chiếu của họ.',

@@ -159,7 +159,7 @@ export const safety: Translation<typeof en> = {
   checkWhoCanSeeAreaTryAgain: '내 지역을 볼 수 있는 사람을 확인한 뒤 다시 시도해 주세요. 지금 도움이 필요하면 다른 방법으로 연락해 주세요.',
   yourExistingShareActiveWeCouldntConfirm: '기존 공유가 진행 중이에요. {contactName}님에게 알림이 갔는지는 확인하지 못했어요. 직접 확인해 주세요.',
   yourExistingShareActiveNotifiedSeeBelow: '기존 공유가 진행 중이고 {contactName}님에게 알림이 갔어요. 종료 시각은 아래에서 확인해 주세요.',
-  isntPortavaSoTheyWerentNotifiedApp: '{contactName}님은 Portava를 사용하지 않아서 앱 알림이 가지 않았어요. 위치를 공유하고 있다고 다른 방법으로 알려 주세요.',
+  isntPortavaSoTheyWerentNotifiedApp: '{contactName}님은 Rumazi를 사용하지 않아서 앱 알림이 가지 않았어요. 위치를 공유하고 있다고 다른 방법으로 알려 주세요.',
   sharingStartedButWasntNotifiedAppLink: '공유가 시작됐지만 {contactName}님에게 앱 알림이 가지 않았어요. 이전에 공유한 링크는 작동하지 않을 수 있어요. 다른 방법으로 알려 주세요.',
   checkingLocationShares: '위치 공유 확인 중',
   couldNotCheckWhoCanSeeArea: '내 지역을 볼 수 있는 사람을 확인하지 못했어요. 공유가 아직 진행 중일 수 있어요.',
@@ -400,7 +400,7 @@ export const safety: Translation<typeof en> = {
   contactAreaVisible1Hour: '이제 선택한 연락처가 1시간 동안 회원님의 대략적인 지역을 볼 수 있어요.',
   contactNoticeNotConfirmed: '기존 공유가 진행 중이에요. 선택한 연락처에 알림이 갔는지는 확인하지 못했어요. 직접 확인해 주세요.',
   contactAlreadyNotified: '기존 공유가 진행 중이고 선택한 연락처에 알림이 갔어요. 종료 시각은 아래에서 확인해 주세요.',
-  contactNotOnPortava: '선택한 연락처는 Portava를 사용하지 않아서 앱 알림이 가지 않았어요. 위치를 공유하고 있다고 다른 방법으로 알려 주세요.',
+  contactNotOnPortava: '선택한 연락처는 Rumazi를 사용하지 않아서 앱 알림이 가지 않았어요. 위치를 공유하고 있다고 다른 방법으로 알려 주세요.',
   contactNotNotifiedShareStarted: '공유가 시작됐지만 선택한 연락처에 앱 알림이 가지 않았어요. 이전에 공유한 링크는 작동하지 않을 수 있어요. 다른 방법으로 알려 주세요.',
   reachesNumber: '{reaches} {number}',
 };

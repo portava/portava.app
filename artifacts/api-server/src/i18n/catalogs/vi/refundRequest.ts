@@ -9,5 +9,5 @@ export const refundRequest: Translation<typeof en> = {
   wrongCharge: "Số tiền hoặc số lần thanh toán không đúng",
   other: "Lý do khác",
   addedAt: "Bổ sung lúc {at} UTC: {said}",
-  addedByPortava: "Do Portava thêm vào: lượt đặt này đã bị hủy và đã có tiền bị thu cho lượt đặt.",
+  addedByPortava: "Do Rumazi thêm vào: lượt đặt này đã bị hủy và đã có tiền bị thu cho lượt đặt.",
 };

@@ -143,10 +143,10 @@ export const media: Translation<typeof en> = {
   savedPlace: "Lugar salvo",
   savedRoute: "Rota salva",
   stop: "Parada",
-  aboutGeneration: "Seu pedido é enviado à Higgsfield (e à ByteDance, no caso de vídeos) para criar um rascunho com IA. Ele fica privado no Portava até você decidir compartilhá-lo. Cenas geradas não provam que um lugar ou uma visita são reais. Os rascunhos expiram depois de 7 dias.",
+  aboutGeneration: "Seu pedido é enviado à Higgsfield (e à ByteDance, no caso de vídeos) para criar um rascunho com IA. Ele fica privado no Rumazi até você decidir compartilhá-lo. Cenas geradas não provam que um lugar ou uma visita são reais. Os rascunhos expiram depois de 7 dias.",
   imageModel: "Imagem da Higgsfield",
   videoModel: "Vídeo da Higgsfield",
-  aboutScenesManaged: "Com sua permissão, o Portava envia uma foto ou capa de vídeo redimensionada ao seu servidor dedicado na Hugging Face para sugerir cenas gerais de viagem. Os resultados não são verificados. Nenhum rosto é identificado, e a localização exata não é deduzida.",
-  aboutScenesLocal: "Com sua permissão, o Portava processa uma foto ou capa de vídeo redimensionada no próprio servidor para sugerir cenas gerais de viagem, sem verificação. Nenhum rosto é identificado, e a localização exata não é deduzida.",
+  aboutScenesManaged: "Com sua permissão, o Rumazi envia uma foto ou capa de vídeo redimensionada ao seu servidor dedicado na Hugging Face para sugerir cenas gerais de viagem. Os resultados não são verificados. Nenhum rosto é identificado, e a localização exata não é deduzida.",
+  aboutScenesLocal: "Com sua permissão, o Rumazi processa uma foto ou capa de vídeo redimensionada no próprio servidor para sugerir cenas gerais de viagem, sem verificação. Nenhum rosto é identificado, e a localização exata não é deduzida.",
   aboutDubbing: "Autorizo que uma voz sintética padrão, claramente identificada, leia minhas legendas traduzidas e aprovadas. Isso não clona minha voz. Meu áudio original continua inalterado. Posso retirar a permissão e remover o áudio gerado.",
 };

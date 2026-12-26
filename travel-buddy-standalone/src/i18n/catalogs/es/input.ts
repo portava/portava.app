@@ -94,7 +94,7 @@ export const input: Translation<typeof en> = {
   microphoneSpeechPermissionsRequired: 'Hacen falta los permisos de micrófono y de reconocimiento de voz.',
   onDeviceSpeechUnavailableLanguage: 'El reconocimiento de voz en el dispositivo no está disponible para este idioma.',
   speechInputCouldNotFinishTryAgain: 'La entrada por voz no pudo terminar. Inténtalo de nuevo.',
-  locationAccessOffPortava: 'El acceso a la ubicación está desactivado para Portava.',
+  locationAccessOffPortava: 'El acceso a la ubicación está desactivado para Rumazi.',
   couldntWorkOutWhereTryAgainShare: 'No se pudo saber dónde estás. Inténtalo de nuevo o comparte un punto de encuentro.',
   couldntReadLocationTryAgain: 'No se pudo leer tu ubicación. Inténtalo de nuevo.',
   findingPlacesToMeet: 'Buscando lugares para quedar…',

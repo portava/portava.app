@@ -64,6 +64,15 @@ describe('in Arabic', () => {
     expect(flat(stamp.props.style).left).toBe(200 * 0.2 - (200 * 0.3) / 2);
   });
 
+  it('the name on the sign-in page stands in the middle: the space behind its last letter is taken off at the right', async () => {
+    const { PortavaWordmark } = require('../../components/brand/PortavaLogo.tsx') as typeof import('../../components/brand/PortavaLogo.tsx');
+    await render(<reactNative.View testID="logo"><PortavaWordmark size="lg" /></reactNative.View>);
+    const box = screen.getByTestId('logo').children[0] as ReturnType<typeof screen.getByTestId>;
+    expect(flat(box.props.style).direction).toBe('ltr');
+    const name = flat(screen.getByText('RUMAZI').props.style);
+    expect(name.marginRight).toBe(-(name.letterSpacing as number));
+  });
+
   it('a tap on the left half of a story goes on, and one on the right half goes back', async () => {
     jest.useFakeTimers();
     const story = (id: string) => ({

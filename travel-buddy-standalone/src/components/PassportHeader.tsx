@@ -77,7 +77,7 @@ export function PassportBackdrop({ height = 150 }: { height?: number }) {
       {/* MRZ-style strip at the bottom edge for passport feel */}
       <View style={styles.mrz}>
         <Text style={styles.mrzText} numberOfLines={1}>
-          {'P<PORTAVA<<PASSPORT<<IDENTITY<<<<<<<<<<<<<<<<' /* i18n-ignore: a pattern like the last lines of a real passport */}
+          {'P<RUMAZI<<PASSPORT<<IDENTITY<<<<<<<<<<<<<<<<' /* i18n-ignore: a pattern like the last lines of a real passport */}
         </Text>
       </View>
     </View>

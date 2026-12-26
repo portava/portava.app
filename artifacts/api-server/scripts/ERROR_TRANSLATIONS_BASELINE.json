@@ -238,6 +238,8 @@
     "the Memory this suggestion was kept as has been deleted or removed",
     "the audience ladder could not read memories for trip {}: {}",
     "the audience ladder could not read memories: {}",
+    "the audience ladder could not read the account of an owner",
+    "the audience ladder could not read the account of an owner for trip {}",
     "the candidate's Memory id is taken and could not be confirmed as this owner's",
     "the charge changed while it was read",
     "the charge of a refund that ended could not be read again",

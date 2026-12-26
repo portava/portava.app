@@ -94,7 +94,7 @@ export const input: Translation<typeof en> = {
   microphoneSpeechPermissionsRequired: '需要麦克风和语音识别权限。',
   onDeviceSpeechUnavailableLanguage: '设备端语音识别不支持该语言。',
   speechInputCouldNotFinishTryAgain: '语音输入未能完成。请重试。',
-  locationAccessOffPortava: 'Portava 的位置权限已关闭。',
+  locationAccessOffPortava: 'Rumazi 的位置权限已关闭。',
   couldntWorkOutWhereTryAgainShare: '无法确定你的位置。请重试，或改为分享集合地点。',
   couldntReadLocationTryAgain: '无法读取你的位置。请重试。',
   findingPlacesToMeet: '正在寻找见面地点…',

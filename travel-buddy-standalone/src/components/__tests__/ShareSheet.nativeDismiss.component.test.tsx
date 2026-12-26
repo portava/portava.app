@@ -52,14 +52,14 @@ it('waits for iOS native dismissal and presents exactly once', async () => {
   await dismiss(); await dismiss();
   expect(Share.share).toHaveBeenCalledTimes(1);
   // The link once: an iPhone sends it beside the message.
-  expect(Share.share).toHaveBeenCalledWith({ message: 'Check out this post on Portava!', url: expect.stringMatching(/^https:.+\/posts\/post$/) });
+  expect(Share.share).toHaveBeenCalledWith({ message: 'Check out this post on Rumazi!', url: expect.stringMatching(/^https:.+\/posts\/post$/) });
   expect(onShareSuccess).toHaveBeenCalledWith('external');
 });
 
 it.each([
-  ['en', 'Check out this post on Portava!'],
-  ['vi', 'Xem bài viết này trên Portava nhé!'],
-  ['ar', 'إليك هذا المنشور على Portava!'],
+  ['en', 'Check out this post on Rumazi!'],
+  ['vi', 'Xem bài viết này trên Rumazi nhé!'],
+  ['ar', 'إليك هذا المنشور على Rumazi!'],
 ] as const)('the text behind the link is in the language of the person who shares (%s)', async (locale, text) => {
   const view = await render(<ShareSheet visible postId="post" onClose={jest.fn()} />);
   await fireEvent.press(view.getAllByText('Share Post')[1]);

@@ -75,7 +75,7 @@ export const compassSettings: Translation<typeof en> = {
   visibilityRewards: 'مكافآت الظهور',
   boost: 'تعزيز ظهوري خلال فترات نشاطي',
   boostNote: 'ستعرض البوصلة محتواك على مزيد من المسافرين بناءً على نشاطك',
-  whereShown: 'مواضع ظهورك في Portava',
+  whereShown: 'مواضع ظهورك في Rumazi',
   whereShownNote: 'تسري هذه الخيارات سواء كان تعزيز الظهور مفعّلًا أو متوقفًا.',
   showInNearby: 'إظهاري في «مسافرون في الجوار»',
   widerReach: 'تعزيز وصول منشوراتي إلى جمهور أوسع',

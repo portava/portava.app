@@ -14,7 +14,7 @@ export const buddyMoney: Translation<typeof en> = {
   tip: "Gorjeta (100% para seu Buddy, sem comissão da plataforma)",
   tax: "Imposto",
   total: "Total cobrado agora",
-  commission: "Comissão do Portava ({rate} do preço do serviço, descontada dele e não somada ao seu total)",
+  commission: "Comissão do Rumazi ({rate} do preço do serviço, descontada dele e não somada ao seu total)",
   buddyReceives: "Seu Buddy recebe (serviço depois da comissão, mais a gorjeta, se houver)",
   refundPolicy: "Reembolso integral se seu Buddy cancelar, se o serviço ficar indisponível, se um relato de segurança for confirmado ou se você cancelar antes do início do serviço. Depois do início, fale com o suporte. As taxas são reembolsadas junto com o pagamento quando há direito a reembolso.",
   paymentSubmitted: "Pagamento enviado. Sua reserva será marcada como paga quando o provedor de pagamento confirmar.",

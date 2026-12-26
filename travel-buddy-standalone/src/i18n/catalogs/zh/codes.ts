@@ -562,7 +562,7 @@ export const codes: Translation<typeof en> = {
   action: '操作',
   announcement: '公告',
   memory_note: '回忆笔记',
-  portava_object: 'Portava 内容',
+  portava_object: 'Rumazi 内容',
   system: '系统消息',
   walk: '步行',
   bike: '自行车',

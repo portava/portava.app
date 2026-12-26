@@ -37,7 +37,7 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Archive as ArchiveIcon, RotateCcw, Trash2 } from 'lucide-react-native'; import { ArrowLeft, Undo2 } from '../src/components/icons/directional';
 import { color, radius, space, type as t } from '../src/theme/tokens.ts';
-import { DisplayMediaImage } from '../src/components/ui/DisplayMediaImage.tsx';
+import { DisplayMediaImage } from '../src/components/ui/DisplayMediaImage.tsx'; import { MemoryCover } from '../src/components/ui/MemoryCover.tsx';
 import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse.ts';
 import { deleteStory } from '../src/services/stories.ts'; import { forThisAccount } from '../src/services/forThisAccount.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../src/lib/errorCopy.ts';
 import {
@@ -269,14 +269,14 @@ export default function StoryArchiveScreen() {
               : recoveryRowLabel(item.retention);
             return (
               <View style={s.row}>
-                <DisplayMediaImage
+                <MemoryCover uri={item.media_url} mediaType={item.media_type} style={s.thumb} small><DisplayMediaImage
                   uri={item.media_url}
                   width={THUMB}
                   height={THUMB}
                   style={s.thumb}
                   fallbackLabel=""
                   alt={item.caption ?? tr('stories.archivedStory')}
-                />
+                /></MemoryCover>
                 <View style={{ flex: 1 }}>
                   <Text style={s.rowTitle} numberOfLines={1}>{item.caption?.trim() || tr('stories.story')}</Text>
                   <Text style={s.rowMeta}>{expiredLabel(item.expires_at)}</Text>

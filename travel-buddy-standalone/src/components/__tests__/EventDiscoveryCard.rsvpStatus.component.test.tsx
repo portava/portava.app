@@ -64,7 +64,7 @@ function makeEvent(myRsvp: EventRsvpStatus | null): EventListItem {
     goingCount: 4,
     waitlistCount: 0,
     category: 'Hiking',
-    city: 'Portava',
+    city: 'Rumazi',
     country: 'PT',
     rsvpClosed: false,
     showExactLocation: true,

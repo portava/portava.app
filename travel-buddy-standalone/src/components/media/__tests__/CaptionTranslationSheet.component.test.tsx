@@ -15,7 +15,7 @@ const source = { assetId: '20000000-0000-4000-a000-000000000001', version: 2, re
 const status: translation.CaptionTranslationStatus = { enabled: true, allowedPairs: [{ source: 'en', target: 'fr' }, { source: 'en', target: 'es' }], sourceVersion: 2, revisionKey: source.revisionKey, consentEpoch: 7, state: 'not_requested', canRevoke: false, current: true, cleanupPending: false };
 const draft: translation.CaptionTranslationDraftDto = { draftId: 'd'.repeat(64), version: 2, revisionKey: source.revisionKey, vtt: 'WEBVTT\n\n00:00.000 --> 00:01.000\nBonjour', language: 'fr', sourceLanguage: 'en', aiLabel: 'AI translation · needs creator review', modelVersion: 'synthetic-fixture' };
 const published: translation.CaptionTranslationPublishResponse = { assetId: source.assetId, version: 2, revisionKey: 'b'.repeat(64), language: 'fr', sourceKind: 'translation', aiLabel: 'AI translation · creator reviewed', availableLanguages: ['en', 'fr'], cleanupPending: false };
-const permission = "I have permission to translate these captions on Portava's own server";
+const permission = "I have permission to translate these captions on Rumazi's own server";
 const review = 'I reviewed these captions and have permission to publish them';
 beforeEach(() => {
   jest.clearAllMocks();

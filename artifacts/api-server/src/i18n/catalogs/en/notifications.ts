@@ -266,13 +266,13 @@ export const notifications = {
   stampAdmiredBody: "Someone admired your travel stamp",
   stampAdmiredBodyNamed: "Someone admired your {stamp} stamp",
   stamps100Title: "100 Stamps! ✨",
-  stamps100Body: "You've earned 100 Stamps on Portava. Keep exploring!",
+  stamps100Body: "You've earned 100 Stamps on Rumazi. Keep exploring!",
   stamps1000Title: "1,000 Stamps! 🎉",
-  stamps1000Body: "Incredible — you've earned 1,000 Stamps on Portava!",
+  stamps1000Body: "Incredible — you've earned 1,000 Stamps on Rumazi!",
   stamps10000Title: "10,000 Stamps! 🌏",
-  stamps10000Body: "You're a legend — 10,000 Stamps earned on Portava!",
+  stamps10000Body: "You're a legend — 10,000 Stamps earned on Rumazi!",
   stampsPushTitle: "{number} Stamps! ✨",
-  stampsPushBody: "You've earned {number} Stamps on Portava. Keep exploring!",
+  stampsPushBody: "You've earned {number} Stamps on Rumazi. Keep exploring!",
   passportMilestoneTitle: "Passport milestone!",
   passportMilestoneBody: "You hit a new travel milestone",
   passportViewedTitle: "{actor} viewed your passport",
@@ -335,7 +335,7 @@ export const notifications = {
   hostPlacesReleasedBody: "Someone in a party of {places} withdrew, and their places were released.",
 
   // Text message with the code that proves a phone number
-  codeSms: { other: "Your Portava verification code is {code}. It expires in {count} minutes." },
+  codeSms: { other: "Your Rumazi verification code is {code}. It expires in {count} minutes." },
 
   // Digests
   digestTripsTitle: "Your Trips digest",
@@ -353,18 +353,18 @@ export const notifications = {
   digestBodyMore: { other: "{count} updates — {titles}…" },
 
   // From Portava
-  accountNoticeTitle: "Account notice from Portava",
+  accountNoticeTitle: "Account notice from Rumazi",
   accountNoticeBody: "Please review your account settings.",
   moderationTitle: "Moderation action taken",
   moderationBody: "An action was taken on your account.",
-  systemUpdateTitle: "Portava update",
+  systemUpdateTitle: "Rumazi update",
   systemUpdateBody: "New features and improvements are available.",
-  featuredRequestTitle: "🌟 Your post was selected as Featured by Portava!",
+  featuredRequestTitle: "🌟 Your post was selected as Featured by Rumazi!",
   featuredRequestBody: "Your post has been selected to be featured. Tap to grant permission.",
   featuredRequestBodyIn: 'Your post has been selected for "{category}". Tap to grant permission to go live.',
   featuredLiveTitle: "🎉 Your featured post is now live!",
-  featuredLiveBody: "Your featured post is now live on the Featured by Portava hub.",
-  featuredLiveBodyIn: 'Your post is now live as "{category}" on the Featured by Portava hub.',
+  featuredLiveBody: "Your featured post is now live on the Featured by Rumazi hub.",
+  featuredLiveBodyIn: 'Your post is now live as "{category}" on the Featured by Rumazi hub.',
   featuredDeclinedTitle: "Featured selection declined",
   featuredDeclinedBody: "You declined to feature this post. No worries — your content is still great!",
   featured_best_video: "Best Video",
@@ -453,5 +453,5 @@ export const notifications = {
   returningTitle: "About your new account",
   returningStarted: "We recognised that an earlier account of yours was banned. This account begins with a lower trust score. It rises when things go well. If this is a mistake, you can object.",
   returningLimited: "Our team is checking your new account. Until then you cannot host, send messages, or join private or nearby plans. If this takes too long, you can object.",
-  returningCleared: "Our team has checked your account, and everything is fine. You can use all of Portava.",
+  returningCleared: "Our team has checked your account, and everything is fine. You can use all of Rumazi.",
 } as const;

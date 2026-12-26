@@ -91,7 +91,7 @@ export const input = {
   microphoneSpeechPermissionsRequired: 'Microphone and speech permissions are required.',
   onDeviceSpeechUnavailableLanguage: 'On-device speech is unavailable for this language.',
   speechInputCouldNotFinishTryAgain: 'Speech input could not finish. Try again.',
-  locationAccessOffPortava: 'Location access is off for Portava.',
+  locationAccessOffPortava: 'Location access is off for Rumazi.',
   couldntWorkOutWhereTryAgainShare: 'Couldn’t work out where you are. Try again, or share a meeting point instead.',
   couldntReadLocationTryAgain: 'Couldn’t read your location. Try again.',
   findingPlacesToMeet: 'Finding places to meet…',

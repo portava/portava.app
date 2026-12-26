@@ -208,6 +208,8 @@ export const posts: Sentences = {
   "The story could not be recovered": "Không thể khôi phục tin",
   "A story in state '{storyState}' cannot be reposted": "Không thể đăng lại tin ở trạng thái “{storyState}”",
   "The story could not be reposted": "Không thể đăng lại tin",
+  "Could not check your account": "Không thể kiểm tra tài khoản của bạn",
+  "Your account is not active, so this story cannot be posted again": "Tài khoản của bạn không hoạt động nên không thể đăng lại tin này",
   "Cannot tag yourself": "Không thể tự gắn thẻ chính mình",
   "Tagging is temporarily disabled": "Tính năng gắn thẻ tạm thời bị tắt",
   "Location tags require a friend connection": "Chỉ có thể gắn thẻ vị trí với bạn bè",

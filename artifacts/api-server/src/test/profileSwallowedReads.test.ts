@@ -70,7 +70,7 @@ import { makeFailClosedClient, type FakeClientSpec, type FakeReadContext } from 
 import profileRouter from "../routes/profile.js";
 
 const ME = "aa000000-0000-4000-a000-0000000000b1";
-const PORTAVA = "aa000000-0000-4000-a000-0000000000b2";
+const RUMAZI = "aa000000-0000-4000-a000-0000000000b2";
 const TOK = "tok-profile-swallow";
 
 /** A resolved PostgREST failure. Never a throw — that is the whole point. */
@@ -278,7 +278,7 @@ describe("site A: prior avatar/cover — 'could not read it' is not 'there wasn'
  * SITE C — onboarding @portava lookup
  * ════════════════════════════════════════════════════════════════════════ */
 describe("site C: @portava lookup — 'could not read it' is not 'it does not exist'", () => {
-  const withPortava = () => [profilesRow(), { id: PORTAVA, account_status: "active", username: "portava" }];
+  const withPortava = () => [profilesRow(), { id: RUMAZI, account_status: "active", username: "portava" }];
 
   it("POSITIVE CONTROL: a readable @portava row is still auto-followed", async () => {
     const spec = install({ rows: { profiles: withPortava() } });
@@ -286,7 +286,7 @@ describe("site C: @portava lookup — 'could not read it' is not 'it does not ex
     assert.equal(res.status, 200);
     assert.deepEqual(
       (spec.inserted?.user_follows ?? [])[0],
-      { follower_id: ME, following_id: PORTAVA },
+      { follower_id: ME, following_id: RUMAZI },
       "the auto-follow must still be written on a healthy read",
     );
     assert.equal(loggedText("warn").includes("@portava"), false, "a healthy lookup reports nothing");

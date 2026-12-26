@@ -208,6 +208,8 @@ export const posts: Sentences = {
   "The story could not be recovered": "تعذّرت استعادة القصة",
   "A story in state '{storyState}' cannot be reposted": "لا يمكن إعادة نشر قصة {storyState}",
   "The story could not be reposted": "تعذّرت إعادة نشر القصة",
+  "Could not check your account": "تعذّر التحقق من حسابك",
+  "Your account is not active, so this story cannot be posted again": "حسابك غير نشط، لذلك لا يمكن نشر هذه القصة مرة أخرى",
   "Cannot tag yourself": "لا يمكن الإشارة إلى نفسك",
   "Tagging is temporarily disabled": "الإشارة إلى الآخرين متوقفة مؤقتًا",
   "Location tags require a friend connection": "تتطلب الإشارة في موقع وجود صداقة",

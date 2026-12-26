@@ -168,7 +168,7 @@ describe("composition engine", () => {
     const out = composeStamp({ identity: CEBU, title: "CEBU", subtitle: "PHILIPPINES", family: "seal", uid: "txt" });
     for (const ch of ["C", "E", "B", "U"]) assert.ok(out.svg.includes(`>${ch}</text>`));
     // Micro-text renders letter-by-letter along the arc — assert its letters exist.
-    for (const ch of ["P", "O", "R", "T", "V"]) assert.ok(out.svg.includes(`>${ch}</text>`));
+    for (const ch of ["R", "M", "Z", "I"]) assert.ok(out.svg.includes(`>${ch}</text>`));
   });
 
   it("embeds AI hero art as an image layer when provided", () => {

@@ -233,7 +233,7 @@ export interface GenerateParams {
   /** §18 IANA timezone for temporal-window normalization (optional). */
   tz?: string | null;
   /** §22 per-request opt-in for AI-assisted writing (default false). */
-  aiAssist?: boolean; /** The language the app is in, for a text the model proposes. The rows themselves are English; the route translates them. */ locale?: ServerLocale; /** census-discovery §80: an optional coverage sink; absent ⇒ exactly as before. */ coverage?: GatewayCoverage; /** PR-D2-7c: Portava's own catalog lanes only (the paste path) — every provider/model lane is refused, whatever else the request asks. */ catalogOnly?: boolean;
+  aiAssist?: boolean; /** The language the app is in, for a text the model proposes. The rows themselves are English; the route translates them. */ locale?: ServerLocale; /** census-discovery §80: an optional coverage sink; absent ⇒ exactly as before. */ coverage?: GatewayCoverage; /** PR-D2-7c: Rumazi's own catalog lanes only (the paste path) — every provider/model lane is refused, whatever else the request asks. */ catalogOnly?: boolean;
   /**
    * §45 / OD-INPUT-1: the device says its account opted in to outcome learning.
    * A HINT, never a grant — the gateway still checks the flag and the stored

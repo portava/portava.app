@@ -27,7 +27,7 @@ export const MAX_SHOWCASE = 8;
 const FLAG = "stamp_showcase_enabled";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const router = Router(); router.use(["/stamps/showcase", "/users/:username/stamp-showcase"], answersInReadersLanguage(stampsForReader));
+const router = Router(); router.use(["/stamps/showcase", "/users/:username/stamp-showcase"], answersInReadersLanguage(stampsForReader, { english: true }));
 
 const STAMP_FIELDS =
   "id, user_id, stamp_definition_id, source_type, source_id, earned_at, city, country, title_override, visibility, is_revoked, " +

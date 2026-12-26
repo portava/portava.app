@@ -28,7 +28,7 @@ import adminPortavaPostsRouter from "../routes/adminPortavaPosts.js";
 const SUPABASE = "http://127.0.0.1:9";
 const HOST = "a0000000-0000-4000-8000-0000000000a1";
 const ADMIN = "a0000000-0000-4000-8000-0000000000ad";
-const PORTAVA = "a0000000-0000-4000-8000-0000000000f0";
+const RUMAZI = "a0000000-0000-4000-8000-0000000000f0";
 const EVENT = "e0000000-0000-4000-8000-0000000000e1";
 const POST = "b0000000-0000-4000-8000-0000000000b1";
 const HELD_PATH = `${ADMIN}/held.jpg`;
@@ -50,9 +50,9 @@ function fakeClient(opts: { stageOn: boolean; assetsFail?: boolean }) {
     event_rsvps: [],
     profiles: [
       { id: ADMIN, role: "admin" },
-      { id: PORTAVA, handle: "portava", is_official: true },
+      { id: RUMAZI, handle: "portava", is_official: true },
     ],
-    posts: [{ id: POST, author_id: PORTAVA, post_status: "pending_delay", status: "active" }],
+    posts: [{ id: POST, author_id: RUMAZI, post_status: "pending_delay", status: "active" }],
     event_posts: [],
     user_account_states: [],
   };
@@ -104,7 +104,7 @@ function fakeClient(opts: { stageOn: boolean; assetsFail?: boolean }) {
       if (args.p_actor_id !== ADMIN || args.p_upload_paths.some(path => !path.startsWith(`${ADMIN}/`))) {
         return { data: null, error: { message: "official_media_not_owned" } };
       }
-      const post = { id: POST, author_id: PORTAVA, post_status: "published", status: "active" };
+      const post = { id: POST, author_id: RUMAZI, post_status: "published", status: "active" };
       writes.push({ table: "posts", op: "insert", row: post });
       return { data: { post }, error: null };
     },

@@ -8,9 +8,12 @@
  * found again among the messages of one namespace, its values are read back out of it, and the same message is
  * written in the reader's language. Anything that is not one of these messages, such as a name somebody typed,
  * comes back as it is.
+ *
+ * The app had another name until the end of 2026. A row written before that still holds it: it is recognised, and every
+ * reader, the English one too, reads the name of today in it.
  */
 import { en } from "./catalogs/en/index.js";
-import { SOURCE_LOCALE, tr, type MessageKey, type MessageParams, type PluralEntry, type ServerLocale } from "./index.js"; import { sentences } from "./format.js";
+import { SOURCE_LOCALE, tr, type MessageKey, type MessageParams, type PluralEntry, type ServerLocale } from "./index.js"; import { sentences } from "./format.js"; import { orFormerName, withTodaysName } from "./formerName.js";
 
 interface Shape { key: MessageKey; pattern: RegExp; names: string[]; count: number | undefined }
 
@@ -28,7 +31,7 @@ function shapesOf(namespace: string): Shape[] {
     for (const [form, template] of typeof entry === "string" ? [["", entry]] : Object.entries(entry)) {
       const names: string[] = [];
       const source = template!.split(/\{(\w+)\}/).map((part, i) => {
-        if (i % 2 === 0) return part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        if (i % 2 === 0) return orFormerName(part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
         names.push(part);
         return VALUES[part] ?? "(.+?)";
       }).join("");
@@ -44,11 +47,22 @@ function shapesOf(namespace: string): Shape[] {
   return found;
 }
 
+/** For an English reader: the text as it is stored, but for a former name of the app in our own words. */
+function inEnglish(namespace: string, english: string): string {
+  const today = withTodaysName(english);
+  if (today === english) return english;
+  const shape = shapesOf(namespace).find(({ pattern }) => pattern.test(english));
+  if (!shape) return english;
+  // What stands between our words may be what a person wrote, and stays.
+  const values = shape.pattern.exec(english)!.slice(1);
+  return tr(SOURCE_LOCALE, shape.key, { ...(shape.count === undefined ? {} : { count: shape.count }), ...Object.fromEntries(shape.names.map((name, i) => [name, name === "count" ? Number(values[i]) : values[i]!])) });
+}
+
 /** `value` can put a value of the text into the reader's language too, such as a kind of place inside a sentence. */
 export function storedText(
   locale: ServerLocale, namespace: string, english: string, value: (name: string, english: string) => string = (_name, text) => text,
 ): string {
-  if (locale === SOURCE_LOCALE) return english;
+  if (locale === SOURCE_LOCALE) return inEnglish(namespace, english);
   for (const { key, pattern, names, count } of shapesOf(namespace)) {
     const match = pattern.exec(english);
     if (!match) continue;
@@ -74,7 +88,7 @@ const SENTENCE_ENDS = /[.!?:…]["”’»)]*(?= |$)/g;
 export function storedSentences(
   locale: ServerLocale, namespace: string, english: string, value: (name: string, english: string) => string = (_name, text) => text,
 ): string {
-  if (locale === SOURCE_LOCALE) return english;
+  if (locale === SOURCE_LOCALE) return inEnglish(namespace, english);
   const ends = [...new Set([...[...english.matchAll(SENTENCE_ENDS)].map((end) => end.index! + end[0].length), english.length])];
   let looked = 0;
   const message = (from: number, to: number): string | null => {

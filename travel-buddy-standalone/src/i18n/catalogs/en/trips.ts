@@ -284,7 +284,7 @@ export const trips = {
   noMatches: 'No matches',
   noCircleMembersYet: 'No circle members yet',
   tryDifferentNameHandle: 'Try a different name or handle.',
-  followPeoplePortavaInviteThemTrips: 'Follow people on Portava to invite them to your trips.',
+  followPeoplePortavaInviteThemTrips: 'Follow people on Rumazi to invite them to your trips.',
   limitReached: 'Limit reached',
   accepted: '{useCount} / {maxUses} accepted',
   revokeInviteLink: 'Revoke invite link',

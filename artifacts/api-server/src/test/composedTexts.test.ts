@@ -19,7 +19,7 @@ import { SERVER_LOCALES, tr, type Catalog, type PluralEntry, type ServerLocale }
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { _setTestOpenAI } from "../lib/openai.js";
-import { storedText } from "../i18n/stored.js";
+import { storedText } from "../i18n/stored.js"; import { trName } from "../i18n/names.js";
 import { keptSentences } from "./helpers/keptSentences.js";
 
 const READER = "a1a1a1a1-aaaa-4aaa-8aaa-000000000001";
@@ -150,7 +150,7 @@ describe("English texts that are kept and translated when they are read", () => 
       ["src/compass/CompassScoringEngine.ts", ["label"]], ["src/compass/CompassGraphEngine.ts", ["label"]],
     ] },
     liveReading: { from: [["src/compass/CompassLiveConstraints.ts", ["reason", "text", "waitPhrase", "describeLiveClaimValue", "describeLiveIntelSource"]]],
-      except: /^7: /, examples: ["Portava prediction: likely still 10–20 min line at arrival (~25 min away)", "Portava prediction: may have changed by arrival (~25 min away)", "Traveler report — unverified · several recent traveler reports"] },
+      except: /^7: /, examples: ["Rumazi prediction: likely still 10–20 min line at arrival (~25 min away)", "Rumazi prediction: may have changed by arrival (~25 min away)", "Traveler report — unverified · several recent traveler reports"] },
     sense: { from: [["src/compass/CompassSenseEngine.ts", ["title", "body", "makeConfidence:1"]], ["src/compass/CompassLiveEngine.ts", ["title", "body", "makeConfidence:1"]]],
       except: /^7 starts at 7\.$|^7 is now 7\.$|for 7 —/, examples: ["Jazz night starts at 18:00 UTC.", "Coffee is now cancelled.", "Coffee is now confirmed.", "Nothing on your plan for the rest of today — want ideas nearby?", "Nothing on your plan for about 3 hours — want ideas nearby?"] },
     heartbeat: { from: [["src/compass/CompassAutopilotEngine.ts", ["reason", "label", "detail"]]],
@@ -242,6 +242,44 @@ describe("English texts that are kept and translated when they are read", () => 
   it("stay as they are when somebody else wrote them, and in English", () => {
     assert.equal(storedText("vi", "sense", "Dinner with Linh"), "Dinner with Linh");
     assert.equal(storedText("en", "sense", "Next up on your plan"), "Next up on your plan");
+  });
+
+  it("a row from before the app was called Rumazi is recognised, and nobody reads the former name in it", () => {
+    const today = tr("en", "remembers.correctInferred"), counted = tr("en", "remembers.guessCounted", { count: 4 });
+    assert.match(today, /Rumazi/); assert.match(counted, /Rumazi/);
+    for (const former of ["Portava", "Travel Buddy"]) for (const locale of ["en", "vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const) {
+      assert.equal(storedText(locale, "remembers", today.replace("Rumazi", former)), tr(locale, "remembers.correctInferred"), `${former} ${locale}`);
+      assert.equal(storedText(locale, "remembers", counted.replace("Rumazi", former)), tr(locale, "remembers.guessCounted", { count: 4 }), `${former} ${locale}`);
+      assert.equal(trName(locale, "stampAbout", "first_trip", `Complete your first trip on ${former}`), tr(locale, "stampAbout.first_trip"), `${former} ${locale}`);
+    }
+    // What a person wrote stays, inside one of our sentences too, and so does an English row that says no former name.
+    assert.equal(storedText("en", "sense", "Dinner at Portava Café"), "Dinner at Portava Café");
+    assert.equal(storedText("en", "inputReason", 'A separate listing from the Portava place "Portava Café"'), tr("en", "inputReason.separateListing", { place: "Portava Café" }));
+    assert.equal(trName("en", "stampAbout", "first_trip", "Finished a first trip"), "Finished a first trip");
+    // Staff worded this one themselves: only the name in it changes for English readers.
+    assert.equal(trName("en", "stampAbout", "first_trip", "Your very first trip with Portava!"), "Your very first trip with Rumazi!");
+  });
+
+  it("and so is a stamp in the answers of the routes and in search, for English readers too", async () => {
+    const { searchResultForReader } = await import("../lib/placeWords.js"), { passportForReader, stampsForReader } = await import("../services/passport/passportTexts.js");
+    const row = { slug: "first_trip", name: "First Trip", description: "Complete your first trip on Travel Buddy", earnedAt: null, note: "Portava Café" };
+    const today = "Complete your first trip on Rumazi";
+    for (const locale of ["en", "vi"] as const) {
+      const about = tr(locale, "stampAbout.first_trip"); if (locale === "en") assert.equal(about, today);
+      const { stamps: [stamp] } = stampsForReader(locale, { stamps: [row] });
+      assert.deepEqual([stamp!.description, stamp!.note, stamp!.name], [about, "Portava Café", tr(locale, "stampName.first_trip")]);
+      assert.equal((passportForReader(locale, { stamps: [row] }) as { stamps: typeof row[] }).stamps[0]!.description, about);
+      assert.equal(searchResultForReader(locale, { type: "stamps", title: row.name, subtitle: row.description, matchedReason: null, metadata: { slug: row.slug } }).subtitle, about);
+    }
+    // The routes of the stamps look at an English answer too.
+    const { default: router } = await import("../routes/stamps.js");
+    const app = await serving(router, { feature_flags: [{ flag: "stamp_system_v2_enabled", enabled: true }], profiles: [{ id: READER, account_status: "active" }], stamp_definitions: [{ id: "d1", ...row, is_active: true }] });
+    try {
+      for (const locale of ["en", "vi"] as const) {
+        const { status, body } = await app.ask(locale, "/stamps/definitions");
+        assert.equal(status, 200); assert.match(JSON.stringify(body), new RegExp(tr(locale, "stampAbout.first_trip"))); assert.doesNotMatch(JSON.stringify(body), /Travel Buddy/);
+      }
+    } finally { await app.close(); }
   });
 });
 
@@ -416,8 +454,8 @@ describe("Compass", () => {
     const forecast = factor("Expected to fit your quiet intent by 2026-03-03T14:30:00.000Z");
     for (const locale of ["vi", "ar", "ko", "zh", "es", "pt", "fr", "ja", "th"] as const) assert.match(factorForReader(locale, forecast).label, /14:30 UTC|UTC 14:30/);
     assert.equal(factorForReader("en", forecast), forecast);
-    const live = "Traveler report — unverified; Portava prediction: likely still 10–20 min line at arrival (~12 min away)";
-    assert.doesNotMatch(plain(factorForReader("ar", factor("Live: 10–20 min line", live)).detail!).replace("Portava", ""), /[A-Za-z]/);
+    const live = "Traveler report — unverified; Rumazi prediction: likely still 10–20 min line at arrival (~12 min away)";
+    assert.doesNotMatch(plain(factorForReader("ar", factor("Live: 10–20 min line", live)).detail!).replace("Rumazi", ""), /[A-Za-z]/);
     assert.equal(factorForReader("ar", factor("Close to you", "a note of the ranker (x)")).detail, undefined);
     assert.deepEqual(["vi", "small_group", "chill"].map((detail, i) => factorForReader("vi", factor("Fits", detail, i ? "social_style" : "language_match")).detail), ["tiếng Việt", "nhóm nhỏ", undefined]);
     assert.equal(whyThisForReader("vi", [factor("Da Nang leans into beaches at this time of year"), factor("Close to you")]), "Lý do gợi ý: Da Nang vào mùa này nổi bật với bãi biển và gần bạn.");

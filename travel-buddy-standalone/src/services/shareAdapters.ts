@@ -1,4 +1,4 @@
-import { POST_REFERENCE_MEDIA_TYPE } from '../constants/postReference.ts';
+import { memoryCoverStill } from '../lib/media/memoryCover.ts';
 /**
  * shareAdapters — normalize each shareable domain object into ShareableEntity.
  *
@@ -300,7 +300,7 @@ export function toShareableMemory(memory: Memory): ShareableEntity {
     title: firstText(memory.title, memory.caption, where) ?? tr('posts.memory'),
     subtitle: where,
     description: firstText(memory.caption),
-    imageUrl: memory.cover?.mediaType === POST_REFERENCE_MEDIA_TYPE ? null : memory.cover?.mediaUrl ?? null,
+    imageUrl: memoryCoverStill(memory.cover?.mediaUrl, memory.cover?.mediaType).uri,
     creator: owner
       ? {
           id: memory.ownerId,

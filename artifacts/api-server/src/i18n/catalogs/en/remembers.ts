@@ -1,12 +1,12 @@
 /** "What Portava remembers", recaps and On this day (compass/PassportRemembersService.ts, compass/MemoryRecapsService.ts). Sentences about a person are stored in English and translated when read. */
 export const remembers = {
   // Groups
-  figuredOut: "What Portava figured out",
-  figuredOutAbout: "Memory Portava derived from what you've done — places you visited, saved, and people you know. Inferred items are clearly marked.",
+  figuredOut: "What Rumazi figured out",
+  figuredOutAbout: "Memory Rumazi derived from what you've done — places you visited, saved, and people you know. Inferred items are clearly marked.",
   aboutYou: "About you",
-  aboutYouAbout: "Facts you gave Portava about yourself.",
+  aboutYouAbout: "Facts you gave Rumazi about yourself.",
   interests: "Your interests",
-  interestsAbout: "Interests and travel styles you told Portava.",
+  interestsAbout: "Interests and travel styles you told Rumazi.",
   saved: "Saved & created",
   savedAbout: "Things you saved or created — places, Memories, Postcards, stamps, and trips.",
   compassMemories: "Saved Compass memories",
@@ -15,7 +15,7 @@ export const remembers = {
   sharedMomentsAbout: "Shared Moments you joined. Shown here only because you accepted them.",
   availability: "Availability",
   availabilityAbout: "Your current availability settings. Visible only to you here.",
-  remembered: "What Portava remembers",
+  remembered: "What Rumazi remembers",
   placesAndTrips: "Places, postcards, stamps & trips",
   // What kind of item it is
   inferred: "Inferred preference",
@@ -59,9 +59,9 @@ export const remembers = {
   wentWorse: "Went out on a live suggestion; it was worse than expected",
   wentOut: "Went out on a live suggestion; it was as it turned out",
   // How an item can be corrected
-  guess: "Portava inferred this from your activity. It is a guess, not something you told us.",
-  guessCounted: { one: "Portava inferred this from your activity ({count} observation). It is a guess, not something you told us.", other: "Portava inferred this from your activity ({count} observations). It is a guess, not something you told us." },
-  correctInferred: "Tell Portava the right value; the inferred one stops showing and will not be re-derived.",
+  guess: "Rumazi inferred this from your activity. It is a guess, not something you told us.",
+  guessCounted: { one: "Rumazi inferred this from your activity ({count} observation). It is a guess, not something you told us.", other: "Rumazi inferred this from your activity ({count} observations). It is a guess, not something you told us." },
+  correctInferred: "Tell Rumazi the right value; the inferred one stops showing and will not be re-derived.",
   correctWrong: "Record that this is wrong; it stops showing and will not be re-derived.",
   editProfile: "Edit this in your profile settings.",
   editInterests: "Edit your interests in Compass Preferences.",
@@ -74,7 +74,7 @@ export const remembers = {
   notePrivate: "This view is private to you and is never shown on your public Passport.",
   noteNeverShown: "Raw location trails, trust/safety signals, and sensitive inferences are never shown here.",
   noteForget: "Forget removes an item from this view; for things you created it never deletes the original.",
-  noteUnavailable: "Some of what Portava remembers could not be loaded right now. Those sections are marked unavailable — they are not empty.",
+  noteUnavailable: "Some of what Rumazi remembers could not be loaded right now. Those sections are marked unavailable — they are not empty.",
   recapsOff: "Personal Recaps and On This Day are not enabled yet.",
   recapPrivate: "This recap is private to you and is never posted anywhere — generating it publishes nothing.",
   recapRebuilt: "It is rebuilt from scratch every time you open it, so anything you have since forgotten, hidden, made sensitive, or deleted is not in it.",

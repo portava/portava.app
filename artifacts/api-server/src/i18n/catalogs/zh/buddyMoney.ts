@@ -14,7 +14,7 @@ export const buddyMoney: Translation<typeof en> = {
   tip: "小费（100% 归你的旅伴，平台不收佣金）",
   tax: "税费",
   total: "本次扣款总额",
-  commission: "Portava 佣金（服务价格的 {rate}，从服务价格中扣除，不会加到你的总额上）",
+  commission: "Rumazi 佣金（服务价格的 {rate}，从服务价格中扣除，不会加到你的总额上）",
   buddyReceives: "你的旅伴实收（扣除佣金后的服务费，加上小费（如有））",
   refundPolicy: "如果旅伴取消、服务无法提供、安全举报经核实成立，或你在服务开始前取消，将全额退款。服务开始后请联系客服。适用退款时，手续费会随付款一并退还。",
   paymentSubmitted: "付款已提交。支付服务商确认后，你的预约会标记为已付款。",

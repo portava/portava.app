@@ -20,13 +20,13 @@ export const stampName = (locale: ServerLocale, slug: string | null | undefined,
 
 /** Every stamp in an answer, wherever it stands: a definition or a set has a slug, a stamp in a passport or journey the day it was earned. */
 export function stampsForReader<T>(locale: ServerLocale, answer: T): T {
-  if (locale === SOURCE_LOCALE) return answer;
+  // For an English reader only a former name of the app in our own stamps changes (i18n/formerName.ts).
   const copy = (value: unknown): unknown => {
     if (Array.isArray(value)) return value.map(copy);
     if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) return value;
     const own = Object.fromEntries(Object.entries(value).map(([key, item]) => [key, copy(item)])) as Record<string, unknown>;
     // What two people share: the app checks `summaryLabel` against the four words it knows, so the translation has a field of its own.
-    if (typeof own.summaryLabel === "string") own.summaryText = storedText(locale, "passport", own.summaryLabel);
+    if (locale !== SOURCE_LOCALE && typeof own.summaryLabel === "string") own.summaryText = storedText(locale, "passport", own.summaryLabel);
     const { slug, name, description } = own;
     if (typeof name !== "string" || !(typeof slug === "string" || "earnedAt" in own)) return own;
     own.name = stampName(locale, slug as string | undefined, name);
@@ -58,7 +58,7 @@ const FIELDS = new Set(["label", "trustLabel", "levelLabel", "domain", "presenta
 
 /** Labels of a passport, of what two people share and of a trust summary, and its stamps. Titles, names and cities stay. */
 export function passportForReader<T>(locale: ServerLocale, answer: T): T {
-  if (locale === SOURCE_LOCALE || !answer) return answer;
+  if (locale === SOURCE_LOCALE || !answer) return stampsForReader(locale, answer);
   const own = stampsForReader(locale, inFields(inFields(answer, EXPERTISE, (kind) => placeWord(locale, kind)), FIELDS, (english) => {
     const trust = storedText(locale, "trust", english);
     if (trust !== english) return trust;

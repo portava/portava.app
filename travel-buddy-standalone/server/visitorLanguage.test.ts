@@ -39,7 +39,7 @@ before(async () => {
     const answer = String(url).endsWith("/preview") ? stamp : profile;
     return { ok: answer !== null, json: async () => answer };
   }) as unknown as typeof fetch;
-  const pages = createRequestHandler(fs.readFileSync(TEMPLATE, "utf8"), "Portava");
+  const pages = createRequestHandler(fs.readFileSync(TEMPLATE, "utf8"), "Rumazi");
   server = http.createServer((req, res) => { if (req.headers["x-behind-cors"]) res.setHeader("vary", "Origin"); pages(req, res); }); // as cors does in front of these pages in the API server
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   port = (server.address() as { port: number }).port;
@@ -97,46 +97,46 @@ describe("the language of a visitor", () => {
     }
     process.env.PORTAVA_IOS_INSTALL_URL = "https://testflight.apple.com/join/AbC123xy";
     try {
-      assert.match((await get("/", "vi")).html, /href="https:\/\/testflight\.apple\.com\/join\/AbC123xy" rel="noopener">Mở lời mời dùng Portava trong TestFlight<\/a>/);
+      assert.match((await get("/", "vi")).html, /href="https:\/\/testflight\.apple\.com\/join\/AbC123xy" rel="noopener">Mở lời mời dùng Rumazi trong TestFlight<\/a>/);
     } finally { delete process.env.PORTAVA_IOS_INSTALL_URL; }
   });
 
   it("is that of the preview a chat shows for a passport, with the right plural forms", async () => {
     const shown = async (language: string) => { const { html, vary } = await get("/u/linh", language); assert.equal(vary, "Accept-Language"); return [meta(html, "og:title"), meta(html, "og:description"), /<title>(.*)<\/title>/.exec(html)?.[1]]; };
-    assert.deepEqual(await shown("en"), ["Linh · Portava Passport", "3 trips · 11 stamps on Portava.", "Linh · Portava Passport"]);
-    assert.deepEqual(await shown("vi"), ["Linh · Hộ chiếu Portava", "3 chuyến đi · 11 con dấu trên Portava.", "Linh · Hộ chiếu Portava"]);
-    const title = "\u2068Linh\u2069 · جواز سفر \u2068Portava\u2069";
-    assert.deepEqual(await shown("ko"), ["Linh · Portava 여권", "Portava에서 여행 3번 · 스탬프 11개", "Linh · Portava 여권"]);
-    assert.deepEqual(await shown("zh"), ["Linh · Portava 护照", "Portava 上的 3 次旅行 · 11 枚印章。", "Linh · Portava 护照"]);
-    assert.deepEqual(await shown("es"), ["Linh · Pasaporte de Portava", "3 viajes · 11 sellos en Portava.", "Linh · Pasaporte de Portava"]);
-    assert.deepEqual((await shown("ja"))[1], "Portavaでの記録：旅行3件 · スタンプ11個");
-    assert.deepEqual((await shown("th"))[1], "3 ทริป · ตราประทับ 11 ดวง บน Portava");
+    assert.deepEqual(await shown("en"), ["Linh · Rumazi Passport", "3 trips · 11 stamps on Rumazi.", "Linh · Rumazi Passport"]);
+    assert.deepEqual(await shown("vi"), ["Linh · Hộ chiếu Rumazi", "3 chuyến đi · 11 con dấu trên Rumazi.", "Linh · Hộ chiếu Rumazi"]);
+    const title = "\u2068Linh\u2069 · جواز سفر \u2068Rumazi\u2069";
+    assert.deepEqual(await shown("ko"), ["Linh · Rumazi 여권", "Rumazi에서 여행 3번 · 스탬프 11개", "Linh · Rumazi 여권"]);
+    assert.deepEqual(await shown("zh"), ["Linh · Rumazi 护照", "Rumazi 上的 3 次旅行 · 11 枚印章。", "Linh · Rumazi 护照"]);
+    assert.deepEqual(await shown("es"), ["Linh · Pasaporte de Rumazi", "3 viajes · 11 sellos en Rumazi.", "Linh · Pasaporte de Rumazi"]);
+    assert.deepEqual((await shown("ja"))[1], "Rumaziでの記録：旅行3件 · スタンプ11個");
+    assert.deepEqual((await shown("th"))[1], "3 ทริป · ตราประทับ 11 ดวง บน Rumazi");
     profile = { ...card, tripCount: 0, stampCount: 1 }; // Portuguese and French write 0 like 1
-    assert.deepEqual([(await shown("pt"))[1], (await shown("fr"))[1], (await shown("es"))[1]], ["0 viagem · 1 carimbo no Portava.", "0 voyage · 1 tampon sur Portava.", "0 viajes · 1 sello en Portava."]);
+    assert.deepEqual([(await shown("pt"))[1], (await shown("fr"))[1], (await shown("es"))[1]], ["0 viagem · 1 carimbo no Rumazi.", "0 voyage · 1 tampon sur Rumazi.", "0 viajes · 1 sello en Rumazi."]);
     profile = card;
-    assert.deepEqual(await shown("ar"), [title, "\u20683 رحلات · 11 ختمًا\u2069 على \u2068Portava\u2069.", title]);
+    assert.deepEqual(await shown("ar"), [title, "\u20683 رحلات · 11 ختمًا\u2069 على \u2068Rumazi\u2069.", title]);
   });
 
   it("is that of the preview for one stamp, with and without its place", async () => {
     const description = async (language: string) => meta((await get(`/u/linh?stamp=${STAMP}`, language)).html, "og:description");
     stamp = { label: "Night Owl", city: "Da Nang" };
     assert.deepEqual([await description("en"), await description("vi")], [
-      "Linh earned the &quot;Night Owl&quot; passport stamp in Da Nang on Portava.", "Linh đã nhận được con dấu hộ chiếu “Night Owl” ở Da Nang trên Portava.",
+      "Linh earned the &quot;Night Owl&quot; passport stamp in Da Nang on Rumazi.", "Linh đã nhận được con dấu hộ chiếu “Night Owl” ở Da Nang trên Rumazi.",
     ]);
     stamp = { label: "Night Owl" };
     assert.deepEqual([await description("en"), await description("ar")], [
-      "Linh earned the &quot;Night Owl&quot; passport stamp on Portava.", "ختم «\u2068Night Owl\u2069» في جواز سفر \u2068Linh\u2069 على \u2068Portava\u2069.",
+      "Linh earned the &quot;Night Owl&quot; passport stamp on Rumazi.", "ختم «\u2068Night Owl\u2069» في جواز سفر \u2068Linh\u2069 على \u2068Rumazi\u2069.",
     ]);
   });
 
   it("leaves a private passport as silent as it is in English", async () => {
     profile = { ...card, displayName: "Secret Name", private: true };
     const { html } = await get("/u/linh", "vi");
-    assert.equal(meta(html, "og:title"), "Hộ chiếu Portava");
+    assert.equal(meta(html, "og:title"), "Hộ chiếu Rumazi");
     assert.equal(meta(html, "og:description"), "Hộ chiếu của một du khách, với các chuyến đi, con dấu và bưu thiếp.");
     assert.ok(!html.includes("Secret"));
     const arabic = (await get(`/u/linh?stamp=${STAMP}`, "ar")).html;
-    assert.equal(meta(arabic, "og:title"), "جواز سفر \u2068Portava\u2069");
+    assert.equal(meta(arabic, "og:title"), "جواز سفر \u2068Rumazi\u2069");
     assert.ok(!arabic.includes("Secret"));
     assert.match(meta(arabic, "og:image")!, /\/users\/_\/og-image\.png\?lang=ar$/);
   });
@@ -147,10 +147,10 @@ describe("the language of a visitor", () => {
       const { html } = await get(`/u/linh?stamp=${STAMP}`, language, { "x-behind-cors": "yes" });
       return [/<html lang="([\w-]+)" dir="(\w+)">/.exec(html)!.slice(1).join(" "), /class="kicker">([^<]*)</.exec(html)?.[1], /class="btn" href="[^"]*">([^<]*)</.exec(html)?.[1], meta(html, "og:image")!.split("og-image.png").pop(), meta(html, "twitter:image") === meta(html, "og:image")];
     };
-    assert.deepEqual(await page("en"), ["en ltr", "TRAVEL BUDDY · PASSPORT", "Open in Portava", `?stamp=${STAMP}`, true]);
-    assert.deepEqual(await page("vi"), ["vi ltr", "PORTAVA · HỘ CHIẾU", "Mở trong Portava", `?stamp=${STAMP}&amp;lang=vi`, true]);
-    assert.deepEqual(await page("ar"), ["ar rtl", "PORTAVA · جواز السفر", "الفتح في \u2068Portava\u2069", `?stamp=${STAMP}&amp;lang=ar`, true]);
-    assert.deepEqual(await page("zh-CN"), ["zh-Hans ltr", "PORTAVA · 护照", "在 Portava 中打开", `?stamp=${STAMP}&amp;lang=zh`, true]);
+    assert.deepEqual(await page("en"), ["en ltr", "RUMAZI · PASSPORT", "Open in Rumazi", `?stamp=${STAMP}`, true]);
+    assert.deepEqual(await page("vi"), ["vi ltr", "RUMAZI · HỘ CHIẾU", "Mở trong Rumazi", `?stamp=${STAMP}&amp;lang=vi`, true]);
+    assert.deepEqual(await page("ar"), ["ar rtl", "RUMAZI · جواز السفر", "الفتح في \u2068Rumazi\u2069", `?stamp=${STAMP}&amp;lang=ar`, true]);
+    assert.deepEqual(await page("zh-CN"), ["zh-Hans ltr", "RUMAZI · 护照", "在 Rumazi 中打开", `?stamp=${STAMP}&amp;lang=zh`, true]);
     assert.deepEqual(asked.filter((request) => request.startsWith("preview")), ["preview en", "preview vi", "preview ar", "preview zh"]);
     // What stood there before must stay: a cache would else give one site's answer to another.
     assert.equal((await get("/u/linh", "vi", { "x-behind-cors": "yes" })).vary, "Origin, Accept-Language");

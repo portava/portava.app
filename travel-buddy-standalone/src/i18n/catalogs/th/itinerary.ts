@@ -890,7 +890,7 @@ export const itinerary: Translation<typeof en> = {
   whereThinkingOfStaying: 'คุณคิดจะพักที่ไหน',
   noPlaceWithThatName: 'ไม่พบสถานที่ชื่อนั้น',
   reviewMayNotBeSaved: 'ผลการตรวจดูนี้อาจยังไม่ได้บันทึก เปิดอีกครั้งเพื่อดูว่ามีอะไรบันทึกไว้',
-  couldNotReadThisReservation: 'Portava อ่านการจองนี้ไม่ได้ ลองอีกครั้ง',
+  couldNotReadThisReservation: 'Rumazi อ่านการจองนี้ไม่ได้ ลองอีกครั้ง',
   searchAPlace: 'ค้นหาสถานที่',
   noteForThisTripOptional: 'โน้ตสำหรับทริปนี้ (ไม่บังคับ)',
   otherTravelersWithoutNames: 'นักเดินทางคนอื่น แสดงโดยไม่ระบุชื่อ เพราะข้อมูลนี้บอกบางอย่างเกี่ยวกับหนังสือเดินทางของเจ้าตัว',

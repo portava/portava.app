@@ -9,5 +9,5 @@ export const refundRequest: Translation<typeof en> = {
   wrongCharge: "금액 또는 결제 횟수가 잘못됐어요",
   other: "기타",
   addedAt: "{at} UTC에 추가됨: {said}",
-  addedByPortava: "Portava가 추가함: 이 예약은 취소됐는데 요금이 결제됐어요.",
+  addedByPortava: "Rumazi가 추가함: 이 예약은 취소됐는데 요금이 결제됐어요.",
 };

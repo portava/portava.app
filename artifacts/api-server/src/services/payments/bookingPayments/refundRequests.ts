@@ -27,7 +27,7 @@ import { readRefunds } from "./confirmedTransfers.js";
 import { outcome, refusal, stampAfter, type PaymentSliceDeps, type SliceOutcome } from "./deps.js";
 import type { BookingForPayment, BookingPaymentRecord, Read, Write } from "./model.js";
 import { CHECKOUT_LEASE_MS, endOpenAttempts, mayStillBeTaken } from "./openAttempts.js";
-import { hadTwiceMinor } from "./refundAttempts.js";
+import { hadTwiceMinor } from "./refundAttempts.js"; import { withTodaysName } from "../../../i18n/formerName.js";
 
 export const REFUND_REASONS = {
   cancelled: "The booking was cancelled",
@@ -91,9 +91,9 @@ const untouched = (r: RefundRequestRow, now: Date) => r.notes === null && now.ge
 const needsPerson = (r: RefundRequestRow, now: Date) => !isAutomatic(r) || untouched(r, now) || r.notes?.startsWith(`${AUTOMATIC},`) === true;
 
 /** In the support queue without a request of the traveller. */
-const BY_THE_SYSTEM = "Added by Portava: this booking was cancelled, and money was taken for it.";
-/** Also after the traveller has added to it. */
-const addedBySystem = (r: RefundRequestRow) => r.details?.startsWith(BY_THE_SYSTEM) === true;
+const BY_THE_SYSTEM = "Added by Rumazi: this booking was cancelled, and money was taken for it.";
+/** Also after the traveller has added to it, and in a row from before the app was called Rumazi. */
+const addedBySystem = (r: RefundRequestRow) => withTodaysName(r.details ?? "").startsWith(BY_THE_SYSTEM);
 
 const SETTLED: readonly BookingPaymentOutcome[] = ["none", "ended", "returned"];
 const settledNote = (o: BookingPaymentOutcome) => `${AUTOMATIC}: ${o === "ended" ? "the payment provider ended the payment. Nothing was taken." : "the money was returned."}`;

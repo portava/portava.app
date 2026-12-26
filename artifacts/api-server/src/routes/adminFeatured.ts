@@ -729,7 +729,7 @@ router.post("/admin/featured/reseed", asyncHandler(async (req, res) => {
 
   const posts = (portavaPosts ?? []) as any[];
   if (posts.length === 0) {
-    res.json({ seeded: 0, skipped: 0, message: "@Portava has no published posts to seed from" });
+    res.json({ seeded: 0, skipped: 0, message: "Rumazi has no published posts to seed from" });
     return;
   }
 

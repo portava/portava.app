@@ -14,7 +14,7 @@ export const buddyMoney: Translation<typeof en> = {
   tip: "Pourboire (100 % pour votre Buddy, sans commission de la plateforme)",
   tax: "Taxe",
   total: "Total débité maintenant",
-  commission: "Commission de Portava ({rate} du prix de la prestation, prélevés sur celui-ci et non ajoutés à votre total)",
+  commission: "Commission de Rumazi ({rate} du prix de la prestation, prélevés sur celui-ci et non ajoutés à votre total)",
   buddyReceives: "Votre Buddy reçoit (prestation après commission, plus le pourboire éventuel)",
   refundPolicy: "Remboursement intégral si votre Buddy annule, si la prestation est indisponible, si un signalement de sécurité est retenu ou si vous annulez avant le début de la prestation. Après le début, contactez l’assistance. Les frais sont remboursés avec le paiement lorsqu’un remboursement s’applique.",
   paymentSubmitted: "Paiement envoyé. Votre réservation sera indiquée comme payée quand le prestataire de paiement l’aura confirmé.",

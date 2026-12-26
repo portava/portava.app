@@ -20,11 +20,11 @@ export function inFields<T>(answer: T, fields: ReadonlySet<string>, read: (engli
   return copy(answer, false) as T;
 }
 
-/** The same for every successful JSON answer of the routes it is mounted on. English readers get the answer untouched. */
-export function answersInReadersLanguage(translate: (locale: ServerLocale, answer: unknown) => unknown): RequestHandler {
+/** The same for every successful JSON answer of the routes it is mounted on. English readers get the answer untouched, unless rows in it can hold a former name of the app (`english`). */
+export function answersInReadersLanguage(translate: (locale: ServerLocale, answer: unknown) => unknown, { english = false } = {}): RequestHandler {
   return (req, res, next) => {
     const locale = requestLocale(req);
-    if (locale !== SOURCE_LOCALE) {
+    if (english || locale !== SOURCE_LOCALE) {
       const json = res.json.bind(res);
       res.json = (answer: unknown) => json(res.statusCode < 400 ? translate(locale, answer) : answer);
     }

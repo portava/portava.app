@@ -277,7 +277,7 @@ router.delete("/airport/sessions/:id/crew/location", asyncHandler(async (req, re
   if (!gate) return;
   const { sc, userId, session, came } = gate;
   noteStop(userId, session.id, came.order); await writeStopNote(sc, userId, session.id, AbortSignal.timeout(NOTE_LIMIT_MS)); const stopped = await deleteOwnGrants(sc, userId, session.id); // in this order: see stoppedSince
-  if (!stopped.ok) { sendWriteFailure(res, stopped.reason, "Your location could not be un-shared. Please try again.", "Portava could not confirm that sharing stopped, so you may still be sharing. Please press Stop again."); return; }
+  if (!stopped.ok) { sendWriteFailure(res, stopped.reason, "Your location could not be un-shared. Please try again.", "Rumazi could not confirm that sharing stopped, so you may still be sharing. Please press Stop again."); return; }
   if (stopped.value > 0) await emitLayoverEvent(sc, session.id, userId, "crew_location_stopped", { count: stopped.value });
   res.json({ ok: true, stopped: stopped.value });
 }));
@@ -302,7 +302,7 @@ router.put("/airport/sessions/:id/crew/location/precise-control", asyncHandler(a
     // traveller withdrew the permission it was made under. (3996's trigger does
     // the same at the database; this does not rely on it.)
     const ended = await deleteCrewGrants(sc, crew.value.crew.id, [userId], { precision: "exact" });
-    if (!ended.ok) { sendWriteFailure(res, ended.reason, "Exact sharing is off, but your exact share could not be ended. Please stop sharing.", "Exact sharing is off, but Portava could not confirm that your exact share has ended. Please stop sharing."); return; }
+    if (!ended.ok) { sendWriteFailure(res, ended.reason, "Exact sharing is off, but your exact share could not be ended. Please stop sharing.", "Exact sharing is off, but Rumazi could not confirm that your exact share has ended. Please stop sharing."); return; }
   }
   res.json({ ok: true, preciseControl: { enabled: written.value } });
 }));
@@ -320,7 +320,7 @@ function withTimeLeft<T extends { endsAt: string }>(share: T): T & { secondsRema
  */
 const WRITE_LIMIT_MS = 20_000;
 const LATE_WRITE_SECONDS = WRITE_LIMIT_MS / 1000 + 10;
-const NOT_CONFIRMED = "Portava could not confirm this, so it may or may not have been saved. Check it before you try again.";
+const NOT_CONFIRMED = "Rumazi could not confirm this, so it may or may not have been saved. Check it before you try again.";
 
 /** `write_unconfirmed` tells the app to read again and to keep its Stop. An older app shows only the text. */
 function sendWriteFailure(res: any, reason: string, refused: string, unconfirmed = NOT_CONFIRMED): void {
@@ -344,8 +344,8 @@ const stops = new Map<string, { arrived: number; at: number }>(); const arrival 
 /** Only about this one request: an earlier share may still run when the Stop could not delete it. */
 const STOPPED = "You pressed Stop after this, so this request to share was not carried out.";
 const STOPPED_AFTER_WRITE = "You pressed Stop after this, so the share from this request was ended.";
-const STOP_UNREAD = "Portava could not check whether you pressed Stop, so your location was not shared. Please try again.";
-const STOP_UNREAD_AFTER_WRITE = "Portava could not check whether you pressed Stop, so this share was ended. Please try again.";
+const STOP_UNREAD = "Rumazi could not check whether you pressed Stop, so your location was not shared. Please try again.";
+const STOP_UNREAD_AFTER_WRITE = "Rumazi could not check whether you pressed Stop, so this share was ended. Please try again.";
 /** The note must not keep the delete waiting: after this the Stop goes on without it. */
 const NOTE_LIMIT_MS = 3_000;
 
@@ -371,7 +371,7 @@ async function stoppedSince(
  */
 function sayNotOn(res: any, state: "on" | "off" | "unknown", off: () => void): void {
   if (state === "off") off();
-  else sendError(res, "degraded_unavailable", "Portava could not check whether crew locations are switched on, so nothing was changed. Please try again.");
+  else sendError(res, "degraded_unavailable", "Rumazi could not check whether crew locations are switched on, so nothing was changed. Please try again.");
 }
 
 export default router;

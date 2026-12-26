@@ -14,7 +14,7 @@ import type { ExpoConfig } from 'expo/config';
 import appConfig, { isPersonalTeamBuild, withPersonalTeam, PERSONAL_TEAM_ENTITLEMENTS_DROPPED } from '../../../app.config.ts';
 
 const base = (): ExpoConfig => ({
-  name: 'Portava',
+  name: 'Rumazi',
   slug: 'travel-buddy',
   ios: { bundleIdentifier: 'com.passporttravelbuddy.app', associatedDomains: ['applinks:rumazi.com'] },
   plugins: ['expo-router', ['expo-location', { isIosBackgroundLocationEnabled: true }], 'expo-apple-authentication', '@sentry/react-native'],
@@ -25,7 +25,7 @@ async function runEntitlementsMod(config: ExpoConfig, modResults: Record<string,
   assert.equal(typeof mod, 'function', 'the switch registers an ios.entitlements mod');
   const out = await mod({
     ...config,
-    modRequest: { projectRoot: '/', platformProjectRoot: '/ios', projectName: 'Portava', modName: 'entitlements', platform: 'ios', introspect: true },
+    modRequest: { projectRoot: '/', platformProjectRoot: '/ios', projectName: 'Rumazi', modName: 'entitlements', platform: 'ios', introspect: true },
     modResults: { ...modResults },
   });
   return out.modResults;

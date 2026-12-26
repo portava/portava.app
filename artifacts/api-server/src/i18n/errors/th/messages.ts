@@ -13,7 +13,7 @@ export const messages: Sentences = {
   "We could not check this conversation's settings right now": "ขณะนี้เราไม่สามารถตรวจสอบการตั้งค่าของการสนทนานี้ได้",
   "A system message must name what it is": "ข้อความระบบต้องระบุว่าเป็นประเภทใด",
   "Send it as an ordinary message instead": "ส่งเป็นข้อความธรรมดาแทน",
-  "That kind of system message is written by Portava, not sent from the app": "ข้อความระบบประเภทนั้นเขียนโดย Portava ไม่ได้ส่งจากแอป",
+  "That kind of system message is written by Rumazi, not sent from the app": "ข้อความระบบประเภทนั้นเขียนโดย Rumazi ไม่ได้ส่งจากแอป",
   "An ordinary message does not carry a subtype": "ข้อความธรรมดาไม่มีประเภทย่อย",
   "This conversation is archived": "การสนทนานี้ถูกเก็บถาวรแล้ว",
   "New messages cannot be sent into it": "ส่งข้อความใหม่ในการสนทนานี้ไม่ได้",

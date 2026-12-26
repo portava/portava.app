@@ -82,7 +82,7 @@ export const map: Translation<typeof en> = {
   badge_community: "cộng đồng đã xác minh",
   badge_guide: "hướng dẫn viên đã xác minh",
   badge_gps_verified: "đã xác minh bằng GPS",
-  badge_admin: "Portava đã xác minh",
+  badge_admin: "Rumazi đã xác minh",
   precision_city: "chính xác đến thành phố",
   precision_area: "chính xác đến khu vực",
   freshness_live: "trực tiếp",

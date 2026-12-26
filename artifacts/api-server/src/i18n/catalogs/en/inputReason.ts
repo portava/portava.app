@@ -47,7 +47,7 @@ export const inputReason = {
   noAddress: "We couldn't match that address",
   createInstead: "We couldn't match that — create it instead",
   keptAsText: "Unrecognized address — kept as free text",
-  separateListing: "A separate listing from the Portava place \"{place}\"",
+  separateListing: "A separate listing from the Rumazi place \"{place}\"",
   // What does not fit. The four with "_" are codes that English readers see as they are
   cityInCountry: "{city} is in {country}, not {other}",
   endBeforeStart: "End date is before the start date",

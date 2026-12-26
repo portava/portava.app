@@ -319,7 +319,7 @@ describe("the drafts of the booking payments together", { skip: !HAVE_DB }, () =
     assert.equal(r.status, 200, JSON.stringify(r.body));
     return r.body as Json;
   };
-  for (const fee of ["with it", "by itself"] as const) it(`a second payment that was paid out is refunded at Stripe, and Portava's fee goes back ${fee}: once, and the Buddy owes what they were paid`, async () => {
+  for (const fee of ["with it", "by itself"] as const) it(`a second payment that was paid out is refunded at Stripe, and Rumazi's fee goes back ${fee}: once, and the Buddy owes what they were paid`, async () => {
     const b = await earned(`fee_${fee.length}`);
     await refunded(b, b.payment);
     const late = await again(b);

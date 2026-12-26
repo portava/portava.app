@@ -159,7 +159,7 @@ export const safety: Translation<typeof en> = {
   checkWhoCanSeeAreaTryAgain: '请先查看谁能看到你的区域，然后重试。如果你现在就需要有人帮助，请用其他方式联系对方。',
   yourExistingShareActiveWeCouldntConfirm: '你现有的共享正在进行。我们无法确认 {contactName} 是否已收到通知。请直接向对方确认。',
   yourExistingShareActiveNotifiedSeeBelow: '你现有的共享正在进行，{contactName} 已收到通知。停止时间请见下方。',
-  isntPortavaSoTheyWerentNotifiedApp: '{contactName} 没有使用 Portava，因此没有收到应用内通知。请用其他方式告诉对方你正在共享位置。',
+  isntPortavaSoTheyWerentNotifiedApp: '{contactName} 没有使用 Rumazi，因此没有收到应用内通知。请用其他方式告诉对方你正在共享位置。',
   sharingStartedButWasntNotifiedAppLink: '共享已开始，但 {contactName} 没有收到应用内通知。你之前共享给对方的链接可能已失效。请用其他方式告诉对方。',
   checkingLocationShares: '正在检查位置共享',
   couldNotCheckWhoCanSeeArea: '无法检查谁能看到你的区域。共享可能仍在进行。',
@@ -400,7 +400,7 @@ export const safety: Translation<typeof en> = {
   contactAreaVisible1Hour: '你的联系人现在可以看到你的大致区域，为时 1 小时。',
   contactNoticeNotConfirmed: '你现有的共享正在进行。我们无法确认你的联系人是否已收到通知。请直接向对方确认。',
   contactAlreadyNotified: '你现有的共享正在进行，你的联系人已收到通知。停止时间请见下方。',
-  contactNotOnPortava: '你的联系人没有使用 Portava，因此没有收到应用内通知。请用其他方式告诉对方你正在共享位置。',
+  contactNotOnPortava: '你的联系人没有使用 Rumazi，因此没有收到应用内通知。请用其他方式告诉对方你正在共享位置。',
   contactNotNotifiedShareStarted: '共享已开始，但你的联系人没有收到应用内通知。你之前共享给对方的链接可能已失效。请用其他方式告诉对方。',
   reachesNumber: '{reaches} {number}',
 };

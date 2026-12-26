@@ -208,6 +208,8 @@ export const posts: Sentences = {
   "The story could not be recovered": "스토리를 복구하지 못했어요",
   "A story in state '{storyState}' cannot be reposted": "‘{storyState}’ 상태의 스토리는 다시 게시할 수 없어요",
   "The story could not be reposted": "스토리를 다시 게시하지 못했어요",
+  "Could not check your account": "계정을 확인하지 못했어요",
+  "Your account is not active, so this story cannot be posted again": "계정이 활성 상태가 아니어서 이 스토리를 다시 게시할 수 없어요",
   "Cannot tag yourself": "자기 자신은 태그할 수 없어요",
   "Tagging is temporarily disabled": "태그 기능이 일시적으로 중지됐어요",
   "Location tags require a friend connection": "위치 태그는 친구끼리만 사용할 수 있어요",

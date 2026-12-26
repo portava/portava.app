@@ -326,7 +326,7 @@ it('without a network a tap leaves the whole live page as it is, and what became
   const before = words(screen.toJSON());
   expect(before).toContain(OLD.left);
   const offline = { state: 'unavailable', detail: 'offline' }, asked = reads.mock.calls.length;
-  reads.mockResolvedValue({ ok: false, reason: 'unreachable', message: 'We couldn\'t reach Portava.', retryable: true });
+  reads.mockResolvedValue({ ok: false, reason: 'unreachable', message: 'We couldn\'t reach Rumazi.', retryable: true });
   mockTie.mockResolvedValue(offline); mockJourney.mockResolvedValue(offline);
   await fireEvent.press(screen.getByText('Attach'));
   await quiet(); await quiet();
@@ -424,7 +424,7 @@ describe('it comes while the page is already being read', () => {
 });
 
 describe('the page cannot be loaded and shows the return time it kept', () => {
-  const offline = { ok: false, reason: 'unreachable', message: 'We couldn\'t reach Portava.', retryable: true };
+  const offline = { ok: false, reason: 'unreachable', message: 'We couldn\'t reach Rumazi.', retryable: true };
 
   it('says first that it is from before the flight was moved', async () => {
     const view = await open(); // kept on the phone here

@@ -143,10 +143,10 @@ export const media: Translation<typeof en> = {
   savedPlace: "Lugar guardado",
   savedRoute: "Ruta guardada",
   stop: "Parada",
-  aboutGeneration: "Lo que escribes se envía a Higgsfield (y a ByteDance en el caso de los videos) para crear un borrador con IA. En Portava es privado hasta que decidas compartirlo. Las escenas generadas no prueban que un lugar o una visita sean reales. Los borradores caducan a los 7 días.",
+  aboutGeneration: "Lo que escribes se envía a Higgsfield (y a ByteDance en el caso de los videos) para crear un borrador con IA. En Rumazi es privado hasta que decidas compartirlo. Las escenas generadas no prueban que un lugar o una visita sean reales. Los borradores caducan a los 7 días.",
   imageModel: "Imagen de Higgsfield",
   videoModel: "Video de Higgsfield",
-  aboutScenesManaged: "Con tu permiso, Portava envía una foto reducida o el fotograma de portada de un video a su servidor dedicado de Hugging Face para sugerir escenas de viaje generales. Los resultados no están verificados. No se identifican caras ni se deduce la ubicación precisa.",
-  aboutScenesLocal: "Con tu permiso, Portava procesa en su propio servidor una foto reducida o el fotograma de portada de un video para sugerir escenas de viaje generales sin verificar. No se identifican caras ni se deduce la ubicación precisa.",
+  aboutScenesManaged: "Con tu permiso, Rumazi envía una foto reducida o el fotograma de portada de un video a su servidor dedicado de Hugging Face para sugerir escenas de viaje generales. Los resultados no están verificados. No se identifican caras ni se deduce la ubicación precisa.",
+  aboutScenesLocal: "Con tu permiso, Rumazi procesa en su propio servidor una foto reducida o el fotograma de portada de un video para sugerir escenas de viaje generales sin verificar. No se identifican caras ni se deduce la ubicación precisa.",
   aboutDubbing: "Autorizo que una voz sintética genérica, claramente identificada como tal, lea mis subtítulos traducidos y aprobados. Esto no clona mi voz. Mi audio original no cambia. Puedo retirar el permiso y eliminar el audio generado.",
 };

@@ -232,9 +232,9 @@ describe('MapEntityActionRow', () => {
   });
 
   it.each([
-    ['en', 'Check out Museu do Azulejo on Portava!'],
-    ['vi', 'Xem Museu do Azulejo trên Portava nhé!'],
-    ['ar', 'إليك Museu do Azulejo على Portava!'], // without the invisible marks of an Arabic screen
+    ['en', 'Check out Museu do Azulejo on Rumazi!'],
+    ['vi', 'Xem Museu do Azulejo trên Rumazi nhé!'],
+    ['ar', 'إليك Museu do Azulejo على Rumazi!'], // without the invisible marks of an Arabic screen
   ] as const)('Share writes in the language of the person who shares (%s)', async (locale, text) => {
     const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
     await speaking(locale, () => render(<MapEntityActionRow entity={{ ...makePlaceEntity({ actionCapabilities: ['share'] }), detailRoute: '/place/p1' } as MapEntity} />));

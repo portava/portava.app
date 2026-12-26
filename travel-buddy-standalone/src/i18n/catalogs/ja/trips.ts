@@ -287,7 +287,7 @@ export const trips: Translation<typeof en> = {
   noMatches: '一致する人がいません',
   noCircleMembersYet: 'サークルのメンバーはまだいません',
   tryDifferentNameHandle: '別の名前またはユーザー名をお試しください。',
-  followPeoplePortavaInviteThemTrips: 'Portavaで人をフォローすると、旅行に招待できます。',
+  followPeoplePortavaInviteThemTrips: 'Rumaziで人をフォローすると、旅行に招待できます。',
   limitReached: '上限に達しました',
   accepted: '{useCount} / {maxUses}人が承諾',
   revokeInviteLink: '招待リンクを取り消す',

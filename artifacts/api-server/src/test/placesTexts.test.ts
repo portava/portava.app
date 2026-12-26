@@ -505,7 +505,7 @@ describe("a contribution to the map", () => {
   });
 });
 
-describe("a memory that Portava suggests", () => {
+describe("a memory that Rumazi suggests", () => {
   it("has its title and its reason in the reader's language, but the name of a place as somebody gave it", async () => {
     const suggestion = (n: number, source_type: string, title: string, suggestion_reason: string) => ({ id: id(40 + n), user_id: LINH, status: "suggested", source_type, title, suggestion_reason });
     const tables = {

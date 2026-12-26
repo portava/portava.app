@@ -156,7 +156,7 @@ export const circle: Translation<typeof en> = {
   noOneTrustedCircleYetInviteFriend: 'Votre Cercle de confiance est encore vide. Invitez un ami : il le rejoint quand il accepte.',
   removeFromYourCircle: 'Retirer {primaryIdentityText} de votre Cercle',
   inviteAFriend: 'Inviter un ami',
-  everyFriendHaveAlreadyCircleHaveNo: 'Tous vos amis sont déjà dans votre Cercle, ou vous n’avez pas encore d’amis sur Portava.',
+  everyFriendHaveAlreadyCircleHaveNo: 'Tous vos amis sont déjà dans votre Cercle, ou vous n’avez pas encore d’amis sur Rumazi.',
   invited: 'Invitation envoyée',
   inviteToYourCircle: 'Inviter {primaryIdentityText} dans votre Cercle',
   circlesYouBelongTo: 'Cercles dont vous êtes membre',

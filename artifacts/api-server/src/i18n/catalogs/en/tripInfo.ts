@@ -4,7 +4,7 @@ export const tripInfo = {
   allRouted: "Travel times are routed estimates for the departure time. A schedule shown as workable can still be disrupted.",
   someRouted: "Some travel times are routed estimates; the rest are straight-line lower bounds, not measured routes. A schedule shown as workable may still not be.",
   emergencyNumbers: "Confirm emergency numbers locally on arrival — they vary by region and can change.",
-  entryRules: "Entry and visa rules change without notice. Portava shows curated data with a last-verified date — always confirm with the official government source before you travel.",
+  entryRules: "Entry and visa rules change without notice. Rumazi shows curated data with a last-verified date — always confirm with the official government source before you travel.",
   addLanding: "Add flight reservations with a landing time to populate the arrival board.",
   reviewDraft: "Review and confirm to create this trip.",
   // Titles that stand in the place of a plan the reader may not see, or that could not be checked

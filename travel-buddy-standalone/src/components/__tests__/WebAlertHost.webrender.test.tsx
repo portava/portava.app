@@ -68,7 +68,7 @@ it('shows the title, the message and every button with its own words, and does w
 });
 
 it('lets each paragraph run its own way, because the question about the language comes in two languages', async () => {
-  await ask('Change to العربية?', 'Portava restarts.\n\nسيُعاد تشغيل Portava.');
+  await ask('Change to العربية?', 'Rumazi restarts.\n\nسيُعاد تشغيل Rumazi.');
   const message = document.getElementById(dialog()!.getAttribute('aria-describedby')!)!;
   expect(getComputedStyle(message).getPropertyValue('unicode-bidi')).toBe('plaintext');
   await press('OK');

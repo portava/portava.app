@@ -382,7 +382,7 @@ describe("the answers about a layover", () => {
       routedEnvelope: { excluded: [{ key: "x", band: "UNCERTIFIED", reason: "not measured this time — only the nearest candidates are routed per look" }] },
       explanation: { reasons: ["The fastest way back cannot be interrupted once you are aboard."], unknowns: ["timing evidence unavailable"], disclaimer: "This is guidance based on your timings, not a guarantee. Verify visa rules, airline re-check-in policy and local conditions before leaving the airport." },
       preview: { disclosure: "This is a temporary check from your current location. Saved experiences still start at the airport; this preview does not start or update a plan." },
-      safeReturn: { notification: { requiredAction: "leave_now", label: "Head back to the airport now." } }, disruption: { status: "unknown", reason: "ledger_unreadable", message: "Portava could not read this flight's disruption history just now, so it cannot say whether a delay or cancellation was reported." },
+      safeReturn: { notification: { requiredAction: "leave_now", label: "Head back to the airport now." } }, disruption: { status: "unknown", reason: "ledger_unreadable", message: "Rumazi could not read this flight's disruption history just now, so it cannot say whether a delay or cancellation was reported." },
       replanAction: { kind: "recheck_current_facts", label: "Recheck plan with saved details", description: "Refresh recommendations using your saved flight details and current verified conditions. Report changed flight details before rechecking." },
       replan: { opportunity: { reasonCodes: [], why: ["the return state changed", "usable time moved by -45 min", "new reason code(s): DATA_STALE"] }, notify: { reason: "the required return action eased: leave_now -> start_heading_back" } },
     };
@@ -482,7 +482,7 @@ describe("the layover assistant", () => {
 
   it("asks the model in English word for word as before, and otherwise for the reader's language", async () => {
     const { messages, answer } = await converse("en", "Ramen Bar is a cozy choice.", [{ planRef: "rec:own", why: "Airport Dining is a varied option." }]);
-    assert.equal(createHash("sha256").update(JSON.stringify(messages)).digest("hex"), "317b598379ef021083a37a59f15e7455241c982dcdf2a1674c29d3c9c70d9d5d");
+    assert.equal(createHash("sha256").update(JSON.stringify(messages)).digest("hex"), "b7cef94f4241b2cdd34ce20d033f95476beb8e4a0e0f14b75ab35a6f6248e50d");
     assert.match(answer.answer, /Ramen Bar is a cozy choice\. Comparing your options: Airport Dining — inside the airport; fits your certified window\. Airport Dining is a varied option\.$/);
     for (const [locale, language, title] of [["vi", "Vietnamese", "Ăn uống ở sân bay"], ["ar", "Modern Standard Arabic", "الطعام في المطار"], ["ko", "Korean", "공항에서 식사"], ["zh", "Simplified Chinese", "机场餐饮"],
       ...([["es", "neutral Spanish"], ["pt", "Brazilian Portuguese"], ["fr", "French"], ["ja", "Japanese"], ["th", "Thai"]] as const).map(([locale, language]) => [locale, language, layoverIdeaText(locale, "title", "Airport Dining")] as const)] as const) {

@@ -159,7 +159,7 @@ export const safety: Translation<typeof en> = {
   checkWhoCanSeeAreaTryAgain: 'Comprueba quién puede ver tu zona e inténtalo de nuevo. Si necesitas a alguien ahora, contacta con esa persona de otra forma.',
   yourExistingShareActiveWeCouldntConfirm: 'Ya estás compartiendo tu ubicación y sigue activa. No pudimos confirmar si {contactName} recibió el aviso. Pregúntaselo directamente.',
   yourExistingShareActiveNotifiedSeeBelow: 'Ya estás compartiendo tu ubicación y sigue activa. {contactName} recibió el aviso. Más abajo puedes ver cuándo termina.',
-  isntPortavaSoTheyWerentNotifiedApp: '{contactName} no está en Portava, así que no recibió ningún aviso en la app. Avísale de otra forma de que estás compartiendo tu ubicación.',
+  isntPortavaSoTheyWerentNotifiedApp: '{contactName} no está en Rumazi, así que no recibió ningún aviso en la app. Avísale de otra forma de que estás compartiendo tu ubicación.',
   sharingStartedButWasntNotifiedAppLink: 'Empezaste a compartir tu ubicación, pero {contactName} no recibió el aviso en la app. Un enlace que le enviaste antes puede haber dejado de funcionar. Avísale de otra forma.',
   checkingLocationShares: 'Comprobando con quién compartes tu ubicación',
   couldNotCheckWhoCanSeeArea: 'No se pudo comprobar quién puede ver tu zona. Es posible que sigas compartiéndola.',
@@ -400,7 +400,7 @@ export const safety: Translation<typeof en> = {
   contactAreaVisible1Hour: 'Tu contacto puede ver tu zona aproximada durante 1 hora.',
   contactNoticeNotConfirmed: 'Ya estás compartiendo tu ubicación y sigue activa. No pudimos confirmar si tu contacto recibió el aviso. Pregúntaselo directamente.',
   contactAlreadyNotified: 'Ya estás compartiendo tu ubicación y sigue activa. Tu contacto recibió el aviso. Más abajo puedes ver cuándo termina.',
-  contactNotOnPortava: 'Tu contacto no está en Portava, así que no recibió ningún aviso en la app. Avísale de otra forma de que estás compartiendo tu ubicación.',
+  contactNotOnPortava: 'Tu contacto no está en Rumazi, así que no recibió ningún aviso en la app. Avísale de otra forma de que estás compartiendo tu ubicación.',
   contactNotNotifiedShareStarted: 'Empezaste a compartir tu ubicación, pero tu contacto no recibió el aviso en la app. Un enlace que le enviaste antes puede haber dejado de funcionar. Avísale de otra forma.',
   reachesNumber: '{reaches} {number}',
 };

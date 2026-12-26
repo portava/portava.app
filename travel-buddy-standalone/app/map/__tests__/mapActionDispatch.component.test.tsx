@@ -538,9 +538,9 @@ describe('FullScreenMapScreen — §25 save', () => {
 
 describe('FullScreenMapScreen — §25 share', () => {
   it.each([
-    ['en', 'Check out Rooftop set on Portava!'],
-    ['vi', 'Xem Rooftop set trên Portava nhé!'],
-    ['ar', 'إليك Rooftop set على Portava!'], // without the invisible marks of an Arabic screen
+    ['en', 'Check out Rooftop set on Rumazi!'],
+    ['vi', 'Xem Rooftop set trên Rumazi nhé!'],
+    ['ar', 'إليك Rooftop set على Rumazi!'], // without the invisible marks of an Arabic screen
   ] as const)('opens the platform share sheet with the object title and canonical link (%s)', async (locale, text) => {
     const onAction = await selectAndGetAction('event:e1');
 
@@ -562,7 +562,7 @@ describe('FullScreenMapScreen — §25 share', () => {
     const [, page, ...rest] = new URL(address).pathname.split('/');
     expect(serverPages()).toContain(page);
     expect(rest).toEqual([id]);
-    expect(text).toBe(`Check out ${pin.title} on Portava!${pin.kind === 'meeting_point' ? '\nOnly people on this trip can open it.' : ''}`);
+    expect(text).toBe(`Check out ${pin.title} on Rumazi!${pin.kind === 'meeting_point' ? '\nOnly people on this trip can open it.' : ''}`);
   });
 });
 

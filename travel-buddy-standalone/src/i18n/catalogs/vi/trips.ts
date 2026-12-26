@@ -287,7 +287,7 @@ export const trips: Translation<typeof en> = {
   noMatches: 'Không có kết quả phù hợp',
   noCircleMembersYet: 'Vòng kết nối chưa có thành viên nào',
   tryDifferentNameHandle: 'Hãy thử tên hoặc tên người dùng khác.',
-  followPeoplePortavaInviteThemTrips: 'Theo dõi mọi người trên Portava để mời họ vào chuyến đi của bạn.',
+  followPeoplePortavaInviteThemTrips: 'Theo dõi mọi người trên Rumazi để mời họ vào chuyến đi của bạn.',
   limitReached: 'Đã đạt giới hạn',
   accepted: '{useCount}/{maxUses} lượt chấp nhận',
   revokeInviteLink: 'Thu hồi liên kết mời',

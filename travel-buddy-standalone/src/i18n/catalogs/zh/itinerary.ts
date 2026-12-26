@@ -890,7 +890,7 @@ export const itinerary: Translation<typeof en> = {
   whereThinkingOfStaying: '你打算住在哪里？',
   noPlaceWithThatName: '没有找到这个名称的地点。',
   reviewMayNotBeSaved: '这次审阅可能没有保存。请重新打开，查看已保存的内容。',
-  couldNotReadThisReservation: 'Portava 无法读取这项预订。请重试。',
+  couldNotReadThisReservation: 'Rumazi 无法读取这项预订。请重试。',
   searchAPlace: '搜索地点',
   noteForThisTripOptional: '给这次旅行的备注（选填）',
   otherTravelersWithoutNames: '其他旅行者。这里不显示姓名，因为这些内容会透露其护照信息。',

@@ -43,14 +43,14 @@ export const dataExport = {
   appeals: "Your appeals",
   // What is left out of a section, and why
   withoutPushToken: "the push token can send notifications to your phone, and the safety-flag count is a moderation counter",
-  withoutStaff: "who on the Portava team reviewed or changed it is not your data to take",
+  withoutStaff: "who on the Rumazi team reviewed or changed it is not your data to take",
   withoutVerifier: "who verified it, and how many times other people reported it, is not your data to take",
-  withoutNotes: "the moderator's notes and triage severity are left out, and who on the Portava team reviewed or changed it is not your data to take",
+  withoutNotes: "the moderator's notes and triage severity are left out, and who on the Rumazi team reviewed or changed it is not your data to take",
   // What the file does not hold
   noMessages: "Messages. Your conversations are not in this file yet, and neither are the chats of your Rent-a-Buddy bookings; ask for them through the privacy contact in the privacy policy.",
   noFiles: "Photo and video files. Posts, stories, highlights and postcards list their media by link; the files themselves are not inside this download.",
   noCompass: "What Compass has learned about you. Download that from Compass memory in the app; it is a separate export.",
   noOtherRecords: "Location history, safety check-ins, Rent-a-Buddy bookings and payments, Trail requests, offers and fares, Roam plans and applications, trip invites, your notifications, and any other record not listed in `sections`. Ask for them through the privacy contact in the privacy policy.",
   noReceipts: "Technical receipts that stop a story from being shared twice. They hold an upload's name, a fingerprint of the request and the story's id, and are deleted with your account.",
-  noOthersData: "Other people's data, staff notes, and who on the Portava team handled a report or appeal.",
+  noOthersData: "Other people's data, staff notes, and who on the Rumazi team handled a report or appeal.",
 } as const;

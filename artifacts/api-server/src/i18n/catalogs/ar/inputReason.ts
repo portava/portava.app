@@ -45,7 +45,7 @@ export const inputReason: Translation<typeof en> = {
   noAddress: "تعذّرت مطابقة هذا العنوان",
   createInstead: "تعذّرت المطابقة — يمكن إنشاؤه بدلًا من ذلك",
   keptAsText: "عنوان غير معروف — سيبقى نصًا كما كُتب",
-  separateListing: "إدراج منفصل عن المكان «{place}» في Portava",
+  separateListing: "إدراج منفصل عن المكان «{place}» في Rumazi",
   cityInCountry: "{city} في {country}، وليست في {other}",
   endBeforeStart: "تاريخ الانتهاء يسبق تاريخ البدء",
   overlapsTrip: "تتداخل هذه التواريخ مع «{trip}»",

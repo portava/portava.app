@@ -94,7 +94,7 @@ export const input: Translation<typeof en> = {
   microphoneSpeechPermissionsRequired: 'ต้องได้รับสิทธิ์ไมโครโฟนและการรู้จำเสียงพูด',
   onDeviceSpeechUnavailableLanguage: 'ภาษานี้ใช้การรู้จำเสียงพูดในอุปกรณ์ไม่ได้',
   speechInputCouldNotFinishTryAgain: 'การพิมพ์ด้วยเสียงไม่เสร็จสมบูรณ์ ลองอีกครั้ง',
-  locationAccessOffPortava: 'ปิดการเข้าถึงตำแหน่งสำหรับ Portava อยู่',
+  locationAccessOffPortava: 'ปิดการเข้าถึงตำแหน่งสำหรับ Rumazi อยู่',
   couldntWorkOutWhereTryAgainShare: 'ระบุไม่ได้ว่าคุณอยู่ที่ไหน ลองอีกครั้ง หรือแชร์จุดนัดพบแทน',
   couldntReadLocationTryAgain: 'อ่านตำแหน่งของคุณไม่ได้ ลองอีกครั้ง',
   findingPlacesToMeet: 'กำลังหาที่นัดเจอ…',

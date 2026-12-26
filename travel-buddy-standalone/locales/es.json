@@ -1,18 +1,18 @@
 {
   "ios": {
-    "NSCalendarsUsageDescription": "Portava añade a tu calendario las quedadas confirmadas para que no te pierdas ningún plan.",
-    "NSCalendarsFullAccessUsageDescription": "Portava añade a tu calendario las quedadas confirmadas para que no te pierdas ningún plan.",
-    "NSRemindersUsageDescription": "Permite que Portava acceda a tus recordatorios.",
-    "NSRemindersFullAccessUsageDescription": "Permite que Portava acceda a tus recordatorios.",
-    "NSLocationWhenInUseUsageDescription": "Portava usa tu ubicación para mostrar lugares cercanos y publicar automáticamente tus publicaciones cuando te vas de un lugar.",
-    "NSLocationAlwaysAndWhenInUseUsageDescription": "Portava usa tu ubicación en segundo plano para seguir el avance de la ruta, activar los check-ins y publicar automáticamente tu publicación cuando te vas de un lugar.",
-    "NSLocationAlwaysUsageDescription": "Portava usa tu ubicación en segundo plano para seguir el avance de la ruta, activar los check-ins y publicar automáticamente tu publicación cuando te vas de un lugar.",
-    "NSCameraUsageDescription": "Portava usa la cámara para las videollamadas y para que puedas añadir fotos a tus publicaciones y a tu Pasaporte.",
-    "NSPhotoLibraryUsageDescription": "Portava accede a tu fototeca para que puedas subir fotos de tus viajes y de tu perfil.",
-    "NSPhotoLibraryAddUsageDescription": "Portava añade una foto o un video a tu fototeca cuando eliges guardarlo ahí.",
-    "NSMicrophoneUsageDescription": "Portava usa el micrófono para las llamadas de voz y las videollamadas, para las publicaciones con video y para el dictado en el dispositivo mientras mantienes pulsado el botón del micrófono.",
-    "NSSpeechRecognitionUsageDescription": "Portava convierte tu voz en texto en este dispositivo mientras mantienes pulsado el botón del micrófono. El audio no se envía a ningún servidor ni se guarda.",
-    "NSMotionUsageDescription": "Portava lee datos de movimiento aproximados en este dispositivo para saber cuánta gente hay en un lugar. Las lecturas se agrupan por niveles en tu teléfono, y los datos de movimiento originales nunca salen de él.",
-    "NSBluetoothAlwaysUsageDescription": "Cuando activas las señales de proximidad, Portava usa Bluetooth para encontrar, mientras esta pantalla está abierta, a las personas de tu viaje que también las han activado. Solo se intercambian códigos temporales."
+    "NSCalendarsUsageDescription": "Rumazi añade a tu calendario las quedadas confirmadas para que no te pierdas ningún plan.",
+    "NSCalendarsFullAccessUsageDescription": "Rumazi añade a tu calendario las quedadas confirmadas para que no te pierdas ningún plan.",
+    "NSRemindersUsageDescription": "Permite que Rumazi acceda a tus recordatorios.",
+    "NSRemindersFullAccessUsageDescription": "Permite que Rumazi acceda a tus recordatorios.",
+    "NSLocationWhenInUseUsageDescription": "Rumazi usa tu ubicación para mostrar lugares cercanos y publicar automáticamente tus publicaciones cuando te vas de un lugar.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "Rumazi usa tu ubicación en segundo plano para seguir el avance de la ruta, activar los check-ins y publicar automáticamente tu publicación cuando te vas de un lugar.",
+    "NSLocationAlwaysUsageDescription": "Rumazi usa tu ubicación en segundo plano para seguir el avance de la ruta, activar los check-ins y publicar automáticamente tu publicación cuando te vas de un lugar.",
+    "NSCameraUsageDescription": "Rumazi usa la cámara para las videollamadas y para que puedas añadir fotos a tus publicaciones y a tu Pasaporte.",
+    "NSPhotoLibraryUsageDescription": "Rumazi accede a tu fototeca para que puedas subir fotos de tus viajes y de tu perfil.",
+    "NSPhotoLibraryAddUsageDescription": "Rumazi añade una foto o un video a tu fototeca cuando eliges guardarlo ahí.",
+    "NSMicrophoneUsageDescription": "Rumazi usa el micrófono para las llamadas de voz y las videollamadas, para las publicaciones con video y para el dictado en el dispositivo mientras mantienes pulsado el botón del micrófono.",
+    "NSSpeechRecognitionUsageDescription": "Rumazi convierte tu voz en texto en este dispositivo mientras mantienes pulsado el botón del micrófono. El audio no se envía a ningún servidor ni se guarda.",
+    "NSMotionUsageDescription": "Rumazi lee datos de movimiento aproximados en este dispositivo para saber cuánta gente hay en un lugar. Las lecturas se agrupan por niveles en tu teléfono, y los datos de movimiento originales nunca salen de él.",
+    "NSBluetoothAlwaysUsageDescription": "Cuando activas las señales de proximidad, Rumazi usa Bluetooth para encontrar, mientras esta pantalla está abierta, a las personas de tu viaje que también las han activado. Solo se intercambian códigos temporales."
   }
 }

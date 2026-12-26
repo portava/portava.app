@@ -143,10 +143,10 @@ export const media: Translation<typeof en> = {
   savedPlace: "저장한 장소",
   savedRoute: "저장한 경로",
   stop: "들를 곳",
-  aboutGeneration: "입력한 프롬프트는 AI 초안을 만들기 위해 Higgsfield(동영상은 ByteDance에도)로 전송돼요. 초안은 직접 공유하기로 선택하기 전까지 Portava에서 비공개예요. 만들어진 장면은 실제 장소나 방문의 증거가 아니에요. 초안은 7일 후 만료돼요.",
+  aboutGeneration: "입력한 프롬프트는 AI 초안을 만들기 위해 Higgsfield(동영상은 ByteDance에도)로 전송돼요. 초안은 직접 공유하기로 선택하기 전까지 Rumazi에서 비공개예요. 만들어진 장면은 실제 장소나 방문의 증거가 아니에요. 초안은 7일 후 만료돼요.",
   imageModel: "Higgsfield 이미지",
   videoModel: "Higgsfield 동영상",
-  aboutScenesManaged: "회원님이 허락하면 Portava는 일반적인 여행 장면을 제안하기 위해 크기를 줄인 사진이나 동영상 표지 이미지를 Portava 전용 Hugging Face 엔드포인트로 보내요. 결과는 확인되지 않은 것이에요. 얼굴 식별이나 정확한 위치 추론은 하지 않아요.",
-  aboutScenesLocal: "회원님이 허락하면 Portava는 확인되지 않은 일반적인 여행 장면을 제안하기 위해 크기를 줄인 사진이나 동영상 표지 이미지를 자체 처리 서버에서 처리해요. 얼굴 식별이나 정확한 위치 추론은 하지 않아요.",
+  aboutScenesManaged: "회원님이 허락하면 Rumazi는 일반적인 여행 장면을 제안하기 위해 크기를 줄인 사진이나 동영상 표지 이미지를 Rumazi 전용 Hugging Face 엔드포인트로 보내요. 결과는 확인되지 않은 것이에요. 얼굴 식별이나 정확한 위치 추론은 하지 않아요.",
+  aboutScenesLocal: "회원님이 허락하면 Rumazi는 확인되지 않은 일반적인 여행 장면을 제안하기 위해 크기를 줄인 사진이나 동영상 표지 이미지를 자체 처리 서버에서 처리해요. 얼굴 식별이나 정확한 위치 추론은 하지 않아요.",
   aboutDubbing: "명확하게 표시된 기본 합성 음성이 내가 승인한 번역 자막을 읽는 것을 허용합니다. 내 목소리를 복제하지 않습니다. 내 원본 오디오는 바뀌지 않습니다. 나는 허용을 철회하고 생성된 오디오를 제거할 수 있습니다.",
 };

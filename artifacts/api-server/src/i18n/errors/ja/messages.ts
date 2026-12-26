@@ -13,7 +13,7 @@ export const messages: Sentences = {
   "We could not check this conversation's settings right now": "現在、この会話の設定を確認できません",
   "A system message must name what it is": "システムメッセージには種類の指定が必要です",
   "Send it as an ordinary message instead": "通常のメッセージとして送信してください",
-  "That kind of system message is written by Portava, not sent from the app": "この種類のシステムメッセージはPortavaが作成するもので、アプリからは送信できません",
+  "That kind of system message is written by Rumazi, not sent from the app": "この種類のシステムメッセージはRumaziが作成するもので、アプリからは送信できません",
   "An ordinary message does not carry a subtype": "通常のメッセージにサブタイプは指定できません",
   "This conversation is archived": "この会話はアーカイブされています",
   "New messages cannot be sent into it": "新しいメッセージは送信できません",

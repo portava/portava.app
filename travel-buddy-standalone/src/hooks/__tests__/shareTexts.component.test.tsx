@@ -39,9 +39,9 @@ afterAll(() => { jest.restoreAllMocks(); });
 const stamp = (over: Partial<PassportStampNew>) => ({ id: 's1', visibility: 'public', isRevoked: false, titleOverride: null, definition: { name: 'Night Owl' }, city: 'Da Nang', country: 'Vietnam', ...over }) as PassportStampNew;
 
 it.each([
-  ['en', "@linh's Portava Passport", ["Check out @linh's Portava Passport! ✈️", '', 'Open in app: travelbuddy://passport/@linh', `View online: ${canonicalUrl('/u/linh')}`]],
-  ['vi', 'Hộ chiếu Portava của @linh', ['Xem Hộ chiếu Portava của @linh nhé! ✈️', '', 'Mở trong ứng dụng: travelbuddy://passport/@linh', `Xem trên web: ${canonicalUrl('/u/linh')}`]],
-  ['ar', 'جواز سفر Portava الخاص بـ @linh', ['إليك جواز سفر Portava الخاص بـ @linh! ✈️', '', 'للفتح في التطبيق: travelbuddy://passport/@linh', `للعرض على الويب: ${canonicalUrl('/u/linh')}`]],
+  ['en', "@linh's Rumazi Passport", ["Check out @linh's Rumazi Passport! ✈️", '', 'Open in app: travelbuddy://passport/@linh', `View online: ${canonicalUrl('/u/linh')}`]],
+  ['vi', 'Hộ chiếu Rumazi của @linh', ['Xem Hộ chiếu Rumazi của @linh nhé! ✈️', '', 'Mở trong ứng dụng: travelbuddy://passport/@linh', `Xem trên web: ${canonicalUrl('/u/linh')}`]],
+  ['ar', 'جواز سفر Rumazi الخاص بـ @linh', ['إليك جواز سفر Rumazi الخاص بـ @linh! ✈️', '', 'للفتح في التطبيق: travelbuddy://passport/@linh', `للعرض على الويب: ${canonicalUrl('/u/linh')}`]],
 ] as const)('a passport (%s)', async (locale, title, lines) => {
   const { result } = await renderHook(() => usePassportShare('linh'));
   await speaking(locale, () => act(() => result.current.share()));
@@ -71,9 +71,9 @@ it.each([
 });
 
 it.each([
-  ['en', 'Safety number with Marta (Portava):\n1234567890\n1234567890\n1234567890'],
-  ['vi', 'Mã an toàn với Marta (Portava):\n1234567890\n1234567890\n1234567890'],
-  ['ar', 'رقم الأمان مع Marta (Portava):\n1234567890\n1234567890\n1234567890'], // two people compare it: not one invisible mark in it
+  ['en', 'Safety number with Marta (Rumazi):\n1234567890\n1234567890\n1234567890'],
+  ['vi', 'Mã an toàn với Marta (Rumazi):\n1234567890\n1234567890\n1234567890'],
+  ['ar', 'رقم الأمان مع Marta (Rumazi):\n1234567890\n1234567890\n1234567890'], // two people compare it: not one invisible mark in it
 ] as const)('a safety number (%s)', async (locale, message) => {
   await render(<SafetyNumberScreen peerName="Marta" threadId="t1" onDismiss={() => {}} />);
   const button = await screen.findByLabelText('Share safety number');
@@ -81,7 +81,7 @@ it.each([
   expect(sent()).toEqual([[{ message }]]);
 });
 
-it.each([['en', 'Your Portava data'], ['vi', 'Dữ liệu Portava của bạn'], ['ar', 'بياناتك على Portava']] as const)('the title over the file with one\'s own data (%s)', async (locale, dialogTitle) => {
+it.each([['en', 'Your Rumazi data'], ['vi', 'Dữ liệu Rumazi của bạn'], ['ar', 'بياناتك على Rumazi']] as const)('the title over the file with one\'s own data (%s)', async (locale, dialogTitle) => {
   const base = process.env.EXPO_PUBLIC_API_BASE_URL;
   const realFetch = globalThis.fetch;
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';

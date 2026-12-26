@@ -306,7 +306,7 @@ const STATUS_SAYS: Record<string, string> = {
 /** Words that only an English sentence has. Names, codes and the few words the translations keep are taken out first. */
 const ENGLISH = /\b(?:the|your|you|and|are|was|for|with|this|that|have|not|booking|payment|refund|meetup|traveler|safety|please)\b/i;
 const inLanguage = (language: "vi" | "ar", text: string) => {
-  const rest = text.replace(/Rent a Buddy|Portava|City \w+|Hanoi/g, "");
+  const rest = text.replace(/Rent a Buddy|Rumazi|City \w+|Hanoi/g, "");
   assert.doesNotMatch(rest, language === "ar" ? /[A-Za-z]/ : ENGLISH, `${language}: ${text}`);
 };
 
@@ -407,10 +407,10 @@ describe("a booking that is paid in the app", () => {
     const { router } = await shop();
     const { vi: quoted, ar: arabic, en: english } = await inEachLanguage(router, buddyWorld(), { path: `${PAY}/quote?tipMinor=500` });
     assert.deepEqual(english.quote.lines.map((line: Row) => line.label), [
-      "Service price", "Tip (100% to your Buddy, no platform commission)", "Tax", "Total charged now", "Portava commission (10% of the service price, paid from it — not added to your total)", "Your Buddy receives (service after commission, plus any tip)",
+      "Service price", "Tip (100% to your Buddy, no platform commission)", "Tax", "Total charged now", "Rumazi commission (10% of the service price, paid from it — not added to your total)", "Your Buddy receives (service after commission, plus any tip)",
     ]);
     assert.equal(english.quote.refundPolicy, en.buddyMoney.refundPolicy);
-    assert.equal(quoted.quote.lines[4].label, "Hoa hồng của Portava (10% giá dịch vụ, trích từ giá đó — không cộng thêm vào tổng của bạn)");
+    assert.equal(quoted.quote.lines[4].label, "Hoa hồng của Rumazi (10% giá dịch vụ, trích từ giá đó — không cộng thêm vào tổng của bạn)");
     for (const text of [...arabic.quote.lines.map((line: Row) => line.label), arabic.quote.refundPolicy]) inLanguage("ar", text);
     assert.deepEqual(quoted.quote.lines.map(({ label: _label, ...line }: Row) => line), english.quote.lines.map(({ label: _label, ...line }: Row) => line), "the amounts are the same");
 
@@ -449,7 +449,7 @@ describe("a booking that is paid in the app", () => {
     assert.equal(read.vi.request.details, "Lý do: Bạn đồng hành không đến\nI waited an hour.\nReason: Something else\n\nBổ sung lúc 2026-08-10 12:00 UTC: Lý do: Số tiền hoặc số lần thanh toán không đúng\nPaid twice");
     assert.match(read.ar.request.details, /^السبب: \u2068لم يحضر الرفيق\u2069\nI waited an hour\.\nReason: Something else\n\nأُضيف في/);
     for (const reason of Object.values(REFUND_REASONS)) assert.notEqual(refundDetailsForReader("vi", `Reason: ${reason}`), `Reason: ${reason}`, `a new reason needs its translation: ${reason}`);
-    assert.equal(refundDetailsForReader("vi", "Added by Portava: this booking was cancelled, and money was taken for it."), tr("vi", "refundRequest.addedByPortava"));
+    assert.equal(refundDetailsForReader("vi", "Added by Rumazi: this booking was cancelled, and money was taken for it."), tr("vi", "refundRequest.addedByPortava"));
     // Written into the same queue by hand, in the report form.
     assert.equal(refundDetailsForReader("vi", "Reason: my own words"), "Reason: my own words");
   });
@@ -477,10 +477,10 @@ const MINE = ["buddy", "buddyCategory", "buddyMoney", "chat", "chatTitle", "conv
 
 describe("the texts of chats and of Rent a Buddy", () => {
   it("have no English word left in them", () => {
-    const kept = /Portava|Telegraph|GIF|UTC|escort|video|album|hashtag|beta|tip\b/gi;
+    const kept = /Rumazi|Telegraph|GIF|UTC|escort|video|album|hashtag|beta|tip\b/gi;
     for (const [language, catalog] of [["vi", vi], ["ar", ar]] as [string, unknown][]) for (const namespace of MINE) for (const [key, entry] of Object.entries((catalog as Catalog)[namespace]!)) {
       for (const text of typeof entry === "string" ? [entry] : Object.values(entry as PluralEntry)) {
-        const rest = text.replace(/\{\w+\}/g, "").replace(language === "ar" ? /Portava|GIF|UTC/g : kept, "");
+        const rest = text.replace(/\{\w+\}/g, "").replace(language === "ar" ? /Rumazi|GIF|UTC/g : kept, "");
         assert.doesNotMatch(rest, language === "ar" ? /[A-Za-z]/ : new RegExp(ENGLISH.source, "i"), `${language} ${namespace}.${key}: ${text}`);
       }
     }

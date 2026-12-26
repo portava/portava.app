@@ -1,18 +1,18 @@
 {
   "ios": {
-    "NSCalendarsUsageDescription": "Portava는 확정된 모임을 캘린더에 추가해 계획을 놓치지 않도록 해요.",
-    "NSCalendarsFullAccessUsageDescription": "Portava는 확정된 모임을 캘린더에 추가해 계획을 놓치지 않도록 해요.",
-    "NSRemindersUsageDescription": "Portava가 미리 알림에 접근하도록 허용해 주세요.",
-    "NSRemindersFullAccessUsageDescription": "Portava가 미리 알림에 접근하도록 허용해 주세요.",
-    "NSLocationWhenInUseUsageDescription": "Portava는 내 위치를 사용해 주변 장소를 보여 주고, 장소를 떠난 뒤 게시물을 자동으로 올려요.",
-    "NSLocationAlwaysAndWhenInUseUsageDescription": "Portava는 백그라운드에서도 내 위치를 사용해 경로 진행 상황을 추적하고, 체크인을 실행하고, 장소를 떠난 뒤 게시물을 자동으로 올려요.",
-    "NSLocationAlwaysUsageDescription": "Portava는 백그라운드에서도 내 위치를 사용해 경로 진행 상황을 추적하고, 체크인을 실행하고, 장소를 떠난 뒤 게시물을 자동으로 올려요.",
-    "NSCameraUsageDescription": "Portava는 영상 통화를 하고 게시물과 여권에 사진을 추가할 때 카메라를 사용해요.",
-    "NSPhotoLibraryUsageDescription": "Portava는 여행 사진과 프로필 사진을 올릴 수 있도록 사진 보관함에 접근해요.",
-    "NSPhotoLibraryAddUsageDescription": "Portava는 사진이나 동영상을 저장하기로 선택하면 사진 보관함에 추가해요.",
-    "NSMicrophoneUsageDescription": "Portava는 음성 통화와 영상 통화, 동영상 게시물, 그리고 마이크 버튼을 누르고 있는 동안 기기에서 처리하는 받아쓰기에 마이크를 사용해요.",
-    "NSSpeechRecognitionUsageDescription": "Portava는 마이크 버튼을 누르고 있는 동안 이 기기에서 말을 텍스트로 바꿔요. 음성은 서버로 전송되거나 저장되지 않아요.",
-    "NSMotionUsageDescription": "Portava는 장소가 얼마나 붐비는지 알기 위해 이 기기에서 대략적인 움직임을 읽어요. 읽은 값은 휴대폰에서 단계로 묶이고, 원본 움직임 데이터는 휴대폰 밖으로 나가지 않아요.",
-    "NSBluetoothAlwaysUsageDescription": "근처 체크포인트를 켜면 Portava는 이 화면이 열려 있는 동안 블루투스로 참여에 동의한 여행 멤버를 찾아요. 임시 코드만 주고받아요."
+    "NSCalendarsUsageDescription": "Rumazi는 확정된 모임을 캘린더에 추가해 계획을 놓치지 않도록 해요.",
+    "NSCalendarsFullAccessUsageDescription": "Rumazi는 확정된 모임을 캘린더에 추가해 계획을 놓치지 않도록 해요.",
+    "NSRemindersUsageDescription": "Rumazi가 미리 알림에 접근하도록 허용해 주세요.",
+    "NSRemindersFullAccessUsageDescription": "Rumazi가 미리 알림에 접근하도록 허용해 주세요.",
+    "NSLocationWhenInUseUsageDescription": "Rumazi는 내 위치를 사용해 주변 장소를 보여 주고, 장소를 떠난 뒤 게시물을 자동으로 올려요.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "Rumazi는 백그라운드에서도 내 위치를 사용해 경로 진행 상황을 추적하고, 체크인을 실행하고, 장소를 떠난 뒤 게시물을 자동으로 올려요.",
+    "NSLocationAlwaysUsageDescription": "Rumazi는 백그라운드에서도 내 위치를 사용해 경로 진행 상황을 추적하고, 체크인을 실행하고, 장소를 떠난 뒤 게시물을 자동으로 올려요.",
+    "NSCameraUsageDescription": "Rumazi는 영상 통화를 하고 게시물과 여권에 사진을 추가할 때 카메라를 사용해요.",
+    "NSPhotoLibraryUsageDescription": "Rumazi는 여행 사진과 프로필 사진을 올릴 수 있도록 사진 보관함에 접근해요.",
+    "NSPhotoLibraryAddUsageDescription": "Rumazi는 사진이나 동영상을 저장하기로 선택하면 사진 보관함에 추가해요.",
+    "NSMicrophoneUsageDescription": "Rumazi는 음성 통화와 영상 통화, 동영상 게시물, 그리고 마이크 버튼을 누르고 있는 동안 기기에서 처리하는 받아쓰기에 마이크를 사용해요.",
+    "NSSpeechRecognitionUsageDescription": "Rumazi는 마이크 버튼을 누르고 있는 동안 이 기기에서 말을 텍스트로 바꿔요. 음성은 서버로 전송되거나 저장되지 않아요.",
+    "NSMotionUsageDescription": "Rumazi는 장소가 얼마나 붐비는지 알기 위해 이 기기에서 대략적인 움직임을 읽어요. 읽은 값은 휴대폰에서 단계로 묶이고, 원본 움직임 데이터는 휴대폰 밖으로 나가지 않아요.",
+    "NSBluetoothAlwaysUsageDescription": "근처 체크포인트를 켜면 Rumazi는 이 화면이 열려 있는 동안 블루투스로 참여에 동의한 여행 멤버를 찾아요. 임시 코드만 주고받아요."
   }
 }

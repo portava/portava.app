@@ -56,7 +56,7 @@ interface SearchWords {
 
 /** One search result: its category, count and reason. Titles that people wrote stay as they are. */
 export function searchResultForReader<T extends SearchWords>(locale: ServerLocale, result: T): T {
-  if (locale === SOURCE_LOCALE) return result;
+  if (locale === SOURCE_LOCALE && result.type !== "stamps") return result;
   const meta = (result.metadata ?? {}) as { usageCount?: unknown; accuracyStatus?: string | null; disclaimerText?: string | null };
   const translated = { ...result };
   if (result.subtitle) {

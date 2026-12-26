@@ -8,7 +8,7 @@
 import type { RequestHandler } from "express";
 import { answersInReadersLanguage } from "../../i18n/fields.js";
 import { SOURCE_LOCALE, tr, type ServerLocale } from "../../i18n/index.js";
-import { storedSentences, storedText } from "../../i18n/stored.js";
+import { storedSentences, storedText } from "../../i18n/stored.js"; import { withTodaysName } from "../../i18n/formerName.js";
 import { buddyCategoryWord } from "../telegraph/cardWords.js";
 
 type Fields = Record<string, unknown>;
@@ -85,7 +85,7 @@ const LATER = /\n\n(?=Added \d{4}-\d\d-\d\d \d\d:\d\d UTC: )/, ADDED = /^Added (
  */
 export function refundDetailsForReader(locale: ServerLocale, details: string): string {
   const firstLine = (line: string): string => {
-    if (line === tr(SOURCE_LOCALE, "refundRequest.addedByPortava")) return tr(locale, "refundRequest.addedByPortava");
+    if (withTodaysName(line) === tr(SOURCE_LOCALE, "refundRequest.addedByPortava")) return tr(locale, "refundRequest.addedByPortava");
     const reason = REASONS.find((key) => line === tr(SOURCE_LOCALE, "refundRequest.reason", { reason: tr(SOURCE_LOCALE, `refundRequest.${key}`) }));
     return reason ? tr(locale, "refundRequest.reason", { reason: tr(locale, `refundRequest.${reason}`) }) : line;
   };
@@ -97,4 +97,4 @@ export function refundDetailsForReader(locale: ServerLocale, details: string): s
 }
 
 /** For the answers of GET and POST /rent-a-buddy/bookings/:bookingId/refund-request. */
-export const refundRequestInReadersLanguage: RequestHandler = answersInReadersLanguage((locale, answer) => readAt(answer, ["request", "details"], (english) => refundDetailsForReader(locale, english)));
+export const refundRequestInReadersLanguage: RequestHandler = answersInReadersLanguage((locale, answer) => readAt(answer, ["request", "details"], (english) => refundDetailsForReader(locale, english)), { english: true });

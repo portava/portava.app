@@ -159,7 +159,7 @@ export const safety: Translation<typeof en> = {
   checkWhoCanSeeAreaTryAgain: 'Hãy kiểm tra ai có thể xem khu vực của bạn rồi thử lại. Nếu bạn cần ai đó ngay bây giờ, hãy liên hệ với họ bằng cách khác.',
   yourExistingShareActiveWeCouldntConfirm: 'Lượt chia sẻ hiện có của bạn đang hoạt động. Chúng tôi không xác nhận được {contactName} đã được thông báo hay chưa. Hãy hỏi trực tiếp họ.',
   yourExistingShareActiveNotifiedSeeBelow: 'Lượt chia sẻ hiện có của bạn đang hoạt động và {contactName} đã được thông báo. Xem bên dưới để biết khi nào lượt chia sẻ dừng.',
-  isntPortavaSoTheyWerentNotifiedApp: '{contactName} không dùng Portava nên chưa được thông báo trong ứng dụng. Hãy báo cho họ bằng cách khác rằng bạn đang chia sẻ vị trí của mình.',
+  isntPortavaSoTheyWerentNotifiedApp: '{contactName} không dùng Rumazi nên chưa được thông báo trong ứng dụng. Hãy báo cho họ bằng cách khác rằng bạn đang chia sẻ vị trí của mình.',
   sharingStartedButWasntNotifiedAppLink: 'Đã bắt đầu chia sẻ, nhưng {contactName} chưa được thông báo trong ứng dụng. Liên kết bạn đã chia sẻ với họ trước đó có thể đã ngừng hoạt động. Hãy báo cho họ bằng cách khác.',
   checkingLocationShares: 'Đang kiểm tra các lượt chia sẻ vị trí',
   couldNotCheckWhoCanSeeArea: 'Không thể kiểm tra ai có thể xem khu vực của bạn. Việc chia sẻ có thể vẫn đang hoạt động.',
@@ -400,7 +400,7 @@ export const safety: Translation<typeof en> = {
   contactAreaVisible1Hour: 'Khu vực gần đúng của bạn giờ hiển thị với người liên hệ của bạn trong 1 giờ.',
   contactNoticeNotConfirmed: 'Lượt chia sẻ hiện có của bạn đang hoạt động. Chúng tôi không xác nhận được người liên hệ của bạn đã được thông báo hay chưa. Hãy hỏi trực tiếp họ.',
   contactAlreadyNotified: 'Lượt chia sẻ hiện có của bạn đang hoạt động và người liên hệ của bạn đã được thông báo. Xem bên dưới để biết khi nào lượt chia sẻ dừng.',
-  contactNotOnPortava: 'Người liên hệ của bạn không dùng Portava nên chưa được thông báo trong ứng dụng. Hãy báo cho họ bằng cách khác rằng bạn đang chia sẻ vị trí của mình.',
+  contactNotOnPortava: 'Người liên hệ của bạn không dùng Rumazi nên chưa được thông báo trong ứng dụng. Hãy báo cho họ bằng cách khác rằng bạn đang chia sẻ vị trí của mình.',
   contactNotNotifiedShareStarted: 'Đã bắt đầu chia sẻ, nhưng người liên hệ của bạn chưa được thông báo trong ứng dụng. Liên kết bạn đã chia sẻ với họ trước đó có thể đã ngừng hoạt động. Hãy báo cho họ bằng cách khác.',
   reachesNumber: '{reaches} {number}',
 };

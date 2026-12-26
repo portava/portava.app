@@ -156,7 +156,7 @@ export const circle: Translation<typeof en> = {
   noOneTrustedCircleYetInviteFriend: '你的信任圈里还没有人。邀请一位好友，对方接受后即可加入。',
   removeFromYourCircle: '将 {primaryIdentityText} 从你的圈子中移除',
   inviteAFriend: '邀请好友',
-  everyFriendHaveAlreadyCircleHaveNo: '你的所有好友都已在你的圈子中，或者你在 Portava 上还没有好友。',
+  everyFriendHaveAlreadyCircleHaveNo: '你的所有好友都已在你的圈子中，或者你在 Rumazi 上还没有好友。',
   invited: '已邀请',
   inviteToYourCircle: '邀请 {primaryIdentityText} 加入你的圈子',
   circlesYouBelongTo: '你加入的圈子',

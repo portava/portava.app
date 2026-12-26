@@ -1213,7 +1213,7 @@ function buildStampOgSvg(card: StampOgCardData, look: PictureLook): string {
   <!-- hero: whole composited stamp -->
   ${art}
   <!-- header -->
-  <text x="${TX}" y="132"${start} font-family="${F}" font-size="26" font-weight="700" letter-spacing="14" fill="${accent}">PORTAVA</text>
+  <text x="${TX}" y="132"${start} font-family="${F}" font-size="26" font-weight="700" letter-spacing="14" fill="${accent}">RUMAZI</text>
   <text x="${TX}" y="168"${start} font-family="${F}" font-size="19" font-weight="500" letter-spacing="${gap(7)}" fill="${paper}" opacity="0.6">${say("sharePages.pictureStamp")}</text>
   <!-- stamp label -->
   <text x="${TX}" y="${subLine ? 318 : 336}"${start} font-family="${F}" font-size="${labelSize}" font-weight="700" fill="${paper}">${escapeXml(label)}</text>

@@ -208,6 +208,8 @@ export const posts: Sentences = {
   "The story could not be recovered": "无法恢复该快拍",
   "A story in state '{storyState}' cannot be reposted": "“{storyState}”状态的快拍无法重新发布",
   "The story could not be reposted": "无法重新发布该快拍",
+  "Could not check your account": "无法确认你的账号状态",
+  "Your account is not active, so this story cannot be posted again": "你的账号未处于正常状态，因此无法重新发布此快拍",
   "Cannot tag yourself": "不能标记自己",
   "Tagging is temporarily disabled": "标记功能暂时停用",
   "Location tags require a friend connection": "只有互为好友才能使用位置标记",

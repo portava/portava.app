@@ -287,7 +287,7 @@ export const trips: Translation<typeof en> = {
   noMatches: 'Sin resultados',
   noCircleMembersYet: 'Aún no hay nadie en tu Círculo',
   tryDifferentNameHandle: 'Prueba con otro nombre o usuario.',
-  followPeoplePortavaInviteThemTrips: 'Sigue a personas en Portava para invitarlas a tus viajes.',
+  followPeoplePortavaInviteThemTrips: 'Sigue a personas en Rumazi para invitarlas a tus viajes.',
   limitReached: 'Límite alcanzado',
   accepted: '{useCount} / {maxUses} aceptaciones',
   revokeInviteLink: 'Revocar enlace de invitación',

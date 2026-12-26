@@ -159,7 +159,7 @@ export const safety: Translation<typeof en> = {
   checkWhoCanSeeAreaTryAgain: 'ตรวจสอบว่าใครเห็นบริเวณของคุณได้แล้วลองอีกครั้ง หากคุณต้องการให้ใครช่วยตอนนี้ ให้ติดต่อคนนั้นด้วยวิธีอื่น',
   yourExistingShareActiveWeCouldntConfirm: 'การแชร์เดิมของคุณยังทำงานอยู่ เราไม่สามารถยืนยันได้ว่า {contactName} ได้รับแจ้งหรือไม่ โปรดสอบถามเขาโดยตรง',
   yourExistingShareActiveNotifiedSeeBelow: 'การแชร์เดิมของคุณยังทำงานอยู่ และ {contactName} ได้รับแจ้งแล้ว ดูเวลาที่จะหยุดแชร์ได้ด้านล่าง',
-  isntPortavaSoTheyWerentNotifiedApp: '{contactName} ไม่ได้ใช้ Portava จึงไม่ได้รับแจ้งในแอป โปรดบอกเขาด้วยวิธีอื่นว่าคุณกำลังแชร์ตำแหน่งของคุณ',
+  isntPortavaSoTheyWerentNotifiedApp: '{contactName} ไม่ได้ใช้ Rumazi จึงไม่ได้รับแจ้งในแอป โปรดบอกเขาด้วยวิธีอื่นว่าคุณกำลังแชร์ตำแหน่งของคุณ',
   sharingStartedButWasntNotifiedAppLink: 'เริ่มแชร์แล้ว แต่ {contactName} ไม่ได้รับแจ้งในแอป ลิงก์ที่คุณเคยแชร์กับเขาก่อนหน้านี้อาจหยุดทำงานแล้ว โปรดบอกเขาด้วยวิธีอื่น',
   checkingLocationShares: 'กำลังตรวจสอบการแชร์ตำแหน่ง',
   couldNotCheckWhoCanSeeArea: 'ไม่สามารถตรวจสอบได้ว่าใครเห็นบริเวณของคุณ การแชร์อาจยังทำงานอยู่',
@@ -400,7 +400,7 @@ export const safety: Translation<typeof en> = {
   contactAreaVisible1Hour: 'ตอนนี้ผู้ติดต่อของคุณเห็นบริเวณโดยประมาณของคุณได้เป็นเวลา 1 ชั่วโมง',
   contactNoticeNotConfirmed: 'การแชร์เดิมของคุณยังทำงานอยู่ เราไม่สามารถยืนยันได้ว่าผู้ติดต่อของคุณได้รับแจ้งหรือไม่ โปรดสอบถามเขาโดยตรง',
   contactAlreadyNotified: 'การแชร์เดิมของคุณยังทำงานอยู่ และผู้ติดต่อของคุณได้รับแจ้งแล้ว ดูเวลาที่จะหยุดแชร์ได้ด้านล่าง',
-  contactNotOnPortava: 'ผู้ติดต่อของคุณไม่ได้ใช้ Portava จึงไม่ได้รับแจ้งในแอป โปรดบอกเขาด้วยวิธีอื่นว่าคุณกำลังแชร์ตำแหน่งของคุณ',
+  contactNotOnPortava: 'ผู้ติดต่อของคุณไม่ได้ใช้ Rumazi จึงไม่ได้รับแจ้งในแอป โปรดบอกเขาด้วยวิธีอื่นว่าคุณกำลังแชร์ตำแหน่งของคุณ',
   contactNotNotifiedShareStarted: 'เริ่มแชร์แล้ว แต่ผู้ติดต่อของคุณไม่ได้รับแจ้งในแอป ลิงก์ที่คุณเคยแชร์กับเขาก่อนหน้านี้อาจหยุดทำงานแล้ว โปรดบอกเขาด้วยวิธีอื่น',
   reachesNumber: '{reaches} {number}',
 };

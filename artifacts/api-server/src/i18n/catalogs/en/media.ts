@@ -150,10 +150,10 @@ export const media = {
   savedRoute: "Saved route",
   stop: "Stop",
   // What a person agrees to before a photo, a video or a text is processed. The meaning must stay exactly the same.
-  aboutGeneration: "Your prompt is sent to Higgsfield (and ByteDance for video) to create an AI draft. It is private in Portava until you choose to share it. Generated scenes are not evidence of a real place or visit. Drafts expire after 7 days.",
+  aboutGeneration: "Your prompt is sent to Higgsfield (and ByteDance for video) to create an AI draft. It is private in Rumazi until you choose to share it. Generated scenes are not evidence of a real place or visit. Drafts expire after 7 days.",
   imageModel: "Higgsfield image",
   videoModel: "Higgsfield video",
-  aboutScenesManaged: "With your permission, Portava sends a resized photo or video poster to its dedicated Hugging Face endpoint to suggest general travel scenes. Results are unverified. No face identification or precise location inference is performed.",
-  aboutScenesLocal: "With your permission, Portava processes a resized photo or video poster on its own worker to suggest unverified general travel scenes. No face identification or precise location inference is performed.",
+  aboutScenesManaged: "With your permission, Rumazi sends a resized photo or video poster to its dedicated Hugging Face endpoint to suggest general travel scenes. Results are unverified. No face identification or precise location inference is performed.",
+  aboutScenesLocal: "With your permission, Rumazi processes a resized photo or video poster on its own worker to suggest unverified general travel scenes. No face identification or precise location inference is performed.",
   aboutDubbing: "I authorize a clearly labeled stock synthetic voice to read my approved translated subtitles. This does not clone my voice. My original audio remains unchanged. I can withdraw permission and remove generated audio.",
 } as const;

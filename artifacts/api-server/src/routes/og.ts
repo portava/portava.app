@@ -144,7 +144,7 @@ function buildOgHtml(opts: {
     imageWidth,
     imageHeight,
     noindex,
-    siteName = "Portava",
+    siteName = "Rumazi",
   } = opts;
 
   const robots = noindex ? "noindex, nofollow" : "index, follow";
@@ -318,7 +318,7 @@ async function resolveEntity(
     return {
       path,
       publicCard: {
-        title: `${(ev as any).title} · Portava`,
+        title: `${(ev as any).title} · Rumazi`,
         description: rawDesc.slice(0, 200) || (loc ? tr(locale, "sharePages.publicEventIn", { place: loc }) : tr(locale, "sharePages.publicEvent")),
         imageRef: ((ev as any).cover_url ?? null) as string | null, coverOf: { type: "event", id: (ev as any).id, ownerId: (ev as any).host_id },
         handle: null,
@@ -355,7 +355,7 @@ async function resolveEntity(
     return {
       path,
       publicCard: {
-        title: `${(trip as any).title} · Portava`,
+        title: `${(trip as any).title} · Rumazi`,
         description: loc ? tr(locale, "sharePages.tripTo", { place: loc }) : tr(locale, "sharePages.tripShared"),
         imageRef: ((trip as any).cover_url ?? null) as string | null, coverOf: { type: "trip", id: (trip as any).id, ownerId: (trip as any).owner_id },
         handle: null,

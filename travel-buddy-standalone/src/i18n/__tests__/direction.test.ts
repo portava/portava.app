@@ -64,20 +64,20 @@ describe('text that holds its own direction', () => {
   });
 
   it('marks an Arabic line that would take its direction from a Latin word or from nothing, and no other line', () => {
-    const texts = { brand: 'Portava يطلب الإذن', pair: '{from} ← {to}', plain: 'مرحبا {name}', count: '{count} صور', latin: 'Portava' };
+    const texts = { brand: 'Rumazi يطلب الإذن', pair: '{from} ← {to}', plain: 'مرحبا {name}', count: '{count} صور', latin: 'Rumazi' };
     arabic(texts);
     const shown = (key: string) => messageTemplate(`test.${key}` as MessageKey, 3);
     for (const key of ['brand', 'pair'] as const) assert.equal(shown(key), `\u200F${texts[key]}`);
     for (const key of ['plain', 'count', 'latin'] as const) assert.equal(shown(key), texts[key]);
     // Not translated yet: an English sentence stays one.
     arabic();
-    assert.equal(messageTemplate('stamps.portava', undefined), 'PORTAVA');
+    assert.equal(messageTemplate('stamps.portava', undefined), 'RUMAZI');
   });
 
   it('takes its direction from its first letter that is not held, and from the screen when it has none', () => {
     arabic();
     const parts = [isolate('Nam'), ' ', { props: { children: ['أرسل', ' photo'] } }]; // as in <Text>{name} <Text>…</Text></Text>
-    for (const text of [parts, '«مرحبا» Nam', '\u200FPortava', '18:05 – 19:30', '· 3 / 5']) assert.equal(textDirection(text), 'rtl');
+    for (const text of [parts, '«مرحبا» Nam', '\u200FRumazi', '18:05 – 19:30', '· 3 / 5']) assert.equal(textDirection(text), 'rtl');
     for (const text of ['Nam أرسل', `${isolate('سارة')} sent you`, 'Đà Nẵng', 'Ế ẩm']) assert.equal(textDirection(text), 'ltr');
     for (const text of ['안녕하세요 مرحبا', '你好！', '「東京」 أرسل', 'Привет', 'สวัสดี']) assert.equal(textDirection(text), 'ltr', text); // somebody else's post on an Arabic screen
     // Nothing to read (a picture, or a component that draws the words itself), or a left-to-right language: the platform decides.

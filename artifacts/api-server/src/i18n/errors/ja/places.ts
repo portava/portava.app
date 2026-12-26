@@ -183,7 +183,7 @@ export const places: Sentences = {
   "Wall moments are not enabled": "ウォールの瞬間は利用できません",
   "This gem was changed a moment ago": "この穴場は少し前に変更されました",
   "Open it again and repeat your edit": "開き直して、もう一度編集してください",
-  "Our team set how much of this place is shown": "この場所をどこまで表示するかは、Portavaのチームが設定しています",
+  "Our team set how much of this place is shown": "この場所をどこまで表示するかは、Rumaziのチームが設定しています",
   "You can make it stricter, but not show more": "表示をさらに控えめにすることはできますが、増やすことはできません",
   "We could not check who shares gems with you right now": "現在、誰が穴場を共有してくれているか確認できません",
   "Nothing was awarded": "何も付与されていません",

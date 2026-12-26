@@ -82,7 +82,7 @@ export const map: Translation<typeof en> = {
   badge_community: "커뮤니티 인증",
   badge_guide: "가이드 인증",
   badge_gps_verified: "GPS 인증",
-  badge_admin: "Portava 인증",
+  badge_admin: "Rumazi 인증",
   precision_city: "도시 단위 위치",
   precision_area: "지역 단위 위치",
   freshness_live: "실시간",

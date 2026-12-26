@@ -44,5 +44,5 @@ it('"Please try again." and a named connection are found in a translation wherev
   assert.ok(ends.length > 300 && named.length > 30);
   assert.deepEqual(ends.filter(({ own }) => !own.every((said) => TRY_AGAIN_AT_END.test(said))), []);
   assert.deepEqual(named.filter(({ own }) => !own.every((said) => NAMES_CONNECTION.test(said))), []);
-  for (const other of ['Tìm vòng kết nối của bạn', 'Không thể kết nối với Portava.', 'تعذّر الاتصال بالخادم.']) assert.equal(NAMES_CONNECTION.test(other), false, other);
+  for (const other of ['Tìm vòng kết nối của bạn', 'Không thể kết nối với Rumazi.', 'تعذّر الاتصال بالخادم.']) assert.equal(NAMES_CONNECTION.test(other), false, other);
 });

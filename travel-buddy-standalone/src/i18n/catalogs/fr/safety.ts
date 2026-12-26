@@ -159,7 +159,7 @@ export const safety: Translation<typeof en> = {
   checkWhoCanSeeAreaTryAgain: 'Vérifiez qui peut voir votre zone, puis réessayez. Si vous avez besoin de quelqu’un maintenant, contactez cette personne par un autre moyen.',
   yourExistingShareActiveWeCouldntConfirm: 'Votre partage existant est actif. Nous n’avons pas pu confirmer si {contactName} a reçu une notification. Vérifiez directement avec cette personne.',
   yourExistingShareActiveNotifiedSeeBelow: 'Votre partage existant est actif et {contactName} a reçu une notification. Voyez ci-dessous quand il s’arrête.',
-  isntPortavaSoTheyWerentNotifiedApp: '{contactName} n’est pas sur Portava et n’a donc pas reçu de notification dans l’application. Prévenez cette personne par un autre moyen que vous partagez votre position.',
+  isntPortavaSoTheyWerentNotifiedApp: '{contactName} n’est pas sur Rumazi et n’a donc pas reçu de notification dans l’application. Prévenez cette personne par un autre moyen que vous partagez votre position.',
   sharingStartedButWasntNotifiedAppLink: 'Le partage a commencé, mais {contactName} n’a pas reçu de notification dans l’application. Un lien que vous lui aviez envoyé auparavant a peut-être cessé de fonctionner. Prévenez cette personne par un autre moyen.',
   checkingLocationShares: 'Vérification des partages de position',
   couldNotCheckWhoCanSeeArea: 'Impossible de vérifier qui peut voir votre zone. Le partage est peut-être encore actif.',
@@ -400,7 +400,7 @@ export const safety: Translation<typeof en> = {
   contactAreaVisible1Hour: 'Votre contact peut maintenant voir votre zone approximative pendant 1 heure.',
   contactNoticeNotConfirmed: 'Votre partage existant est actif. Nous n’avons pas pu confirmer si votre contact a reçu une notification. Vérifiez directement avec cette personne.',
   contactAlreadyNotified: 'Votre partage existant est actif et votre contact a reçu une notification. Voyez ci-dessous quand il s’arrête.',
-  contactNotOnPortava: 'Votre contact n’est pas sur Portava et n’a donc pas reçu de notification dans l’application. Prévenez cette personne par un autre moyen que vous partagez votre position.',
+  contactNotOnPortava: 'Votre contact n’est pas sur Rumazi et n’a donc pas reçu de notification dans l’application. Prévenez cette personne par un autre moyen que vous partagez votre position.',
   contactNotNotifiedShareStarted: 'Le partage a commencé, mais votre contact n’a pas reçu de notification dans l’application. Un lien que vous lui aviez envoyé auparavant a peut-être cessé de fonctionner. Prévenez cette personne par un autre moyen.',
   reachesNumber: '{reaches} {number}',
 };

@@ -287,7 +287,7 @@ export const trips: Translation<typeof en> = {
   noMatches: '没有匹配结果',
   noCircleMembersYet: '还没有圈子成员',
   tryDifferentNameHandle: '试试其他名字或用户名。',
-  followPeoplePortavaInviteThemTrips: '在 Portava 上关注他人，就能邀请他们加入你的旅行。',
+  followPeoplePortavaInviteThemTrips: '在 Rumazi 上关注他人，就能邀请他们加入你的旅行。',
   limitReached: '已达上限',
   accepted: '已接受 {useCount}/{maxUses} 人',
   revokeInviteLink: '撤销邀请链接',
