@@ -3881,7 +3881,8 @@
       "review20261226RejectedPost": "routes/adminMedia.ts, line-neutral: a rejected post becomes post_status canceled. The word written before is not in the type of the column, so the database refused every rejection. Its author is told the reason, and an approval after a rejection does what a release does. The decisions about files (post_media) and their canonical record, the audit row, the report link and the postcard step are as they were. No verdict moves.",
       "review20261226TakenDownPost": "routes/mediaFeed.ts, routes/contentStamps.ts, routes/posts.ts: nobody but its author likes, saves, stamps or comments on a post that is not out, which is the rule GET /posts/:postId has always had; taking one's own back stays possible. routes/placeLiving.ts and the creator score count published posts only, as the other reads beside them. No column, projection or gate of the feeds changed. No verdict moves.",
       "review20261226WaitingPosts": "lib/postReleaseEffects.ts: when a post is out, the copy in the passport that was made private as the post was cancelled gets back the audience it had, never a wider one than the post has, and the text of the post. The stamps, the tags and the notices follow as before, and the cited line stands where it stood. In routes/posts.ts \"publish now\" keeps what this census says it keeps: it sets the mode to hidden, clears the venue, the label and the coordinates, and leaves town and country. A post under review is still promoted by nobody but a moderator; it can no longer be cancelled out of the review either. No reader of a post's place or media changed. No verdict moves.",
-      "review20261226PassportTexts": "postcards.test.ts: the fixture of the public postcard wall gives the post its text and the copy an older one, because a card is served with the text its post has now (lib/postcardRelease.ts). The expectation is the same. The wall also withholds the venue of a post near a hidden gem, as the post's own page does; section 43, item 4, says so. No cited line moved and no verdict changes."
+      "review20261226PassportTexts": "postcards.test.ts: the fixture of the public postcard wall gives the post its text and the copy an older one, because a card is served with the text its post has now (lib/postcardRelease.ts). The expectation is the same. The wall also withholds the venue of a post near a hidden gem, as the post's own page does; section 43, item 4, says so. No cited line moved and no verdict changes.",
+      "review20261226ApprovalAnswer": "routes/adminMedia.ts, the answer to a decision about a post only: it also names the state that the post is in now (`postStatus`), so that the media page can tell a moderator that an approved post still waits, is a draft or stays cancelled. What is decided, written, recorded and shown to others is unchanged, an answer about a file or a report is the same as before, and the cited lines stand where they stood. No verdict moves."
     },
     {
       "census": "census-sensing.md",
@@ -5978,9 +5979,9 @@
         "artifacts/api-server/src/test/db/accountDeletionPlaces.db.test.ts": "92eb7ae7bb694eecc13e5da7a711b3eb999173e7",
         "artifacts/api-server/src/domain/trips/projections/TripMapCrewPresence.ts": "b3ac9a15d533000b77d262e013d3e0f9e869fff0",
         "artifacts/api-server/src/test/db/intelPromotionWeeklyIds.db.test.ts": "8a564f0666514f1e29eabb6ae047805213c45cff",
-        "artifacts/api-server/src/test/db/moderatorDecidesPost.db.test.ts": "7c31c24cf0d2ef21a873806052cb474eb29077c3",
+        "artifacts/api-server/src/test/db/moderatorDecidesPost.db.test.ts": "10166b4299252ab98b3d330d94c4a2bca37e2515",
         "artifacts/api-server/src/test/db/waitingPostPassport.db.test.ts": "f8ddc50ba4f70565863273452bdc31a0628f37b0",
-        "artifacts/api-server/src/test/db/rejectedPost.db.test.ts": "92e811f3587bd679ae50147203713598d07002bb",
+        "artifacts/api-server/src/test/db/rejectedPost.db.test.ts": "c72bf7ca535aeff9545f6d3c4cc46eac509c5e5b",
         "artifacts/api-server/src/test/db/waitingPostButtons.db.test.ts": "ec1f2a356e392f1d0a2691291ae7ef01fc93bf3e"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
@@ -6203,7 +6204,8 @@
       "review20261226RejectedPost": "A new database suite asks what becomes of a post that a moderator rejects. It reads the posts of one trip as a member, through the route as it is; no Trips code, migration or existing Trips test changed. No verdict moves.",
       "review20261226TakenDownPost": "The database suite of the taken-down post gained the hide, the audited removal, the appeal, the publisher and engagement. It still reads the posts of one trip as a member; no Trips code, migration or existing Trips test changed. No verdict moves.",
       "review20261226WaitingPosts": "A new database test is in the Trips scope by its folder. It covers the buttons of posts that are not out yet, and reads a trip's post as its crew and as a stranger: each sees what its audience allows. The routes behind the buttons belong to posts. No trip route, plan item, role or permission changed.",
-      "review20261226PassportTexts": "The same database test also edits a post and asks the pages of the passport for its text, and compares the place on the card with the place the post tells. No trip route, plan item, role or permission changed."
+      "review20261226PassportTexts": "The same database test also edits a post and asks the pages of the passport for its text, and compares the place on the card with the place the post tells. No trip route, plan item, role or permission changed.",
+      "review20261226ApprovalAnswer": "The database test of what a moderator decides about a post now also reads the answer that the moderator gets, next to the stored state of the post. No trip route, plan item, role or permission changed. No verdict moves."
     },
     {
       "review20261223Chat15Circles": "Map actions now bind the block confirmation to its account and distinguish failed chat opening. The location and tile evidence is unchanged.",

@@ -106,7 +106,7 @@ describe("a post that a moderator rejects", { skip: PRESSED_SKIP_REASON }, () =>
     assert.deepEqual(await whereSeen(id), Object.keys(PLACES), "control: seen everywhere before");
 
     const answer = await moderate(id, { action: "reject", target: "post", reason: REASON });
-    assert.deepEqual([answer.status, answer.body], [200, { ok: true, id, action: "reject", target: "post", audit: "recorded", notified: true }], errors.join("; "));
+    assert.deepEqual([answer.status, answer.body], [200, { ok: true, id, action: "reject", target: "post", audit: "recorded", notified: true, postStatus: "private" }], errors.join("; "));
     assert.deepEqual(await stored(id), { status: "active", post_status: "private", deleted_at: null });
     assert.deepEqual(await whereSeen(id), HIDDEN_FROM_ALL);
 
