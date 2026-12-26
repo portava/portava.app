@@ -26,7 +26,19 @@ export const UNDER_REVIEW = { reject: POST_REJECTED, flag: "pending_safety_revie
 export const isUnderReview = (state: PostState): boolean => state === UNDER_REVIEW.reject || state === UNDER_REVIEW.flag;
 
 /** The columns of a post that `stateBeforeReview` reads. */
-export const BEFORE_REVIEW_COLUMNS = "author_id, published_at, publish_eligible_at, publish_after_exit";
+export const BEFORE_REVIEW_COLUMNS = "author_id, published_at, publish_eligible_at, publish_after_exit, postcard_draft_state, postcard_requested_visibility";
+
+/**
+ * What else changes with the state `is`, when the post is a postcard that has never been
+ * out. It still names whom its author wants to show it to: publishing is what uses that
+ * up (`publish_postcard_draft`, migration 4028). It publishes a draft and nothing else,
+ * and the database keeps a draft in the state `draft`. So one under review is no draft,
+ * which nobody can publish, and the end of the review makes it the draft again that it was.
+ */
+export function draftColumns(post: { postcard_requested_visibility?: string | null }, is: PostState): { postcard_draft_state?: string; visibility?: string } {
+  if (!post.postcard_requested_visibility) return {};
+  return is === "draft" ? { postcard_draft_state: "draft", visibility: "private" } : { postcard_draft_state: "published" };
+}
 
 /**
  * What a post under review was before. The audit rows say it, the newest first; the
@@ -35,10 +47,11 @@ export const BEFORE_REVIEW_COLUMNS = "author_id, published_at, publish_eligible_
  * Not every review is on record: the limit for geotag credits begins one when the
  * post is created, and until 2026-12-26 a decision did not say what it replaced. Then
  * the post says it itself. A cancelled one has that among its events, and its author has
- * no way out of it. One that was never out still carries the wait that its author chose.
+ * no way out of it. One that was never out still carries the wait that its author chose,
+ * and a postcard that was a draft whom it is for.
  */
 export async function stateBeforeReview(
-  sc: any, id: string, post: { author_id: string; published_at: string | null; publish_eligible_at: string | null; publish_after_exit: boolean },
+  sc: any, id: string, post: { author_id: string; published_at: string | null; publish_eligible_at: string | null; publish_after_exit: boolean; postcard_requested_visibility?: string | null },
 ): Promise<{ ok: true; state: PostState } | { ok: false; message: string }> {
   const { data: decisions, error } = await sc.from("moderation_actions").select("action_type, metadata")
     .eq("target_user_id", post.author_id).eq("metadata->>target_id", id).in("action_type", ["content_approved", "content_flagged", "content_removed"])
@@ -52,6 +65,7 @@ export async function stateBeforeReview(
   const { data: cancelled, error: unread } = await sc.from("delayed_post_location_events").select("id").eq("post_id", id).eq("event_type", "canceled").limit(1);
   if (unread) return { ok: false, message: unread.message };
   if (cancelled?.length) return { ok: true, state: "canceled" };
+  if (post.postcard_requested_visibility) return { ok: true, state: "draft" };
   if (post.published_at) return { ok: true, state: "published" };
   if (post.publish_eligible_at) return { ok: true, state: "pending_delay" };
   return { ok: true, state: post.publish_after_exit ? "pending_location_exit" : "published" };

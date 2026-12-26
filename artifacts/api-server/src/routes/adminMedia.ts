@@ -33,7 +33,7 @@ import { listMemoryMediaBindings, reconcileMemoryMediaBinding, MemoryMediaBindin
 import { resolveStoragePath } from "../lib/storagePath.js";
 import { resolveContentOwnerDetailed, type ContentOwnerOutcome } from "../lib/contentOwner.js"; import { syncPostPlace } from "../lib/places/postPlace.js";
 import { logModerationAction, checkContentReportLink } from "../lib/moderationAudit.js"; import { UNRESOLVED_REPORT_STATUSES, exactListCount, listTotalRefusal, parseLegacyReportStatusFilter, parseListPage } from "../lib/moderationCounts.js"; import { moveLegacyReport, LEGACY_REPORT_CLOSE_READ } from "../lib/legacyReportClose.js";
-import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js"; import { BEFORE_REVIEW_COLUMNS, hiddenByModerator, isUnderReview, stateBeforeReview, tellAuthorPostTakenDown, UNDER_REVIEW, type PostState } from "../lib/postRejection.js";
+import { keptReportsOr500, leaveOutIds, readWithoutKept, refusedAsOwnReport } from "../lib/adminOwnCases.js"; import { affectedRows } from "../lib/affectedRows.js"; import { applyCanonicalModerationDecision, type CanonicalModerationOutcome } from "../services/media/MediaModerationService.js"; import { NOT_WITHDRAWN_FILTER } from "../services/hiddenGems/gemWithdrawal.js"; import { BEFORE_REVIEW_COLUMNS, draftColumns, hiddenByModerator, isUnderReview, stateBeforeReview, tellAuthorPostTakenDown, UNDER_REVIEW, type PostState } from "../lib/postRejection.js";
 
 const router = Router();
 
@@ -1031,14 +1031,17 @@ type Decided =
  * back that it had, and leaves every other post as it is.
  *
  * The write names the state that it replaces. The author may cancel, or the publisher
- * send the post out, while the moderator presses: then it is looked at again.
+ * send the post out, while the moderator presses: then it is looked at again. A postcard
+ * that is discarded keeps its `post_status`, so the write names its `status` as well.
  */
 async function decideAboutPost(sc: any, id: string, action: "approve" | "reject" | "flag"): Promise<Decided> {
   for (let attempt = 0; attempt < POST_DECISION_ATTEMPTS; attempt++) {
     const { data: post, error: unread } = await sc.from("posts")
       .select(`id, status, post_status, ${BEFORE_REVIEW_COLUMNS}`).eq("id", id).maybeSingle();
     if (unread) return { ok: false, code: "db_error", message: unread.message };
-    if (!post) return { ok: false, code: "not_found", message: "Post not found" }; if (post.status === "deleted") return { ok: false, code: "conflict", message: "This post has been deleted, so there is nothing to decide." };
+    if (!post) return { ok: false, code: "not_found", message: "Post not found" };
+    if (post.postcard_draft_state === "cancelled") return { ok: false, code: "conflict", message: "The author has discarded this postcard, so there is nothing to decide. Nothing was changed." };
+    if (post.status === "deleted") return { ok: false, code: "conflict", message: "This post has been deleted, so there is nothing to decide." };
     const was = post.post_status as PostState;
     let is: PostState = was;
     if (action !== "approve") is = UNDER_REVIEW[action];
@@ -1051,7 +1054,7 @@ async function decideAboutPost(sc: any, id: string, action: "approve" | "reject"
     // Until 2026-12-26 "hide" from a report wrote what "Archive" writes. Such a post is let out of there too.
     const hidden = action === "approve" && await hiddenByModerator(sc, post);
     if (hidden === "unreadable") return { ok: false, code: "degraded_unavailable", message: "Who hid this post could not be read. Nothing was changed. Please try again." };
-    const { data: written, error } = await sc.from("posts").update({ post_status: is, ...(hidden ? { status: "active" } : {}) }).eq("id", id).eq("post_status", was).eq("status", post.status).select("id");
+    const { data: written, error } = await sc.from("posts").update({ post_status: is, ...draftColumns(post, is), ...(hidden ? { status: "active" } : {}) }).eq("id", id).eq("post_status", was).eq("status", post.status).select("id");
     if (error) return { ok: false, code: "db_error", message: error.message };
     if (affectedRows(written) > 0) return { ok: true, was, is };
   }

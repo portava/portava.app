@@ -802,7 +802,7 @@ async function restorePost(sc: any, appeal: Appeal): Promise<ReversalResult> {
   const status = hidden ? "active" : removal ? (removal.metadata?.previous_status === "hidden" ? "hidden" : "active") : post.status;
   const before = rejected ? await stateBeforeReview(sc, target_id, post) : null; // as an approval by the media review: one that waited waits again, one that its author had cancelled stays cancelled
   if (before && !before.ok) return { ok: false, action: "noop", reason: `post restore failed: ${before.message}` };
-  const asRead = sc.from("posts").update({ deleted_at: null, status, ...(before ? { post_status: before.state } : {}), updated_at: new Date().toISOString() })
+  const asRead = sc.from("posts").update({ deleted_at: null, status, ...(before ? { post_status: before.state, ...draftColumns(post, before.state) } : {}), updated_at: new Date().toISOString() })
     .eq("id", target_id).eq("author_id", appellant_id).eq("status", post.status);
   const asRejected = rejected ? asRead.eq("post_status", POST_REJECTED) : asRead;
   const { data, error: unwritten } = await (deleted ? asRejected.eq("deleted_at", post.deleted_at) : asRejected.is("deleted_at", null)).select("id");
@@ -818,4 +818,4 @@ import { syncPostPlace } from "../../lib/places/postPlace.js";
 import { historyOf, readPlaceActivity, type EventPlace } from "./eventPlace.js";
 import { afterRelease } from "../../lib/postReleaseEffects.js";
 import { logModerationAction } from "../../lib/moderationAudit.js";
-import { BEFORE_REVIEW_COLUMNS, decisionsAboutPost, hiddenByDecision, isAuditedRemoval, POST_REJECTED, stateBeforeReview } from "../../lib/postRejection.js";
+import { BEFORE_REVIEW_COLUMNS, decisionsAboutPost, draftColumns, hiddenByDecision, isAuditedRemoval, POST_REJECTED, stateBeforeReview } from "../../lib/postRejection.js";

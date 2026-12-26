@@ -1184,13 +1184,13 @@ export async function autoPublishLegacyPostcard(sc: NonNullable<ReturnType<typeo
   if (draft.postcard_draft_state === 'cancelled') return false;
   if ((draft.postcard_draft_state !== 'draft' && !holdIsUnfinished(draft)) || !draft.postcard_publish_on_complete) return true; // an earlier try may have stopped before it waited
   if (await isKillSwitchEngaged(sc, 'disable_posting')) return false;
-  return (await publishPostcardDraft(sc, actor, postId)).ok;
+  const published = await publishPostcardDraft(sc, actor, postId); return published.ok || published.error === 'held_for_review'; // the upload is complete all the same
 }
 export async function syncPostcardAfterMediaChange(sc: any, postId: string, user: { id: string }, req: { log: { warn: (...args: any[]) => void } }, alsoGone: readonly string[] = []): Promise<PostcardStepResult> { // census-media §37.10: it also moves the passport cover (was: …, req: {…}): Promise<PostcardMediaCounts> {) // Refresh parent counts and get first-ready URL for postcard creation (census-media §37.9: /complete and POST /admin/media/:id/moderate)
   const counts = await refreshMediaCounts(sc, postId);
 
-  const lifecycle = await sc.from('posts').select('postcard_draft_state').eq('id', postId).maybeSingle();
-  if (lifecycle.error || ['draft', 'cancelled'].includes(lifecycle.data?.postcard_draft_state)) return { ...counts, cover: lifecycle.error ? 'failed' : 'no_postcard' };
+  const lifecycle = await sc.from('posts').select('postcard_draft_state, postcard_requested_visibility').eq('id', postId).maybeSingle(); // still for somebody: never out, and a moderator may hold it
+  if (lifecycle.error || lifecycle.data?.postcard_requested_visibility || ['draft', 'cancelled'].includes(lifecycle.data?.postcard_draft_state)) return { ...counts, cover: lifecycle.error ? 'failed' : 'no_postcard' };
 
   // Lazily create passport_postcard on the first ready media when add_to_passport=true.
   // Uses insert-or-nothing (ON CONFLICT DO NOTHING via ignoreDuplicates) so concurrent
