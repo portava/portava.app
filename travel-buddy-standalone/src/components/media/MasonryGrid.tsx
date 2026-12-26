@@ -53,7 +53,7 @@ import {
 } from 'react-native';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
-import { GridTile } from './GridTile.tsx';
+import { GridTile, type GridTileProps } from './GridTile.tsx';
 import { ShimmerBox } from '../ui/ShimmerBox.tsx';
 import { useLayoverAwareBottomInset } from '../../hooks/useBottomInset.ts';
 import type { MediaGridItem } from '../../types/media.ts';
@@ -145,13 +145,25 @@ function visibleTileKey(
   const ids: string[] = [];
   for (const col of columns) {
     for (const { item, h, tileY } of col) {
-      if (isTileVisible(tileY, h, scrollY, viewportH)) ids.push(item.id);
+      // Still photos are loaded by band. Only videos need a new render
+      // when they cross the half-visible threshold within that band.
+      if (item.mediaType === 'video' && isTileVisible(tileY, h, scrollY, viewportH)) ids.push(item.id);
     }
   }
   return JSON.stringify([mediaBand(scrollY, viewportH), ids]);
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
+
+// Keep every card mounted for focus and layout, but skip the native wrapper
+// and tile when their geometry, action, loading and playback are unchanged.
+const GridCell = React.memo(function GridCell(props: GridTileProps) {
+  return (
+    <View style={st.tileWrap}>
+      <GridTile {...props} />
+    </View>
+  );
+});
 
 export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
   function MasonryGrid(
@@ -193,25 +205,28 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
     // We also track each tile's absolute y offset within the ScrollView so we
     // can compute visibility without any onLayout calls.
 
-    const columns: {
-      item: MediaGridItem;
-      globalIndex: number;
-      h: number;
-      /** Absolute y offset of this tile within the ScrollView content. */
-      tileY: number;
-    }[][] = Array.from({ length: NUM_COLS }, () => []);
-    const colHeights = new Array<number>(NUM_COLS).fill(GUTTER); // start at top gutter
+    const { columns, colHeights } = useMemo(() => {
+      const columns: {
+        item: MediaGridItem;
+        globalIndex: number;
+        h: number;
+        /** Absolute y offset of this tile within the ScrollView content. */
+        tileY: number;
+      }[][] = Array.from({ length: NUM_COLS }, () => []);
+      const colHeights = new Array<number>(NUM_COLS).fill(GUTTER); // start at top gutter
 
-    items.forEach((item, i) => {
-      const h = tileHeight(item, colWidth);
-      // Find the shortest column
-      let shortest = 0;
-      for (let c = 1; c < NUM_COLS; c++) {
-        if (colHeights[c] < colHeights[shortest]) shortest = c;
-      }
-      columns[shortest].push({ item, globalIndex: i, h, tileY: colHeights[shortest] });
-      colHeights[shortest] += h + GUTTER;
-    });
+      items.forEach((item, i) => {
+        const h = tileHeight(item, colWidth);
+        // Find the shortest column
+        let shortest = 0;
+        for (let c = 1; c < NUM_COLS; c++) {
+          if (colHeights[c] < colHeights[shortest]) shortest = c;
+        }
+        columns[shortest].push({ item, globalIndex: i, h, tileY: colHeights[shortest] });
+        colHeights[shortest] += h + GUTTER;
+      });
+      return { columns, colHeights };
+    }, [colWidth, items]);
 
     // The layout and viewport this render used, for the scroll handler, and
     // the visible set it showed once committed.
@@ -332,17 +347,16 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
               style={[st.col, { width: colWidth }]}
             >
               {col.map(({ item, globalIndex, h, tileY }) => (
-                <View key={item.id} style={[st.tileWrap, { marginBottom: GUTTER }]}>
-                  <GridTile
-                    item={item}
-                    index={globalIndex}
-                    cellWidth={colWidth}
-                    cellHeight={h}
-                    onPress={onTilePress}
-                    loadMedia={loadMedia(item, tileY, h)}
-                    isVisible={active && isTileVisible(tileY, h, renderedY, viewportHeight)}
-                  />
-                </View>
+                <GridCell
+                  key={item.id}
+                  item={item}
+                  index={globalIndex}
+                  cellWidth={colWidth}
+                  cellHeight={h}
+                  onPress={onTilePress}
+                  loadMedia={loadMedia(item, tileY, h)}
+                  isVisible={active && item.mediaType === 'video' && isTileVisible(tileY, h, renderedY, viewportHeight)}
+                />
               ))}
             </View>
           ))}
@@ -422,6 +436,7 @@ const st = StyleSheet.create({
     flexDirection: 'column',
   },
   tileWrap: {
+    marginBottom: GUTTER,
     overflow: 'hidden',
     borderRadius: 2,
   },

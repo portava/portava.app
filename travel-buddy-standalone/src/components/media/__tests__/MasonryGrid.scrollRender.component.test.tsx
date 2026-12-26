@@ -5,7 +5,7 @@
  * Every scroll event (scrollEventThrottle 16) used to set state and re-render
  * the grid and every tile element, although only `isVisible` (video autoplay)
  * depends on the offset. The offset now lives in a ref; the grid re-renders
- * when the visible set differs from the one the last committed render showed.
+ * when a video starts or stops being visible, or the media loading band changes.
  * `isVisible` must still follow the ≥50 % rule at the latest offset, also
  * after a re-layout (width change) between scrolls.
  *
@@ -92,10 +92,29 @@ describe('MasonryGrid — scroll re-renders', () => {
 
     await scrollTo(10);                                   // e/f now 124 of 240 pt in view
     expect(visibleIds()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
-    expect(totalRenders()).toBe(settled + IDS.length);
+    // Only e and f changed. All six statuses are checked above.
+    expect(totalRenders()).toBe(settled + 2);
 
     await scrollTo(130);                                  // a/b now 112 of 240 pt in view
     expect(visibleIds()).toEqual(['c', 'd', 'e', 'f']);
+  });
+
+  it('keeps still photos steady between loading bands without losing the next batch', async () => {
+    const photos = Array.from({ length: 200 }, (_, i) => ({
+      ...item(String(i)), mediaType: 'image' as const, videoUrl: null,
+    }));
+    await render(<MasonryGrid items={photos} loading={false} refreshing={false}
+      onRefresh={() => {}} onLoadMore={() => {}} onTilePress={() => {}} />);
+    await layout(390, 600);
+    const settled = totalRenders();
+    const lastTile = mockTileRenders['199'];
+    expect(mockMedia['10']).toBe(false);
+    for (const offset of [10, 120, 130, 240, 299]) await scrollTo(offset);
+    expect(totalRenders()).toBe(settled);
+    await scrollTo(310);
+    expect(mockMedia['10']).toBe(true);
+    expect(mockMedia['199']).toBe(false);
+    expect(mockTileRenders['199']).toBe(lastTile);
   });
 
   it('keeps tile geometry, opens the landing rows on a jump and reuses visited images only in scope', async () => {
