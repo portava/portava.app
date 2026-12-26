@@ -7877,7 +7877,7 @@ test database carries an **empty** `feature_flags` table to prove it.
 **The privacy rule is deliberately narrower than the health projection's.** Only
 the viewer's own Safe Return session, or one whose owner set
 `notify_trip_crew_enabled`, counts toward DISRUPTED
-(`artifacts/api-server/src/routes/trips-expansion.ts:3222#const visible = String(s.user_id) === viewerId || s.notify_trip_crew_enabled === true;`),
+(`artifacts/api-server/src/routes/trips-expansion.ts:3222#const visible = String(s.user_id) === viewerId || (s.notify_trip_crew_enabled === true`),
 because this endpoint does not read sharing preferences and an un-shared alarm
 must not become a word the whole crew can read.
 
