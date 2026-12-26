@@ -8,7 +8,7 @@
  *  - blocks                  → blocks table, both directions
  *  - calling preferences     → call_preferences PK lookup, defaults for absent rows
  *  - RAB eligibility         → rent_buddy_bookings matched by telegraph_thread_id
- *  - trip crew membership    → requireTripMember (accepted members only)
+ *  - trip crew membership    → isLiveTripMember (accepted members only)
  *  - event room eligibility  → the canonical checkEventEligibility() + attendance
  *  - moderation restriction  → getRestrictionState() + the send gate's rule (D-24)
  *  - session/removal/decline/rate lookups → the call tables
@@ -16,7 +16,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { canMessage as canMessageVerdict } from "../messagingPermissions";
 import { getRestrictionState } from "../../services/trust/TrustRestrictionService"; import { decideRestrictedSendInThread } from "../../domain/telegraph/policies/restrictionSendPolicy"; // lead ruling D-24: a call is refused where a send is
-import { requireTripMember } from "../http";
+import { isLiveTripMember } from "../http";
 import { checkEventEligibility } from "../../routes/events";
 import { readEventViewAccess } from "../eventViewAccess";
 import { isTerminal } from "./callStateMachine";
@@ -190,8 +190,8 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
 
     async isActiveCrewMember(tripId, userId) {
       try {
-        const member = await requireTripMember(sc, tripId, userId, { status: "accepted" });
-        return member != null;
+        // On the trip now: the restored record of an ended trip is no place in its crew.
+        return await isLiveTripMember(sc, tripId, userId);
       } catch (err) {
         // Fail closed: a DB outage must never silently grant crew membership.
         console.warn("[callGateway] isActiveCrewMember failed — failing closed", err);

@@ -2094,7 +2094,7 @@
         "travel-buddy-standalone/src/components/RouteBuilderSheet.tsx": "28a1b211c8de9cb6deade6c6a914e9a7737b3f96",
         "travel-buddy-standalone/src/components/CompassTelegraphTray.tsx": "7c550b00d0e964642fde3bbf8d38220b8661605e",
         "artifacts/api-server/src/lib/calls/callReconciler.ts": "338777cebf19c76182ea3ec319148580c8ee0349",
-        "artifacts/api-server/src/lib/calls/callStoreAdapter.ts": "43ec01eee9bddc51a3e070f3ef32a5fad67fa815",
+        "artifacts/api-server/src/lib/calls/callStoreAdapter.ts": "0c87a851628321cadee4b7163d169fc758d6e6ee",
         "artifacts/api-server/src/lib/calls/callTypes.ts": "87091bc34a8f4d4f7e9cffc3764e3ff7d06cd597",
         "artifacts/api-server/src/lib/calls/livekitService.ts": "1ce7fcc733c86cb2446751143d45bfd5e60ca6bd",
         "artifacts/api-server/src/migrations/4352_telegraph_direct_conversations.sql": "478db761dde117928a77fcc51ab04e9e8305fd71",
@@ -2141,7 +2141,7 @@
         "travel-buddy-standalone/src/features/telegraph/__tests__/cancelRequestDeadline.component.test.tsx": "024ea0394e40bdf2a9d8a375bf34aa4330103bea",
         "travel-buddy-standalone/src/services/messaging.ts": "5406630d2ba139f9d2eb802bd7fda323eda18e67",
         "travel-buddy-standalone/src/components/RichText.tsx": "3eb55b8f835f434373c383c05dc69b36e9e41f8f",
-        "artifacts/api-server/src/lib/calls/callSignaling.ts": "46c0995bdd2833957ee470019082589b5defdffb",
+        "artifacts/api-server/src/lib/calls/callSignaling.ts": "7ab37b505b1cf3d0922915e654263da91c67e8de",
         "artifacts/api-server/src/domain/telegraph/policies/travelScamSignals.ts": "4355ffda773742bcfc24277a911086835e7b9dd6",
         "artifacts/api-server/src/services/notifications/offAppCaseNotifier.ts": "5b76f9e5db5ec954c3c855b3f639c9512699861b",
         "artifacts/api-server/src/test/messagingOffApp.test.ts": "9d837b1fc08641b9960b525955e26733f6959a23",
@@ -2281,7 +2281,7 @@
       "review20261225HighlightOwnerAccount": "services/telegraph/shareables.ts, two lines of the highlight card: an owner's account that cannot be read is unknown, and a closed one is not_found, so the card does not name it. routes/highlights.ts: a reply, like every other action, is refused while the owner is banned, suspended, deactivated or waiting for deletion; the six send gates behind it are unchanged. No cited line moved and no row changes.",
       "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. In the conversation the tab and the menu section keep their value PORTAVA and show the new name. The check of links also knows rumazi.com as an own address and reports an imitation of it, as it did for the old address. In the shared-content drawer one tab reads RUMAZI while its value and its test label stay PORTAVA, as the API names it. No verdict moves.",
       "review20261225StoryMemoryOwnerAndFile": "lib/mediaAccess.ts: the file of a message is decided as before; only stories and memories, and a post whose photo is also in a memory, are decided by the rule of their own page. mediaAccess.test.ts: its stand-in counts the rows of a trip, as the database does, and its public story has an end, as every story has. A reply or a reaction to a story, and the card of a memory in a chat, are refused while the owner is banned, suspended, deactivated or waiting for deletion. No send gate, no cited line and no row changes.",
-      "review20261226RestoredRecords": "A place that came back only as the record of an ended trip is no place among the trip's people (census-trips, December 26). It opens no message between two people any more, no place in the list of people somebody can reach now, and no answer to an event for the trip's people (routes/events.ts). A photo sent to several chats opens for the people of each. Which messages are listed, blocks, the time from which a new member may read, and message requests are unchanged."
+      "review20261226RestoredRecords": "A place that came back only as the record of an ended trip is no place among the trip's people (census-trips, December 26). It opens no message between two people any more, no place in the list of people somebody can reach now, and no answer to an event for the trip's people (routes/events.ts). A photo sent to several chats opens for the people of each. Which messages are listed, blocks, the time from which a new member may read, and message requests are unchanged. Nor is it a place in the group call of a trip: such a person cannot see, start or join it and is not rung, and the sweep takes them out of a call that they are already in (lib/calls). Direct calls, event rooms, and how a call rings, ends and is moderated are unchanged."
     },
     {
       "review20261222PlanReplay": "A repeated request can return an active item for the same creator and suggestion after thread and trip membership checks. Cross-trip exclusion still needs the proposed index in the disposable test fixture. The new outage cases and regenerated inventory do not establish a deployed guarantee or alter the historical grade.",
@@ -5724,7 +5724,7 @@
         "artifacts/api-server/src/domain/trips/services/TripCrewSharingStanding.ts": "9dc74e3188407eec665b62953cfe14ab14f90757",
         "artifacts/api-server/src/domain/trips/services/TripOwnArrivals.ts": "87aec320ce22823fc48b56bbff0b449f55d4abcb",
         "artifacts/api-server/src/domain/trips/services/TripPlaceCatalogIds.ts": "6bb9fc52f81f8b3aa8afb4f0a32b221a49eaf2b4",
-        "artifacts/api-server/src/routes/tripPresence.ts": "968f91f3f2043a14708fbe1a07bc0a9c42eb5136",
+        "artifacts/api-server/src/routes/tripPresence.ts": "cfee0349b853730dabc958328daee46327ba2baa",
         "artifacts/api-server/src/routes/tripReadiness.ts": "1f89b8e8db859acb894b8940dc94d243e92a4198",
         "artifacts/api-server/src/test/db/fixtures/eventAudienceProposal.sql": "4666087df7f20c4c23c34e0926e19ed07027694e",
         "artifacts/api-server/src/test/db/fixtures/eventAudienceRollbackProposal.sql": "90e3eafda4c01ddfce07439049ef0c2f6c3c3b22",
@@ -6057,6 +6057,7 @@
       "review20261225CompassSettings": "Join of the Compass settings with the version before it. src/services/compass.ts: a place and an event of an answer may carry what their card offers to hide, and the zone of the event's place from the other side stays. Both are optional fields of a type; no request and no session rule changed.",
       "review20261225CompassRepairs": "routes/compass.ts: saving a hidden kind or topic also answers which of them were hidden before, from the row that is read anyway. The app's Undo then leaves an older choice alone. The two indexes for the lists of events have the number 4423; their test reads them from there and is otherwise the same. No other request, right or rating changes.",
       "review20261224Overlaps": "A plan is compared with what is on each day that it runs into, and not only with what is on its first day, so the timeline and the plan also mark the overlap of a plan that began the day before. A stay is compared on its first day only, as going out during a stay is no conflict; so is what may be a journey but lasts two days or longer, a hired car for example. Two plans that share several days are compared once and are one conflict. A layover keeps its own rule and meets each plan once. What a time means, and whether it is known exactly, is unchanged. No verdict moves.",
+      "review20261226RestoredRecords": "The presence board of a trip leaves out who holds only the restored record of an ended trip, for the reader and for the person who is shown; such a person still reads their own entry. The rows TR23 and TR87 are about the table, its writer and an unapplied migration, and do not move. The full account is the last section of the census.",
       "review20261225AppName": "The app is called Rumazi from now on. In the changed files only the name inside texts people read is another word, in the same place on the same line, and the tests expect the new word; no condition, query, route, order or stored value changed. The list of server tests holds the new test that reads every text for the old name. No verdict moves."
     },
     {

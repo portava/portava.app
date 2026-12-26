@@ -712,8 +712,8 @@ Backend paths relative to `artifacts/api-server/src/`; client paths to
 | T169 | `SET_COORDINATION_STATUS` | W | Approximated by circle check-in (`routes/circle.ts:300`, subtypes at `components/CircleStatusCardMessage.logic.ts:57`); not a conversation command and not the §9.1 vocabulary. |
 | T170 | `SHARE_LOCATION` | W | Exists outside Telegraph only (T96). |
 | T171 | `STOP_LOCATION_SHARE` | C | `routes/safeReturn.ts:17` `POST /me/safe-return/sessions/:id/live-share/stop`; `trip_crew_location_sessions.status` transitions to `stopped` (`baseline:10515-10520`). Revocation is a first-class operation on both stores. |
-| T172 | `SET_AVAILABILITY` | C | `routes/availability.ts:162#router.patch("/me/quick-availability"` PATCH quick-availability and `routes/availability.ts:744#router.post("/me/availability-windows"` POST availability-windows (flag-gated by `open_to_plans_windows_enabled`, `:42`). |
-| T173 | `STOP_AVAILABILITY` | C | `routes/availability.ts:795` DELETE `/me/availability-windows/:id` → `clearWindow` (`services/passport/OpenToPlansService.js`). |
+| T172 | `SET_AVAILABILITY` | C | `routes/availability.ts:162#router.patch("/me/quick-availability"` PATCH quick-availability and `routes/availability.ts:747#router.post("/me/availability-windows"` POST availability-windows (flag-gated by `open_to_plans_windows_enabled`, `:42`). |
+| T173 | `STOP_AVAILABILITY` | C | `routes/availability.ts:798` DELETE `/me/availability-windows/:id` → `clearWindow` (`services/passport/OpenToPlansService.js`). |
 | T174 | `BLOCK_USER` | C | `routes/blocks.ts:46` with the cascade at `:60-78`. |
 | T175 | `MUTE_THREAD` | C | `routes/messaging.ts:4059#const written = await writeThreadNotificationChoice(` → `message_thread_members.muted_at` (`baseline:7500`). |
 | T176 | `REPORT_MESSAGE` | C | `routes/messaging.ts:2717-2746`, writing the unified `reports` table with `target_type:'message'` and invalidating the reporter's Compass cache at `routes/messaging.ts:4410#invalidateCompassCache(sc, user.id, "message_report");`. |
@@ -1007,7 +1007,7 @@ Backend paths relative to `artifacts/api-server/src/`; client paths to
 | T370 | **Core messaging** — DM/group send, reply, reactions, delivery/seen, unseen-unsend, edit and offline resend are deterministic | W | Three of seven: send, reply, edit. Reactions (T143), delivery (T69), unsend (T75) and idempotent resend (T231) are absent. |
 | T371 | **Rich content** — image/video/GIF/voice/Memory Note/Portava object render inline and survive poor-network conditions | W | Three of six render (image, video, Portava object as cards); GIF, voice and Memory Note do not exist; and upload does not survive a poor connection (T223, no resume). |
 | T372 | **Shared context** — the top rail accurately shows authorized mutual Now/Upcoming/Want-to-Do/Past state | N | No rail (T13–T21). |
-| T373 | **Nearby** — only opt-in eligible users appear; availability and proximity revoke immediately; exact location stays separate | W | Opt-in and revocation are real for availability (`2260` explicit-source CHECK, `routes/availability.ts:795` clear) and exact location is genuinely separate (T214, T216). There is no Nearby, so "only eligible users appear" is vacuous. |
+| T373 | **Nearby** — only opt-in eligible users appear; availability and proximity revoke immediately; exact location stays separate | W | Opt-in and revocation are real for availability (`2260` explicit-source CHECK, `routes/availability.ts:798` clear) and exact location is genuinely separate (T214, T216). There is no Nearby, so "only eligible users appear" is vacuous. |
 | T374 | **Action** — plan/invite/vote/meet/coordination flows use canonical source-domain commands | W | Plan, invite and vote do, and correctly (T88–T90, T94, T101 — confirmation required, membership re-verified at execution). Meet is host-only and not a message action (T91); coordination does not exist (T85). |
 | T375 | **Privacy** — RLS negative tests, block cascade, membership history, revocation and source-object authorization all pass | W | RLS negative tests and block cascade largely pass (T311, T312, T316, T219). **Membership history fails** (T313) and **revocation and source-object authorization do not exist** (T46, T318). Three of five. |
 | T376 | **Reliability** — outbox / idempotency / reconnect / backpressure tests pass | N | None of the four mechanisms exists: no outbox (T154), no idempotency (T231), no resume cursor (T233), no backpressure or load-shedding (T239). |
@@ -8603,7 +8603,7 @@ fails 25/3 when it is dropped. The delete is safe precisely because every reader
 already refuses to render these rows past `expires_at` —
 `routes/availability.ts:87#  const quickStatus = qs && (qs as any).expires_at > new Date().toISOString()`,
 `routes/availability.ts:152#  if (!data || (data as any).expires_at <= new Date().toISOString()) {`,
-`routes/availability.ts:250#    if ((r as any).expires_at > now) qsMap[(r as any).user_id] = r;`,
+`routes/availability.ts:253#    if ((r as any).expires_at > now) qsMap[(r as any).user_id] = r;`,
 `services/passport/PassportProjectionService.ts:902#      .from("quick_availability_status")` and
 `services/passport/SharedContextService.ts:104#      .from("quick_availability_status")` —
 so it removes data nothing was allowed to show, which is a privacy improvement
@@ -11724,9 +11724,9 @@ NOT applied anywhere; no flag, no database write.
   its consumer variants (`artifacts/api-server/src/services/passport/PassportConsumerProjections.ts:499#if (await ownerAvailabilityWithheld(ownerId, sc)) return [];`);
   shared context's "Both free tonight" (`artifacts/api-server/src/services/passport/SharedContextService.ts:316#!(await ownerAvailabilityWithheld(ownerId, sc))`);
   and the trip and circle availability lists and the trip's best days
-  (`artifacts/api-server/src/routes/availability.ts:842#async function crewAvailabilityWithholding(`,
-  used at `artifacts/api-server/src/routes/availability.ts:263#const { hidden, invisible } = await crewAvailabilityWithholding(`
-  and `artifacts/api-server/src/routes/availability.ts:652#const { hidden, invisible } = await crewAvailabilityWithholding(`).
+  (`artifacts/api-server/src/routes/availability.ts:845#async function crewAvailabilityWithholding(`,
+  used at `artifacts/api-server/src/routes/availability.ts:266#const { hidden, invisible } = await crewAvailabilityWithholding(`
+  and `artifacts/api-server/src/routes/availability.ts:655#const { hidden, invisible } = await crewAvailabilityWithholding(`).
   Those two lists also gained the block term the verifier asked for: a member in a block with the
   viewer, either way, keeps no identity and no availability and is not counted on a best day; an
   invisible member loses quick status, open-to-meet and the general grid but keeps the trip's own
@@ -14908,7 +14908,7 @@ Numbered §94 because open PRs #719, #721 and #724 write §91, §92 and §93; re
 | `GET /me/threads` (`artifacts/api-server/src/routes/messaging.ts:1932#const allowedMemberNames = await nameVisibilitySetChunked(sc, memberUserIds);`) | every other member keeps only `{ id }`, and it warns | ok |
 | `GET /threads/:id/messages`, senders (`artifacts/api-server/src/routes/messaging.ts:2267#const senderIdentity = await identityWithheldAcrossBlocks(`) | every other sender's profile is null | ok |
 | the same, quoted senders (`artifacts/api-server/src/routes/messaging.ts:2419#const qAllowed = await nameVisibilitySet(`) | name and handle withheld | ok |
-| trip and circle availability (`artifacts/api-server/src/routes/availability.ts:849#identityWithheldAcrossBlocks(sc, viewerId, others),`) | every other member hidden: no identity, no availability | ok |
+| trip and circle availability (`artifacts/api-server/src/routes/availability.ts:852#identityWithheldAcrossBlocks(sc, viewerId, others),`) | every other member hidden: no identity, no availability | ok |
 | `GET /threads/:id/receipts` (`artifacts/api-server/src/routes/telegraphLifecycle.ts:193#const messages = ((rows as any[]) ?? []) as LifecycleMessage[];`) | 503 `degraded_unavailable` | ok |
 | receipt faces (`artifacts/api-server/src/routes/telegraphLifecycle.ts:217#const faces = await readerFacesFor(`) | other faces null, `degraded: true` | ok |
 | `GET /threads/:id/read-receipts` (`artifacts/api-server/src/server/telegraph/readReceiptsRoute.ts:119#const crossBlock = await identityWithheldAcrossBlocks(`) | 503 `degraded_unavailable` | ok |
@@ -15242,7 +15242,7 @@ Measured on branch `claude/census-regrade-20261017` (stacked on PR #762) on 2026
 
 The client needs no change. `detectCriticalChanges` already promotes a status that turns `cancelled`; the server never sent one for a meetup the viewer was on.
 
-**Tests.** `artifacts/api-server/src/test/telegraphSharedContext.test.ts:822#describe("T132 / T263 — a cancelled meetup reaches the rail as cancelled"` covers seven cases: a live meetup keeps the RSVP; a meetup the viewer is going to, then cancelled, reads `cancelled` and offers no action; the viewer's rewritten pending invite keeps the meetup, as cancelled; the counterpart's rewritten pending invite still makes them the counterpart; a cancelled invite puts nobody on a live meetup; a creator's stray cancelled invite does not make their live meetup read as cancelled; and the route serves it as `cancelled` with no actions. `artifacts/api-server/src/test/telegraphDiscoverTogether.test.ts:333#it("a shared plan its creator CANCELLED is not in the set; the live one is"` covers Discover Together, with the live plan as the control.
+**Tests.** `artifacts/api-server/src/test/telegraphSharedContext.test.ts:822#describe("T132 / T263 — a cancelled meetup reaches the rail as cancelled"` covers seven cases: a live meetup keeps the RSVP; a meetup the viewer is going to, then cancelled, reads `cancelled` and offers no action; the viewer's rewritten pending invite keeps the meetup, as cancelled; the counterpart's rewritten pending invite still makes them the counterpart; a cancelled invite puts nobody on a live meetup; a creator's stray cancelled invite does not make their live meetup read as cancelled; and the route serves it as `cancelled` with no actions. `artifacts/api-server/src/test/telegraphDiscoverTogether.test.ts:351#it("a shared plan its creator CANCELLED is not in the set; the live one is"` covers Discover Together, with the live plan as the control.
 
 ### W3.2 Row restated (verdict unchanged)
 

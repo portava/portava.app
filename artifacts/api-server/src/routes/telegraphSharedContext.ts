@@ -30,7 +30,7 @@
  */
 import { Router } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js"; import { planTimesById } from "../server/trips/planItemTimes.js"; import { nextShown, storedMs, type ItemTime } from "../domain/trips/services/PlanItemTime.js";
-import { isAcceptedTripMember, requireUser, sendError } from "../lib/http.js";
+import { isLiveTripMember, requireUser, sendError } from "../lib/http.js";
 import { asyncHandler } from "../lib/asyncHandler.js"; import { availabilityWithheldOwners } from "../services/telegraph/availabilityInvisibility.js"; // §4.3: invisible mode withholds the header's availability
 import { logger as rootLogger } from "../lib/logger.js"; import { readBlockExclusions } from "../lib/exclusionSet.js"; import { seatErrorCode, withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
@@ -562,13 +562,13 @@ router.get(
 
     if (ctx.tripId && others.length > 0 && others.length <= MAX_RAIL_PARTICIPANTS) {
       try {
-      const viewerIsCrew = await isAcceptedTripMember(client, ctx.tripId, user.id);
+      const viewerIsCrew = await isLiveTripMember(client, ctx.tripId, user.id);
       if (viewerIsCrew) {
         const crew: string[] = [];
         for (const other of others) {
           // Re-verified per member. See the header: the thread roster is not
           // the trip roster, and the difference is somebody who has left.
-          if (await isAcceptedTripMember(client, ctx.tripId, other)) crew.push(other);
+          if (await isLiveTripMember(client, ctx.tripId, other)) crew.push(other);
         }
         availabilityEntitled = true;
         const subjects = [user.id, ...crew];

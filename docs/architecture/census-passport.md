@@ -185,7 +185,7 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 | P4 | Journeys | C | `services/passport/PassportJourneyService.ts`; `src/features/passport/JourneysScreen.tsx`; route `app/passport/journeys.tsx`. |
 | P5 | Memories | C | `services/passport/PassportMemoryService.ts`; `src/components/MemoriesTab.tsx`; viewer path now real (P77/F3 below). |
 | P6 | Plans | C | `PassportProjectionService.buildUpcomingPlans:1191`; `src/features/passport/PlansScreen.tsx`; route `app/passport/plans.tsx`. |
-| P7 | Availability | C | `services/passport/OpenToPlansService.ts` + `routes/availability.ts:699-805` (window CRUD); `src/features/passport/AvailabilityScreen.tsx`. |
+| P7 | Availability | C | `services/passport/OpenToPlansService.ts` + `routes/availability.ts:702-808` (window CRUD); `src/features/passport/AvailabilityScreen.tsx`. |
 | P8 | Trust & Credentials | C | `PassportProjectionService.buildTrust:975` + `services/trust/TrustPrivacyGuard.ts`; `src/features/passport/TrustScreen.tsx`. |
 | P9 | Travel Identity | C | `services/passport/PassportTravelIdentityService.ts`; `src/features/passport/TravelIdentityScreen.tsx`; route `app/passport/travel-identity.tsx`. |
 | P10 | My World | C | `services/passport/PassportMapService.ts` (city/country only, `:45-48`); `src/features/passport/MyWorldScreen.tsx`; route `app/passport/my-world.tsx`. |
@@ -239,7 +239,7 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
-| P36 | The availability editor (Open to Plans, tonight window, interests, group preference, travel distance, weekly grid) | C | `src/features/passport/AvailabilityScreen.tsx` + `useAvailabilityEditor.ts`; CRUD at `routes/availability.ts:699-805`. |
+| P36 | The availability editor (Open to Plans, tonight window, interests, group preference, travel distance, weekly grid) | C | `src/features/passport/AvailabilityScreen.tsx` + `useAvailabilityEditor.ts`; CRUD at `routes/availability.ts:702-808`. |
 | P37 | Never publicly convert inferred availability into an explicit-looking status; inference may only trigger a private prompt | C | `OpenToPlansService.isVisibleTo:168` — a `plan_derived` window is never visible to a non-self viewer; `recordInferredWindow:270` pins `source='plan_derived'`, `visibility='private'`. **Backed at the database**: migration 2260 adds `CHECK (source = 'explicit' OR visibility = 'private')`, making a non-private inferred window unrepresentable. |
 
 ### §8 Open to Plans and Intent
@@ -2939,7 +2939,7 @@ The owner GET also no longer reports a database read failure as an empty success
 Its narrowly added nullable read preserves existing query/mapping behavior
 (`artifacts/api-server/src/services/passport/OpenToPlansService.ts:326#export async function listWindowsRead(`);
 only the owner route uses that distinction
-(`artifacts/api-server/src/routes/availability.ts:730#const windows = await listWindowsRead(`).
+(`artifacts/api-server/src/routes/availability.ts:733#const windows = await listWindowsRead(`).
 Legacy shared callers retain their prior empty/error behavior. No bulk/public
 consumer, authorization, inferred-availability policy or feature flag is changed.
 

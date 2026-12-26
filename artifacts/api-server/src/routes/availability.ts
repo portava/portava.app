@@ -13,7 +13,7 @@
  */
 import { Router } from "express";
 import { z } from "zod";
-import { requireUser, isAcceptedTripMember, sendError } from "../lib/http.js";
+import { requireUser, isAcceptedTripMember, isLiveTripMember, sendError } from "../lib/http.js"; import { onTripNow } from "../lib/tripRetainedRecordGuard.js";
 import { getServiceClient } from "../lib/supabase.js"; import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger } from "../lib/logger.js";
 import { sendPushWithRetry } from "../lib/pushWithRetry.js";
@@ -218,15 +218,18 @@ router.get("/trips/:tripId/availability", async (req, res) => {
 
   const member = await isAcceptedTripMember(client, tripId, user.id);
   if (!member) { sendError(res, "not_member", "You must be an accepted trip member to view availability"); return; }
+  // Who is free is for the people on the trip now. With only the restored record of an ended trip the list is empty: the app
+  // leaves the section out then, and a refusal would read as "could not load".
+  if (!(await isLiveTripMember(client, tripId, user.id))) { res.json({ members: [], tripId, bestDays: [] }); return; }
 
   // Get all accepted members
   const { data: members, error: membersErr } = await client
     .from("trip_members")
-    .select("user_id")
+    .select("user_id, permissions")
     .eq("trip_id", tripId)
     .in("role", ["owner", "member"]).eq("status", "accepted"); if (membersErr) { req.log.error({ err: membersErr }, "trip availability: members unreadable"); sendError(res, "degraded_unavailable", "Trip availability could not be read. Please try again."); return; }
 
-  const memberIds = (members ?? []).map((m: any) => m.user_id as string);
+  const memberIds = (members ?? []).filter(onTripNow).map((m: any) => m.user_id as string);
 
   const [{ data: tripAvRows, error: e1 }, { data: globalAvRows, error: e2 }, { data: qsRows, error: e3 }, { data: profiles, error: e4 }, { data: tripRow, error: e5 }] = await Promise.all([
     client.from("trip_availability").select("user_id, open_days").eq("trip_id", tripId).in("user_id", memberIds),
@@ -381,12 +384,12 @@ export async function sendAvailabilityNudges(
   // Fetch accepted trip members (excluding the sender)
   const { data: memberRows, error: memberErr } = await sc
     .from("trip_members")
-    .select("user_id")
+    .select("user_id, permissions")
     .eq("trip_id", tripId)
     .in("role", ["owner", "member"]).eq("status", "accepted")
     .neq("user_id", senderId); if (memberErr) { log.warn({ err: memberErr, tripId }, "availability nudges: recipients unreadable — none sent"); return; }
 
-  const crewIds = (memberRows ?? []).map((r: any) => r.user_id as string); const across = await identityWithheldAcrossBlocks(sc, senderId, crewIds); if (across.unreadable) log.warn({ tripId }, "availability nudges: blocks unreadable — none sent");
+  const crewIds = (memberRows ?? []).filter(onTripNow).map((r: any) => r.user_id as string); const across = await identityWithheldAcrossBlocks(sc, senderId, crewIds); if (across.unreadable) log.warn({ tripId }, "availability nudges: blocks unreadable — none sent");
   const recipientIds = crewIds.filter((id) => !across.withhold(id)); if (recipientIds.length === 0) return; // a nudge names the sender and says when they are free; the availability list withholds both across a block
 
   // Fetch existing trip availability for all recipients so we can skip those

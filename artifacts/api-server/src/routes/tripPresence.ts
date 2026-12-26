@@ -48,7 +48,7 @@
 import { Router } from "express";
 
 import { requireUser, requireTripMember, sendError } from "../lib/http.js";
-import { getServiceClient } from "../lib/supabase.js";
+import { getServiceClient } from "../lib/supabase.js"; import { onTripNow } from "../lib/tripRetainedRecordGuard.js";
 import { logger } from "../lib/logger.js";
 import { asyncHandler } from "../lib/asyncHandler.js"; import { whoLetsOthersSee } from "../services/location/locationSharingAllowed.js";
 
@@ -128,13 +128,13 @@ router.get("/trips/:tripId/presence", asyncHandler(async (req, res) => {
   // A pause in Settings hides this too, and the row is withheld as a private one is. The caller's own row stays.
   const visible = ((data ?? []) as PresenceRow[]).filter((r) => presenceVisibleTo(r, user.id)), shown = await whoLetsOthersSee(sc, [user.id, ...visible.map((r) => r.user_id)]);
   if (shown === null) { sendError(res, "degraded_unavailable", "Could not read this trip's presence"); return; }
-  const rows = visible.filter((r) => r.user_id === user.id || shown.has(r.user_id));
+  const seen = visible.filter((r) => r.user_id === user.id || shown.has(r.user_id));
 
   // Who is on the trip but has never been observed. Separate from the rows
   // above on purpose — see the header on why this is not an 'unknown' state.
   const { data: crew, error: crewErr } = await sc
     .from("trip_members")
-    .select("user_id, status, role")
+    .select("user_id, status, role, permissions")
     .eq("trip_id", tripId);
 
   if (crewErr) {
@@ -147,8 +147,15 @@ router.get("/trips/:tripId/presence", asyncHandler(async (req, res) => {
     return;
   }
 
-  const accepted = ((crew ?? []) as Array<{ user_id: string; status: string | null; role: string | null }>)
-    .filter((m) => m.status === "accepted" || m.role === "owner")
+  // Where the crew are is between the people on the trip now. Whoever holds only the restored record of an ended trip
+  // still reads what they reported themselves, sees nobody else, and is seen by nobody else.
+  const seats = (crew ?? []) as Array<{ user_id: string; status: string | null; role: string | null; permissions?: unknown }>;
+  const record = new Set(seats.filter((m) => !onTripNow(m)).map((m) => m.user_id));
+  const between = (other: string) => !record.has(user.id) && !record.has(other);
+  const rows = seen.filter((r) => r.user_id === user.id || between(r.user_id));
+
+  const accepted = seats
+    .filter((m) => (m.status === "accepted" || m.role === "owner") && between(m.user_id))
     .map((m) => m.user_id);
   const observed = new Set(rows.map((r) => r.user_id));
   const noPresence = accepted.filter((id) => !observed.has(id));

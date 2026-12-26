@@ -30,7 +30,7 @@
  */
 
 import { isKillSwitchEngaged } from "./featureFlags.js";
-import { isBlockedBetween } from "./blockGuard.js"; import { exclusions, isExcluded, readBlockExclusions } from "./exclusionSet.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js";
+import { isBlockedBetween } from "./blockGuard.js"; import { exclusions, isExcluded, readBlockExclusions } from "./exclusionSet.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js"; import { onTripNow } from "./tripRetainedRecordGuard.js";
 import { logger as rootLogger } from "./logger.js";
 
 const log = rootLogger.child({ lib: "circleAccessGuard" });
@@ -967,12 +967,17 @@ export async function canViewCirclePresenceBatch(
  * with a block, so it does not decide alone: across a block with the trip's owner or the event's host, in either
  * direction, the trip or the event is closed to the person (canViewTrip, readEventViewAccess), and its circle with it.
  * An event of a trusted circle or of a trip is open only to who is in that now, and to those who manage the event.
+ * Nor is somebody still in the circle of a trip whose place came back only as the record of an ended trip.
  * Throws with status 503 when it cannot be read: then nothing is answered and nobody is told.
  */
 export async function whoIsStillInCircle(sc: any, contextType: ContextType, contextId: string, userIds: readonly string[]): Promise<Set<string>> {
   if (userIds.length === 0) return new Set();
   if (contextType === "event") return whoMayHearOfEvent(sc, contextId, userIds);
-  const { data: trip, error } = await sc.from("trips").select("owner_id").eq("id", contextId).maybeSingle(); if (!error && trip?.owner_id === null) return new Set(userIds); // the organizer deleted the account: there is nobody to have a block with
+  const [{ data: trip, error: tripError }, { data: seats, error: seatError }] = await Promise.all([sc.from("trips").select("owner_id").eq("id", contextId).maybeSingle(),
+    sc.from("trip_members").select("user_id, permissions").eq("trip_id", contextId).in("user_id", [...userIds])]);
+  const error = tripError ?? seatError ?? (Array.isArray(seats) ? null : "no list of places");
+  const record = new Set(error ? [] : (seats as any[]).filter((seat) => !onTripNow(seat)).map((seat) => seat.user_id as string)); userIds = userIds.filter((id) => !record.has(id));
+  if (!error && trip?.owner_id === null) return new Set(userIds); // the organizer deleted the account: there is nobody to have a block with
   const ownerId: string | undefined = trip?.owner_id;
   const blocked = error || !ownerId ? null : await readBlockExclusions(sc, ownerId, { among: userIds.filter((id) => id !== ownerId) });
   if (!blocked?.ok) throw Object.assign(new Error(`whether somebody is still in the circle of a trip could not be read: ${describeReadError(error ?? blocked?.reason ?? "no trip")}`), { status: 503, code: "degraded_unavailable" });

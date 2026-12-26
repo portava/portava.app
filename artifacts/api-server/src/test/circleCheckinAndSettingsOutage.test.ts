@@ -99,7 +99,10 @@ function makeClient(o: Opts) {
     const b: any = new Proxy({}, {
       get(_t, prop) {
         if (typeof prop === "symbol") return undefined;
-        if (prop === "then") return (res: any, rej: any) => Promise.resolve(settle()).then(res, rej);
+        if (prop === "then") return (res: any, rej: any) => {
+          const answer = settle(); // a question for one row ends in maybeSingle; without it the places come as a list
+          return Promise.resolve(table === "trip_members" && answer.data ? { ...answer, data: [answer.data] } : answer).then(res, rej);
+        };
         if (prop === "maybeSingle" || prop === "single") return () => Promise.resolve(settle());
         if (prop === "select") return (cols?: string) => { if (op === "select") projection = cols ?? ""; return b; };
         if (prop === "insert" || prop === "update" || prop === "upsert" || prop === "delete") {

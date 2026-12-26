@@ -11,7 +11,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { publishToUsers } from "../telegraphEvents";
-import { logger } from "../logger";
+import { logger } from "../logger"; import { isCurrentCrew } from "../tripRetainedRecordGuard";
 import { nameVisibleFor, presentedName } from "../publicIdentity";
 import { getFullCallPreferences } from "./callGatewayAdapter";
 import { makeCallStore, type StoredCallSession } from "./callStoreAdapter";
@@ -163,17 +163,14 @@ export function sendIncomingCallPush(
 
 // ── Crew (trip_crew group room) signaling ────────────────────────────────────
 
-/** Accepted crew member ids for a trip (owner/co_host/member/viewer, accepted). */
+/** The current crew of a trip (owner/co_host/member/viewer, accepted, and more than the restored record of an ended trip). */
 export async function getCrewMemberIds(sc: SupabaseClient, tripId: string): Promise<string[]> {
   try {
     const { data } = await sc
       .from("trip_members")
-      .select("user_id, role, status")
+      .select("user_id, role, status, permissions")
       .eq("trip_id", tripId);
-    const acceptedRoles = new Set(["owner", "co_host", "member", "viewer"]);
-    return ((data as any[]) ?? [])
-      .filter((r) => acceptedRoles.has(r.role) && (r.status == null || r.status === "accepted"))
-      .map((r) => r.user_id as string);
+    return ((data as any[]) ?? []).filter((r) => isCurrentCrew(r)).map((r) => r.user_id as string);
   } catch {
     return [];
   }
