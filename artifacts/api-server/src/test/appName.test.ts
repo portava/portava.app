@@ -56,11 +56,11 @@ function textsOf(file: string): { line: number; text: string }[] {
   return out;
 }
 
-const OLD_NAME = /\b(?:Portava|PORTAVA)\b|\b(?:Travel Buddy|TRAVEL BUDDY)\b/;
+const OLD_NAME = /\b(?:Portava|PORTAVA)\b|\b(?:Travel Buddy|TRAVEL BUDDY)\b|\btravel-buddy\.app\b/;
 
 describe("the name of the app", () => {
   it("is never the old one in a text people read", () => {
-    const files = execFileSync("git", ["grep", "-l", "-E", "Portava|PORTAVA|Travel Buddy|TRAVEL BUDDY", "--", ...SOURCES], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26 })
+    const files = execFileSync("git", ["grep", "-l", "-E", "Portava|PORTAVA|Travel Buddy|TRAVEL BUDDY|travel-buddy\\.app", "--", ...SOURCES], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26 })
       .split("\n").filter((f) => /\.[cm]?[jt]sx?$/.test(f) && !isTest(`/${f}`) && !NOTES_FOR_BUILDERS.includes(f));
     assert.ok(files.length > 100, `only ${files.length} files read: the search itself is broken`);
     const found = files.flatMap((f) => textsOf(f)
@@ -74,6 +74,10 @@ describe("the name of the app", () => {
     assert.equal(settings.name, "Rumazi");
     for (const [key, question] of Object.entries(settings.ios.infoPlist)) {
       if (typeof question === "string") assert.doesNotMatch(question, OLD_NAME, key);
+    }
+    // The same questions in other languages, as soon as the settings name their files.
+    for (const file of Object.values<string>(settings.locales ?? {})) {
+      assert.doesNotMatch(readFileSync(resolve(ROOT, "travel-buddy-standalone", file), "utf8"), OLD_NAME, file);
     }
     for (const page of ["landing-page.html", "privacy-policy.html"]) {
       const html = readFileSync(resolve(ROOT, "travel-buddy-standalone/server/templates", page), "utf8");

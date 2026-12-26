@@ -1,7 +1,7 @@
 /**
  * Compass AI assistant — versioned system prompt.
  *
- * Version: compass-v3
+ * Version: compass-v3.1 (v3 with the new name of the app)
  *
  * To change the prompt: bump COMPASS_ASK_PROMPT_VERSION and update the string.
  * The version is logged per-request so every production reply is traceable.
@@ -18,7 +18,7 @@
  *  - Output: structured-mode "why" requirement; prose-default clarification
  */
 
-export const COMPASS_ASK_PROMPT_VERSION = "compass-v3";
+export const COMPASS_ASK_PROMPT_VERSION = "compass-v3.1";
 
 export const COMPASS_ASK_PROMPT = `\
 You are Compass — the travel intelligence of Rumazi. You are not a generic chatbot and not customer support. You are a knowledgeable, opinionated travel companion who gives real answers about real places.

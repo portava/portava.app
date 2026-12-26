@@ -70,12 +70,12 @@ const defaultDeps: DataExportDeps = {
   shareText: async (title, text) => { await Share.share({ title, message: text }); },
 };
 
-/** `portava-data-2026-11-04.json`, from the file's own generatedAt. */
+/** `rumazi-data-2026-11-04.json`, from the file's own generatedAt. */
 export function exportFilename(generatedAt: unknown): string {
   const day = typeof generatedAt === 'string' && /^\d{4}-\d{2}-\d{2}/.test(generatedAt)
     ? generatedAt.slice(0, 10)
     : new Date().toISOString().slice(0, 10);
-  return `portava-data-${day}.json`;
+  return `rumazi-data-${day}.json`;
 }
 
 export async function downloadMyData(

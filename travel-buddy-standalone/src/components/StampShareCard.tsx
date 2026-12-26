@@ -173,7 +173,7 @@ export function StampShareCard({
       {/* Footer */}
       <View style={styles.footer}>
         {username && <Text style={styles.footerText}>@{username}</Text>}
-        <Text style={styles.footerText}>travel-buddy.app</Text>
+        <Text style={styles.footerText}>rumazi.com</Text>
       </View>
     </View>
   );
