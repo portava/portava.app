@@ -5,9 +5,10 @@
  * by name against the page of a trip (GET /trips/:id). This file does the same
  * for the list of a person's trips on their profile, for the city somebody
  * travels in, for what hangs on a journey (its events and its people), for the
- * trips that a search in Media names beside a photo, and for the line "Both
- * going to" beside a person. Every answer comes from the real route, and so does
- * the page it is held against.
+ * trips that a search in Media names beside a photo, for the line "Both going to"
+ * beside a person, for what they are doing now, which an event's page decides,
+ * and for the travellers that Compass names. Every answer comes from the real route, and so does the page it is
+ * held against.
  *
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/tripPlacesFollowThePage.test.ts
@@ -21,6 +22,9 @@ import { _markPostgrestBackedForTest } from "../lib/supabase.js";
 import { _resetRateLimit } from "../lib/rateLimit.js";
 import { _clearAllSeen } from "../lib/suggestionSeenCache.js";
 import { globalErrorHandler } from "../lib/errorEnvelope.js";
+import { invalidateFlagsCache } from "../compass/flags.js";
+import { clearCompassProfileCache } from "../compass/CompassProfileService.js";
+import { loadOwnerFieldVisibility } from "../services/passport/PassportPrivacyGuard.js";
 import { ownedFilesWorld, type OwnedFilesWorld } from "./helpers/ownedFilesWorld.js";
 
 type Row = Record<string, any>;
@@ -101,7 +105,7 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use((req: any, _res, next) => { req.log = { info() {}, debug() {}, warn() {}, error() {} }; next(); });
-  for (const name of ["trips", "trips-expansion", "passport", "events", "profileTabs", "mediaWorld", "follows"]) app.use("/api", (await import(`../routes/${name}.js`)).default);
+  for (const name of ["trips", "trips-expansion", "passport", "events", "profileTabs", "mediaWorld", "follows", "compass"]) app.use("/api", (await import(`../routes/${name}.js`)).default);
   app.use(globalErrorHandler);
   server = app.listen(0, "127.0.0.1");
   await new Promise<void>((done) => server.once("listening", () => done()));
@@ -554,5 +558,252 @@ describe("the city of a trip in the Passport", () => {
       t.show_destination_city = shown;
       for (const who of ["friend", "crew"] as const) assert.equal(await same(who), shown || onTrip(who), `${who}: ${shown}`);
     }
+  });
+});
+
+describe("what somebody is doing now, in the Passport", () => {
+  const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+  const eventId = (n: number) => `ad000000-0000-4000-c000-${String(n).padStart(12, "0")}`;
+  /** An event that is on and that the traveller goes to. The first one ends first. */
+  function addEvent(over: Row = {}): Row {
+    const n = w.tables.events!.length + 1;
+    const row = {
+      id: eventId(n), trip_id: null, circle_id: null, host_id: PEOPLE.host, title: "Dinner", city: `Town ${n}`, country: "Portugal", starts_at: at(-n), ends_at: at(n), state: "started", visibility: "public",
+      verified_only: false, trust_score_min: null, age_min: null, age_max: null, created_at: at(-99), ...over,
+    };
+    w.tables.events!.push(row);
+    w.tables.event_rsvps!.push({ event_id: row.id, user_id: PEOPLE.traveller, status: "going" });
+    return row;
+  }
+  const opens = async (who: Reader, id: string) => { const r = await get(who, `/events/${id}`); return r.status === 200 && r.body.locked !== true; };
+  const now = async (who: Reader): Promise<Row> => (await passportOf(who)).travelerState;
+  /** Friends of the traveller, people on a trip with them, and the traveller. */
+  const NEAR: Reader[] = ["traveller", "friend", "friendOfBoth", "crew"];
+  const ALL: Reader[] = ["traveller", ...OTHERS.filter((who) => who !== "blocked")];
+  beforeEach(() => { addTrip("the shared one", { status: "upcoming", start_date: day(30), end_date: day(40) }); });
+
+  it("is an event for friends and people on a trip with them, when its page opens to them", async () => {
+    const e = addEvent(), seen: Record<string, Reader[]> = {};
+    for (const visibility of ["public", "friends_only", "invite_only"]) {
+      e.visibility = visibility;
+      seen[visibility] = [];
+      for (const who of ALL) {
+        const s = await now(who), told = NEAR.includes(who) && await opens(who, e.id);
+        assert.deepEqual([s.state === "at_event", s.validFrom, s.expiresAt, s.city === e.city], [told, told ? e.starts_at : null, told ? e.ends_at : null, told], `${who}: ${visibility}`);
+        if (told) seen[visibility]!.push(who);
+      }
+    }
+    assert.deepEqual(seen, { public: ["traveller", "crew", "friend", "friendOfBoth"], friends_only: ["traveller", "friendOfBoth"], invite_only: ["traveller"] });
+  });
+
+  it("is, of several events, the first to end whose page opens", async () => {
+    const closed = addEvent({ visibility: "invite_only" }), open = addEvent();
+    assert.deepEqual([(await now("traveller")).city, (await now("friend")).city, (await now("friend")).expiresAt], [closed.city, open.city, open.ends_at]);
+    w.tables.event_rsvps!.push({ event_id: closed.id, user_id: PEOPLE.friend, status: "going" });
+    assert.equal(await opens("friend", closed.id), true, "a guest may open it");
+    assert.equal((await now("friend")).city, closed.city);
+  });
+
+  it("is no event while it cannot be read whether its page opens", async () => {
+    addEvent();
+    assert.equal((await now("friend")).state, "at_event", "control");
+    w.readErrors.event_roles = { code: "XX000", message: "down" };
+    assert.deepEqual([(await now("friend")).state, (await now("traveller")).state], ["home", "at_event"]);
+  });
+
+  it("is a stop on the way for the same people", async () => {
+    w.tables.route_plans = [{ id: "route-1", owner_user_id: PEOPLE.traveller, status: "active" }];
+    const stop = { route_plan_id: "route-1", checkpoint_status: "arrived", arrived_at: at(-1), planned_arrival_time: at(-1), planned_departure_time: at(2) };
+    w.tables.route_stops = [stop];
+    for (const who of ALL) {
+      const s = await now(who), told = NEAR.includes(who);
+      assert.deepEqual([s.state === "exploring", s.validFrom, s.expiresAt], [told, told ? stop.arrived_at : null, told ? stop.planned_departure_time : null], who);
+    }
+  });
+
+  it("is told to nobody else by a person who does not show their current city", async () => {
+    addEvent();
+    w.tables.profile_privacy_settings![0]!.show_current_city = false;
+    for (const who of ALL) assert.equal((await now(who)).state === "at_event", who === "traveller", who);
+  });
+});
+
+describe("the switch 'Show upcoming trips' in the Passport", () => {
+  let coming: Row;
+  beforeEach(() => {
+    coming = addTrip("the coming one", { status: "upcoming", start_date: day(30), end_date: day(40) });
+    addTrip("the present one", { start_date: day(-1), end_date: day(3) });
+    addTrip("the past one", { status: "completed", start_date: day(-40), end_date: day(-30) });
+  });
+  const shows = (on: boolean) => { w.tables.profile_privacy_settings![0]!.show_upcoming_trips = on; };
+  const told = async (who: Reader) => {
+    const plans = (await passportOf(who)).upcomingPlans.map((p: Row) => names[p.tripId]).sort();
+    const journeys = who === "signedOut" ? [] : journeysOf(await get(who, `/passport/${PEOPLE.traveller}/journeys`)).map((j) => names[j.tripId]).sort();
+    return [plans, journeys];
+  };
+  const ALL: Reader[] = OTHERS.filter((who) => who !== "blocked");
+
+  it("keeps plans, and journeys that are not over, to the person", async () => {
+    const PLANS = ["the coming one", "the present one"], EVERY = [...PLANS, "the past one"].sort();
+    for (const on of [true, false]) {
+      shows(on);
+      assert.deepEqual(await told("traveller"), [PLANS, EVERY], `their own: ${on}`);
+      for (const who of ALL) assert.deepEqual(await told(who), [on ? PLANS : [], who === "signedOut" ? [] : on ? EVERY : ["the past one"]], `${who}: ${on}`);
+    }
+  });
+
+  it("is also followed by the featured journey", async () => {
+    w.tables.passport_memories!.push({ id: "memory-1", user_id: PEOPLE.traveller, status: "active", title: "Packing", visibility: "public", trip_id: coming.id, city: null, country: null, earned_at: at0, created_at: at0 });
+    for (const on of [true, false]) {
+      shows(on);
+      const journey = async (who: Reader) => names[(await passportOf(who)).featuredJourney.tripId];
+      assert.deepEqual([await journey("traveller"), await journey("friend")], ["the coming one", on ? "the coming one" : "the past one"], String(on));
+    }
+  });
+  const at0 = `${day(-1)}T10:00:00Z`;
+
+  it("is followed by 'heading to the same place', except for who is on the trip", async () => {
+    for (const who of ["friend", "crew"] as const) addTrip(`own trip of ${who}`, { owner_id: PEOPLE[who], visibility: "private", status: "upcoming", destination_city: coming.destination_city, start_date: day(300), end_date: day(301) }, []);
+    const same = async (who: Reader) => (await get(who, `/passport/${PEOPLE.traveller}/shared-context`)).body.sharedContext.facts.some((f: Row) => f.key === "both_going_to");
+    for (const on of [true, false]) {
+      shows(on);
+      assert.deepEqual([await same("friend"), await same("crew")], [on, true], String(on));
+    }
+  });
+
+  it("counts as on when nothing is stored, and as off while it cannot be read", async () => {
+    const stored = w.tables.profile_privacy_settings!.splice(0);
+    assert.deepEqual((await told("friend"))[0], ["the coming one", "the present one"], "nothing stored");
+    w.tables.profile_privacy_settings!.push(...stored);
+    w.readErrors.profile_privacy_settings = { code: "XX000", message: "down" };
+    assert.equal((await loadOwnerFieldVisibility(w.client, PEOPLE.traveller)).showUpcomingTrips, false);
+    for (const path of ["projection", "journeys"]) assert.equal((await get("friend", `/passport/${PEOPLE.traveller}/${path}`)).body.error, "db_error", path); // the relationship is not known either
+  });
+});
+
+describe("the travellers that Compass names", () => {
+  beforeEach(() => {
+    invalidateFlagsCache();
+    clearCompassProfileCache();
+    w.tables.feature_flags!.push({ flag: "COMPASS_ENABLED", enabled: true });
+    for (const p of w.tables.profiles!) Object.assign(p, { home_city: p.id === PEOPLE.traveller ? "Lima" : "Oslo", current_city: null, spoken_languages: [], interests: [], travel_styles: [] });
+    // One step ahead of the traveller, as long as nothing is said for the traveller.
+    of("host").verified = true;
+  });
+  const of = (who: Person) => w.tables.profiles!.find((p) => p.id === PEOPLE[who])!;
+  const people = async (who: Person, more = ""): Promise<Row[]> => {
+    clearCompassProfileCache();
+    const r = await get(who, `/compass/recommendations?surface=traveler&limit=20${more}`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    return r.body.recommendations;
+  };
+  /** What the list gives as the reason for the traveller, and whether it puts them before the host. */
+  const said = async (who: Person, more = ""): Promise<[string, string, boolean]> => {
+    const list = await people(who, more), place = (p: Person) => list.findIndex((x) => x.id === PEOPLE[p]);
+    assert.ok(place("traveller") >= 0 && place("host") >= 0, `${who}: ${JSON.stringify(list).slice(0, 300)}`);
+    const { reason, data } = list[place("traveller")]!;
+    return [reason, data.reasonCode, place("traveller") < place("host")];
+  };
+  const NOTHING: [string, string, boolean] = ["Similar travel style", "similar_interests", false];
+  const SAME_WAY: [string, string, boolean] = ["Heading to the same destination", "destination_overlap", true];
+  /** The reader plans a trip of their own to the same city, at another time. */
+  const alsoPlans = (who: Person, like: Row, over: Row = {}) =>
+    addTrip(`own trip of ${who}`, { owner_id: PEOPLE[who], visibility: "private", status: "upcoming", destination_city: like.destination_city, start_date: day(300), end_date: day(301), ...over }, []);
+  const READERS = ["stranger", "friend", "crew"] as const;
+
+  it("are 'heading to the same destination' when a trip's page tells the reader so", async () => {
+    const cases: Array<[string, Row]> = [
+      ["public", {}], ["buddies", { visibility: "buddies" }], ["invite", { visibility: "invite" }], ["private", { visibility: "private" }], ["upcoming", { status: "upcoming", visibility: "buddies" }],
+      ["off the profile", { show_on_profile: false }], ["city hidden", { show_destination_city: false }], ["done", { status: "completed" }], ["over", { start_date: day(-9), end_date: day(-8) }],
+    ];
+    w.tables.user_follows!.push({ follower_id: PEOPLE.stranger, following_id: PEOPLE.traveller }); // one way only
+    for (const [name, over] of cases) {
+      w.tables.trips = []; w.tables.trip_members = []; names = {};
+      const t = addTrip(name, over);
+      for (const who of READERS) alsoPlans(who, t);
+      for (const who of READERS) {
+        const page = await pageOf(who, t.id);
+        const told = ["public", "buddies"].includes(t.visibility) && !["done", "over"].includes(name) && page?.destinationCity === t.destination_city && (who === "crew" || t.show_on_profile);
+        assert.deepEqual(await said(who), told ? SAME_WAY : NOTHING, `${who}: ${name}`);
+      }
+    }
+  });
+
+  it("are so for the reader's own cities, and for trips of their own only", async () => {
+    const t = addTrip("public"), mine = alsoPlans("stranger", t);
+    assert.deepEqual(await said("stranger"), SAME_WAY, "control");
+    mine.destination_city = "Faro";
+    assert.deepEqual(await said("stranger"), NOTHING, "another city");
+    Object.assign(mine, { destination_city: t.destination_city });
+    Object.assign(t, { owner_id: PEOPLE.crew });
+    assert.deepEqual(await said("stranger"), NOTHING, "a trip they are only on");
+  });
+
+  it("are not so when they do not show their coming trips, except to who is on the trip", async () => {
+    const t = addTrip("public"), settings = w.tables.profile_privacy_settings![0]!;
+    for (const who of READERS) alsoPlans(who, t);
+    for (const on of [true, false]) {
+      settings.show_upcoming_trips = on;
+      for (const who of READERS) assert.deepEqual(await said(who), on || who === "crew" ? SAME_WAY : NOTHING, `${who}: ${on}`);
+    }
+  });
+
+  it("are not so while it cannot be read what the reader may know", async () => {
+    const t = addTrip("buddies", { visibility: "buddies" });
+    alsoPlans("friend", t);
+    assert.deepEqual(await said("friend"), SAME_WAY, "control");
+    w.readErrors.blocks = { code: "XX000", message: "down" };
+    assert.deepEqual(await people("friend"), [], "nobody at all");
+    delete w.readErrors.blocks;
+    w.readErrors.user_follows = { code: "XX000", message: "down" };
+    assert.deepEqual(await said("friend"), NOTHING);
+  });
+
+  it("are named with one reason and in one place by a private account or Passport, except to its friends", async () => {
+    const at = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+    const open = (who: Person) => ({ id: `window-of-${who}`, user_id: PEOPLE[who], type: "now", start_at: at(-1), end_at: at(5), trip_id: null, open_to_plans: true, intents: ["Food"], group_preference: null, max_travel_minutes: null, visibility: "public", source: "explicit", social_availability: null, expires_at: null, created_at: at(-1), updated_at: at(-1) });
+    const styles = ["hiking", "food", "museums"];
+    const alike: Array<[string, string, () => void]> = [
+      ["destination_overlap", "", () => { const t = addTrip("public"); for (const who of ["stranger", "friend"] as const) alsoPlans(who, t); }],
+      ["city_overlap", "&city=Lima", () => {}],
+      ["language_match", "", () => { for (const who of ["traveller", "stranger", "friend"] as const) of(who).spoken_languages = ["pt"]; }],
+      ["shared_interests", "", () => { of("traveller").interests = styles; for (const who of ["stranger", "friend"] as const) of(who).travel_styles = styles; }],
+      ["explicit_intent", "", () => { w.tables.availability_windows = [open("traveller"), open("stranger"), open("friend")]; }],
+    ];
+    const profile = of("traveller"), PUBLIC = { is_private: false, passport_visibility: "public" };
+    w.tables.user_follows!.push({ follower_id: PEOPLE.stranger, following_id: PEOPLE.traveller }); // from before the account was private, say
+    for (const [code, more, set] of alike) {
+      w.tables.trips = []; w.tables.trip_members = []; w.tables.availability_windows = []; names = {};
+      for (const p of w.tables.profiles!) Object.assign(p, { spoken_languages: [], interests: [], travel_styles: [] });
+      set();
+      const weight = async () => (await people("stranger", more)).find((x) => x.id === PEOPLE.traveller)!.data.explicitIntentWeight as number;
+      for (const who of ["stranger", "friend"] as const) assert.deepEqual((await said(who, more)).slice(1), [code, true], `control, ${who}: ${code}`);
+      assert.equal(await weight() > 0, code === "explicit_intent", `control: ${code}`);
+      for (const over of [{ is_private: true }, { passport_visibility: "private" }]) {
+        Object.assign(profile, PUBLIC, over);
+        assert.deepEqual(await said("stranger", more), NOTHING, `${code} ${JSON.stringify(over)}`);
+        assert.equal(await weight(), 0, `${code} ${JSON.stringify(over)}`);
+        const { city, data } = (await people("stranger", more)).find((x) => x.id === PEOPLE.traveller)!;
+        assert.deepEqual([city, data.homeCity, data.sharedInterests, data.sharedExplicitIntents], [null, null, [], []], `${code} ${JSON.stringify(over)}`);
+        assert.deepEqual((await said("friend", more)).slice(1), [code, true], `friend: ${code} ${JSON.stringify(over)}`);
+        w.readErrors.user_friendships = { code: "XX000", message: "down" };
+        assert.deepEqual(await said("friend", more), NOTHING, `not known whether a friend: ${code}`);
+        delete w.readErrors.user_friendships;
+      }
+      Object.assign(profile, PUBLIC);
+    }
+    w.tables.availability_windows = [];
+    Object.assign(of("friend"), { is_private: true, home_city: "Lima" }); // and the other way round
+    for (const [who, code] of [["traveller", "city_overlap"], ["stranger", "similar_interests"]] as const) {
+      assert.equal((await people(who, "&city=Lima")).find((x) => x.id === PEOPLE.friend)!.data.reasonCode, code, who);
+    }
+  });
+
+  it("are, from a private account, also those somebody follows whom the reader follows, without saying so", async () => {
+    const both = () => { w.tables.user_follows!.push({ follower_id: PEOPLE.stranger, following_id: PEOPLE.crew }, { follower_id: PEOPLE.crew, following_id: PEOPLE.traveller }); };
+    both();
+    assert.equal((await said("stranger"))[1], "mutual_connections", "control");
+    of("traveller").is_private = true;
+    assert.deepEqual((await said("stranger")).slice(0, 2), NOTHING.slice(0, 2));
   });
 });

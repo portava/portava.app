@@ -217,7 +217,7 @@ NOT-BUILT · **?** = CANNOT-VERIFY. Backend paths are relative to
 | id | Requirement | V | Evidence |
 | --- | --- | --- | --- |
 | P23 | Separate permanent identity from temporary traveler state | C | `buildIdentity:666` and `buildTravelerState:717` are distinct producers over distinct sources. |
-| P24 | The supported states: Home, Traveling, Exploring, Open to Plans, At Event, With Crew, Unavailable | C | `buildTravelerState:779-787` — all seven, with an explicit precedence chain (`:745-771`). |
+| P24 | The supported states: Home, Traveling, Exploring, Open to Plans, At Event, With Crew, Unavailable | C | `buildTravelerState:779-787` — all seven, with an explicit precedence chain (`:745-771`). Exploring, At Event and With Crew are told to friends and people on a trip with the person, and an event to whom its own page opens (owner decision, 2026-12-26). |
 | P25 | Every temporary state carries validFrom and expiration semantics | C | `:740-742` initialises both; each derived state sets its own bounds from the underlying record (`:753-754`, `:758-759`, `:763-764`); returned at `:794-795`. |
 | P26 | Broad city may be projected; exact location is never ordinary Passport data | C | `:727-730` `showCity = isSelf \|\| (canSeeLocationContext && visibility.showCurrentCity)`, and **the human label is derived from the same gate** (`:774-776`, `displayCity`) — the defect the 2026-09-04 certification found and fixed. Crew and trip-stop states deliberately carry no city at all (`:755`, `:760`). |
 

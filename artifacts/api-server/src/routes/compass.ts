@@ -190,7 +190,7 @@ import { buildCompassContext as buildLocationCompassContext } from "../services/
 import { buildCompassMediaContext, formatMediaContextLines } from "../compass/CompassMediaContext.js";
 import { resolveViewer as resolveMediaViewer } from "../services/media/MediaProjectionService.js";
 import { checkCompassActionRestriction, sendCompassRestrictionRefusal } from "../compass/CompassRestrictionGate.js";
-import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { acceptedTripRows } from "../compass/CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection, buildTripCompassTripsByOwnersProjection, buildTripCompassTripSummaryProjection } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { buildTripCompassTripMemberIdsProjection } from "../domain/trips/projections/TripCompassMembershipProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // D-65 duplicate guard: lane C's one rule for every add-to-plan door; census-compass CT-02: Compass reads Trips through its typed projections (these imports are on this line so no cited line moves)
+import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; import { acceptedTripRows } from "../compass/CompassCurrentTrip.js"; import { buildTripCompassOwnedTripsProjection, buildTripCompassTripsByOwnersProjection, buildTripCompassTripSummaryProjection } from "../domain/trips/projections/TripCompassTripSummaryProjection.js"; import { comingTripsTold } from "../domain/trips/policies/comingTripsTold.js"; import { buildTripCompassTripMemberIdsProjection } from "../domain/trips/projections/TripCompassMembershipProjection.js"; import { acceptTripProjection, TRIP_PROJECTION_SCHEMA_VERSION } from "../domain/trips/contracts/TripProjectionEnvelope.js"; // D-65 duplicate guard: lane C's one rule for every add-to-plan door; census-compass CT-02: Compass reads Trips through its typed projections (these imports are on this line so no cited line moves)
 
 import { publishSurfaceConsent, readSurfaceConsent } from "../lib/masterRanking/publish.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js";
 const router = Router();
@@ -4204,16 +4204,16 @@ router.get("/compass/recommendations", async (req, res) => {
         .from("profiles")
         .select(
           "id, home_city, spoken_languages, interests, verified, " +
-          "account_status, is_private, created_at",
+          "account_status, is_private, passport_visibility, created_at",
         )
         .neq("id", user.id)
         .in("account_status", ["active"])
         .limit(50);
 
       // Pre-filter blocked users to obtain candidate IDs for batch signal queries
-      const travCandidates = await onlySuggestable(sc, user.id, (await keepRecommendations(sc, user.id, (travelerRows ?? []) as any[], (p) => ({ kind: "user", authorId: p.id }))).filter((p) => !travBlockedIds.has(p.id)), (p) => ({ type: "traveler", personId: p.id }));
+      const travSuggestable = await onlySuggestable(sc, user.id, (await keepRecommendations(sc, user.id, (travelerRows ?? []) as any[], (p) => ({ kind: "user", authorId: p.id }))).filter((p) => !travBlockedIds.has(p.id)), (p) => ({ type: "traveler", personId: p.id }));
+      const { people: travCandidates, reserved } = await travellersAsTold(sc, user.id, travSuggestable);
       const travCandidateIds = travCandidates.map((p: any) => p.id as string);
-
       // ── Mutual connections (batch) ──────────────────────────────────────────
       // People who both the viewer and the traveler follow
       const mutualCountMap = new Map<string, number>();
@@ -4266,10 +4266,10 @@ router.get("/compass/recommendations", async (req, res) => {
             visibilities: ["public", "buddies"],
             endingOnOrAfter: nowStr,
           })) ?? [];
-          for (const t of travTripRows) {
-            const dest = t.destinationCity?.toLowerCase().trim();
-            if (dest && aliceDestinations.has(dest)) destOverlapSet.add(t.ownerId as string);
-          }
+          const sameWay = (city: string | null | undefined) => aliceDestinations.has(city?.toLowerCase().trim() ?? "");
+          const theirs = new Map(travTripRows.filter((t) => sameWay(t.destinationCity) && !reserved.has(t.ownerId as string)).map((t) => [t.id, [t.ownerId as string]]));
+          // The trip's own page and the person's choices say which of them count (domain/trips/policies/comingTripsTold.ts).
+          for (const t of await comingTripsTold(sc, user.id, theirs, nowStr)) if (sameWay(t.city)) for (const id of t.people) destOverlapSet.add(id);
           // (A trip the projection could not read, or whose envelope it refused, adds no overlap.)
         }
       }
@@ -4329,8 +4329,8 @@ router.get("/compass/recommendations", async (req, res) => {
         if (p.verified) score += 10;
 
         // Reason code — mutual > destination > interests > city > language
-        let reasonCode = "similar_interests";
-        if (mutualCount > 0) {
+        let reasonCode = "similar_interests"; // the only one of a person who is `reserved`
+        if (mutualCount > 0 && !reserved.has(p.id)) {
           reasonCode = "mutual_connections";
         } else if (destOverlapSet.has(p.id)) {
           reasonCode = "destination_overlap";
@@ -4427,7 +4427,7 @@ router.get("/compass/recommendations", async (req, res) => {
       const viewerIntentRead = await readVisibleExplicitIntent(sc, user.id, "self", nowMsIntent);
       if (viewerIntentRead.intents.length > 0 && intentPool.length > 0) {
         const reads = await Promise.all(
-          intentPool.map(async (entry) => {
+          intentPool.filter((entry) => !reserved.has(entry.id)).map(async (entry) => {
             // The window-visibility relationship the viewer actually has with
             // this traveler, from the two follow edges (lead ruling D-103; verifier
             // F2 on dc0107eda5): mutual admits a `followers` window, the traveler
@@ -5363,4 +5363,23 @@ async function profileForChoices(sc: SupabaseClient, userId: string, privacy: Cu
       upcomingTripWithin48h: false, hasFutureTripScheduled: false } : {}),
     ...(!settings.use_history ? { categoryWeights: null } : {}),
   };
+}
+
+/**
+ * The people of the travellers' list, each with what may rank and explain them to this reader.
+ *
+ * A private account or Passport gives its city, languages and interests to its friends; a follow is not that person's yes
+ * (lib/profileVisibility.ts). Towards everybody else it is `reserved`: ranked without these, without its trips and its open
+ * plans, and named without a reason of its own. A friendship that cannot be read is none.
+ */
+async function travellersAsTold(sc: any, readerId: string, people: any[]): Promise<{ people: any[]; reserved: ReadonlySet<string> }> {
+  const closed = people.filter((p) => p.is_private || p.passport_visibility === "private").map((p) => p.id as string);
+  if (closed.length === 0) return { people, reserved: new Set() };
+  const [one, other] = await Promise.all([
+    sc.from("user_friendships").select("user_b").eq("user_a", readerId).in("user_b", closed),
+    sc.from("user_friendships").select("user_a").eq("user_b", readerId).in("user_a", closed),
+  ]);
+  const friends = new Set<string>([...(one.data ?? []).map((r: any) => r.user_b), ...(other.data ?? []).map((r: any) => r.user_a)]);
+  const reserved = new Set(closed.filter((id) => !friends.has(id)));
+  return { people: people.map((p) => (reserved.has(p.id) ? { ...p, home_city: null, spoken_languages: [], interests: [] } : p)), reserved };
 }

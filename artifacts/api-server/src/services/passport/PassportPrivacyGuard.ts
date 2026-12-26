@@ -17,7 +17,7 @@ export type VisibilityTier = "public" | "circle_only" | "trip_crew" | "private";
 // ── TABLE 24 owner field opt-outs (§22) ──────────────────────────────────────
 
 /**
- * The owner's TABLE 24 location opt-outs (§22) from `profile_privacy_settings`.
+ * The owner's TABLE 24 opt-outs (§22) from `profile_privacy_settings`: location, stamps, coming trips.
  * Only the columns that actually exist there are read — nothing is invented.
  *
  * This lives in the guard (not in one consumer) because MORE THAN ONE passport
@@ -32,10 +32,10 @@ export interface OwnerFieldVisibility {
   /** profile_privacy_settings.show_current_city — gates any disclosure of the owner's current city. */
   showCurrentCity: boolean;
   /** Null distinguishes an unreadable setting from an explicit opt-out. */
-  showStamps: boolean | null;
+  showStamps: boolean | null; /** show_upcoming_trips — gates, for others, the plans and what else tells of a trip that is not over. */ showUpcomingTrips: boolean;
 }
 
-const OWNER_FIELDS_HIDDEN: OwnerFieldVisibility = { showHomeCountry: false, showCurrentCity: false, showStamps: null };
+const OWNER_FIELDS_HIDDEN: OwnerFieldVisibility = { showHomeCountry: false, showCurrentCity: false, showStamps: null, showUpcomingTrips: false };
 
 /**
  * Load the owner's location opt-outs. The model is show-by-default, so an
@@ -51,7 +51,7 @@ export async function loadOwnerFieldVisibility(
   try {
     const { data, error } = await sc
       .from("profile_privacy_settings")
-      .select("show_home_country, show_current_city, show_stamps")
+      .select("show_home_country, show_current_city, show_stamps, show_upcoming_trips")
       .eq("user_id", userId)
       .maybeSingle();
     if (error) return isTableAbsentError(error) ? { ...OWNER_FIELDS_HIDDEN, showStamps: true } : OWNER_FIELDS_HIDDEN;
@@ -59,7 +59,7 @@ export async function loadOwnerFieldVisibility(
     return {
       showHomeCountry: row?.show_home_country !== false,
       showCurrentCity: row?.show_current_city !== false,
-      showStamps: row?.show_stamps !== false,
+      showStamps: row?.show_stamps !== false, showUpcomingTrips: row?.show_upcoming_trips !== false,
     };
   } catch {
     return OWNER_FIELDS_HIDDEN;

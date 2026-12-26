@@ -8,7 +8,7 @@ import { normalizedFriendshipPair } from "../lib/friendDecisions";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
 import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { readBlockExclusions, readPairDirections } from "../lib/exclusionSet"; import { onlySuggestable } from "../lib/chosenVisibility";
 import { isKillSwitchEngaged } from "../lib/featureFlags"; import { discoveryRefusal, sendDiscoveryRefusal } from "../lib/discoveryRefusal"; // census-discovery §106 (tm-people): the people search's stop refuses rather than posing as a miss
-import { safeOrIlikeValue } from "../lib/postgrestFilter"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; import { openTrips } from "../domain/trips/policies/tripView"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard"; // lead ruling P-T1a
+import { safeOrIlikeValue } from "../lib/postgrestFilter"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; import { comingTripsTold } from "../domain/trips/policies/comingTripsTold"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard"; // lead ruling P-T1a
 
 const router = Router();
 
@@ -2067,34 +2067,3 @@ function passportBlockSlots(sc: any, callerId: string | null, target: string, ne
 
 /** A place on a trip as it counts now: not the mere record of one that is over. */
 const isOnTrip = (row: { permissions?: unknown }): boolean => retainedAccessOf(row) !== "retained_record_only";
-
-/**
- * Of these trips, the coming ones this reader may know of, for "Both going to …", with the people it may be said of.
- *
- * The trip's own page decides (openTrips). Whoever is not on the trip hears of it only while its organizer keeps it on the
- * profile, without the city when that page keeps it back, and not of a person who does not show their coming trips. What
- * cannot be read tells of nothing.
- */
-async function comingTripsTold(
-  sc: any, readerId: string, peopleOfTrip: ReadonlyMap<string, string[]>, today: string,
-): Promise<Array<{ city: string | null; country: string | null; people: string[] }>> {
-  if (peopleOfTrip.size === 0) return [];
-  const [trips, silent] = await Promise.all([
-    sc.from("trips")
-      .select("id, owner_id, visibility, status, end_date, timezone, show_on_profile, show_destination_city, destination_city, destination_country")
-      .in("id", [...peopleOfTrip.keys()]).in("status", ["planning", "upcoming", "active"]).gte("end_date", today),
-    sc.from("profile_privacy_settings").select("user_id")
-      .in("user_id", [...new Set([...peopleOfTrip.values()].flat())]).eq("show_upcoming_trips", false),
-  ]);
-  if (trips.error || silent.error) return [];
-  const open = await openTrips(sc, readerId, trips.data ?? []), silentPeople = new Set((silent.data ?? []).map((r: any) => r.user_id));
-  return (trips.data ?? []).flatMap((t: any) => {
-    const opening = open.get(t.id), visitor = opening === "visitor", people = peopleOfTrip.get(t.id) ?? [];
-    if (!opening || (visitor && t.show_on_profile === false)) return [];
-    return [{
-      city: visitor && t.show_destination_city === false ? null : t.destination_city ?? null,
-      country: t.destination_country ?? null,
-      people: visitor ? people.filter((id) => !silentPeople.has(id)) : people,
-    }];
-  });
-}

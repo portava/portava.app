@@ -69,6 +69,11 @@ function test(col: string, expr: string): (r: Row) => boolean {
     case "gte": return (r) => has(r) && asText(get(r)) >= raw;
     case "lt": return (r) => has(r) && (typeof get(r) === "number" ? get(r) < Number(raw) : asText(get(r)) < raw);
     case "lte": return (r) => has(r) && asText(get(r)) <= raw;
+    case "like": {
+      const begins = /^([^%*]+)%$/.exec(raw);
+      if (!begins) throw new Error(`ownedFilesWorld: a pattern in like on ${col} is not modelled`);
+      return (r) => has(r) && asText(get(r)).startsWith(begins[1]!);
+    }
     case "ilike": {
       const like = new RegExp(`^${raw.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/[%*]/g, ".*").replace(/_/g, ".")}$`, "is"); // PostgREST reads * as %
       return (r) => has(r) && like.test(asText(get(r)));
