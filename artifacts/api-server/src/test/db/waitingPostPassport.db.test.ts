@@ -473,6 +473,19 @@ describe("the copy of a post in the passport follows its post", { skip: PRESSED_
       await release(waits);
       assert.ok((await earned()).includes("storyteller"));
     });
+
+    it("so does the 25th with a photo, and one without a photo does not earn that stamp", async () => {
+      await db.exec(`INSERT INTO public.posts(author_id, content, visibility, status, post_status, media_count) SELECT ${lit(author.id)}, 'earlier ' || n, 'public', 'active', 'published', 1 FROM generate_series(1, 23) n`);
+      const waits = await post(), out = await post();
+      await release(out);
+      assert.ok(!(await earned()).includes("photographer"), "24 are out, the 25th waits");
+      await release(waits);
+      assert.ok((await earned()).includes("photographer"));
+      await db.exec(`DELETE FROM public.user_stamps; DELETE FROM public.stamp_award_events`);
+      const words = (await call("POST", "/posts", { content: CAPTION, visibility: "public", locationName: VENUE, locationCity: TOWN, locationCountry: "Portugal", locationLat: POINT.lat, locationLng: POINT.lng, locationSource: "manual", locationPrivacyMode: "delayed_until_exit" }, 201)).id;
+      await release(words);
+      assert.deepEqual(await earned(), ["first_post", "storyteller"], "nor that of a postcard");
+    });
   });
 
   // ── the database's own rule (4425) ─────────────────────────────────────────

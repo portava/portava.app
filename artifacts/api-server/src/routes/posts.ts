@@ -1031,7 +1031,7 @@ router.post("/posts", async (req, res) => {
 
   // Fire-and-forget: social post-count stamps.
   // first_post → 1st published post; storyteller → 10 posts; photographer → 25 posts with photos.
-  // Trigger logic lives in awardSocialPostStamps(), which lib/postReleaseEffects asks for a post that comes out later.
+  // Trigger logic lives in awardSocialPostStamps() so it can be unit-tested independently. The same three for a post that comes out later: lib/postReleaseEffects.
   if (tellsOthers) void (async () => {
     try {
       const stampSc = getServiceClient();

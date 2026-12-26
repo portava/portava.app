@@ -132,14 +132,25 @@ async function awardPosting(sc: SupabaseClient, post: any, hasPostcard: boolean,
     const row = await new NotificationService(sc).create({ userId: post.author_id, eventType: "passport.stamp_earned", sourceType, sourceId: post.id, params });
     if (row) await new NotificationRouter(sc).route(row);
   };
+  const out = () => sc.from("posts").select("id", { count: "exact", head: true }).eq("author_id", post.author_id).eq("status", "active").eq("post_status", "published");
   try {
-    if (hasPostcard) {
-      const first = await awardStamp(sc, placelessAward({ userId: post.author_id, definitionSlug: "first_postcard", sourceType: "postcards", sourceId: post.id }));
-      if (first.awarded) await tell("postcards", { location: FIRST_POSTCARD_STAMP_LOCATION_TEXT });
+    const [all, withPhoto] = await Promise.all([out(), out().gt("media_count", 0)]);
+    const posts = all.count ?? 0, hasPhoto = post.media_count > 0 || (post.media_urls ?? []).length > 0;
+    // The counts of awardSocialPostStamps (routes/posts.ts). A scheduled job runs this, so it does not load that file.
+    const slugs = [
+      ...(hasPostcard ? ["first_postcard"] : []),
+      ...(posts >= 1 ? ["first_post"] : []),
+      ...(posts >= 10 ? ["storyteller"] : []),
+      ...(hasPhoto && (withPhoto.count ?? 0) >= 25 ? ["photographer"] : []),
+    ];
+    const given: string[] = [];
+    for (const definitionSlug of slugs) {
+      const { awarded } = await awardStamp(sc, placelessAward({ userId: post.author_id, definitionSlug, sourceType: definitionSlug === "first_postcard" ? "postcards" : "posts", sourceId: post.id }));
+      if (awarded) given.push(definitionSlug);
     }
-    const { awardSocialPostStamps } = await import("../routes/posts.js"); // asked for here: that file imports this one
-    const slugs = await awardSocialPostStamps(sc, post.author_id, post.id, post.media_count > 0 || (post.media_urls ?? []).length > 0);
-    if (slugs.length > 0) await tell("posts", { stamps: slugs.join(","), count: String(slugs.length) });
+    const social = given.filter((slug) => slug !== "first_postcard");
+    if (social.length < given.length) await tell("postcards", { location: FIRST_POSTCARD_STAMP_LOCATION_TEXT });
+    if (social.length > 0) await tell("posts", { stamps: social.join(","), count: String(social.length) });
   } catch (err) {
     log?.warn?.({ err, postId: post.id }, "the stamps for posting could not be given");
   }
