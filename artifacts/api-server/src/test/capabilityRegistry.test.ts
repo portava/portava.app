@@ -880,7 +880,9 @@ describe("v2 migration checks on the service client", () => {
       });
       const result = await guarded(url + "rpc/sync_discovery_osm_bookmark", {method:"POST", body:"{}"});
       assert.equal(result.status, 503, mode);
-      assert.equal((await result.json()).code, mode === "absent" ? "SCHEMA_MISSING" : "SCHEMA_UNKNOWN", mode);
+      assert.deepEqual(await result.json(), mode === "absent"
+        ? { code: "SCHEMA_MISSING", message: "This feature is awaiting its database upgrade." }
+        : { code: "SCHEMA_UNKNOWN", message: "Database readiness unavailable." }, mode);
     }
   });
 
