@@ -37,8 +37,8 @@ import {
   deletePost,
   publishWithoutLocation,
   cancelDelayedPublish,
-  changeLocationPrivacy,
   makePostPrivate,
+  postAgainAfterLeaving,
   type PendingPostRow,
   type PostResult,
 } from '../src/services/posts';
@@ -152,9 +152,16 @@ function PendingPostCard({ post, needed, onReleaseNow, onCancel, onMakePrivate, 
   );
 }
 
-/** Why it did not happen, in the server's words where it gave any. Without an answer it may have happened. */
-const sayWhy = (failed: string, result: PostResult<unknown>) =>
-  result.errorKind === 'network_unreachable' ? Alert.alert('Not confirmed', UNCONFIRMED_CHANGE) : Alert.alert(failed, errorCopy(result.message, 'Please try again.'));
+/**
+ * Why it did not happen, in the server's words where it gave any. Without an answer it may have happened.
+ * A refusal is final. Anything else may pass, so it can be tried again from here: the post may have left the
+ * list although something is still to be done ("published, but its place could not be removed yet").
+ */
+function sayWhy(failed: string, result: PostResult<unknown>, again: () => Promise<void>) {
+  const lost = result.errorKind === 'network_unreachable';
+  Alert.alert(lost ? 'Not confirmed' : failed, lost ? UNCONFIRMED_CHANGE : errorCopy(result.message, 'Please try again.'),
+    lost || result.errorKind === 'db_error' ? [{ text: 'OK', style: 'cancel' }, { text: 'Try again', onPress: again }] : [{ text: 'OK' }]);
+}
 
 export default function PendingPostsScreen() {
   const [posts, setPosts] = useState<PendingPostRow[]>([]);
@@ -201,10 +208,13 @@ export default function PendingPostsScreen() {
             }
             // Somebody who wanted it private must know where it stands: read what is still waiting, and say that.
             const now = await getPendingPosts();
-            if (now.ok && now.data) setPosts(now.data);
+            if (now.ok && now.data) { setPosts(now.data); setCanceled(now.canceled === undefined ? [] : now.canceled); }
+            const held = now.data?.find((p) => p.id === post.id);
             if (!now.ok || !now.data) {
               Alert.alert('Not confirmed', 'We could not check whether this post is private now. Open this page again when you are online.');
-            } else if (now.data.some((p) => p.id === post.id)) {
+            } else if (held?.postStatus === 'pending_safety_review') {
+              Alert.alert('Not made private', UNDER_REVIEW_TEXT);
+            } else if (held) {
               Alert.alert('Not made private', 'This post could not be made private. It has not been published: it is still waiting here.');
             } else {
               Alert.alert('No longer waiting', 'This post is not waiting any more and may already be published. Look for it on your profile.');
@@ -219,16 +229,15 @@ export default function PendingPostsScreen() {
   function askFirst(title: string, text: string, stay: string, ways: Array<{ label: string; destructive?: true; act: () => Promise<PostResult<unknown>>; failed: string; done?: () => void }>) {
     Alert.alert(title, text, [
       { text: stay, style: 'cancel' as const },
-      ...ways.map(({ label, destructive, act, failed, done }) => ({
-        text: label,
-        style: destructive ? 'destructive' as const : 'default' as const,
-        onPress: async () => {
+      ...ways.map(({ label, destructive, act, failed, done }) => {
+        const go = async (): Promise<void> => {
           const result = await act();
           if (result.ok) done?.();
-          else sayWhy(failed, result);
+          else sayWhy(failed, result, go);
           await load();
-        },
-      })),
+        };
+        return { text: label, style: destructive ? 'destructive' as const : 'default' as const, onPress: go };
+      }),
     ]);
   }
 
@@ -251,7 +260,7 @@ export default function PendingPostsScreen() {
 
   function handlePostAgain(post: PendingPostRow) {
     askFirst('Post again?', postAgainText(post, cannotTellExit), 'Not now', [
-      ...(canWaitAgain(post, cannotTellExit) ? [{ label: 'After I leave', act: () => changeLocationPrivacy(post.id, 'delayed_until_exit'), failed: 'Could not post it again' }] : []),
+      ...(canWaitAgain(post, cannotTellExit) ? [{ label: 'After I leave', act: () => postAgainAfterLeaving(post.id), failed: 'Could not post it again' }] : []),
       { label: 'Post now', act: () => publishWithoutLocation(post.id), failed: 'Could not post it again', done: gone(post.id) },
     ]);
   }

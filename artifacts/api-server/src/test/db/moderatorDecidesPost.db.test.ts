@@ -637,4 +637,39 @@ describe("a moderator decides about a post", { skip: PRESSED_SKIP_REASON }, () =
       assert.deepEqual(await records(id), []);
     }
   });
+
+  it("a post that its author deleted is not decided about any more, and nothing is recorded", async () => {
+    const id = await posted();
+    assert.equal((await ask(author, "DELETE", `/posts/${id}`)).status, 204);
+    for (const action of ["approve", "reject", "flag"] as const) {
+      const { status, body } = await decide(id, action);
+      assert.deepEqual([status, body.error], [409, "conflict"], action);
+    }
+    assert.deepEqual([await row(id), await records(id)], [{ post_status: "published", status: "deleted", deleted: true }, []]);
+  });
+
+  // ── what still has to be decided ────────────────────────────────────────────
+
+  it("moderators find what is under review, the oldest first, with the reason; nobody else does", async () => {
+    const list = (who: PressedUser) => ask(who, "GET", "/admin/media/posts-in-review");
+    assert.deepEqual((await list(moderator)).body.items, []);
+    const flagged = await posted({ content: "paper lantern tide" }), rejected = await posted(), gone = await posted(), archived = await posted(), out = await posted();
+    const visits: string[] = [];
+    for (let n = 0; n < 4; n++) visits.push(await posted({ venueName: "Lantern Kiosk", locationSource: "gps", userGpsLat: POINT.lat, userGpsLng: POINT.lng }));
+    const held = visits[3]!;
+    assert.deepEqual([await state(visits[2]!), await state(held)], ["published", "pending_safety_review"], "the server holds the fourth at one place in a day");
+    for (const id of [flagged, gone, archived]) await decided(id, "flag");
+    await decided(rejected, "reject");
+    assert.equal((await ask(author, "DELETE", `/posts/${gone}`)).status, 204);
+    assert.equal((await ask(author, "POST", `/posts/${archived}/archive`)).status, 200);
+    const { items, pagination } = (await list(moderator)).body;
+    assert.deepEqual(items.map((p: any) => [p.id, p.content, p.heldBy, p.reason]), [[flagged, "paper lantern tide", "moderator", "synthetic"], [held, "paper lantern drift", "server", null]]);
+    assert.equal(pagination.total, 2);
+    for (const who of [author, stranger]) assert.equal((await list(who)).status, 403);
+    await decided(held, "approve");
+    await decided(flagged, "reject");
+    assert.deepEqual((await list(moderator)).body.items, []);
+    await assertOthersSee([held, out], EVERYWHERE.alone);
+    await assertOthersSee([flagged], []);
+  });
 });

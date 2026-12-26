@@ -582,44 +582,21 @@ export async function cancelDelayedPublish(postId: string): Promise<PostResult<P
  * Who may see it and its release are one write on the server. The request names the intent, so that
  * a server that does not know it refuses it, and the post keeps waiting.
  */
-export async function makePostPrivate(postId: string): Promise<PostResult<PostRow>> {
+export const makePostPrivate = (postId: string) => changeLocationPrivacy(postId, { makePrivate: true });
+/** Post a cancelled post again so that it waits until its author has left its place. */
+export const postAgainAfterLeaving = (postId: string) => changeLocationPrivacy(postId, { locationPrivacyMode: 'delayed_until_exit' });
+
+async function changeLocationPrivacy(postId: string, change: object): Promise<PostResult<PostRow>> {
   if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
   const token = await freshToken();
   if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
 
   try {
     const res = await fetch(`${apiBase()}/api/posts/${postId}/location-privacy`, {
-      method: 'PATCH',
+      method: 'PATCH', body: JSON.stringify(change),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ makePrivate: true }),
     });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return mapApiError<PostRow>(res.status, body);
-    }
-    return { ok: true, data: mapPost(await res.json()) };
-  } catch (e) {
-    if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };
-    return { ok: false, data: null, errorKind: 'db_error', message: e instanceof Error ? e.message : 'Unknown' };
-  }
-}
-
-/** The location privacy mode of a waiting post; or a cancelled one posted again. */
-export async function changeLocationPrivacy(postId: string, mode: LocationPrivacyMode): Promise<PostResult<PostRow>> {
-  if (!isSupabaseConfigured || !apiBase()) return { ok: false, data: null, errorKind: 'config_error' };
-  const token = await freshToken();
-  if (!token) return { ok: false, data: null, errorKind: 'unauthenticated' };
-
-  try {
-    const res = await fetch(`${apiBase()}/api/posts/${postId}/location-privacy`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ locationPrivacyMode: mode, publishAfterTime: null }),
-    });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      return mapApiError<PostRow>(res.status, body);
-    }
+    if (!res.ok) return mapApiError<PostRow>(res.status, await res.json().catch(() => ({})));
     return { ok: true, data: mapPost(await res.json()) };
   } catch (e) {
     if (isNetworkError(e)) return { ok: false, data: null, errorKind: 'network_unreachable' };

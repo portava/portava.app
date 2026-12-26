@@ -2069,7 +2069,7 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
     return;
   } if (newMode === "delayed_until_time" && !publishAfterTime && currentStatus === "canceled") { sendError(res, "invalid_payload", "Choose a time for this post."); return; } const refused = await whyNotOut(client, existing as any, req.log); if (refused) { sendError(res, refused.code, refused.message); return; }
 
-  const patch: Record<string, unknown> = { location_privacy_mode: newMode };
+  const patch: Record<string, unknown> = { location_privacy_mode: newMode, ...datePostedAgain(currentStatus, nowMs) };
   if (newMode === "delayed_until_exit") {
     const at = existing as unknown as { location_lat: number | null; location_lng: number | null; geofence_radius_meters: number | null };
     Object.assign(patch, waitingColumns({ lat: at.location_lat, lng: at.location_lng }, at.geofence_radius_meters ?? 0), { location_privacy_mode: modeOfWaitingAgain((existing as any).location_privacy_mode, currentStatus) });
@@ -2083,7 +2083,7 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
     patch.published_at = new Date(nowMs).toISOString();
     patch.publish_eligible_at = null;
   }
-  if (newMode === "hidden") { patch.visibility = "private"; const copy = await client.from("passport_postcards").update({ visibility: "private" }).eq("post_id", postId).eq("user_id", user.id); if (copy.error) { sendError(res, "db_error", copy.error.message); return; } } // audience and release are ONE write below; the passport's copy, which has an audience of its own, goes first, so that a failure leaves the post waiting and nothing shown
+  if (newMode === "hidden") { patch.visibility = "private"; if (!(await withdrawPassportCopy(client, existing as any, req.log))) { sendError(res, "db_error", "passport copy"); return; } } // audience and release are ONE write below; the passport's copy, which has an audience of its own, goes first, so that a failure leaves the post waiting and nothing shown
   const { data: updated, error: updateErr } = await client
     .from("posts")
     .update(patch)
@@ -2091,7 +2091,7 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
     .eq("author_id", user.id).eq("post_status", currentStatus as never) // the publisher may have been quicker
     .select(POST_COLUMNS)
     .single();
-  if (updateErr) { const why = refusedWrite(updateErr); sendError(res, why.code, why.message); return; }
+  if (updateErr) { if (newMode === "hidden") await returnPassportCopy(client, existing as any, req.log); const why = refusedWrite(updateErr); sendError(res, why.code, why.message); return; }
 
   const sc = getServiceClient();
   if (sc) {
@@ -2144,7 +2144,7 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
   const { data: updated, error: updateErr } = await client
     .from("posts")
     .update({
-      post_status: "published",
+      post_status: "published", ...datePostedAgain((existing as any).post_status, nowMs),
       published_at: now,
       location_privacy_mode: "hidden",
       // Strip public coordinates and the place — this post publishes without location
@@ -3857,4 +3857,4 @@ import { choicesForRecommendations, keepRecommendations, liftLanguages, readUnti
 
 // What an author may do with a post that is not out: one that waits, or that they
 // canceled, goes out by their word; one under review does not.
-import { modeOfWaitingAgain, refusedWrite, returnPassportCopy, whyNotCancelled, whyNotOut, withdrawPassportCopy } from "../lib/authorRelease.js";
+import { datePostedAgain, modeOfWaitingAgain, refusedWrite, returnPassportCopy, whyNotCancelled, whyNotOut, withdrawPassportCopy } from "../lib/authorRelease.js";

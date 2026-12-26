@@ -29,10 +29,11 @@ import PendingPosts from '../pending-posts.tsx';
 
 type Row = Record<string, unknown> & { id: string; post_status: string };
 const realFetch = global.fetch, originalBase = process.env.EXPO_PUBLIC_API_BASE_URL;
+const PLACE_STAYS = 'Your post is published without its location, but the place it had added could not be removed yet. Please try again.';
 const UNDER_REVIEW = 'This post is under review. It goes out only if it is approved.';
 let rows: Row[], alerts: jest.SpyInstance;
 /** What happens to the next request that changes something, before the server looks at it. */
-let meanwhile: (() => void) | null, answerLost: boolean, canceledUnreadable: boolean;
+let meanwhile: (() => void) | null, answerLost: boolean, canceledUnreadable: boolean, placeStays: boolean;
 
 const row = (post_status: string, over: object = {}): Row => ({
   id: 'p1', content: 'paper lantern drift', visibility: 'public', post_status, location_privacy_mode: 'delayed_until_exit',
@@ -51,8 +52,12 @@ function server(method: string, path: string, body: any): Response {
   const to = (state: object) => { Object.assign(post, state); return reply(200, post); };
   if (method === 'DELETE') { rows = rows.filter((r) => r !== post); return reply(204, null); }
   if (post.post_status === 'pending_safety_review') return reply(403, { error: 'forbidden', message: UNDER_REVIEW });
-  if (what === 'publish-now-without-location') return to({ post_status: 'published', location_privacy_mode: 'hidden' });
+  if (what === 'publish-now-without-location') {
+    const out = to({ post_status: 'published', location_privacy_mode: 'hidden' });
+    return placeStays ? reply(503, { error: 'degraded_unavailable', message: PLACE_STAYS }) : out;
+  }
   if (what === 'cancel-delayed-publish') return to({ post_status: 'canceled' });
+  if (what === 'location-privacy' && body.makePrivate === true) return to({ post_status: 'published', visibility: 'private' });
   if (what === 'location-privacy' && body.locationPrivacyMode === 'delayed_until_exit') return to({ post_status: 'pending_location_exit' });
   return reply(404, { error: 'not_found', message: 'no such thing' });
 }
@@ -64,7 +69,7 @@ beforeEach(() => {
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://api.test';
   const session = { access_token: observedOwnerAccessToken('a', 'login'), expires_at: Math.floor(Date.now() / 1000) + 3600 };
   _setTestSupabase({ auth: { getSession: async () => ({ data: { session } }) } } as any);
-  meanwhile = null; answerLost = false; canceledUnreadable = false;
+  meanwhile = null; answerLost = false; canceledUnreadable = false; placeStays = false;
   alerts = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   global.fetch = jest.fn(async (url: string, init: RequestInit = {}) => {
     const method = String(init.method ?? 'GET').toUpperCase();
@@ -128,13 +133,13 @@ describe('a post under review', () => {
     expect(await screen.findByText('No pending posts')).toBeTruthy();
   });
 
-  it.each([['Release now', 'Release now', 'Could not publish'], ['Cancel', 'Cancel post', 'Could not cancel']])(
+  it.each([['Release now', 'Release now', 'Could not publish'], ['Cancel', 'Cancel post', 'Could not cancel'], ['Make private', 'Make private', 'Not made private']])(
     'that was held after the page was opened: "%s" says why, and the page shows it', async (button, answer, title) => {
       await open(row('pending_location_exit'));
       meanwhile = () => { rows[0]!.post_status = 'pending_safety_review'; };
       await press(button, answer);
       expect(states()).toEqual(['pending_safety_review']);
-      expect(told()).toEqual([`${title}: ${UNDER_REVIEW}`]);
+      expect(told()).toEqual([expect.stringMatching(new RegExp(`^${title}: .*It goes out only if it is approved`))]);
       expect(await screen.findByText('Under review')).toBeTruthy();
       expect(offered()).toEqual(['Delete']);
     });
@@ -200,6 +205,26 @@ describe('a cancelled post', () => {
     await fireEvent.press(screen.getByText(/try again/i));
     expect(await screen.findByText('No pending posts')).toBeTruthy();
   });
+});
+
+it('what is still to be done can be tried again, although the post has left the list', async () => {
+  await open(row('pending_location_exit'));
+  placeStays = true;
+  await press('Release now', 'Release now');
+  expect(await screen.findByText('No pending posts')).toBeTruthy();
+  expect(told()).toEqual([`Could not publish: ${PLACE_STAYS}`]);
+  placeStays = false;
+  const asked = jest.mocked(global.fetch).mock.calls.length;
+  await act(async () => { await alerts.mock.calls.at(-1)![2].find((way: { text: string }) => way.text === 'Try again').onPress(); });
+  expect(jest.mocked(global.fetch).mock.calls.slice(asked).map(([url]) => String(url))).toContain('https://api.test/api/posts/p1/publish-now-without-location');
+  expect(told()).toHaveLength(1);
+});
+
+it('a refusal is not offered again', async () => {
+  await open(row('pending_location_exit'));
+  meanwhile = () => { rows[0]!.post_status = 'pending_safety_review'; };
+  await press('Release now', 'Release now');
+  expect(alerts.mock.calls.at(-1)![2].map((way: { text: string }) => way.text)).toEqual(['OK']);
 });
 
 it('an answer that is lost on the way is not reported as a failure', async () => {

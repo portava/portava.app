@@ -178,7 +178,8 @@ describe("a post that a moderator rejects", { skip: PRESSED_SKIP_REASON }, () =>
     for (const [method, path, status] of [["POST", "/archive", "hidden"], ["DELETE", "", "deleted"]] as const) {
       const id = await post(); await feature(id);
       assert.ok((await call(author, method, `/posts/${id}${path}`)).status < 300);
-      for (const action of ["reject", "approve"]) assert.equal((await moderate(id, { action, target: "post", reason: REASON })).status, 200);
+      // About a deleted post there is nothing to decide, and the moderator is told so.
+      for (const action of ["reject", "approve"]) assert.equal((await moderate(id, { action, target: "post", reason: REASON })).status, status === "deleted" ? 409 : 200);
       assert.equal((await stored(id)).status, status);
       assert.deepEqual(await whereSeen(id), HIDDEN_FROM_ALL);
     }

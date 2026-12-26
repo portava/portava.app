@@ -1038,7 +1038,7 @@ async function decideAboutPost(sc: any, id: string, action: "approve" | "reject"
     const { data: post, error: unread } = await sc.from("posts")
       .select(`id, status, post_status, ${BEFORE_REVIEW_COLUMNS}`).eq("id", id).maybeSingle();
     if (unread) return { ok: false, code: "db_error", message: unread.message };
-    if (!post) return { ok: false, code: "not_found", message: "Post not found" };
+    if (!post) return { ok: false, code: "not_found", message: "Post not found" }; if (post.status === "deleted") return { ok: false, code: "conflict", message: "This post has been deleted, so there is nothing to decide." };
     const was = post.post_status as PostState;
     let is: PostState = was;
     if (action !== "approve") is = UNDER_REVIEW[action];
@@ -1057,3 +1057,43 @@ async function decideAboutPost(sc: any, id: string, action: "approve" | "reject"
   }
   return { ok: false, code: "conflict", message: "This post kept changing while you decided. Reload it and decide again." };
 }
+
+// ── GET /admin/media/posts-in-review ──────────────────────────────────────────
+// Posts that nobody but their author sees until a moderator decides: held by the
+// server (the fourth at one place within a day, routes/posts.ts) or flagged by a
+// moderator. Until 2026-12-26 they were only counted, so nobody could decide about
+// them. The oldest first. At the end, so that no cited line above moves.
+
+router.get("/admin/media/posts-in-review", asyncHandler(async (req, res) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const { sc } = admin;
+
+  const { page, limit, offset } = parsePagination(req.query);
+  const { data, error, count } = await sc
+    .from("posts")
+    .select("id, author_id, content, visibility, created_at", { count: "exact" })
+    .eq("status", "active").eq("post_status", "pending_safety_review")
+    .order("created_at", { ascending: true })
+    .range(offset, offset + limit - 1);
+  if (error) { sendError(res, "db_error", error.message); return; }
+  const total = exactListCount(count, data, offset);
+  if (total === null) { sendError(res, "db_error", listTotalRefusal("posts under review"), { exposeDetail: true }); return; }
+
+  const posts = data as { id: string }[], ids = posts.map((post) => post.id);
+  const none = { data: [] as any[], error: null };
+  const [flags, media] = ids.length === 0 ? [none, none] : await Promise.all([
+    sc.from("moderation_actions").select("reason, metadata, created_at").eq("action_type", "content_flagged").in("metadata->>target_id", ids).order("created_at", { ascending: false }),
+    sc.from("post_media").select("post_id, media_type, public_url, thumbnail_url").in("post_id", ids).eq("sort_order", 0),
+  ]);
+  // Without them the list would say "held by the server" and "no media" of posts that a moderator flagged, or that have some.
+  if (flags.error || media.error) { sendError(res, "db_error", `Why the posts are held, or their media, could not be read: ${(flags.error ?? media.error)!.message}. Retry.`, { exposeDetail: true }); return; }
+  res.json({
+    items: posts.map((post) => {
+      const flag = (flags.data ?? []).find((one: any) => one.metadata?.target_id === post.id);
+      const { post_id: _post, ...primaryMedia } = (media.data ?? []).find((one: any) => one.post_id === post.id) ?? { post_id: null };
+      return { ...post, heldBy: flag ? "moderator" : "server", reason: flag?.reason ?? null, primaryMedia: _post ? primaryMedia : null };
+    }),
+    pagination: { page, limit, total, hasMore: total > offset + limit },
+  });
+}));

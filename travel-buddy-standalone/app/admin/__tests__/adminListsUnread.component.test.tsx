@@ -42,6 +42,7 @@ jest.mock('../../../src/services/adminMedia', () => ({
   ...jest.requireActual('../../../src/services/adminMedia'),
   getMediaProcessingFailures: (a?: unknown) => mockRead('failures', a),
   getMediaReported: (a?: unknown) => mockRead('reported', a),
+  getPostsInReview: (a?: unknown) => mockRead('inReview', a),
   getMediaWrongPlace: (a?: unknown) => mockRead('wrongPlace', a),
   getMediaGemsPending: (a?: unknown) => mockRead('gems', a),
   getMediaAiProvenance: (a?: unknown) => mockRead('aiLabels', a),
@@ -75,6 +76,7 @@ beforeEach(() => { mockAnswers.clear(); mockCalls.length = 0; });
 
 describe.each([
   ['media: processing', AdminMedia, null, 'failures', 'The processing failures could not be loaded.', 'No processing failures', page([])],
+  ['media: under review', AdminMedia, 'Under review', 'inReview', 'The posts under review could not be loaded.', 'No posts under review', page([])],
   ['media: reported', AdminMedia, 'Reported', 'reported', 'The reported items could not be loaded.', 'No reported items', page([])],
   ['media: wrong place', AdminMedia, 'Wrong Place', 'wrongPlace', 'The wrong-place reports could not be loaded.', 'No wrong-place reports', page([])],
   ['media: gems', AdminMedia, 'Gems', 'gems', 'The pending Gems submissions could not be loaded.', 'No pending Gems submissions', page([])],
@@ -166,6 +168,7 @@ const STALE = 'The last request failed. These rows were read before it.';
 
 describe.each([
   ['media: processing', AdminMedia, null, 'failures', 'post-77', page([{ id: 'f1', post_id: 'post-77', media_type: 'image', processing_status: 'failed', created_at: AT }])],
+  ['media: under review', AdminMedia, 'Under review', 'inReview', 'paper lantern', page([{ id: 'p1', content: 'paper lantern', heldBy: 'server', reason: null, primaryMedia: null, created_at: AT }])],
   ['media: reported', AdminMedia, 'Reported', 'reported', 'spam', page([{ id: 'r1', reason_code: 'spam', status: 'open', created_at: AT }])],
   ['media: wrong place', AdminMedia, 'Wrong Place', 'wrongPlace', 'gem-77', page([{ id: 'w1', target_id: 'gem-77', reason_code: 'wrong', status: 'open', created_at: AT }])],
   ['media: gems', AdminMedia, 'Gems', 'gems', 'Quiet Pier', page([{ id: 'g1', name: 'Quiet Pier', city: 'Da Nang', category: 'view', status: 'pending', created_at: AT }])],

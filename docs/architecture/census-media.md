@@ -1427,7 +1427,7 @@ Both halves are wrong. At `3eaf2436f`, `post_hides` had **one writer and three r
 | READER | the following feed — `artifacts/api-server/src/routes/posts.ts:1237#.from("post_hides")` |
 | READER | the global feed — `artifacts/api-server/src/routes/posts.ts:1379#.from("post_hides")` |
 | READER | Pulse — `artifacts/api-server/src/routes/pulse.ts:184#const { data: hiddenRows } = await sc` |
-| CLIENT | `travel-buddy-standalone/src/services/posts.ts:724#export async function hidePost` , called from `travel-buddy-standalone/src/components/PulseFeedCard.tsx:147#const ok = await hidePost(item.id);` |
+| CLIENT | `travel-buddy-standalone/src/services/posts.ts:701#export async function hidePost` , called from `travel-buddy-standalone/src/components/PulseFeedCard.tsx:147#const ok = await hidePost(item.id);` |
 | TEST | `artifacts/api-server/src/test/postHide.test.ts:5#- Authenticated user can hide a post (upserts into post_hides, returns { hidden: true })` |
 
 ### 10.1 How the error was made, because the method is the point
