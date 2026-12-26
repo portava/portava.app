@@ -1,6 +1,6 @@
 # PERF-004 — write the Wall's scored-candidate analytics in batches
 
-Status: PLANNED (this section is committed before any product code for it changes)
+Status: **CANDIDATE — measured, awaiting independent review.** Everything down to "Rollback" was committed in `7f6a3d8f34`, before any product code for it changed, and has not been edited since except this line. The results follow it.
 
 ## Why now: what the traces show
 
@@ -64,3 +64,91 @@ Decision rule: KEEP if 1–5 pass and the primary metric meets the frozen effect
 ## Rollback
 
 One line; `git revert` restores per-candidate inserts. No data migration: rows written either way have the same shape.
+
+---
+
+## Result
+
+Candidate commit `c6f3ffa929` (one line of product code, `WallRankingService.ts:356`). Evidence: `rumazi-performance-kit/evidence/PERF-004/` and `rumazi-performance-kit/evidence/LOCAL-DB/`.
+
+### Primary metric — STRUCTURAL (in-memory fake, 150-candidate corpus, exact counts)
+
+| One 20-item For You first page | Baseline (`9ab87ed60e` = PERF-001 + PERF-003) | Candidate | Frozen rule |
+|---|---|---|---|
+| **Write statements** | **150** | **2** (−98.7%) | 15 or fewer |
+| `rank_events` rows written | 150 | 150 | unchanged |
+| Hash of those rows (without clock reading and session id) | `39edf98a…e335` | identical | identical |
+| Rows by event type; distinct items; distinct sessions; columns | 150 scored; 150; 1; 8 columns | identical | identical |
+| Largest statement | 1 row | 128 rows | |
+| Calls, flag cache warm | 224 = 74 reads + 150 writes | 76 = 74 + 2 | |
+| Calls, flags uncached | 269 = 119 + 150 | 121 = 119 + 2 | |
+| Reads by table | — | identical | |
+| Serialized read depth, page size 5 / 20 / 40 | 25 / 31 / 37 | 25 / 31 / 37 | must not rise |
+| Page: `items` hash, response outside `items`, thread list | — | identical | identical |
+
+Three runs each side, ledgers byte-identical within a side. The only round of the trace that differs is the one that issues the analytics: `rank_events×150` became `rank_events×2`.
+
+`served_at`: per-candidate writes carried 2 or 3 distinct millisecond values across the 150 rows of one page; batched rows carry 1 or 2 (one per statement). This is difference 1 on the card, as predicted.
+
+### Secondary — LOCAL-DB (real PostgreSQL 17 and PostgREST 16 on loopback)
+
+Six interleaved rounds, 120 measured requests a version, with all four versions in each round (`evidence/LOCAL-DB/README.md`).
+
+| | PERF-003 (baseline for this change) | PERF-004 |
+|---|---|---|
+| HTTP requests to the database per page | 227 | 79 |
+| `rank_events` rows landed by one page (exact count, real table) | 150 | 150 |
+| p50 | 158.8 ms | 76.3 ms |
+| p95 | 206.4 ms | 91.3 ms |
+| Harness cases, including "the analytics land under the `wall` label" | 16 of 16 | 16 of 16 |
+
+| Ratio, candidate ÷ baseline | Point | 95% interval by round |
+|---|---|---|
+| p50 | 0.48 | 0.44 to 0.56 |
+| p95 | 0.44 | 0.43 to 0.50 |
+
+The candidate's p50 was lower in 6 of 6 rounds. The card's condition for a latency claim (the interval of the p50 ratio wholly below 1) is met **for this stack**.
+
+What that claim is and is not:
+
+- It is the latency of the API's work against a real database with no network in between and a PostgREST connection pool of 30. The mechanism is contention: 150 concurrent inserts take pool connections the page's remaining reads then queue for. Production's pooling was not measured, so the direction should carry over and the factor may not.
+- It is for a full 150-candidate window. The saving is `pool − ceil(pool / 128)` statements a page.
+- **In production today it is close to nothing.** Production's `rank_events` holds 21 Wall scored rows in all, and the catalogue is 15 posts (`evidence/PERF-004/production-rank-events.md`).
+- Device, staging and production latency: **NOT_RUN**.
+
+## Found while implementing (not predicted on the card)
+
+1. **If the database refuses every row, isolating them costs twice the statements.** The ranker answers a data rejection by halving the batch until the refused row stands alone. When all rows are refused (it has happened: the retired `explore` label, closed in W146), 150 candidates cost 298 statements one after another, where per-candidate writes cost 150 at once. Nothing lands either way and every row is still reported. The response does not wait for it. The test pins this as an upper bound that may only be lowered. A cheaper answer (stop halving when both halves of the first split are refused for the same constraint) is a change to `DiscoveryRankingService.ts`, outside this card's scope; it is listed as a follow-up.
+2. **An existing test's fake database could not read a multi-row statement.** `rankEventsSurfaceContract.test.ts` took one row and read `row.surface`, so a batch looked like a row with no surface and was refused. The fake was repaired in its own commit (`322e4bac4b`): it refuses a statement whole if the CHECK refuses any row of it. It passes on both the batched and the per-candidate code, and still fails when the Wall is made to persist the retired label. No assertion was removed or loosened.
+3. **One other caller still writes a row per candidate**: the Compass feed builder (`compass/CompassFeedBuilder.ts:537`). Not changed here.
+
+## Checks
+
+| Check | Result |
+|---|---|
+| Ranker, same input both ways, pools of 1, 2, 127, 128, 129, 150, 256, 300: identical ranking output; identical rows of every event type as a multiset; `ceil(scored / 128)` statements; other event types travel as before | pass |
+| Wall: one row per distinct candidate on the `wall` surface for this viewer and session; a later page of the session costs two more statements | pass |
+| The page is the same whether the rows are written, never answered, thrown, or not written at all; a write that never answers does not delay the ranking | pass |
+| One refused row (23514, 22P02), and three across both batches: every other row lands exactly once; each refusal reported once | pass |
+| A timed-out or throwing statement loses only its own rows, is logged once, and is not sent again | pass |
+| The same test at the old code | 11 of 21 pass; the 10 failures are all statement counts |
+| Nine mutants (revert; no final flush; unbounded batch; no split; replay on timeout; split drops a row; split repeats a half; rows lose the session; Wall persists the profile name) | each fails the test |
+| Structural benchmark with the write-statement ratchet (4; recorded 2) and "every candidate has exactly one row" | 9 of 9 pass; 1 fails with the change reverted |
+| Registered test files that mention ranking, the Wall, impressions, `rank_events` or `rankForYou`: 221 files | 4,203 pass, 0 fail |
+| `pnpm run typecheck`; the three test files compiled with the test settings | pass; 0 diagnostics |
+| `check:doc-citations`, `citation-targets`, `citation-symbols`, `test-registration`, `test-runner-flags`, `census-integrity` | pass |
+| LOCAL-DB harness, six rounds | 16 of 16 each round |
+
+Not run: the complete 2,468-file suite on this change (it was run in full on PERF-001; here the 221 related files were run).
+
+No line of `WallRankingService.ts` moved (405 before and after).
+
+## Independent review
+
+Pending.
+
+## Decision
+
+Pending the review. On the frozen rule the result qualifies: protocol items 1–5 pass and write statements fell 98.7% against a threshold of 90%, with rows, page and read depth unchanged.
+
+For the owner, whatever the decision (difference 2 on the card): one lost request now loses up to 128 of a page's analytics rows where it lost one. The rows have no retry either way.
