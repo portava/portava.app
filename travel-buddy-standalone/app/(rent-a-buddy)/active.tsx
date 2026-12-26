@@ -337,7 +337,7 @@ export default function RentABuddyActive() {
       const now = await load(); if (loginEnded(account)) return;
       if (now?.status === 'completed') { router.replace({ pathname: '/(rent-a-buddy)/review' as any, params: { bookingId: booking.id } }); return; }
       if (now?.status === 'completed_pending_traveler_confirmation') { router.replace({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: booking.id } }); return; }
-      Alert.alert('No reply yet', now ? 'Portava did not answer, and the session is still open. You can end it again.' : 'Portava did not answer, so the session may or may not have ended. You can end it again: it ends only once.');
+      Alert.alert('No reply yet', now ? 'Rumazi did not answer, and the session is still open. You can end it again.' : 'Rumazi did not answer, so the session may or may not have ended. You can end it again: it ends only once.');
       return;
     }
     Alert.alert("Couldn't end the session", bookingErrorCopy(res.error, 'The session could not be completed. Please try again.'));
@@ -349,7 +349,7 @@ export default function RentABuddyActive() {
     if (res.ok) { Alert.alert('Check-in recorded', done); return true; }
     const g = describeGateRefusal(res.error, res.gate);
     if (g) { setGate(g); return false; }
-    Alert.alert(...changeNotice(res, "Check-in didn't save", 'Please try again. If you feel unsafe, use the SOS button.', 'Portava did not answer, so your check-in may or may not have been recorded. You can send it again. If you feel unsafe, use the SOS button.')); return false;
+    Alert.alert(...changeNotice(res, "Check-in didn't save", 'Please try again. If you feel unsafe, use the SOS button.', 'Rumazi did not answer, so your check-in may or may not have been recorded. You can send it again. If you feel unsafe, use the SOS button.')); return false;
   };
 
   const handlePhrase = async () => {
@@ -364,7 +364,7 @@ export default function RentABuddyActive() {
     // about this booking goes out, once: two for one press are better than none. The emergency number is there, whatever went wrong.
     const unknown = mayHaveArrived(res), alone = res.error === 'unauthenticated' ? undefined : await alertInstead(bookingId, unknown ? 'Emergency phrase. The app could not tell whether it was recorded, so it may be in the list too.' : 'Emergency phrase, refused for the booking.'); if (alone !== undefined && loginEnded(account)) return; Alert.alert(
       noReply(res) ? 'No reply yet' : unknown ? 'Safety check may not be recorded' : 'Safety check not recorded',
-      unknown ? `${noReply(res) ? 'Portava did not answer' : 'Something went wrong at Portava'}, so your safety check may or may not have been recorded. ${alone ? `Our safety team has an alert too.${alone.names && ` ${alone.names}`} ${NO_PROMISE}` : 'We also tried to send an alert to our safety team, and we do not know that it arrived.'} ${DANGER}` : alone ? `It could not be recorded for this session. Our safety team has an alert instead.${alone.names && ` ${alone.names}`} ${NO_PROMISE} ${DANGER}` : res.error === 'unauthenticated' ? 'Portava did not answer. If you are in danger, call emergency services now.' : bookingErrorCopy(res.error, 'If you are in danger, call emergency services now.'),
+      unknown ? `${noReply(res) ? 'Rumazi did not answer' : 'Something went wrong at Rumazi'}, so your safety check may or may not have been recorded. ${alone ? `Our safety team has an alert too.${alone.names && ` ${alone.names}`} ${NO_PROMISE}` : 'We also tried to send an alert to our safety team, and we do not know that it arrived.'} ${DANGER}` : alone ? `It could not be recorded for this session. Our safety team has an alert instead.${alone.names && ` ${alone.names}`} ${NO_PROMISE} ${DANGER}` : res.error === 'unauthenticated' ? 'Rumazi did not answer. If you are in danger, call emergency services now.' : bookingErrorCopy(res.error, 'If you are in danger, call emergency services now.'),
       [
         { text: 'OK' }, ...(alone?.another ?? []),
         { text: 'Call emergency services', style: 'destructive', onPress: () => Linking.openURL('tel:112') },
@@ -534,7 +534,7 @@ export default function RentABuddyActive() {
                     const account = currentAccountKey(), checkin = await safetyCheckin(bookingId, {
                       checkinType: 'check_ok', // rent_buddy_checkin_type (0047/0113) has no 'safe_return_enabled'; 'start_safe_return' would open a distress event
                       response: 'ok',
-                    }).catch(() => null); if (loginEnded(account)) setSafeReturn(false); else if (!checkin?.ok) { setSafeReturn(false); Alert.alert(...changeNotice(checkin ?? { ok: false, error: 'no_answer' }, 'Safe Return check-in failed', 'We could not record your check-in. Please try again.', 'Portava did not answer, so your check-in may or may not have been recorded. You can turn Safe Return on again.')); }
+                    }).catch(() => null); if (loginEnded(account)) setSafeReturn(false); else if (!checkin?.ok) { setSafeReturn(false); Alert.alert(...changeNotice(checkin ?? { ok: false, error: 'no_answer' }, 'Safe Return check-in failed', 'We could not record your check-in. Please try again.', 'Rumazi did not answer, so your check-in may or may not have been recorded. You can turn Safe Return on again.')); }
                   }
                 }}
                 trackColor={{ true: color.success, false: color.haze }}
@@ -611,7 +611,7 @@ export default function RentABuddyActive() {
                         if (res.ok) {
                           Alert.alert('Report submitted', 'Our safety team will review this session.');
                         } else if (noReply(res)) {
-                          Alert.alert('No reply yet', 'Portava did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm. If you are in danger, use the SOS button.');
+                          Alert.alert('No reply yet', 'Rumazi did not answer, so your report may or may not have arrived. If you send it again, our safety team may see it twice. That does no harm. If you are in danger, use the SOS button.');
                         } else {
                           Alert.alert('Error', 'Could not submit report. Please try again.');
                         }

@@ -325,7 +325,7 @@ test('L118: an overview with no mapBudgetChips (the chip flag OFF) hands the map
 // and never for a layover the server says is gone.
 describe('L126 offline — when the overview cannot be read, the screen hands the map the cached plan', () => {
   const NOW = Date.now();
-  const UNREACHABLE = { ok: false, reason: 'unreachable', message: "We couldn't reach Portava. Check your connection and try again.", retryable: true };
+  const UNREACHABLE = { ok: false, reason: 'unreachable', message: "We couldn't reach Rumazi. Check your connection and try again.", retryable: true };
   const GONE = { ok: false, reason: 'gone', message: 'It may have been removed, or it belongs to another account.', retryable: false };
 
   // TYPED against the client contract, as `GET /overview` publishes it: a bundle 90 minutes old against a

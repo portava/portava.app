@@ -171,7 +171,7 @@ function RequestOffers({ requestId }: { requestId?: string }) {
     setAcceptingId(null);
     if (visit !== visits.current) return;
     if(!result.ok){
-      if (isTemporaryFailure(result)) Alert.alert('Could not check this proposal', 'Portava did not answer, so nothing was accepted. Please try again.'); else Alert.alert(isBookingUnavailable(result.error)?'Not available yet':'Proposal unavailable',bookingErrorCopy(result.error));
+      if (isTemporaryFailure(result)) Alert.alert('Could not check this proposal', 'Rumazi did not answer, so nothing was accepted. Please try again.'); else Alert.alert(isBookingUnavailable(result.error)?'Not available yet':'Proposal unavailable',bookingErrorCopy(result.error));
       void load(true);
       return;
     }

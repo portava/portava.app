@@ -123,7 +123,7 @@ function HashtagCard({
     const res = await reportHashtag(data.slug, reason);
     setReportBusy(false);
     if (res.ok) {
-      Alert.alert('Report submitted', 'Thanks for helping keep Portava safe.');
+      Alert.alert('Report submitted', 'Thanks for helping keep Rumazi safe.');
     } else {
       Alert.alert('Could not submit report', errorCopy(res.error, 'Please try again.'));
     }

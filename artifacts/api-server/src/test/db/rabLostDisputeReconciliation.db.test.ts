@@ -131,7 +131,7 @@ describe("lost disputes reconciled at once, per currency, and what a rollback mu
     for (const [currency, id] of ids) {
       assert.deepEqual(chargebacks(id), [{ ref: `dp_cur${currency}`, amount: 4400, entries: 2, sum: 0 }], currency);
       assert.equal(held(id).state, "reversed");
-      assert.equal(payable(currency), -4000, `${currency} is taken back in ${currency} and nowhere else, less the 400 Portava bears`);
+      assert.equal(payable(currency), -4000, `${currency} is taken back in ${currency} and nowhere else, less the 400 Rumazi bears`);
     }
     balanced();
     assert.deepEqual(unresolved().filter((x) => x.area !== "payout").map((x) => [x.finding, x.currency, x.minor]).sort(), ["EUR", "JPY", "USD"].map((currency) => ["loss_fee_not_returned", currency, 400]), "this provider cannot give the fee back");

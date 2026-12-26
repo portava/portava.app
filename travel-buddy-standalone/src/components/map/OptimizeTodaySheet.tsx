@@ -159,7 +159,7 @@ export function OptimizeTodaySheet({
 
       {unchanged ? (
         <Text style={styles.emptyNote}>
-          Nothing worth moving right now. Your current order already accounts for what Portava can
+          Nothing worth moving right now. Your current order already accounts for what Rumazi can
           see.
         </Text>
       ) : (

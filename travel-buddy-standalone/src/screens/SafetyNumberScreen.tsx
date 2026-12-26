@@ -89,7 +89,7 @@ export function SafetyNumberScreen({ peerName, threadId, onDismiss, belowClock =
   const handleShare = useCallback(async () => {
     if (!safetyNumber) return;
     await Share.share({
-      message: `Safety number with ${peerName} (Portava):\n${formatSafetyNumber(safetyNumber).join('\n')}`,
+      message: `Safety number with ${peerName} (Rumazi):\n${formatSafetyNumber(safetyNumber).join('\n')}`,
     });
   }, [safetyNumber, peerName]);
 

@@ -329,7 +329,7 @@ export function LayersSheet({
         </View>
 
         <Text style={s.subtitle}>
-          Portava keeps the map readable by showing only what is relevant. Leave a layer on Auto and
+          Rumazi keeps the map readable by showing only what is relevant. Leave a layer on Auto and
           it follows context; choose On or Off and your choice sticks.
         </Text>
 

@@ -543,7 +543,7 @@ describe('FullScreenMapScreen — §25 share', () => {
 
     await waitFor(() => expect(shareSpy).toHaveBeenCalledTimes(1));
     const { text, address } = sent();
-    expect(text).toBe('Check out Rooftop set on Portava!');
+    expect(text).toBe('Check out Rooftop set on Rumazi!');
     expect(address).toMatch(/^https:\/\/[^/]+\/event\/e1$/);
   });
 
@@ -558,7 +558,7 @@ describe('FullScreenMapScreen — §25 share', () => {
     const [, page, ...rest] = new URL(address).pathname.split('/');
     expect(serverPages()).toContain(page);
     expect(rest).toEqual([id]);
-    expect(text).toBe(`Check out ${pin.title} on Portava!${pin.kind === 'meeting_point' ? '\nOnly people on this trip can open it.' : ''}`);
+    expect(text).toBe(`Check out ${pin.title} on Rumazi!${pin.kind === 'meeting_point' ? '\nOnly people on this trip can open it.' : ''}`);
   });
 });
 

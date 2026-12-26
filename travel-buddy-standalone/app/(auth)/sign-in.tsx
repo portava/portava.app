@@ -86,7 +86,7 @@ function accountError(reason: unknown, fallback: string): string {
     case 'Email not confirmed':
     case 'User already registered':
     case 'New sign-ups are temporarily closed. Please check back soon.':
-    case 'Portava is invite-only right now. You need an invite to create an account.':
+    case 'Rumazi is invite-only right now. You need an invite to create an account.':
     case 'The server is temporarily unavailable. Please try again.':
     case 'Cannot reach the server. Check your internet connection and try again.':
     case 'Could not find an account with that email.':
@@ -111,7 +111,7 @@ function accountError(reason: unknown, fallback: string): string {
  */
 function PassportCard() {
   return (
-    <Svg width={80} height={110} viewBox="0 0 80 110" accessibilityLabel="Portava passport">
+    <Svg width={80} height={110} viewBox="0 0 80 110" accessibilityLabel="Rumazi passport">
       <Defs>
         <SvgLinearGradient id="pcWarm" x1="0" y1="0" x2="0.6" y2="1">
           <Stop offset="0" stopColor={ORANGE} />
@@ -172,7 +172,7 @@ function PassportCard() {
         letterSpacing="2.5"
         textAnchor="middle"
       >
-        PORTAVA
+        RUMAZI
       </SvgText>
     </Svg>
   );
@@ -597,7 +597,7 @@ export default function SignIn() {
             {mode === 'signup' && signupGate && (
               <Text style={s.noticeText} accessibilityRole="alert" testID="signup-gate-message">
                 {signupGate === 'invite_only'
-                  ? 'Portava is in a private, invite-only beta. You need an invite to create an account. If you have been invited, go back and sign in with the email and password you were given.'
+                  ? 'Rumazi is in a private, invite-only beta. You need an invite to create an account. If you have been invited, go back and sign in with the email and password you were given.'
                   : 'New sign-ups are temporarily closed. Please check back soon.'}
               </Text>
             )}
@@ -821,7 +821,7 @@ export default function SignIn() {
               <View style={s.passportRow}>
                 <PassportCard />
                 <View style={s.passportContent}>
-                  <Text style={s.passportHead}>New to Portava?</Text>
+                  <Text style={s.passportHead}>New to Rumazi?</Text>
                   <Pressable
                     style={s.createPassportBtn}
                     onPress={() => switchMode('signup')}

@@ -168,7 +168,7 @@ function Approach({ booking }: { booking: BuddyBooking }) {
       settleStop(r.data);
       setError('');
     } else if (action === 'stop') return; // said beside Retry
-    else if (isTemporaryFailure(r)) setError('Portava did not answer. Try again.');
+    else if (isTemporaryFailure(r)) setError('Rumazi did not answer. Try again.');
     else setError('The assignment or device changed. Refresh the booking.');
   }
   async function stream() {
@@ -281,7 +281,7 @@ function Approach({ booking }: { booking: BuddyBooking }) {
         <Text>Last update {clockTime(grant.measuredAt)}. Use the meeting point.</Text>
       )}
       {stopPending && !stopping && (
-        <Text>{stopPending.refused ? 'Portava did not accept the Stop. Sharing may still be on. Refresh the booking or try again.' : 'Portava did not answer. Sharing may still be on. Try again.'}</Text>
+        <Text>{stopPending.refused ? 'Rumazi did not accept the Stop. Sharing may still be on. Refresh the booking or try again.' : 'Rumazi did not answer. Sharing may still be on. Try again.'}</Text>
       )}
       {stopPending && (
         <SmallButton label="Retry stopping the grant" disabled={stopping} onPress={() => void change('stop', stopPending.grant)} />

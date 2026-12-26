@@ -262,7 +262,7 @@ export const FREE_TIME_REFUSAL_WORDS: Record<string, string> = {
   feature_disabled: 'This is not available yet.',
 };
 export function writeLine(f: Extract<TripWrite<never>, { ok: false }>): string {
-  return FREE_TIME_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? `Couldn't reach Portava — nothing was changed. ${errorCopy(f.detail.replace(/^\w+ — /, ''), 'Try again.')}` : `That was not accepted. ${errorCopy(f.detail, 'Refresh and try again.')}`);
+  return FREE_TIME_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? `Couldn't reach Rumazi — nothing was changed. ${errorCopy(f.detail.replace(/^\w+ — /, ''), 'Try again.')}` : `That was not accepted. ${errorCopy(f.detail, 'Refresh and try again.')}`);
 }
 
 export { lengthWords, tripClock, tripMoment, tripSpan, tripZoneNote };

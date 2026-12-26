@@ -11,7 +11,7 @@ jest.mock('../../ui/DisplayMediaImage.tsx', () => ({ ...jest.requireActual('../.
 let mockScope = 'owner';
 let mockOwnerCurrent = true;
 const media = [{ id: 'first', media_type: 'image' as const, url: 'photo' }, { id: 'second', media_type: 'video' as const, url: 'video', thumbnail_url: 'poster' }];
-const status: service.ImageUnderstandingStatus = { postMediaId: 'first', sourceVersion: 7, mediaType: 'image', processing: { enabled: true, provider: 'local', policyVersion: 'local-v1', disclosure: 'Process on Portava’s own worker.' }, consent: 'none' };
+const status: service.ImageUnderstandingStatus = { postMediaId: 'first', sourceVersion: 7, mediaType: 'image', processing: { enabled: true, provider: 'local', policyVersion: 'local-v1', disclosure: 'Process on Rumazi’s own worker.' }, consent: 'none' };
 let onAppState: (state: AppStateStatus) => void;
 const originalState = Object.getOwnPropertyDescriptor(AppState, 'currentState');
 beforeEach(() => {
@@ -27,7 +27,7 @@ afterEach(() => { jest.restoreAllMocks(); if (originalState) Object.defineProper
 
 it('requires loaded disclosure and explicit per-media consent before requesting', async () => {
   await render(<ImageUnderstandingSheet media={media} onClose={jest.fn()} />);
-  await screen.findByText('Process on Portava’s own worker.');
+  await screen.findByText('Process on Rumazi’s own worker.');
   expect(service.requestImageUnderstanding).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByText('Request suggestions'));
   expect(service.requestImageUnderstanding).not.toHaveBeenCalled();
@@ -54,7 +54,7 @@ it('cannot carry consent across media or revive a late status from a retired sel
   jest.mocked(service.getImageUnderstandingStatus).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   await render(<ImageUnderstandingSheet media={media} onClose={jest.fn()} />);
   await fireEvent.press(screen.getByText('Next'));
-  await screen.findByText('Process on Portava’s own worker.');
+  await screen.findByText('Process on Rumazi’s own worker.');
   await act(async () => finish({ ...status, processing: { ...status.processing, disclosure: 'Retired disclosure' } }));
   expect(screen.queryByText('Retired disclosure')).toBeNull();
   expect(screen.getByRole('checkbox').props.accessibilityState.checked).toBe(false);
@@ -63,7 +63,7 @@ it('cannot carry consent across media or revive a late status from a retired sel
 
 it('clears consent and suggestions on background or owner replacement', async () => {
   const view = await render(<ImageUnderstandingSheet media={media} onClose={jest.fn()} />);
-  await screen.findByText('Process on Portava’s own worker.');
+  await screen.findByText('Process on Rumazi’s own worker.');
   await fireEvent.press(screen.getByRole('checkbox'));
   await act(async () => { Object.defineProperty(AppState, 'currentState', { value: 'background', configurable: true }); onAppState('background'); });
   expect(screen.getByRole('checkbox').props.accessibilityState.checked).toBe(false);
@@ -71,17 +71,17 @@ it('clears consent and suggestions on background or owner replacement', async ()
   expect(service.requestImageUnderstanding).not.toHaveBeenCalled();
   mockOwnerCurrent = false; mockScope = 'new-owner';
   await view.rerender(<ImageUnderstandingSheet media={media} onClose={jest.fn()} />);
-  expect(screen.queryByText('Process on Portava’s own worker.')).toBeNull();
+  expect(screen.queryByText('Process on Rumazi’s own worker.')).toBeNull();
 });
 
 it('requires fresh consent when the selected video poster changes', async () => {
   const video = media[1]!;
   const view = await render(<ImageUnderstandingSheet media={[video]} onClose={jest.fn()} />);
-  await screen.findByText('Process on Portava’s own worker.');
+  await screen.findByText('Process on Rumazi’s own worker.');
   await fireEvent.press(screen.getByRole('checkbox'));
   expect(screen.getByRole('checkbox').props.accessibilityState.checked).toBe(true);
   await view.rerender(<ImageUnderstandingSheet media={[{ ...video, thumbnail_url: 'replacement-poster' }]} onClose={jest.fn()} />);
-  await screen.findByText('Process on Portava’s own worker.');
+  await screen.findByText('Process on Rumazi’s own worker.');
   expect(screen.getByRole('checkbox').props.accessibilityState.checked).toBe(false);
   expect(service.requestImageUnderstanding).not.toHaveBeenCalled();
 });

@@ -96,7 +96,7 @@ export const REGROUP_REFUSAL_WORDS: Record<string, string> = {
 };
 
 export function refusalLine(f: Extract<RegroupWrite<never>, { ok: false }>): string {
-  return REGROUP_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? `Couldn't reach Portava — nothing was written. ${errorCopy(f.detail.replace(/^\w+ — /, ''), 'Try again.')}` : `That was not accepted. ${errorCopy(f.detail, 'Refresh and try again.')}`);
+  return REGROUP_REFUSAL_WORDS[f.reason] ?? (f.kind === 'unavailable' ? `Couldn't reach Rumazi — nothing was written. ${errorCopy(f.detail.replace(/^\w+ — /, ''), 'Try again.')}` : `That was not accepted. ${errorCopy(f.detail, 'Refresh and try again.')}`);
 }
 
 export const ARRIVAL_WORDS: Record<string, string> = { pending: 'not yet', en_route: 'on the way', arrived: 'arrived', late: 'running late', no_show: "didn't come" };

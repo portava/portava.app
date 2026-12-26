@@ -40,7 +40,7 @@ function AgendaForBooking({ id }: { id: string }) {
       }
       const lost = command.action !== 'read' && noReply(reply);
       if (lost) { // read what the server holds; the change is never sent again by itself
-        setNotice('Portava did not answer. Reading the agenda again…');
+        setNotice('Rumazi did not answer. Reading the agenda again…');
         reply = await sessionAgenda(id, { action: 'read' });
         if (seq !== sequence.current) return;
       }
@@ -48,7 +48,7 @@ function AgendaForBooking({ id }: { id: string }) {
       setView(reply.data);
       if ((command.action !== 'read' && !lost) || reply.data.proposals.some(proposal =>
         JSON.stringify(proposal.stops) === JSON.stringify(draft))) setDraft(undefined);
-      if (lost) setNotice('Portava did not answer, so your change may or may not have been made. This is the current agenda.');
+      if (lost) setNotice('Rumazi did not answer, so your change may or may not have been made. This is the current agenda.');
       else setNotice(command.action === 'read' && draft ? 'Review the current agenda before sending any further edits.' : '');
     } catch {
       if (seq !== sequence.current) return;

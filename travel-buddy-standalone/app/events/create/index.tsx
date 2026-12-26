@@ -1459,7 +1459,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   <View style={styles.infoBox}>
                     <Ticket size={14} color={color.mute} />
                     <Text style={styles.infoText}>
-                      Portava does not process payments. Attendees will be directed to your external link for ticket purchase.
+                      Rumazi does not process payments. Attendees will be directed to your external link for ticket purchase.
                     </Text>
                   </View>
                 </>

@@ -215,7 +215,7 @@ export async function startPhoneVerification(
     const provider = getSmsProvider();
     await provider.send({
       to: phone,
-      body: `Your Portava verification code is ${code}. It expires in ${Math.round(CHALLENGE_TTL_MS / 60000)} minutes.`,
+      body: `Your Rumazi verification code is ${code}. It expires in ${Math.round(CHALLENGE_TTL_MS / 60000)} minutes.`,
     });
   } catch (err) {
     // Burn the challenge — a code that was never delivered must not stay live.

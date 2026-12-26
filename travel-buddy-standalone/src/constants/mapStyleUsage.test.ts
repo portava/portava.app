@@ -251,7 +251,7 @@ describe('the shared style module is the only place a style URL is written', () 
     assert.match(
       src,
       /useState<string \| StyleSpecification>\(PORTAVA_DARK_MAP_STYLE\)/,
-      'the Map Shell must start on the Portava dark style object',
+      'the Map Shell must start on the Rumazi dark style object',
     );
     assert.match(
       src,

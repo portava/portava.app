@@ -17,7 +17,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, Pressable, ActivityIndicator, Alert, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Sparkles } from 'lucide-react-native';
-import { CachedImage } from '../../../components/CachedImage.tsx';
+import { CachedImage } from '../../../components/CachedImage.tsx'; import { MemoryCover } from '../../../components/ui/MemoryCover.tsx';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
 import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
 import { listMyTrips, type TripRow } from '../../../services/trips.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
@@ -154,7 +154,7 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
           <Text style={s.note}>{[c.city, c.country].filter(Boolean).join(', ') || 'Place not known'} · {c.captureCount} photo{c.captureCount === 1 ? '' : 's'}</Text>
           {c.previewUrls.length > 0 ? (
             <View style={s.previews}>
-              {c.previewUrls.map((u) => <CachedImage key={u} source={{ uri: u }} style={s.thumb} resizeMode="cover" />)}
+              {c.previewUrls.map((u) => <MemoryCover key={u} uri={u} style={s.thumb} small><CachedImage source={{ uri: u }} style={s.thumb} resizeMode="cover" /></MemoryCover>)}
             </View>
           ) : null}
           <View style={s.row}>

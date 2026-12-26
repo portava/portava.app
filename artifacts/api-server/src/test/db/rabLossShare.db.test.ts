@@ -357,7 +357,7 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
   const ALL_LOST = { clearing: 0, payable: 0, revenue: -400, tax: 400 };
   const atProvider = (c: Charge) => ({ buddy: c.side.fake.control.balances().recipients[c.recipient]![c.currency]!, portava: c.side.fake.control.balances().platform[c.currency]! });
 
-  it("b1 one whole loss: 36.00 is the Buddy's and 8.00 Portava's, first in the books and then at the provider, once", async () => {
+  it("b1 one whole loss: 36.00 is the Buddy's and 8.00 Rumazi's, first in the books and then at the provider, once", async () => {
     const c = await paid(), was = atProvider(c), { opened, lost } = lose(c);
     assert.deepEqual([await books(c), was.buddy], [PAID, 3600]);
     await tell(c, opened);
@@ -403,7 +403,7 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
     assert.deepEqual([await books(c), await row(c), await booked(c)], after);
   });
 
-  it("b4 a refund reported after a full loss is Portava's too, and a refund that then fails is taken back", async () => {
+  it("b4 a refund reported after a full loss is Rumazi's too, and a refund that then fails is taken back", async () => {
     const c = await paid();
     await tell(c, lose(c).lost);
     await hear(c);
@@ -416,7 +416,7 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
     assert.deepEqual([await books(c), await row(c)], [ALL_LOST, { state: "reversed", captured: 4400, refunded: 0, feeBack: 800, adjustment: 0 }]);
   });
 
-  it("b5 a quarter refunded, then the rest lost: the Buddy bears 27.00, what they had left, and Portava 6.00", async () => {
+  it("b5 a quarter refunded, then the rest lost: the Buddy bears 27.00, what they had left, and Rumazi 6.00", async () => {
     const c = await paid(), was = atProvider(c);
     await refund(c, 1100);
     await hear(c);
@@ -426,7 +426,7 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
     assert.deepEqual([await books(c), await row(c), atProvider(c)], [{ clearing: 0, payable: 0, revenue: -300, tax: 300 }, { state: "reversed", captured: 4400, refunded: 1100, feeBack: 800, adjustment: 0 }, { buddy: 3300, portava: was.portava - 800 }]);
   });
 
-  it("b6 no commission: the Buddy bears all they earned, and Portava only the tax it had taken", async () => {
+  it("b6 no commission: the Buddy bears all they earned, and Rumazi only the tax it had taken", async () => {
     // In Britain the seller remits the tax, so Portava takes nothing at all from this charge.
     const british = await paid({ market: "GB", commission: 0 });
     assert.deepEqual(await books(british), { clearing: -4800, payable: 4800, revenue: 0, tax: 0 });
@@ -562,7 +562,7 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
     assert.deepEqual([await findings(c), await books(c)], [[], ALL_LOST]);
   });
 
-  it("d2 loss_fee_not_returned: Portava's share is booked and its fee is not back yet", async () => {
+  it("d2 loss_fee_not_returned: Rumazi's share is booked and its fee is not back yet", async () => {
     const c = await paid(), { lost } = lose(c, 1100);
     unreachable(c);
     assert.equal((await send(c, lost)).httpStatus, 503);
@@ -571,7 +571,7 @@ describe("who bears a lost dispute, and what the journal says about it", { skip:
     assert.deepEqual([await findings(c), (await row(c))["feeBack"]], [[], 200]);
   });
 
-  it("d3 loss_cover_not_funded: the Buddy had paid the provider's 1.50, so Portava's share is more than its fee", async () => {
+  it("d3 loss_cover_not_funded: the Buddy had paid the provider's 1.50, so Rumazi's share is more than its fee", async () => {
     const c = await paid({ side: buddyPaysFee }), { lost } = lose(c);
     assert.deepEqual(await books(c), { clearing: -4250, payable: 3450, revenue: 400, tax: 400 });
     unreachable(c);

@@ -226,7 +226,7 @@ describe('PR-D2-9 — the picker shows the gateway’s empty-field rows', () => 
     // Sections render in the server's order (§9: Trip context before a recent).
     const json = JSON.stringify(r.toJSON());
     expect(json.indexOf('Your Trips')).toBeLessThan(json.indexOf('Suggested for you'));
-    expect(json.indexOf('Suggested for you')).toBeLessThan(json.indexOf('Popular on Portava'));
+    expect(json.indexOf('Suggested for you')).toBeLessThan(json.indexOf('Popular on Rumazi'));
   });
 
   it('a TYPED answer still on screen is never listed on the empty field', async () => {

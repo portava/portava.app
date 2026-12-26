@@ -137,7 +137,7 @@ describe("what each person reads about one Buddy payment", { skip: !HAVE_DB }, (
     assert.deepEqual(await others(), before);
   });
 
-  it("E5 a lost dispute takes back what the Buddy earned from the charge, and Portava bears the rest", async () => {
+  it("E5 a lost dispute takes back what the Buddy earned from the charge, and Rumazi bears the rest", async () => {
     await paid(maya, 4400);
     await maya.handedOver(4000);
     const d = w.processor.control.openDispute(await intent(maya), "fraudulent"); await w.deliver(worker);

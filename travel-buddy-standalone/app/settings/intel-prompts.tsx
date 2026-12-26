@@ -125,7 +125,7 @@ export default function IntelPromptsSettingsScreen() {
         {consentUnreadable ? (
           <SettingsRow
             title="Try again"
-            subtitle={consentRead?.status === 'unreadable' && consentRead.reason === 'not_configured' ? 'This build is not connected to Portava.' : undefined}
+            subtitle={consentRead?.status === 'unreadable' && consentRead.reason === 'not_configured' ? 'This build is not connected to Rumazi.' : undefined}
             onPress={() => setConsentAttempt((n) => n + 1)}
             chevron={false}
             testID="intel-consent-retry"

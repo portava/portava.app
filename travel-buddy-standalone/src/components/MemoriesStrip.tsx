@@ -9,7 +9,7 @@ import { memoryPlaceTarget, placeRouteParams } from '../features/memories/memory
 import { BookImage, MapPin } from 'lucide-react-native';
 import { getMemoryFeed, type Memory } from '../services/memories.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
-import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx';
+import { DisplayMediaImage } from './ui/DisplayMediaImage.tsx'; import { MemoryCover } from './ui/MemoryCover.tsx';
 
 interface MemoriesStripProps {
   limit?: number;
@@ -58,7 +58,7 @@ export function MemoriesStrip({ limit = 8 }: MemoriesStripProps) {
             style={styles.card}
             onPress={() => router.push(`/memory/${m.id}` as any)}
           >
-            {m.cover?.mediaType === POST_REFERENCE_MEDIA_TYPE ? <View style={styles.cover}><PostReferenceCover uri={m.cover?.mediaUrl} /></View> : <DisplayMediaImage
+            {m.cover?.mediaType === POST_REFERENCE_MEDIA_TYPE ? <View style={styles.cover}><PostReferenceCover uri={m.cover?.mediaUrl} /></View> : <MemoryCover uri={m.cover?.mediaUrl} mediaType={m.cover?.mediaType} style={styles.cover}><DisplayMediaImage
               uri={m.cover?.mediaUrl}
               width={CARD_W}
               height={80}
@@ -66,7 +66,7 @@ export function MemoriesStrip({ limit = 8 }: MemoriesStripProps) {
               fallbackIcon={<BookImage size={22} color={color.onInk} />}
               fallbackBg={color.deep}
               alt={m.title ?? 'Memory'}
-            />}
+            /></MemoryCover>}
             <View style={styles.cardBody}>
               <Text style={styles.cardTitle} numberOfLines={1}>
                 {m.title ?? 'Untitled Memory'}

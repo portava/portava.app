@@ -976,7 +976,7 @@ function EventsTabScreen() {
                           : nearMeOutcome === 'failed'
                             ? "We couldn't load events near you. Tap to try again."
                             : nearMeOutcome === 'no_location'
-                              ? 'Location is off for Portava. Turn it on in your device settings, or search by city.'
+                              ? 'Location is off for Rumazi. Turn it on in your device settings, or search by city.'
                               : "Tap to enable location and see what's happening close by"}
                       </Text>
                     )}

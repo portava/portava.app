@@ -69,7 +69,7 @@ describe('Moment — approval is a reviewer step', () => {
   it('a traveller proposes and is told it waits for a reviewer: no approve button, no approve call', async () => {
     mockPropose.mockResolvedValue({ ok: true, claim: { id: 'claim-1' }, canApprove: false });
     const r = await render(<MomentScreen />);
-    expect(r.getByText('Portava makes it live')).toBeTruthy();
+    expect(r.getByText('Rumazi makes it live')).toBeTruthy();
     fireEvent.press(r.getByText('Propose Moment'));
     await r.findByTestId('intel-moment-in-review');
     expect(r.getByText('Waiting for a reviewer')).toBeTruthy();

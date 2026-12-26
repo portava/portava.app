@@ -108,7 +108,7 @@ const GOOD = [
   'nightlife bookings require both you and the Buddy to be verified. Please complete identity verification.', 'Trip not found', 'Event not found',
   'You already reported @some_one.', 'iPhone photos of this kind cannot be read.', 'The header image could not be saved.',
   'Boarding time must fall between arrival and departure', 'Too many uploads — please wait a moment and try again.',
-  'Network error. Please try again.', "Couldn't reach Portava. Check your connection and try again.",
+  'Network error. Please try again.', "Couldn't reach Rumazi. Check your connection and try again.",
   'You must be at least 18 years old to use this app.', 'Cannot invite yourself', 'Only the owner can archive a trip',
   'Your booking note contains content that violates Rent a Buddy policy. Please review our policy and try again.',
   'This image is on your bucket list already.', 'A trip can have at most 200 stops.', 'Only 3 of 500 seats are left.',
@@ -126,7 +126,7 @@ describe('a person never reads a code', () => {
     const offline = (said?: string, unanswered?: string) => errorCopy('Network request failed', said, unanswered);
     assert.equal(offline('Your reports could not be loaded.'), 'Your reports could not be loaded. Check your connection.');
     assert.equal(offline('Please try again.'), 'Check your connection and try again.');
-    assert.equal(offline("Couldn't reach Portava. Check your connection and try again."), "Couldn't reach Portava. Check your connection and try again.");
+    assert.equal(offline("Couldn't reach Rumazi. Check your connection and try again."), "Couldn't reach Rumazi. Check your connection and try again.");
     assert.equal(offline(''), 'Check your connection.');
     assert.equal(offline('Your change was not saved.', UNCONFIRMED_CHANGE), UNCONFIRMED_CHANGE);
     assert.equal(errorCopy('db_error', 'Your change was not saved.', UNCONFIRMED_CHANGE), 'Your change was not saved.', 'a refusal is an answer');

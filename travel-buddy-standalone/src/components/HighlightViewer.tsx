@@ -401,7 +401,7 @@ export function HighlightViewer({
       Alert.alert(
         currentlyPinned ? 'Could not unpin' : 'Could not pin',
         result.kind === 'not_available'
-          ? 'Pinning isn\u2019t available on this version of Portava yet.'
+          ? 'Pinning isn\u2019t available on this version of Rumazi yet.'
           : errorCopy(result.detail, 'Please try again.'),
       );
       return;

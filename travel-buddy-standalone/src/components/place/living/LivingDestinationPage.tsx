@@ -818,7 +818,7 @@ function PlaceAiSummaryCard({ summary }: PlaceAiSummaryCardProps) {
         {expanded ? <ChevronUp size={13} color={color.deep} /> : <ChevronDown size={13} color={color.deep} />}
       </Pressable>
       <Text style={ai.disclaimer}>
-        AI-generated · based on Portava community + official data
+        AI-generated · based on Rumazi community + official data
       </Text>
     </View>
   );

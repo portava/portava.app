@@ -61,7 +61,7 @@ export const COMPOSER_ENTRIES: readonly ComposerEntry[] = [ // §6.1's eight, in
   { id: 'LOCATION', label: 'Location', kind: 'LOCATION', available: true, unavailableReason: null },
   {
     id: 'PORTAVA',
-    label: 'Portava',
+    label: 'Rumazi',
     kind: 'PORTAVA_OBJECT',
     available: false,
     unavailableReason:
@@ -99,6 +99,6 @@ export function composerEntriesFor(opts: { deprioritizeEntertainment: boolean; p
   return COMPOSER_ENTRIES
     .filter((entry) => !opts.deprioritizeEntertainment || !ENTERTAINMENT_ENTRY_IDS.includes(entry.id))
     .map((entry) => entry.id === 'PORTAVA' && opts.portavaTripsAvailable === true
-      ? { ...entry, label: 'Portava (Trips)', available: true, unavailableReason: null }
+      ? { ...entry, label: 'Rumazi (Trips)', available: true, unavailableReason: null }
       : entry.id === 'GIF' && opts.gifsAvailable ? {...entry,available:true,unavailableReason:null} : entry).map((entry) => opts.encrypted && entry.available ? { ...entry, available: false, unavailableReason: ENCRYPTED_CHAT_REASON } : entry);
 }

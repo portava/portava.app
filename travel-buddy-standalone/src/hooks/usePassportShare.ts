@@ -43,13 +43,13 @@ export function usePassportShare(username: string | null) {
     const deepLink = makeDeepLink(username);
     const webFallback = makeWebFallback(username);
     const message = [
-      `Check out @${username}'s Portava Passport! ✈️`,
+      `Check out @${username}'s Rumazi Passport! ✈️`,
       '',
       `Open in app: ${deepLink}`,
       `View online: ${webFallback}`,
     ].join('\n');
 
-    const title = `@${username}'s Portava Passport`;
+    const title = `@${username}'s Rumazi Passport`;
 
     try {
       let imageUri: string | null = null;

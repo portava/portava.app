@@ -23,7 +23,7 @@ import {
 } from '../../../src/services/rentABuddy';
 import { SmallButton } from '../../../src/components/ui/SmallButton.tsx';
 
-const REREAD = 'Portava did not answer, so this may or may not have been saved. The payment evidence is read again now. Check it before you save this again.';
+const REREAD = 'Rumazi did not answer, so this may or may not have been saved. The payment evidence is read again now. Check it before you save this again.';
 
 /** `locked`: the list is being read again, or could not be. Nothing is decided from cases that were read before. */
 function Appeal({ item, refresh, locked }: { item: ReviewAppealCase; refresh: () => void; locked: boolean }) {
@@ -114,7 +114,7 @@ function Settlement({ item, refresh, locked }: { item: SegmentCase; refresh: () 
         Alert.alert('Settlement status', r.data.state.replace(/_/g, ' '));
         refresh();
       } else {
-        Alert.alert(...changeNotice(r, 'Settlement needs attention', undefined, 'Portava did not answer, so this decision may or may not have been applied, and a refund may be under way. The cases are read again now. Decide only what is still listed.'));
+        Alert.alert(...changeNotice(r, 'Settlement needs attention', undefined, 'Rumazi did not answer, so this decision may or may not have been applied, and a refund may be under way. The cases are read again now. Decide only what is still listed.'));
         if (noReply(r)) refresh(); // the buttons of the cases stay shut until the list has been read
       }
     } finally {

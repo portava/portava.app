@@ -13,15 +13,15 @@ import { filterCurrentPostAuthors } from './postAuthorAudience.js';
  * (owner, blocks fail-closed, visibility, membership).
  *
  * DENY BY DEFAULT: an object nothing references (orphan/unknown) is denied.
- * The matrix is deliberately conservative — where an entity's sharing model is
- * richer than what's implemented here (circle/custom story lists, memory
- * sharing), non-owners are denied rather than guessed at.
+ * A story, a highlight and a memory open their file to exactly the people their
+ * own page opens to: this module asks the page's rule and has no copy of it.
+ * Anything it has no rule for is denied rather than guessed at.
  *
  * Used by GET /api/media/file/* which serves a 302 to a short-lived
  * signed URL (both buckets are PRIVATE).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isLiveTripMember, tripExists } from "./http.js";
+import { isLiveTripMember } from "./http.js";
 import { fetchBlockedSet } from "./blocks.js";
 import { resolveProfileVisibility } from "./profileVisibility.js";
 import {
@@ -34,7 +34,7 @@ import {
   visibleFromOf,
   withinWindow,
 } from "../services/groupChatHistoryBound.js";
-import { excludesStoryViewer } from "./storyHighlightVisibility.js";
+import { hiddenItemKeys, itemKey } from "../services/memory/memoryItemVisibility.js"; import { canReadMemory } from "../services/memory/memoryReadPolicy.js"; import { askOwners } from "./contentOwnerAccounts.js";
 import { resolveStoryRetentionConfig, retentionDatesFor } from "../services/stories/storyRetentionPolicy.js"; import { circleSeatRefusal, withoutBlockedSeats } from "./circleSeat.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -102,45 +102,45 @@ export function ownerFromPath(path: string): string | null {
   return null;
 }
 
-async function isCloseFriend(
-  sc: SupabaseClient,
-  ownerId: string,
-  viewerId: string,
-): Promise<boolean> {
-  try {
-    // `close_friends` is keyed (owner_id, friend_user_id). There is no
-    // `user_id` and no `friend_id` column, so this read raised 42703 and the
-    // catch below turned it into `false` — EVERY close-friends story denied its
-    // own close friends, and the failure was a media AUTHORIZATION outcome, not
-    // an empty list. Columns copied verbatim from routes/stories.ts:46-50,
-    // which has always spelled them correctly.
-    const { data } = await sc
-      .from("close_friends")
-      .select("friend_user_id")
-      .eq("owner_id", ownerId)
-      .eq("friend_user_id", viewerId)
-      .maybeSingle();
-    return Boolean(data);
-  } catch { return false; }
-}
-
 async function isTripMember(sc: SupabaseClient, tripId: string, viewerId: string): Promise<boolean> {
   try { return await isLiveTripMember(sc, tripId, viewerId); }
   catch { return false; }
 }
 
-/** A crew story is visible only while both parties belong to its linked trip. */
-async function canReadCrewStory(sc: SupabaseClient, story: {
-  trip_id?: string | null; owner_id: string; expires_at?: string | null;
-}, viewerId: string): Promise<boolean> {
-  const trip = story.trip_id;
-  if (!trip || !story.expires_at || !(Date.parse(story.expires_at) > Date.now())) return false;
+/** Memory photos read per file, the newest first. */
+const MEMORY_ITEM_CAP = 25;
+
+/** Where the file owner's own memories, in one of these states, hold this file. Nowhere when they cannot be read. */
+async function memoriesOfFile(
+  sc: SupabaseClient, owner: string, urlForms: string[], states: string[], where: Record<string, unknown>,
+) {
+  const { data, error } = await sc
+    .from("memory_items")
+    .select("memory_id, position, memories!inner(id, owner_id, state, visibility, trip_id, allowed_user_ids, hidden_user_ids)")
+    .in("media_url", urlForms).eq("memories.owner_id", owner).in("memories.state", states) // by owner: `media_url` has no index
+    .order("created_at", { ascending: false }).limit(MEMORY_ITEM_CAP);
+  noteLookupFailure("memory photos", error, where);
+  return error ? [] : ((data ?? []) as unknown as Array<{ memory_id: string; position: number; memories: Record<string, unknown> }>);
+}
+
+/**
+ * Whether one of the file owner's own memories shows this file to `viewerId`:
+ * by the rule of the memory's own page, and not where its owner has hidden the
+ * photo in it. A read that fails opens nothing.
+ */
+async function memoryOpens(sc: SupabaseClient, owner: string, viewerId: string, urlForms: string[], where: Record<string, unknown>): Promise<boolean> {
   try {
-    const checks = await Promise.all([
-      tripExists(sc, trip), isLiveTripMember(sc, trip, story.owner_id), isLiveTripMember(sc, trip, viewerId),
-    ]);
-    return checks.every(Boolean);
-  } catch { return false; }
+    const items = await memoriesOfFile(sc, owner, urlForms, ["published"], where);
+    if (items.length === 0) return await passportMemoryOpens(sc, owner, viewerId, urlForms, where);
+    const hidden = await hiddenItemKeys(sc, items.map((item) => item.memory_id));
+    if (!hidden.ok) { noteLookupFailure("hidden memory photos", hidden.detail, where); return false; }
+    const account = await askOwners(sc, viewerId, [owner], undefined, "memory photo");
+    for (const item of items) {
+      if (hidden.keys.has(itemKey(item.memory_id, item.position))) continue;
+      if (await canReadMemory(sc, item.memories, viewerId, "single", undefined, undefined, account)) return true;
+    }
+    return await passportMemoryOpens(sc, owner, viewerId, urlForms, where);
+  } catch (err) { noteLookupFailure("memory photos", err, where); return false; }
 }
 
 /**
@@ -299,8 +299,8 @@ async function ownerDeletedThisStory(
     if (story.state !== "deleted") return false;
     // Inside the disclosed recovery window the owner keeps their bytes: the
     // archive's Deleted tab shows them what they are about to restore. Once it closes they do not, whether or
-    // not the hourly job has reached the row — unless the photo is still theirs as a highlight, which stays.
-    return !retentionDatesFor(story, resolveStoryRetentionConfig()).recoverable && !(await ownerKeepsHighlight(sc, viewerId, urlForms, { bucket, path }));
+    // not the hourly job has reached the row — unless the photo is still theirs as a highlight or in a memory, which stays.
+    return !retentionDatesFor(story, resolveStoryRetentionConfig()).recoverable && !(await ownerKeepsHighlight(sc, viewerId, urlForms, { bucket, path })) && (await memoriesOfFile(sc, viewerId, urlForms, OWN_MEMORY_STATES, { bucket, path })).length === 0 && (await passportMemoriesOfFile(sc, viewerId, urlForms, { bucket, path })).length === 0;
   } catch (err) {
     noteLookupFailure("owner deleted-story", err, { bucket, path });
     return true;
@@ -573,7 +573,7 @@ async function decide(
       // through to the other branches (it may be legitimately reachable as e.g. a
       // generated_visual, and if not, §4 denies). This is the trap branches 3d/3e
       // already guard against.
-      let decidable = false;
+      let decidable = false, allStand = true; // allStand: each of them could still be shown to somebody (postStands)
       for (const pm of pmRows) {
         const { data: post, error: postErr } = await sc
           .from("posts")
@@ -585,7 +585,7 @@ async function decide(
         noteLookupFailure("3a parent post", postErr, { bucket, path, postId: (pm as any).post_id });
         if (!post) return false;
         if (!(owner && owner === (post as any).author_id)) continue;
-        decidable = true;
+        decidable = true; allStand &&= postStands(post);
         if (!(await mayReadAuthorPosts())) continue;
         const v = postVisible(post, viewerId);
         if (v !== "allow" && v !== "trip") continue;
@@ -616,13 +616,13 @@ async function decide(
         return true;
       }
       // At least one row was the object owner's own post and none of them
-      // authorized this viewer — that is a decision, not a miss.
-      //
+      // authorized this viewer — that is a decision, not a miss. Only a memory
+      // with the same photo has an audience of its own (POST /memories/:id/items/from-post).
       // `continue`, not `return false`, above: one attachment being narrowed by
       // an override is not authority over a SECOND attachment of the same
       // object that carries none. The loop's own `decidable` gate still denies
       // once every owner-post row has been asked and refused.
-      if (decidable) return false;
+      if (decidable) return allStand && owner !== null && await memoryOpens(sc, owner, viewerId, urlForms, { bucket, path });
     }
   } catch { /* fall through */ }
 
@@ -641,23 +641,23 @@ async function decide(
     // post's media_urls and read the victim's bytes (mirrors the 3d/3e story /
     // highlight hardening). On a mismatch (or unknown owner) fall through — the
     // object may be legitimately reachable via a later branch, else §4 denies.
-    if (post && owner && owner === post.author_id) {
-      if (!(await mayReadAuthorPosts())) return false;
+    if (post && owner && owner === post.author_id) { const inMemory = postStands(post) ? memoryOpens.bind(null, sc, owner, viewerId, urlForms, { bucket, path }) : async () => false; // as in 3a
+      if (!(await mayReadAuthorPosts())) return await inMemory();
       const v = postVisible(post, viewerId);
-      if (v !== "allow" && v !== "trip") return false;
+      if (v !== "allow" && v !== "trip") return await inMemory();
       // Same two contextual layers as 3a. This branch has no `post_media` row,
       // so the only attachment key available is the canonical asset id; a null
       // one means "nothing to narrow by" and the post rules stand alone.
       const tripContext = post.trip_id
         ? { contextType: "trip" as const, contextId: String(post.trip_id) }
         : undefined;
-      if (!(await authorizeMediaContext(sc, viewerId, owner, tripContext))) return false;
-      if (v === "trip" && !(await isTripMember(sc, post.trip_id, viewerId))) return false;
-      return authorizeMediaAttachment(
+      if (!(await authorizeMediaContext(sc, viewerId, owner, tripContext))) return await inMemory();
+      if (v === "trip" && !(await isTripMember(sc, post.trip_id, viewerId))) return await inMemory();
+      return await authorizeMediaAttachment(
         sc, viewerId, owner, canonicalAssetId,
         { entityType: "post", entityId: String((post as any).id ?? "") },
         tripContext,
-      );
+      ) || await inMemory();
     }
   } catch { /* fall through */ }
 
@@ -783,12 +783,12 @@ async function decide(
     }
   } catch { /* fall through */ }
 
-  // 3d. Story media — public, checked close friends or exact accepted trip crew.
-  //     Other restricted audiences remain denied here.
+  // 3d. Story media — whoever may open the story may open its file, by the rule
+  //     of the story's own page (checkStoryAccess; storyOpens, at the tail).
   let storyRefuses = false; if (owner) try {
     const { data: stories, error: storiesErr } = await sc
       .from("stories")
-      .select("owner_id, state, visibility, close_friends_only, expires_at, trip_id, hidden_user_ids")
+      .select("owner_id, state, visibility, close_friends_only, expires_at, trip_id, allowed_user_ids, hidden_user_ids")
       .in("media_url", urlForms).eq("owner_id", owner)
       .limit(STORY_ROW_CAP);
     noteLookupFailure("3d stories", storiesErr, { bucket, path });
@@ -838,7 +838,7 @@ async function decide(
       // Not for one a moderator removed: neither a Highlight nor a cover opens
       // that file.
       if (rows.some((story) => story.state === "removed")) return false;
-      for (const story of rows) if (story.state !== "saved" && await storyOpens(sc, story, viewerId)) return true;
+      for (const story of rows) if (story.state !== "saved" && await storyOpens(sc, story, viewerId, { bucket, path })) return true;
       storyRefuses = rows.some((story) => story.state !== "saved");
     }
   } catch { /* fall through */ }
@@ -859,12 +859,12 @@ async function decide(
   //
   //     A highlight that does not open the file to this viewer says nothing
   //     about the owner's other uses of it. Another highlight may open it
-  //     (highlightOpens, at the tail, asks each one), and so may 3f. When
-  //     nothing does, §4 denies.
+  //     (highlightOpens, at the tail, asks each one), and so may a memory
+  //     (memoryOpens) and 3f. When nothing does, §4 denies.
   if (owner) try {
     if (await highlightOpens(sc, owner, viewerId, urlForms, { bucket, path })) return true;
   } catch (err) { noteLookupFailure("3e highlight decision", err, { bucket, path }); /* fall through */ }
-  if (storyRefuses) return false; // 3d: a story that does not show its file leaves the decision to a highlight, and to nothing else
+  if (owner && await memoryOpens(sc, owner, viewerId, urlForms, { bucket, path })) return true; if (storyRefuses) return false; // 3d: a story that does not show its file leaves the decision to a highlight or a memory, and to nothing else
   // 3f. Trip cover (user-uploaded) — trip member (owner handled above).
   //     Only a trip of the file's owner opens it, or one they organised before
   //     they handed it over (tripCoverOpens, at the tail). Any other trip that
@@ -1030,7 +1030,7 @@ export async function mediaAccessDeadline(
     if (error) return Date.now();
     const story = (data as any[])?.[0];
     if (!story) return null; // not story media — no story boundary applies
-    if (story.owner_id === viewerId) return null; // owner archive
+    if (story.owner_id === viewerId) return null; const ended = async (at: number) => (owner && await memoryOpens(sc, owner, viewerId, urlForms, { bucket, path }) ? null : at); // owner archive; what is over ends nothing while a memory shows the photo to this viewer
     // A saved story has been promoted into a Highlight and is governed by the
     // Highlight's own expiry, not the story's 24h window. That sentence used to
     // sit above `return null`, which governed it by nothing: the token kept the
@@ -1048,13 +1048,13 @@ export async function mediaAccessDeadline(
       if (hErr) return Date.now();
       const h = ((hs as any[]) ?? []).filter((r) => r.deleted_at == null && r.archived_at == null).sort(longestLivedFirst)[0]; // a deleted or archived highlight publishes nothing; of several, 3e may open the last one that ends
       const hAt = h?.expires_at ? new Date(h.expires_at).getTime() : null;
-      if (h && h.owner_id === story.owner_id) return hAt === null || Number.isFinite(hAt) ? hAt : Date.now();
-      if (story.state === "saved") return Date.now();
+      if (h && h.owner_id === story.owner_id) return hAt === null || hAt > Date.now() ? hAt : await ended(Number.isFinite(hAt) ? hAt : Date.now());
+      if (story.state === "saved") return await ended(Date.now());
       // Over or deleted, and no highlight has the file: the story's own end, below.
     }
     if (!story.expires_at) return null;
     const at = new Date(story.expires_at).getTime();
-    return Number.isFinite(at) ? at : Date.now();
+    return at > Date.now() ? at : await ended(Number.isFinite(at) ? at : Date.now());
   } catch {
     return Date.now();
   }
@@ -1269,19 +1269,40 @@ async function highlightOpens(
   return false;
 }
 
-/** 3d: whether a story shows its file to this viewer now. Its audience rules are the owner's own. */
-async function storyOpens(sc: SupabaseClient, story: any, viewerId: string): Promise<boolean> {
-  if (excludesStoryViewer(story, viewerId)) return false;
-  const live =
-    story.state === "active" &&
-    (!story.expires_at || new Date(story.expires_at).getTime() > Date.now());
-  if (!live) return false;
-  const needsClose =
-    story.close_friends_only === true ||
-    story.visibility === "close_friends";
-  if (needsClose && !(await isCloseFriend(sc, story.owner_id, viewerId))) return false;
-  if (story.visibility === "trip_crew") return canReadCrewStory(sc, story, viewerId);
-  return story.visibility === "public" || story.visibility === "close_friends";
+/** 3d: whether a story shows its file to this viewer now: while it runs, by the rule of its own page. Imported late for the reason above. */
+async function storyOpens(sc: SupabaseClient, story: any, viewerId: string, where: Record<string, unknown>): Promise<boolean> {
+  if (story.state !== "active" || !(Date.parse(story.expires_at) > Date.now())) return false;
+  const { checkStoryAccess } = await import("../routes/stories.js");
+  const access = await checkStoryAccess(sc, story, viewerId);
+  if (!access.allowed && access.reason === "undecidable") noteLookupFailure("3d story audience", access.error, where);
+  return access.allowed;
 }
 
+/** A post that is published and was not taken down: only its audience can still refuse somebody. */
+const postStands = (post: any): boolean => postVisible({ ...post, visibility: "public" }, "") === "allow";
+
+/** The states in which a memory is its owner's to look at. */
+const OWN_MEMORY_STATES = ["draft", "published", "archived"];
+
 import { isHighlightActive, type HighlightRecord } from "./highlightPermissions.js";
+
+/** The file owner's memories in the passport (`passport_memories`, one photo each) that show this file. None when they cannot be read. */
+async function passportMemoriesOfFile(sc: SupabaseClient, owner: string, urlForms: string[], where: Record<string, unknown>) {
+  const { data, error } = await sc
+    .from("passport_memories")
+    .select("status, visibility")
+    .eq("user_id", owner).eq("status", "active").in("photo_url", urlForms)
+    .limit(MEMORY_ITEM_CAP);
+  noteLookupFailure("passport memory photos", error, where);
+  return error ? [] : ((data ?? []) as Array<Pick<MemoryRow, "status" | "visibility">>);
+}
+
+/** Whether the file owner's passport shows this file to `viewerId` with one of its memories, by the passport's own rule. Imported late for the reason above. */
+async function passportMemoryOpens(sc: SupabaseClient, owner: string, viewerId: string, urlForms: string[], where: Record<string, unknown>): Promise<boolean> {
+  const memories = await passportMemoriesOfFile(sc, owner, urlForms, where);
+  if (memories.length === 0) return false;
+  const { passportShowsMemory } = await import("../services/passport/PassportProjectionService.js");
+  return passportShowsMemory(sc, owner, viewerId, memories);
+}
+
+import type { MemoryRow } from "../services/passport/PassportPrivacyGuard.js";

@@ -237,7 +237,7 @@ function ViewerSettings() {
     if (!live) return;
     Alert.alert(
       'Reset learned preferences?',
-      'Portava will forget what it learned from your saves and dismissals. Your explicit preferences (interests, pace, avoid list) are kept.',
+      'Rumazi will forget what it learned from your saves and dismissals. Your explicit preferences (interests, pace, avoid list) are kept.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -434,7 +434,7 @@ function ViewerSettings() {
             {prefSaving && <ActivityIndicator size="small" color={color.mute} />}
           </View>
           <Text style={styles.sectionDesc}>
-            Portava learns from what you save, dismiss, and add to trips so suggestions get better over time.
+            Rumazi learns from what you save, dismiss, and add to trips so suggestions get better over time.
           </Text>
 
           {prefLoading ? (

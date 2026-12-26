@@ -100,7 +100,7 @@ import { enrichSpans } from '../lib/enrichSpans';
 import { circleThreadTitle } from '../lib/displayName'; import { readRecentMessages, readRosterPaged, selectByIdsChunked, asSupabaseResult, asPageResult, sortByActivityDesc, nameVisibilitySetChunked, catchUpInbox, readNewestVisibleMessage, mapLimit, INBOX_CATCHUP_CONCURRENCY } from '../services/telegraph/inboxReads.js'; // past db-max-rows (TELEGRAPH lane 2026-10-03)
 import { NotificationService } from '../services/notifications/NotificationService.js'; import { readThreadNotificationStates, NO_THREAD_CHOICE, writeThreadNotificationChoice } from '../services/telegraph/threadNotificationState.js'; import { decideThreadNotification } from '../domain/telegraph/policies/threadNotificationPolicy.js'; // §30A.6, census T398 — on this line so no cited line moves
 import { NotificationRouter } from '../services/notifications/NotificationRouter.js';
-import { readBlockExclusions, isExcluded } from '../lib/exclusionSet.js'; import { refusedHighlightOwners } from '../lib/highlightOwnerAccounts.js'; import { withholdLocationAcrossBlocks, isLocationWithheld } from '../services/telegraph/locationAcrossBlocks.js'; import { applySharedCardTruth, withheldCardBody, isSharedCardRow } from '../services/telegraph/sharedCardTruth.js'; // census-telegraph T448/T359/T445 (lane w-tg-cardtruth): a shared card is served as its source is NOW, for this viewer — PR-TREL-5 (§76): a location never crosses a block on the read path
+import { readBlockExclusions, isExcluded } from '../lib/exclusionSet.js'; import { refusedOwners } from '../lib/contentOwnerAccounts.js'; import { withholdLocationAcrossBlocks, isLocationWithheld } from '../services/telegraph/locationAcrossBlocks.js'; import { applySharedCardTruth, withheldCardBody, isSharedCardRow } from '../services/telegraph/sharedCardTruth.js'; // census-telegraph T448/T359/T445 (lane w-tg-cardtruth): a shared card is served as its source is NOW, for this viewer — PR-TREL-5 (§76): a location never crosses a block on the read path
 
 const router = Router();
 
@@ -1467,7 +1467,7 @@ router.get('/me/unread-counts', async (req, res) => {
         return highlightsViewedAt ? q.gt('created_at', highlightsViewedAt) : q;
       };
       // Whose account closes their highlights to others is asked only when there is something to count: the app polls this route.
-      const all = await countOf(circleIds); const closed = all.count ? await refusedHighlightOwners(sc, user.id, circleIds, req.log, 'GET /me/unread-counts') : null;
+      const all = await countOf(circleIds); const closed = all.count ? await refusedOwners(sc, user.id, circleIds, req.log, 'GET /me/unread-counts') : null;
       if (closed && [...closed.values()].includes('owner_unreadable')) degraded.push('newHighlights');
       const { count: hCount, error: hCountErr } = closed?.size ? await countOf(circleIds.filter((id) => !closed.has(id))) : all; // T344: the last unbound read in this block; its two neighbours above already log.
       if (hCountErr) req.log.warn({ err: hCountErr }, 'unread-counts: highlights count unreadable — newHighlights reported as 0'); else newHighlights = hCount ?? 0; if (hCountErr) degraded.push('newHighlights');

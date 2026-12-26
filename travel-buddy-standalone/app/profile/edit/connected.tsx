@@ -245,7 +245,7 @@ function ViewerConnected({userId}: {userId:string | null}) {
           />
           <SettingsDivider />
           <SettingsRow
-            title="@Portava Posts"
+            title="Rumazi Posts"
             subtitle="Create and schedule curated travel content"
             onPress={() => router.push('/admin/portava-posts' as any)}
           />

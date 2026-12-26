@@ -432,7 +432,7 @@ function SignedInOnboarding() {
         )}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={isLastStep ? 'Enter Portava' : 'Next'}
+          accessibilityLabel={isLastStep ? 'Enter Rumazi' : 'Next'}
           accessibilityState={{ busy: Boolean(saving) }}
           style={[styles.nextBtn, nextDisabled && styles.nextBtnDisabled]}
           onPress={handleNext}
@@ -441,7 +441,7 @@ function SignedInOnboarding() {
         >
           {saving
             ? <ActivityIndicator color={color.onInk} />
-            : <Text style={styles.nextBtnText}>{isLastStep ? 'Enter Portava' : 'Next →'}</Text>
+            : <Text style={styles.nextBtnText}>{isLastStep ? 'Enter Rumazi' : 'Next →'}</Text>
           }
         </Pressable>
       </View>

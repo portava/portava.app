@@ -18,8 +18,8 @@ const KEPT: ReadonlyArray<[string, string]> = [
   [OWN, 'the bare reference the upload answers'],
   [`${OWN}?width=100&quality=80`, 'a bare reference with the transform params withStorageParams adds'],
   ['post-media/aa000000-0000-4000-a000-000000000099/cover.jpg', 'another app bucket (a group or trip image drawn through an avatar primitive)'],
-  [`${ORIGIN}/storage/v1/object/public/profile-media/avatars/x/a.jpg`, 'a legacy public URL of Portava storage'],
-  [`${ORIGIN}/storage/v1/object/sign/profile-media/avatars/x/a.jpg?token=t`, 'a signed URL of Portava storage'],
+  [`${ORIGIN}/storage/v1/object/public/profile-media/avatars/x/a.jpg`, 'a legacy public URL of Rumazi storage'],
+  [`${ORIGIN}/storage/v1/object/sign/profile-media/avatars/x/a.jpg?token=t`, 'a signed URL of Rumazi storage'],
   [`${ORIGIN}/storage/v1/render/image/sign/profile-media/avatars/x/a.jpg?token=t&width=100`, 'a signed render URL'],
 ];
 const REFUSED: ReadonlyArray<[unknown, string]> = [
@@ -47,7 +47,7 @@ const REFUSED: ReadonlyArray<[unknown, string]> = [
   [42, 'not a string'],
 ];
 
-test('keeps Portava storage', () => {
+test('keeps Rumazi storage', () => {
   for (const [v, what] of KEPT) assert.equal(avatarImageUri(v, ORIGIN), v, what);
 });
 

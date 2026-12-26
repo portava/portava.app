@@ -386,7 +386,7 @@ describe("a story that was saved as a highlight", () => {
   it("a story that is up for a few does not close the highlight for the others", async () => {
     w.tables.stories = [story({ visibility: "circle_only" })];
     w.tables.highlights = [highlight({ visibility: "trip_only" })];
-    assert.deepEqual(await whoOpens(), ["owner", "onTrip"]);
+    assert.deepEqual(await whoOpens(), ["owner", "inCircle", "onTrip"], "each opens it for its own people");
   });
 
   it("neither a highlight nor a trip cover opens the file of a story a moderator removed, whatever other story names it", async () => {

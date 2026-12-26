@@ -230,7 +230,7 @@ export function parseDisruptionAnswer(json: unknown): DisruptionAnswer | null {
   };
 }
 
-const UNREACHABLE_MESSAGE = 'Could not reach Portava. Nothing was reported — try again when you have signal.';
+const UNREACHABLE_MESSAGE = 'Could not reach Rumazi. Nothing was reported — try again when you have signal.';
 
 function failureFor(status: number, code: string | null): DisruptionFailure {
   if (code === 'feature_disabled') return 'disabled';
@@ -275,7 +275,7 @@ export async function reportLayoverDisruption(
 
   if (res.ok && body?.ok === true) {
     if (!answer) {
-      return { ok: false, reason: 'malformed', message: 'Portava answered, but not with a state we can show. Nothing here has changed.', retryable: true };
+      return { ok: false, reason: 'malformed', message: 'Rumazi answered, but not with a state we can show. Nothing here has changed.', retryable: true };
     }
     return { ok: true, answer };
   }

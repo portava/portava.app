@@ -25,7 +25,7 @@ const PARAGRAPHS: ReadonlyArray<{ title: string; lines: readonly string[] }> = [
   {
     title: 'Who can use what',
     lines: [
-      'Portava is for people aged 18 and over.',
+      'Rumazi is for people aged 18 and over.',
       'Some features check your age before you can take part: Rent a Buddy, and events or meetups whose host has set an age limit.',
     ],
   },

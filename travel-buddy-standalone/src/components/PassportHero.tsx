@@ -129,7 +129,7 @@ export function PassportHero({
       <View style={styles.topRow}>
         <View style={styles.brandRow}>
           <Plane size={16} color={color.ink} />
-          <Text style={styles.brand}>PORTAVA PASSPORT</Text>
+          <Text style={styles.brand}>RUMAZI PASSPORT</Text>
         </View>
         {isOwner && onMenuPress ? (
           <Pressable
@@ -296,8 +296,8 @@ export function PassportHero({
           <Text style={styles.mrzChevron}>‹‹‹‹‹</Text>
           <Text style={styles.mrz} numberOfLines={1}>
             {isVerified
-              ? 'PORTAVA · VERIFIED TRAVEL ID · SOCIAL PASSPORT'
-              : 'PORTAVA · SOCIAL PASSPORT'}
+              ? 'RUMAZI · VERIFIED TRAVEL ID · SOCIAL PASSPORT'
+              : 'RUMAZI · SOCIAL PASSPORT'}
           </Text>
           <Text style={styles.mrzChevron}>›››››</Text>
         </View>
