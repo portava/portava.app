@@ -972,7 +972,7 @@ router.post("/stories/:id/save-to-highlight", asyncHandler(async (req, res) => {
     .from("stories")
     .update({ saved_to_highlight_id: (highlight as any).id, state: "saved" })
     .eq("id", id)
-    .eq("owner_id", user.id)
+    .eq("owner_id", user.id).in("state", ["active", "expired", "saved"]) // not one that was taken down or deleted in between
     .select("id");
 
   const linked = !linkErr && Array.isArray(linkedRows) && linkedRows.length > 0;

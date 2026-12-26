@@ -75,15 +75,15 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use((req: any, _res, next) => { const say = (...parts: unknown[]) => { logged.push(JSON.stringify(parts)); }; req.log = { info() {}, debug() {}, warn: say, error: say }; next(); });
-  for (const name of ["moderation", "highlights"]) app.use("/api", (await import(`../routes/${name}.js`)).default);
+  for (const name of ["moderation", "highlights", "sharedMoments"]) app.use("/api", (await import(`../routes/${name}.js`)).default);
   server = app.listen(0, "127.0.0.1");
   await new Promise<void>((done) => server.once("listening", () => done()));
   base = `http://127.0.0.1:${(server.address() as any).port}/api`;
 });
 after(() => { server.closeAllConnections(); server.close(); _clearTestClient(); });
 
-async function post(who: string, path: string, body: unknown): Promise<{ status: number; body: any; retryAfter: string | null }> {
-  const r = await fetch(base + path, { method: "POST", headers: { authorization: `Bearer ${who}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+async function post(who: string, path: string, body: unknown, method = "POST"): Promise<{ status: number; body: any; retryAfter: string | null }> {
+  const r = await fetch(base + path, { method, headers: { authorization: `Bearer ${who}`, "content-type": "application/json" }, body: JSON.stringify(body) });
   const text = await r.text();
   return { status: r.status, body: text ? JSON.parse(text) : null, retryAfter: r.headers.get("retry-after") };
 }
@@ -191,6 +191,14 @@ describe("a shared moment is seen by its people", () => {
   });
   it("a member of one that was taken down does not see it any more", async () => assert.equal(await seen({ status: "accepted" }, { status: "removed" }), 404));
   it("a member of one that is over still does", async () => assert.equal(await seen({ status: "accepted" }, { status: "archived" }), 201));
+  it("an edit that was under way when it was taken down does not bring it back", async () => {
+    const id = put("shared_moment"), moment = w.tables.shared_moments!.at(-1)!;
+    w.tables.shared_moment_memberships = [{ id: randomUUID(), moment_id: id, user_id: OWNER, role: "owner", status: "accepted", shared_moments: { status: "active" } }];
+    const edit = async (status: string) => [(await post(OWNER, `/shared-moments/${id}`, { status }, "PATCH")).status, moment.status];
+    assert.deepEqual(await edit("archived"), [200, "archived"], "CONTROL");
+    w.beforeWrite = (table) => { if (table === "shared_moments") moment.status = "removed"; };
+    assert.deepEqual(await edit("active"), [404, "removed"]);
+  });
   it("nobody does while shared moments are switched off", async () => {
     w.tables.feature_flags = w.tables.feature_flags!.filter((f) => f.flag !== "shared_moments_enabled");
     assert.equal(await seen({ status: "accepted" }), 404);

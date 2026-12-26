@@ -227,7 +227,7 @@ router.patch("/shared-moments/:id", asyncHandler(async (req, res) => {
   if (parsed.data.description !== undefined) updates.description = parsed.data.description;
   if (parsed.data.status !== undefined) updates.status = parsed.data.status;
   if (parsed.data.status === "archived") updates.archived_at = new Date().toISOString();
-  const { data, error } = await ctx.sc.from("shared_moments").update(updates).eq("id", params.data.id).select("*").maybeSingle();
+  const { data, error } = await ctx.sc.from("shared_moments").update(updates).eq("id", params.data.id).in("status", ["active", "archived"]).select("*").maybeSingle(); // not one that was taken down in between
   if (error || !data) { sendError(res, error ? "db_error" : "not_found", error?.message); return; }
   await appendMomentAudit(ctx.sc, params.data.id, ctx.userId, parsed.data.status === "archived" ? "archived" : "updated");
   res.json({ moment: mapMoment(data, await momentRole(ctx.sc, params.data.id, ctx.userId)) });
