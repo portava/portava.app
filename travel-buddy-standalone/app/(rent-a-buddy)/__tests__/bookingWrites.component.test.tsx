@@ -179,6 +179,9 @@ describe('booking page', () => {
     expect(await screen.findByText('Rossio, by the fountain')).toBeTruthy();
     expect(screen.getByText(label)).toBeTruthy();
     expect(screen.queryByText(/Your Buddy will confirm the exact public meeting spot/)).toBeNull();
+    // The steps below say the same about it. A booking that was declined has none.
+    const steps = ['Agreed with your Buddy', 'The place in the request'].filter((note) => screen.queryByText(note));
+    expect(steps).toEqual(status === 'declined' ? [] : [label.startsWith('Agreed') ? 'Agreed with your Buddy' : 'The place in the request']);
   });
 
   const open = async (over: object = {}) => {

@@ -154,7 +154,7 @@ export function UserPositionMarker({
   }
 
   if (!Marker) return null;
-  if (!hasViewerPosition(lat, lng)) return null;
+  if (!fix && !hasViewerPosition(lat, lng)) return null; // a live position is there only while it may be used
 
   const at: [number, number] = fix ? [fix.lng, fix.lat] : [lng as number, lat as number];
   // The arrow is a marker of its own: on Android a marker takes every long press inside its box, so the

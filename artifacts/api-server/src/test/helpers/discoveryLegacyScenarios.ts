@@ -58,6 +58,9 @@ export function osmCached(): DiscoveryPlace[] {
   return [mk(1, "Cafe Uno", "cafe", 4.5, 2), mk(2, "Harbour Walk", "attraction", null, 9), mk(3, "Night Owl", "bar", 3.9, 0), mk(4, "Museo", "museum", 4.8, 5)];
 }
 
+/** Born 36 and a half years ago: the golden names the viewer's age, and a fixed birth date changes it at New Year. */
+const THIRTY_SIX_NOW = () => new Date(Date.now() - 36.5 * 365.25 * 86_400_000).toISOString().slice(0, 10);
+
 export function legacyWorld(opts: { compass?: boolean; extraFlags?: ReturnType<typeof flag>[] } = {}): WorldState {
   return newWorld({
     users: { [LEGACY_TOKEN]: LEGACY_VIEWER },
@@ -68,7 +71,7 @@ export function legacyWorld(opts: { compass?: boolean; extraFlags?: ReturnType<t
         communityRow("p2", { submitted_by: LEGACY_SUBMITTER_S, saved_count: 1 }),
         communityRow("p3", { submitted_by: LEGACY_SUBMITTER_T, saved_count: 12, rating: 4.9 }),
       ],
-      profiles: [profileRow(LEGACY_VIEWER), profileRow(LEGACY_SUBMITTER_S), profileRow(LEGACY_SUBMITTER_T)],
+      profiles: [profileRow(LEGACY_VIEWER, { date_of_birth: THIRTY_SIX_NOW() }), profileRow(LEGACY_SUBMITTER_S), profileRow(LEGACY_SUBMITTER_T)],
       blocks: [], user_mutes: [], rank_events: [], identity_verifications: [],
     },
   });

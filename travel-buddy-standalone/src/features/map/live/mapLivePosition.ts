@@ -30,11 +30,18 @@ export interface MapLive {
   subscribe: (changed: () => void) => () => void;
   setFix: (fix: LiveFix | null) => void;
   setBearing: (bearing: number) => void;
-  /** Keep to the person. `settleMs`: how long the move that brings the map to them takes. */
-  follow: (settleMs: number) => void;
+  /**
+   * Keep to the person. `settleMs`: how long the move that brings the map to them takes. `firstZoom`: how
+   * close the first step after them goes, when it is not known yet where they are.
+   */
+  follow: (settleMs: number, firstZoom?: number) => void;
+  /** That zoom, once. */
+  takeFirstZoom: () => number | undefined;
   unfollow: () => void;
   /** A hand, or a move of the screen, puts the map somewhere: that ends the following. */
   place: () => void;
+  /** A button changed how close the map is, or how it is turned. That is a choice too, but following goes on. */
+  adjust: () => void;
   /** Another move of the camera needs this long; a step after the person would cut it off half way. */
   hold: (ms: number) => void;
   heldFor: () => number;
@@ -42,11 +49,15 @@ export interface MapLive {
   isReached: (lat: number, lng: number) => boolean;
   /**
    * Whether the screen may go to the nearest pin by itself. It asks each time it is drawn. It may until a
-   * hand, a link or a button has put the map somewhere, once for each pin; and again when `source`, what
-   * the pins come from, is another one, such as a new search.
+   * hand, a link or a button has put the map somewhere, once for each pin; and again for a new search or
+   * another mode. `source` is what the pins come from: the list a search found, or else the mode. Closing
+   * a search brings the pins of the mode back and is no reason to move.
    */
   mayGoToPin: (id: string, source: unknown) => boolean;
 }
+
+/** Somebody who tapped "centre on me" this long ago does something else by now. */
+export const WISH_LASTS_MS = 30_000;
 
 const NOTHING: LiveState = { fix: null, following: false, bearing: 0 };
 
@@ -55,10 +66,15 @@ export function createMapLive(): MapLive {
   let heldUntil = 0;
   let reached: LiveFix | null = null;
   let lastPin: string | null = null;
-  let lastSource: unknown;
+  let lastSearch: unknown = null;
+  let lastMode: unknown;
   /** Somebody or something put the map where it is, other than the step to the nearest pin. */
   let placed = false;
   let goingToPin = false;
+  let inSearch = false;
+  let firstZoom: number | undefined;
+  /** When somebody asked for a position that is not there yet. */
+  let wishedAt: number | null = null;
   const listeners = new Set<() => void>();
   const set = (next: Partial<LiveState>) => {
     state = { ...state, ...next };
@@ -69,23 +85,34 @@ export function createMapLive(): MapLive {
   return {
     get: () => state,
     subscribe: (changed) => { listeners.add(changed); return () => { listeners.delete(changed); }; },
-    setFix: (fix) => { if (fix || state.fix) set({ fix }); },
+    setFix: (fix) => {
+      if (!fix && !state.fix) return;
+      const tooLate = fix !== null && wishedAt !== null && Date.now() - wishedAt > WISH_LASTS_MS;
+      if (fix) wishedAt = null;
+      set(tooLate ? { fix, following: false } : { fix });
+    },
     setBearing: (bearing) => { if (bearing !== state.bearing) set({ bearing }); },
-    follow: (settleMs) => { hold(settleMs); reached = state.fix; if (!state.following) set({ following: true }); },
+    follow: (settleMs, zoom) => { hold(settleMs); firstZoom = zoom; wishedAt = zoom === undefined ? null : Date.now(); reached = state.fix; if (!state.following) set({ following: true }); },
+    takeFirstZoom: () => { const zoom = firstZoom; firstZoom = undefined; return zoom; },
     unfollow,
     place: () => {
       if (!goingToPin) placed = true;
       goingToPin = false;
       unfollow();
     },
+    adjust: () => { placed = true; },
     hold,
     heldFor: () => Math.max(0, heldUntil - Date.now()),
     isReached: (lat, lng) => reached !== null && reached.lat === lat && reached.lng === lng,
     mayGoToPin: (id, source) => {
-      const otherSource = lastSource !== undefined && source !== lastSource;
-      const may = otherSource || (!placed && id !== lastPin);
+      const isSearch = typeof source === 'object' && source !== null;
+      const isNew = isSearch ? source !== lastSearch : lastMode !== undefined && source !== lastMode;
+      if (inSearch && !isSearch) placed = true; // closed: the map stays with what was found
+      inSearch = isSearch;
+      const may = isNew || (!placed && id !== lastPin);
       lastPin = id;
-      lastSource = source;
+      if (isSearch) lastSearch = source;
+      else lastMode = source;
       if (may) { placed = false; goingToPin = true; }
       return may;
     },
@@ -111,10 +138,10 @@ export function cameraThatEndsFollowing(camera: CameraRef, live: MapLive): Camer
     easeTo: (options) => { live.place(); camera.easeTo(options); },
     flyTo: (options) => { live.place(); camera.flyTo(options); },
     fitBounds: (bounds, options) => { live.place(); camera.fitBounds(bounds, options); },
-    zoomTo: (zoom, options) => { live.hold(options?.duration ?? 500); camera.zoomTo(zoom, options); },
+    zoomTo: (zoom, options) => { live.adjust(); live.takeFirstZoom(); live.hold(options?.duration ?? 500); camera.zoomTo(zoom, options); },
     setStop: (stop) => {
       if ('center' in stop || 'bounds' in stop) live.place();
-      else live.hold(stop.duration ?? 500);
+      else { live.adjust(); live.hold(stop.duration ?? 500); }
       return camera.setStop(stop);
     },
   };
