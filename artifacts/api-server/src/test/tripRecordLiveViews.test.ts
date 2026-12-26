@@ -651,6 +651,9 @@ describe("a Locate My Friends group made from a trip", () => {
   });
 });
 
+/** A record is one of a trip that is over. While the trip goes on again, its holder reads the trip as any visitor does. */
+const endedByHand = () => { w.tables.trips![0]!.status = "completed"; };
+
 describe("the crew map of a trip, its live shares and who has arrived", () => {
   const other = (who: Person): Person => (who === "crew" ? "organizer" : "crew");
   const SHARE = (n: number) => id(300 + n);
@@ -675,8 +678,6 @@ describe("the crew map of a trip, its live shares and who has arrived", () => {
       expires_at: inHours(1), allowed_member_ids: EVERYONE.filter((o) => o !== who).map((o) => PEOPLE[o]), purpose: CREW_LIVE_SHARE_PURPOSE, subgroup_id: null,
     }));
   }
-  /** A record is one of a trip that is over. While the trip goes on again, its holder reads the trip as any visitor does. */
-  const endedByHand = () => { w.tables.trips![0]!.status = "completed"; };
   const shareOf = (who: Person): Row => w.tables.trip_crew_location_sessions!.find((r) => r.user_id === PEOPLE[who])!;
 
   it("the map opens for who is on the trip now, wherever it is read", async () => {
@@ -886,6 +887,8 @@ describe("a Safe Return on the trip", () => {
   });
 
   it("with only a record: their own is there, nothing is said of the others, not even a number, and the page says so", async () => {
+    assert.equal((await safety("restored")).status, 403, "the trip goes on again");
+    endedByHand();
     for (const who of ["restored", "organizer"] as const) {
       onlyTheRecord(who);
       out("on the way", ...EVERYONE);
@@ -946,6 +949,7 @@ describe("a Safe Return on the trip", () => {
   });
 
   it("their own, and their call for help, count there too", async () => {
+    endedByHand();
     out("needs help", "restored");
     const health = async (viewer: Person) => {
       const built = await buildTripHealthProjection(w.client, TRIP, PEOPLE[viewer]);
@@ -1012,6 +1016,7 @@ describe("the meeting points, the closing and the missed check-in of a trip", ()
   });
 
   it("with only a record: the point where they are expected, with their own arrival and nothing of the others", async () => {
+    endedByHand();
     for (const who of ["restored", "organizer"] as const) {
       onlyTheRecord(who);
       point({ organizer: "late", crew: "en_route", restored: "late" });
@@ -1034,6 +1039,7 @@ describe("the meeting points, the closing and the missed check-in of a trip", ()
   });
 
   it("a point that was met stays in the record, with everybody who came", async () => {
+    endedByHand();
     point({ organizer: "arrived", crew: "arrived" }, { status: "met", closed_at: inHours(-0.1) });
     const r = await points("restored", "?status=all");
     assert.deepEqual(names(r.body.checkpoints[0].participants.map((p: Row) => p.userId)), ["crew", "organizer"]);
@@ -1061,6 +1067,7 @@ describe("the meeting points, the closing and the missed check-in of a trip", ()
     const sharing = () => { w.tables.trip_crew_location_sessions = [{ id: SHARE, trip_id: TRIP, user_id: PEOPLE.crew, visibility_level: "nearby", status: "active", started_at: inHours(-0.5), stopped_at: null, created_at: inHours(-0.5), expires_at: inHours(1), allowed_member_ids: Object.values(PEOPLE), purpose: CREW_LIVE_SHARE_PURPOSE, subgroup_id: null }]; };
     const step = (body: any) => (body?.steps ?? []).find((s: Row) => s.step === "stop_temporary_presence");
     await onlyForWhoIsOnTheTripNow("the page", async (who) => { sharing(); const r = await get(who, `/trips/${TRIP}/closeout`); return step(r.body?.closeout ?? r.body)?.ids?.includes(SHARE) === true; });
+    endedByHand();
     const r = await get("restored", `/trips/${TRIP}/closeout`);
     assert.equal(r.status, 200, "the rest of the page stays");
     assert.equal(JSON.stringify(r.body).includes(SHARE), false);
