@@ -5982,11 +5982,23 @@ answer and the capacity of the event. The approval reads the row and answers `ev
 (`artifacts/api-server/src/services/appeals/resolveAppeal.ts:343#return { ok: true, action: "event_membership_already_present" };`): nothing restored, nothing owed, and the person is told that their RSVP
 stands. An RSVP that is gone is deferred to a person, as before.
 
-A host can also change somebody's answer without removing them (`artifacts/api-server/src/routes/events.ts:5360#router.patch("/events/:id/attendees/:userId/status"`). That counts as nothing owed as well.
+**The row alone does not say what is owed** (2026-12-26). A person who withdrew after the approval looked the same as one
+who was removed before it. And a host can change somebody's answer without removing them
+(`artifacts/api-server/src/routes/events.ts:5360#router.patch("/events/:id/attendees/:userId/status"`), which looked like the person's own answer. The approval and the
+list now read the event's activity log as well (`artifacts/api-server/src/services/appeals/eventPlace.ts:60#export function historyOf(`):
+
+- An answer that a host changed before the approval is owed, until the person answers or it is given back. "Going" owes nothing.
+- What became of an RSVP after the approval is no debt. One that was gone at the approval stays owed until there is one again.
+
+For this, every door that ends or changes an RSVP records it, with the answer that was there before. Withdrawing through
+DELETE /events/:id/rsvp and a ban through POST /events/:id/roles left no record until now. A record that fails twice is
+reported in the server's log. An end that is on no record keeps an appeal on the list, so that a person looks.
 
 Tests: `artifacts/api-server/src/test/appealReversalAffectedRows.test.ts` (what is written),
-`artifacts/api-server/src/test/appealRestoreDeferredNotice.test.ts` (what is told) and
-`artifacts/api-server/src/test/appealRestorePendingQueue.test.ts` (what is owed). They take the answers from the schema.
-Every defect put back turned one red.
+`artifacts/api-server/src/test/appealRestoreDeferredNotice.test.ts` (what is told),
+`artifacts/api-server/src/test/appealRestorePendingQueue.test.ts` and
+`artifacts/api-server/src/test/appealEventPlaceOwed.test.ts` (what is owed). Every defect put back turned one red.
 
 - NOT-GRADED: artifacts/api-server/src/test/appealRestorePendingQueue.test.ts — this correction's own test; no Trust row rests on it.
+- NOT-GRADED: artifacts/api-server/src/test/appealEventPlaceOwed.test.ts — this correction's own test; no Trust row rests on it.
+- NOT-GRADED: artifacts/api-server/src/services/appeals/eventPlace.ts — what an approved appeal about a place at an event still owes; no Trust row rests on it.

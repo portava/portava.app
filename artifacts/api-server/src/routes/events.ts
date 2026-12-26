@@ -3174,8 +3174,8 @@ router.delete("/events/:id/rsvp", async (req, res) => {
 
   if (!existing) { sendError(res, "not_found", "No RSVP found"); return; }
 
-  const { error: removalError } = await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", user.id);
-  if (removalError) { sendAdmissionFailure(res, removalError); return; }
+  const { data: ended, error: removalError } = await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", user.id).select("user_id");
+  if (removalError) { sendAdmissionFailure(res, removalError); return; } if (affectedRows(ended) > 0) await recordPlaceChange(req, sc, id, user.id, "left"); // a duplicate delivery ended nothing
 
   const going = await getGoingCount(sc, id);
   if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
@@ -3340,7 +3340,7 @@ router.post("/events/:id/leave", async (req, res) => {
   }
   await syncEventState(sc, id, seatHeld);
 
-  await logEventActivity(sc, id, user.id, "left", {});
+  await recordPlaceChange(req, sc, id, user.id, "left");
 
   res.json({ ok: true });
 });
@@ -3930,7 +3930,7 @@ router.post("/events/:id/roles", async (req, res) => {
 
   // If banning: remove RSVP and waitlist entry, remove from chat, recompute counts
   let banSeatError: unknown = null; let banWlDelErr: unknown = null; let banChatErr: unknown = null; if (role === "banned") {  // census-trust §30.7: the waitlist delete's error is bound and answered below
-    ({ error: banSeatError } = await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", targetId));
+    const seat = await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", targetId).select("status"); banSeatError = seat.error; await recordPlaceChange(req, sc, id, user.id, "user_blocked", { targetUserId: targetId.toLowerCase(), previousStatus: endedAnswer(seat.data) });
     ({ error: banWlDelErr } = await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", targetId)); if (banWlDelErr) req.log?.error({ err: banWlDelErr, eventId: id, targetId }, "ban: waitlist row could not be removed");
     await syncEventState(sc, id, Boolean(banWlDelErr)); // wave 5 follow-up B2: their queue row survived — the sync must not offer them the seat, so it is HELD on this pass
     const going = await getGoingCount(sc, id);
@@ -5373,7 +5373,7 @@ router.patch("/events/:id/attendees/:userId/status", async (req, res) => {
   }
 
   const status = z.enum(["going","maybe","interested","cant_go"]).parse(req.body.status);
-
+  const { data: earlier, error: earlierErr } = await sc.from("event_rsvps").select("status").eq("event_id", id).eq("user_id", userId).maybeSingle(); // only for the record below, which says nothing of it when it could not be read
   const { data: receipt, error } = await settledLockedSeatRpc(() => sc.rpc("event_manage_rsvp", {
     p_event_id: id, p_actor_id: user.id, p_user_id: userId, p_action: "status", p_status: status,
   }));
@@ -5387,7 +5387,7 @@ router.patch("/events/:id/attendees/:userId/status", async (req, res) => {
   if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0
   await syncAttendee(sc, id, userId, status);
 
-  await logEventActivity(sc, id, user.id, "attendee_status_updated", { targetUserId: userId, newStatus: status });
+  await recordPlaceChange(req, sc, id, user.id, "attendee_status_updated", { targetUserId: userId.toLowerCase(), newStatus: status, ...(earlierErr ? {} : { previousStatus: (earlier as any)?.status ?? null }) });
 
   res.json({ ok: true, userId, status });
 });
@@ -5438,7 +5438,7 @@ router.delete("/events/:id/attendees/:userId", async (req, res) => {
     await removeUserFromChatThread(sc, (ev as any).chat_thread_id, userId);
   }
 
-  await logEventActivity(sc, id, user.id, "attendee_removed", { targetUserId: userId });
+  await recordPlaceChange(req, sc, id, user.id, "attendee_removed", { targetUserId: userId.toLowerCase(), previousStatus: result.data.prior_status });
 
   res.json(attChatErr ? { ok: true, chatRemoved: false } : { ok: true }); // wave 5 (event reads): not a bare ok over an unread chat
 });
@@ -6468,7 +6468,7 @@ router.post("/events/:id/block-user/:userId", async (req, res) => {
     { onConflict: "event_id,user_id" },
   ); if (banErrBu) { req.log?.error({ err: banErrBu, eventId: id }, "block-user: ban write failed"); sendError(res, "db_error", banErrBu.message); return; }  // census-trust §30.7: was unchecked — answered ok over a ban that was not written
   // Remove RSVP and waitlist
-  const { error: banSeatError } = await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", userId);
+  const { data: banSeat, error: banSeatError } = await sc.from("event_rsvps").delete().eq("event_id", id).eq("user_id", userId).select("status");
   const { error: wlDelErrBu } = await sc.from("event_waitlist").delete().eq("event_id", id).eq("user_id", userId); if (wlDelErrBu) req.log?.error({ err: wlDelErrBu, eventId: id, userId }, "block-user: waitlist row could not be removed");  // census-trust §30.7
 
   await syncEventState(sc, id);
@@ -6477,7 +6477,7 @@ router.post("/events/:id/block-user/:userId", async (req, res) => {
   await sc.from("events").update({ going_count: going ?? undefined, waitlist_count: wlAfterErr ? undefined : ((wlAfter as any[]) ?? []).length }).eq("id", id);
   await syncAttendee(sc, id, userId, null);
 
-  await logEventActivity(sc, id, user.id, "user_blocked", { targetUserId: userId });
+  await recordPlaceChange(req, sc, id, user.id, "user_blocked", { targetUserId: userId.toLowerCase(), previousStatus: endedAnswer(banSeat) });
 
   if (banSeatError) { sendBanSeatUnremoved(res); return; }
   if (wlDelErrBu) { sendBanWaitlistUnremoved(res); return; } res.json({ ok: true });  // census-trust §30.7: not "ok" over a failed delete
@@ -8260,3 +8260,17 @@ async function comingAnswers(sc: NonNullable<ReturnType<typeof getServiceClient>
   if (error) throw new EventAccessUnavailableError("event_rsvps", error);
   return Object.fromEntries((data ?? []).map((row: any) => [row.event_id, row.status]));
 }
+
+/** The answer of the RSVP that a delete ended, or null when there was none. */
+const endedAnswer = (rows: unknown): string | null => (Array.isArray(rows) ? rows[0]?.status ?? null : null);
+
+/**
+ * Record what became of somebody's place at an event. An appeal about the place reads it back (services/appeals/eventPlace.ts):
+ * without the record, a person who withdrew still looks removed, and an answer that a host changed looks like their own.
+ * The change itself stands already, so a record that fails twice is reported to the staff and refuses nothing.
+ */
+async function recordPlaceChange(req: import("express").Request, sc: any, eventId: string, actorId: string, action: PlaceAction, metadata: Record<string, unknown> = {}): Promise<void> {
+  if (await logEventActivity(sc, eventId, actorId, action, metadata) || await logEventActivity(sc, eventId, actorId, action, metadata)) return;
+  req.log?.error({ eventId, action }, "the activity log misses a change of a place at an event: an appeal about it will not show who made it");
+}
+import type { PlaceAction } from "../services/appeals/eventPlace.js";

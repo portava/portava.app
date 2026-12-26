@@ -38,7 +38,9 @@
  * pure classifiers `resolveAppeal` uses (`classifyTripMembershipRestoration`,
  * `classifyEventMembershipRestoration`, `classifyEventRestoration`) — one judgement,
  * two callers, no drift. An entry leaves this queue only when the row it is about
- * actually exists, or, for an event, when a restore of it is on record.
+ * actually exists, or, for an event, when a restore of it is on record. For a place
+ * at an event the event's own log says besides who changed or ended it, and when
+ * (eventPlace.ts): what the person or a host did after the approval is no debt.
  *
  * FAIL-CLOSED
  * ===========
@@ -60,6 +62,7 @@ import {
   type RestorationOwed,
 } from "./resolveAppeal.js";
 import { classifyEventRestoration, readEventRecords, type EventRecord } from "./eventRestoration.js";
+import { readPlaceActivity, type PlaceActivityRow } from "./eventPlace.js";
 
 /** One restoration that was promised by an approved appeal and never performed. */
 export interface PendingRestoration {
@@ -183,22 +186,26 @@ export async function listPendingRestorations(
     }
   }
 
-  // ── event_rsvps presence ─────────────────────────────────────────────────
-  const eventRsvps = new Map<string, { status: string | null }>();
+  // ── event_rsvps, and who changed or ended them ───────────────────────────
+  const eventRsvps = new Map<string, { status: string | null; updated_at: string | null }>();
+  let placeActivity: (event: unknown) => PlaceActivityRow[] = () => [];
   if (eventAppeals.length > 0) {
     const eventIds = [...new Set(eventAppeals.map((a) => a.target_id))];
     const userIds  = [...new Set(eventAppeals.map((a) => a.appellant_id))];
     const { data, error } = await sc
       .from("event_rsvps")
-      .select("event_id, user_id, status")
+      .select("event_id, user_id, status, updated_at")
       .in("event_id", eventIds)
       .in("user_id", userIds);
     if (error) {
       return { ok: false, reason: `event_rsvps read failed: ${error.message ?? error}` };
     }
     for (const r of ((data as any[]) ?? [])) {
-      eventRsvps.set(pairKey(r.event_id, r.user_id), { status: r.status ?? null });
+      eventRsvps.set(pairKey(r.event_id, r.user_id), { status: r.status ?? null, updated_at: r.updated_at ?? null });
     }
+    const log = await readPlaceActivity(sc, eventIds, userIds);
+    if (!log.ok) return log;
+    placeActivity = log.of;
   }
 
   // ── events and their moderation ──────────────────────────────────────────
@@ -218,7 +225,7 @@ export async function listPendingRestorations(
         ? classifyTripMembershipRestoration(tripMembers.get(key) ?? null, a.id)
         : a.target_type === "event"
           ? classifyEventRestoration(events.get(a.target_id) ?? { event: null, activity: [] }, a.id, a.updated_at) // approved is final, so its last change is the approval
-          : classifyEventMembershipRestoration(eventRsvps.get(key) ?? null);
+          : classifyEventMembershipRestoration({ person: a.appellant_id, rsvp: eventRsvps.get(key) ?? null, activity: placeActivity(a.target_id) }, a.updated_at);
 
     if (!classified.owed) continue;
     const owed = classified as RestorationOwed;

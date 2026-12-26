@@ -164,25 +164,25 @@ export function classifyTripMembershipRestoration(
 }
 
 /**
- * The event twin. Removal DELETEs the RSVP row, so an absent row is owed, and
- * re-creating it is an INSERT whose capacity and waitlist meaning is a product
- * decision, not one this code may take (no command is named: `requiredCommand: null`).
- * A row that is present, whatever it answers, owes nothing (owner ruling 2026-12-25).
+ * The event twin. Removal DELETEs the RSVP row, so an absent row is owed, unless there was an RSVP after the approval:
+ * then what ended it is not what this appeal was about. A row that is present is the person's own
+ * answer and owes nothing (owner ruling 2026-12-25), unless a host changed it before the approval (2026-12-26). It is
+ * never written here: what a change means for capacity and waitlist is not decided, so no command is named.
  */
-export function classifyEventMembershipRestoration(
-  rsvpRow: { status?: string | null } | null | undefined,
-): RestorationClassification {
-  if (rsvpRow == null) {
-    return {
-      owed: true,
-      requiredCommand: null,
-      blockedOn: null,
-      reason:
-        "event_rsvps row absent (the RSVP was removed by DELETE); re-creating it is an INSERT " +
-        "whose capacity and waitlist semantics are not decided here",
-    };
+export function classifyEventMembershipRestoration(place: EventPlace, approvedAt?: unknown): RestorationClassification {
+  const { now, own, left, stoodSince } = historyOf(place, approvedAt);
+  const owed = (reason: string): RestorationOwed => ({ owed: true, requiredCommand: null, blockedOn: null, reason });
+  // Nothing is missing from an answer that is the best there is, or their own, or that a host gave to somebody without one.
+  const nothingMissing = (answer: string | null) => answer === "going" || own === null || answer === own;
+  const taken = left !== undefined && !nothingMissing(left) && !nothingMissing(now);
+  if (now === null) {
+    if (stoodSince && !taken) return { owed: false };
+    return owed("event_rsvps row absent (the RSVP was removed by DELETE); re-creating it is an INSERT " +
+      "whose capacity and waitlist semantics are not decided here");
   }
-  return { owed: false };
+  if (!taken) return { owed: false };
+  return owed(`a host or moderator of the event changed the person's answer${own ? ` from '${own}'` : ""} to '${now}', and the person has not answered since. ` +
+    "Whether the event has room to put it back is not decided here");
 }
 
 /**
@@ -326,19 +326,19 @@ async function reverseDecision( // resolveAppeal, at the foot, says when there w
       // the waitlist, does a closed event reopen for them) is a product decision
       // this function must not make on a moderator's behalf: it is DEFERRED.
       //
-      // A row that is there counts as the person's own answer and stays as it is
-      // (owner ruling 2026-12-25): "going" could overrule their "maybe" or "can't
-      // go" and the event's capacity. NO write runs and nothing is owed, also where
-      // a host changed the answer instead of removing it (events.ts, attendee
-      // status). The same classifier builds the operator queue, so both agree.
-      const { data: rsvpRow, error } = await sc
+      // A row that is there stays as it is (owner ruling 2026-12-25): "going" could
+      // overrule their "maybe" or "can't go" and the event's capacity. NO write runs.
+      // Nothing is owed, unless a host changed the answer: that is DEFERRED as well
+      // (2026-12-26). The same classifier builds the operator queue, so both agree.
+      const { data: rsvp, error } = await sc
         .from("event_rsvps")
-        .select("status")
+        .select("status, updated_at")
         .eq("event_id", target_id)
         .eq("user_id", appellant_id)
         .maybeSingle();
       if (error) return { ok: false, action: "noop", reason: `event rsvp read failed: ${error.message}` };
-      const classified = classifyEventMembershipRestoration(rsvpRow);
+      const log = await readPlaceActivity(sc, [target_id], [appellant_id]); if (!log.ok) return { ok: false, action: "noop", reason: log.reason };
+      const classified = classifyEventMembershipRestoration({ person: appellant_id, rsvp, activity: log.of(target_id) });
       if (classified.owed) return deferRestoration(appeal, classified.reason);
       return { ok: true, action: "event_membership_already_present" };
     }
@@ -761,4 +761,4 @@ async function eventRestorationNotOwed(sc: any, appeal: Appeal): Promise<Reversa
   return verdict.stateKept ? { ok: true, action: "event_visibility_restored_state_kept", stateKept: verdict.stateKept, replayed: true } : { ok: true, action: "event_restored", restored: true, replayed: true };
 }
 
-import { classifyEventRestoration, readEventRecords } from "./eventRestoration.js";
+import { classifyEventRestoration, readEventRecords } from "./eventRestoration.js"; import { historyOf, readPlaceActivity, type EventPlace } from "./eventPlace.js";
