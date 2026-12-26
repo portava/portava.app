@@ -488,7 +488,7 @@ async function decide(
     const blocked = await fetchBlockedSet(sc, viewerId);
     if (blocked === null) return false;
     if (blocked.has(owner)) return false;
-  } if (shownInReview) return true; // authorizeReviewPhoto, foot of file
+  } if (shownInReview) return moderationRows.every((row) => row.processing_status === "ready"); // authorizeReviewPhoto, foot of file; a file that is still being prepared may hold what the camera wrote into it (3a)
 
   const publicUrl = publicUrlFor(bucket, path);
   if (!publicUrl) return false;

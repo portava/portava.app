@@ -376,6 +376,16 @@ describe("an approval says that something was reversed only when it was", () => 
     assert.deepEqual([status, body.error, s.tables.posts[0].status, s.tables.appeals[0].state, s.tables.notifications], [422, "reversal_failed", "deleted", "under_review", []]);
   });
 
+  it("a trust event that was dismissed before, whose limit still stood: the limit goes, and the person is told that something was reversed", async () => {
+    const event = TAKEN_BACK.find(({ kind }) => kind === "trust_score_event")!;
+    const s = spec([], { target_type: "trust_score_event" }, { trust_events: [event.row("dismissed")], trust_caps: [{ id: "cap-1", user_id: APPELLANT, source_event_id: TRIP, lifted_at: null }] });
+    server = await startServer(makeClient(s));
+    const { status, body } = await approve(server.url);
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.ok(s.tables.trust_caps[0].lifted_at, "the limit is gone");
+    assert.deepEqual([body.restored, body.reversalAction, s.tables.notifications[0].body], [true, "trust_event_dismissed", "Your appeal was approved and the action has been reversed."]);
+  });
+
   it("a decision that cannot be read holds the appeal: nothing is written, and nobody is told anything", async () => {
     const s = spec([], { target_type: "post" }, { posts: [TAKEN_BACK[0].row("hidden")], moderation_actions: [decided()] }), client = makeClient(s), { from } = client;
     client.from = (table: string) => {

@@ -3645,7 +3645,7 @@
         "travel-buddy-standalone/src/features/media/components/LensStateView.tsx": "61636d96fd90479c4a75a371855e3fd09fd1f74f",
         "travel-buddy-standalone/src/features/media/components/MediaTimeRail.tsx": "25f24b0baea3f9e162887a440464cba3915b168b",
         "travel-buddy-standalone/src/features/media/types/mediaTimeline.ts": "f0adad2acc22dc8daab426c8f88c4b72e10ffa98",
-        "artifacts/api-server/src/lib/mediaAccess.ts": "7c9f3f9c4e221fba95298885f6150396b519bc27",
+        "artifacts/api-server/src/lib/mediaAccess.ts": "fa16cebda81cd386d8686375ccb67b262b8f563f",
         "artifacts/api-server/src/routes/highlights.ts": "054489b5bb79ed8e87364369f3ec1a762c698b09",
         "artifacts/api-server/src/test/helpers/ownedFilesWorld.ts": "67545f56ca6d3948a2d09555fbe9eb2664987bcd",
         "artifacts/api-server/src/test/highlightFileAudience.test.ts": "0e30421626eb826446ac4fef82475eae762847fe",
@@ -7324,7 +7324,7 @@
         "artifacts/api-server/src/services/hiddenGems/gemViewer.ts": "246272559c46fd5725f3549906a5df6222665290",
         "artifacts/api-server/src/services/hiddenGems/gemWithdrawal.ts": "37753e6929aab7bee8ccc2124d28d81078ca3b19",
         "artifacts/api-server/src/services/phoneVerification/PhoneVerificationService.ts": "d4e18ec21f3c0f3122375dbe5e774cc234ee13cf",
-        "artifacts/api-server/src/services/trust/returningStart.ts": "6558518953d343067bde01cc30a0a8bb383b9434",
+        "artifacts/api-server/src/services/trust/returningStart.ts": "dedbf3df3d4589d14e219182d3049330cea150be",
         "travel-buddy-standalone/src/components/FeaturedBadge.tsx": "12a854f789d7d509901410e71579705e7a14efc2",
         "travel-buddy-standalone/src/components/OfficialBadge.tsx": "5177eb8aac1eec746b495bfe6fb31ebb707177d0"
       },
@@ -7400,7 +7400,8 @@
       "review20261225AppealOutcome": "An approved appeal says that something was reversed only when it was. An event is on the list of owed restorations while a moderation from before the approval, or nothing on record, withholds it, and off it once a restore is recorded. What an approval writes is unchanged. No trust score, ledger entry or restriction is changed. See the correction of 2026-12-25. No grade moves.",
       "review20261225OwedEventCleared": "An administrator can clear an event that an approved appeal still owes: a restore takes back a moderator's recorded decision from before the appeal, or a record in the moderation log says that nothing can be restored. An approval leaves what a moderator decided about the event after the appeal. The deciders of a restore answer the same from rows that have been read already. No trust score, ledger entry or restriction is changed. See the second correction of 2026-12-25. No grade moves.",
       "review20261225EventPlaceAppeal": "An appeal about a place at an event can be approved while the person still has an RSVP: the RSVP stays as it is, the notice says so, and nothing is owed. The approval wrote a label that the database refuses, so it was never approved. An RSVP that is gone is owed as before. No trust score, ledger entry or restriction is changed. See the correction of 2026-12-25 on a place at an event. No grade moves.",
-      "review20261224SharedPlaces": "2026-12-24 shared place lists. Who may see a post now decides what it adds to `places`, the list everybody sees (lib/places/postPlace.ts): a post adds its place only while everybody may see the post with its place, and takes it along when that ends. admin.ts (hide-content), adminPortavaPosts.ts and mediaFeed.ts call it after their existing write. Reports, their claims, audits, penalties and appeals are unchanged. No cited line moves. NO ROW MOVES; nothing re-measured."
+      "review20261224SharedPlaces": "2026-12-24 shared place lists. Who may see a post now decides what it adds to `places`, the list everybody sees (lib/places/postPlace.ts): a post adds its place only while everybody may see the post with its place, and takes it along when that ends. admin.ts (hide-content), adminPortavaPosts.ts and mediaFeed.ts call it after their existing write. Reports, their claims, audits, penalties and appeals are unchanged. No cited line moves. NO ROW MOVES; nothing re-measured.",
+      "rc_round_20261226_d": "The rest of the finished branches was joined, and the corrections of the review were made. The joined files hold the changes of each side as its own entry describes them. New by the corrections: a word that only an unread Vietnamese or Arabic list has, and the name of a place, close no Buddy profile; an approved appeal shows a post again only when the record of a moderator's decision is there, and says of a trip that nothing was changed; the rule of 15 people behind a typical pattern is in the server, and its database file is kept as a proposal without a number. No verdict moves by the join."
     },
     {
       "census": "census-wall.md",
@@ -8023,7 +8024,7 @@
         "artifacts/api-server/src/server/trips/projectionWorkers/tripReminderScheduler.ts": "8979b0f6a05bc383ce46594cc62554117a73f196",
         "travel-buddy-standalone/src/features/highlights/HighlightPrivacySheet.tsx": "ee83ecd6d9a61aa74f007ca7642a457245cd36d5",
         "travel-buddy-standalone/src/features/passport/MyWorldScreen.tsx": "e129ff3a87398b85c89c66044a4830f298418fa7",
-        "artifacts/api-server/src/lib/mediaAccess.ts": "7c9f3f9c4e221fba95298885f6150396b519bc27",
+        "artifacts/api-server/src/lib/mediaAccess.ts": "fa16cebda81cd386d8686375ccb67b262b8f563f",
         "artifacts/api-server/src/routes/highlights.ts": "054489b5bb79ed8e87364369f3ec1a762c698b09",
         "artifacts/api-server/src/test/helpers/ownedFilesWorld.ts": "67545f56ca6d3948a2d09555fbe9eb2664987bcd",
         "artifacts/api-server/src/test/highlightFileAudience.test.ts": "0e30421626eb826446ac4fef82475eae762847fe",

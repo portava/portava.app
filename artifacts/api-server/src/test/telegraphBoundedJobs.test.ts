@@ -68,8 +68,9 @@ const network:typeof fetch=async(input,init)=>{
 };
 /** What the client says, and how long it took on the clock of this file. A call that nobody ends is reported and not waited for. */
 async function timed<T>(work:PromiseLike<T>):Promise<{result:T|'still waiting';ms:number}>{
- const from=Date.now(),idle=async()=>{for(let quiet=0,seen=-1;quiet<200;quiet++){await turn();if(seen!==Date.now()){seen=Date.now();quiet=0;}}return 'still waiting' as const;};
- return {result:await Promise.race([work,idle()]),ms:Date.now()-from};
+ const from=Date.now();let over=false; // without an end of its own the wait would go on under the real clock, and the process with it
+ const idle=async()=>{for(let quiet=0,seen=-1;quiet<200&&!over;quiet++){await turn();if(seen!==Date.now()){seen=Date.now();quiet=0;}}return 'still waiting' as const;};
+ try{return {result:await Promise.race([work,idle()]),ms:Date.now()-from};}finally{over=true;}
 }
 const ask=async(client:any):Promise<unknown>=>{const {data,error}=await client.rpc('synthetic_question');return error?error.message:data;};
 const about=(ms:number,limit:number)=>assert.ok(ms>=limit&&ms<=limit+2000,`${ms} ms, and the limit is ${limit}`);

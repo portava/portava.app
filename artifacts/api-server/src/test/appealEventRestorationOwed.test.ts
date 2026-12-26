@@ -89,6 +89,8 @@ const OWED: Record<string, Scene & { reason: RegExp }> = {
   "a remove that never recorded the visibility it found": { state: "archived", visibility: "invite_only", moderation: [row(1, "admin_remove", { from_state: "open", to_state: "archived" })],
     reason: /the admin_remove of a moderator still holds its visibility \('invite_only'\); it is 'archived', and the newest moderation of its state is an admin_remove$/ },
   "a cancel from before the record": { state: "cancelled", visibility: "public", moderation: [row(1, "admin_cancel")], reason: /it is 'cancelled', and the newest moderation of its state is an admin_cancel$/ },
+  "a cancel that its host archived, and a second one that found nothing left": { state: "archived", visibility: "public", reason: /it is 'archived', and the newest moderation of its state is an admin_cancel$/,
+    moderation: [row(1, "admin_cancel", { from_state: "open", to_state: "cancelled" }), row(2, "archived"), row(3, "admin_cancel")] },
   "a cancellation that nothing on record explains": { state: "cancelled", visibility: "public", reason: /it is 'cancelled', and nothing on record put it there/ },
   "a hidden event that nothing on record explains": { state: "open", visibility: "invite_only", reason: /its visibility is 'invite_only', and nothing on record hid it/ },
 };
@@ -98,6 +100,7 @@ const NOT_WITHHELD: Record<string, Scene> = {
   "its host cancelled it after a moderator had restored it": { state: "cancelled", visibility: "public", moderation: [row(1, "admin_hide", hid), row(2, "admin_restore", shown)] },
   "it was never moderated": { state: "completed", visibility: "public" },
   "its host cancelled it, on record": { state: "cancelled", visibility: "public", moderation: [row(1, "cancelled")] },
+  "its host had cancelled it before a moderator did": { state: "cancelled", visibility: "public", moderation: [row(1, "cancelled"), row(2, "admin_cancel")] },
   "its host made it invite-only, on record": { state: "open", visibility: "invite_only", moderation: [row(1, "visibility_changed", hid)] },
 };
 

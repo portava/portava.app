@@ -23,7 +23,7 @@ export interface ReversalApplied {
   ok: true;
   action: string;
   /** Absent means "the action name is the whole truth". */
-  restored?: true; /** This appeal's restoration had already happened (a replay): nothing new was written. */ replayed?: true; /** event: the hide was reversed but the event's STATE was KEPT (action `event_visibility_restored_state_kept`), and why — as its admin_restore row records it (wave 5). */ stateKept?: string;
+  restored?: true; /** This appeal's restoration had already happened (a replay): nothing new was written. */ replayed?: true; /** event: the hide was reversed but the event's STATE was KEPT (action `event_visibility_restored_state_kept`), and why — as its admin_restore row records it (wave 5). */ stateKept?: string; /** trust event: the limit that came with it still stood, and is gone now. */ limitLifted?: true;
 }
 
 /**
@@ -293,7 +293,7 @@ async function reverseDecision( // resolveAppeal, at the foot, says when there w
         sourceId:   target_id,
       }).catch(() => {});
 
-      await undoDismissedEvent(sc, { userId: appellant_id, eventId: target_id, by: appeal.moderator_id ?? null }); return { ok: true, action: "trust_event_dismissed" }; // its limit goes, and the score is worked out again
+      const limitLifted = await undoDismissedEvent(sc, { userId: appellant_id, eventId: target_id, by: appeal.moderator_id ?? null }); return { ok: true, action: "trust_event_dismissed", ...(limitLifted ? { limitLifted: true as const } : {}) }; // its limit goes, and the score is worked out again
     }
 
     // ── No-show reversal ────────────────────────────────────────────────────
@@ -738,8 +738,8 @@ export async function resolveAppeal(sc: any, appeal: Appeal): Promise<ReversalRe
   const { data, error } = await decision.read(sc, appeal.target_id, appeal.appellant_id).maybeSingle();
   if (error) return { ok: false, action: "noop", reason: `whether the decision is in force could not be read: ${error.message}` };
   const inForce = data == null || decision.when(data); // no row: the reversal refuses it
-  const result = await reverseDecision(sc, appeal);
-  return inForce || !result.ok || (result as ReversalApplied).replayed ? result : appeal.target_type === "trip" ? TRIP_NOT_CHANGED : NOT_IN_FORCE;
+  const result = await reverseDecision(sc, appeal), { replayed, limitLifted } = result as ReversalApplied; // a dismissed event can still have its limit: then the approval did take something back
+  return inForce || !result.ok || replayed || limitLifted ? result : appeal.target_type === "trip" ? TRIP_NOT_CHANGED : NOT_IN_FORCE;
 }
 
 // ── event: owed while something withholds it ─────────────────────────────────
