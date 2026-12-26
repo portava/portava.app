@@ -35,7 +35,7 @@ export interface AppealView { about: AppealSubject; closed: AppealClosed }
 // Keep each projection visible to the production schema scanner.
 function rowsOfKind(sc: any, kind: string, ids: string[]): PromiseLike<{ data: Row[] | null; error: unknown }> | null {
   switch (kind) {
-    case "post": return sc.from("posts").select("id, author_id, content, status, deleted_at, media_count").in("id", ids);
+    case "post": return sc.from("posts").select("id, author_id, content, status, deleted_at, post_status, media_count").in("id", ids);
     case "memory": return sc.from("memories").select("id, owner_id, title, caption, state").in("id", ids);
     case "highlight": return sc.from("highlights").select("id, owner_id, caption, deleted_at, media_type").in("id", ids);
     case "event": case "event_membership": case "no_show": return sc.from("events").select("id, host_id, title, state").in("id", ids);
@@ -52,7 +52,7 @@ const shown = (parts: Partial<Extract<AppealSubject, { state: "ok" }>>): AppealS
 
 /** `owner`: whose it is, for a kind that only its owner can appeal about. */
 function shapeOf(kind: string, r: Row): { owner: string | null; subject: AppealSubject } {
-  const removed = r.deleted_at || r.status === "deleted" ? "removed" : r.status === "hidden" ? "hidden" : "visible";
+  const removed = r.deleted_at || r.status === "deleted" ? "removed" : r.status === "hidden" || r.post_status === "private" ? "hidden" : "visible"; // private: rejected by the media review
   switch (kind) {
     case "post": return { owner: r.author_id, subject: shown({ text: r.content || null, status: removed, photos: r.media_count ?? null }) };
     case "memory": return { owner: r.owner_id, subject: shown({ title: r.title || null, text: r.caption || null, status: r.state ?? null, photos: null }) };
