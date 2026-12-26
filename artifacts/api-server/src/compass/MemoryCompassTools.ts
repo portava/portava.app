@@ -630,7 +630,7 @@ async function toolMemoryGetTripMemories(sc: SupabaseClient, viewerId: string, a
     log.error({ err: crew.error, tripId, viewerId }, "memory tools: trip crew read failed — refusing");
     return refuse("The trip's membership could not be established, so its Memories are withheld.");
   }
-  if (!crew.ids.has(viewerId)) return refuse("The user is not an accepted member of that trip.");
+  if (!crew.ids.has(viewerId)) return refuse("The user is not a current member of that trip.");
 
   const { data, error } = await sc
     .from("memories")

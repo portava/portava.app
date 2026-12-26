@@ -32,6 +32,7 @@ const PEOPLE = {
   leftTrip: person(6),
   blockedByOwner: person(7),
   blockedTheOwner: person(8),
+  onlyTheTripsRecord: person(9), // given back the record of the ended trip, and no more
 } as const;
 type Person = keyof typeof PEOPLE;
 const EVERYONE = Object.keys(PEOPLE) as Person[];
@@ -67,6 +68,7 @@ beforeEach(() => {
     { trip_id: trip, user_id: PEOPLE.onTrip, role: "member", status: "accepted" },
     { trip_id: trip, user_id: PEOPLE.invitedToTrip, role: "member", status: "invited" },
     { trip_id: trip, user_id: PEOPLE.leftTrip, role: "member", status: "removed" },
+    { trip_id: trip, user_id: PEOPLE.onlyTheTripsRecord, role: "member", status: "accepted", permissions: { access: "retained_record_only" } },
   ];
   w.tables.blocks = [
     { blocker_id: OWNER, blocked_id: PEOPLE.blockedByOwner },
