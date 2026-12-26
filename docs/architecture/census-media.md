@@ -11203,7 +11203,7 @@ is a scratch script, not committed.
    itself, so a user reaches each one without leaving the Media flow. No
    lane has measured any of them.
    - TagPreviewSheet opens on long-pressing an interactive @mention or #hashtag
-     (`travel-buddy-standalone/src/components/RichText.tsx:259#<TagPreviewSheet`).
+     (`travel-buddy-standalone/src/components/RichText.tsx:291#<TagPreviewSheet`).
    - ProfilePreviewCard opens on tapping an author
      (`travel-buddy-standalone/src/components/CommentsSheet.tsx:1493#<ProfilePreviewCard`).
    - EngagementUserListSheet opens on tapping a like count
@@ -11449,7 +11449,7 @@ showed.
 
 - **Opacity no longer dims an active control.**
   - TagPreviewSheet's report link was drawn at `opacity: 0.6`
-    (`travel-buddy-standalone/src/components/TagPreviewSheet.tsx:422#opacity: 1, // was 0.6`).
+    (`travel-buddy-standalone/src/components/TagPreviewSheet.tsx:459#opacity: 1, // was 0.6`).
   - MediaSourceSheet's denied rows were drawn at `opacity: 0.7`
     (`travel-buddy-standalone/src/components/ui/MediaSourceSheet.tsx:396#opacity: 1, // was 0.7`).
   - Both are active controls: one reports a hashtag, one opens Settings. So
