@@ -287,7 +287,7 @@ describe("a post that is released without its location", { skip: PRESSED_SKIP_RE
       await townOnly(shown);
       assert.deepEqual(await events(), [shown]);
       await nothingPosted();
-      await withoutLocation(await post());
+      await post({ locationPrivacyMode: "hidden" });
       assert.deepEqual(await events(), []);
     } finally { await db.setFlag("COMPASS_FALLBACK_MODE_ENABLED", false); }
   });
@@ -298,7 +298,7 @@ describe("a post that is released without its location", { skip: PRESSED_SKIP_RE
     await townOnly(await post({ locationCity: "Otherhaven" }));
     assert.ok((await popular()).includes("Otherhaven"));
     await nothingPosted();
-    await withoutLocation(await post({ locationCity: "Otherhaven" }));
+    await post({ locationCity: "Otherhaven", locationPrivacyMode: "hidden" });
     assert.ok(!(await popular()).includes("Otherhaven"));
   });
 
@@ -315,8 +315,7 @@ describe("a post that is released without its location", { skip: PRESSED_SKIP_RE
   });
 
   it("what an older server wrote about such a post is not told either: its stamp and the town of its hashtag", async () => {
-    const id = await post();
-    await withoutLocation(id);
+    const id = await post({ locationPrivacyMode: "hidden" });
     await db.exec(`INSERT INTO public.user_stamps(user_id, stamp_definition_id, source_type, source_id, city, country, visibility, display_on_passport)
         SELECT ${lit(author.id)}, id, 'posts', ${lit(id)}, ${lit(TOWN)}, ${lit(COUNTRY)}, 'public', true FROM public.stamp_definitions WHERE slug = 'globe_trotter_5';
       UPDATE public.hashtag_usage SET city = ${lit(TOWN)}, country = ${lit(COUNTRY)} WHERE source_id = ${lit(id)}`);

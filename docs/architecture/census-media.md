@@ -13014,7 +13014,7 @@ this lane.
   `venue_name`, the label and the coordinates
   (`artifacts/api-server/src/routes/posts.ts:2149#location_privacy_mode: "hidden",`,
   `artifacts/api-server/src/routes/posts.ts:2154#venue_name: null,`). It kept
-  `location_name` and the geo tag's copy. Since 2026-12-26 the post's venue, town and country go too, and the geo tag's copy first (owner's decision: "without showing your location"); the author keeps the place on their own passport card.
+  `location_name` and the geo tag's copy. Since 2026-12-26 the post's venue, town and country go too, and the geo tag's copy first (owner's decision: "without showing your location"); the author keeps the place on their own passport card, which a post without a photo does not have.
 
 So every reader decides. The Wall's decision is mapPublicPost: pass `none`, an
 absent mode, and a released delayed post
@@ -18398,7 +18398,7 @@ other mode keep the town. (2) Such a post earns no stamp of its town.
 
 ### 59.4 What stays, on purpose
 
-- The author has everything: their post, their passport, their profile.
+- The author has everything: their post, their passport, their profile. After "Release now" only the passport card has it, and a post without a photo has no card: then its author has the place nowhere.
 - What the author says in their own words or links stays: the caption, an event or place they mention, the trip the
   post is on. Media's page of an event still shows the posts that were linked to it.
 - `passport_stamps` holds no source, so a town stamp that an older server gave for a `hidden` post cannot be told from
