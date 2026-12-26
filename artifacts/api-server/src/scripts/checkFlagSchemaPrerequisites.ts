@@ -394,9 +394,9 @@ export const KNOWN: Record<string, Known> = {
       "trip_confirm_reviewed_reservation()",
       "trip_continuity_view()",
       "trip_legacy_invitation_response()",
-      "trip_open_return_invite()", "trail_fare_pending_payers()", "discovery_menu_visits", "discovery_menu_visits.place_id", "event_menu_contexts", "event_menu_contexts.id", "event_menu_contexts.origin", "event_menu_source_terms", "event_menu_source_terms.place_id",
+      "trip_open_return_invite()", "trail_fare_pending_payers()", "discovery_menu_visits", "discovery_menu_visits.place_id", "event_menu_contexts", "event_menu_contexts.id", "event_menu_contexts.origin", "event_menu_source_terms", "event_menu_source_terms.place_id", "post_entity_mentions", "post_entity_mentions.end_char", "post_entity_mentions.post_id", "post_entity_mentions.start_char",
     ],
-    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4395 ending a trip still proceeds: only the acting person's own payment is looked up. lib/places/postPlace.ts asks the three menu tables (4260, 4265) before it deletes a post's place; an absent table holds nothing, so the answer is exact without them.",
+    note: "November snapshot predates these operations. The service refuses them unless the target ledger matches the v2 contracts. Without 4395 ending a trip still proceeds: only the acting person's own payment is looked up. lib/places/postPlace.ts asks the three menu tables (4260, 4265) before it deletes a post's place; an absent table holds nothing, so the answer is exact without them. An approved appeal that brings a rejected post back ends in lib/postReleaseEffects.ts, which asks for the post's place links (4375): without the table no post can have one, and the appeal is carried out (moderatorDecidesPost.db.test.ts).",
   },
   ...Object.fromEntries(["intel_capture_quick_signal", "intel_claim_projection_crowd", "intel_limited_live", "intel_live_label_crowd", "live_places_enabled"].map(flag => [flag, {
     classification: "guarded" as const,
