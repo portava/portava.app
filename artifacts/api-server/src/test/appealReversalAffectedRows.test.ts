@@ -97,7 +97,7 @@ function makeClient(tables: Record<string, Row[]>): Spec & { client: any } {
 }
 
 function appealOf(targetType: string, appellant = OWNER) {
-  return { id: APPEAL, appellant_id: appellant, target_type: targetType, target_id: TARGET, resolution_note: null };
+  return { id: APPEAL, appellant_id: appellant, target_type: targetType, target_id: TARGET, resolution_note: null, created_at: "2026-02-01T00:00:00Z" }; // after the decisions it contests
 }
 
 /**
