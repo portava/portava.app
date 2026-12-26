@@ -50,7 +50,7 @@ import { gemIdentityFilter, mayDiscloseGemIdentity } from "../hiddenGems/HiddenG
 import { areSharedMomentsEnabled, momentRole, type MomentRole } from "../../lib/places/sharedMoments.js";
 import type { MediaCandidateRow } from "../../lib/media/mediaProjection.js";
 import { probeTrailReviewState } from "../../lib/media/trailReviewSchemaCapability.js"; // D-66 + 3977 through lib/capability: no door names trails.review_state before this answers "ready"
-import { trailIsPublic } from "../trails/TrailService.js"; // lead ruling D-66: same line, so no cited line below moves
+import { postsNotOut } from "../../lib/postcardRelease.js"; import { trailIsPublic } from "../trails/TrailService.js"; // lead ruling D-66: same line, so no cited line below moves
 
 // ── Entity refs the media resolves to ─────────────────────────────────────────
 
@@ -1119,7 +1119,7 @@ export async function withSection21Actions(
     if (!error && pc && (pc as any).status === "active" && !(pc as any).deleted_at) {
       const own = (pc as any).user_id === viewer.viewerId;
       let shown = own;
-      if (!own && (pc as any).visibility === "public") {
+      if (!own && (pc as any).visibility === "public" && !(await postsNotOut(sc, [mediaId])).ids.has(mediaId)) { // the wall asks the post, not only the copy (lib/postcardRelease)
         const { data: author, error: aErr } = await (sc as any)
           .from("profiles")
           .select("id, passport_visibility, is_private")

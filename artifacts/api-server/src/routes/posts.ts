@@ -2327,7 +2327,7 @@ router.patch("/posts/:postId", async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-
+  if (nextVisibility !== existing.visibility) { const copy = await client.from("passport_postcards").update({ visibility: nextVisibility }).eq("post_id", postId).eq("user_id", user.id).eq("visibility", existing.visibility); if (copy.error) req.log.warn({ err: copy.error, postId }, "the passport's copy keeps its old audience"); } // so that a post opened to more people is met there too. Nobody meets more of the copy than of the post, also if this fails (lib/postcardRelease); a copy with an audience of its own keeps it
   // Record edit history when caption/body content changes (non-fatal fire-and-forget)
   if (parsed.data.content !== undefined && (existing as any).content !== parsed.data.content) {
     const sc = getServiceClient();

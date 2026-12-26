@@ -15256,12 +15256,12 @@ kept everywhere, as mapPublicPost keeps them.
     later restricts the mode hides the venue on every postcard already
     written, and one who sets it to `none` shows it again.
 - **Stripped at the wall** for any viewer but the owner
-  (`artifacts/api-server/src/routes/passport.ts:566#const placeWithheldPostIds = isMe ? new Set<string>() : await postcardPostIdsWithPlaceWithheld(sc, postIds, viewerId);`,
+  (`artifacts/api-server/src/routes/passport.ts:543#const [placeWithheld, notOut] = await Promise.all([postcardPostIdsWithPlaceWithheld(sc, ids, viewerId), postsNotOut(sc, ids)]);`,
   `artifacts/api-server/src/routes/passport.ts:568#...(isMe ? mapPostcard(r, false) : postcardForViewer(mapPostcard(r, false), placeWithheldPostIds)),`),
   through `artifacts/api-server/src/routes/passport.ts:2036#export async function postcardPostIdsWithPlaceWithheld(`
   and `artifacts/api-server/src/routes/passport.ts:2065#export function postcardForViewer(`.
   - `locationName` becomes null; city and country stay.
-  - It fails closed: an unreadable posts read withholds every venue (D3), and
+  - It fails closed: an unreadable posts read withholds every venue (D3; since 2026-12-26 the whole postcard, as for any post that is not out for everybody: `lib/postcardRelease.ts`), and
     a postcard whose post row is missing is withheld (D1).
   - The owner's wall costs no extra read and is unchanged (D2).
 - The other postcard readers were read and need nothing:

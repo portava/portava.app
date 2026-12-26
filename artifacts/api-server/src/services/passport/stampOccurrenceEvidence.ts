@@ -21,13 +21,14 @@
  *       stamp_revoked = false`. routes/posts.ts awards city_explorer /
  *       world_citizen (and the criteria engine globe_trotter_5/10) only inside
  *       `if (verdict.stampEligible && locationCity)`, and that verdict is what
- *       `stamp_eligible` stores.
+ *       `stamp_eligible` stores. While that post waits it is no evidence.
  *
  * Any other source (admin, system, criteria, a backfill) names no evidence a
  * reader can re-check. Nothing here reads a calendar, a destination, a
  * membership, an RSVP or a save: those are intent.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { postsNotReleased } from "../../lib/postcardRelease.js";
 import { readTripPresenceEvidenceForPairs, EVIDENCE_CHUNK, EVIDENCE_PAGE_CEILING } from "./tripCompletionPresence.js";
 
 /** The two sources whose row id names re-checkable occurrence evidence. */
@@ -53,7 +54,7 @@ export function postcardIsStampEvidence(row: Row | null | undefined): boolean {
  * post has at most one postcard (unique post_id), so the read is by post id in
  * chunks of EVIDENCE_CHUNK and the person is matched here. An unreadable chunk
  * (an error, a throw, a page at the ceiling) is reported, never read as "no
- * postcard".
+ * postcard". A post that was not released is no evidence yet (lib/postcardRelease).
  */
 export async function readPostcardEvidenceForPairs(
   sc: SupabaseClient,
@@ -64,6 +65,7 @@ export async function readPostcardEvidenceForPairs(
   for (const p of pairs) if (p.userId && p.postId) wanted.add(`${p.userId}|${p.postId}`);
   if (wanted.size === 0) return { present, unreadable: [] };
   const posts = [...new Set([...wanted].map((k) => k.split("|")[1]))];
+  const evidenced: string[] = [];
   let unreadable = false;
   for (let i = 0; i < posts.length; i += EVIDENCE_CHUNK) {
     const chunk = posts.slice(i, i + EVIDENCE_CHUNK);
@@ -73,10 +75,13 @@ export async function readPostcardEvidenceForPairs(
     if (res.error || !Array.isArray(res.data) || res.data.length >= EVIDENCE_PAGE_CEILING) { unreadable = true; continue; }
     for (const r of res.data as Row[]) {
       const key = `${String(r.user_id)}|${String(r.post_id)}`;
-      if (wanted.has(key) && postcardIsStampEvidence(r)) present.add(key);
+      if (wanted.has(key) && postcardIsStampEvidence(r)) { present.add(key); evidenced.push(String(r.post_id)); }
     }
   }
-  return { present, unreadable: unreadable ? ["passport_postcards"] : [] };
+  // The copy is there from the start. A stamp must not name the town of a post that still waits for its author to leave it.
+  const waiting = await postsNotReleased(sc, evidenced);
+  for (const key of present) if (waiting.ids.has(key.split("|")[1]!)) present.delete(key);
+  return { present, unreadable: [...(unreadable ? ["passport_postcards"] : []), ...(waiting.unread ? ["posts"] : [])] };
 }
 
 export interface OccurrenceEvidence {
@@ -89,7 +94,7 @@ export interface OccurrenceEvidence {
 }
 
 /**
- * Evidence for many pairs across both sources: at most three reads, and none
+ * Evidence for many pairs across both sources: at most four reads, and none
  * when no pair is asked for. A pair is `present`, `unverifiable` (its source
  * could not be read and nothing readable shows it), or neither (absent).
  */

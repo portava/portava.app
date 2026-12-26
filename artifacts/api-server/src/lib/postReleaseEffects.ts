@@ -8,7 +8,7 @@
  * tag is one row per post and person, and nobody is told twice.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { isTableAbsentError } from "./tableAbsence.js";
+import { isTableAbsentError } from "./tableAbsence.js"; import { postsNotReleased } from "./postcardRelease.js";
 import { upsertCityStamp } from "./stampHelper.js";
 import { evaluateAndAwardCriteria } from "./stamps/criteria/index.js";
 import { awardStamp } from "../services/passport/StampAwardEngine.js";
@@ -31,9 +31,9 @@ export async function awardVerifiedCity(sc: SupabaseClient, visit: Visit, log: L
 }
 
 async function awardMilestones(sc: SupabaseClient, { userId, postId, city, country }: Visit): Promise<void> {
-  const { data: postcardRows } = await sc.from("passport_postcards")
-    .select("location_city, location_country").eq("user_id", userId).eq("stamp_eligible", true);
-  const rows = (postcardRows ?? []) as { location_city: string | null; location_country: string | null }[];
+  const { data: cards } = await sc.from("passport_postcards").select("post_id, location_city, location_country").eq("user_id", userId).eq("stamp_eligible", true);
+  const waiting = await postsNotReleased(sc, (cards ?? []).map((card) => card.post_id)); // those count when they are published
+  const rows = ((cards ?? []) as { post_id: string; location_city: string | null; location_country: string | null }[]).filter((card) => !waiting.ids.has(card.post_id));
   const distinct = (values: (string | null)[]) => new Set(values.map((one) => (one ?? "").toLowerCase().trim()).filter(Boolean)).size;
   const slugs = [
     ...(distinct(rows.map((row) => row.location_city)) >= 1 ? ["city_explorer"] : []),
