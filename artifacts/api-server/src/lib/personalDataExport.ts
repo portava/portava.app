@@ -71,6 +71,7 @@ const SECTIONS: ExportSection[] = [
   { key: "notificationSettings", label: "Notification settings", table: "notification_preferences", owners: ["user_id"], orderBy: ["user_id"] },
   { key: "notificationCategorySettings", label: "Notification settings by category", table: "notification_category_preferences", owners: ["user_id"], orderBy: ["category"] },
   { key: "travelDocuments", label: "Passports you added", table: "traveler_passports", owners: ["user_id"], orderBy: ["id"] },
+  { key: "emergencyContacts", label: "Your emergency contacts, as you entered them", table: "profile_emergency_contacts", owners: ["user_id"], orderBy: ["sort_order", "created_at", "id"] },
 
   // ── What you made ───────────────────────────────────────────────────────
   { key: "posts", label: "Your posts", table: "posts", owners: ["author_id"], orderBy: ["id"] },
@@ -129,10 +130,10 @@ const SECTIONS: ExportSection[] = [
   { key: "wrongPlaceReportsFiled", label: "Reports you filed that a post shows the wrong place", table: "place_mismatch_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "post_id", "reason", "status", "created_at"], omitWhy: "which place the post had and what was decided about it are left out, and " + STAFF },
   { key: "messageReportsFiled", label: "Older reports you filed about a message", table: "message_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "message_id", "reason", "created_at"] },
   { key: "conversationReportsFiled", label: "Older reports you filed about a conversation", table: "thread_reports", owners: ["reporter_id"], orderBy: ["id"], columns: ["id", "thread_id", "reason", "created_at"] },
-  // Confidential: only the one who filed it reads it here, and never support's own notes. Rumazi also opens
+  // Confidential: only the one who filed it reads it here, and never support's own notes. The app also opens
   // a refund request in the traveller's name (services/payments/bookingPayments/refundRequests.ts).
   // Oldest first, not by the random id: test/db/rentBuddySafetyExitParity.db.test.ts compares this file.
-  { key: "buddyBookingReportsFiled", label: "Reports and refund requests you filed about a Rent-a-Buddy booking; one that begins with \"Added by Rumazi\" was opened for you when a booking was cancelled", table: "rent_buddy_support_reports", owners: ["reporter_id"], orderBy: ["created_at", "id"], columns: ["id", "booking_id", "category", "details", "status", "created_at", "resolved_at"], omitWhy: "what support wrote about it is left out, and " + STAFF },
+  { key: "buddyBookingReportsFiled", label: "Reports and refund requests you filed about a Rent-a-Buddy booking; one that begins with \"Added by\" was opened for you when a booking was cancelled", table: "rent_buddy_support_reports", owners: ["reporter_id"], orderBy: ["created_at", "id"], columns: ["id", "booking_id", "category", "details", "status", "created_at", "resolved_at"], omitWhy: "what support wrote about it is left out, and " + STAFF },
   // The app files a no-show as a safety check-in; POST /report-no-show files it as a safety alert.
   { key: "buddySafetyCheckins", label: "Safety check-ins you made on a Rent-a-Buddy booking, with your words in `response`; a no-show you reported reads `could_not_find` or `no_show`", table: "rent_buddy_safety_checkins", owners: ["user_id"], orderBy: ["created_at", "id"], columns: ["id", "booking_id", "checkin_type", "response", "created_at"] },
   // What GET /rent-a-buddy/bookings/:bookingId/safety-events gives a person: every alert in their own name, never
@@ -163,7 +164,7 @@ export const NOT_INCLUDED: readonly string[] = Object.freeze([
   "Messages. Your conversations are not in this file yet, and neither are the chats of your Rent-a-Buddy bookings; ask for them through the privacy contact in the privacy policy.",
   "Photo and video files. Posts, stories, highlights and postcards list their media by link; the files themselves are not inside this download. A photo you sent with a report is listed the same way, by its web address or its storage name: the first in the report's `image_url`, later ones on lines of its `details` that begin with \"Photo: \".",
   "What Compass has learned about you. Download that from Compass memory in the app; it is a separate export.",
-  "Location history, also where you were during a Safe Return, safety check-ins outside Rent-a-Buddy, your emergency contacts, Rent-a-Buddy bookings and payments, disputes that the other person on a booking raised, Trail requests, offers and fares, Roam plans and applications, trip invites, your notifications, and any other record not listed in `sections`. Ask for them through the privacy contact in the privacy policy.",
+  "Location history, also where you were during a Safe Return, safety check-ins outside Rent-a-Buddy, Rent-a-Buddy bookings and payments, disputes that the other person on a booking raised, Trail requests, offers and fares, Roam plans and applications, trip invites, your notifications, and any other record not listed in `sections`. Ask for them through the privacy contact in the privacy policy.",
   "Technical receipts that stop a story from being shared twice. They hold an upload's name, a fingerprint of the request and the story's id, and are deleted with your account.",
   "Other people's data, staff notes, and who on the Rumazi team handled a report or appeal.",
 ]);

@@ -30,7 +30,8 @@
  *       instead of failing the whole export;
  *   X14 a person's Safe Return sessions are there with whom they chose to be
  *       told, what happened and whom they shared their place with; how far each
- *       person was reached, and where anybody was, is not.
+ *       person was reached, and where anybody was, is not. So are the emergency
+ *       contacts they saved.
  *
  * Run: node --import tsx/esm --test src/test/personalDataExport.test.ts
  */
@@ -63,6 +64,9 @@ for (const m of readFileSync(BASELINE_PATH, "utf8").matchAll(/^CREATE TABLE publ
   tables.set(m[1], new Set([...m[2].matchAll(/^\s+([a-z_][a-z0-9_]*)\s+/gm)].map((c) => c[1])));
 }
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), "../migrations");
+/** Every migration without its comments (a rollback note in one drops nothing), read once: several tests look through them all. */
+const migrations = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql"))
+  .map((f) => ({ f, sql: readFileSync(join(migrationsDir, f), "utf8").replace(/--.*$/gm, "") }));
 /** Tables created after the baseline, each by the migration that creates it. */
 const MIGRATED: Readonly<Record<string, string>> = {
   telegraph_outcome_feedback: "4017_telegraph_outcome_feedback.sql",
@@ -180,9 +184,12 @@ before(async () => {
   app.use("/api", exportRouter);
   app.use("/api", moderationRouter);
   app.use("/api", reviewsRouter);
-  for (const router of ["trails", "rentABuddy", "rentABuddySpec", "safeReturn"] as const) app.use("/api", (await import(`../routes/${router}.js`)).default);
+  for (const router of ["trails", "rentABuddy", "rentABuddySpec", "safeReturn", "emergencyContacts"] as const) app.use("/api", (await import(`../routes/${router}.js`)).default);
   app.use("/api/rent-a-buddy/products", (await import("../routes/rentBuddyProducts.js")).default);
   server = createServer(app);
+  // The scans below can hold this process for longer than the 5 s after which the server closes an idle connection,
+  // and the next request would then meet it closing (ECONNRESET).
+  server.keepAliveTimeout = 0;
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   port = (server.address() as any).port;
 });
@@ -359,7 +366,7 @@ function makeWritableClient(store: Record<string, Row[]>) {
         hit = [...hit].sort((a, b) => (ascending ? 1 : -1) * String(a[c]).localeCompare(String(b[c])));
       }
       hit = hit.slice(0, limit);
-      return { data: one ? hit[0] ?? null : hit, error: null };
+      return { data: one ? hit[0] ?? null : hit, count: hit.length, error: null };
     };
     // The export's own reads page with .range(): those run on makeClient, which records them.
     let paged = false;
@@ -572,7 +579,7 @@ describe("X11 — a safety report is in the export of the person who filed it", 
     const kept = readFileSync(join(migrationsDir, "../routes/rentABuddySpec.ts"), "utf8").match(/^const ADMIN_ONLY_SAFETY_EVENT = "([a-z_]+)";$/m)![1];
     assert.ok(types.length > 10 && types.includes(kept), `${kept} is one of ${types}`);
     assert.deepEqual([...EXPORT_SECTIONS.find((s) => s.key === "buddySafetyAlerts")!.only!.values].sort(), types.filter((t) => t !== kept).sort());
-    for (const m of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql"))) assert.doesNotMatch(readFileSync(join(migrationsDir, m), "utf8"), /ALTER TYPE (?:public\.)?rent_buddy_safety_event_type ADD VALUE/i, `${m} adds a type: decide whether its person may read it`);
+    for (const { f, sql } of migrations) assert.doesNotMatch(sql, /ALTER TYPE (?:public\.)?rent_buddy_safety_event_type ADD VALUE/i, `${f} adds a type: decide whether its person may read it`);
   });
 
   it("the cash amounts a person reported are there, every version, and not the other person's", async () => {
@@ -580,6 +587,14 @@ describe("X11 — a safety report is in the export of the person who filed it", 
     const f = await buildPersonalDataExport(makeClient({ ...seed(), rab_cash_reports: [cash(ALICE, 2, 4000), cash(BOB, 1, 9900), cash(ALICE, 1, 3000)] }), ALICE);
     assert.deepEqual(f.data.cashAmountsReported.map((r) => [r.revision, r.amount_minor, r.currency, r.direction]), [[1, 3000, "USD", "to_buddy"], [2, 4000, "USD", "to_buddy"]]);
     assert.equal(JSON.stringify(f.data).includes("9900"), false);
+  });
+
+  it("the label says how a request that the app opened for a person really begins, whatever the app is called", () => {
+    const stored = readFileSync(join(migrationsDir, "../services/payments/bookingPayments/refundRequests.ts"), "utf8").match(/^const BY_THE_SYSTEM = "([^"]+)";$/m)![1];
+    const label = EXPORT_SECTIONS.find((s) => s.key === "buddyBookingReportsFiled")!.label;
+    const said = label.match(/begins with "([^"]+)"/)![1];
+    assert.ok(stored.startsWith(`${said} `), `the label says "${said}", the row says "${stored}"`);
+    assert.doesNotMatch(said, /^Added by .+/, "without the name: older rows keep the one they were written with");
   });
 
   it("a report of unwanted contact after a Buddy introduction is there", async () => {
@@ -612,9 +627,6 @@ describe("X11 — a safety report is in the export of the person who filed it", 
 });
 
 describe("X9 — the registry names only baseline or explicitly migrated tables", () => {
-  const migrations = readdirSync(migrationsDir).filter((f) => f.endsWith(".sql"))
-    .map((f) => ({ f, sql: readFileSync(join(migrationsDir, f), "utf8").replace(/--.*$/gm, "") })); // a rollback note in a comment drops nothing
-
   it("parses the baseline (the check has a subject)", () => {
     assert.ok(tables.size > 300, `parsed ${tables.size} tables`);
   });
@@ -680,8 +692,8 @@ describe("X12 — no report a person filed is missing without a word", () => {
   function reporterTables(): string[] {
     const found = new Set<string>();
     for (const [table, cols] of tables) if ([...cols].some((c) => REPORTER.test(c))) found.add(table);
-    for (const f of readdirSync(migrationsDir).filter((n) => n.endsWith(".sql"))) {
-      for (const m of readFileSync(join(migrationsDir, f), "utf8").matchAll(/^\s*CREATE TABLE(?: IF NOT EXISTS)?\s+(?:public\.)?([a-z0-9_]+)\s*\(([\s\S]*?)^\s*\);/gim)) {
+    for (const { sql } of migrations) {
+      for (const m of sql.matchAll(/^\s*CREATE TABLE(?: IF NOT EXISTS)?\s+(?:public\.)?([a-z0-9_]+)\s*\(([\s\S]*?)^\s*\);/gim)) {
         if (/(?:^|,)\s*(?:reporter|reported_by|reporter_id|reporter_user_id|raised_by)\s+uuid/im.test(m[2])) found.add(m[1]);
       }
     }
@@ -722,7 +734,7 @@ describe("X12 — no report a person filed is missing without a word", () => {
   });
 });
 
-describe("X14 — Safe Return", () => {
+describe("X14 — Safe Return and emergency contacts", () => {
   const TABLES = {
     safe_return_sessions: [],
     safe_return_contacts: ["notified_at", "acknowledged_at"],
@@ -775,6 +787,23 @@ describe("X14 — Safe Return", () => {
     assert.equal(JSON.stringify(bob.data).includes("Blue jacket"), false);
   });
 
+  it("the emergency contacts a person saved are there, whole and in their own order, and nobody else's", async () => {
+    const store = seed();
+    store.profile_emergency_contacts = [{ id: "ec-b", user_id: BOB, name: "Bob's mother", phone: "+44 1", sort_order: 0 }];
+    _setTestClient(makeWritableClient(store), true as any);
+    for (const body of [{ name: "Marta", label: "Sister", phone: "+351 911 111 111", sortOrder: 2 }, { name: "Dr. Reis", label: "Doctor", email: "reis@example.test", sortOrder: 1 }]) {
+      const r = await fetch(`http://127.0.0.1:${port}/api/me/emergency-contacts`, {
+        method: "POST", headers: { Authorization: "Bearer alice-token", "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      assert.ok(r.ok, `${r.status} ${await r.text()}`);
+    }
+    const f = (await get()).body;
+    assert.deepEqual(f.data.emergencyContacts.map((r: Row) => [r.name, r.label, r.phone, r.email]), [["Dr. Reis", "Doctor", null, "reis@example.test"], ["Marta", "Sister", "+351 911 111 111", null]]);
+    assert.deepEqual(Object.keys(f.data.emergencyContacts[0]).sort(), [...tables.get("profile_emergency_contacts")!].sort(), "every column of it");
+    assert.equal(JSON.stringify(f).includes("Bob's mother"), false);
+    assert.equal(NOT_INCLUDED.some((n) => /emergency contacts/.test(n)), false, "the file does not deny what it holds");
+  });
+
   it("nothing of a stranger's session comes with it, and every column is given or withheld by name", async () => {
     const store: Record<string, Row[]> = seed();
     for (const [table, withheld] of Object.entries(TABLES)) {
@@ -822,8 +851,8 @@ describe("X13 — a table that production does not have yet does not cost a pers
       const values = baseline.match(new RegExp(`CREATE TYPE public\\.${type} AS ENUM \\(([\\s\\S]*?)\\);`))![1].match(/[a-z_]+/g)!;
       assert.ok(enums.includes(type), `production has ${type}`);
       for (const v of s.only!.values) assert.ok(values.includes(v), `${type} has no '${v}'`);
-      for (const f of readdirSync(migrationsDir).filter((n) => n.endsWith(".sql"))) {
-        assert.doesNotMatch(readFileSync(join(migrationsDir, f), "utf8").replace(/--.*$/gm, ""), new RegExp(`(?:ALTER TYPE\\s+(?:public\\.)?${type}\\s+RENAME|DROP TYPE(?: IF EXISTS)?\\s+(?:public\\.)?${type}\\b)`, "i"), `${f} renames or drops ${type} or a value of it`);
+      for (const { f, sql } of migrations) {
+        assert.doesNotMatch(sql, new RegExp(`(?:ALTER TYPE\\s+(?:public\\.)?${type}\\s+RENAME|DROP TYPE(?: IF EXISTS)?\\s+(?:public\\.)?${type}\\b)`, "i"), `${f} renames or drops ${type} or a value of it`);
       }
     }
   });
