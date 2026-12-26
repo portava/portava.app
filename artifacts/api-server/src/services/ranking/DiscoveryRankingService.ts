@@ -518,11 +518,11 @@ async function loadRankingFlags(db: SupabaseClient | null): Promise<Record<strin
         "NEW_CONTRIBUTOR_BOOST_ENABLED",
         "RETURNING_USER_BOOST_ENABLED",
         "UNDEREXPOSED_CONTENT_BOOST_ENABLED",
-        "RANKING_EXPERIMENT_ENABLED",
+        "RANKING_EXPERIMENT_ENABLED", "ranking_debug_incident_capture_enabled",
       ]);
     const out: Record<string, boolean> = {};
     for (const row of (data as any[]) ?? []) {
-      out[row.flag as string] = Boolean(row.enabled);
+      out[row.flag as string] = row.flag === "ranking_debug_incident_capture_enabled" ? row.enabled === true : Boolean(row.enabled);
     }
     return out;
   } catch {
@@ -1037,7 +1037,11 @@ export async function rankItems(
   ]);
 
   const shadowMode = !flags["ACTIVITY_DISCOVERY_BOOST_ENABLED"];
-  const experimentEnabled = flags["RANKING_EXPERIMENT_ENABLED"] ?? false;
+  const incidentMode = flags["ranking_debug_incident_capture_enabled"];
+  const debugIncident = incidentMode === true && db && sampleContentId(viewer.viewerId)
+    ? currentRankingDebugScope(db, viewer.viewerId, surface) : null;
+  // 4054 replaces raw sampling. A closed incident or failed lookup must never fall back.
+  const experimentEnabled = incidentMode === undefined && flags["RANKING_EXPERIMENT_ENABLED"] === true;
   const newContributorEnabled = !shadowMode && (flags["NEW_CONTRIBUTOR_BOOST_ENABLED"] ?? false);
   const returningUserEnabled  = !shadowMode && (flags["RETURNING_USER_BOOST_ENABLED"] ?? false);
   const underexposureEnabled  = !shadowMode && (flags["UNDEREXPOSED_CONTENT_BOOST_ENABLED"] ?? false);
@@ -1278,7 +1282,9 @@ export async function rankItems(
     }
 
     // Debug sample (fire-and-forget)
-    if (experimentEnabled && db) {
+    if (debugIncident && db) {
+      writeIncidentSampleAsync(db, viewer.viewerId, surface, viewer.sessionId ?? null, output, input.itemType, debugIncident);
+    } else if (experimentEnabled && db) {
       writeSampleAsync(db, viewer.viewerId, surface, viewer.sessionId ?? null, output, input.itemType);
     }
   }
@@ -1569,7 +1575,7 @@ export function _debugSampleRefusalCount(): number {
   return _sampleRefusals;
 }
 
-function reportSampleRefused(err: unknown, ctx: { surface: string; itemId: string; itemType: string }): void {
+function reportSampleRefused(err: unknown, ctx: { surface: string; itemId?: string; itemType?: string }): void {
   try {
     _sampleRefusals += 1;
     const code = typeof (err as { code?: unknown } | null)?.code === "string" ? (err as { code: string }).code : null;
@@ -1634,4 +1640,34 @@ export async function withDiscoveryNegativeFeedback(
   } catch {
     return inputs;
   }
+}
+
+/** Consent is per approved incident. An experiment flag or a DB outage never supplies it. */
+async function currentRankingDebugScope(db: SupabaseClient, viewer: string, surface: SurfaceName): Promise<string | null> {
+  try {
+    const { data, error } = await db.rpc("current_ranking_debug_scope", { p_viewer: viewer, p_surface: surface });
+    return !error && typeof data === "string" ? sampleContentId(data) : null;
+  } catch { return null; }
+}
+
+function writeIncidentSampleAsync(
+  db: SupabaseClient,
+  viewerId: string,
+  surface: SurfaceName,
+  sessionId: string | null,
+  output: RankingOutput, itemType: string, scope: Promise<string | null>,
+): void {
+  if (Math.random() * SAMPLE_RATE >= 1) return;
+  // The DB rechecks the incident, viewer, time and kill switch under its incident lock.
+  // It stores only numeric score components with a bounded vocabulary.
+  void scope.then(async incident => {
+    if (!incident) return;
+    try {
+      const { error } = await db.rpc("capture_ranking_debug_sample", {
+        p_incident: incident, p_viewer: viewerId, p_surface: surface, p_item: output.itemId, p_type: itemType,
+        p_session: sessionId, p_score: output.finalScore, p_components: output.components,
+      });
+      if (error) reportSampleRefused({ code: "incident_capture_failed" }, { surface });
+    } catch { reportSampleRefused({ code: "incident_capture_failed" }, { surface }); }
+  });
 }

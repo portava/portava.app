@@ -181,3 +181,21 @@ describe("ranking debug sample (census-discovery §62, DV-52)", () => {
     assert.equal(warnings.filter((w) => w.msg === "rankingDebugSample: insert refused").length, 0);
   });
 });
+
+it("4054 never falls back to raw samples when capture is off or the scope lookup fails", async () => {
+  for (const mode of ["off", "closed", "malformed", "unavailable"]) {
+    const db = stubDb("ok");
+    const calls: string[] = [];
+    db.rpc = async (name: string) => {
+      calls.push(name);
+      if (mode === "unavailable") throw new Error("scope unavailable");
+      return { data: mode === "malformed" ? "unknown" : null, error: null };
+    };
+    const flags = { RANKING_EXPERIMENT_ENABLED: true, ranking_debug_incident_capture_enabled: mode !== "off" };
+    const ranked = await rankItems(ITEMS(), "discovery", viewer(), db, { ...FLAGS_ON, flags }, { emitPerCandidateAnalytics: false });
+    await settle();
+    assert.equal(ranked.length, 3);
+    assert.deepEqual(calls, mode === "off" ? [] : ["current_ranking_debug_scope"]);
+    assert.deepEqual(samples(db), []);
+  }
+});
