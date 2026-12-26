@@ -3,6 +3,7 @@
   "acknowledged": [
     {
       "census": "census-passport.md",
+      "review20261226PassportDates": "The owner's decision of 2026-12-26: the Passport withholds the dates of a trip until it begins, from everybody who is not on it. The overlap still matches two trips by city; without a common day that is known it now says that both plan a trip there, not that both will be there. Who sees which trip is unchanged. No verdict moves.",
       "review20261226TripShown": "The Plans screen asks before one tap makes a trip public, and says when Discover and search then show it with the names of its plans. What is written afterwards, the other three choices, the overlap and the Connect button are unchanged. No verdict moves.",
       "review20261223DiscoveryCentre": "Provider and ranking caches distinguish explicit centres rounded to two decimals and geocoded cities. Only the coarse centre goes to the provider and shared cache. The live rank fixture uses its own coordinates. Guest counts apply existing place moderation on each read. No ranking formula, tracking event, passport or layover rule changed. Hosted route results pending.",
       "review20261218Chip": "1c60bd725 uses a paired thumbnail only on exact definition URL equality and retries the full art before the placeholder. Stamp verification, display rules and detail art are unchanged.",
@@ -13,6 +14,7 @@
       "review20261017": "2026-10-17 integration acknowledgement for the Codex 2026-10-15/16 main-app correctness batch: names the 2 changed file(s) the freshness check reported. NO ROW MOVES and NO verdict was re-measured in this pass. Each change was built and independently reviewed (builder handbacks and independent reviews dated 2026-10-16/17); integration then repaired fixtures, ledgers and citations around them. Whether any of these changes moves a verdict in this census has NOT been re-audited here; that re-measurement is an open follow-up named in the PR.",
       "review20261222Integration": "Passport returns focus to the menu opener after dismissal and handles rejected report and block calls. The same services, account checks and profile data are used. Native traversal remains unverified.",
       "files": [
+        "travel-buddy-standalone/src/features/passport/usePassportPlans.ts",
         "artifacts/api-server/src/compass/CompassTools.ts",
         "artifacts/api-server/src/lib/discoveryPde.ts",
         "artifacts/api-server/src/lib/mapTravelers.ts",
@@ -157,6 +159,7 @@
       "review20261215pr832": "2026-12-15 PR #832: useContributions additionally returns verified RAB service reviews, scoped to the viewer and target and discarded on an account switch (generation guard). The P90 contributions fields are unchanged. NO ROW MOVES.",
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. P3, P11, P18\u201319, P68, P70, P77, P83, P87, P143\u2013150 and P168. Home, shared context, stamps and planning retain their entry points. Context is checked again before handoff, previews expire on scope changes and telemetry keeps its event vocabulary. Those restrictions cannot supply the missing source link for the People view. The dormant and live cases remain distinct.",
       "reviewedBlobs": {
+        "travel-buddy-standalone/src/features/passport/usePassportPlans.ts": "78f8fd4a67807151e059e5391ddf7e0bb6937e95",
         "travel-buddy-standalone/app/passport/shared-context.tsx": "ee6f437c069be48f8d2b712627d5670b8ef83c8e",
         "travel-buddy-standalone/src/components/passport/PassportHomePreviews.tsx": "bc87f40676eb2e79ccc2e820835008508c0fab8f",
         "travel-buddy-standalone/src/components/stamps/StampDetailModal.tsx": "1c81e0c3f1e1c48ec962716679f73dca0d120510",
@@ -4138,6 +4141,7 @@
       "review20261223Decisions": "Open-air places now require a current review if previously reviewed and are refused when unavailable. The old Telegraph GET only reads stored suggestions. Rehearsal changes await hosted coverage. No release verdict changes.",
       "review20261223CompassCredit": "The isolated proposal and its concurrency test cover only Compass outcomes and ranking preferences. Neither changes Trip Detail, trip membership, the itinerary or private bookmarks. The default-off outcome adapter can call the proposal when explicitly enabled. The new HTTP fixture checks both sides and retains the private bookmark. No numbered migration or trip behavior changed.",
       "census": "census-trips.md",
+      "review20261226PassportDates": "absenceDisclosure, its flag and its answers are unchanged. A second function applies it to the trips on a person's Passport and trip list, and leaves the dates to people who are on the trip. This carries the guard to more readers. No verdict moves.",
       "review20261226TripShown": "The trip page tells the plan privacy card whether the trip is shown in Discover, and the card then says that other travelers can find the names of plans. The scopes, the reads and the writes are unchanged. With the absence guard on, search also withholds the dates of a trip that has not begun, as the trip page does. No verdict moves.",
       "review20261223InvitationRestart": "The invitation API child and continuity HTTP suite use the same installed Trips and Requests handlers in separate test processes. Only disposable CI fixtures change. Production caller paths, response shapes and census verdicts are unchanged.",
       "review20261223CompassLocks": "The new disposable 4367 database suite exercises Compass circle membership and preference locks, reapply and rollback. It does not change trip membership, policy or application behavior.",
@@ -4237,6 +4241,7 @@
       "review20261222ReconfirmRollback": "Consolidated the proposed co-host rules in one trigger in a test fixture. The new meeting-move and recovery tests exercise expiry, repeated changes, concurrency, refusal of rollback over an amended function and reinstallation. These cover isolated tests only. Paired recovery and payment capture are separate.",
       "review20261222Crew": "Reviewed TR109, TR110, TR165 and TR383. The owner controls and tests cover saved visibility, refused stops, session replacement and removal of expired crew cards. They do not prove precise-location consent, trip-map pin expiry or trip closeout. Keep the historical grades and totals unchanged pending full remeasurement and native verification.",
       "files": [
+        "artifacts/api-server/src/lib/privacy/absenceDisclosure.ts",
         "artifacts/api-server/src/test/db/fixtures/compassOutcomeProposal.sql",
         "artifacts/api-server/src/test/db/tripInvitationApiProcess.ts",
         "artifacts/api-server/src/test/db/compassMemoryCommit.db.test.ts",
@@ -5377,6 +5382,7 @@
       "review20261218VenueSchedules": "docs/qualification/claude-venue-schedules-dec18.md. ReviewedVenueHours now also holds the one reader of the reviewed-hours view and the recheck before a replan fallback is accepted. A failed or invalid read makes a saved place UNCERTAIN where it could be EXECUTABLE, and every saved place is read. The eight compiler inputs, the opportunity accept route, the proposal rules and the kernel writer graded for TR224-TR253 are unchanged; the new database suite reads synthetic places and changes no Trips authority.",
       "review20261216Audience": "The local PostgREST fixture checks a Discovery trip_add ranking receipt on synthetic places. It never creates a trip, writes itinerary data, grants membership or invokes a booking. Trips authority, readiness and write paths are unchanged.",
       "reviewedBlobs": {
+        "artifacts/api-server/src/lib/privacy/absenceDisclosure.ts": "80ad9220f0e98092a328c3a1ae878efa3ef3b1c8",
         "artifacts/api-server/src/test/db/fixtures/compassOutcomeProposal.sql": "03f5368693995c269a3b8a93d3f77a6835e74cf3",
         "artifacts/api-server/src/test/db/tripInvitationApiProcess.ts": "d7de5adbc66ee4290d1a3cd916ec666e341d62e0",
         "artifacts/api-server/src/test/db/compassMemoryCommit.db.test.ts": "7c8f3a3748162fcc046b472ac80545f31613c8d4",
