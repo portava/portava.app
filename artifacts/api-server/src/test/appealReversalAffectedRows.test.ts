@@ -109,9 +109,10 @@ const CONTENT_CASES: Array<{
 }> = [
   {
     targetType: "post", table: "posts", ownerCol: "author_id",
-    row: { id: TARGET, deleted_at: "2026-01-01T00:00:00Z" },
+    row: { id: TARGET, status: "deleted", deleted_at: "2026-01-01T00:00:00Z" },
+    extra: { moderation_actions: [{ target_user_id: OWNER, action_type: "content_removed", created_at: "2026-01-01T00:00:00Z", metadata: { command: "REMOVE_REPORTED_CONTENT_V1", target_type: "post", target_id: TARGET } }] },
     restoredAction: "post_restored",
-    assertRestored: (r) => assert.equal(r.deleted_at, null),
+    assertRestored: (r) => assert.deepEqual([r.status, r.deleted_at], ["active", null]),
   },
   {
     targetType: "memory", table: "memories", ownerCol: "owner_id",

@@ -93,6 +93,7 @@ describe("the queue says what an appeal is about", () => {
   const cases: Array<[kind: string, table: string, row: Row, about: object]> = [
     ["review", "reviews", review(), ok({ text: "The boat was late.", rating: 2, status: "hidden", photos: 2 })],
     ["post", "posts", { author_id: ALICE, content: "Sunrise", deleted_at: "2026-12-20T00:00:00Z", media_count: 3 }, ok({ text: "Sunrise", status: "removed", photos: 3 })],
+    ["post", "posts", { author_id: ALICE, content: "Sunrise", status: "hidden", deleted_at: null, media_count: 3 }, ok({ text: "Sunrise", status: "hidden", photos: 3 })],
     ["memory", "memories", { owner_id: ALICE, title: "Hoi An", caption: "Lanterns", state: "removed" }, ok({ title: "Hoi An", text: "Lanterns", status: "removed", photos: null })],
     ["highlight", "highlights", { owner_id: ALICE, caption: "Surf", deleted_at: null, media_type: "image" }, ok({ text: "Surf", status: "visible", photos: 1 })],
     ["event", "events", { host_id: ALICE, title: "Beach walk", state: "cancelled" }, ok({ title: "Beach walk", status: "cancelled" })],

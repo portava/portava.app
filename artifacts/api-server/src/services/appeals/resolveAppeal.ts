@@ -218,26 +218,7 @@ async function reverseDecision( // resolveAppeal, at the foot, says when there w
   switch (target_type) {
     // ── Content restoration ─────────────────────────────────────────────────
 
-    case "post": {
-      const { data, error } = await sc
-        .from("posts") // a removal sets both, "hide" only the status: no reader shows a post that is not active
-        .update({ deleted_at: null, status: "active", updated_at: new Date().toISOString() })
-        .eq("id", target_id)
-        // author_id, not user_id: `posts` has no user_id column (see the
-        // canonical POST_COLUMNS list in routes/posts.ts). The old filter made
-        // every post-appeal restore fail with an undefined-column error, which
-        // this function then reported as a silent "noop" — the appeal resolved
-        // while the post stayed deleted. The sibling memory case already uses
-        // that table's own owner_id, so the per-table naming was known.
-        .eq("author_id", appellant_id)
-        .select("id");
-      if (error) return { ok: false, action: "noop", reason: `post restore failed: ${error.message}` };
-      // Zero matched rows resolves as `error: null`, so the ownership filter
-      // above fails SILENTLY: the post is someone else's, or gone. The old code
-      // read only `error` and answered "post_restored" either way.
-      if (affectedRows(data) === 0) return matchedNothing(appeal, "post restore");
-      return { ok: true, action: "post_restored" };
-    }
+    case "post": return restorePost(sc, appeal); // at the foot
 
     case "memory": {
       const { data, error } = await sc
@@ -720,7 +701,6 @@ export const NOTHING_TAKEN_BACK: Readonly<Partial<Record<string, string>>> = {
 const NOT_IN_FORCE: ReversalApplied = { ok: true, action: "decision_not_in_force" }, TRIP_NOT_CHANGED: ReversalApplied = { ok: true, action: "trip_not_changed" };
 /** The decisions that are taken back by an UPDATE. It matches a row that was never taken away as well, so the row is read first. */
 const IN_FORCE: Readonly<Partial<Record<string, { read: (sc: any, id: string, person: string) => any; when: (row: any) => boolean }>>> = {
-  post:              { read: (sc, id, person) => sc.from("posts").select("deleted_at, status").eq("id", id).eq("author_id", person), when: (r) => r.deleted_at != null || (r.status != null && r.status !== "active") },
   highlight:         { read: (sc, id, person) => sc.from("highlights").select("deleted_at").eq("id", id).eq("owner_id", person), when: (r) => r.deleted_at != null },
   memory:            { read: (sc, id, person) => sc.from("memories").select("state").eq("id", id).eq("owner_id", person), when: (r) => r.state !== "published" },
   review:            { read: (sc, id, person) => sc.from("reviews").select("state").eq("id", id).eq("reviewer_id", person), when: (r) => r.state !== "published" },
@@ -778,3 +758,44 @@ async function decidedAgainSince(sc: any, appeal: Appeal): Promise<ReversalResul
 }
 
 import { classifyEventRestoration, laterDecisionOn, readEventRecords, thatStands, type LaterDecision } from "./eventRestoration.js";
+
+// ── post: back only from what a moderator did ────────────────────────────────
+
+/**
+ * A post is away as `hidden` or `deleted`, and its author's own "Archive" and "Delete" write the same words. So the
+ * record of the decision is read: without one the author took it away, and no approval shows it to others again.
+ *   - hide-content writes the status alone, and one record with it.
+ *   - remove_reported_content (4004) writes `deleted_at` and its receipt in one moment. Another moment is the author's.
+ * The write asks for the post as it was read: one that its author deletes meanwhile stays deleted.
+ */
+async function restorePost(sc: any, appeal: Appeal): Promise<ReversalResult> {
+  const { appellant_id, target_id } = appeal;
+  // author_id, not user_id: `posts` has no user_id column (routes/posts.ts POST_COLUMNS).
+  const { data: post, error } = await sc.from("posts").select("status, deleted_at").eq("id", target_id).eq("author_id", appellant_id).maybeSingle();
+  if (error) return { ok: false, action: "noop", reason: `post restore failed: ${error.message}` };
+  if (!post) return matchedNothing(appeal, "post restore");
+  const deleted = post.deleted_at != null;
+  if (!deleted && post.status !== "hidden") return NOT_IN_FORCE;
+
+  const { data: actions, error: unread } = await sc.from("moderation_actions").select("metadata, created_at")
+    .eq("target_user_id", appellant_id).eq("action_type", "content_removed").order("created_at", { ascending: false }).limit(1000);
+  if (unread) return { ok: false, action: "noop", reason: `post restore failed: ${unread.message}` };
+  const records = ((actions ?? []) as any[]).filter((r) => r.metadata?.target_type === "post" && r.metadata?.target_id === target_id && r.metadata.target !== "post"); // `target`: the media review's record
+  const removal = records.find((r) => r.metadata.command === REMOVAL_COMMAND && Date.parse(r.created_at) === Date.parse(post.deleted_at));
+  const hidden = records.some((r) => r.metadata.command !== REMOVAL_COMMAND);
+  if (deleted ? !removal : !hidden) return NOT_IN_FORCE;
+
+  // Archived by its author before a moderator removed it: it goes back into the archive.
+  const status = removal?.metadata.previous_status === "hidden" && !hidden ? "hidden" : "active";
+  const asRead = sc.from("posts").update({ deleted_at: null, status, updated_at: new Date().toISOString() })
+    .eq("id", target_id).eq("author_id", appellant_id).eq("status", post.status);
+  const { data, error: unwritten } = await (deleted ? asRead.eq("deleted_at", post.deleted_at) : asRead.is("deleted_at", null)).select("id");
+  if (unwritten) return { ok: false, action: "noop", reason: `post restore failed: ${unwritten.message}` };
+  if (affectedRows(data) === 0) return matchedNothing(appeal, "post restore"); // a write that matched nothing is no error
+  await syncPostPlace(sc, target_id); // the place only this post had added comes back with it
+  return { ok: true, action: "post_restored" };
+}
+/** The audited removal of reported content (migration 4004). */
+const REMOVAL_COMMAND = "REMOVE_REPORTED_CONTENT_V1";
+
+import { syncPostPlace } from "../../lib/places/postPlace.js";
