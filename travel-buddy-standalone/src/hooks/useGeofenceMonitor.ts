@@ -31,12 +31,17 @@ const MOST_WATCHED_PLACES = 20;
 const POSTS_REFRESH_MS = 5 * 60_000;  // how often to refresh pending-posts list
 
 /**
- * Module-level set of post IDs already dispatched to the server.
- * Prevents duplicate calls from the foreground fallback path on re-renders.
+ * Module-level: the IDs of the posts whose exit has been reported, and whether
+ * the server has answered. The foreground fallback path leaves them out, so that
+ * it does not report them on every check or re-render.
+ *
+ * An answer counts until the next list of pending posts. A post that is refused
+ * because a moderator looks at it waits again once it is approved, and a list
+ * read after the refusal is what says so (refreshPosts).
  */
-const notifiedPosts = new Set<string>();
-/** Answers that stay the same however often it is asked. After any other failure the post still waits, so it is asked again. */
-const REFUSED_FOR_GOOD: readonly (string | undefined)[] = ['forbidden', 'not_found', 'invalid_payload'];
+const notifiedPosts = new Map<string, boolean>();
+/** Answers that stay the same until the post changes. After any other failure the post still waits, so it is asked again on the next check. */
+const REFUSED_AS_IT_IS: readonly (string | undefined)[] = ['forbidden', 'not_found', 'invalid_payload'];
 
 /** Haversine great-circle distance in metres. */
 function haversineMeters(
@@ -125,10 +130,12 @@ async function checkGeofencesForeground(posts: PendingPostRow[]): Promise<void> 
       post.locationLng  as number,
     );
     if (dist > (post.geofenceRadiusMeters as number)) {
-      notifiedPosts.add(post.id);
+      notifiedPosts.set(post.id, false);
       exitGeofence({ postId: post.id, lat: userLat, lng: userLng })
         .then((res) => {
-          if (!res.ok && !REFUSED_FOR_GOOD.includes(res.errorKind)) {
+          if (res.ok || REFUSED_AS_IT_IS.includes(res.errorKind)) {
+            notifiedPosts.set(post.id, true);
+          } else {
             notifiedPosts.delete(post.id); // retry on next tick
           }
         })
@@ -176,8 +183,10 @@ export function useGeofenceMonitor(): void {
       return;
     }
 
-    // Always (re-)register geofences when the post list changes so newly
-    // created posts are included in the OS-monitored regions.
+    // Always (re-)register geofences, also when the list is the same as before:
+    // newly created posts are included in the OS-monitored regions, and the OS
+    // reports at once a region that is already left when it is registered. That
+    // is how a post is reported again whose first report was refused or lost.
     const bgOk = await tryStartBackgroundGeofencing(posts.slice(0, MOST_WATCHED_PLACES)) && posts.length <= MOST_WATCHED_PLACES;
     usingBackgroundRef.current = bgOk;
 
@@ -191,8 +200,12 @@ export function useGeofenceMonitor(): void {
   }
 
   async function refreshPosts() {
+    // What was answered before this list is asked for is older than the list: a
+    // post that is on it waits (again). Later answers are newer than the list.
+    const answered = [...notifiedPosts.keys()].filter((id) => notifiedPosts.get(id));
     const res = await getPendingPosts().catch(() => null);
     if (!res?.ok || !res.data) return;
+    for (const id of answered) notifiedPosts.delete(id);
     await applyPosts(eligiblePosts(res.data));
   }
 
