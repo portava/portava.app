@@ -21,5 +21,7 @@ describe('whether the screen may go to the nearest pin by itself', () => {
     assert.equal(live.mayGoToPin('b', found), false);
     live.place();
     assert.equal(live.mayGoToPin('c', found), false);
+    assert.equal(live.mayGoToPin('c', 'default'), false, 'the search is closed');
+    assert.equal(live.mayGoToPin('c', 'passport'), true, 'another mode');
   });
 });

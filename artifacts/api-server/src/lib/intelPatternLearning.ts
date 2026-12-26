@@ -37,8 +37,8 @@ export type PatternKind = (typeof PATTERN_KINDS)[number];
  * CHECK re-verifies): "independent qualifying visits" (distinct actor×date) vs raw
  * report count.
  *
- * `minContributors` is the readers' k-anonymity floor for every kind (the proposed
- * intel_pattern_min_contributors.sql holds the table to it): below it nothing would be shown, and a stored row
+ * `minContributors` is the readers' k-anonymity floor for every kind (migration
+ * 4415 holds the table to it): below it nothing would be shown, and a stored row
  * outlives the accounts behind it.
  */
 const MIN_CONTRIBUTORS = PRIVACY_THRESHOLD_V1.minUniqueActors;

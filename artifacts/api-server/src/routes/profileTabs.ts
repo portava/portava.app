@@ -16,7 +16,7 @@
  */
 
 import { Router } from "express";
-import { sendError, optionalUserFromToken } from "../lib/http";
+import { sendError, optionalUserFromToken } from "../lib/http"; import { tripsWithoutDates } from "../lib/privacy/absenceDisclosure.js"; import { isFlagEnabled } from "../lib/featureFlags.js";
 import { getServiceClient } from "../lib/supabase";
 import { resolveMediaForPosts } from "../lib/postMediaResolve.js"; import { byPlace, cursorAfter, isAfterCursor, nextTabCursor, tabPage } from "../lib/profileTabPage.js";
 import { eventsStillOpenTo } from "../compass/CompassEventAccess.js"; import { nameVisibilitySet } from "../lib/publicIdentity"; import { fetchBlockedSet } from "../lib/blocks.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { profilePostTiers } from "../lib/profilePostTiers.js";
@@ -300,7 +300,7 @@ router.get("/users/:username/trips", async (req, res) => {
 
   let query = sc
     .from("trips")
-    .select("id, title, destination_city, destination_country, start_date, end_date, status, cover_url, visibility, created_at")
+    .select("id, title, destination_city, destination_country, start_date, end_date, status, cover_url, visibility, created_at, show_exact_dates")
     .eq("owner_id", target.id)
     .or("visibility.eq.public,visibility.is.null");
 
@@ -310,7 +310,7 @@ router.get("/users/:username/trips", async (req, res) => {
     query = query.lt("end_date", today);
   }
 
-  query = tabPage(query, cursor, { by: "start_date" }).limit(limit + 1);
+  const by = !guard.isOwner && await isFlagEnabled(sc, "trip_absence_guard_enabled") ? "created_at" : "start_date"; query = tabPage(query, cursor, { by }).limit(limit + 1); // the order, and the cursor, would tell a date that is withheld
 
   const { data, error } = await query;
   if (error) {
@@ -319,18 +319,18 @@ router.get("/users/:username/trips", async (req, res) => {
     return;
   }
 
-  const rows = data ?? [];
+  const rows = data ?? []; const undated = guard.isOwner ? new Set<string>() : await tripsWithoutDates(sc, viewerId, rows as any[]), dated = (r: any) => guard.isOwner || (r.show_exact_dates !== false && !undated.has(r.id));
   const items = rows.slice(0, limit).map((r: any) => ({
     id: r.id,
     title: r.title ?? null,
     destinationCity: r.destination_city ?? null,
     destinationCountry: r.destination_country ?? null,
-    startDate: r.start_date ?? null,
-    endDate: r.end_date ?? null,
+    startDate: dated(r) ? r.start_date ?? null : null,
+    endDate: dated(r) ? r.end_date ?? null : null,
     status: r.status ?? null,
     coverUrl: r.cover_url ?? null,
   }));
-  const nextCursor = nextTabCursor(rows, limit, { by: "start_date" });
+  const nextCursor = nextTabCursor(rows, limit, { by });
 
   res.status(200).json({ items, nextCursor });
 });

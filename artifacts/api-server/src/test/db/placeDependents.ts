@@ -51,8 +51,8 @@ export const KEEPS_A_PLACE: ReadonlyArray<[what: string, sql: (around: Around) =
   ["the author's own moment is there", (a) => moment(a, a.author, "place_id", lit(a.placeId))],
   ["the author's own moment is on a day there", (a) => `${day(a)}; ${moment(a, a.author, "place_day_id", theDay(a))}`],
   ["the author observed something there", (a) => observation(a, a.author)],
-  ["a pattern was drawn from what was observed there", (a) => `INSERT INTO public.intel_historical_patterns(subject_id, claim_family, pattern_kind, time_band, value_json, cohort_size, distinct_dates)
-   VALUES (${lit(a.placeId)}, 'crowd', 'typical_crowd_by_weekday_hour', 'evening', '{}'::jsonb, 8, 4)`],
+  ["a pattern was drawn from what was observed there", (a) => `INSERT INTO public.intel_historical_patterns(subject_id, claim_family, pattern_kind, time_band, value_json, cohort_size, distinct_dates, distinct_contributors)
+   VALUES (${lit(a.placeId)}, 'crowd', 'typical_crowd_by_weekday_hour', 'evening', '{}'::jsonb, 15, 4, 15)`],
 ];
 
 /**

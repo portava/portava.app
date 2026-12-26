@@ -413,9 +413,9 @@ describe("the number of new highlights on the inbox badge", () => {
     assert.deepEqual(await badge(), counts(2));
   });
 
-  it("an account that cannot be read is not counted, and the number says that it is not whole", async () => {
+  it("one broken account is left out alone; the number says that it is not whole only when the accounts cannot be read", async () => {
     ownerRow().user_account_states = null;
-    assert.deepEqual(await badge(), { newHighlights: 1, degraded: ["newHighlights"] });
+    assert.deepEqual(await badge(), counts(1), "the app keeps an old number while this one is incomplete, so one account must not hold it back");
     assert.equal(logged.filter((l) => l.includes("account") && l.includes("withheld")).length, 1, logged.join("\n"));
     ownersUnreadable = true;
     assert.deepEqual(await badge(), { newHighlights: 0, degraded: ["newHighlights"] });

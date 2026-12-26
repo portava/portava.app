@@ -21,7 +21,11 @@ On `claude/layover-trip-leg-20261224` (`c243ca600`) neither the trip's owner nor
 
 On a public trip that is shown in Discover, `GET /api/discovery/search` finds the crew's plans for any signed-in person, title included (`artifacts/api-server/src/lib/inputAssistance/searchCandidates.ts:970#async function searchPlans(`). That holds today for every plan somebody adds, and `discoverySearch.test.ts` expects it. A voted plan was missing there only because of the fault; with the proposal it is found like the others (test B2). It is never found on a private trip, or when it is private.
 
-**Decided by the owner on 2026-12-24:** strangers may still find them, unless the trip has opted out. Search is not changed. The opt-out is the trip setting `show_in_discovery`: only the trip's owner can change it, and while it is off a stranger finds none of the trip's plans, voted or added (test B2). It is off when a trip is created (`artifacts/api-server/src/migrations/0077_trips_expansion.sql:27#show_in_discovery`).
+**Decided by the owner on 2026-12-24:** strangers may still find them, unless the trip has opted out. Search is not changed. The opt-out is the trip setting `show_in_discovery`: only the trip's owner can change it, and while it is off a stranger finds none of the trip's plans, voted or added (test B2). Today it is off when a trip is created (`artifacts/api-server/src/migrations/0077_trips_expansion.sql:27#show_in_discovery`).
+
+**Also decided on 2026-12-24:** it is on until the owner turns it off. That is a second, independent change, `4424_trip_shown_in_discovery.sql` with its rollback and `tripShownInDiscovery.db.test.ts`: a new trip starts with the setting on. It has no effect while the trip is private, and the app creates every trip private; when its owner makes it public, the edit form shows the switch already on. The same setting also shows the trip itself in search. Pulse reads it for its ranking only and serves no trip. Reviewed on 2026-12-26: `docs/qualification/trip-shown-in-discovery-20261226.md`.
+
+Trips that exist keep what they have. The edit form writes the setting whenever anything else is saved, so a stored `false` does not tell whether the owner chose it. Switching those on would show trips to strangers without their owners having done anything, so the owner decided to leave them as they are.
 
 ## Who creates such proposals
 
