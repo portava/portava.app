@@ -3610,7 +3610,7 @@
         "artifacts/api-server/src/services/hiddenGems/gemWithdrawal.ts": "37753e6929aab7bee8ccc2124d28d81078ca3b19",
         "artifacts/api-server/src/services/media/MediaViewRequestService.ts": "f592f23e0afd223f35295824108bd0a0fcfad4a3",
         "travel-buddy-standalone/src/features/media/components/PerspectiveMosaic.tsx": "c78933af0ca3979b8b625dd89367113bb7a8d631",
-        "artifacts/api-server/src/lib/postReleaseEffects.ts": "970da19e85f5fdc8aec74915740a56e2682913bc",
+        "artifacts/api-server/src/lib/postReleaseEffects.ts": "d6ee3a3f6f595dac3ba747677c1ab9873eac996e",
         "artifacts/api-server/src/lib/media/generation/lease.ts": "5d1274130ca9764a54d920d19fec0201bf7fff5b",
         "travel-buddy-standalone/src/components/media/__tests__/GemsFeed.actions.component.test.tsx": "e595c1c6154e4a66a76a4b9a28816e2e7a8d475b",
         "travel-buddy-standalone/src/features/media/__tests__/MediaWorldScreen.openGem.component.test.tsx": "1a28a9d3cce43daa6c5cc8254b9154cec10144a6",
@@ -3804,7 +3804,7 @@
       "review20261225StoryMemoryOwnerAndFile": "lib/mediaAccess.ts: the file of a story is opened by the rule of the story's page, the file of a memory by the rule of the memory's page, without a photo its owner has hidden. Moderation, blocks, the attachment of a post, messages, covers and generated pictures are decided as before; a post that was taken down or deleted still closes its photo. routes/stories.ts also asks for the owner's account, and a person who only holds the record of an ended trip is no crew. ownedFilesWorld.ts models the joined read of a photo with its memory. highlightFileAudience.test.ts: one expectation follows, a story for the circle opens for the circle. No cited line moved and no verdict changes.",
       "review20261225PassportMemoryFile": "lib/mediaAccess.ts: the file of a memory in the passport opens for the people the passport shows that memory to, asked only when no other object opens it: the owner's active memories, their choice for all of them, the audience of each one, friends only for a private profile, nobody for a closed account. The photo of a private passport memory stays closed, as the sweep's proof says. Every other object is decided as before. No cited line moved and no verdict changes.",
       "review20261225MemoryVideoCovers": "app/destinations/[city].tsx: a memory whose file is a video shows the poster stored beside that video, with a play mark, or the marked grey tile without one; it handed the video file to an image before. The poster goes through the same signing as every other picture, so nobody sees more than before. The postcard list of this page, which the census names, is unchanged. No verdict moves.",
-      "review20261226PassportCopies": "postReleaseEffects.ts: when a post is published, the stamps for a number of towns and countries count only the copies of posts that are published too. The cited line did not move. Who may see a post, its photo or its place is unchanged; the copy in the passport is now shown to others only while its post is out for everybody (lib/postcardRelease.ts). No verdict and no total changes."
+      "review20261226PassportCopies": "postReleaseEffects.ts: when a post is published, the stamps for a number of towns and countries count only the copies of posts that are published too. A post that waited earns the stamps for posting (first post, tenth post, first postcard) when it is out, and not when it is made. The cited line did not move. Who may see a post, its photo or its place is unchanged; the copy in the passport is now shown to others only while its post is out for everybody (lib/postcardRelease.ts). No verdict and no total changes."
     },
     {
       "census": "census-sensing.md",
@@ -5863,7 +5863,7 @@
         "db/rollback/2026-12-25-4423-event-lists-lookup-rollback.sql": "87c4b1880bace1ac6cb0c0a1eff5f7de2dbe0331",
         "artifacts/api-server/src/migrations/4423_event_lists_lookup.sql": "7acdfe4ce8680aede3093e33bc49487cfc272357",
         "artifacts/api-server/src/lib/intelContracts.ts": "f7bb77241e3e7e3bc205eb7f0a5367ead5c223bc",
-        "artifacts/api-server/src/test/db/waitingPostPassport.db.test.ts": "8f13db8dfe3f9c22e91091b36f6cb25495bd0e86"
+        "artifacts/api-server/src/test/db/waitingPostPassport.db.test.ts": "86e170ae8dbe285bd45fd52a48ff382e6031e988"
       },
       "review20261216ChatSuggestions": "TR5 and shared-plan authority. Trip context still comes from the Trips projection. Add-to-plan rechecks the accepted role, actual trip and existing restrictions before the unchanged kernel and legacy writes. No new payment, command or trip writer. See docs/qualification/codex-completion-roadmap.md, Telegraph suggestion checks.",
       "review20261217Notifications": "The shared bulk trip reader excludes retained history from new digests when liveAudience is requested. Existing membership callers, role checks, ownership fallback, plan editing and trust rules are unchanged.",

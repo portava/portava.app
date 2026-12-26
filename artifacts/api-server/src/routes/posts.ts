@@ -573,9 +573,9 @@ export async function awardSocialPostStamps(
 ): Promise<string[]> {
   const [totalRes, photoRes] = await Promise.all([
     sc.from("posts").select("id", { count: "exact", head: true })
-      .eq("author_id", userId).eq("status", "active"),
+      .eq("author_id", userId).eq("status", "active").eq("post_status", "published"),
     sc.from("posts").select("id", { count: "exact", head: true })
-      .eq("author_id", userId).eq("status", "active")
+      .eq("author_id", userId).eq("status", "active").eq("post_status", "published")
       .gt("media_count", 0), // 2026-10-24: uploads live in post_media, so media_urls no longer says "has a photo"; media_count does (create path, /complete, 3924)
   ]);
 
@@ -837,8 +837,8 @@ router.post("/posts", async (req, res) => {
         if (sc) await awardVerifiedCity(sc, { userId: user.id, postId: (data as any).id, postcardId: postcard.id, city: locationCity, country: locationCountry ?? null }, req.log);
       }
 
-      // Fire-and-forget: award first_postcard stamp on a user's first passport postcard.
-      void (async () => {
+      // Fire-and-forget: award first_postcard stamp on a user's first passport postcard. One that waits: lib/postReleaseEffects.
+      if (delayedStatus === 'published') void (async () => {
         try {
           const sc = getServiceClient();
           if (!sc) return;
@@ -1031,8 +1031,8 @@ router.post("/posts", async (req, res) => {
 
   // Fire-and-forget: social post-count stamps.
   // first_post → 1st published post; storyteller → 10 posts; photographer → 25 posts with photos.
-  // Trigger logic lives in awardSocialPostStamps() so it can be unit-tested independently.
-  void (async () => {
+  // Trigger logic lives in awardSocialPostStamps(), which lib/postReleaseEffects asks for a post that waited: others see these stamps and when they were earned.
+  if (delayedStatus === 'published') void (async () => {
     try {
       const stampSc = getServiceClient();
       if (!stampSc) return;
@@ -2097,7 +2097,7 @@ router.patch("/posts/:postId/location-privacy", async (req, res) => {
   if (sc) {
     await logDelayedEvent(sc, postId, user.id, "privacy_changed", {
       metadata: { new_mode: newMode, new_status: patch.post_status },
-    }); if (patch.post_status === "published") await afterRelease(sc, postId, req.log);
+    }); if (patch.post_status === "published" && (updated as any)?.visibility !== "private") await afterRelease(sc, postId, req.log); // made private by hand, its author may still be there: no stamp names the town
     await invalidateCompassCache(sc, user.id, "post_privacy_change");
     if (
       patch.post_status === "published" &&
@@ -2163,7 +2163,7 @@ router.post("/posts/:postId/publish-now-without-location", async (req, res) => {
   if (sc) {
     await logDelayedEvent(sc, postId, user.id, "publish_without_location", {
       metadata: { published_at: now },
-    }); if ((existing as any).post_status !== "published") await afterRelease(sc, postId, req.log);
+    }); if ((existing as any).post_status !== "published" && (updated as any)?.visibility !== "private") await afterRelease(sc, postId, req.log);
     if (
       (updated as any)?.canonical_place_id &&
       isEligiblePlaceDayPost(updated)

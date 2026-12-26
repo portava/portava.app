@@ -347,6 +347,95 @@ describe("the copy of a post in the passport follows its post", { skip: PRESSED_
     } finally { await db.exec(`UPDATE public.stamp_definitions SET is_active = false WHERE slug = 'world_citizen'`); }
   });
 
+  /** Everything this person is told on every page of the passport. The moment of the answer is left out of it. */
+  async function told(who: Who): Promise<Record<string, string>> {
+    const pages: Record<string, string> = {};
+    for (const { name, path, signedIn } of PASSPORT) {
+      if (who === "nobody" && signedIn) continue;
+      _resetRateLimit();
+      const { text } = await ask({ stranger, follower, nobody: null }[who], "GET", path(NO_POST));
+      pages[name] = text.replace(/\d{4}-\d\d-\d\dT[\d:.]+(Z|\+00:00)/g, "a time");
+    }
+    return pages;
+  }
+  const NO_POST = randomUUID();
+  const earned = async () => (await db.query<{ slug: string }>(`SELECT d.slug FROM public.user_stamps s JOIN public.stamp_definitions d ON d.id = s.stamp_definition_id WHERE s.user_id = ${lit(author.id)} ORDER BY 1`)).map((row) => row.slug);
+  /** How often the author heard of a stamp for posting. */
+  const heard = async () => (await db.query(`SELECT id FROM public.notifications WHERE user_id = ${lit(author.id)} AND event_type = 'passport.stamp_earned'`)).length;
+
+  describe("the stamps for posting itself, which name no place but say when", () => {
+    // 0093 switched these on. The local database starts after it.
+    const POSTING = "('first_post','storyteller','photographer')";
+    before(() => db.exec(`UPDATE public.stamp_definitions SET is_active = true WHERE slug IN ${POSTING}`));
+    after(() => db.exec(`UPDATE public.stamp_definitions SET is_active = false WHERE slug IN ${POSTING}`));
+
+    it("a first post that waits changes nothing in what others are told; released, it earns them, once", async () => {
+      const people = ["nobody", "stranger", "follower"] as const;
+      const before = await Promise.all(people.map(told));
+      const id = await post(THERE);
+      assert.deepEqual(await Promise.all(people.map(told)), before);
+      assert.deepEqual([await earned(), await heard()], [[], 0]);
+      await release(id);
+      assert.deepEqual([await earned(), await heard()], [["first_post", "first_postcard"], 2]);
+      const text = (await ask(stranger, "GET", `/stamps/user/${author.id}`)).text;
+      assert.ok(text.includes('"first_post"') && text.includes('"first_postcard"'), "others see them now");
+      // A second one, and one that is out at once, earn nothing twice.
+      await release(await post());
+      await post({ locationPrivacyMode: "city_only" });
+      assert.deepEqual([await earned(), await heard()], [["first_post", "first_postcard"], 2]);
+    });
+
+    it("every way out gives them: by hand, and by another choice of place", async () => {
+      const id = await post();
+      await call("POST", `/posts/${id}/publish-now-without-location`, {}, 200);
+      assert.deepEqual(await earned(), ["first_post", "first_postcard"]);
+      await nothingPosted();
+      const held = await post();
+      await call("PATCH", `/posts/${held}/location-privacy`, { locationPrivacyMode: "city_only" }, 200);
+      assert.deepEqual(await earned(), ["first_post", "first_postcard"]);
+    });
+
+    it("a post that is out at once earns them at once, as before", async () => {
+      await post({ locationPrivacyMode: "city_only" });
+      assert.deepEqual([await earned(), await heard()], [["first_post", "first_postcard"], 2]);
+    });
+
+    it("nor do others learn of one that was cancelled, or made private while it waited", async () => {
+      const before = await told("stranger");
+      const cancelled = await post();
+      await call("POST", `/posts/${cancelled}/cancel-delayed-publish`, {}, 200);
+      const kept = await post();
+      await call("PATCH", `/posts/${kept}`, { visibility: "private" }, 200);
+      await release(kept);
+      // As the app does it: private, and then out of the waiting list. The author is still there, and their phone has proved it.
+      const now = await post(THERE);
+      await call("PATCH", `/posts/${now}`, { visibility: "private" }, 200);
+      await call("PATCH", `/posts/${now}/location-privacy`, { locationPrivacyMode: "hidden", publishAfterTime: null }, 200);
+      const byHand = await post({ ...THERE, visibility: "private" });
+      await call("POST", `/posts/${byHand}/publish-now-without-location`, {}, 200);
+      assert.deepEqual([await earned(), await heard()], [[], 0]);
+      assert.deepEqual(await told("stranger"), before, "nor the town");
+      for (const id of [kept, now, byHand]) await assertOwnListHas(id);
+    });
+
+    it("somebody who posted before there were stamps earns them with a waiting post when that is out", async () => {
+      await db.exec(`INSERT INTO public.posts(author_id, content, visibility, status, post_status) VALUES (${lit(author.id)}, 'earlier', 'public', 'active', 'published')`);
+      const id = await post();
+      assert.deepEqual(await earned(), []);
+      await release(id);
+      assert.deepEqual(await earned(), ["first_post", "first_postcard"]);
+    });
+
+    it("the tenth post counts when it is out", async () => {
+      await db.exec(`INSERT INTO public.posts(author_id, content, visibility, status, post_status) SELECT ${lit(author.id)}, 'earlier ' || n, 'public', 'active', 'published' FROM generate_series(1, 8) n`);
+      const waits = await post(), out = await post();
+      await release(out);
+      assert.ok(!(await earned()).includes("storyteller"), "nine are out, the tenth waits");
+      await release(waits);
+      assert.ok((await earned()).includes("storyteller"));
+    });
+  });
+
   // ── the database's own rule (4424) ─────────────────────────────────────────
 
   describe("read through the database, with the app's public key", () => {
