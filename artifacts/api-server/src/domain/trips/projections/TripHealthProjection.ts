@@ -22,7 +22,7 @@ import { computeTripStatus } from "../invariants/tripStatus.js";
 import { tripOperationalProjectionsGate, refusalForGate } from "../policies/tripOperationalProjections.js";
 import { liveEnvelope, type TripProjectionEnvelope } from "../contracts/TripProjectionEnvelope.js";
 import { buildTripFreedomProjection, type TripFreedomProjection } from "./TripFreedomProjection.js";
-import { betweenThem, callsForHelp, operationalState, type SafetySessionRow } from "./TripSafetyProjection.js"; import { readRecordHolders } from "../services/TripCrewSharingStanding.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
+import { betweenThem, callsForHelp, operationalState, type SafetySessionRow } from "./TripSafetyProjection.js"; import { readRecordHolders } from "../services/TripCrewSharingStanding.js"; import { arrivalsToldTo } from "../services/TripOpenMeetingPoints.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import { deriveTripHealth, surfacePriority, prioritySwitch, type PrioritySwitch, type DisruptionForHealth, type TripHealth, type RiskForHealth, type RegroupForHealth } from "../services/TripHealth.js";
 import { deriveOperationalPhase, localClock, planForPhaseOf, type PhaseDecision, type PhasePlanItem } from "../services/TripOperationalPhase.js"; import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS } from "../policies/privateAnchorAccess.js"; import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { knownMoments } from "../services/PlanItemTime.js";
 import { recordTripDecision, persistTripDecision, TRIP_ENGINE_VERSIONS } from "../services/TripDecisionLedger.js";
@@ -165,7 +165,7 @@ export async function buildTripHealthProjection(
       return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "The checkpoint participants could not be read" };
     }
     for (const c of ((cpRows ?? []) as any[])) {
-      const parts = ((partRows ?? []) as any[]).filter((p) => String(p.checkpoint_id) === String(c.id));
+      const parts = arrivalsToldTo(((partRows ?? []) as any[]).filter((p) => String(p.checkpoint_id) === String(c.id)), viewerId, recordOnly); if (!parts) continue; // as on the list of meeting points
       openRegroups.push({
         id: String(c.id), label: String(c.label ?? ""), purpose: (c.purpose ?? "regroup") as RegroupForHealth["purpose"],
         pendingIds: parts.filter((p) => p.arrival_state === "pending" || p.arrival_state === "en_route" || p.arrival_state === "late").map((p) => String(p.user_id)),

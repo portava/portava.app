@@ -24,7 +24,7 @@ import { randomUUID } from "node:crypto";
 
 import { executeTripCommand, type TripKernelResult } from "../commands/tripKernel.js";
 import { computeMeetingPoint } from "./TripReplanService.js";
-import type { MeetingOption } from "./TripMeetingPoint.js";
+import type { MeetingOption } from "./TripMeetingPoint.js"; import { arrivalsToldTo } from "./TripOpenMeetingPoints.js"; import { readRecordHolders } from "./TripCrewSharingStanding.js";
 
 export const CHECKPOINT_PURPOSES = ["regroup", "planned", "safety"] as const;
 export type CheckpointPurpose = (typeof CHECKPOINT_PURPOSES)[number];
@@ -65,8 +65,8 @@ export type ListCheckpointsResult =
 
 const PENDING = new Set<string>(["pending", "en_route", "late"]);
 
-/** Crew-scoped read; a subgroup checkpoint is listed for the whole crew (it is a place, not a position). */
-export async function listMeetingCheckpoints(sc: SupabaseClient, tripId: string, opts: { status?: "open" | "all" } = {}): Promise<ListCheckpointsResult> {
+/** Crew-scoped read; a subgroup checkpoint is listed for the whole crew (it is a place, not a position). An open one is for who is on the trip now (TripOpenMeetingPoints). */
+export async function listMeetingCheckpoints(sc: SupabaseClient, tripId: string, opts: { viewerId: string; status?: "open" | "all" }): Promise<ListCheckpointsResult> {
   let q = sc.from("trip_meeting_checkpoints")
     .select("id, trip_id, subgroup_id, created_by, label, lat, lng, place_id, meet_at, purpose, status, explanation, created_at, closed_at")
     .eq("trip_id", tripId);
@@ -74,7 +74,7 @@ export async function listMeetingCheckpoints(sc: SupabaseClient, tripId: string,
   const { data: rows, error } = await q;
   if (error) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: `trip_meeting_checkpoints could not be read: ${error.message}` };
   const list = (rows ?? []) as any[];
-  const byId = new Map<string, CheckpointParticipantView[]>();
+  const byId = new Map<string, CheckpointParticipantView[]>(); const recordOnly = list.length > 0 ? await readRecordHolders(sc, tripId) : new Set<string>(); if (!recordOnly) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", message: "who is on the trip now could not be read" };
   if (list.length > 0) {
     const { data: parts, error: pErr } = await sc.from("trip_meeting_checkpoint_participants")
       .select("checkpoint_id, user_id, arrival_state, arrived_at")
@@ -86,17 +86,17 @@ export async function listMeetingCheckpoints(sc: SupabaseClient, tripId: string,
       byId.set(String(p.checkpoint_id), arr);
     }
   }
-  const checkpoints = list.map((r) => {
-    const participants = (byId.get(String(r.id)) ?? []).sort((a, b) => a.userId.localeCompare(b.userId));
-    return {
+  const checkpoints = list.flatMap((r) => {
+    const all = byId.get(String(r.id)) ?? [], isOpen = (r.status ?? "open") === "open", told = isOpen ? arrivalsToldTo(all.map((p) => ({ ...p, user_id: p.userId, arrival_state: p.arrivalState })), opts.viewerId, recordOnly) : all; if (!told) return []; const participants = told.map(({ userId, arrivalState, arrivedAt }) => ({ userId, arrivalState, arrivedAt })).sort((a, b) => a.userId.localeCompare(b.userId));
+    return [{
       id: String(r.id), tripId: String(r.trip_id), subgroupId: r.subgroup_id ?? null, createdBy: r.created_by ?? null,
       label: String(r.label ?? ""), lat: Number(r.lat), lng: Number(r.lng), placeId: r.place_id ?? null, meetAt: r.meet_at ?? null,
       purpose: (r.purpose ?? "regroup") as CheckpointPurpose, status: (r.status ?? "open") as MeetingCheckpointView["status"],
-      explanation: r.explanation ?? null, createdAt: String(r.created_at ?? ""), closedAt: r.closed_at ?? null,
+      explanation: isOpen && recordOnly.has(opts.viewerId) ? null : r.explanation ?? null /* it names how far each of the others has to go */, createdAt: String(r.created_at ?? ""), closedAt: r.closed_at ?? null,
       participants,
       pendingCount: participants.filter((p) => PENDING.has(p.arrivalState)).length,
       arrivedCount: participants.filter((p) => p.arrivalState === "arrived").length,
-    } satisfies MeetingCheckpointView;
+    } satisfies MeetingCheckpointView];
   });
   checkpoints.sort((a, b) => (a.meetAt ?? "9999").localeCompare(b.meetAt ?? "9999") || a.createdAt.localeCompare(b.createdAt));
   return { ok: true, checkpoints };

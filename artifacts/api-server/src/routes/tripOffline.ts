@@ -164,13 +164,13 @@ async function readOpenMeetingPointsForBundle(sc: any, tripId: string, userId: s
   if (!(await tripOperationalProjectionsGate(sc)).enabled) return [];
   const { data: rows, error } = await sc.from("trip_meeting_checkpoints").select("id, label, lat, lng, meet_at, purpose").eq("trip_id", tripId).eq("status", "open");
   if (error) { log.warn({ err: error.message, tripId }, "offline bundle: trip_meeting_checkpoints unreadable — carrying none"); return []; }
-  const ids = ((rows ?? []) as any[]).map((r) => String(r.id));
+  const ids = ((rows ?? []) as any[]).map((r) => String(r.id)); const told = await openPointsToldTo(sc, tripId, userId, ids); if (!told) { log.warn({ tripId }, "offline bundle: who is on the trip now unreadable — carrying no meeting point"); return []; }
   const mine = new Map<string, string>();
   if (ids.length > 0) {
     const { data: parts } = await sc.from("trip_meeting_checkpoint_participants").select("checkpoint_id, arrival_state").in("checkpoint_id", ids).eq("user_id", userId);
     for (const p of ((parts ?? []) as any[])) mine.set(String(p.checkpoint_id), String(p.arrival_state));
   }
-  return ((rows ?? []) as any[]).map((r) => ({
+  return ((rows ?? []) as any[]).filter((r) => told.has(String(r.id))).map((r) => ({
     id: String(r.id), label: String(r.label ?? ""), lat: Number(r.lat), lng: Number(r.lng), meetAt: r.meet_at ?? null,
     purpose: (r.purpose ?? "regroup") as BundleMeetingPoint["purpose"], myArrivalState: mine.get(String(r.id)) ?? null,
   }));
@@ -317,4 +317,4 @@ async function applySetOperation(
 }
 
 export default router;
-import { mayListForCrew, storedCopyIds } from "../services/hiddenGems/gemPlanItems.js"; import { planItemRefusalOfCommand } from "../server/trips/planItemCommands.js"; import { asTripCorrelationId } from "../domain/trips/commands/tripKernel.js"; // census-trips hotfix 2026-10-24; at the foot so no cited line moves
+import { mayListForCrew, storedCopyIds } from "../services/hiddenGems/gemPlanItems.js"; import { openPointsToldTo } from "../domain/trips/services/TripOpenMeetingPoints.js"; import { planItemRefusalOfCommand } from "../server/trips/planItemCommands.js"; import { asTripCorrelationId } from "../domain/trips/commands/tripKernel.js"; // census-trips hotfix 2026-10-24; at the foot so no cited line moves

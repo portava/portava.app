@@ -42,7 +42,9 @@ import { buildTripHealthProjection } from "../domain/trips/projections/TripHealt
 import { loadImpactState } from "../domain/trips/services/TripImpactState.js";
 import { readTripLifecycleFacts } from "../routes/trips-expansion.js";
 import { mapSession } from "../services/safeReturn/SafeReturnService.js";
-import { notifyTripCrew } from "../services/safeReturn/SafeReturnNotificationService.js";
+import { notifyHost, notifyTripCrew, safeReturnAlertWithoutPlace } from "../services/safeReturn/SafeReturnNotificationService.js";
+import { openPointsToldTo } from "../domain/trips/services/TripOpenMeetingPoints.js";
+import { runTripCloseout } from "../domain/trips/services/TripCloseoutService.js";
 import { ownedFilesWorld, type OwnedFilesWorld } from "./helpers/ownedFilesWorld.js";
 
 type Row = Record<string, any>;
@@ -175,7 +177,7 @@ before(async () => {
   app.use(express.json());
   app.use((req: any, _res, next) => { req.log = { info() {}, debug() {}, warn() {}, error() {} }; next(); });
   // The trip routers stand first, as in routes/index.ts: they bring the guard that refuses a record's writes on the trip.
-  for (const name of ["routes/trips", "routes/trips-expansion", "server/trips/readRoutes/tripMapProjection", "server/trips/readRoutes/tripProjections", "routes/telegraphSharedContext", "routes/availability", "routes/geofence", "routes/tripCrewLocation", "routes/circle", "routes/calls", "routes/locateFriends"]) {
+  for (const name of ["routes/trips", "routes/trips-expansion", "server/trips/readRoutes/tripMapProjection", "server/trips/readRoutes/tripProjections", "routes/tripMeetingCheckpoints", "routes/tripOffline", "routes/telegraphSharedContext", "routes/availability", "routes/geofence", "routes/tripCrewLocation", "routes/circle", "routes/calls", "routes/locateFriends"]) {
     app.use("/api", (await import(`../${name}.js`)).default);
   }
   app.use(globalErrorHandler);
@@ -952,5 +954,175 @@ describe("a Safe Return on the trip", () => {
     assert.equal((await readTripLifecycleFacts(w.client, TRIP, PEOPLE.restored, new Date(), PEOPLE.organizer)).activeDisruptions, 0);
     out("needs help", "restored");
     assert.equal((await readTripLifecycleFacts(w.client, TRIP, PEOPLE.restored, new Date(), PEOPLE.organizer)).activeDisruptions, 1);
+  });
+});
+
+describe("the meeting points, the closing and the missed check-in of a trip", () => {
+  const other = (who: Person): Person => (who === "crew" ? "organizer" : "crew");
+  const POINT = id(440), SHARE = id(450), SUBGROUP = id(460), SESSION = id(470);
+  const SECRET = process.env.TRIP_OFFLINE_BUNDLE_SECRET;
+  before(() => { process.env.TRIP_OFFLINE_BUNDLE_SECRET = "a secret of at least thirty-two characters"; });
+  after(() => { if (SECRET === undefined) delete process.env.TRIP_OFFLINE_BUNDLE_SECRET; else process.env.TRIP_OFFLINE_BUNDLE_SECRET = SECRET; });
+  beforeEach(() => {
+    Object.assign(w.tables.trips![0]!, { status: "active", start_date: day(-1), end_date: day(2), version: 3 });
+    w.tables.feature_flags!.push({ flag: "trip_operational_projections_enabled", enabled: true });
+    w.tables.trip_crew_location_preferences = []; w.tables.location_preferences = []; w.tables.user_privacy_settings = [];
+    w.tables.trip_plan_items = []; w.tables.safe_return_events = []; w.tables.safe_return_contacts = []; w.tables.user_blocks = [];
+  });
+
+  /** One meeting point: who is expected there, and what each of them has said. */
+  const point = (arrivals: Partial<Record<Person, string>>, over: Row = {}) => {
+    w.tables.trip_meeting_checkpoints = [{
+      id: POINT, trip_id: TRIP, subgroup_id: null, created_by: PEOPLE.organizer, label: "The fountain", lat: 38.7, lng: -9.1, place_id: null, meet_at: inHours(0.5),
+      purpose: "regroup", status: "open", explanation: { unplaced: [{ userId: PEOPLE.crew, reason: "no shared position" }] }, created_at: inHours(-1), closed_at: null, ...over,
+    }];
+    w.tables.trip_meeting_checkpoint_participants = Object.entries(arrivals).map(([who, state]) => ({
+      checkpoint_id: POINT, user_id: PEOPLE[who as Person], arrival_state: state, arrived_at: state === "arrived" ? inHours(-0.1) : null, updated_at: inHours(-0.1),
+    }));
+  };
+  const points = (viewer: Person, query = "") => get(viewer, `/trips/${TRIP}/meeting-checkpoints${query}`);
+  const onMap = async (viewer: Person) => ((await get(viewer, `/trips/${TRIP}/map`)).body?.meetupPoints?.items ?? []).filter((p: Row) => p.id === POINT);
+  const inBundle = async (viewer: Person) => {
+    const r = await get(viewer, `/trips/${TRIP}/offline-bundle`);
+    assert.ok([200, 403, 503].includes(r.status), said(viewer, r));
+    return r.status === 200 ? (r.body.bundle.contents.meetingPoints as Row[]) : [];
+  };
+  const regroupIn = async (viewer: Person): Promise<Row | undefined> => {
+    const built = await buildTripHealthProjection(w.client, TRIP, PEOPLE[viewer]);
+    if (!built.ok) { assert.equal(built.reason, "TRIP_PROJECTION_UNAVAILABLE", built.message); return undefined; }
+    return built.projection.reasons.find((reason) => reason.code === "REGROUP_OPEN");
+  };
+
+  it("where the crew is about to meet, and who is on the way there, is told to who is on the trip now", async () => {
+    const without = (who: Person) => point({ [other(who)]: "en_route" });
+    await onlyForWhoIsOnTheTripNow("the list", async (who) => { without(who); const r = await points(who); if (r.status !== 200) return false; assert.deepEqual(names(r.body.checkpoints.flatMap((c: Row) => c.participants.map((p: Row) => p.userId))), r.body.checkpoints.length === 1 ? [other(who)] : [], who); return r.body.checkpoints.length === 1; });
+    await onlyForWhoIsOnTheTripNow("the trip's map", async (who) => { without(who); return (await onMap(who)).length === 1; });
+    await onlyForWhoIsOnTheTripNow("the bundle for reading without a connection", async (who) => { without(who); return (await inBundle(who)).length === 1; });
+    await onlyForWhoIsOnTheTripNow("the trip's health", async (who) => { if (who === "left") return false; without(who); return Boolean(await regroupIn(who)); });
+    without("crew");
+    w.readErrors.trip_members = DOWN;
+    assert.equal(await openPointsToldTo(w.client, TRIP, PEOPLE.crew, [POINT]), null, "not known who is on the trip: no point is told");
+  });
+
+  it("with only a record: the point where they are expected, with their own arrival and nothing of the others", async () => {
+    for (const who of ["restored", "organizer"] as const) {
+      onlyTheRecord(who);
+      point({ organizer: "late", crew: "en_route", restored: "late" });
+      const r = await points(who);
+      assert.equal(r.status, 200, said(who, r));
+      const [told] = r.body.checkpoints;
+      assert.deepEqual([names(told.participants.map((p: Row) => p.userId)), told.participants[0].arrivalState, told.pendingCount, told.arrivedCount], [[who], "late", 1, 0]);
+      assert.deepEqual([told.label, told.explanation], ["The fountain", null]);
+      assert.equal(JSON.stringify([r.body, await onMap(who), await inBundle(who)]).includes(PEOPLE.crew), false, "not a word of the others");
+      assert.deepEqual([(await onMap(who)).length, (await inBundle(who)).map((p) => p.myArrivalState)], [1, ["late"]]);
+      assert.deepEqual((await regroupIn(who))?.subjectIds, [PEOPLE[who]]);
+      const today = await get(who, `/trips/${TRIP}/today`);
+      assert.equal(today.status, 200, said(who, today));
+      assert.equal(JSON.stringify(today.body.health ?? today.body).includes(PEOPLE.crew), false, "nor in today");
+      w.readErrors.trip_meeting_checkpoint_participants = DOWN;
+      assert.equal(await openPointsToldTo(w.client, TRIP, PEOPLE[who], [POINT]), null, "not known whether they are expected");
+      delete w.readErrors.trip_meeting_checkpoint_participants;
+      fullPlace(who);
+    }
+  });
+
+  it("a point that was met stays in the record, with everybody who came", async () => {
+    point({ organizer: "arrived", crew: "arrived" }, { status: "met", closed_at: inHours(-0.1) });
+    const r = await points("restored", "?status=all");
+    assert.deepEqual(names(r.body.checkpoints[0].participants.map((p: Row) => p.userId)), ["crew", "organizer"]);
+    assert.ok(r.body.checkpoints[0].explanation);
+  });
+
+  it("the crew waits for nobody who has only a record, and hears of them once they say something", async () => {
+    for (const who of ["restored", "organizer"] as const) {
+      onlyTheRecord(who);
+      point({ crew: "arrived", [who]: "pending" });
+      let told = (await points("crew")).body.checkpoints[0];
+      assert.deepEqual([names(told.participants.map((p: Row) => p.userId)), told.pendingCount, told.arrivedCount], [["crew"], 0, 1], who);
+      assert.equal(await regroupIn("crew"), undefined, "nobody is waited for");
+      point({ crew: "arrived", [who]: "en_route" });
+      told = (await points("crew")).body.checkpoints[0];
+      assert.deepEqual([names(told.participants.map((p: Row) => p.userId)), told.pendingCount], [["crew", who].sort(), 1], who);
+      assert.ok((await regroupIn("crew"))!.subjectIds.includes(PEOPLE[who]));
+      fullPlace(who);
+    }
+    point({ crew: "arrived", restored: "pending" });
+    assert.equal((await points("crew")).body.checkpoints[0].pendingCount, 1, "control: with a full place they are waited for");
+  });
+
+  it("the closing of the trip says that somebody shares their location now to who is on the trip now, and ends it whoever closes", async () => {
+    const sharing = () => { w.tables.trip_crew_location_sessions = [{ id: SHARE, trip_id: TRIP, user_id: PEOPLE.crew, visibility_level: "nearby", status: "active", started_at: inHours(-0.5), stopped_at: null, created_at: inHours(-0.5), expires_at: inHours(1), allowed_member_ids: Object.values(PEOPLE), purpose: CREW_LIVE_SHARE_PURPOSE, subgroup_id: null }]; };
+    const step = (body: any) => (body?.steps ?? []).find((s: Row) => s.step === "stop_temporary_presence");
+    await onlyForWhoIsOnTheTripNow("the page", async (who) => { sharing(); const r = await get(who, `/trips/${TRIP}/closeout`); return step(r.body?.closeout ?? r.body)?.ids?.includes(SHARE) === true; });
+    const r = await get("restored", `/trips/${TRIP}/closeout`);
+    assert.equal(r.status, 200, "the rest of the page stays");
+    assert.equal(JSON.stringify(r.body).includes(SHARE), false);
+    const kept = step(r.body?.closeout ?? r.body);
+    assert.deepEqual([kept.status, /^not told/.test(kept.detail)], ["deferred", true], "it does not say that nobody shares");
+
+    w.readErrors.trip_members = DOWN;
+    const unread = await runTripCloseout(w.client, TRIP, { dryRun: true, viewerUserId: PEOPLE.crew });
+    assert.deepEqual([step(unread).status, unread.unread.includes("trip_members")], ["deferred", true]);
+    delete w.readErrors.trip_members;
+
+    onlyTheRecord("organizer");
+    await runTripCloseout(w.client, TRIP, { actorUserId: PEOPLE.organizer, viewerUserId: PEOPLE.organizer });
+    assert.equal(w.tables.trip_crew_location_sessions![0]!.status, "stopped", "ending a share is never withheld");
+  });
+
+  /** Somebody missed the time they gave. */
+  const missed = (who: Person, over: Row = {}) => {
+    w.tables.notifications = [];
+    w.tables.user_location_state = EVERYONE.map((p) => ({ user_id: PEOPLE[p], city: "Porto", country: "Portugal" }));
+    const row = {
+      id: SESSION, user_id: PEOPLE[who], trip_id: TRIP, plan_item_id: null, subgroup_id: null, status: "missed", escalation_level: 3, timer_start_at: inHours(-2), timer_end_at: inHours(-0.5),
+      notify_trip_crew_enabled: true, notify_host_enabled: true, trusted_circle_enabled: false, closed_at: null, updated_at: inHours(-0.1), created_at: inHours(-2), last_prompt_at: null, ...over,
+    };
+    w.tables.safe_return_sessions = [row];
+    return mapSession(row);
+  };
+  const alertOf = (who: Person): string | null => {
+    const got = rowsOf("notifications", who, { event_type: "safe_return.trusted_circle_alert" });
+    assert.ok(got.length <= 1, "told once");
+    return got[0] ? String(got[0].body) : null;
+  };
+
+  it("the alert of a missed check-in goes to the crew that is on the trip now, with the place", async () => {
+    const told = (over: Row) => async (who: Person) => {
+      await notifyTripCrew(w.client, missed(other(who), over));
+      const said = alertOf(who);
+      if (said !== null) assert.match(said, /Porto/);
+      return said !== null;
+    };
+    await onlyForWhoIsOnTheTripNow("the whole crew", told({}));
+    w.tables.trip_subgroups = [{ id: SUBGROUP, trip_id: TRIP, state: "active" }];
+    w.tables.trip_subgroup_members = EVERYONE.map((who) => ({ subgroup_id: SUBGROUP, user_id: PEOPLE[who], left_at: who === "left" ? inHours(-5) : null }));
+    await onlyForWhoIsOnTheTripNow("a smaller group of it", told({ subgroup_id: SUBGROUP }), { unread: false });
+
+    // Who has only a record cannot be read: the call for help still goes out, to everybody it would have reached, and names no place.
+    w.readErrors.trip_members = DOWN;
+    const outcome = await notifyTripCrew(w.client, missed("organizer", { subgroup_id: SUBGROUP }));
+    assert.equal(outcome.delivered, 2, JSON.stringify(outcome));
+    for (const who of ["crew", "restored"] as const) { assert.match(alertOf(who)!, /an unknown area/); assert.doesNotMatch(alertOf(who)!, /Porto/); }
+  });
+
+  it("a host with only a record is still told that somebody did not check in, and not where they were last", async () => {
+    const host = async () => { const outcome = await notifyHost(w.client, missed("crew")); assert.equal(outcome.delivered, 1, JSON.stringify(outcome)); return alertOf("organizer")!; };
+    assert.match(await host(), /Porto/);
+    onlyTheRecord("organizer");
+    const said = await host();
+    assert.match(said, /an unknown area/); assert.doesNotMatch(said, /Porto/);
+  });
+
+  it("an alert that is sent again later follows the same rule, and a contact the traveller chose keeps theirs", async () => {
+    const keepsPlace = async (who: Person) => (await safeReturnAlertWithoutPlace(w.client, SESSION, PEOPLE[who])) === null;
+    missed("crew");
+    assert.deepEqual([await keepsPlace("organizer"), await keepsPlace("restored")], [true, false]);
+    onlyTheRecord("organizer"); fullPlace();
+    assert.deepEqual([await keepsPlace("organizer"), await keepsPlace("restored")], [false, true]);
+    onlyTheRecord();
+    missed("crew", { trusted_circle_enabled: true });
+    w.tables.safe_return_contacts = [{ id: id(480), session_id: SESSION, contact_user_id: PEOPLE.restored, contact_method: "in_app" }];
+    assert.equal(await keepsPlace("restored"), true, "the traveller named them, so it is not the trip that tells them");
   });
 });

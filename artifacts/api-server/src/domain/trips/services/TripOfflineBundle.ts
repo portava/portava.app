@@ -240,7 +240,7 @@ export function buildOfflineBundle(input: BundleInputs, now: number, ttlMs: numb
         : (input.routeReading ?? "not read"),
       meetingPoints: (input.meetingPoints ?? []).length > 0
         ? "carried: the open meeting checkpoints (2794); §14.3 candidates not yet agreed are computed on demand and are not"
-        : "no open meeting checkpoint (2794); §14.3 computes candidates on demand and none is stored until the crew agrees one",
+        : "no open meeting checkpoint that you are told of (2794); §14.3 computes candidates on demand and none is stored until the crew agrees one",
       mapTiles: "a client permission the server does not hold", ...(input.plansUnread ? { plans: "what was shared with you could not all be checked, so a plan may be missing or be shown only as \"Private plan\"" } : {}),
       ...(input.bookingsNotShown === "unchecked" ? { reservations: "the bookings of the others could not be checked, so an address may be missing" } : input.bookingsNotShown ? { moreReservations: "There are more bookings on this trip that are not shown to you." } : {}),
     },

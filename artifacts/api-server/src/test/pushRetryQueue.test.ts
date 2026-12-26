@@ -6469,7 +6469,7 @@ describe("PushRetryQueue — safety retries through mixed failures", () => {
 // ── Review of 77eb62e79: the place on a Safe Return retry follows the first dispatch's rule ──
 describe("safeReturnAlertWithoutPlace — who may still be sent the place", () => {
   const T = "aaaaaaaa-1111-4111-8111-111111111111", R = "bbbbbbbb-2222-4222-8222-222222222222", TRIP = "cccccccc-3333-4333-8333-333333333333", OWNER = "dddddddd-4444-4444-8444-444444444444";
-  interface World { contact?: boolean; contactMethod?: string; circleOff?: boolean; trip?: boolean; travellerOnTrip?: boolean; recipientOnTrip?: boolean; blocked?: boolean; fail?: string; subgroup?: boolean; inSubgroup?: boolean; foreignGroup?: boolean; host?: boolean; noPlan?: boolean; item?: Record<string, unknown> }
+  interface World { onlyRecord?: boolean; contact?: boolean; contactMethod?: string; circleOff?: boolean; trip?: boolean; travellerOnTrip?: boolean; recipientOnTrip?: boolean; blocked?: boolean; fail?: string; subgroup?: boolean; inSubgroup?: boolean; foreignGroup?: boolean; host?: boolean; noPlan?: boolean; item?: Record<string, unknown> }
   /** Answers the reads the function makes, table by table. `fail` makes one table answer an error. */
   function world(w: World) {
     const from = (table: string) => {
@@ -6483,7 +6483,7 @@ describe("safeReturnAlertWithoutPlace — who may still be sent the place", () =
         if (table === "trip_subgroup_members") return { data: w.inSubgroup ? [{ user_id: R }] : [], error: null };
         if (table === "trips") return { data: { owner_id: w.host ? R : OWNER }, error: null };
         if (table === "trip_members") {
-          const on = eq.user_id === T ? w.travellerOnTrip : w.recipientOnTrip;
+          if (!("user_id" in eq)) return { data: [{ user_id: T, permissions: {} }, { user_id: R, permissions: w.onlyRecord ? { access: "retained_record_only" } : {} }], error: null }; const on = eq.user_id === T ? w.travellerOnTrip : w.recipientOnTrip;
           return { data: { role: "member", status: on ? "accepted" : "left" }, error: null };
         }
         if (table === "profiles") return { data: { name: "Tess", display_name: "Tess", handle: "tess" }, error: null };
@@ -6519,7 +6519,7 @@ describe("safeReturnAlertWithoutPlace — who may still be sent the place", () =
     const onTrip = { trip: true, travellerOnTrip: true, recipientOnTrip: true };
     assert.equal(await place(onTrip), "kept");
     assert.equal(await place({ ...onTrip, travellerOnTrip: false }), "hidden", "the traveller left after the first dispatch");
-    assert.equal(await place({ ...onTrip, recipientOnTrip: false }), "hidden", "the crew member left after the first dispatch");
+    assert.equal(await place({ ...onTrip, recipientOnTrip: false }), "hidden", "the crew member left after the first dispatch"); assert.equal(await place({ ...onTrip, onlyRecord: true }), "hidden", "the crew member has only the record of the trip now"); assert.equal(await place({ ...onTrip, onlyRecord: true, host: true }), "hidden", "the host too");
     assert.equal(await place({ ...onTrip, blocked: true }), "hidden");
     assert.equal(await place({ trip: false }), "hidden", "neither a contact nor a trip: no rule lets the place through");
   });

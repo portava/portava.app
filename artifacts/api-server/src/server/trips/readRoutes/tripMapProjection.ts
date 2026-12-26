@@ -57,7 +57,7 @@ import {
   ok, unread, assertNoPrivateLeak, layerCensus, coordsOf,
   type Layer, type MapPoint, type TripMapProjection,
 } from "../../../domain/trips/projections/TripMapProjection.js";
-import { readCrewPresenceLayer } from "../../../domain/trips/projections/TripMapCrewPresence.js"; import { isOnlyTheRecord } from "../../../domain/trips/services/TripCrewSharingStanding.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
+import { readCrewPresenceLayer } from "../../../domain/trips/projections/TripMapCrewPresence.js"; import { isOnlyTheRecord } from "../../../domain/trips/services/TripCrewSharingStanding.js"; import { openPointsToldTo } from "../../../domain/trips/services/TripOpenMeetingPoints.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import { liveEnvelope, type TripProjectionEnvelope } from "../../../domain/trips/contracts/TripProjectionEnvelope.js";
 import { buildTripOpportunityProjection } from "../../../domain/trips/projections/TripOpportunityProjection.js"; import { readCrewPlaces } from "../../../services/hiddenGems/gemPlanItems.js";
 import { describeOperationalGate, tripOperationalProjectionsGate } from "../../../domain/trips/policies/tripOperationalProjections.js"; import { visiblePrivateAnchorLayer, withheldPlanItemStopIds, planItemAccessFor } from "../privateAnchorShares.js";
@@ -244,14 +244,14 @@ export async function serveMapProjection(req: Request<{ tripId: string }>, res: 
       log.warn({ err: cpErr.message, tripId }, "map projection: meeting checkpoints unread");
       meetupPoints = unread("trip_meeting_checkpoints could not be read");
     } else {
-      const points: MapPoint[] = [];
-      for (const r of ((cps ?? []) as any[])) {
+      const points: MapPoint[] = []; const told = await openPointsToldTo(sc, tripId, user.id, ((cps ?? []) as any[]).map((r) => String(r.id)));
+      for (const r of ((cps ?? []) as any[]).filter((row) => told?.has(String(row.id)))) {
         const c = coordsOf(r.lat, r.lng);
         if (!c) continue;
         points.push({ id: String(r.id), kind: "meeting_checkpoint", lat: c.lat, lng: c.lng, label: r.label ?? null,
           meta: { purpose: r.purpose, meetAt: r.meet_at ?? null, subgroupId: r.subgroup_id ?? null, status: r.status } });
       }
-      meetupPoints = ok([...meetupPoints.items, ...points]);
+      meetupPoints = told ? ok([...meetupPoints.items, ...points]) : unread("who is on the trip now could not be read");
     }
   }
 

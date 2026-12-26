@@ -306,7 +306,7 @@ describe("a trip without its organizer", () => {
   it("a meeting point without the person who made it names nobody", async () => {
     const point = (created_by: string | null) => ({ trip_meeting_checkpoints: [{ id: THING, trip_id: TRIP, created_by, label: "Fountain", lat: 1, lng: 2, status: "open", created_at: JOINED }] });
     for (const who of [null, DAN]) {
-      const r = await listMeetingCheckpoints(strict(trips(CAM, point(who))), TRIP);
+      const r = await listMeetingCheckpoints(strict(trips(CAM, point(who))), TRIP, { viewerId: BEN });
       assert.deepEqual(r.ok && r.checkpoints.map((c) => [c.label, c.createdBy]), [["Fountain", who]]);
     }
   });
