@@ -446,7 +446,6 @@ export const trips: Translation<typeof en> = {
   letPeopleAskJoin: 'Cho phép mọi người xin tham gia',
   travelersWhoFindTripCanSendJoin: 'Du khách tìm thấy chuyến đi này có thể gửi yêu cầu tham gia. Bạn phê duyệt hoặc từ chối từng yêu cầu.',
   showTripDiscovery: 'Hiện chuyến đi này trong Khám phá',
-  letsOtherTravelersComeAcrossTripWhen: 'Giúp du khách khác bắt gặp chuyến đi này khi họ duyệt và tìm kiếm.',
   saveChanges: 'Lưu thay đổi',
   tripDates2: 'Ngày của chuyến đi',
   yourTrip: 'Chuyến đi của bạn',
@@ -535,4 +534,8 @@ export const trips: Translation<typeof en> = {
   invitationNotDeclined: 'Chưa thể từ chối lời mời',
   recapNotLoaded: 'Không thể tải bản tổng kết của chuyến đi này.',
   someoneInvitedYou: 'Có người đã mời bạn',
+  letsOthersComeAcrossTripAndPlans: 'Giúp du khách khác bắt gặp chuyến đi này, cùng tên các kế hoạch trong đó, khi họ duyệt và tìm kiếm.',
+  anyoneCanOpenTrip: 'Ai cũng có thể mở chuyến đi này.',
+  anyoneCanOpenTripFound: 'Ai cũng có thể mở chuyến đi này. Du khách khác có thể tìm thấy chuyến đi và tên các kế hoạch trong đó ở Khám phá và khi tìm kiếm.',
+  anyoneCanOpenTripNotFound: 'Ai cũng có thể mở chuyến đi này. Khám phá và tìm kiếm không hiện chuyến đi này.',
 };

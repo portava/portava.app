@@ -81,8 +81,8 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
   const [placeOpen, setPlaceOpen] = useState(false);
   // Whether non-members can see the cover image (only meaningful for private/buddies trips).
   const [showHeaderPublicly, setShowHeaderPublicly] = useState(false);
-  // Owner-only: nothing in the app could switch these on, so both kept their
-  // `false` defaults and every "Request to join" was refused by the server.
+  // Owner-only: nothing in the app could switch the first one on, so every
+  // "Request to join" was refused. The second is on when a trip is created.
   const [isOwner, setIsOwner] = useState(false);
   const [allowJoinRequests, setAllowJoinRequests] = useState(false);
   const [showInDiscovery, setShowInDiscovery] = useState(false);
@@ -505,7 +505,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
                 </Text>
               </Pressable>
             ))}
-          </View>
+          </View>{visibility === 'public' && <Text style={styles.toggleSub}>{whoFindsIt(isOwner, showInDiscovery)}</Text>}
         </View>
 
         {/* Cover image privacy — only relevant for non-public trips */}
@@ -551,7 +551,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.toggleLabel}>{trText('trips.showTripDiscovery')}</Text>
                   <Text style={styles.toggleSub}>
-                    {trText('trips.letsOtherTravelersComeAcrossTripWhen')}
+                    {trText('trips.letsOthersComeAcrossTripAndPlans')}
                   </Text>
                 </View>
                 <Switch
@@ -670,3 +670,11 @@ const styles = StyleSheet.create({
   },
   saveBtnText: { ...t.body, fontWeight: '700', color: color.onInk },
 });
+
+/** Said beside the choice "Public", before anything is saved. The second and third are the owner's switch as it stands. */
+function whoFindsIt(isOwner: boolean, showInDiscovery: boolean): string {
+  if (!isOwner) return trText('trips.anyoneCanOpenTrip');
+  return showInDiscovery
+    ? trText('trips.anyoneCanOpenTripFound')
+    : trText('trips.anyoneCanOpenTripNotFound');
+}

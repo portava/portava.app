@@ -446,7 +446,6 @@ export const trips: Translation<typeof en> = {
   letPeopleAskJoin: '참여 요청 허용',
   travelersWhoFindTripCanSendJoin: '이 여행을 발견한 여행자가 참여 요청을 보낼 수 있어요. 요청마다 직접 승인하거나 거절해요.',
   showTripDiscovery: '둘러보기에 이 여행 표시',
-  letsOtherTravelersComeAcrossTripWhen: '다른 여행자가 둘러보거나 검색할 때 이 여행을 발견할 수 있어요.',
   saveChanges: '변경 사항 저장',
   tripDates2: '여행 날짜',
   yourTrip: '내 여행',
@@ -535,4 +534,8 @@ export const trips: Translation<typeof en> = {
   invitationNotDeclined: '초대를 거절하지 못했어요',
   recapNotLoaded: '이 여행의 돌아보기를 불러오지 못했어요.',
   someoneInvitedYou: '누군가 초대했어요',
+  letsOthersComeAcrossTripAndPlans: '다른 여행자가 둘러보거나 검색할 때 이 여행과 여행에 담긴 계획의 이름을 발견할 수 있어요.',
+  anyoneCanOpenTrip: '누구나 이 여행을 열어 볼 수 있어요.',
+  anyoneCanOpenTripFound: '누구나 이 여행을 열어 볼 수 있어요. 다른 여행자가 둘러보기와 검색에서 이 여행과 여행에 담긴 계획의 이름을 찾을 수 있어요.',
+  anyoneCanOpenTripNotFound: '누구나 이 여행을 열어 볼 수 있어요. 둘러보기와 검색에는 표시되지 않아요.',
 };

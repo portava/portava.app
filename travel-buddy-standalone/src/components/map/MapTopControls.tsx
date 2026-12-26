@@ -22,13 +22,14 @@
  * calls for "large mobile touch targets", so that floor is the one number here
  * that must not shrink.
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Navigation, SlidersHorizontal } from 'lucide-react-native'; import { ArrowLeft } from '../icons/directional.tsx';
 import { radius, space, avatar, icon, type as t } from '../../theme/tokens.ts';
 import { mapChrome } from '../../theme/mapChrome.ts'; import type { CameraRef } from '@maplibre/maplibre-react-native';
 import { useOptionalMapStore } from '../../stores/mapStore.tsx';
+import { useLocationContext } from '../../context/LocationContext.tsx';
 import { useMapLiveSource } from '../../features/map/live/useMapLiveSource.ts'; import { tr } from '../../i18n/index.ts';
 
 export interface MapTopControlsProps {
@@ -74,29 +75,37 @@ export function MapTopControls({
   const hasFallback = fallbackLat != null && fallbackLng != null;
 
   const live = useOptionalMapStore()?.live ?? null;
-  // The screen hands in a user position only for a precise fix of this device that it may use.
-  useMapLiveSource(live, hasUser);
+  // The screen hands in a user position only for a precise fix of this device that it may use. After a
+  // relaunch it has none: the app takes a position only when somebody asks for one. Recenter asks, for this
+  // map alone and where the phone already allows it: nothing is saved, and the city, the search and the
+  // saved position of the app stay as they are, also when no position comes. A city chosen by hand stays
+  // the place that Recenter goes to.
+  const { locationState } = useLocationContext();
+  const mayAsk = locationState.permissionStatus === 'granted' && locationState.source !== 'manual_city';
+  const [asked, setAsked] = useState(false);
+  useMapLiveSource(live, hasUser || (asked && mayAsk));
 
   const handleRecenter = () => {
     // §30 RECENTER first, so the machine records FOLLOW_USER even if there is
     // no camera ref to move (a not-yet-mounted Camera): the intent is real
     // regardless of whether this frame can act on it.
     onRecenter?.();
-    if (!cameraRef?.current) return;
-    const now = hasUser ? live?.get().fix : null;
-    const lat = now ? now.lat : hasUser ? (userLat as number) : (fallbackLat as number);
-    const lng = now ? now.lng : hasUser ? (userLng as number) : (fallbackLng as number);
-    if (lat == null || lng == null) return;
+    const now = live?.get().fix ?? (hasUser ? { lat: userLat as number, lng: userLng as number } : null);
+    const waits = !now && mayAsk;
+    if (waits) setAsked(true);
+    const lat = now ? now.lat : fallbackLat;
+    const lng = now ? now.lng : fallbackLng;
     // Guard: easeTo is the v11 replacement for setCamera; check existence so
     // a future API change fails soft (no crash) rather than throwing a TypeError.
-    if (typeof cameraRef.current.easeTo === 'function') {
+    if (lat != null && lng != null && typeof cameraRef?.current?.easeTo === 'function') {
       cameraRef.current.easeTo({
         center: [lng, lat],
-        zoom: hasUser ? 14 : 11,
+        zoom: now ? 14 : 11,
         duration: 600,
       });
-      if (hasUser) live?.follow(600); // after the move, which ends any following
     }
+    if (now) live?.follow(600); // after the move, which ends any following
+    else if (waits) live?.follow(600, 14); // the first position brings the map to the person
   };
 
   return (

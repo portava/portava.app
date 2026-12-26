@@ -774,4 +774,5 @@ export const tripPayments: Translation<typeof en> = {
   addDatesToSeeEstimate: 'Adicione datas a esta viagem para ver uma estimativa do custo.',
   checkDatesLastBeforeFirst: 'Confira as datas desta viagem. O último dia é anterior ao primeiro.',
   aTravelerInList: 'um viajante',
+  tripShownPlanNamesFound: 'Esta viagem aparece em Descobrir. Outros viajantes podem encontrar na busca os nomes dos planos marcados como “{crew}” ou “{everyone}”.',
 };

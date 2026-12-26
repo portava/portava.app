@@ -29,7 +29,6 @@ export const passport = {
   contributionsUnavailable: 'Contributions unavailable',
   signSeeJourneys: 'Sign in to see your journeys',
   couldNotLoadJourneys: 'Could not load your journeys',
-  youllBothBeIn: "You'll both be in {destinationCity}",
   notSignedIn: 'Not signed in',
   failedToLoadPlans: 'Failed to load plans',
   couldNotUpdateVisibility: 'Could not update visibility',
@@ -573,4 +572,8 @@ export const passport = {
   postsWaitForYou: { one: '{count} post is waiting for you: release now or cancel', other: '{count} posts are waiting for you: release now or cancel' },
   bumpLetScan: 'Now let the person you just met scan this code with their camera.',
   suggestionNotDismissed: 'The suggestion was not dismissed. Please try again.',
+  makeTripPublicQuestion: 'Make "{title}" public?',
+  anyoneCanOpenPublicTrip: 'Anyone can open it. Other travelers can also find it, and the names of its plans, in Discover and search, if "{option}" is on in {page}. It is on for new trips.',
+  makePublic: 'Make public',
+  youBothHaveTripTo: 'You both have a trip to {destinationCity}',
 } as const;

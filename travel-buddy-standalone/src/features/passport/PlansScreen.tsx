@@ -40,7 +40,7 @@ import {
   type TripOverlap,
   type UsePassportPlansResult,
 } from './usePassportPlans.ts';
-import { trackMakePlanStarted } from './passportTelemetry.ts'; import { placeWithCountry, tr } from '../../i18n/index.ts';
+import { trackMakePlanStarted } from './passportTelemetry.ts'; import { showAlert } from '../../lib/showAlert.ts'; import { placeWithCountry, tr } from '../../i18n/index.ts';
 
 const VIS_OPTIONS: { value: TripVisibility; label: string; Icon: typeof Lock }[] = [
   { value: 'private', label: tr('common.private'), Icon: Lock },
@@ -308,7 +308,7 @@ export default function PlansScreen({ targetUserId, viewerUserId, onConnect, sta
                   key={p.tripId}
                   plan={p}
                   editable={vm.isSelf}
-                  onChangeVisibility={vm.isSelf ? (v) => vm.updatePlanVisibility(p.tripId, v) : undefined}
+                  onChangeVisibility={vm.isSelf ? (v) => askThenChange(p, v, () => { void vm.updatePlanVisibility(p.tripId, v); }) : undefined}
                 />
               ))}
             </View>
@@ -440,3 +440,16 @@ const s = StyleSheet.create({
   },
   retryText: { ...t.bodyStrong, color: color.signal, fontSize: 14 },
 });
+
+/**
+ * One tap here opens the trip to everybody, and a new trip is shown in Discover from the start. The switch for that is in
+ * Edit trip, so the owner is told before anything is published. Showing a trip to fewer people is not asked about.
+ */
+function askThenChange(plan: PlanProjection, v: TripVisibility, change: () => void) {
+  if (v !== 'public') { change(); return; }
+  showAlert(
+    tr('passport.makeTripPublicQuestion', { title: plan.title }),
+    tr('passport.anyoneCanOpenPublicTrip', { option: tr('trips.showTripDiscovery'), page: tr('trips.editTrip2') }),
+    [{ text: tr('common.cancel'), style: 'cancel' }, { text: tr('passport.makePublic'), onPress: change }],
+  );
+}

@@ -130,7 +130,7 @@ describe('Safe Return check-in in the session', () => {
     const screen = await mountSession();
     stored({ safeReturnCheckIn: true }); // it had arrived
     await turn(screen, true);
-    expect(alerts()).toEqual([expect.stringMatching(/^No reply yet: .*may or may not have been saved/)]);
+    expect(alerts()).toEqual([expect.stringMatching(/^No reply yet: Rumazi did not answer, .*may or may not have been saved/)]);
     await waitFor(() => expect(theSwitch(screen).props.value).toBe(true));
   });
 
@@ -140,7 +140,7 @@ describe('Safe Return check-in in the session', () => {
     const screen = await mountSession();
     stored({ safeReturnCheckIn: now });
     await turn(screen, true);
-    expect(alerts()).toEqual([expect.stringMatching(/^The change may not be saved: /)]);
+    expect(alerts()).toEqual([expect.stringMatching(/^The change may not be saved: Something went wrong at Rumazi\./)]);
     expect(theSwitch(screen).props.value).toBe(now);
   });
 

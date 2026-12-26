@@ -446,7 +446,6 @@ export const trips: Translation<typeof en> = {
   letPeopleAskJoin: '允许他人申请加入',
   travelersWhoFindTripCanSendJoin: '发现这次旅行的旅行者可以发送加入申请。每份申请都由你批准或拒绝。',
   showTripDiscovery: '在“发现”中显示这次旅行',
-  letsOtherTravelersComeAcrossTripWhen: '让其他旅行者在浏览和搜索时看到这次旅行。',
   saveChanges: '保存更改',
   tripDates2: '旅行日期',
   yourTrip: '你的旅行',
@@ -535,4 +534,8 @@ export const trips: Translation<typeof en> = {
   invitationNotDeclined: '无法拒绝邀请',
   recapNotLoaded: '无法加载这次旅行的回顾。',
   someoneInvitedYou: '有人邀请了你',
+  letsOthersComeAcrossTripAndPlans: '让其他旅行者在浏览和搜索时看到这次旅行及其中各项计划的名称。',
+  anyoneCanOpenTrip: '任何人都可以打开这次旅行。',
+  anyoneCanOpenTripFound: '任何人都可以打开这次旅行。其他旅行者可以在“发现”和搜索中找到它及其中各项计划的名称。',
+  anyoneCanOpenTripNotFound: '任何人都可以打开这次旅行。“发现”和搜索中不会显示它。',
 };

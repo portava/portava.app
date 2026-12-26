@@ -774,4 +774,5 @@ export const tripPayments: Translation<typeof en> = {
   addDatesToSeeEstimate: 'يُرجى إضافة تواريخ إلى هذه الرحلة لعرض تقدير لتكلفتها.',
   checkDatesLastBeforeFirst: 'يُرجى التحقق من تواريخ هذه الرحلة. اليوم الأخير يسبق اليوم الأول.',
   aTravelerInList: 'مسافر',
+  tripShownPlanNamesFound: 'تظهر هذه الرحلة في «استكشاف». ويمكن للمسافرين الآخرين العثور عند البحث على أسماء الخطط التي تم تعيين ظهورها إلى «{crew}» أو «{everyone}».',
 };

@@ -32,7 +32,6 @@ export const passport: Translation<typeof en> = {
   contributionsUnavailable: 'المساهمات غير متاحة',
   signSeeJourneys: 'يُرجى تسجيل الدخول لعرض أسفارك',
   couldNotLoadJourneys: 'تعذّر تحميل أسفارك',
-  youllBothBeIn: 'ستكونان معًا في {destinationCity}',
   notSignedIn: 'لم يتم تسجيل الدخول',
   failedToLoadPlans: 'تعذّر تحميل الخطط',
   couldNotUpdateVisibility: 'تعذّر تحديث إعداد الظهور',
@@ -576,4 +575,8 @@ export const passport: Translation<typeof en> = {
   postsWaitForYou: { zero: 'لا منشورات بانتظار قرارك', one: 'منشور واحد بانتظار قرارك: النشر الآن أو الإلغاء', two: 'منشوران بانتظار قرارك: النشر الآن أو الإلغاء', few: '{count} منشورات بانتظار قرارك: النشر الآن أو الإلغاء', many: '{count} منشورًا بانتظار قرارك: النشر الآن أو الإلغاء', other: '{count} منشور بانتظار قرارك: النشر الآن أو الإلغاء' },
   bumpLetScan: 'يمكن الآن للشخص الذي التقيت به مسح هذا الرمز بكاميرا هاتفه.',
   suggestionNotDismissed: 'لم يتم تجاهل الاقتراح. يُرجى إعادة المحاولة.',
+  makeTripPublicQuestion: 'هل تريد جعل رحلتك «{title}» عامة؟',
+  anyoneCanOpenPublicTrip: 'يمكن لأي شخص فتحها. ويمكن للمسافرين الآخرين أيضًا العثور عليها وعلى أسماء خططها في «استكشاف» وعند البحث، إذا كان الخيار “{option}” مفعّلًا في «{page}». ويكون مفعّلًا في الرحلات الجديدة.',
+  makePublic: 'جعلها عامة',
+  youBothHaveTripTo: 'لدى كل منكما رحلة إلى {destinationCity}',
 };

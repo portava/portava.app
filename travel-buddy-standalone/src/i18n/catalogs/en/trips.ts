@@ -443,7 +443,6 @@ export const trips = {
   letPeopleAskJoin: 'Let people ask to join',
   travelersWhoFindTripCanSendJoin: 'Travelers who find this trip can send a join request. You approve or decline each one.',
   showTripDiscovery: 'Show this trip in discovery',
-  letsOtherTravelersComeAcrossTripWhen: 'Lets other travelers come across this trip when they browse and search.',
   saveChanges: 'Save changes',
   tripDates2: 'Trip Dates',
   yourTrip: 'Your trip',
@@ -532,4 +531,8 @@ export const trips = {
   invitationNotDeclined: 'Invitation not declined',
   recapNotLoaded: 'The recap of this trip could not be loaded.',
   someoneInvitedYou: 'Someone invited you',
+  letsOthersComeAcrossTripAndPlans: 'Lets other travelers come across this trip, and the names of its plans, when they browse and search.',
+  anyoneCanOpenTrip: 'Anyone can open this trip.',
+  anyoneCanOpenTripFound: 'Anyone can open this trip. Other travelers can find it, and the names of its plans, in Discover and search.',
+  anyoneCanOpenTripNotFound: 'Anyone can open this trip. Discover and search do not show it.',
 } as const;

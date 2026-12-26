@@ -446,7 +446,6 @@ export const trips: Translation<typeof en> = {
   letPeopleAskJoin: 'ให้คนอื่นขอเข้าร่วมได้',
   travelersWhoFindTripCanSendJoin: 'นักเดินทางที่พบทริปนี้ส่งคำขอเข้าร่วมได้ คุณเป็นผู้อนุมัติหรือปฏิเสธทีละคน',
   showTripDiscovery: 'แสดงทริปนี้ใน “สำรวจ”',
-  letsOtherTravelersComeAcrossTripWhen: 'ให้นักเดินทางคนอื่นพบทริปนี้เมื่อเลือกดูหรือค้นหา',
   saveChanges: 'บันทึกการเปลี่ยนแปลง',
   tripDates2: 'วันที่ของทริป',
   yourTrip: 'ทริปของคุณ',
@@ -535,4 +534,8 @@ export const trips: Translation<typeof en> = {
   invitationNotDeclined: 'ปฏิเสธคำเชิญไม่สำเร็จ',
   recapNotLoaded: 'ไม่สามารถโหลดสรุปของทริปนี้ได้',
   someoneInvitedYou: 'มีคนเชิญคุณ',
+  letsOthersComeAcrossTripAndPlans: 'ให้นักเดินทางคนอื่นพบทริปนี้และชื่อแผนในทริปเมื่อเลือกดูหรือค้นหา',
+  anyoneCanOpenTrip: 'ทุกคนเปิดดูทริปนี้ได้',
+  anyoneCanOpenTripFound: 'ทุกคนเปิดดูทริปนี้ได้ นักเดินทางคนอื่นพบทริปนี้และชื่อแผนในทริปได้ใน “สำรวจ” และการค้นหา',
+  anyoneCanOpenTripNotFound: 'ทุกคนเปิดดูทริปนี้ได้ แต่จะไม่แสดงทั้งใน “สำรวจ” และในการค้นหา',
 };

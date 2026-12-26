@@ -32,7 +32,6 @@ export const passport: Translation<typeof en> = {
   contributionsUnavailable: '기여 내역을 볼 수 없어요',
   signSeeJourneys: '내 여정을 보려면 로그인해 주세요',
   couldNotLoadJourneys: '내 여정을 불러오지 못했어요',
-  youllBothBeIn: '둘 다 {destinationCity}에 있을 예정이에요',
   notSignedIn: '로그인되어 있지 않아요',
   failedToLoadPlans: '계획을 불러오지 못했어요',
   couldNotUpdateVisibility: '공개 범위를 변경하지 못했어요',
@@ -576,4 +575,8 @@ export const passport: Translation<typeof en> = {
   postsWaitForYou: { other: '게시물 {count}개에 내 결정이 필요해요: 지금 게시하거나 취소하세요' },
   bumpLetScan: '이제 방금 만난 사람이 카메라로 이 코드를 스캔하게 해 주세요.',
   suggestionNotDismissed: '제안을 닫지 못했어요. 다시 시도해 주세요.',
+  makeTripPublicQuestion: '‘{title}’ 여행을 전체 공개할까요?',
+  anyoneCanOpenPublicTrip: '누구나 이 여행을 열어 볼 수 있어요. ‘{page}’에서 ‘{option}’ 옵션이 켜져 있으면 다른 여행자가 둘러보기와 검색에서 이 여행과 여행에 담긴 계획의 이름도 찾을 수 있어요. 새 여행에서는 켜져 있어요.',
+  makePublic: '전체 공개로 전환',
+  youBothHaveTripTo: '둘 다 {destinationCity} 여행이 있어요',
 };

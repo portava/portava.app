@@ -32,7 +32,6 @@ export const passport: Translation<typeof en> = {
   contributionsUnavailable: 'Contributions indisponibles',
   signSeeJourneys: 'Connectez-vous pour voir vos périples',
   couldNotLoadJourneys: 'Impossible de charger vos périples',
-  youllBothBeIn: 'Vous serez tous les deux à {destinationCity}',
   notSignedIn: 'Connexion au compte requise',
   failedToLoadPlans: 'Impossible de charger les programmes',
   couldNotUpdateVisibility: 'Impossible de modifier la visibilité',
@@ -576,4 +575,8 @@ export const passport: Translation<typeof en> = {
   postsWaitForYou: { one: '{count} publication attend votre décision : publier maintenant ou annuler', other: '{count} publications attendent votre décision : publier maintenant ou annuler' },
   bumpLetScan: 'Demandez maintenant à la personne que vous venez de rencontrer de scanner ce code avec l’appareil photo de son téléphone.',
   suggestionNotDismissed: 'La suggestion n’a pas pu être ignorée. Veuillez réessayer.',
+  makeTripPublicQuestion: 'Rendre « {title} » public ?',
+  anyoneCanOpenPublicTrip: 'Tout le monde peut l’ouvrir. D’autres voyageurs peuvent aussi le trouver, ainsi que les noms des éléments de son programme, dans Découvrir et dans la recherche, si « {option} » est activé dans « {page} ». Cette option est activée pour les nouveaux voyages.',
+  makePublic: 'Rendre public',
+  youBothHaveTripTo: 'Vous avez tous les deux un voyage à {destinationCity}',
 };

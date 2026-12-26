@@ -12,6 +12,12 @@ import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 import { MapTopControls } from '../MapTopControls.tsx'; import type { CameraRef } from '@maplibre/maplibre-react-native';
 
+// NOTE: intentional stub — the position is not asked for here: the screen has one, or may not ask.
+const mockPermission = { status: 'denied' };
+jest.mock('../../../context/LocationContext', () => ({
+  useLocationContext: () => ({ locationState: { permissionStatus: mockPermission.status, source: 'none' } }),
+}));
+
 const AT = { lat: 14.5995, lng: 120.9842 };
 
 describe('MapTopControls — Recenter → RECENTER', () => {
@@ -52,5 +58,11 @@ describe('MapTopControls — Recenter → RECENTER', () => {
     fireEvent.press(screen.getByLabelText('Recenter map'));
 
     expect(onRecenter).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not there while no place is known, for there is no map to move', async () => {
+    mockPermission.status = 'granted';
+    await render(<MapTopControls />);
+    expect(screen.queryByLabelText('Recenter map')).toBeNull();
   });
 });

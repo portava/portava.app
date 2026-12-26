@@ -774,4 +774,5 @@ export const tripPayments: Translation<typeof en> = {
   addDatesToSeeEstimate: 'Hãy thêm ngày cho chuyến đi này để xem chi phí ước tính.',
   checkDatesLastBeforeFirst: 'Hãy kiểm tra ngày của chuyến đi này. Ngày cuối đang sớm hơn ngày đầu.',
   aTravelerInList: 'một du khách',
+  tripShownPlanNamesFound: 'Chuyến đi này được hiện trong Khám phá. Khi tìm kiếm, du khách khác có thể thấy tên của các kế hoạch có mức hiển thị “{crew}” hoặc “{everyone}”.',
 };

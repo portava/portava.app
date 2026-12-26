@@ -774,4 +774,5 @@ export const tripPayments: Translation<typeof en> = {
   addDatesToSeeEstimate: '为这次旅行添加日期，即可查看费用估算。',
   checkDatesLastBeforeFirst: '请检查这次旅行的日期。最后一天早于第一天。',
   aTravelerInList: '一位旅行者',
+  tripShownPlanNamesFound: '这次旅行会显示在“发现”中。其他旅行者可以在搜索中找到标记为“{crew}”或“{everyone}”的计划的名称。',
 };

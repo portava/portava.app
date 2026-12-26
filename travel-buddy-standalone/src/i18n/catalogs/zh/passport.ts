@@ -32,7 +32,6 @@ export const passport: Translation<typeof en> = {
   contributionsUnavailable: '暂时无法查看贡献',
   signSeeJourneys: '登录后查看你的旅程',
   couldNotLoadJourneys: '无法加载你的旅程',
-  youllBothBeIn: '你们都会在 {destinationCity}',
   notSignedIn: '未登录',
   failedToLoadPlans: '无法加载计划',
   couldNotUpdateVisibility: '无法更新可见范围',
@@ -576,4 +575,8 @@ export const passport: Translation<typeof en> = {
   postsWaitForYou: { other: '{count} 条帖子等你处理：立即发布或取消' },
   bumpLetScan: '现在请让你刚遇到的人用相机扫描这个二维码。',
   suggestionNotDismissed: '未能关闭此建议。请重试。',
+  makeTripPublicQuestion: '要公开“{title}”吗？',
+  anyoneCanOpenPublicTrip: '任何人都可以打开它。如果“{page}”中的「{option}」已开启，其他旅行者还可以在“发现”和搜索中找到它及其中各项计划的名称。新旅行默认开启此项。',
+  makePublic: '设为公开',
+  youBothHaveTripTo: '你们都有前往 {destinationCity} 的旅行',
 };

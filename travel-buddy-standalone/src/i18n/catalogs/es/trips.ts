@@ -446,7 +446,6 @@ export const trips: Translation<typeof en> = {
   letPeopleAskJoin: 'Permitir solicitudes para unirse',
   travelersWhoFindTripCanSendJoin: 'Los viajeros que encuentren este viaje pueden pedir unirse. Tú apruebas o rechazas cada solicitud.',
   showTripDiscovery: 'Mostrar este viaje en Descubrir',
-  letsOtherTravelersComeAcrossTripWhen: 'Permite que otros viajeros encuentren este viaje al explorar y buscar.',
   saveChanges: 'Guardar cambios',
   tripDates2: 'Fechas del viaje',
   yourTrip: 'Tu viaje',
@@ -535,4 +534,8 @@ export const trips: Translation<typeof en> = {
   invitationNotDeclined: 'No se pudo rechazar la invitación',
   recapNotLoaded: 'No se pudo cargar el resumen de este viaje.',
   someoneInvitedYou: 'Alguien te invitó',
+  letsOthersComeAcrossTripAndPlans: 'Permite que otros viajeros encuentren este viaje, y los nombres de sus planes, al explorar y buscar.',
+  anyoneCanOpenTrip: 'Cualquiera puede abrir este viaje.',
+  anyoneCanOpenTripFound: 'Cualquiera puede abrir este viaje. Otros viajeros pueden encontrarlo, junto con los nombres de sus planes, en Descubrir y en la búsqueda.',
+  anyoneCanOpenTripNotFound: 'Cualquiera puede abrir este viaje. No aparece en Descubrir ni en la búsqueda.',
 };

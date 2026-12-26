@@ -446,7 +446,6 @@ export const trips: Translation<typeof en> = {
   letPeopleAskJoin: 'السماح للأشخاص بطلب الانضمام',
   travelersWhoFindTripCanSendJoin: 'يمكن للمسافرين الذين يجدون هذه الرحلة إرسال طلب انضمام. أنت توافق على كل طلب أو ترفضه.',
   showTripDiscovery: 'إظهار هذه الرحلة في «استكشاف»',
-  letsOtherTravelersComeAcrossTripWhen: 'يتيح للمسافرين الآخرين العثور على هذه الرحلة أثناء التصفح والبحث.',
   saveChanges: 'حفظ التغييرات',
   tripDates2: 'تواريخ الرحلة',
   yourTrip: 'رحلتك',
@@ -535,4 +534,8 @@ export const trips: Translation<typeof en> = {
   invitationNotDeclined: 'تعذّر رفض الدعوة',
   recapNotLoaded: 'تعذّر تحميل ملخص هذه الرحلة.',
   someoneInvitedYou: 'دعاك شخص ما',
+  letsOthersComeAcrossTripAndPlans: 'يتيح للمسافرين الآخرين العثور على هذه الرحلة وأسماء خططها أثناء التصفح والبحث.',
+  anyoneCanOpenTrip: 'يمكن لأي شخص فتح هذه الرحلة.',
+  anyoneCanOpenTripFound: 'يمكن لأي شخص فتح هذه الرحلة. ويمكن للمسافرين الآخرين العثور عليها وعلى أسماء خططها في «استكشاف» وعند البحث.',
+  anyoneCanOpenTripNotFound: 'يمكن لأي شخص فتح هذه الرحلة. ولا تظهر في «استكشاف» ولا في نتائج البحث.',
 };

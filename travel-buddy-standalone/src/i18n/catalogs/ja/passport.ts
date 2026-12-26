@@ -32,7 +32,6 @@ export const passport: Translation<typeof en> = {
   contributionsUnavailable: '貢献を表示できません',
   signSeeJourneys: '旅の記録を見るにはログインしてください',
   couldNotLoadJourneys: '旅の記録を読み込めませんでした',
-  youllBothBeIn: '2人とも{destinationCity}に行く予定です',
   notSignedIn: 'ログインしていません',
   failedToLoadPlans: '予定を読み込めませんでした',
   couldNotUpdateVisibility: '公開範囲を更新できませんでした',
@@ -576,4 +575,8 @@ export const passport: Translation<typeof en> = {
   postsWaitForYou: { other: '対応が必要な投稿{count}件：今すぐ公開またはキャンセル' },
   bumpLetScan: '今会った相手に、相手のカメラでこのコードをスキャンしてもらってください。',
   suggestionNotDismissed: '提案を閉じられませんでした。もう一度お試しください。',
+  makeTripPublicQuestion: '「{title}」を公開しますか？',
+  anyoneCanOpenPublicTrip: '誰でも開けるようになります。「{page}」で『{option}』がオンの場合、ほかの旅行者は「見つける」や検索でも、この旅行とその予定の名前を見つけられます。新しい旅行ではオンになっています。',
+  makePublic: '公開する',
+  youBothHaveTripTo: '2人とも{destinationCity}への旅行を予定しています',
 };

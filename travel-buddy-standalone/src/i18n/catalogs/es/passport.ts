@@ -32,7 +32,6 @@ export const passport: Translation<typeof en> = {
   contributionsUnavailable: 'Contribuciones no disponibles',
   signSeeJourneys: 'Inicia sesión para ver tus travesías',
   couldNotLoadJourneys: 'No se pudieron cargar tus travesías',
-  youllBothBeIn: 'Coincidirán en {destinationCity}',
   notSignedIn: 'No has iniciado sesión',
   failedToLoadPlans: 'No se pudieron cargar los planes',
   couldNotUpdateVisibility: 'No se pudo cambiar la visibilidad',
@@ -576,4 +575,8 @@ export const passport: Translation<typeof en> = {
   postsWaitForYou: { one: '{count} publicación espera tu decisión: publícala ahora o cancélala', other: '{count} publicaciones esperan tu decisión: publícalas ahora o cancélalas' },
   bumpLetScan: 'Ahora deja que la persona que acabas de conocer escanee este código con su cámara.',
   suggestionNotDismissed: 'La sugerencia no se descartó. Inténtalo de nuevo.',
+  makeTripPublicQuestion: '¿Hacer público “{title}”?',
+  anyoneCanOpenPublicTrip: 'Cualquiera puede abrirlo. Otros viajeros también pueden encontrarlo, junto con los nombres de sus planes, en Descubrir y en la búsqueda, si “{option}” está activado en “{page}”. En los viajes nuevos está activado.',
+  makePublic: 'Hacer público',
+  youBothHaveTripTo: 'Los dos tienen un viaje a {destinationCity}',
 };

@@ -161,3 +161,8 @@ async function readSharedPlan(loadPlans: SharedPlanRead, tripId: string): Promis
     return { state: 'unavailable', detail: failedRequestText(e) };
   }
 }
+
+/** Does search give this trip, and the names of its plans, to strangers? The server's rule: public, shown in Discover, and not a draft, over or called off. */
+export function foundInSearch(trip: { visibility?: string | null; showInDiscovery?: boolean | null } | null | undefined, status: string | null | undefined): boolean {
+  return trip?.visibility === 'public' && trip.showInDiscovery === true && ['planning', 'upcoming', 'active'].includes(status ?? '');
+}

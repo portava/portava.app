@@ -774,4 +774,5 @@ export const tripPayments: Translation<typeof en> = {
   addDatesToSeeEstimate: 'เพิ่มวันที่ให้ทริปนี้เพื่อดูค่าใช้จ่ายโดยประมาณ',
   checkDatesLastBeforeFirst: 'ตรวจสอบวันที่ของทริปนี้ วันสุดท้ายอยู่ก่อนวันแรก',
   aTravelerInList: 'นักเดินทางคนหนึ่ง',
+  tripShownPlanNamesFound: 'ทริปนี้แสดงอยู่ใน “สำรวจ” นักเดินทางคนอื่นค้นหาพบชื่อของแผนซึ่งตั้งเป็น “{crew}” หรือ “{everyone}” ได้',
 };

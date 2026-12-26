@@ -595,7 +595,7 @@ export function DiscoveryMapView({
         onRegionDidChange={handleRegionChange}
         onLongPress={onLongPressMap ? handleLongPress : undefined}
       >
-        <MapCamera live={live} keepsToPerson={hasUser && !onCameraUnsettled}
+        <MapCamera live={live} keepsToPerson={!onCameraUnsettled}
           ref={cameraRef}
           initialViewState={initialView}
         />
@@ -885,7 +885,7 @@ function MapCamera({ live, keepsToPerson, ref, initialViewState }: {
       const wait = live.heldFor();
       if (live.isReached(lat, lng)) return;
       if (wait > 0) later = setTimeout(go, wait);
-      else own.current?.easeTo({ center: [lng, lat], duration: 500 });
+      else { const zoom = live.takeFirstZoom(); if (zoom !== undefined) live.hold(500); own.current?.easeTo({ center: [lng, lat], ...(zoom !== undefined && { zoom }), duration: 500 }); }
     };
     go();
     return () => clearTimeout(later);

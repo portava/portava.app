@@ -32,7 +32,6 @@ export const passport: Translation<typeof en> = {
   contributionsUnavailable: 'ดูการมีส่วนร่วมไม่ได้',
   signSeeJourneys: 'เข้าสู่ระบบเพื่อดูการเดินทางของคุณ',
   couldNotLoadJourneys: 'ไม่สามารถโหลดการเดินทางของคุณได้',
-  youllBothBeIn: 'คุณทั้งคู่จะอยู่ใน {destinationCity}',
   notSignedIn: 'ยังไม่ได้เข้าสู่ระบบ',
   failedToLoadPlans: 'ไม่สามารถโหลดแผนได้',
   couldNotUpdateVisibility: 'ไม่สามารถอัปเดตการมองเห็นได้',
@@ -576,4 +575,8 @@ export const passport: Translation<typeof en> = {
   postsWaitForYou: { other: 'มีโพสต์ {count} รายการรอให้คุณตัดสินใจ: เผยแพร่เลยหรือยกเลิก' },
   bumpLetScan: 'ตอนนี้ให้คนที่คุณเพิ่งเจอสแกนโค้ดนี้ด้วยกล้องของตัวเอง',
   suggestionNotDismissed: 'ยังไม่ได้ปิดคำแนะนำนี้ โปรดลองอีกครั้ง',
+  makeTripPublicQuestion: 'ตั้ง “{title}” เป็นสาธารณะไหม',
+  anyoneCanOpenPublicTrip: 'ทุกคนจะเปิดดูทริปนี้ได้ และหากเปิด ‘{option}’ ไว้ใน “{page}” นักเดินทางคนอื่นจะพบทริปนี้และชื่อแผนในทริปได้ใน “สำรวจ” และการค้นหาด้วย ทริปใหม่จะเปิดตัวเลือกนี้ไว้อยู่แล้ว',
+  makePublic: 'ตั้งเป็นสาธารณะ',
+  youBothHaveTripTo: 'คุณทั้งคู่มีทริปไป {destinationCity}',
 };

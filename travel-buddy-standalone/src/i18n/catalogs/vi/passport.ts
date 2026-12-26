@@ -32,7 +32,6 @@ export const passport: Translation<typeof en> = {
   contributionsUnavailable: 'Hiện không xem được phần đóng góp',
   signSeeJourneys: 'Hãy đăng nhập để xem các hành trình của bạn',
   couldNotLoadJourneys: 'Không thể tải các hành trình của bạn',
-  youllBothBeIn: 'Cả hai bạn sẽ cùng ở {destinationCity}',
   notSignedIn: 'Chưa đăng nhập',
   failedToLoadPlans: 'Không thể tải kế hoạch',
   couldNotUpdateVisibility: 'Không thể cập nhật mức hiển thị',
@@ -576,4 +575,8 @@ export const passport: Translation<typeof en> = {
   postsWaitForYou: { other: '{count} bài viết đang chờ bạn quyết định: đăng ngay hoặc hủy' },
   bumpLetScan: 'Bây giờ, hãy để người bạn vừa gặp quét mã này bằng máy ảnh của họ.',
   suggestionNotDismissed: 'Chưa bỏ qua được gợi ý. Vui lòng thử lại.',
+  makeTripPublicQuestion: 'Đặt “{title}” ở chế độ công khai?',
+  anyoneCanOpenPublicTrip: 'Ai cũng có thể mở chuyến đi này. Du khách khác còn có thể tìm thấy chuyến đi và tên các kế hoạch trong đó ở Khám phá và khi tìm kiếm, nếu “{option}” đang bật trong phần {page}. Với chuyến đi mới, tùy chọn này được bật sẵn.',
+  makePublic: 'Đặt công khai',
+  youBothHaveTripTo: 'Cả hai bạn đều có chuyến đi tới {destinationCity}',
 };

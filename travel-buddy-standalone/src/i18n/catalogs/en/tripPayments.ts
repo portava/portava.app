@@ -771,4 +771,5 @@ export const tripPayments = {
   addDatesToSeeEstimate: 'Add dates to this trip to see an estimate of what it costs.',
   checkDatesLastBeforeFirst: 'Check the dates of this trip. The last day is before the first one.',
   aTravelerInList: 'a traveler',
+  tripShownPlanNamesFound: 'This trip is shown in Discover. Other travelers can find the names of plans marked "{crew}" or "{everyone}" in search.',
 } as const;
