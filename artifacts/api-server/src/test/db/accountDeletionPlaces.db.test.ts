@@ -16,7 +16,8 @@ import { after, before, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { executeAccountDeletion, type DeletionOutcome } from "../../services/accountDeletion/AccountDeletionService.js";
-import { syncPostPlace } from "../../lib/places/postPlace.js";
+import { sweepGonePosts, syncPostPlace } from "../../lib/places/postPlace.js";
+import { runGonePostSweep } from "../../lib/places/postPlaceBackfillWorker.js";
 import { interruptionHarness, type Row } from "../helpers/accountDeletionInterruption.js";
 import { enableSyntheticDeletion } from "../helpers/permanentDeletionRollout.js";
 import { openPressedLayoverDb, PRESSED_SKIP_REASON, type PressedDb } from "./pressedLayoverDb.js";
@@ -77,19 +78,27 @@ describe("a deleted account takes the places with it that only its posts had add
     await db.exec(`UPDATE public.user_deletion_requests SET requested_at = requested_at - interval '1 hour' WHERE user_id = ${lit(user)}`); // nobody is deleted the moment they ask
     return { user, opts: { actorId: admin, generation: String(data.generation), reason: "Synthetic deletion" } };
   }
-  /** One attempt. `broken`: every request of that kind gets a 500, however often it is repeated. */
-  async function attempt({ user, opts }: Leaving, broken?: string): Promise<{ out: DeletionOutcome; calls: string[]; refused: number }> {
-    let refused = 0;
+  /** Every request that `answer` answers never reaches the database, however often it is repeated. */
+  async function answering<T>(answer: (call: string, url: URL) => Response | undefined | Promise<Response | undefined>, body: () => Promise<T>): Promise<{ result: T; answered: number }> {
+    let answered = 0;
     const rest = (db.client as any).rest, real = rest.fetch;
     rest.fetch = async (input: any, init: any = {}) => {
-      if (`${String(init.method ?? "GET").toUpperCase()} ${new URL(String(input?.url ?? input)).pathname.replace("/rest/v1/", "")}`.replace("POST rpc/", "rpc/") !== broken) return real(input, init);
-      refused += 1;
-      return new Response(JSON.stringify({ message: "synthetic outage", code: "57P01", details: null, hint: null }), { status: 500, headers: { "content-type": "application/json" } });
+      const url = new URL(String(input?.url ?? input));
+      const own = await answer(`${String(init.method ?? "GET").toUpperCase()} ${url.pathname.replace("/rest/v1/", "")}`.replace("POST rpc/", "rpc/"), url);
+      if (!own) return real(input, init);
+      answered += 1;
+      return own;
     };
-    try {
+    try { return { result: await body(), answered }; } finally { rest.fetch = real; }
+  }
+  const outage = () => new Response(JSON.stringify({ message: "synthetic outage", code: "57P01", details: null, hint: null }), { status: 500, headers: { "content-type": "application/json" } });
+  /** One attempt. `broken`: every request of that kind gets a 500, or only while `when` says so. */
+  async function attempt({ user, opts }: Leaving, broken?: string, when: () => boolean | Promise<boolean> = () => true): Promise<{ out: DeletionOutcome; calls: string[]; refused: number }> {
+    const { result, answered } = await answering(async (call) => (call === broken && (await when()) ? outage() : undefined), async () => {
       const worker = h.worker(user); // it sends through the function above
-      return { out: await executeAccountDeletion(worker.client, user, opts), calls: worker.calls, refused };
-    } finally { rest.fetch = real; }
+      return { out: await executeAccountDeletion(worker.client, user, opts), calls: worker.calls };
+    });
+    return { ...result, refused: answered };
   }
   /** An attempt whose process dies once a call has committed, the nth of its name: nothing it does afterwards happens. */
   async function diesAfter({ user, opts }: Leaving, name: string, nth: number): Promise<void> {
@@ -158,7 +167,6 @@ describe("a deleted account takes the places with it that only its posts had add
       ["an album with their own text", (a) => album(a, (id) => `INSERT INTO public.shared_moment_memberships(moment_id, user_id, role, status) VALUES (${id}, ${lit(a.author)}, 'owner', 'accepted');
         INSERT INTO public.shared_moment_contributions(moment_id, contributor_id, caption) VALUES (${id}, ${lit(a.author)}, 'synthetic')`)],
     ], user, await trip(user));
-    await db.exec(`UPDATE public.trip_reservations SET status = 'confirmed' WHERE user_id = ${lit(user)}`); // only a confirmed one can get a route
     const leaving = await asksToLeave(user);
     await assertGone(leaving, (await attempt(leaving)).out);
     const left: string[] = [];
@@ -246,6 +254,129 @@ describe("a deleted account takes the places with it that only its posts had add
       assert.equal((await attempt(leaving)).out.ok, true);
       assert.deepEqual([await places(), await references()], [[], []], `died after ${call}, number ${nth}`);
     }
+  });
+
+  // ── the route of a booking ─────────────────────────────────────────────────
+
+  /** A booking of `who` on trip `tripId` whose route in the calendar starts and ends at the place. */
+  const booking = (who: string, tripId: string, place: string, status: string) => {
+    const id = randomUUID();
+    return { id, sql: `INSERT INTO public.trip_reservations(id, trip_id, user_id, type, title, status, cancelled_at) VALUES (${lit(id)}, ${lit(tripId)}, ${lit(who)}, 'transport', 'synthetic', ${lit(status)}, ${status === "cancelled" ? "now()" : "NULL"});
+      INSERT INTO public.trip_reservation_calendar_reviews(reservation, owner_id, revision, mode, origin, destination) VALUES (${lit(id)}, ${lit(who)}, 1, 'timed', ${lit(place)}, ${lit(place)})` };
+  };
+  const routes = async (place: string) => (await db.query<Row>(`SELECT count(*)::int AS n FROM public.trip_reservation_calendar_reviews WHERE ${lit(place)} IN (origin, destination)`))[0]!.n;
+
+  it("no booking of their own keeps a place, whatever became of it and whatever else of theirs is there", async () => {
+    const { user } = await h.account(), own = await trip(user), other = await trip(user);
+    const venues: Array<Shown & { what: string }> = [];
+    const at = async (what: string, sql: (place: string) => string) => {
+      const shown = await shows(user, venues.length);
+      await db.exec(sql(shown.place));
+      assert.ok((await routes(shown.place)) > 0, "CONTROL: a route is there");
+      venues.push({ what, ...shown });
+    };
+    for (const status of ["confirmed", "cancelled", "dismissed", "pending_confirm"]) await at(status, (place) => booking(user, own, place, status).sql);
+    // They are not on the stranger's trip any more, and the function of 4295 refuses them.
+    for (const status of ["confirmed", "cancelled"]) await at(`${status}, on a trip they have left`, (place) => booking(user, strangersTrip, place, status).sql);
+    for (const status of ["confirmed", "cancelled"]) {
+      await at(`${status}, shown on a second trip as well`, (place) => { const { id, sql } = booking(user, own, place, status); return `${sql}; INSERT INTO public.trip_reservation_links(trip, reservation) VALUES (${lit(other)}, ${lit(id)})`; });
+    }
+    for (const [what, sql] of [...THEIR_OWN, ...BY_SOMEBODY_ELSE]) await at(`cancelled, and ${what} (all theirs)`, (place) => `${booking(user, own, place, "cancelled").sql}; ${sql({ placeId: place, author: user, somebodyElse: user, tripId: own })}`);
+    const leaving = await asksToLeave(user);
+    await assertGone(leaving, (await attempt(leaving)).out);
+    const left: string[] = [];
+    for (const { what, place, post } of venues) if ((await isListed(place)) || (await namedBy(post))) left.push(what);
+    assert.deepEqual(left, []);
+  });
+
+  it("where somebody else booked as well, the place stays with their route, and nothing names the post", async () => {
+    const { user } = await h.account(), shown = await shows(user, 1), leaving = await asksToLeave(user);
+    await db.exec(`${booking(user, await trip(user), shown.place, "cancelled").sql}; ${booking(stranger, strangersTrip, shown.place, "confirmed").sql}`);
+    await assertGone(leaving, (await attempt(leaving)).out);
+    assert.deepEqual([await isListed(shown.place), await routes(shown.place), await namedBy(shown.post)], [true, 1, false]);
+  });
+
+  it("a place that waited for the account to go and cannot be taken away then is told, and the server's sweep finishes", async () => {
+    const { user } = await h.account(), shown = await shows(user, 1), leaving = await asksToLeave(user);
+    await db.exec(booking(user, await trip(user), shown.place, "cancelled").sql);
+    const { out, refused } = await attempt(leaving, "DELETE places", async () => !(await h.authPresent(user)));
+    assert.ok(refused > 0, "the outage was met, after the account was gone");
+    assert.deepEqual([out.ok, failed(out).map(({ step }) => step), out.warnings.length], [true, ["take_places_of_bookings"], 1]);
+    assert.match(out.warnings[0]!, /still on the shared list/);
+    assert.deepEqual([await isListed(shown.place), await namedBy(shown.post)], [true, true], "the reference stays, because only it leads to the place");
+    await runGonePostSweep(db.client);
+    assert.deepEqual([await places(), await references()], [[], []]);
+  });
+
+  it("an attempt that breaks off with a place still waiting loses nothing, also when the sweep comes in between", async () => {
+    const { user } = await h.account(), shown = await shows(user, 1), leaving = await asksToLeave(user);
+    await db.exec(booking(user, await trip(user), shown.place, "cancelled").sql);
+    const first = await attempt(leaving, "PATCH collections");
+    assert.ok(first.refused > 0 && !first.out.ok);
+    assert.deepEqual([await authorOf(shown.post), await isListed(shown.place), await namedBy(shown.post)], [undefined, true, true], "CONTROL: the post is gone, its place waits");
+    assert.deepEqual(await runGonePostSweep(db.client), { withdrawn: 0, waiting: 1, failed: 0 });
+    assert.deepEqual([await isListed(shown.place), await namedBy(shown.post)], [true, true]);
+    await assertGone(leaving, (await attempt(leaving)).out);
+    assert.deepEqual(await runGonePostSweep(db.client), { withdrawn: 1, waiting: 0, failed: 0 });
+    assert.deepEqual([await places(), await references()], [[], []]);
+  });
+
+  // ── accounts that an earlier server deleted ────────────────────────────────
+
+  /** What the deletion did before it knew about places: the post goes, or stays for the replies without its author. */
+  const asBefore = (post: string, kept = false) => db.exec(kept ? `SELECT public.tombstone_post(${lit(post)})` : `DELETE FROM public.posts WHERE id = ${lit(post)}`);
+  /** The sweep, from its beginning to its end. */
+  async function wholeSweep(): Promise<number> {
+    let after: string | null = null, pages = 0, withdrawn = 0;
+    do { const page = await sweepGonePosts(db.client, after); after = page.next; withdrawn += page.withdrawn; pages += 1; } while (after && pages < 50);
+    assert.equal(after, null, "it came to its end");
+    return withdrawn;
+  }
+
+  it("the sweep takes away what an earlier deletion left, and nothing of a post that is still there", async () => {
+    const author = (await db.seedUser("places-earlier")).id;
+    const gone = await shows(author, 101), kept = await shows(author, 102), alive = await shows(stranger, 103); // away from the venues of `around`
+    const used = await around(author, KEEPS_A_PLACE.filter((entry) => !THEIR_OWN.includes(entry) && !entry[0].includes("reservation")), stranger, strangersTrip);
+    // Many posts behind one place, and a key that names no post: neither stops the sweep, nor ends it early.
+    await db.exec(`WITH p AS (INSERT INTO public.posts(author_id, content, visibility, status) SELECT ${lit(stranger)}, 'synthetic', 'public', 'active' FROM generate_series(1, 230) RETURNING id)
+      INSERT INTO public.external_place_references(place_id, provider, provider_place_id) SELECT ${lit(alive.place)}, 'user', 'post:' || id FROM p;
+      INSERT INTO public.external_place_references(place_id, provider, provider_place_id) VALUES (${lit(alive.place)}, 'user', 'post:synthetic')`);
+    await asBefore(gone.post); await asBefore(kept.post, true);
+    for (const { post } of used) await asBefore(post);
+    assert.deepEqual([await isListed(gone.place), await isListed(kept.place)], [true, true], "CONTROL: that is what was left behind");
+
+    assert.equal(await wholeSweep(), 2 + used.length);
+
+    assert.deepEqual([await isListed(gone.place), await isListed(kept.place), await isListed(alive.place)], [false, false, true]);
+    const wrong: string[] = [];
+    for (const { what, place, post } of used) if (!(await isListed(place)) || (await namedBy(post))) wrong.push(what);
+    assert.deepEqual(wrong, [], "a place that is used stays, without the trace of the post");
+    assert.deepEqual([(await references()).length, await namedBy(alive.post)], [232, true], "every reference of a post that is there is untouched");
+    assert.equal(await wholeSweep(), 0, "and there is nothing left to do");
+  });
+
+  it("the server's own rounds get there page by page", async () => {
+    const author = (await db.seedUser("places-rounds")).id, gone = await shows(author, 1), alive = await shows(stranger, 2);
+    await db.exec(`WITH p AS (INSERT INTO public.posts(author_id, content, visibility, status) SELECT ${lit(stranger)}, 'synthetic', 'public', 'active' FROM generate_series(1, 230) RETURNING id)
+      INSERT INTO public.external_place_references(place_id, provider, provider_place_id) SELECT ${lit(alive.place)}, 'user', 'post:' || id FROM p;
+      UPDATE public.external_place_references SET id = 'ffffffff-ffff-4fff-bfff-ffffffffffff' WHERE provider_place_id = ${lit(`post:${gone.post}`)}`);
+    await asBefore(gone.post);
+    for (let round = 0; round < 4 && (await isListed(gone.place)); round++) await runGonePostSweep(db.client);
+    assert.deepEqual([await isListed(gone.place), await namedBy(gone.post), await isListed(alive.place)], [false, false, true]);
+  });
+
+  it("the sweep takes no place because of an answer that failed, or was wrong", async () => {
+    const alive = await shows(stranger, 1), author = (await db.seedUser("places-doubt")).id, gone = await shows(author, 2);
+    await asBefore(gone.post);
+    const untouched = async (what: string) => assert.deepEqual([await isListed(alive.place), await namedBy(alive.post), await isListed(gone.place), await namedBy(gone.post)], [true, true, true, true], what);
+    const unread = await answering((call) => (call === "GET posts" ? outage() : undefined), () => assert.rejects(sweepGonePosts(db.client), /posts read/));
+    assert.ok(unread.answered > 0); await untouched("the posts could not be read");
+    const broken = await answering((call) => (call === "DELETE places" ? outage() : undefined), () => sweepGonePosts(db.client));
+    assert.deepEqual([broken.result.failed, broken.result.withdrawn], [1, 0]); await untouched("the place could not be deleted");
+    // The page of posts comes back empty although they are there.
+    const empty = await answering((call, url) => (call === "GET posts" && String(url.searchParams.get("id")).startsWith("in.") ? Response.json([]) : undefined), () => sweepGonePosts(db.client));
+    assert.equal(empty.answered, 1);
+    assert.deepEqual([await isListed(alive.place), await namedBy(alive.post), await isListed(gone.place)], [true, true, false], "a second read of the post itself decides");
   });
 
   it("removing the content alone takes the places of the posts, and leaves an album that stays its place", async () => {

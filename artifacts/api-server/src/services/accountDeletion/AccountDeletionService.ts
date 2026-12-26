@@ -110,7 +110,7 @@ import { eraseAccountComposerUploads } from './composerUploads.js';
 import { logger as rootLogger } from "../../lib/logger.js"; import { randomUUID } from "node:crypto"; import { layoverEventPseudonymPatch, isMissingLayoverAuditColumn } from "../../lib/layoverEventPseudonymisation.js"; // census-layover L163: one pseudonym per deletion; ONE pseudonymisation, shared with the post-session pass (PR-R-L163a)
 import { enumerateSensingRevocationReach, type SensingRevocationReachOutcome } from "./sensingRevocationReach.js";
 import { pruneMemoryLineageAfterErasure, recomputeSnapshotsAfterErasure } from "./sensingErasureRecompute.js";
-import { presenceFusion } from "../../presence/fusion/store.js"; import { placesOfPosts } from "./postPlaces.js";
+import { presenceFusion } from "../../presence/fusion/store.js"; import { placesOfBookings, placesOfPosts } from "./postPlaces.js";
 import { resolveStoragePath } from "../../lib/storagePath.js";
 import { addUnwritten, fileTargets, keyWithQuestion, looksLikeTheirs, namesWithin, plainReference, whoseFile, type FileTargets } from "./accountFiles.js";
 import { requestProviderDeletionForUser } from "../identityVerification/providerErasure.js";
@@ -978,7 +978,7 @@ async function executeAccountDeletionSteps(
     }
     return ((reports as any[]) ?? []).length > 0;
   }
-  await eraseReportsAndNotices(); // before the posts: a report of theirs about a place keeps that place on the shared list (postPlaces.ts)
+  const waitingPlaces: string[] = []; await eraseReportsAndNotices(); // before the posts: a report of theirs about a place keeps that place on the shared list (postPlaces.ts)
   //
   // THE READ IS PAGED, and this is the more serious half of the defect the
   // collectors had. `select("id").eq("author_id", …)` carried no bound, so a
@@ -1007,7 +1007,7 @@ async function executeAccountDeletionSteps(
         return rows.length;
       },
     );
-    const takePlaceAway = await placesOfPosts(sc, userId, postIds, { reportsErased: steps.some(({ step: name, ok }) => name === "erase_intel_contributions" && ok), identityGoes: Boolean(receipt) });
+    const takePlaceAway = await placesOfPosts(sc, userId, postIds, { reportsErased: steps.some(({ step: name, ok }) => name === "erase_intel_contributions" && ok), waiting: receipt ? waitingPlaces : null });
     let tombstoned = 0;
     let deleted = 0;
     // Attempt every post independently. A failing tombstone (e.g. the RPC is
@@ -1684,7 +1684,7 @@ async function executeAccountDeletionSteps(
     if (!result.ok) throw new Error(result.error);
   });
   if (!markedOk) warnings.push('Auth deletion outcome is unconfirmed; the executing claim remains held for reconciliation');
-
+  else if (waitingPlaces.length > 0 && !await step(steps, "take_places_of_bookings", () => placesOfBookings(sc, userId, waitingPlaces))) warnings.push("A place that only their posts had added is still on the shared list. The server takes it away by itself, nothing has to be done");
   // Profile visibility just changed — drop any cached Compass Home payload so
   // the deleted account never serves stale personalised content. Lazy import
   // keeps the compass module graph out of this service's import chain.

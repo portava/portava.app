@@ -17,10 +17,12 @@
  *
  * Exported for tests:
  *   runBackfillTick(scOverride?) — one synchronous processing pass.
+ *   runGonePostSweep(scOverride?) — one page of the way back: what posts that are
+ *   gone left on the shared list (./postPlace, sweepGonePosts).
  */
 
 import { getServiceClient } from "../supabase.js";
-import { resolvePostPlace } from "./postPlace.js";
+import { resolvePostPlace, sweepGonePosts } from "./postPlace.js";
 import { classifyBuckets, incrementBucketCounts } from "./bucketClassifier.js";
 import { enqueueLivingCacheInvalidation } from "./placeCollections.js";
 import { ensurePlaceDay, isEligiblePlaceDayPost } from "./placeDays.js";
@@ -261,6 +263,25 @@ export async function runBucketClassificationTick(scOverride?: any): Promise<{
   return { processed: batch.length, classified };
 }
 
+/** Where the last page of the sweep ended (a reference id); null: start at the beginning. */
+let _sweptUpTo: string | null = null;
+
+/** One page of sweepGonePosts per tick, round and round. Never throws: a page that could not be read is read again. */
+export async function runGonePostSweep(scOverride?: any): Promise<{ withdrawn: number; waiting: number; failed: number }> {
+  const none = { withdrawn: 0, waiting: 0, failed: 0 };
+  const sc = scOverride ?? getServiceClient();
+  if (!sc) return none;
+  try {
+    const { next, ...swept } = await sweepGonePosts(sc, _sweptUpTo);
+    _sweptUpTo = next;
+    if (swept.withdrawn + swept.waiting + swept.failed > 0) console.log(JSON.stringify({ event: "gone_post_sweep.tick_complete", ...swept }));
+    return swept;
+  } catch (err) {
+    console.error(JSON.stringify({ event: "gone_post_sweep.read_error", error: err instanceof Error ? err.message : String(err) }));
+    return none;
+  }
+}
+
 /**
  * Start the periodic backfill sweep. Safe to call multiple times — a second
  * call while a timer is already running is a no-op.
@@ -271,10 +292,12 @@ export function startPostPlaceBackfillWorker(): void {
   // Run an initial tick immediately, then every TICK_INTERVAL_MS.
   void runBackfillTick().catch(() => {});
   void runBucketClassificationTick().catch(() => {});
+  void runGonePostSweep();
 
   _timer = setInterval(() => {
     void runBackfillTick().catch(() => {});
     void runBucketClassificationTick().catch(() => {});
+    void runGonePostSweep();
   }, TICK_INTERVAL_MS);
 
   console.log(JSON.stringify({

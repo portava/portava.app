@@ -13,7 +13,11 @@
  *   reports about places   erase_intel_contributions, which runs before this
  *   hidden gems            the ones at these places here, the rest in delete_hidden_gems
  *   albums of their own    the ones that only such a place anchors and nobody else is in
- *   routes of bookings     taken out of the calendar, the booking goes with the account
+ *
+ * One thing cannot go first: the route of a booking in the calendar (4295). The server may
+ * not read whose it is, its function takes back only that of a confirmed booking of a
+ * member, and it goes when the booking goes with the sign-in identity. So such a place
+ * waits with its reference, and is looked at again after that (placesOfBookings).
  *
  * What outlives the account keeps its place, as it does for any post: a recap of a day,
  * a stop of a Trail, an album with somebody else in it.
@@ -22,7 +26,7 @@
  * only record of which post added which place. A withdrawal that finds none has nothing
  * to do and says so, and the place would stay. So no step may delete them before the posts
  * go, a ruling on that table included: right after the claim would be too early for it. */
-import { withdrawPostPlace } from '../../lib/places/postPlace.js';
+import { withdrawGoneAuthorsPost, withdrawLeavingPost, withdrawPostPlace } from '../../lib/places/postPlace.js';
 import { ownedIds } from './erasureHolds.js';
 
 const CHUNK = 100;
@@ -44,9 +48,9 @@ async function rows(what: string, query: PromiseLike<Answer>): Promise<any[]> {
  * post off the list. That throws when it could not be done, and then the post has to
  * stay: the next attempt finds the place only through it. Where something of their own is
  * still in the way, only the posts at such places are held back.
- * `identityGoes`: false for the removal of the content alone, which keeps the albums and
- * the bookings, and with them their places. */
-export async function placesOfPosts(sc: any, userId: string, postIds: readonly string[], { reportsErased, identityGoes }: { reportsErased: boolean; identityGoes: boolean }): Promise<(postId: string) => Promise<void>> {
+ * `waiting`: gets the posts whose place waits for the identity to go. Null for the removal
+ * of the content alone, which keeps the albums and the bookings, and with them their places. */
+export async function placesOfPosts(sc: any, userId: string, postIds: readonly string[], { reportsErased, waiting }: { reportsErased: boolean; waiting: string[] | null }): Promise<(postId: string) => Promise<void>> {
   const listed = new Map<string, string>(); // the post, and the place it stands behind
   for (const ids of chunks(postIds)) {
     for (const { provider_place_id, place_id } of await rows('places of their posts', sc.from('external_place_references')
@@ -58,12 +62,14 @@ export async function placesOfPosts(sc: any, userId: string, postIds: readonly s
     try {
       if (!reportsErased) throw new Error('their reports about places could not be erased');
       await eraseGems(sc, userId, places);
-      if (identityGoes) { await eraseAlbums(sc, userId, places); await leaveCalendar(sc, userId); }
+      if (waiting) await eraseAlbums(sc, userId, places);
     } catch (error) { inTheWay = (error as Error).message; }
   }
   return async (postId) => {
     if (inTheWay !== null && listed.has(postId)) throw new Error(`place of post ${postId}: something of their own still keeps it (${inTheWay})`);
-    if (!(await withdrawPostPlace(sc, postId))) throw new Error(`place of post ${postId}: could not be taken off the shared list`);
+    const outcome = waiting ? await withdrawLeavingPost(sc, postId) : await withdrawPostPlace(sc, postId);
+    if (!outcome || outcome === 'failed') throw new Error(`place of post ${postId}: could not be taken off the shared list`);
+    if (outcome === 'waits') waiting!.push(postId);
   };
 }
 
@@ -97,20 +103,13 @@ async function somebodyElseIsIn(sc: any, userId: string, album: string): Promise
     .or(`contributor_id.is.null,contributor_id.neq.${userId}`).limit(1))).length > 0;
 }
 
-/** Where a booking starts and ends is kept in a table that the server cannot read (4295),
- * so every booking of theirs is taken out of the calendar, by the function for that. */
-async function leaveCalendar(sc: any, userId: string): Promise<void> {
-  for (let after: string | null = null; ;) {
-    const query = sc.from('trip_reservations').select('id, trip_id, version').eq('user_id', userId).eq('status', 'confirmed').order('id', { ascending: true }).limit(CHUNK);
-    const page = await rows('their bookings', after === null ? query : query.gt('id', after));
-    for (const { id, trip_id, version } of page) {
-      const answer = await sc.rpc('trip_reservation_calendar_review', { actor: userId, target: trip_id, item: id, p: { mode: 'withdraw', version } });
-      if (['PGRST202', '42883', 'SCHEMA_MISSING'].includes(answer?.error?.code)) return; // from before 4295: there is no such calendar
-      must('the route of a booking', answer);
-      // `forbidden`: they are no longer on that trip, and the function changes nothing for them.
-      if (answer.data?.error === 'conflict') throw new Error('the route of a booking: the booking has just changed');
-    }
-    if (page.length < CHUNK) return;
-    after = page.at(-1).id;
-  }
+/** The last look, once the sign-in identity is gone and their bookings with it. Now the
+ * place goes, or somebody else's booking keeps it and only the reference goes. An attempt
+ * that never gets here leaves both to the server's sweep (sweepGonePosts), and so does a
+ * place that cannot be taken away now: nobody can start this deletion again. */
+export async function placesOfBookings(sc: any, userId: string, waiting: readonly string[]): Promise<number> {
+  let left = 0;
+  for (const postId of waiting) if (!(await withdrawGoneAuthorsPost(sc, postId, userId))) left += 1;
+  if (left > 0) throw new Error(`${left} of ${waiting.length} place(s) could not be taken off the shared list yet`);
+  return waiting.length;
 }

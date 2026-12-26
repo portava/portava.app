@@ -58,23 +58,31 @@ has no centre.
   post itself names the place for 24 hours and then only the city; the list names no post and no author. The
   clean-up leaves the places of released posts alone. While such a post is still waiting, it adds nothing.
 
+## Deleted accounts
+
+Deleting an account takes each post's place off the list before the post goes
+(`src/services/accountDeletion/postPlaces.ts`). An attempt that cannot is not reported as done: the post stays, and
+the next attempt finds the place through it. A place at which a booking's route starts or ends waits until the
+account is gone, and the booking with it, and is taken away then.
+
+The server also looks for what is left behind (`sweepGonePosts` in `src/lib/places/postPlace.ts`): every ten
+minutes it reads the next hundred post references and takes away those whose post is gone or has no author any more,
+with the place if nothing else stands on it. That covers accounts that an earlier server deleted, and a deletion
+that broke off on its way. Neither needs the clean-up. While somebody's route is at such a place, the
+reference stays as well, and every round asks again.
+
 ## What this does not reach
 
-- **Accounts deleted before this repair.** Their posts went, but not the places only those had added. The count
-  shows them as "the post no longer exists", and the clean-up takes them. Account deletion now takes each post's
-  place off the list before it removes the post (`src/services/accountDeletion/postPlaces.ts`), and an attempt that
-  cannot is not reported as done: the post stays, and the next attempt finds the place through it.
-- **A route in the calendar of a booking that is cancelled, or on a trip its owner has left.** The database refuses
-  to delete a place where such a route starts or ends, and its function takes back only the route of a confirmed
-  booking of a member (4295). The place then outlasts the account, without the reference to the post.
+- **A plan on a trip that outlived its owner.** For an account that an earlier server deleted, nobody can tell any
+  more whose such a plan was. It keeps its place, like the plan of somebody else, and only the reference goes.
 - **An account that is made private, suspended or deactivated later.** Its posts keep the places they had added
   while it was open, until the next change to the post, or the next clean-up.
 - **A place that something else stands on.** Taking the location off a post removes the post's trace, but the
   place stays when somebody else, or a gem, a Trail, a recap, a moment or an observation uses it.
 - **A venue with a bulletin.** The server may not read the bulletin tables of migration 4241, so when a post takes
   its place away, a bulletin registered for that place goes too. The clean-up does see them and keeps such a place.
-- **Three failed tries.** When the database refuses three times in a row, the server logs `post place could not
-  be brought in line with the post` and the place stays behind. The count finds it.
+- **Three failed tries.** When the database refuses three times in a row for a post that is still there, the server
+  logs `post place could not be brought in line with the post` and the place stays behind. The count finds it.
 
 ## How it was checked
 
