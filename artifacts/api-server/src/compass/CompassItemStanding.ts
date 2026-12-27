@@ -20,7 +20,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { onlySuggestable } from "../lib/chosenVisibility.js"; import { readCompassChoices } from "../lib/compassChoices.js"; import { askOwners } from "../lib/contentOwnerAccounts.js";
-import { governDiscoveryPlaces } from "../lib/discoveryPlaceGovernance.js"; import { keepRecommendations, type Recommended } from "../lib/recommendationChoices.js";
+import { governDiscoveryPlaces } from "../lib/discoveryPlaceGovernance.js"; import { keepRecommendations, readUntilEnough, type Recommended } from "../lib/recommendationChoices.js";
 import { readCanonicalPlaceVisibility } from "../lib/places/placeGovernance.js";
 import { gemIdAsStored } from "../services/hiddenGems/gemDoor.js";
 
@@ -81,4 +81,18 @@ export async function offersThatHold<T>(
   const kept = await keepRecommendations(db, viewerId, standing.rows, describe, { choices: mine.choices, notRead });
   const offered = await onlySuggestable(db, viewerId, kept, (row) => ({ type, personId: owner(row) }), notRead);
   return whole && standing.unread.length === 0 ? offered : null;
+}
+
+/** How many rows are looked at before such a list gives up. */
+export const MOST_ROWS_FOR_OFFERS = 500;
+
+/**
+ * Such a list, read on until `enough` of its rows may be offered: one closed account may have all of the first ones. The
+ * first window is enough as a rule. No `data` when something could not be read, and when it gave up without a single row.
+ */
+export async function readOffers<T extends { id: unknown }>(
+  read: (from: number, to: number) => PromiseLike<{ data: unknown; error: any }>, keep: (rows: T[]) => Promise<T[] | null>, enough: number,
+): Promise<{ data: T[] | null; error: any }> {
+  const { data, error, cut } = await readUntilEnough<T>(read, keep, { enough, window: 50, most: MOST_ROWS_FOR_OFFERS });
+  return { data: cut && data?.length === 0 ? null : data, error };
 }

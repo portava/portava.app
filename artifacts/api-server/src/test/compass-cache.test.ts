@@ -113,7 +113,7 @@ function makeFakeDb(
       like(_col: string, _val: unknown)    { return chain; },
       in(_col: string, _vals: unknown[])   { return chain; },
       order(_col: string, _opts?: unknown) { return chain; },
-      limit(_n: number)                    { return chain; },
+      limit(_n: number)                    { return chain; }, range(_from: number, _to: number) { return chain; },
 
       async maybeSingle() {
         const rows = (tableData[table] ?? []).filter((r) =>

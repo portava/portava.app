@@ -1074,7 +1074,7 @@ async function toolSearchEvents(
 ): Promise<unknown> {
   const limit = Math.min(Math.max(Number(args["limit"]) || 8, 1), 10);
   const cutoff = new Date(Date.now() - 2 * 3600_000).toISOString();
-  let q: any = sc
+  const browse = () => { let q: any = sc
     .from("events")
     .select("id, title, description, city, country, starts_at, category, host_id, state, visibility, price_type, tags, location_lat, location_lng")
     .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
@@ -1090,20 +1090,20 @@ async function toolSearchEvents(
     // chat, discovery and the map agree about which events exist (§26).
     .not("state", "in", '("draft","cancelled","archived")')
     .gte("starts_at", cutoff)
-    .order("starts_at", { ascending: true });
+    .order("starts_at", { ascending: true }).order("id", { ascending: true });
   if (typeof args["query"] === "string" && args["query"].trim()) {
     const pat = sqlPattern(args["query"] as string);
     q = q.or(`title.ilike.${pat},description.ilike.${pat}`);
   }
-  if (typeof args["city"] === "string" && args["city"].trim()) {
-    q = q.ilike("city", sqlPattern(args["city"] as string));
-  }
-  const { data, error } = await q.limit(Math.min(50, Math.max(20, limit * 5)));
-  if (error) return { candidates: [], info: "Event search unavailable right now." };
-  let whole = true; const notRead = () => { whole = false; }, hidden = hiddenUserIds(profile), choices = await choicesForSearch(sc, userId, args);
-  const open = await inGoodStanding(sc, userId, ((data ?? []) as any[]).filter((e) => !hidden.has(e.host_id as string)), (e) => ({ type: "event", ownerId: e.host_id }));
-  const chosen = await keepRecommendations(sc, userId, open.rows, recommendedEvent, { choices, notRead }), visible = await onlySuggestable(sc, userId, chosen, (e) => ({ type: "event", personId: e.host_id }), notRead);
-  if (!whole || open.unread.length > 0) return { candidates: [], info: "Event search unavailable right now." };
+  if (typeof args["city"] === "string" && args["city"].trim()) q = q.ilike("city", sqlPattern(args["city"] as string));
+  return q; };
+  let whole = true, openRows = 0, chosenRows = 0; const notRead = () => { whole = false; }, hidden = hiddenUserIds(profile), choices = await choicesForSearch(sc, userId, args);
+  // The first window is enough as a rule. It is read on when, say, one closed account has all of the first events.
+  const { data: visible, cut } = await readUntilEnough<any>((from, to) => browse().range(from, to), async (rows) => {
+    const open = await inGoodStanding(sc, userId, rows.filter((e) => !hidden.has(e.host_id as string)), (e) => ({ type: "event", ownerId: e.host_id }));
+    const chosen = await keepRecommendations(sc, userId, open.rows, recommendedEvent, { choices, notRead }), left = await onlySuggestable(sc, userId, chosen, (e) => ({ type: "event", personId: e.host_id }), notRead);
+    openRows += open.rows.length; chosenRows += chosen.length; return whole && open.unread.length === 0 ? left : null;
+  }, { enough: limit, window: Math.min(50, Math.max(20, limit * 5)), most: MOST_ROWS_FOR_OFFERS }); if (!visible) return { candidates: [], info: "Event search unavailable right now." };
 
   // Phase 7 — rank through the single candidate-ranking authority
   const rankItems: CompassItem[] = visible.map((e) => ({
@@ -1151,7 +1151,7 @@ async function toolSearchEvents(
   const liveWire = live.status.reason === "flag_off" ? {} : { liveSearch: live.status, ...(liveKept.length > 0 ? { liveListings: liveKept } : {}) };
   return safeHeld.kept.length > 0 || liveKept.length > 0
     ? { candidates: safeHeld.kept.slice(0, limit), ranked: ranking !== null, attention: wire, safetyAttention: safetyWire, ...liveWire }
-    : { candidates: [], attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : chosen.length === 0 && open.rows.length > 0 ? leftOutInfo(choices, args) : "No matching upcoming public events found." };
+    : { candidates: [], attention: wire, safetyAttention: safetyWire, ...liveWire, info: withheldTotal > 0 ? `No candidates offered: ${withheldDetail}` : chosenRows === 0 && openRows > 0 ? leftOutInfo(choices, args) : cut ? "Event search could not look through all upcoming events right now. This is NOT \"no events\"; a narrower search may find some." : "No matching upcoming public events found." };
 }
 
 async function toolGetPlaceDetails(sc: SupabaseClient, userId: string, args: Record<string, unknown>): Promise<unknown> {
@@ -2568,8 +2568,8 @@ const SAFE_RETURN_IN_PROPOSAL_INFO = "Nothing was proposed. The whole crew reads
 
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { CLOSED_CHOICES, travelStylesInUse, type CompassChoices } from "../lib/compassChoices.js";
-import { choicesForRecommendations, choicesWhenNamed, keepRecommendations, placeSubmitters, recommendedEvent, type Recommended } from "../lib/recommendationChoices.js";
-import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js"; import { placesOfOpenAuthors } from "../lib/discoveryCacheEligibility.js"; import { placeOfOpenAuthor } from "./placeOfOpenAuthor.js"; import { inGoodStanding, offersThatHold } from "./CompassItemStanding.js";
+import { choicesForRecommendations, choicesWhenNamed, keepRecommendations, placeSubmitters, readUntilEnough, recommendedEvent, type Recommended } from "../lib/recommendationChoices.js";
+import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js"; import { placesOfOpenAuthors } from "../lib/discoveryCacheEligibility.js"; import { placeOfOpenAuthor } from "./placeOfOpenAuthor.js"; import { inGoodStanding, MOST_ROWS_FOR_OFFERS, offersThatHold } from "./CompassItemStanding.js";
 function placeAsChosen(p: any): Recommended {
   return { kind: "place", labels: [p.category, p.primary_category], title: p.name };
 }

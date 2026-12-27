@@ -112,7 +112,7 @@ function makeClient(db: Record<string, any[]>, failReads: string[] = []) {
       in: () => b,
       is: () => b,
       order: () => b,
-      limit: (n: number) => { filtered = filtered.slice(0, n); return b; },
+      limit: (n: number) => { filtered = filtered.slice(0, n); return b; }, range: (from: number, to: number) => { filtered = filtered.slice(from, to + 1); return b; },
       maybeSingle: () => Promise.resolve(failed ? { data: null, error: failed } : { data: filtered[0] ?? null, error: null }),
       then: (resolve: any) => resolve(failed ? { data: null, error: failed } : { data: filtered, error: null }),
     };

@@ -233,7 +233,7 @@ async function fetchUpcomingEvents(
   limit: number, safeReturn: SafetyAttentionReading,
 ): Promise<Sourced<HomeEvent[]>> {
   try {
-    let q: any = sc
+    const browse = () => { let q: any = sc
       .from("events")
       .select("id, title, city, country, starts_at, category, tags, host_id, state, visibility, location_lat, location_lng")
       .eq("visibility", "public").not("host_id", "is", null) // without a host an event is offered to nobody new
@@ -246,14 +246,14 @@ async function fetchUpcomingEvents(
       .not("state", "in", '("draft","cancelled","archived")')
       .gte("starts_at", fromIso)
       .lte("starts_at", toIso)
-      .order("starts_at", { ascending: true });
+      .order("starts_at", { ascending: true }).order("id", { ascending: true });
     if (profile?.currentCity) q = q.ilike("city", `%${profile.currentCity}%`);
-    const { data, error } = await q.limit(limit * 3);
-    // A read that errored is not an empty calendar. Both still surface as no
-    // events; only one of them is a fact about the world.
+    return q; }, hidden = hiddenUserIds(profile);
+    const { data: offered, error } = await readOffers<any>((from, to) => browse().range(from, to),
+      (rows) => offersThatHold(sc, viewerId, "event", rows.filter((e) => !hidden.has(e.host_id as string)), (e) => e.host_id, recommendedEvent), limit);
     if (error) return unusable([]);
-    const hidden = hiddenUserIds(profile);
-    const offered = await offersThatHold(sc, viewerId, "event", ((data ?? []) as any[]).filter((e) => !hidden.has(e.host_id as string)), (e) => e.host_id, recommendedEvent);
+    // A read that errored, or that gave up before the end without an event, is not an empty
+    // calendar. All still surface as no events; only one of them is a fact about the world.
     const now = offered && offeredNow(safeReturn, offered, attendedEvent); return !now?.whole ? unusable([]) : sourced(now.rows
       .slice(0, limit)
       .map((e) => ({
@@ -543,7 +543,7 @@ export async function buildCompassHomeProjection(
 
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { choicesForRecommendations, recommendedEvent } from "../lib/recommendationChoices.js"; import type { CompassChoices } from "../lib/compassChoices.js";
-import { inGoodStanding, offersThatHold } from "../compass/CompassItemStanding.js"; import { cardOfItem, cardsStillShown } from "../compass/CompassCardRecheck.js"; import { fetchCompassFlags } from "../compass/flags.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
+import { inGoodStanding, offersThatHold, readOffers } from "../compass/CompassItemStanding.js"; import { cardOfItem, cardsStillShown } from "../compass/CompassCardRecheck.js"; import { fetchCompassFlags } from "../compass/flags.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
 import { attendedEvent, offeredDuring, offeredNow, readSafetyAttention, type SafetyAttentionReading } from "../compass/CompassSafetyAttention.js";
 
 export default router;

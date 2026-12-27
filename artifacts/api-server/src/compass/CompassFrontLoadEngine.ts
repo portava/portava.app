@@ -467,7 +467,7 @@ async function loadTier2(
   let topEvents: unknown[] | null = []; // null, as for the first page: it could not be read, which is not "no events"
   if (db && profile.currentCity && !flags.COMPASS_EVENT_SAFETY_BLOCK) {
     try {
-      const { data: raw, error } = await db
+      const upcoming = () => db
         .from("events")
         .select("id, title, description, starts_at, city, created_at, host_id, state, visibility, category, tags, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max")
         .eq("visibility", "public")
@@ -475,12 +475,12 @@ async function loadTier2(
         .in("state", ["open", "full", "waitlist"])
         .gt("starts_at", now)
         .order("starts_at", { ascending: true })
-        .limit(10);
-      topEvents = offered(await offersThatHold(db, userId, "event", error ? null : (await eventsStillOpenTo(db, (raw as any[]) ?? [], userId))
+        .order("id", { ascending: true });
+      topEvents = offered((await readOffers<any>((from, to) => upcoming().range(from, to), async (rows) => offersThatHold(db, userId, "event", (await eventsStillOpenTo(db, rows, userId))
         ?.filter((e: any) =>
           e.visibility === "public" && e.host_id !== null && !excluded.has(e.host_id) && !hidden.has(e.id) && // without a host an event is offered to nobody new
           ["open", "full", "waitlist"].includes(e.state as string),
-        ), (e: any) => e.host_id, recommendedEvent), attendedEvent)
+        ), (e: any) => e.host_id, recommendedEvent), 3)).data, attendedEvent)
         ?.slice(0, 3)
         .map(({ id, title, description, starts_at, city, created_at }) => ({ id, title, description, starts_at, city, created_at })) ?? null;
     } catch { topEvents = null; /* non-fatal */ }
@@ -796,4 +796,4 @@ function topBuddyItem(row: Record<string, unknown>): Record<"user_id" | "display
 }
 
 // Declared below so that no cited line above moves; ESM hoists imports.
-import { keepRecommendations, recommendedEvent, recommendedPost } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { withoutStoppedOffers } from "../lib/buddyOfferAudience.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js"; import { offersThatHold } from "./CompassItemStanding.js"; import { attendedEvent, offeredNow, readSafetyAttention, type Attended } from "./CompassSafetyAttention.js";
+import { keepRecommendations, recommendedEvent, recommendedPost } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { withoutStoppedOffers } from "../lib/buddyOfferAudience.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js"; import { offersThatHold, readOffers } from "./CompassItemStanding.js"; import { attendedEvent, offeredNow, readSafetyAttention, type Attended } from "./CompassSafetyAttention.js";

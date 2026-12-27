@@ -103,7 +103,7 @@ function makeClient(db: Db) {
       or:  (_expr: string) => b, // free-text OR is a no-op in the fake — rows pass through
       not: () => b,
       order: () => b,
-      limit: (n: number) => { filtered = filtered.slice(0, n); return b; },
+      limit: (n: number) => { filtered = filtered.slice(0, n); return b; }, range: (from: number, to: number) => { filtered = filtered.slice(from, to + 1); return b; },
       maybeSingle: () => Promise.resolve({ data: filtered[0] ?? null, error: null }),
       single: () => Promise.resolve(
         inserted !== null

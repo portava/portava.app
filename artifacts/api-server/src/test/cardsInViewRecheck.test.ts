@@ -38,14 +38,17 @@ let faultyBatches: Set<string>;
 /** Only a read that names this column fails. */
 let unreadableColumn: string | null;
 let writes: string[];
+/** The table of every read, one entry for each. */
+let reads: string[];
 
 function database(): SupabaseClient {
   const from = (table: string) => {
     const tests: Array<(row: Row) => boolean> = [];
-    let columns = "", batch = false;
+    let columns = "", batch = false, part: [number, number?] = [0];
     const answer = (single: boolean) => {
+      reads.push(table);
       if (faults.has(table) || (batch && faultyBatches.has(table)) || (unreadableColumn && columns.includes(unreadableColumn))) return { data: null, error: { message: "not readable" }, count: 0 };
-      const rows = structuredClone((tables[table] ?? []).filter((row) => tests.every((test) => test(row))));
+      const rows = structuredClone((tables[table] ?? []).filter((row) => tests.every((test) => test(row))).slice(...part));
       return { data: single ? rows[0] ?? null : rows, error: null, count: rows.length };
     };
     const builder: any = new Proxy({}, {
@@ -56,6 +59,8 @@ function database(): SupabaseClient {
         if (name === "eq" || name === "is") return (column: string, value: unknown) => { tests.push((row) => row[column] === value); return builder; };
         if (name === "gte") return (column: string, value: string) => { tests.push((row) => row[column] >= value); return builder; };
         if (name === "in") return (column: string, values: unknown[]) => { batch = true; tests.push((row) => values.includes(row[column])); return builder; };
+        if (name === "limit") return (most: number) => { part = [0, most]; return builder; };
+        if (name === "range") return (from: number, to: number) => { part = [from, to + 1]; return builder; };
         if (["insert", "upsert", "update", "delete"].includes(name)) return () => { writes.push(`${name} ${table}`); return builder; };
         return () => builder;
       },
@@ -100,7 +105,7 @@ beforeEach(() => {
   faults = new Set();
   faultyBatches = new Set();
   unreadableColumn = null;
-  writes = [];
+  writes = []; reads = [];
   tables = {
     profiles: [
       { id: viewer, account_status: "active", user_account_states: [] },
@@ -765,6 +770,52 @@ describe("the event searches of the assistant and the Buddies on their own page,
     const { status, body } = await buddies();
     assert.deepEqual([status, body.recommendations], [200, []]);
   });
+});
+
+describe("the short event lists when one closed account has the first events of a town", () => {
+  const banned = randomUUID();
+  /** This many events of the banned account, all of them before the one that is open. */
+  const before = (many: number) => {
+    tables.profiles!.push({ id: banned, account_status: "active", user_account_states: [{ state: "banned", expires_at: null }] });
+    tables.events!.unshift(...Array.from({ length: many }, () => ({ ...tables.events![0]!, id: randomUUID(), host_id: banned })));
+  };
+  const idsOf = (rows: Row[] | null | undefined) => rows?.map((one) => one.id) ?? null;
+  /** The events that are offered, or null for "cannot tell"; and how often the events are read for it when the first ones are enough. */
+  const lists: Array<[string, () => Promise<unknown[] | null>, number]> = [
+    ["what the app loads ahead", async () => {
+      const { tier2 } = await buildFrontLoadPayload(database(), viewer, null, await getCompassProfile(database(), viewer));
+      return idsOf(tier2.find((one) => one.type === "top_events")!.data as Row[] | null);
+    }, 3], // two are for the first page
+    ["Compass Home", async () => {
+      const { startingSoon, tonightVibe, sources } = await buildCompassHomeProjection(database(), viewer, { localHour: 20 });
+      assert.deepEqual([tonightVibe?.events[0], sources.tonightVibe], [startingSoon?.[0], sources.startingSoon]);
+      return sources.startingSoon === "ok" ? idsOf(startingSoon) ?? [] : null;
+    }, 4], // the next hours and tonight, and two for the next move
+    ["search_events", async () => {
+      const { candidates, info } = await executeCompassTool(database(), viewer, await getCompassProfile(database(), viewer), "search_events", {}) as Row;
+      return candidates.length > 0 || /^No matching/.test(info) ? idsOf(candidates) : null;
+    }, 1],
+  ];
+  for (const [name, ask, asksOnce] of lists) {
+    it(`${name}: reads on to the event that is open`, async () => {
+      before(120);
+      assert.deepEqual(await ask(), [ids.event]);
+    });
+
+    it(`${name}: says that there is nothing only when the list was read to its end`, async () => {
+      before(120); tables.events!.pop();
+      assert.deepEqual(await ask(), []);
+      tables.events = tables.events!.flatMap((row) => Array.from({ length: 10 }, () => ({ ...row, id: randomUUID() })));
+      clearL1Cache();
+      assert.equal(await ask(), null, "it stopped before the end");
+    });
+
+    it(`${name}: asks once while the first events are enough`, async () => {
+      tables.events = Array.from({ length: 120 }, () => ({ ...tables.events![0]!, id: randomUUID() }));
+      assert.ok((await ask())!.length > 0);
+      assert.equal(reads.filter((table) => table === "events").length, asksOnce);
+    });
+  }
 });
 
 /** GET /compass/recommendations: such a page shows only some kinds, and the trip page adds tips of its own. */
