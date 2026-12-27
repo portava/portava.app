@@ -76,7 +76,7 @@ test('an active share: the sharer, the approximate area and the countdown', asyn
 test('an area from days ago is labelled as not live; a current one carries no label', async () => {
   const at = (ms: number, areaFreshness: string) => reply(200, { ok: true, share: {
     shareId: 'share-1', status: 'active', sharingUserName: 'Ana', approximateArea: 'Lisbon, Portugal', areaStatus: 'known',
-    areaObservedAt: new Date(Date.now() - ms).toISOString(), areaFreshness, expiresAt: null, secondsRemaining: null,
+    areaObservedAt: new Date(Date.now() - ms).toISOString(), areaFreshness, ...hour(),
   } });
   fetchMock.mockReturnValueOnce(at(3 * 86_400_000, 'LAST_KNOWN')).mockReturnValueOnce(at(0, 'LIVE'));
   const view = await render(<SafeReturnLiveShareScreen />);
@@ -91,7 +91,7 @@ test('503 is Retry — never "ended"; Retry reads again', async () => {
   const view = await render(<SafeReturnLiveShareScreen />);
   await waitFor(() => expect(view.getByTestId('live-share-error')).toBeTruthy());
   expect(view.queryByText(/ended/)).toBeNull();
-  fetchMock.mockReturnValueOnce(reply(200, { ok: true, share: { shareId: 'share-1', status: 'active', sharingUserName: 'Ana', approximateArea: 'Porto', expiresAt: null, secondsRemaining: null } }));
+  fetchMock.mockReturnValueOnce(reply(200, { ok: true, share: { shareId: 'share-1', status: 'active', sharingUserName: 'Ana', approximateArea: 'Porto', ...hour() } }));
   await act(async () => { fireEvent.press(view.getByLabelText('Retry')); });
   await waitFor(() => expect(view.getByText('Porto')).toBeTruthy());
 });
@@ -126,12 +126,26 @@ test('a link with no share id says so and reads nothing', async () => {
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
+/** Every share has an end time. */
+function hour() {
+  return { expiresAt: new Date(Date.now() + 3_600_000).toISOString(), secondsRemaining: 3600 };
+}
+
 function active(extra: Record<string, unknown> = {}) {
   return reply(200, { ok: true, share: {
     shareId:'share-1', status:'active', sharingUserName:'Private traveler', approximateArea:'Private area',
-    expiresAt:null, secondsRemaining:null, ...extra,
+    ...hour(), ...extra,
   } });
 }
+
+test.each([{ expiresAt: null, secondsRemaining: null }, { expiresAt: null }])('an older server that sends a share without an end time (%j) shows nothing of it: it is over', async extra => {
+  const share = { shareId: 'share-1', status: 'active', sharingUserName: 'Private traveler', approximateArea: 'Private area', ...extra };
+  fetchMock.mockReturnValueOnce(reply(200, { ok: true, share }));
+  const view = await render(<SafeReturnLiveShareScreen />);
+  await waitFor(() => expect(view.getByTestId('live-share-ended')).toBeTruthy());
+  for (const shown of ['Private area', 'Private traveler', /until they stop/i]) expect(view.queryByText(shown)).toBeNull();
+  expect(view.queryByLabelText('Retry')).toBeNull();
+});
 
 test.each([
   {shareId:'share-2'}, {status:'stopped'}, {status:'expired'}, {status:'unknown'},
@@ -458,13 +472,13 @@ describe('the time left is the server\'s, whatever the phone\'s clock says', () 
     jest.useFakeTimers();
     const body = (over: object) => ({ shareId: 'share-1', status: 'active', sharingUserName: 'Ana', approximateArea: 'Porto', ...over });
     fetchMock.mockReturnValueOnce(reply(200, { ok: true, share: body({ expiresAt: new Date(Date.now() + 3000).toISOString() }) }))
-      .mockReturnValueOnce(reply(200, { ok: true, share: body({ expiresAt: null }) }));
+      .mockImplementationOnce(() => reply(200, { ok: true, share: body({ expiresAt: new Date(Date.now() + 90_000).toISOString() }) }));
     const view = await render(<SafeReturnLiveShareScreen />);
     expect(await view.findByText('Ends in 3s')).toBeTruthy();
     await later(3000);
     expect(view.queryByText('Porto')).toBeNull();
     await later(END_WAIT);
-    expect(view.getByText('Sharing until they stop')).toBeTruthy();
+    expect(view.getByText('Ends in 1m 30s')).toBeTruthy();
   });
 });
 

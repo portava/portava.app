@@ -7526,6 +7526,27 @@ approvals were ended once.
 `trailTwoStopAdmission`, `bookingBuddyReleaseRehearsal`, `bookingRoamExpiryRehearsal`, `bookingRecoveryRollbackProposal`
 and `rollbackOrderGuards` in `src/test/db`.
 
+## Pending: 4450 an end time for every Safe Return location share (December 27)
+
+`4450_safe_return_share_end_time.sql` is applied nowhere. It adds the check `safe_return_live_shares_active_has_end`: an
+open share has an end time. It creates no function and changes no privilege. **Needs** 0167.
+
+Every version of the server writes an end time, so there should be no open share without one. If there is, 4450 stops it
+as its owner's own stop would: `stopped`, with the time of the stop. The end time stays empty, the row stays, and an
+event says `no_end_time`. The other ways were to write an end that nobody agreed to, to leave the row open and refuse it
+only when it is read, or to delete it. Stopping ends the exposure soonest and keeps the history. Count them first:
+
+```sql
+SELECT count(*) FROM public.safe_return_live_shares WHERE status = 'active' AND expires_at IS NULL;
+```
+
+Server and database can go in either order. The server that comes with 4450 refuses a share without an end by itself.
+
+**Rollback.** `db/rollback/2026-12-27-4450-safe-return-share-end-time-rollback.sql` takes the check off, at any time. The
+shares that were stopped stay stopped.
+
+**Proofs.** `src/test/db/safeReturnShareEndTime.db.test.ts`.
+
 ## Pending: 4460 departure after a lost bank dispute (December 27)
 
 `4460_trail_departure_after_lost_dispute.sql` is applied nowhere. Owner decision of 27 December 2026: a traveler whose

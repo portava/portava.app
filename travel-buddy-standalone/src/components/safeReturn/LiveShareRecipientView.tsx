@@ -40,8 +40,8 @@ async function fetchRecipientView(shareId: string, context: OwnedApiContext): Pr
     if (s.status === 'stopped' || s.status === 'expired') return ended();
     const timed = typeof s.expiresAt === 'string' && Number.isFinite(Date.parse(s.expiresAt)) &&
       (s.secondsRemaining === undefined || Number.isSafeInteger(s.secondsRemaining) && s.secondsRemaining! >= 0);
-    const unlimited = s.expiresAt === null && (s.secondsRemaining ?? null) === null;
-    if (s.status !== 'active' || (!timed && !unlimited)) return classifyRecipientResponse(null, null);
+    if (s.status === 'active' && s.expiresAt === null && (s.secondsRemaining ?? null) === null) return ended(); // Every share has an end time. One without it, from an older server, is over.
+    if (s.status !== 'active' || !timed) return classifyRecipientResponse(null, null);
     return outcome;
   } catch (error) {
     const temporary = error instanceof Error &&
@@ -198,7 +198,7 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
 
         <View style={styles.countdownRow}>
           <Clock size={14} color={color.deep} />
-          <Text style={styles.countdown}>{secs === null ? 'Sharing until they stop' : `Ends in ${formatCountdown(secs)}`}</Text>
+          <Text style={styles.countdown}>{secs !== null && `Ends in ${formatCountdown(secs)}`}</Text>
         </View>
 
         <Pressable style={styles.refreshRow} onPress={() => { void load(true); }}
