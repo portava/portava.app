@@ -15,7 +15,7 @@ import { isResumableMediaUploadEnabled } from './uploadTransportFlag.ts';
 import { newClientEventId } from '../clientEventId.ts';
 import { captureObservedOwnerSnapshot } from '../observedOwnerSnapshot.ts';
 import { onDiscoveryScopeChange } from '../discoveryViewerScope.ts';
-import { createUploadLifetime, type UploadLifetime } from './uploadLifetime.ts';
+import { createUploadLifetime, type UploadLifetime } from './uploadLifetime.ts'; import { telegraphRealtime } from '../telegraphRealtimeService.ts';
 
 function messageOf(body: unknown, status: number): string {
   const b = body as { message?: unknown; error?: unknown } | null;
@@ -190,8 +190,8 @@ export function deviceQueueRuntime(): QueueRuntime {
 }
 
 /**
- * Resume the queue at launch and on every return to the foreground. Recovery
- * runs for either transport, including cancellation and local cleanup journals.
+ * Resume the queue at launch, on every return to the foreground and on every
+ * reconnect. Recovery runs for either transport, including cancellation and local cleanup journals.
  * Returns an unsubscribe.
  */
 export function installPostcardUploadResume(appState: {
@@ -212,12 +212,12 @@ export function installPostcardUploadResume(appState: {
       }
     }).catch(() => {});
   };
-  kick();
-  const unsubscribeOwner = onDiscoveryScopeChange(kick);
-  const sub = appState.addEventListener('change', (state) => {
-    if (state === 'active') kick();
-  });
-  return () => { sub.remove(); unsubscribeOwner(); };
+  kick(); const unsubscribeOwner = onDiscoveryScopeChange(kick);
+  const sub = appState.addEventListener('change', (state) => { if (state === 'active') kick(); });
+  // Once when the live connection opens again, or for the first time after failures. No timer: each run counts towards MAX_RUNS.
+  let again = false; const unsubscribeLive = telegraphRealtime.onStatus(status => { const reopened = again && status === 'open';
+    again = status !== 'idle' && (again || status !== 'connecting'); if (reopened) kick(); });
+  return () => { sub.remove(); unsubscribeOwner(); unsubscribeLive(); };
 }
 
 /**

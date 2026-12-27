@@ -1,8 +1,9 @@
-// Native boundaries for postcardUploadDevice.test.ts only: React Native, the
-// native file system, device storage and the sign-in client.
+// Native boundaries for postcardUploadDevice.test.ts and postcardUploadReconnect.test.ts
+// only: React Native, the native file system, device storage and the sign-in client.
 const phone = globalThis.__uploadPhone;
 
 export const Platform = { get OS() { return phone.os; } };
+export const AppState = { currentState: 'active', addEventListener: () => ({ remove() {} }) };
 
 const listeners = new Set();
 export const isSupabaseConfigured = true;
