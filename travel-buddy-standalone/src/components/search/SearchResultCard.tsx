@@ -24,7 +24,7 @@ import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { VerifiedStamp } from '../ui/VerifiedStamp.tsx';
 import { TypeIcon, resolveRoute } from './searchNav.tsx';
 // Straight from the pure module: component tests stub searchNav with resolveRoute only.
-import { taxonomySearchTerm } from './searchRoute.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { taxonomySearchTerm } from './searchRoute.ts'; import { errorCopy } from '../../lib/errorCopy.ts'; import { resultLines } from '../../lib/displayIdentity.ts';
 
 export type { UnifiedSearchResult };
 
@@ -223,7 +223,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
   const saving = useRef(false);
   const saveUnavailable = result.actionState?.saveUnavailable === true;
 
-  const isTraveler = result.type === 'travelers' || result.type === 'buddies';
+  const isTraveler = result.type === 'travelers' || result.type === 'buddies'; const lines = resultLines(result);
   const isEvent = result.type === 'events';
   const isTrip = result.type === 'trips' || result.type === 'plans';
   const isPlace = result.type === 'places' || result.type === 'hidden_gems';
@@ -349,7 +349,7 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.title, styles.unavailableText]} numberOfLines={1}>
-            {result.title ?? 'Unavailable'}
+            {lines.title ?? 'Unavailable'}
           </Text>
           <Text style={styles.unavailableHint}>No longer available</Text>
         </View>
@@ -392,10 +392,10 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
       </Pressable>
 
       {/* Centre — text */}
-      <Pressable style={styles.content} accessibilityRole="link" accessibilityLabel={result.title} onPress={navigate} accessibilityValue={{ text: [label, result.verified && (result.type === 'travelers' || result.type === 'buddies') && 'Verified', result.subtitle, result.locationPreview, isPlace && placeRating != null && `Rated ${placeRating.toFixed(1)}`, isPlace && placeIsOpen != null && (placeIsOpen ? 'Open' : 'Closed'), result.matchedReason].filter(Boolean).join(', ') }}>
+      <Pressable style={styles.content} accessibilityRole="link" accessibilityLabel={lines.title} onPress={navigate} accessibilityValue={{ text: [label, result.verified && (result.type === 'travelers' || result.type === 'buddies') && 'Verified', lines.subtitle, result.locationPreview, isPlace && placeRating != null && `Rated ${placeRating.toFixed(1)}`, isPlace && placeIsOpen != null && (placeIsOpen ? 'Open' : 'Closed'), result.matchedReason].filter(Boolean).join(', ') }}>
         <View style={styles.titleRow}>
           <Text style={styles.title} numberOfLines={1} ellipsizeMode="tail">
-            {result.title}
+            {lines.title}
           </Text>
           {result.verified && (result.type === 'travelers' || result.type === 'buddies') ? (
             <VerifiedStamp size="sm" />
@@ -405,8 +405,8 @@ export function SearchResultCard({ result, onActionStateChange, onSearchTerm }: 
           </View>
         </View>
 
-        {!!result.subtitle && (
-          <Text style={styles.subtitle} numberOfLines={1}>{result.subtitle}</Text>
+        {!!lines.subtitle && (
+          <Text style={styles.subtitle} numberOfLines={1}>{lines.subtitle}</Text>
         )}
 
         {!!result.locationPreview && (

@@ -82,3 +82,20 @@ export function handleUnderName(id: DisplayIdentity | null | undefined): string 
   const real = identityRealName(id), h = identityHandle(id);
   return real && h && real !== `@${h}` ? `@${h}` : null;
 }
+
+/**
+ * The two lines of a person in answers that only have a title and a subtitle
+ * (search, suggestions, the recipient picker): the title may be the bare handle
+ * and the subtitle the same handle with its "@". A subtitle that is no handle
+ * ("Trip Crew") is kept.
+ */
+export function personLines(title: string | null | undefined, subtitle: string | null | undefined, nobody = 'Traveler') {
+  const first = clean(title), second = clean(subtitle), below = second?.startsWith('@') ? second : null;
+  const id = withoutHandleAsName({ name: first, handle: below ?? (first && (first.startsWith('@') || DELETED_HANDLE.test(first)) ? first : null) });
+  return { title: primaryIdentityText(id, nobody), subtitle: below ? handleUnderName(id) : second };
+}
+
+/** The two lines of a search result: those of a person for a traveler or a buddy, and what was sent for everything else. */
+export function resultLines<R extends { type: string; title: string; subtitle?: string | null }>(result: R): { title: string; subtitle?: string | null } {
+  return result.type === 'travelers' || result.type === 'buddies' ? personLines(result.title, result.subtitle) : result;
+}

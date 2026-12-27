@@ -26,7 +26,7 @@ import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { PlainBottomFiller } from '../../hooks/useBottomInset.ts'; import { SEARCH_PARTIAL_NOTICE } from '../../services/discoveryCoverageNotice.ts';
 import { DisplayMediaImage } from '../ui/DisplayMediaImage.tsx'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
 import { ActionSuggestionRow } from '../../platform/input-assistance/components/ActionSuggestionRow.tsx';
-import type { InputSuggestion } from '../../platform/input-assistance/types/inputSuggestion.ts';
+import type { InputSuggestion } from '../../platform/input-assistance/types/inputSuggestion.ts'; import { resultLines } from '../../lib/displayIdentity.ts';
 
 interface Props {
   query: string;
@@ -152,10 +152,10 @@ export function SearchSuggestionsPanel({
             >
               <SuggestionAvatar item={item} />
               <View style={styles.rowBody}>
-                <Text style={styles.rowTitle} numberOfLines={1}>{item.title}</Text>
-                {(item.subtitle || item.locationPreview) && (
+                <Text style={styles.rowTitle} numberOfLines={1}>{resultLines(item).title}</Text>
+                {(resultLines(item).subtitle || item.locationPreview) && (
                   <Text style={styles.rowSub} numberOfLines={1}>
-                    {[item.subtitle, item.locationPreview].filter(Boolean).join(' · ')}
+                    {[resultLines(item).subtitle, item.locationPreview].filter(Boolean).join(' · ')}
                   </Text>
                 )}
               </View>

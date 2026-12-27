@@ -17,13 +17,13 @@
  *
  * Pure module — no React, no network — unit-testable under node:test.
  */
-import type { InputSuggestion } from '../types/inputSuggestion.ts';
+import type { InputSuggestion } from '../types/inputSuggestion.ts'; import { personLines } from '../../../lib/displayIdentity.ts';
 
 /** A recipient row the picker renders + can start a conversation from. */
 export interface RecipientRow {
   /** Canonical user id — the argument to `openDirectThread`. */
   userId: string;
-  /** Display name (falls back to the handle when the label is empty). */
+  /** The shown name, else "@handle", else the neutral word. */
   name: string;
   /** @handle without the leading `@`, when the projection carried one. */
   handle: string | null;
@@ -81,15 +81,15 @@ export function suggestionToRecipient(s: InputSuggestion): RecipientRow | null {
   if (!userId) return null;
 
   const handle = extractHandle(s);
-  const label = (s.label ?? '').trim();
-  const name = label || (handle ? `@${handle}` : userId);
+  // An older server sends the bare handle as the label: "@handle", and only once.
+  const { title: name, subtitle } = personLines(s.label, s.subtitle);
 
   return {
     userId,
     name,
     handle,
     avatarUrl: structuredString(s, 'avatarUrl'),
-    subtitle: s.subtitle?.trim() || (handle ? `@${handle}` : null),
+    subtitle,
     reason: s.reason?.trim() || null,
     source: s.source,
   };

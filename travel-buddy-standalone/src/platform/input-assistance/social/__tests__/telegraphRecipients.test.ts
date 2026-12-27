@@ -87,7 +87,18 @@ test('de-duplicates by userId keeping the first (highest-ranked) occurrence', ()
   assert.equal(rows[0].source, 'recent');
 });
 
-test('falls back to the handle then the id when the label is empty', () => {
+test('somebody who shows no name is "@handle", once, also from a server that sends the bare handle as the label', () => {
+  const row = suggestionToRecipient(sug({ label: 'lab_ana', subtitle: '@lab_ana', entityType: 'user', entityId: 'user_ana' }))!;
+  assert.deepEqual([row.name, row.subtitle, row.handle], ['@lab_ana', null, 'lab_ana']);
+  const bare = suggestionToRecipient(sug({ label: '@lab_ana', entityType: 'user', entityId: 'user_ana' }))!;
+  assert.deepEqual([bare.name, bare.subtitle, bare.handle], ['@lab_ana', null, 'lab_ana']);
+  const crew = suggestionToRecipient(sug({ label: '@lab_ana', subtitle: 'Trip Crew', entityType: 'user', entityId: 'user_ana' }))!;
+  assert.deepEqual([crew.name, crew.subtitle], ['@lab_ana', 'Trip Crew']);
+});
+
+// This case used to end in the raw user id as the name. An id names nobody to a
+// reader, and the row says "Message <name>": it is the neutral word now.
+test('falls back to the handle, then to the neutral word, when the label is empty', () => {
   const withHandle = suggestionToRecipient(
     sug({ label: '', subtitle: '@ghost', entityType: 'user', entityId: 'user_ghost' }),
   );
@@ -96,7 +107,8 @@ test('falls back to the handle then the id when the label is empty', () => {
   const idOnly = suggestionToRecipient(
     sug({ label: '', subtitle: undefined, entityType: 'user', entityId: 'user_x' }),
   );
-  assert.equal(idOnly!.name, 'user_x');
+  assert.equal(idOnly!.name, 'Traveler');
+  assert.equal(idOnly!.userId, 'user_x');
 });
 
 test('degrade path: empty / nullish suggestion lists yield no rows, never throw', () => {

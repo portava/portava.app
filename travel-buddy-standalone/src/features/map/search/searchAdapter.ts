@@ -23,7 +23,7 @@
  * Pure: no network, no storage, no clock. The single exception is a deduped
  * diagnostic for unknown server types — see `setUnknownServerTypeSink`.
  */
-import { resolveRoute } from '../../../components/search/searchRoute.ts';
+import { resolveRoute } from '../../../components/search/searchRoute.ts'; import { resultLines } from '../../../lib/displayIdentity.ts';
 import type {
   AreaSearchResult,
   MapSearchResult,
@@ -282,8 +282,8 @@ export function toMapSearchResult(r: UnifiedSearchResultLike): MapSearchResult |
 
   const base = {
     id: r.id,
-    title: r.title,
-    subtitle: r.subtitle ?? r.locationPreview ?? undefined,
+    title: resultLines(r).title,
+    subtitle: resultLines(r).subtitle ?? r.locationPreview ?? undefined,
     detailRoute: resolveRoute(r) ?? undefined,
   };
   const center = centerFromMetadata(r.metadata);

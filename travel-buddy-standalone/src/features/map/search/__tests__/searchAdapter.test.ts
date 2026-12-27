@@ -123,6 +123,16 @@ describe('the no-coordinates rule (§27)', () => {
     assert.deepEqual(frameFor(user), { kind: 'none', reason: 'no_geometry' });
   });
 
+  test('a person who shows no name is "@handle", once; a hashtag of the same letters keeps its title', () => {
+    for (const type of ['travelers', 'buddies']) {
+      const lines = (title: string, subtitle: string | null) => { const r = toMapSearchResult({ id: 'u1', type, title, subtitle, metadata: null })!; return [r.title, r.subtitle]; };
+      assert.deepEqual(lines('lab_ana', '@lab_ana'), ['@lab_ana', undefined]);
+      assert.deepEqual(lines('Ana Real', '@lab_ana'), ['Ana Real', '@lab_ana']);
+      assert.deepEqual(lines('', null), ['Traveler', undefined]);
+    }
+    assert.equal(toMapSearchResult({ id: 't', type: 'hashtags', title: 'lab_ana', metadata: null })!.title, 'lab_ana');
+  });
+
   test('a trip with neither centre nor bounds frames nothing', () => {
     const trip = toMapSearchResult({ id: 't1', type: 'trips', title: 'Songkran', metadata: {} })!;
     assert.equal(frameFor(trip).kind, 'none');

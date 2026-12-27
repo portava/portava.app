@@ -8,6 +8,7 @@ import {
   handleUnderName,
   identityHandle,
   identityRealName,
+  personLines,
   primaryIdentityText,
   secondaryIdentityText,
   withoutHandleAsName,
@@ -68,6 +69,27 @@ describe('displayIdentity', () => {
       assert.equal(handleUnderName({ name: null, handle: 'mira' }), null);
       assert.equal(handleUnderName({ displayName: '@mira', handle: 'mira' }), null);
       assert.equal(handleUnderName({ name: 'Mira', handle: null }), null);
+    });
+  });
+
+  describe('personLines', () => {
+    it('the bare handle in the place of the name is "@handle", once', () => {
+      assert.deepEqual(personLines('mira', '@mira'), { title: '@mira', subtitle: null });
+      assert.deepEqual(personLines('@mira', null), { title: '@mira', subtitle: null });
+      assert.deepEqual(personLines('@mira', '@mira'), { title: '@mira', subtitle: null });
+      assert.deepEqual(personLines('', '@mira'), { title: '@mira', subtitle: null });
+    });
+    it('a shown name keeps the handle below it, and any other second line stays', () => {
+      assert.deepEqual(personLines('Mira Okta', '@mira'), { title: 'Mira Okta', subtitle: '@mira' });
+      assert.deepEqual(personLines('Mira Okta', 'Trip Crew'), { title: 'Mira Okta', subtitle: 'Trip Crew' });
+      assert.deepEqual(personLines('@mira', 'Trip Crew'), { title: '@mira', subtitle: 'Trip Crew' });
+    });
+    it('names nobody who is withheld', () => {
+      const standIn = `deleted_${'0a'.repeat(16)}`;
+      for (const [title, subtitle] of [[standIn, `@${standIn}`], [standIn, null], [`@${standIn}`, null], [null, null], ['', '']] as const) {
+        assert.deepEqual(personLines(title, subtitle), { title: 'Traveler', subtitle: null });
+      }
+      assert.equal(personLines(null, null, 'Buddy').title, 'Buddy');
     });
   });
 
