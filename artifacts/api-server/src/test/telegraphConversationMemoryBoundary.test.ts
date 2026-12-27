@@ -1768,3 +1768,107 @@ describe("T366 — a conversation unit that hands data to a function of its own 
     assert.equal(w5mb.stateWriteRe("waits").test("waits=why"), true);
   });
 });
+
+/**
+ * Roadmap 313 — the pin of the GroupChatScreen entry in REVIEWED_CLIENT_JSX_NON_FLOWS. Its argument: a card in a group
+ * chat hands the post overlay the id of the shared post, which of its media was tapped and the playback position, and the
+ * overlay reads the post itself by that id. Names everything that would make it untrue. Empty = the argument holds.
+ */
+type GroupCardSources = { group: string; card: string; object: string; media: string; takeover: string; detail: string };
+const GROUP_CARD_FILES: GroupCardSources = {
+  group: "src/components/GroupChatScreen.tsx", card: "src/components/PostCardMessage.tsx", object: "src/features/telegraph/sharing/PortavaObjectMessage.tsx",
+  media: "src/features/telegraph/sharing/SharedMessageMedia.tsx", takeover: "src/components/PostTakeover.tsx", detail: "app/post/[id].tsx",
+};
+function groupCardProblems(sources: GroupCardSources): string[] {
+  const out: string[] = [];
+  const s = Object.fromEntries(Object.entries(sources).map(([k, v]) => [k, stripComments(v).replace(/\s+/g, " ")])) as GroupCardSources;
+  const uses = (text: string, name: string) => text.match(new RegExp(`\\b${name}\\b`, "g"))?.length ?? 0;
+  /** Every element of this name, whole. `=>` inside an attribute does not end it. */
+  const elements = (text: string, name: string) => [...text.matchAll(new RegExp(`<${name}\\b(?:=>|[^>])*>`, "g"))].map((m) => m[0]);
+  const expect = (what: string, got: unknown, want: unknown) => { if (JSON.stringify(got) !== JSON.stringify(want)) out.push(`${what}: ${JSON.stringify(got)}`); };
+
+  expect("sharedCard is given", callArguments(s.group, "sharedCard"), [["m", "mine", "thread?.id ?? null"]]);
+  expect("sharedCard is named", uses(s.group, "sharedCard"), 2);
+  const own = codeUnits(stripComments(sources.group)).find((u) => u.declares.includes("sharedCard"))?.code.replace(/\s+/g, " ") ?? "";
+  expect("sharedCard draws", [...own.matchAll(/<([A-Z]\w*) [^>]*>/g)].map((m) => m[0]),
+    ["<MeetupCard payload={meetup} mine={mine} />", "<DiscoveryCardMessage {...props} />", "<PostCardMessage {...props} />", "<CompassCardMessage {...props} />"]);
+  expect("a card is given", /const props = (\{[^}]*\})/.exec(own)?.[1], "{ body: m.body ?? '', mine, threadId, messageId: m.id, serverCard: m.card ?? null }");
+  expect("the reference card is given", elements(s.group, "PortavaObjectMessage"), ["<PortavaObjectMessage body={m.body ?? null} mine={mine} threadId={thread?.id ?? null} messageId={m.id} />"]);
+
+  expect("the post card hands on", elements(s.card, "SharedPostMediaMessage"), ['<SharedPostMediaMessage projection={p} messageId={messageId} caption={payload.caption} width={width} testID="post-card-live" />']);
+  expect("the reference card hands on", [...elements(s.object, "SharedPostMediaMessage"), ...elements(s.object, "SharedMessageMedia")],
+    ['<SharedPostMediaMessage projection={projection} messageId={messageId} caption={parsed.caption} width={width} testID="telegraph-portava-object-card" />', "<SharedMessageMedia key={projection.objectId} projection={projection} messageId={messageId} />"]);
+  expect("the media is given", elements(s.media, "SharedMessageMedia"), ["<SharedMessageMedia key={projection.objectId} projection={projection} messageId={messageId} />"]);
+  expect("the overlay is given", elements(s.media, "PostTakeover"),
+    ["<PostTakeover postId={projection.objectId} initialMediaUri={original ?? undefined} initialPositionMillis={position.current} onPositionChange={value => { position.current = value; }} onClose={() => setOpen(false)} />"]);
+
+  const props = /export interface PostTakeoverProps \{(.*?)\} export function/.exec(s.takeover)?.[1] ?? "";
+  expect("the overlay takes", [...props.replace("(position: number)", "()").matchAll(/(\w+)\??: /g)].map((m) => m[1]).sort(),
+    ["authorizedMedia", "initialMediaUri", "initialPositionMillis", "onClose", "onPositionChange", "postId"]);
+  expect("the overlay hands on", elements(s.takeover, "PostDetailContent"), ["<PostDetailContent key={JSON.stringify([scope, userId, postId])} id={postId} onClose={onClose} {...playback} />"]);
+
+  expect("the post is read by", callArguments(s.detail, "getPostById"), [["id"]]);
+  expect("the post on the screen is", callArguments(s.detail, "setPost").map((a) => a[0]).filter((a) => a !== "null"), ["result.data"]);
+  expect("the playback choice goes to", elements(s.detail, "PostDetailCard").filter((e) => e.includes("playback")).length, 1);
+  expect("the playback choice is named", uses(s.detail, "playback"), 2);
+  expect("the tapped media is only compared", (s.detail.match(/=== initialMediaUri\b/g) ?? []).length, uses(s.detail, "initialMediaUri") - 2);
+  expect("a save is given", [...elements(s.detail, "ShareSheet"), ...elements(s.detail, "SaveOwnPostToMemorySheet")],
+    ["<ShareSheet visible={shareOpen} postId={post.id} onClose={() => setShareOpen(false)} />", "<SaveOwnPostToMemorySheet visible={saveToMemoryOpen} post={post} viewerId={userId} onClose={() => setSaveToMemoryOpen(false)} />"]);
+  return out;
+}
+
+describe("T366 roadmap 313 — PIN for the cards of a group chat: a memory gets the shared post and nothing of the chat", () => {
+  const real = Object.fromEntries(Object.entries(GROUP_CARD_FILES).map(([k, f]) => [k, readFileSync(join(CLIENT, f), "utf8")])) as GroupCardSources;
+
+  it("holds for the screens as they are", () => {
+    assert.deepEqual(groupCardProblems(real), []);
+  });
+
+  it("of the cards that sharedCard draws, only the post card can lead to a memory", () => {
+    const client = clientAnalysis();
+    const group = join(CLIENT, GROUP_CARD_FILES.group);
+    const creators = client.linksOf(group).imports.flatMap((i) => i.target ? i.bindings.filter((b) => client.creators.get(i.target!)?.has(b.exported)).map((b) => b.local) : []);
+    assert.deepEqual(creators.sort(), ["PortavaObjectMessage", "PostCardMessage"]);
+  });
+
+  it("COUNTER-CHECK: fails as soon as anything else could travel with the post", () => {
+    const mutants: Record<string, [keyof GroupCardSources, string, string]> = {
+      "the messages handed to sharedCard": ["group", "sharedCard(m, mine, thread?.id ?? null)", "sharedCard({ ...m, body: allMessages }, mine, thread?.id ?? null)"],
+      "a further prop of a card": ["group", "serverCard: m.card ?? null }", "serverCard: m.card ?? null, history: m }"],
+      "another card": ["group", "<CompassCardMessage {...props} />", "<RecapCard {...props} />"],
+      "the note handed to the media": ["media", "<SharedMessageMedia key={projection.objectId} projection={projection}", "<SharedMessageMedia key={projection.objectId} note={caption} projection={projection}"],
+      "the note handed to the overlay": ["media", "<PostTakeover postId={projection.objectId}", "<PostTakeover note={caption} postId={projection.objectId}"],
+      "a wider overlay": ["takeover", "postId: string;", "postId: string; note?: string;"],
+      "the overlay's choice handed to a save": ["detail", "<ShareSheet visible={shareOpen}", "<ShareSheet {...playback} visible={shareOpen}"],
+      "the tapped media kept": ["detail", "const firstMediaItem =", "keep(initialMediaUri); const firstMediaItem ="],
+    };
+    for (const [name, [file, from, to]] of Object.entries(mutants)) {
+      assert.ok(real[file].includes(from), `the counter-example no longer applies: ${name}`);
+      assert.notDeepEqual(groupCardProblems({ ...real, [file]: real[file].replace(from, to) }), [], name);
+    }
+  });
+});
+
+describe("T366 — PIN for the reviewed snapshotCacheUtils and deviceTiming module state (REVIEWED_CLIENT_MODULE_STATE)", () => {
+  const read = (file: string) => stripComments(readFileSync(join(CLIENT, file), "utf8"));
+
+  it("snapshotCacheUtils keeps a count of its writes and nothing else", () => {
+    const units = codeUnits(read("src/hooks/snapshotCacheUtils.ts"));
+    assert.deepEqual(w5mb.moduleStateBindings(units), ["writes"]);
+    const code = units.map((u) => u.code).join("\n");
+    assert.match(code, /let writes = 0;/);
+    assert.equal((code.match(/\bwrites\b/g) ?? []).length, (code.match(/\bwrites\+\+;/g) ?? []).length + 2, "the count is used other than by its declaration, its increments and its one reader");
+    assert.match(code, /export const _snapshotWrites = \(\): number => writes;/);
+    assert.deepEqual(callArguments(read("app/(tabs)/trips.tsx"), "_clearSnapshot"), [["AsyncStorage", "'trips'", "userId"]]);
+  });
+
+  it("deviceTiming keeps names of screens and times, and the inbox and the conversation hand over nothing else", () => {
+    const mod = read("src/lib/perf/deviceTiming.ts");
+    assert.deepEqual(w5mb.moduleStateBindings(codeUnits(mod)).sort(), ["rows", "writing"]);
+    assert.match(mod, /export function recordScreen\(screen: string, open: ScreenTiming\['open'\], source: ScreenTiming\['source'\], startedAt: number\): void \{\s*if \(!deviceTimingOn\(\) /);
+    assert.match(mod, /const row = \{ launch, screen, open, source, ms: now - startedAt, sinceJsMs: now - launch \};/);
+    assert.deepEqual(callArguments(mod, "append"), [["row"]]);
+    assert.deepEqual(callArguments(read("src/hooks/useMessaging.ts"), "recordScreen"),
+      [["'Inbox'", "'cold'", "'saved'", "mountedAtRef.current"], ["'Conversation'", "'cold'", "'saved'", "mountedAtRef.current"]]);
+  });
+});
