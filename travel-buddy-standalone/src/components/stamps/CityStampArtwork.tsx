@@ -1,7 +1,7 @@
 import React, { useId, useMemo } from 'react';
 import { View } from 'react-native';
 import { SvgXml } from 'react-native-svg';
-import { activities, lights, type StampStyle } from '../../lib/cityStamps/personal.ts';
+import { detailLabels, activities, lights, type StampStyle } from '../../lib/cityStamps/personal.ts';
 import type { CityDesign } from '../../lib/cityStamps/catalog.ts';
 import { cityStampSvg } from '../../lib/cityStamps/postage.ts';
 
@@ -18,11 +18,15 @@ interface Props {
 export function CityStampArtwork({ design, size, rotate = 0, label, personal }: Props) {
   const id = useId();
   const { city, country, scene, seed } = design;
-  const xml = useMemo(() => cityStampSvg({ city, country, scene, seed }, size, id, personal),
-    [city, country, scene, seed, size, id, personal]);
+  // Keep personal captions in the 84-point Passport share strip. The SVG
+  // viewBox scales the detailed plate down without changing the native layout.
+  const plateSize = size >= 84 && personal && (personal.district || personal.inscription || personal.date)
+    ? Math.max(size, 116) : size;
+  const xml = useMemo(() => cityStampSvg({ city, country, scene, seed }, plateSize, id, personal),
+    [city, country, scene, seed, plateSize, id, personal]);
   const description = personal && label
     ? [label, personal.district, personal.light !== 'original' && lights[personal.light],
-      personal.activity !== 'none' && activities[personal.activity]].filter(Boolean).join(', ')
+      personal.activity !== 'none' && activities[personal.activity], ...detailLabels(personal)].filter(Boolean).join(', ')
     : label;
   return (
     <View

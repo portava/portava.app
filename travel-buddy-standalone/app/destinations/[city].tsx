@@ -282,6 +282,7 @@ export default function DestinationDetailScreen() {
                 <StampBadge
                   key={stamp.id}
                   stamp={stamp}
+                  onPress={stamp.locked ? undefined : () => router.push({ pathname: '/stamp/[stampId]', params: { stampId: stamp.id } })}
                   size={76}
                   rotate={((i % 3) - 1) * 3}
                 />

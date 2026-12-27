@@ -1,3 +1,4 @@
+import { neighborhoods, woodcuts } from './neighborhoods.ts';
 import { lettering } from './lettering.ts';
 import { circle, group, line, paper, path, type Print } from './print.ts';
 
@@ -10,7 +11,31 @@ export const activities = {
   transit: 'Train', bike: 'Bike ride', camera: 'Photo walk', garden: 'Garden',
 };
 
-export interface StampStyle {
+export const details = {
+  season: {"spring":"Spring","summer":"Summer","autumn":"Autumn","winter":"Winter"},
+  weather: {"sun":"Sunshine","rain":"Rain","snow":"Snow","fog":"Fog"},
+  trip: {"solo":"Solo","couple":"Couple","family":"Family","friends":"Friends","business":"Business"},
+  occasion: {"honeymoon":"Honeymoon","birthday":"Birthday","anniversary":"Anniversary","first":"First trip abroad"},
+  culture: {"food":"Local food","ride":"Transport","festival":"Festival","buildings":"Architecture"},
+  edition: {"first":"First visit","second":"Second visit","third":"Third visit","return":"Back again"},
+} as const;
+export type Detail = keyof typeof details;
+type Extras = { [K in Detail]?: keyof typeof details[K] } & { inscription?: string; date?: string };
+export const detailKeys = Object.keys(details) as Detail[];
+
+export function cleanInscription(text: string) {
+  return [...text.normalize('NFC').replace(/[^\p{L}\p{M}\p{N} .’'-]/gu,'').trim().replace(/\s+/g,' ')].slice(0,26).join('');
+}
+export function isPrintDate(value: string) {
+  if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0,10) === value;
+}
+export function detailLabels(style: StampStyle) {
+  return [...detailKeys.map(k => style[k] && (details[k] as Record<string,string>)[style[k]!]), style.inscription, style.date].filter(Boolean);
+}
+
+export interface StampStyle extends Extras {
   light: keyof typeof lights;
   activity: keyof typeof activities;
   district: string;
@@ -40,7 +65,22 @@ export function stampFront(value: unknown): StampStyle | null {
   if (typeof light !== 'string' || !Object.prototype.hasOwnProperty.call(lights, light) ||
       typeof activity !== 'string' || !Object.prototype.hasOwnProperty.call(activities, activity) ||
       typeof district !== 'string' || district.length > 44 || cleanDistrict(district) !== district) return null;
-  return { light, activity, district };
+  const v = value as StampStyle;
+  const extra: Record<string, string> = {};
+  for (const k of detailKeys) {
+    if (v[k] === undefined) continue;
+    if (typeof v[k] !== 'string' || !Object.prototype.hasOwnProperty.call(details[k], v[k]!)) return null;
+    extra[k] = v[k]!;
+  }
+  if (v.inscription !== undefined) {
+    if (typeof v.inscription !== 'string' || !v.inscription || cleanInscription(v.inscription) !== v.inscription) return null;
+    extra.inscription = v.inscription;
+  }
+  if (v.date !== undefined) {
+    if (typeof v.date !== 'string' || !isPrintDate(v.date)) return null;
+    extra.date = v.date;
+  }
+  return { light, activity, district, ...extra };
 }
 
 export interface SavedFront {
@@ -107,6 +147,10 @@ district('Lisbon', 'Alfama', 'Portuguese guitar', 'M-3 -1Q-14 0 -10 9Q-1 14 3 4L
 district('San Francisco', 'Chinatown', 'Dragon Gate', 'M-12 -7L0 -10L12 -7L8 -3H-8ZM-8 -2V10M8 -2V10M-10 2H10');
 district('Kyoto', 'Gion', 'folding fan', 'M-12 -4Q0 -16 12 -4L0 10ZM0 9L-5 -8M0 9L5 -8');
 district('Sydney', 'Bondi', 'surf break', 'M-12 6Q-5 -14 9 -5Q0 -4 5 2Q8 6 12 6ZM-9 10H9');
+
+for (const [city, pairs] of Object.entries(neighborhoods)) {
+  for (const [name, subject] of pairs) district(city, name, ...woodcuts[subject] as readonly [string, string]);
+}
 
 export function nearby(city: string): readonly District[] {
   return districts.get(city) ?? [];

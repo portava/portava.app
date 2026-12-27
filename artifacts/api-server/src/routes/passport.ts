@@ -1037,6 +1037,7 @@ const STAMP_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 interface StampPreviewData {
   personalizedPng: string | null;
   label: string;
+  printRevision?: number;
   artworkUrl: string | null;
   city: string | null;
   country: string | null;
@@ -1082,7 +1083,7 @@ async function fetchPublicStampPreview(
 ): Promise<StampPreviewData | null> {
   if (!STAMP_UUID_RE.test(stampId)) return null;
   try {
-    const BASE_COLS = "id, city, country, earned_at, title_override, visibility, is_revoked, catalog_id, user_id, source_type, source_id";
+    const BASE_COLS = "id, city, country, earned_at, title_override, visibility, display_on_passport, is_revoked, catalog_id, user_id, source_type, source_id";
     let { data, error } = await sc
       .from("user_stamps")
       .select(`${BASE_COLS}, stamp_definitions(slug, name, stamp_type, universal_artwork_url)`)
@@ -1101,7 +1102,7 @@ async function fetchPublicStampPreview(
     }
 
     if (error || !data) return null;
-    if (data.is_revoked) return null;
+    if (data.is_revoked || data.display_on_passport === false) return null;
     // Crawlers are anonymous: only public stamps may be previewed.
     if (data.visibility !== "public") return null;
     { const view = await readStampPresenceView(sc, [data]); if (!view.presenceClaimHolds(data)) return null; if (!view.mayShowPlace(data)) { data = { ...data, city: null, country: null }; if (data.catalog_id) { const { data: cat, error: catErr } = await sc.from("universal_stamp_catalog").select("city, country").eq("id", data.catalog_id).maybeSingle(); if (catErr || !cat || cat.city || cat.country) data = { ...data, catalog_id: null }; } } } // H4 (stampPresenceView.ts): the preview names a place, and shows place art, only for an evidenced presence stamp
@@ -1115,10 +1116,11 @@ async function fetchPublicStampPreview(
 
     // Never resolve district data until the anonymous audience and evidence
     // checks have succeeded. Rasterize trusted paths, never remote SVG.
-    const front = (await readStampStyles(sc, [data])).get(stampId)?.personalStyle;
+    const receipt = (await readStampStyles(sc, [data])).get(stampId);
+    const front = receipt?.personalStyle;
     let personalizedPng: string | null = null;
-    if (front && data.city) {
-      const svg = renderStampFront(data.city, data.country ?? null, front);
+    if (data.city) {
+      const svg = renderStampFront(data.city, data.country ?? null, front ?? { light: "original", activity: "none", district: "" });
       if (svg) {
         const sharp = (await import("sharp")).default;
         const png = await sharp(Buffer.from(svg)).png().toBuffer();
@@ -1144,6 +1146,7 @@ async function fetchPublicStampPreview(
 
     return {
       label: String(label),
+      printRevision: receipt?.styleVersion,
       artworkUrl,
       personalizedPng,
       city: data.city ?? null,
@@ -1253,12 +1256,14 @@ async function renderStampOgPng(card: StampOgCardData): Promise<Buffer> {
  * og-image endpoint; returns 404 whenever the stamp cannot be shown so the
  * caller falls back to the passport preview without leaking anything.
  */
-router.get("/users/:username/stamps/:stampId/preview", async (req, res) => {
+router.get(["/users/:username/stamps/:stampId/preview", "/users/:username/stamps/:stampId/print.png"], async (req, res) => {
+  const print = req.path.endsWith("/print.png");
+  if (print) res.set("Cache-Control","private, no-store");
   const sc = getServiceClient();
   if (!sc) { res.status(404).json({ error: "not_found" }); return; }
 
-  const username = req.params.username.replace(/^@/, "").toLowerCase().trim().replace(/[^a-z0-9_]/g, "");
-  const stampId = req.params.stampId ?? null;
+  const username = String(req.params.username).replace(/^@/, "").toLowerCase().trim().replace(/[^a-z0-9_]/g, "");
+  const stampId = typeof req.params.stampId === "string" ? req.params.stampId : "";
   if (!username || !STAMP_UUID_RE.test(stampId ?? "")) {
     res.status(404).json({ error: "not_found" });
     return;
@@ -1273,16 +1278,24 @@ router.get("/users/:username/stamps/:stampId/preview", async (req, res) => {
     if (!profile) { res.status(404).json({ error: "not_found" }); return; }
 
     // Share pages are rendered for anonymous crawlers — no viewer.
-    const { visibility, privacySettings } = await resolveProfileVisibility(sc, null, profile.id, profile);
-    const showStamps = privacySettings?.show_stamps !== false;
+    const { visibility, privacySettings, privacySettingsUnavailable } = await resolveProfileVisibility(sc, null, profile.id, profile);
+    const showStamps = !privacySettingsUnavailable && privacySettings?.show_stamps !== false;
     if (visibility !== "full" && visibility !== "followers_only") {
       res.status(404).json({ error: "not_found" });
       return;
     }
 
-    const stamp = showStamps ? await fetchPublicStampPreview(sc, profile.id, stampId as string) : null;
+    const stamp = showStamps && visibility === "full" ? await fetchPublicStampPreview(sc, profile.id, stampId as string) : null;
     if (!stamp) { res.status(404).json({ error: "not_found" }); return; }
 
+    if (print) {
+      const prefix = 'data:image/png;base64,';
+      if (!stamp.city || !stamp.artworkUrl?.startsWith(prefix) || String(stamp.printRevision) !== req.query.v || stamp.printRevision === undefined) {
+        res.status(404).json({error:'not_found'}); return;
+      }
+      res.type('png').send(Buffer.from(stamp.artworkUrl.slice(prefix.length),'base64'));
+      return;
+    }
     // Universal display-name rule: share pages are anonymous — owner's real
     // name appears only if they opted in; otherwise clients show @username.
     const ownerAllowName = await nameVisibleFor(sc, profile.id);
@@ -1350,8 +1363,8 @@ router.get("/users/:username/og-image.png", async (req, res) => {
     }
 
     // OG image requests come from crawlers — always unauthenticated viewers.
-    const { visibility, privacySettings } = await resolveProfileVisibility(sc, null, profile.id, profile);
-    const showStamps = privacySettings?.show_stamps !== false;
+    const { visibility, privacySettings, privacySettingsUnavailable } = await resolveProfileVisibility(sc, null, profile.id, profile);
+    const showStamps = !privacySettingsUnavailable && privacySettings?.show_stamps !== false;
     if (visibility !== "full" && visibility !== "followers_only") {
       await sendPng(null);
       return;

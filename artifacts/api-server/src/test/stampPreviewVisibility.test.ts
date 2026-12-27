@@ -17,6 +17,7 @@ import http, { createServer } from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
+import { shareableShowcase } from "../services/passport/publicPrints.js";
 import passportRouter from "../routes/passport.js";
 import stampsRouter from "../routes/stamps.js";
 
@@ -403,6 +404,7 @@ describe("personalized stamps", () => {
     _setTestClient(client, true);
     _setTestServiceClient(client as any);
     try {
+      const print = preview.replace('/preview', '/print.png?v=1');
       const before = (await getRaw(server, card)).body;
       const denied = await call(STAMP_OF_DANA, patch);
       assert.equal(denied.status, 404, await denied.text());
@@ -423,6 +425,8 @@ describe("personalized stamps", () => {
       assert.deepEqual(read.personalStyle, personalStyle);
       assert.equal((await call(STAMP_PUBLIC, patch)).status, 409);
       const publicCard = (await getJson(server, preview)).json;
+      assert.equal((await getRaw(server, print)).contentType,'image/png');
+      assert.equal((await getRaw(server, print.replace('v=1','v=0'))).status,404);
       assert.match(publicCard.artworkUrl, /^data:image\/png;base64,iVBOR/);
       assert.ok(!("styleVersion" in publicCard));
       const after = await getRaw(server, card);
@@ -436,11 +440,28 @@ describe("personalized stamps", () => {
       assert.equal((await getJson(server, preview)).status, 404);
       state.passport_postcards = baseState.passport_postcards;
       assert.equal((await call(STAMP_PUBLIC, { personalStyle: null, expectedVersion: 1 })).status, 200);
-      assert.equal((await getJson(server, preview)).json.artworkUrl, null);
+      assert.match((await getJson(server, preview)).json.artworkUrl, /^data:image\/png;base64,/);
+      assert.equal((await getRaw(server, print)).status, 404);
     } finally {
       const restored = makeClient(baseState);
       _setTestServiceClient(restored as any);
       _setTestClient(restored as any, true);
     }
   });
+});
+
+it("shares only three public city illustrations in owner order without leaking private fields", async () => {
+  const sc = makeClient(baseState);
+  const card = { user_id: ALICE, city: 'Tokyo', country: 'JP', visibility: 'public', is_revoked: false,
+    display_on_passport: true, presenceClaimHolds: true, front: {personalStyle:{district:'Shibuya'},styleVersion:2} };
+  const data = [card, {...card,visibility:'private'}, {...card,is_revoked:true}, {...card,user_id:DANA},
+    {...card,presenceClaimHolds:false}, {...card,city:'Paris'}, {...card,city:'Kyoto'}, {...card,city:'Osaka'}, {...card,display_on_passport:false}];
+  const records = new Map(data.map((v,i)=>[String(i),v]));
+  const order = ['1','2','3','4','8','5','0','6','7'].map(user_stamp_id=>({user_stamp_id}));
+  const result = await shareableShowcase(sc,ALICE,'alice_public',order,records);
+  assert.deepEqual(result.map(p=>p.city), ['Paris','Tokyo','Kyoto']);
+  assert.deepEqual(result[1], {city:'Tokyo',country:'JP',personalStyle:{district:'Shibuya'}});
+  assert.deepEqual(await shareableShowcase(sc,ALICE,'other',order,records), []);
+  records.set('0',{...card,user_id:BOB});
+  assert.deepEqual(await shareableShowcase(sc,BOB,baseState.profiles.find(p=>p.id===BOB).username,order,records), []);
 });

@@ -1,3 +1,4 @@
+import { overlayUri } from '../lib/stampOverlay.ts';
 /**
  * StampOverlayBadge — renders a placed passport stamp on top of a postcard
  * photo. Used by the composer editor and every read surface (Pulse feed,
@@ -42,13 +43,13 @@ export function StampOverlayBadge({
   containerHeight,
   pointerEvents = 'none',
 }: Props) {
-  const [rasterFailed, setRasterFailed] = useState(false);
+  const [failedUrl, setFailedUrl] = useState<string>();
 
   if (containerWidth <= 0 || containerHeight <= 0) return null;
 
   const { size, left, top, opacity } = overlayLayout(containerWidth, containerHeight, overlay);
   const rotate = `${overlay.rotation || 0}deg`;
-  const useRaster = overlay.style === 'original' && !rasterFailed;
+  const useRaster = overlay.style === 'original' && failedUrl !== overlay.artworkUrl;
 
   return (
     <View
@@ -67,10 +68,10 @@ export function StampOverlayBadge({
     >
       {useRaster ? (
         <Image
-          source={{ uri: overlay.artworkUrl }}
-          style={{ width: size, height: size, borderRadius: size / 2 }}
+          source={{ uri: overlayUri(overlay.artworkUrl), cache: overlay.artworkUrl.startsWith("/") ? "reload" : "default" }}
+          style={{ width: size, height: size, borderRadius: overlay.artworkUrl.startsWith("/") ? 0 : size / 2 }}
           resizeMode="cover"
-          onError={() => setRasterFailed(true)}
+          onError={() => setFailedUrl(overlay.artworkUrl)}
         />
       ) : (
         <ProceduralStamp

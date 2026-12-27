@@ -19,6 +19,9 @@ test("a stamp owns its front, including concurrency checks and durable resets", 
     const migration = readFileSync(new URL("../migrations/4463_passport_stamp_styles.sql", import.meta.url), "utf8");
     await db.exec(migration);
     await db.exec(migration);
+    const editions = readFileSync(new URL("../migrations/4464_stamp_print_editions.sql", import.meta.url), "utf8");
+    await db.exec(editions);
+    await db.exec(editions);
     const save = async (user: string, version: number, value: object | null) =>
       (await db.query<{ revision: number }>("SELECT save_passport_stamp_style($1,$2,$3,$4) revision",
         [id, user, value && JSON.stringify(value), version])).rows[0]!.revision;
@@ -37,8 +40,17 @@ test("a stamp owns its front, including concurrency checks and durable resets", 
     assert.equal(await save(owner, 1, null), 2);
     assert.equal(await save(owner, 1, style), 0);
     assert.deepEqual((await db.query("SELECT style, revision FROM passport_stamp_styles")).rows, [{ style: null, revision: 2 }]);
+    const rich = { ...style, season: 'autumn', weather: 'fog', trip: 'family', occasion: 'first', culture: 'food', edition: 'return', inscription: 'Our walk', date: '2024-02-29' };
+    const valid = (value: object) => patchStyleSchema.safeParse({ personalStyle: value, expectedVersion: 2 }).success;
+    assert.ok(valid(rich));
+    for (const bad of [{weather: 'dust'}, {date: '2025-02-29'}, {trip:null}, {inscription:'<svg>'}, {other:true}]) {
+      assert.ok(!valid({...rich,...bad}));
+      await assert.rejects(save(owner, 2, {...rich,...bad}));
+    }
+    assert.equal(await save(owner, 2, rich), 3);
+    assert.deepEqual((await db.query("SELECT style FROM passport_stamp_styles")).rows, [{ style: rich }]);
     await db.exec("UPDATE user_stamps SET is_revoked = true");
-    assert.equal(await save(owner, 2, style), -1);
+    assert.equal(await save(owner, 3, style), -1);
     await db.exec("RESET ROLE; DELETE FROM user_stamps");
     assert.equal((await db.query("SELECT * FROM passport_stamp_styles")).rows.length, 0);
   } finally { await db.close(); }

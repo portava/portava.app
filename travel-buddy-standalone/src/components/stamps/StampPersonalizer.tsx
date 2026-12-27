@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, Pressable, ScrollView, StyleSheet } from 'react-native';
 import { cityDesign } from '../../lib/cityStamps/catalog.ts';
-import { activities, cleanDistrict, lights, nearby, original, type StampStyle } from '../../lib/cityStamps/personal.ts';
+import { activities, cleanDistrict, cleanInscription, detailKeys, details, isPrintDate, lights, nearby, original, type StampStyle } from '../../lib/cityStamps/personal.ts';
 import { decorate, useStampStyle } from '../../hooks/useStampStyle.ts';
 import { color, dot, radius, space } from '../../theme/tokens.ts';
 import { StampArtwork, type StampArtworkProps } from '../StampArtwork.tsx';
@@ -37,6 +37,13 @@ function Editor({ artwork, local, neighborhood }: {
 
   async function finish(value: StampStyle | null) {
     setNotice('');
+    if (value) {
+      value = { ...value };
+      if (value.date && !isPrintDate(value.date)) { setNotice('Enter a date like 2026-09-14 or leave it blank.'); return; }
+      if (value.inscription) value.inscription = cleanInscription(value.inscription);
+      if (!value.inscription) delete value.inscription;
+      if (!value.date) delete value.date;
+    }
     const result = await local.save(value, editingVersion);
     if (result === 'saved') {
       setDraft(null);
@@ -105,6 +112,32 @@ function Editor({ artwork, local, neighborhood }: {
               </ScrollView>
             )}
             {area && <Text style={s.note}>{area.name} · {area.subject}</Text>}
+            {detailKeys.map(field => (
+              <View key={field} style={{gap: space.xs}}>
+                <Text style={s.heading}>{{ season: 'Season', weather: 'Weather', trip: 'Travel party', occasion: 'Occasion', culture: 'Local culture', edition: 'Visit edition' }[field]}</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={s.scroll} contentContainerStyle={s.row}>
+                  {Object.entries(details[field]).map(([key,label]) => {
+                    const selected = draft[field] === key;
+                    return <Pressable key={key} disabled={busy} accessibilityRole="button" accessibilityState={{ selected }}
+                      style={[s.choice,selected && s.active]} onPress={() => {
+                        const next = { ...draft };
+                        if (selected) delete next[field];
+                        else Object.assign(next,{[field]:key});
+                        setDraft(next);
+                      }}>
+                      <Text style={[s.text,selected && s.inverse]}>{label}</Text>
+                    </Pressable>;
+                  })}
+                </ScrollView>
+              </View>
+            ))}
+            <Text style={s.heading}>Inscription</Text>
+            <TextInput style={s.field} editable={!busy} maxLength={26} value={draft.inscription ?? ''} placeholder="A few words to remember" accessibilityLabel="Stamp inscription"
+              onChangeText={inscription=>setDraft({...draft,inscription})} />
+            <TextInput style={s.field} editable={!busy} maxLength={10} value={draft.date ?? ''} placeholder="Travel date · YYYY-MM-DD" accessibilityLabel="Travel date"
+              onChangeText={date=>setDraft({...draft,date})} />
+            <Text style={s.note}>Anyone who can see this stamp can read these details. Your visit edition and travel date do not change the earned date.</Text>
+            <View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"><StampArtwork {...artwork} size={162} stamp={decorate(artwork.stamp,draft)} /></View>
             <View style={s.actions}>
               <Pressable accessibilityRole="button" style={s.choice} disabled={busy} onPress={() => { setDraft(null); setNotice(''); }}>
                 <Text style={s.text}>Cancel</Text>

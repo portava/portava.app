@@ -95,7 +95,7 @@ function StampChit({ stamp: base, isOwner, onPress }: { stamp: PassportStamp; is
   const onArtError = () =>
     setArt((cur) => (cur.attempt === attempt
       ? { ...cur, attempt: attempt + 1, failures: cur.failures + 1 } : cur));
-  const showArt = !!artUri && art.failures < (thumb ? 2 : 1);
+  const showArt = !cityDesign(stamp)?.scene && !stamp.personalStyle && !!artUri && art.failures < (thumb ? 2 : 1);
   const city = showArt ? null : cityDesign(stamp);
   const verification = stampVerification(stamp);
   const handlePress = () => {

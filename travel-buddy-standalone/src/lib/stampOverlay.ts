@@ -19,6 +19,8 @@ export type StampOverlayStyle = 'original' | 'white' | 'dark' | 'watermark';
 /** Server-written overlay payload living on post_media.stamp_overlay. */
 export interface StampOverlayData {
   stampDefinitionId: string;
+  printId?: string;
+  printRevision?: number;
   label: string;
   city: string | null;
   country: string | null;
@@ -36,6 +38,8 @@ export interface StampOverlayData {
 /** Client-side editing state before publish (artworkUrl is preview-only). */
 export interface StampOverlayDraft {
   stampDefinitionId: string;
+  printId?: string;
+  printRevision?: number;
   label: string;
   city: string | null;
   country: string | null;
@@ -49,6 +53,8 @@ export interface StampOverlayDraft {
 /** One pickable stamp from GET /postcards/stamp-overlay-options. */
 export interface StampOverlayOption {
   stampDefinitionId: string;
+  printId?: string;
+  printRevision?: number;
   name: string;
   city: string | null;
   country: string | null;
@@ -149,8 +155,12 @@ export function computeCoverRect(
 
 const VALID_STYLES: ReadonlySet<string> = new Set(['original', 'white', 'dark', 'watermark']);
 
+const printPath = /^\/api\/users\/[a-z0-9_]+\/stamps\/[a-f0-9-]{36}\/print\.png\?v=\d+$/i;
+export function overlayUri(url: string) {
+  return printPath.test(url) ? (process.env.EXPO_PUBLIC_API_BASE_URL ?? '').replace(/\/$/,'') + url : url;
+}
 function isHttpUrl(v: unknown): v is string {
-  return typeof v === 'string' && (v.startsWith('https://') || v.startsWith('http://'));
+  return typeof v === 'string' && (printPath.test(v) || v.startsWith('https://') || v.startsWith('http://'));
 }
 
 /**
@@ -217,11 +227,12 @@ export function monogramFor(label: string): string {
 export function draftFromOption(option: StampOverlayOption): StampOverlayDraft {
   return {
     stampDefinitionId: option.stampDefinitionId,
+    ...(option.printId ? { printId:option.printId,printRevision:option.printRevision } : {}),
     label: option.name,
     city: option.city,
     country: option.country,
     artworkUrl: option.artworkUrl,
-    style: 'white',
+    style: option.printId ? 'original' : 'white',
     x: STAMP_OVERLAY_DEFAULT_POS.x,
     y: STAMP_OVERLAY_DEFAULT_POS.y,
     scale: STAMP_OVERLAY_DEFAULT_SCALE,
@@ -240,6 +251,8 @@ export function draftToRenderData(draft: StampOverlayDraft): StampOverlayData {
 /** The exact payload complete-upload sends — never includes artwork URLs. */
 export function completePayloadFromDraft(draft: StampOverlayDraft): {
   stampDefinitionId: string;
+  printId?: string;
+  printRevision?: number;
   style: StampOverlayStyle;
   x: number;
   y: number;
@@ -247,6 +260,7 @@ export function completePayloadFromDraft(draft: StampOverlayDraft): {
 } {
   return {
     stampDefinitionId: draft.stampDefinitionId,
+    ...(draft.printId ? { printId:draft.printId,printRevision:draft.printRevision } : {}),
     style: draft.style,
     x: clamp01(draft.x),
     y: clamp01(draft.y),

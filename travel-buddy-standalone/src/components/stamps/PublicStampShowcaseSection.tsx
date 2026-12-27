@@ -51,25 +51,26 @@ function toLegacyShowcase(item: ShowcaseStamp): PassportStamp {
   };
 }
 
-function ShowcaseCard({ item, onPress }: { item: ShowcaseStamp; onPress: () => void }) {
+function ShowcaseCard({ item, onPress, lead }: { item: ShowcaseStamp; lead: boolean; onPress: () => void }) {
   const rarity = normalizeRarity(item.definition?.rarity);
   const rarityColor = RARITY_COLORS[rarity].ring;
   const label = item.titleOverride ?? item.definition?.name ?? 'Stamp';
   const showGlow = hasGlowRing(rarity);
   const legacy = toLegacyShowcase(item);
+  const size = lead ? 92 : CARD_SIZE;
 
   return (
     <Pressable
-      style={styles.card}
+      style={[styles.card, { width: size }]}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label} accessibilityValue={{ text: `${rarity} rarity` }}
     >
-      <View style={[styles.artFrame, showGlow && { borderWidth: 1.5, borderColor: rarityColor }]}>
+      <View style={[styles.artFrame, { width: size, height: size }, showGlow && { borderWidth: 1.5, borderColor: rarityColor }]}>
         <UniversalStampArtwork
           activeArtworkUrl={item.definition?.artworkUrl ?? null}
           stamp={legacy}
-          size={CARD_SIZE}
+          size={size}
           showPendingLabel={false}
         />
         <View
@@ -96,10 +97,11 @@ export function PublicStampShowcaseSection({ items, onPress }: Props) {
         contentContainerStyle={styles.scrollContent}
         accessibilityRole="scrollbar"
       >
-        {items.map((item) => (
+        {items.map((item, index) => (
           <ShowcaseCard
             key={item.userStampId}
             item={item}
+            lead={index === 0}
             onPress={() => onPress(item)}
           />
         ))}

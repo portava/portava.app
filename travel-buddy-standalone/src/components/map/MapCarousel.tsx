@@ -1,3 +1,4 @@
+import { StampArtwork } from '../StampArtwork.tsx';
 /**
  * MapCarousel — horizontally swipeable card strip that floats above the
  * bottom safe area on the full-screen map screen.
@@ -684,7 +685,7 @@ function StampCardBody({ payload }: { payload: PassportCountryPayload }) {
     <>
       <View style={cs.topRow}>
         <View style={[cs.iconCircle, { backgroundColor: cfg.color }]}>
-          <Stamp size={18} color="#fff" />
+          {cities[0] ? <StampArtwork size={40} stamp={{id:'map-'+country,kind:'city',label:cities[0],city:cities[0],country,earnedAt:''}}/> : <Stamp size={18} color="#fff" />}
         </View>
         <View style={cs.topText}>
           <Text style={cs.primaryText} numberOfLines={1}>{country}</Text>

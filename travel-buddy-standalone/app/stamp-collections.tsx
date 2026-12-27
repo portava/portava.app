@@ -16,6 +16,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
+import { StampArtwork } from '../src/components/StampArtwork.tsx';
 import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import { normalizeRarity, RARITY_COLORS, RARITY_LABEL } from '../src/lib/stampRarity.ts';
@@ -36,6 +37,18 @@ type Load<T> = { state: 'loading' } | { state: 'disabled' } | { state: 'error' }
 function toLoad<T>(r: StampBrowseResult<T>): Load<T> {
   if (r.ok) return { state: 'ok', data: r.data };
   return r.disabled ? { state: 'disabled' } : { state: 'error' };
+}
+
+function AlbumPrint({ item }: { item: {id: string; name: string; city?: string | null; country?: string | null; earned?: boolean} }) {
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={[s.print, item.earned === false && s.missing]}>
+      <StampArtwork stamp={{
+        id: item.id, kind: item.city ? 'city' : 'plan', label: item.name,
+        city: item.city, country: item.country, earnedAt: '',
+      }} size={48} />
+    </View>
+  );
 }
 
 function CollectionCard({ c }: { c: StampCollectionProgress }) {
@@ -70,6 +83,7 @@ function CollectionCard({ c }: { c: StampCollectionProgress }) {
           onPress={() => setExpanded(open => !open)}
           style={s.disclosure}
         >
+          {!expanded && <AlbumPrint item={next ?? items[0]} />}
           <Text style={s.disclosureText}>{expanded ? 'Hide stamps' : next ? `Next up · ${next.name}` : 'View earned stamps'}</Text>
           {expanded ? <ChevronUp size={16} color={color.deep} /> : <ChevronDown size={16} color={color.deep} />}
         </Pressable>
@@ -78,6 +92,7 @@ function CollectionCard({ c }: { c: StampCollectionProgress }) {
         const rarity = normalizeRarity(item.rarity);
         return (
           <View key={item.id} style={s.item}>
+            <AlbumPrint item={item} />
             {item.earned ? <CircleCheck size={18} color={color.deep} /> : <Circle size={18} color={color.mute} />}
             <View style={{ flex: 1, gap: space.xs }}>
               <Text style={s.rowTitle}>{item.name}</Text>
@@ -97,6 +112,7 @@ function CatalogRow({ d }: { d: StampCatalogEntry }) {
   const where = [d.city, d.country].filter(Boolean).join(', ');
   return (
     <View style={s.row} testID={`stamp-def-${d.id}`}>
+      <AlbumPrint item={d} />
       <View style={{ flex: 1 }}>
         <Text style={s.rowTitle} numberOfLines={1}>{d.name}</Text>
         <Text style={s.rowMeta} numberOfLines={1}>
@@ -209,6 +225,8 @@ function StampCollections() {
 }
 
 const s = StyleSheet.create({
+  print: { padding: 3, borderWidth: 1, borderColor: 'transparent', borderRadius: 6 },
+  missing: { opacity: 0.45, borderStyle: 'dashed', borderColor: color.mute },
   segRow: { flexDirection: 'row', gap: space.xs, paddingHorizontal: space.lg, paddingTop: space.sm },
   seg: {
     paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill,

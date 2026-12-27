@@ -42,7 +42,7 @@ export function StampArtwork({ stamp, size = 88, rotate = 0, onPress }: StampArt
   const city = cityDesign(stamp);
   let child: React.ReactElement;
 
-  if (stamp.universalArtworkUrl && !artFailed && !(city && stamp.personalStyle)) {
+  if (stamp.universalArtworkUrl && !artFailed && !city?.scene && !(city && stamp.personalStyle)) {
     // AI-generated universal artwork — render the image via expo-image for
     // memory/disk caching; fall back to the procedural design on error.
     // contentFit="contain" preserves the transparent stamp frame (never crop).

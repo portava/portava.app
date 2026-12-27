@@ -8,6 +8,7 @@ interface Definition {
   description: string | null;
   category: string;
   rarity: string;
+  city?: string | null;
   country: string | null;
   starts_at: string | null;
   ends_at: string | null;
@@ -56,7 +57,7 @@ export function buildStampCollections(collections: Collection[], definitions: De
     const distinct = [...new Set(ids)];
     const items = distinct.map(definitionId => {
       const d = byId.get(definitionId);
-      return { id: definitionId, name: d?.name ?? "Archived stamp", description: d?.description ?? null,
+      return { id: definitionId, ...(d?.city ? { city: d.city, country: d.country } : {}), name: d?.name ?? "Archived stamp", description: d?.description ?? null,
         rarity: d?.rarity ?? null, earned: earnedIds.has(definitionId) };
     });
     const earned = items.filter(item => item.earned).length;

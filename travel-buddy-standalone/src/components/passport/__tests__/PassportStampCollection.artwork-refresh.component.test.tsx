@@ -16,7 +16,7 @@ function stamp(overrides: Partial<PassportStamp>): PassportStamp {
   return {
     id: 's1',
     kind: 'city',
-    label: 'DA NANG',
+    label: 'PORT EXAMPLE',
     earnedAt: '2026-01-02T00:00:00.000Z',
     ...overrides,
   };
@@ -50,7 +50,7 @@ describe('PassportStampCollection — artwork changes in place', () => {
 
     await act(async () => { lateA({ nativeEvent: { error: 'late' } }); });
     expect(uris()).toEqual([B]);
-    expect(screen.getByLabelText('DA NANG stamp, Decorative')).toBeTruthy();
+    expect(screen.getByLabelText('PORT EXAMPLE stamp, Decorative')).toBeTruthy();
   });
 
   it('ignores a late error for old artwork when the stamp never failed before', async () => {
@@ -64,7 +64,7 @@ describe('PassportStampCollection — artwork changes in place', () => {
   it('does not retry an unchanged failed source across rerenders', async () => {
     const view = await render(ui([stamp({ universalArtworkUrl: A })]));
     await fail(images()[0]);
-    await view.rerender(ui([stamp({ universalArtworkUrl: A, label: 'DA NANG' })]));
+    await view.rerender(ui([stamp({ universalArtworkUrl: A, label: 'PORT EXAMPLE' })]));
     await view.rerender(ui([stamp({ universalArtworkUrl: A })]));
     expect(images()).toHaveLength(0);
   });
@@ -125,13 +125,13 @@ describe('PassportStampCollection — artwork changes in place', () => {
         stamps={[stamp({ universalArtworkUrl: B, verification: 'verified' })]}
       />,
     );
-    expect(screen.getByLabelText('DA NANG stamp, Verified')).toBeTruthy();
+    expect(screen.getByLabelText('PORT EXAMPLE stamp, Verified')).toBeTruthy();
     expect(screen.getByLabelText('Verified stamp')).toBeTruthy();
     expect(uris()).toEqual([B]);
     const events: PassportTelemetryEvent[] = [];
     setPassportTelemetrySink(event => events.push(event));
     try {
-      await fireEvent.press(screen.getByLabelText('DA NANG stamp, Verified'));
+      await fireEvent.press(screen.getByLabelText('PORT EXAMPLE stamp, Verified'));
       expect(onStampPress).toHaveBeenCalledTimes(1);
       expect(onStampPress).toHaveBeenCalledWith(stamp({ universalArtworkUrl: B, verification: 'verified' }));
       expect(events).toEqual([{

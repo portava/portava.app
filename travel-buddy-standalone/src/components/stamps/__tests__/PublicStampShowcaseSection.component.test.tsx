@@ -55,7 +55,7 @@ const SHOWCASE_ITEM: ShowcaseStamp = {
   userStampId: 'us-pub-001',
   rank: 1,
   earnedAt: '2024-07-01T00:00:00Z',
-  city: 'Lisbon',
+  city: null, // Non-localized award keeps its catalog image.
   country: 'Portugal',
   titleOverride: null,
   definition: {
