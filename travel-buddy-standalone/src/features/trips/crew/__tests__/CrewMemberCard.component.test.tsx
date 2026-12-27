@@ -77,6 +77,16 @@ describe('CrewMemberCard says what the server said about the position', () => {
     expect(screen.getByText('Alfama, Lisbon')).toBeTruthy();
   });
 
+  it('the row speaks the area, the check-in and Safe Return as it draws them, and nothing of a blocked member', async () => {
+    const member = card({ planCheckInStatus: 'arrived', safeReturnActive: true } as Partial<Card>);
+    const view = await render(<CrewMemberCard member={member} />);
+    for (const line of ['Alfama, Lisbon', 'Arrived at plan', 'Safe Return active']) expect(screen.getByText(line)).toBeTruthy();
+    expect(screen.getByTestId('crew-member-identity-u1').props.accessibilityValue).toEqual({ text: 'Alfama, Lisbon, Arrived at plan, Safe Return active' });
+    await view.rerender(<CrewMemberCard member={member} isBlockedByViewer />);
+    expect(screen.queryByText('Alfama, Lisbon')).toBeNull();
+    expect(screen.getByTestId('crew-member-identity-u1').props.accessibilityValue?.text).toBeUndefined();
+  });
+
   it('a share with no class from the server is not called live either (fail closed)', async () => {
     await render(<CrewMemberCard member={card()} />);
     expect(screen.getByText('Sharing · last known')).toBeTruthy();

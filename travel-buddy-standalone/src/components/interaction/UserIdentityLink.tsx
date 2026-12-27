@@ -61,7 +61,7 @@ export interface UserIdentityLinkProps {
   style?: StyleProp<ViewStyle>;
   testID?: string;
   /** Only for identity rows without any nested actions. */
-  accessibilityLabel?: string;
+  accessibilityLabel?: string; /** What the row draws beside the name; the label silences it. */ accessibilityValue?: { text?: string };
   /** Group a text-only identity row as one link. Leave off if children include actions. */
   groupIdentityText?: boolean;
   /**
@@ -93,7 +93,7 @@ export function UserIdentityLink({
   disabled,
   style,
   testID,
-  accessibilityLabel,
+  accessibilityLabel, accessibilityValue,
   groupIdentityText = false,
   identityBadge,
   children,
@@ -132,7 +132,7 @@ export function UserIdentityLink({
       style={style}
       // Interactive descendants remain independent in all other callers.
       accessible={groupIdentityText || !!accessibilityLabel}
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={accessibilityLabel} accessibilityValue={accessibilityValue}
       accessibilityRole={groupIdentityText || accessibilityLabel ? (disabled || isBlocked || (!handle && !onProfilePress) ? 'text' : 'link') : undefined}
     >
       {children}

@@ -119,7 +119,7 @@ export function CrewMemberCard({ member, isBlockedByViewer = false, afterJoining
         userId={member.userId ?? ''}
         handle={member.handle ?? null}
         disabled={isBlockedByViewer}
-        accessibilityLabel={a11y}
+        accessibilityLabel={a11y} accessibilityValue={{ text: [effectiveAreaLabel, effectivePlanCheckIn && (effectivePlanCheckIn === 'arrived' ? 'Arrived at plan' : effectivePlanCheckIn), effectiveSafeReturn && 'Safe Return active'].filter(Boolean).join(', ') || undefined }}
         style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 12 }}
         testID={`crew-member-identity-${member.userId ?? 'unknown'}`}
       >
