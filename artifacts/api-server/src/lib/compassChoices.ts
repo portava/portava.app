@@ -182,7 +182,7 @@ export function travelStylesInUse(onProfile: unknown, choices: Pick<CompassChoic
 }
 
 /** The settings screen can open the map or posts wider than the mode; "City only" must not leave that standing. */
-export const WIDER_THAN_CITY: readonly unknown[] = ["neighborhood", "venue_tagged"];
+export const WIDER_THAN_CITY: readonly unknown[] = ["neighborhood", "venue_tagged", "exact_hidden"];
 
 /** What the page shows as location privacy: the real setting, or a stricter one that was saved here before. */
 export function locationPrivacyInUse(

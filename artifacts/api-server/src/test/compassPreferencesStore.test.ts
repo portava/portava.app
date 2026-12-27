@@ -116,6 +116,16 @@ describe("one truth", () => {
     assert.equal((await describePreferences(db as any, ME, stored(db)) as any).location_privacy_mode, "city_only");
   });
 
+  it("location: 'City only' takes back 'Exact hidden' too, which is an area and not the city", async () => {
+    for (const column of ["pulse_visibility", "discovery_visibility"]) {
+      const db = world(); db.tables.location_preferences = [{ user_id: ME, location_mode: "city_only", sharing_paused: false, pulse_visibility: "everyone", discovery_visibility: "everyone", [column]: "exact_hidden" }];
+      assert.equal((await describePreferences(db as any, ME, stored(db)) as any).location_privacy_mode, "full_sharing", column);
+      await save(db, { location_privacy_mode: "city_only" });
+      assert.equal(db.tables.location_preferences[0]![column], "everyone");
+      assert.equal((await describePreferences(db as any, ME, stored(db)) as any).location_privacy_mode, "city_only", column);
+    }
+  });
+
   it("location: an old 'private' wins, an old 'full sharing' opens nothing, unread is no answer", async () => {
     for (const [mode, expected] of [["private", "private"], ["full_sharing", "city_only"]]) {
       const db = world({ location_privacy_mode: mode });
