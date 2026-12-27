@@ -489,8 +489,10 @@ it("4325–4329 and 4427 retain an ordinary invitation, a consumed return key an
           FROM pg_class WHERE oid=to_regclass($1)`, ["public."+table]),true);
       }
     };
-    // 4441 and 4440 come off first. 4440 changes functions only and does not have to wait for somebody who writes a membership.
+    // 4441, 4442 and 4440 come off first. 4440 changes functions only and does not have to wait for somebody who writes a membership.
     await w.script(noticesOff());
+    await w.script(rollback(4442));
+    await w.root.all("DELETE FROM public.message_threads WHERE thread_type='trip' AND trip_id<>$1", [trip]); // returned travelers of other suites, who wait for a chat
     await w.script(rollback(4440));
     await unchanged();
     for (const n of [4427,4329,4328,4327,4326,4325]) {
@@ -504,7 +506,7 @@ it("4325–4329 and 4427 retain an ordinary invitation, a consumed return key an
       await unchanged();
     }
     assert.equal(await w.root.one("SELECT to_regprocedure('public.trip_legacy_invitation_response(uuid,uuid,uuid,text,jsonb)') IS NULL"),true);
-    for (const n of [4325,4326,4327,4328,4329,4427,4440,4441]) { await w.script(migration(n)); await unchanged(); }
+    for (const n of [4325,4326,4327,4328,4329,4427,4440,4441,4442]) { await w.script(migration(n)); await unchanged(); }
     const replay = reply();
     assert.deepEqual([replay.ok,replay.duplicate,replay.event_id,replay.version],[true,true,first.event_id,first.version]);
     await unchanged();

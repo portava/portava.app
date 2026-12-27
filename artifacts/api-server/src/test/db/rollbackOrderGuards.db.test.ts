@@ -44,7 +44,7 @@ const ORDER: [number, string[], string[]][] = [
   [4326, ["4328", "4327"], ["trip_open_return_invite(uuid,uuid,uuid,text,jsonb)", "trip_invitation_response_once(jsonb,boolean)"]],
   [4327, ["4328"], ["trip_open_return_invite(uuid,uuid,uuid,text,jsonb)"]],
   [4328, ["4427", "4440", "4329"], ["trip_return_unanswered_records()", "trip_apply_departure(uuid,uuid,timestamptz)", "guard_trip_chat_access()"]],
-  [4329, ["4440"], ["trip_apply_departure(uuid,uuid,timestamptz)"]],
+  [4329, ["4440", "4442"], ["trip_apply_departure(uuid,uuid,timestamptz)", "resume_trip_chats_after_protection()"]],
   [4331, ["4348"], ["trail_host_admission_current(public.roam_parties)"]],
   [4333, ["4369", "4348"], ["trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)", "trail_host_admission_current(public.roam_parties)"]],
   [4340, ["4342"], ["reviewed_trail_option_bookings(uuid,uuid,uuid,uuid,bigint)"]],
@@ -82,7 +82,7 @@ const ALONE = [4324, 4345, 4346, 4352, 4371, 4375, 4379, 4380, 4381, 4382, 4384,
 // These scripts undo the whole file. A receipt left behind tells the planner that the protection is still there.
 // 4336 and 4341 only pause: their objects stay, and applying the file again is not the way back. They keep their receipt.
 it("a script that undoes a whole file also takes its receipt back", () => {
-  for (const n of [...ALONE, 4319, 4323, 4325, 4326, 4327, 4328, 4329, 4330, 4335, 4340, 4342, 4370, 4376, 4378, 4355, 4356, 4357, 4358, 4359, 4364, 4416, 4417, 4418, 4419, 4420, 4421, 4422, 4423, 4424, 4425, 4427, 4428, 4429, 4430, 4431, 4432, 4433, 4434, 4440, 4441, 4450, 4451, 4452, 4453, 4454, 4455]) {
+  for (const n of [...ALONE, 4319, 4323, 4325, 4326, 4327, 4328, 4329, 4330, 4335, 4340, 4342, 4370, 4376, 4378, 4355, 4356, 4357, 4358, 4359, 4364, 4416, 4417, 4418, 4419, 4420, 4421, 4422, 4423, 4424, 4425, 4427, 4428, 4429, 4430, 4431, 4432, 4433, 4434, 4440, 4441, 4442, 4450, 4451, 4452, 4453, 4454, 4455]) {
     assert.ok(statements(n).includes(`DELETE FROM public.schema_migration_ledger WHERE filename='${fileOf(n)}';`), String(n));
   }
 });
@@ -364,7 +364,7 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
 const DISPATCH = [4323, 4330, 4331, 4332, 4333, 4334, 4343, 4348, 4353, 4363, 4368, 4369, 4391, 4428, 4429, 4430, 4431, 4432, 4434, 4440, 4441];
 const DEADLINES = [4372, 4373, 4374];
 const FILING = [4350, 4351, 4390];
-const INVITATIONS = [4325, 4326, 4327, 4328, 4329, 4427, 4440, 4441];
+const INVITATIONS = [4325, 4326, 4327, 4328, 4329, 4427, 4440, 4441, 4442];
 const TIMERS = [4360, 4361];
 const EVENTS = [4356, 4357, 4358, 4359, 4364, 4418];
 const OPTIONS = [4319, 4335, 4340, 4342];
@@ -404,6 +404,7 @@ for (const chain of [DISPATCH, DEADLINES, FILING, INVITATIONS, TIMERS, EVENTS, O
       assert.deepEqual(await plan(), before, "a refusal preserves every receipt");
 
       if (chain === FILING) await w.script("SET rumazi.roam_delivery_paused = 'on'");
+      if (chain === INVITATIONS) await w.root.all("DELETE FROM public.message_threads WHERE thread_type='trip'"); // other suites leave returned travelers without a chat
       if (chain.includes(4441)) await w.root.all("DELETE FROM public.trip_departure_notices"); // departures of other suites
       for (let i = chain.length - 1; i >= 0; i--) {
         await w.script(rollback(chain[i]!));
@@ -430,11 +431,11 @@ it("related proposals install, reverse and reapply together in a paused database
     // Numbers are migrations, which the clone has already. Names are proposals.
     const steps: (number | string)[] = [
       4428, 4429, 4430, 4431, 4432, 4433, 4434,
-      "tripReturnChatRecovery", "tripRemovedChatReturn", "tripChatReturnFloor", 4453,
+      4442, "tripRemovedChatReturn", 4453,
       4451, 4452, "postcardShellDraft", "eventAudience",
     ];
     // A rollback must never resurrect approvals, grants or expired access.
-    const oneWay = new Set<number | string>(["tripChatReturnFloor"]);
+    const oneWay = new Set<number | string>();
     const forward = (step: number | string) => typeof step === "number" ? migration(step) : fixture(step + "Proposal");
     const back = (step: number | string) => typeof step === "number" ? rollback(step) : fixture(step + "RollbackProposal");
     async function install() {

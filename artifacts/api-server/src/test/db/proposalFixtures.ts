@@ -21,9 +21,15 @@ export const ABOVE: Readonly<Record<number, readonly number[]>> = { 4333: [4431]
 export const rollbackAbove = (n: number) => [...ABOVE[n]!].reverse().map(rollback);
 /** A script beside the rollbacks that is a step of its own, by its full name. */
 export const script = (name: string) => readFileSync(new URL(`${name}.sql`, ROLLBACKS), "utf8");
-/** The check at the start of a rollback that refuses while a later migration is installed. */
 /** The 4441 rollback for a clone. Other suites leave departures behind, and here nobody waits for their notices. */
 export const noticesOff = () => rollback(4441).replace(/^BEGIN;$/m, "BEGIN;\nDELETE FROM public.trip_departure_notices;");
+/** The 4329 rollback without its check on returned travelers: as it was before that check, or where only the order matters. */
+export const chatsOff = () => {
+  const text = rollback(4329), bare = text.replace(/DO \$guard\$[^]*?END \$guard\$;\n/, "");
+  assert.notEqual(bare, text, "4329 checks returned travelers");
+  return bare;
+};
+/** The check at the start of a rollback that refuses while a later migration is installed. */
 export const orderOf = (n: number) => {
   const found = /DO \$order\$[^]*?END \$order\$;/.exec(rollback(n));
   assert.ok(found, `${n} asks for the later files`);
@@ -54,5 +60,3 @@ export function bare(sql: string) {
   assert.ok(from >= 0 && to > from && sql.slice(0, from).replace(/^--.*$/gm, "").trim() === "" && sql.slice(to + 7).trim() === "", "one transaction");
   return sql.slice(from + 6, to);
 }
-/** A rollback text without the lines a proposal added between its markers, and without the proposal's header. */
-export const withoutAdded = (sql: string) => sql.slice(sql.indexOf("BEGIN;")).replace(/^[ ]*-- added \(.*\n(?:.*\n)*?[ ]*-- end added\n/gm, "");

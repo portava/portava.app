@@ -476,7 +476,8 @@ describe("4440: a traveler leaves a trip", { skip: !HAVE_DB }, () => {
     const on = await w.root.one<Json>(TEXTS);
     await w.root.all(UNDO);
     assert.equal(await w.root.one(INSTALLED), false);
-    for (const n of [4329, 4343]) await w.root.all(orderOf(n));
+    await refused(orderOf(4329), /Roll back 4442 before 4329/);
+    await w.root.all(orderOf(4343));
     await refused(UNDO, /not installed/);
     assert.equal(leave(kept).reason, "TRIP_COMMAND_UNKNOWN_TYPE");
     assert.equal(row(t).status, "left");

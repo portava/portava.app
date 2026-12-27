@@ -1,5 +1,4 @@
--- PROPOSAL for review (D17-3). Not a migration: Codex assigns the number and adds the ledger entry.
--- Loaded only into disposable databases by tripReturnChatRecovery.db.test.ts.
+-- Turning chat history protection on opens the chats of travelers who came back while it was off (D17-3).
 --
 -- 4329 reopens a returning traveler's trip chat at the moment they accept, and only while
 -- telegraph_history_bound_enabled is on: without it their earlier interval would be readable. Accepting while
@@ -8,8 +7,10 @@
 --
 -- It opens a chat only where 4329 would have: the marker of the departure is still there, and the person is
 -- accepted crew on the reviewed return invitation. It uses no new privilege and is not callable by a client.
--- Undo this before 4329 is undone: 4329's rollback drops the marker column this function reads, and turning the
--- protection on would then fail.
+-- Needs 4329. Undo this before 4329 is undone: 4329's rollback drops the marker column this function reads, and turning
+-- the protection on would then fail. That rollback refuses while this is installed. Independent of 4443: either order.
+-- It turns nothing on. The switch telegraph_history_bound_enabled is off by default and stays as it is.
+--
 -- An acceptance and the switch in flight at the same moment do not see each other. So turning it on is three steps:
 --   1. UPDATE public.feature_flags SET enabled=true WHERE flag='telegraph_history_bound_enabled';
 --   2. once every transaction older than step 1 has ended, the same UPDATE again. Repeating it is harmless;
@@ -18,10 +19,11 @@
 --        JOIN public.trip_members c ON c.trip_id=t.trip_id AND c.user_id=m.user_id AND c.role='member' AND c.status='accepted'
 --        JOIN public.trip_return_invitations r ON r.trip_id=c.trip_id AND r.traveler_id=c.user_id AND r.invited_at=c.created_at
 --       WHERE m.trip_access_ended_at IS NOT NULL AND m.left_at=m.trip_access_ended_at AND m.removed_at IS NULL;
--- The last statement does the same once for people who are waiting today, if the protection is on.
+-- The last statement of this file does the same once for people who are waiting today, if the protection is on.
+-- Rollback: db/rollback/2026-12-27-4442-trip-return-chat-recovery-rollback.sql.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-DO $guard$
+DO $pre$
 BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.guard_trip_chat_access()'))
        IS DISTINCT FROM '0cca299b9316e5d77eb35ac4e2f7e9d3'
@@ -33,7 +35,7 @@ BEGIN
     RAISE EXCEPTION 'resume_trip_chats_after_protection is already installed';
   END IF;
 END
-$guard$;
+$pre$;
 
 CREATE FUNCTION public.resume_trip_chats_after_protection()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $$
@@ -78,4 +80,20 @@ CREATE TRIGGER resume_trip_chats_after_protection AFTER INSERT OR UPDATE OF enab
 
 -- 4329's guard accepts a reopening only from inside a trigger, so the first run goes through the flag's own row.
 UPDATE public.feature_flags SET enabled=enabled WHERE flag='telegraph_history_bound_enabled' AND enabled;
+
+DO $post$
+DECLARE who text;
+BEGIN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.resume_trip_chats_after_protection()'::regprocedure)
+     IS DISTINCT FROM '2a2cef27ab2b80b927f7f7a3d9efc563' THEN
+    RAISE EXCEPTION 'resume_trip_chats_after_protection is not the reviewed body'; END IF;
+  FOREACH who IN ARRAY ARRAY['anon','authenticated'] LOOP
+    IF has_function_privilege(who,'public.resume_trip_chats_after_protection()','EXECUTE') THEN
+      RAISE EXCEPTION '% may call resume_trip_chats_after_protection',who; END IF;
+  END LOOP;
+  IF NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid='public.feature_flags'::regclass
+      AND tgname='resume_trip_chats_after_protection' AND tgenabled='O') THEN
+    RAISE EXCEPTION 'turning the protection on opens no chat'; END IF;
+END
+$post$;
 COMMIT;

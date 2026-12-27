@@ -7559,6 +7559,22 @@ notice is outstanding; its header says how to drain.
 
 **Proofs.** `src/test/db/tripLeave.db.test.ts` (claim, lease, return, drain, refusals, install, rollback and reinstall),
 `src/test/tripDepartureNotices.test.ts` (the worker) and `rollbackOrderGuards` (order, receipt).
+## Pending: 4442 the chat of somebody who came back while history protection was off (December 27)
+
+`4442_trip_return_chat_recovery.sql` is applied nowhere. 4329 opens a returned traveler's trip chat only while
+`telegraph_history_bound_enabled` is on. 4442 adds one trigger on `feature_flags`: turning that flag on also opens the
+chats of those who returned while it was off, from that moment on. **Needs** 4329. It turns nothing on. Turning the flag on
+is three steps, which the head of the file lists.
+
+**Rollback.** `db/rollback/2026-12-27-4442-trip-return-chat-recovery-rollback.sql`, before that of 4329. Opened chats stay
+open.
+
+**The 4329 rollback** now refuses while 4440 or 4442 is installed, while a returned traveler has no row in the trip chat,
+and while one still waits for it. After 4329 was away and is installed again, run
+`db/rollback/2026-12-16-4329-trip-chat-departure-resume.sql`: it repairs the rows made meanwhile.
+
+**Proofs.** `src/test/db/tripReturnChatRecovery.db.test.ts` and `src/test/db/tripChatReturnFloor.db.test.ts`, each with a
+control on the schema from before; `rollbackOrderGuards` (order, receipt, planner).
 
 ## Pending: 4450 an end time for every Safe Return location share (December 27)
 

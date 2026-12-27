@@ -1,5 +1,5 @@
--- PROPOSAL for review (D17-4). Not a migration: Codex assigns the number and adds the ledger entry.
--- Loaded only into disposable databases by tripChatReturnFloor.db.test.ts. Changes rows only, no function.
+-- A step for the operator after 4329 was rolled back (2026-12-16-4329-trip-chat-departure-rollback.sql) and installed
+-- again. Not a migration: it changes rows only, and has nothing to repair where 4329 was never away.
 --
 -- Gives an open trip chat row of a returned traveler the start that 4329 would have given it, where the row was made
 -- while 4329 was rolled back. The start is never earlier than the row's own window, its join time or the latest return

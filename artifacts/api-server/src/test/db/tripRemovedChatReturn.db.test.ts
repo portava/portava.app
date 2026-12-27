@@ -9,10 +9,10 @@ import { randomUUID } from "node:crypto";
 
 import { HAVE_DB, asUser, command, exec, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
-import { bodyOf, fixture, md5, migration, noticesOff, rollback } from "./proposalFixtures.ts";
+import { bodyOf, chatsOff, fixture, md5, migration, noticesOff, rollback } from "./proposalFixtures.ts";
 
 const LAYER = fixture("tripRemovedChatReturnProposal"), UNDO = fixture("tripRemovedChatReturnRollbackProposal");
-const RECOVERY = fixture("tripReturnChatRecoveryProposal"), LEAVE = migration(4440);
+const RECOVERY = migration(4442), LEAVE = migration(4440);
 const INSTALLED = "SELECT to_regprocedure('public.resume_trip_chat_after_removal()') IS NOT NULL";
 const CATALOG = `SELECT jsonb_build_object(
   'functions',(SELECT jsonb_object_agg(proname,md5(prosrc)||coalesce(proacl::text,'')) FROM pg_proc WHERE pronamespace='public'::regnamespace
@@ -46,8 +46,8 @@ it("every pin is the md5 of the text it stands for", () => {
 
 describe("PROPOSED: the trip chat of a traveler who was removed and came back", { skip: !HAVE_DB }, () => {
   let w: World;
-  // Without 4441 and 4440, which come off before 4329. One case below installs it again.
-  before(async () => { w = await bookingOwnerWorld("removed_chat"); await w.root.all(noticesOff()); await w.root.all(rollback(4440)); });
+  // Without 4442, 4441 and 4440, which come off before 4329. One case below installs 4440 and 4442 again.
+  before(async () => { w = await bookingOwnerWorld("removed_chat"); for (const sql of [noticesOff(), rollback(4440), rollback(4442)]) await w.root.all(sql); });
   afterEach(async () => { await w?.sweep(); });
   after(async () => { await w?.close(); });
 
@@ -245,7 +245,7 @@ describe("PROPOSED: the trip chat of a traveler who was removed and came back", 
     // This is an accepted return waiting for 4329, not a removal. Check the
     // dedicated rollback guard here, then end this seat before the separate
     // out-of-order rollback test so its trigger check can actually run.
-    await refused(fixture("tripChatDepartureRollbackProposal"), /a returned traveler still waits for the trip chat/);
+    await refused(rollback(4329), /a returned traveler still waits for the trip chat/);
     assert.equal(open(t), false);
     depart(t);
   });
@@ -296,7 +296,7 @@ describe("PROPOSED: the trip chat of a traveler who was removed and came back", 
     const before = crew();
     remove(before, "kernel"); invite(before); accept(before, "kernel");
     const was = seat(before), full = await w.root.one<any>(CATALOG);
-    for (const older of [rollback(4329), fixture("tripChatDepartureRollbackProposal")]) await refused(older, /unexpected trip departure trigger|Synchronize that chat/);
+    for (const older of [rollback(4329), chatsOff()]) await refused(older, /unexpected trip departure trigger|Synchronize that chat/);
     assert.deepEqual(await w.root.one(CATALOG), full);
     const waiting = crew(), late = crew();
     remove(waiting, "kernel"); invite(waiting);
@@ -310,7 +310,7 @@ describe("PROPOSED: the trip chat of a traveler who was removed and came back", 
     assert.deepEqual([open(waiting), open(late), seat(before)], [true, false, was], "a removal made meanwhile has no mark");
   });
 
-  it("with the leave-trip and return-recovery proposals installed too, each chat opens once and by its own rule", async () => {
+  it("with 4440 and 4442 installed too, each chat opens once and by its own rule", async () => {
     await w.root.all(LEAVE); await w.root.all(RECOVERY);
     protect(false);
     const own = crew(), taken = crew(), both = crew();

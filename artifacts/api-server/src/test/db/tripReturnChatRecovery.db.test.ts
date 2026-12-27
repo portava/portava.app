@@ -1,18 +1,17 @@
 /**
- * PROPOSED (D17-3): a return accepted while chat history protection was off gets its trip chat back when the
- * protection is turned on (fixtures/tripReturnChatRecoveryProposal.sql, on top of 4329), in a throwaway clone.
- * The control turns the protection on with 4329 alone and must see the chat stay closed.
+ * D17-3: a return accepted while chat history protection was off gets its trip chat back when the protection is turned
+ * on (4442, on top of 4329). This suite takes 4442 off in a throwaway clone, where the control turns the protection on
+ * with 4329 alone and must see the chat stay closed, and installs it again.
  */
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 import { HAVE_DB, asUser, command, exec, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
+import { migration, rollback } from "./proposalFixtures.ts";
 
-const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.sql`, import.meta.url), "utf8");
-const LAYER = fixture("tripReturnChatRecoveryProposal"), UNDO = fixture("tripReturnChatRecoveryRollbackProposal");
+const LAYER = migration(4442), UNDO = rollback(4442);
 const INSTALLED = "SELECT to_regprocedure('public.resume_trip_chats_after_protection()') IS NOT NULL";
 const CATALOG = `SELECT jsonb_build_object(
   'functions',(SELECT jsonb_object_agg(proname,md5(prosrc)||coalesce(proacl::text,'')) FROM pg_proc WHERE pronamespace='public'::regnamespace
@@ -20,9 +19,9 @@ const CATALOG = `SELECT jsonb_build_object(
   'triggers',(SELECT jsonb_agg(pg_get_triggerdef(oid)||tgenabled::text ORDER BY tgname) FROM pg_trigger WHERE NOT tgisinternal
      AND tgrelid IN ('public.feature_flags'::regclass,'public.message_thread_members'::regclass,'public.trip_members'::regclass))) v`;
 
-describe("PROPOSED: turning chat history protection on opens the chats of travelers who returned meanwhile", { skip: !HAVE_DB }, () => {
+describe("4442: turning chat history protection on opens the chats of travelers who returned meanwhile", { skip: !HAVE_DB }, () => {
   let w: World;
-  before(async () => { w = await bookingOwnerWorld("return_chat"); });
+  before(async () => { w = await bookingOwnerWorld("return_chat"); await w.root.all(UNDO); });
   after(async () => { await w?.close(); });
 
   const protect = (on: boolean) => exec(`SET ROLE service_role; INSERT INTO public.feature_flags(flag,enabled) VALUES ('telegraph_history_bound_enabled',${on})
@@ -142,7 +141,7 @@ describe("PROPOSED: turning chat history protection on opens the chats of travel
   });
 
   it("an acceptance in flight while the protection is switched on: the documented repeat opens it, and the documented count says so", async () => {
-    // Step 3 of the instruction in the proposal, exactly as it is written there.
+    // Step 3 of the instruction in 4442, exactly as it is written there.
     const count = /3\. this must be 0[^\n]*\n((?:--      .*\n)+)/.exec(LAYER)![1]!.replace(/^--\s*/gm, "");
     const still = () => Number(scalar(count));
     const on = () => exec("UPDATE public.feature_flags SET enabled=true WHERE flag='telegraph_history_bound_enabled'");
@@ -173,7 +172,7 @@ describe("PROPOSED: turning chat history protection on opens the chats of travel
     const opened = seat(before);
     await w.root.all(UNDO);
     assert.equal(await w.root.one(INSTALLED), false);
-    await assert.rejects(w.root.all(UNDO), /not the proposed body/);
+    await assert.rejects(w.root.all(UNDO), /not the 4442 body/);
     await w.root.all("ROLLBACK");
     assert.equal(seat(before), opened);
     const waiting = returned();
