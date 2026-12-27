@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
 import { randomUUID } from "node:crypto";
-import { roamWorld } from "./bookingOwnerRoamWorld.ts";
+import { before4434, roamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
 import { pairWorld, pause } from "./trailPairWorld.ts";
 import { releaseWorld } from "./bookingOwnerReleaseWorld.ts";
 import { HAVE_DB, seedUser } from "./localDb.ts";
@@ -451,7 +451,7 @@ it("related proposals install, reverse and reapply together in a paused database
 });
 
 /** The drain checks of 4332 and 4331 come right after the order check, which asks for this function of 4348. With it gone each
- *  script answers for itself. In the real order 4434 comes off before them, and that already ends what is queued. */
+ *  script answers for itself. In the real order 4434 comes off first and ends what is queued: the case after `drains`. */
 const ONLY_DRAIN = "DROP FUNCTION public.trail_host_admission_current(public.roam_parties) CASCADE";
 it("queued and leased requests survive a refused dispatch rollback", { skip: !HAVE_DB }, async () => {
   const w = await bookingOwnerWorld("request_drain");
@@ -543,6 +543,30 @@ it("a job that ended without a certain outcome stops the dispatch rollback only 
     await drains(w, "approved seats");
     assert.equal((await s.command(s.booker, { action: "withdraw", requestId: s.link })).outcome, "withdrawn");
     await goes();
+  } finally { await w.close(); }
+});
+
+it("the dispatch files come off in their real order when no worker ever took a handover", { skip: !HAVE_DB }, async () => {
+  const w = await bookingOwnerWorld("never_taken");
+  try {
+    const r = await roamWorld(w), stops: Record<string, Stop> = {};
+    await before4434(w, async () => { stops.installed = await r.stop(); }); // the installation of 4434 closes it
+    stops.expired = await r.stop();
+    await w.root.all("UPDATE public.roam_core_jobs SET enqueued_at=enqueued_at-interval '16 minutes' WHERE operation=$1", [stops.expired.operation]);
+    assert.deepEqual(await r.service.one("SELECT public.roam_core_claim($1,$2)", [stops.expired.principal, randomUUID()]), {});
+    stops.coordinator = await r.stop();
+    await w.root.all("UPDATE public.roam_trip_coordinators SET principal=$2 WHERE trip=$1", [stops.coordinator.trip, stops.coordinator.outsider]);
+    stops.hosts = await r.stop();
+    await w.root.all("UPDATE public.roam_occurrences SET cohosts=ARRAY[$2::uuid] WHERE id=$1", [stops.hosts.outing, stops.hosts.outsider]);
+    const rows = (s: Stop) => w.root.all("SELECT j.state,j.lease,n.state native,n.link,n.review=j.review same,n.receipt FROM public.roam_core_jobs j LEFT JOIN public.roam_coord_operations n USING (principal,operation) WHERE j.operation=$1", [s.operation]);
+    const closed = (s: Stop) => [{ state: "needs_review", lease: null, native: "fenced", link: s.link, same: true, receipt: null }];
+    for (const [why, s] of Object.entries(stops)) assert.equal((await rows(s))[0]!.state, "needs_review", why);
+    stops.queued = await r.stop(); // the rollback of 4434 closes this one
+    assert.equal((await rows(stops.queued))[0]!.state, "queued");
+    await dispatchUndone(w, async () => {
+      assert.equal(await w.root.one("SELECT to_regprocedure('public.roam_request_recorded(uuid,jsonb)') IS NULL"), true, "4331 is off");
+      for (const [why, s] of Object.entries(stops)) assert.deepEqual(await rows(s), closed(s), why);
+    });
   } finally { await w.close(); }
 });
 

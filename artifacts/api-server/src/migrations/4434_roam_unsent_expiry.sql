@@ -71,6 +71,12 @@ BEGIN
  UPDATE public.roam_core_jobs SET state='needs_review',lease=NULL,
    unsent_reason=CASE WHEN l.receipt IS NULL AND j.receipt IS NULL THEN stop_reason END
  WHERE operation=target;
+ -- No worker takes this job again, so nobody else would record that its operation is over. As 4309 does at a worker's
+ -- finish: the rollbacks of 4331 and 4332 count a job without that record as still open.
+ INSERT INTO public.roam_coord_operations AS o(principal,operation,link,review,state,receipt)
+ VALUES(j.principal,target,j.link,j.review,'fenced',NULL)
+ ON CONFLICT(principal,operation) DO UPDATE SET state='fenced'
+  WHERE o.link=excluded.link AND o.review=excluded.review AND o.state='reserved';
  RETURN true;
 END $end$;
 REVOKE ALL ON FUNCTION public.roam_end_unsubmitted(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
