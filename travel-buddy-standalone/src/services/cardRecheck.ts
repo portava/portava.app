@@ -6,6 +6,7 @@
  */
 import type { CompassFeedItem } from './compass.ts';
 import type { DiscoveryPlace } from './discovery.ts';
+import type { DiscoveryEventPost } from '../types/discovery.ts';
 import type { OutputKind } from './discoveryRecommendations.ts';
 import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { fetchOwnedApi } from './ownedApiRequest.ts';
@@ -25,17 +26,30 @@ export function givenPlaceId(place: Pick<DiscoveryPlace, 'id' | 'canonicalPlaceI
   return !place.canonicalPlaceId && UUID.test(id) ? id : null;
 }
 
-/** Null: the server did not say. */
-async function stillShown(list: string, asked: Record<string, string>, ids: string[], signal: AbortSignal): Promise<ReadonlySet<string> | null> {
+async function answerOf(list: string, asked: Record<string, string>, ids: string[], signal: AbortSignal): Promise<unknown> {
   const query = new URLSearchParams({ ...asked, ids: ids.join(',') });
   const answer = await fetchOwnedApi(`/api/${list}?${query}`, { signal, timeoutMs: TIMEOUT_MS });
-  return answer.ok ? namesIn(await answer.json()) : null;
+  return answer.ok ? answer.json() : null;
 }
+/** Null: the server did not say. */
+const stillShown = async (...question: Parameters<typeof answerOf>) => namesIn(await answerOf(...question));
 
 export const communityCardsStillShown = (city: string, ids: string[], signal: AbortSignal) => stillShown('discovery/community', { city }, ids, signal);
 
-/** The posts of "Live from events". Neither the position nor the town is sent: they withdraw no post. */
-export const eventPostsStillShown = (ids: string[], signal: AbortSignal) => stillShown('discovery/feed', {}, ids, signal);
+/**
+ * The posts of "Live from events". Neither the position nor the town is sent: they withdraw no post. A card names its
+ * event, so one of `cards` goes too when that event closed and the post now stands only under another one or its venue.
+ */
+export async function eventPostsStillShown(
+  ids: string[], signal: AbortSignal, cards: readonly Pick<DiscoveryEventPost, 'id' | 'linkedEventId'>[] = [],
+): Promise<ReadonlySet<string> | null> {
+  const body = await answerOf('discovery/feed', {}, ids, signal);
+  const still = namesIn(body), under = (body as { under?: Record<string, unknown> } | null)?.under;
+  return still && new Set([...still].filter((id) => {
+    const card = cards.find((one) => one.id === id), events = under?.[id];
+    return !card || !Array.isArray(events) || events.includes(card.linkedEventId ?? null);
+  }));
+}
 
 /** The trails, shared moments or emerging places of a strip. The server reads the last kind for one town only. */
 export const outputKindsStillShown = (kind: OutputKind, destination: string | null, ids: string[], signal: AbortSignal) =>

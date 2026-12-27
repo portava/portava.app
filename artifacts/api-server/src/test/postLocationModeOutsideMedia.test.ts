@@ -356,12 +356,13 @@ function discoveryDb(tables: Record<string, Row[]>) {
   const reads: string[] = [];
   const selects: Array<{ table: string; cols: string }> = [];
   const chainFor = (table: string, rows: Row[]) => {
+    let named = table; // the list itself is another read than the links alone
     const chain: any = {
-      select: (cols: string) => { selects.push({ table, cols: String(cols) }); return chain; },
+      select: (cols: string) => { selects.push({ table, cols: String(cols) }); if (/posts!inner/.test(cols)) named = `${table} with its posts`; return chain; },
       eq: () => chain, ilike: () => chain, is: () => chain, not: () => chain,
       in: (column: string, ids: string[]) => { if (table === "posts" && column === "id") rows = [...rows, ...(tables.post_event_links ?? []).map((l) => l.posts)].filter((r) => ids.includes(r.id)); return chain; }, limit: () => chain,
       then: (resolve: (v: any) => void) => {
-        reads.push(table);
+        reads.push(named);
         const out = { data: rows, error: null };
         resolve(out);
         return Promise.resolve(out);
@@ -403,7 +404,7 @@ const EVENT_WITH_VENUE = {
 const EVENT_NO_VENUE = { ...EVENT_WITH_VENUE, id: "event-novenue", title: "Pop-up", location_name: null };
 const EVENT_PLACE = { name: "Hotel Alfama", primary_category: "events", city: "Lisbon", lat: 38.711, lng: -9.13 };
 const EVENT_VENUES = new Map<string, Row>(); // census-discovery wave 5: the discovery_places ROWS placeRow() puts a post at, served by discoveryDb (Path B reads them by osm_id)
-const PER_READER = ["posts", "events", "blocks", "event_rsvps", "event_roles", "profiles"]; /* asked for each reader over the cached posts: whether the posts still stand, the authors' accounts and whether the event's page opens, never `post_event_links` */ const linkRow = (post: Row, event: Row) => ({ post_id: post.id, event_id: event.id, posts: post, events: event });
+const PER_READER = ["posts", "post_event_links", "events", "blocks", "event_rsvps", "event_roles", "profiles"]; /* asked for each reader over the cached posts: whether the posts still stand and are still linked, the authors' accounts and whether the event's page opens, never the list itself (`post_event_links` with its posts) */ const linkRow = (post: Row, event: Row) => ({ post_id: post.id, event_id: event.id, posts: post, events: event });
 const placeRow = (post: Row) => (EVENT_VENUES.set(post.location_place_id, { osm_id: post.location_place_id, ...EVENT_PLACE }), { ...post }); // was a pretend `discovery_places` embed on the post: production refused it (PGRST200)
 
 /** Restated from the pre-change module (5956c6233): Path A's served object. */

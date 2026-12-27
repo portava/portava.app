@@ -4782,7 +4782,7 @@ async function answerEventPostsRecheck(req: import("express").Request, res: impo
     const open = blocked && choices.ok ? await eventPostsStillOpen(sc, viewerId, blocked, asked.data) : null;
     if (!open || !choices.ok) { sendError(res, "degraded_unavailable"); return; }
     const kept = await keepRecommendations(sc, viewerId, open, (post) => recommendedPost({ author_id: post.authorId, content: post.content }), { choices: choices.choices, mustRead: true });
-    res.json({ still: kept.map((post) => post.id) });
+    res.json({ still: kept.map((post) => post.id), under: Object.fromEntries(kept.map((post) => [post.id, post.under])) });
   } catch (err) {
     req.log.warn({ err }, "discovery/feed: the event posts on the screen could not be checked");
     sendError(res, "degraded_unavailable");

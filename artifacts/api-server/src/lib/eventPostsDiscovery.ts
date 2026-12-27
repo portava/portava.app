@@ -342,7 +342,7 @@ async function fetchPathA(
         proximityLng: event.location_lng ?? null,
       });
     }
-    return oneLinkEach(results);
+    return results; // once for each link; onceEach chooses
   } catch {
     return null;
   }
@@ -486,15 +486,15 @@ export async function fetchEventPostsForDiscovery(
     // after the database has recovered, and nothing retries until it expires.
     const readFailed = pathA === null || pathB === null; if (readFailed && params.readStatus) params.readStatus.readFailed = true;  // §94 (DV-83): no longer dropped — the feed's envelope says so
 
-    // Merge and deduplicate by post id (Path A wins on duplicates for richer metadata)
-    const seenIds = new Set<string>();
-    const merged: RawPost[] = [];
-    for (const post of [...(pathA ?? []), ...(pathB ?? [])]) {
-      if (!seenIds.has(post.id)) {
-        seenIds.add(post.id);
-        merged.push(post);
-      }
-    }
+    // A post can be here several times: once for each event it is linked to, and
+    // once for the venue it names. Which of these it is listed under is chosen
+    // below (onceEach), for each reader and only after distance and access were
+    // asked: chosen here, a post was lost because ONE of its events was far away
+    // or closed, although another one was near and open. The stored list is
+    // everybody's, and people stand in different places and may open different
+    // events, so it cannot know which one that is. The links come first: a post
+    // that has both stands under its event, whose name says more.
+    const merged: RawPost[] = [...(pathA ?? []), ...(pathB ?? [])];
 
     if (!readFailed) {
       _eventPostsCache.set(cacheKey, { posts: merged, cachedAt: Date.now() });
@@ -521,7 +521,7 @@ export async function fetchEventPostsForDiscovery(
     if (seenPostIds.has(post.id)) continue;
 
     near.push(post);
-  } const filtered = await openToReader(params, near, existing?.posts === cachedPosts);
+  } const filtered = onceEach(await openToReader(params, near, existing?.posts === cachedPosts));
 
   // Score
   const maxEngagement = filtered.reduce(
@@ -704,44 +704,59 @@ async function fromOpenEvents(params: FetchEventPostsParams, posts: RawPost[]): 
 }
 
 /**
- * Of a stored list, the posts that are still public, with what their authors say of the place now. A post can be removed,
- * made private or lose its place within the five minutes that a list is stored. Throws when it cannot be read.
+ * Of a stored list, the posts that are still public and still belong to their event or venue, with what their authors say
+ * of the place now. A post can be removed, made private, taken off its event or lose its place within the five minutes
+ * that a list is stored. Throws when it cannot be read.
  */
 async function asTheyAreNow(db: SupabaseClient, posts: RawPost[]): Promise<RawPost[]> {
-  const { data, error } = await readByIds(posts.map((post) => post.id), (part) => db.from("posts")
-    .select("id, visibility, status, post_status, deleted_at, publish_eligible_at, location_privacy_mode, published_at").in("id", part));
+  const linked = posts.filter((post) => post.sourceKind === "event_link").map((post) => post.id);
+  const [{ data, error }, links] = await Promise.all([
+    readByIds(posts.map((post) => post.id), (part) => db.from("posts")
+      .select("id, visibility, status, post_status, deleted_at, publish_eligible_at, location_place_id, location_privacy_mode, published_at").in("id", part)),
+    readByIds(linked, (part) => db.from("post_event_links").select("post_id, event_id").in("post_id", part)),
+  ]);
   if (error || !data) throw error ?? new Error("the stored event posts could not be read again");
-  const now = new Map(data.map((row) => [row.id, row]));
+  if (links.error || !links.data) throw links.error ?? new Error("the events of the stored posts could not be read again");
+  const now = new Map(data.map((row) => [row.id, row])), linkedNow = new Set(links.data.map((link) => `${link.post_id} ${link.event_id}`));
   return posts.flatMap((post) => {
     const row = now.get(post.id);
-    return row && postPassesStaticFilters(row)
+    const belongs = row && (post.sourceKind === "event_link" ? linkedNow.has(`${post.id} ${post.linkedEventId}`) : row.location_place_id === post.groupKey);
+    return belongs && postPassesStaticFilters(row)
       ? [{ ...post, placeWithheld: postPlaceWithheld(row), townWithheld: postTownWithheld(row), placeDisclosureEndsAt: postLocationDisclosureExpiresAt(row) }] : [];
   });
 }
 
-/** A post that is linked to several events is listed under one of them, the same one in every read. */
-function oneLinkEach(posts: RawPost[]): RawPost[] {
+/**
+ * Each post once. Of the events that are left after the checks it goes under the one with the smallest id, the same one
+ * in every read, and under its venue only when no event is left.
+ */
+function onceEach(posts: RawPost[]): RawPost[] {
   const chosen = new Map<string, RawPost>();
   for (const post of posts) {
     const other = chosen.get(post.id);
-    if (!other || String(post.linkedEventId) < String(other.linkedEventId)) chosen.set(post.id, post);
+    if (!other || (post.linkedEventId && (!other.linkedEventId || post.linkedEventId < other.linkedEventId))) chosen.set(post.id, post);
   }
   return [...chosen.values()];
 }
 
+/** `under`: every event under which the post may be shown, and null for its venue. */
+export type OpenEventPost = Pick<DiscoveryEventPost, "id" | "authorId" | "content"> & { under: Array<string | null> };
+
 /**
  * Of these posts, the ones the list above would still give this reader. It is asked for the cards on a screen, so it goes
  * past the stored list and leaves out what only orders or cuts one: the distance, the town, the score and the cap for
- * each event. Null: a part could not be read, which says nothing about any post.
+ * each event. A card names its event, so the answer says under which ones the post may stand. Null: a part could not be
+ * read, which says nothing about any post.
  */
 export async function eventPostsStillOpen(
   db: SupabaseClient, viewerId: string, blockedIds: Set<string>, ids: readonly string[],
-): Promise<Array<Pick<DiscoveryEventPost, "id" | "authorId" | "content">> | null> {
+): Promise<OpenEventPost[] | null> {
   const [linked, atVenues] = await Promise.all([fetchPathA(db, ids), fetchPathB(db, null, ids)]);
   if (!linked || !atVenues) return null;
-  const found = new Set(linked.map((post) => post.id));
-  const posts = [...linked, ...atVenues.filter((post) => !found.has(post.id))].filter((post) => !blockedIds.has(post.authorId));
+  const posts = [...linked, ...atVenues].filter((post) => !blockedIds.has(post.authorId));
   const readStatus = { readFailed: false };
   const open = await openToReader({ db, viewerId, blockedIds, readStatus, lat: 0, lng: 0, city: null, radiusKm: 0, seenPostIds: new Set() }, posts);
-  return readStatus.readFailed ? null : open.filter((post) => eventPostForViewer(post, viewerId) !== null);
+  if (readStatus.readFailed) return null;
+  const still = open.filter((post) => eventPostForViewer(post, viewerId) !== null);
+  return onceEach(still).map(({ id, authorId, content }) => ({ id, authorId, content, under: still.filter((post) => post.id === id).map((post) => post.linkedEventId) }));
 }

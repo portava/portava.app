@@ -26,7 +26,9 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0
 const mockFirst = uuid(1), mockSecond = uuid(2);
 const token = (letter: string) => letter.repeat(22);
 /** `gone`: withdrawn ids. `asked`: each small question, as its path and its parameters. */
-const mockServer = { gone: new Set<string>(), down: false, lists: 0, asked: [] as { path: string; query: Record<string, string> }[], hold: null as Promise<void> | null };
+const mockServer = { gone: new Set<string>(), down: false, lists: 0, asked: [] as { path: string; query: Record<string, string> }[], hold: null as Promise<void> | null,
+  /** The event of the first event post, and under which ones the server says that each post may stand. An older server does not say. */
+  event: null as string | null, under: undefined as Record<string, (string | null)[]> | undefined };
 const mockRows = [mockFirst, mockSecond];
 const mockForgotten = jest.fn();
 
@@ -36,7 +38,7 @@ jest.mock('../../../services/discovery', () => ({
   getPlaceLiveStatus: async () => null, getWikidataEnrichment: async () => null, recordAlreadyKnown: async () => true,
   getDiscoveryFeed: async () => {
     mockServer.lists++;
-    return { ok: true, data: { sessionId: 's', posts: mockRows.map((id, at) => ({ id, content: `post ${at + 1}`, recommendationId: 'p'.repeat(21) + at })) } };
+    return { ok: true, data: { sessionId: 's', posts: mockRows.map((id, at) => ({ id, content: `post ${at + 1}`, linkedEventId: at === 0 ? mockServer.event : null, recommendationId: 'p'.repeat(21) + at })) } };
   },
 }));
 // NOTE: the server's page of one kind; how it is read has its own tests.
@@ -59,7 +61,7 @@ jest.mock('../../../services/ownedApiRequest.ts', () => ({
     if (mockServer.down) return { ok: false, status: 503, json: async () => ({}) };
     const still = query.ids!.split(',').filter((id) => !mockServer.gone.has(id));
     if (mockServer.hold) await mockServer.hold;
-    return { ok: true, status: 200, json: async () => ({ still }) };
+    return { ok: true, status: 200, json: async () => ({ still, under: mockServer.under }) };
   },
 }));
 // NOTE: the login observer without the native client.
@@ -116,7 +118,7 @@ const signOut = () => { disposeObservedOwnerSession(); setDiscoveryViewerFromSes
 
 beforeEach(() => {
   jest.useFakeTimers();
-  Object.assign(mockServer, { gone: new Set(), down: false, lists: 0, asked: [], hold: null });
+  Object.assign(mockServer, { gone: new Set(), down: false, lists: 0, asked: [], hold: null, event: null, under: undefined });
   mockForgotten.mockClear();
   appListeners = [];
   AppState.currentState = 'active';
@@ -211,6 +213,18 @@ describe.each(Object.entries(surfaces))('%s', (_name, { page, names, path, query
     await pass(20_000);
     expect(mockServer.asked).toEqual([]);
   });
+});
+
+it('an event post goes when its card names an event that closed, though the post stands under another one', async () => {
+  const [closes, other] = [uuid(7), uuid(8)];
+  mockServer.event = closes;
+  mockServer.under = { [mockFirst]: [closes, other], [mockSecond]: [null] };
+  await render(surfaces['the event posts'].page());
+  await pass(3_100);
+  expect(there('post 1', 'post 2')).toEqual(['post 1', 'post 2']);
+  mockServer.under = { [mockFirst]: [other], [mockSecond]: [null] };
+  await pass(5_000);
+  expect(there('post 1', 'post 2')).toEqual(['post 2']);
 });
 
 it('a withdrawn place page closes once, leaves memory, and leaves the lists behind it', async () => {

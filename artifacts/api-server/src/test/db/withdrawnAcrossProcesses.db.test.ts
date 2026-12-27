@@ -213,4 +213,11 @@ describe("what was withdrawn through one API process is not served by the other"
     await all("UPDATE public.events SET state='cancelled' WHERE id=$1", [t.event]);
     await measured(c, t, [t.event], COMPASS);
   });
+
+  it("a post that its author takes off the event", async (c) => {
+    const t = await townOf();
+    await warm(t, [t.post], POSTS);
+    await all("DELETE FROM public.post_event_links WHERE post_id=$1", [t.post]);
+    await measured(c, t, [t.post], POSTS);
+  });
 });

@@ -1287,7 +1287,7 @@ describe("the posts of the strip Live from events", () => {
   it("names the posts that may stay, needs no place or position for it, and leaves nothing behind", async () => {
     const { status, body } = await ask([ids.post, venuePost, randomUUID()].join(","));
     assert.equal(status, 200);
-    assert.deepEqual(body, { still: [ids.post, venuePost] });
+    assert.deepEqual(body, { still: [ids.post, venuePost], under: { [ids.post]: [ids.event], [venuePost]: [null] } });
     assert.deepEqual(writes, []);
   });
 
@@ -1297,6 +1297,8 @@ describe("the posts of the strip Live from events", () => {
     ["a post that is not public any more", () => { linked().visibility = "trip_only"; }, [venuePost]],
     ["a venue's post whose author hides its place", () => { atVenue().location_privacy_mode = "hidden"; }, [ids.post]],
     ["a post whose event was cancelled", () => { event().state = "cancelled"; }, [venuePost]],
+    ["a post that its author took off the event", () => { tables.post_event_links = []; }, [venuePost]],
+    ["a post that its author took off the venue", () => { atVenue().location_place_id = null; }, [ids.post]],
     ["the posts of somebody the viewer blocked", () => { tables.blocks = [{ blocker_id: viewer, blocked_id: author }]; }, []],
     ["the posts of a closed account", () => { tables.profiles![1]!.account_status = "deleted"; }, []],
     ["the posts of an account that turned private", () => { tables.profiles![1]!.is_private = true; }, []],
@@ -1313,13 +1315,53 @@ describe("the posts of the strip Live from events", () => {
     });
   }
 
-  it("goes by the same linked event as the list when a post has two", async () => {
-    const other = { ...event(), id: "ffffffff-ffff-4fff-8fff-ffffffffffff", state: "cancelled" };
-    tables.events!.push(other);
-    for (const links of [[other, event()], [event(), other]]) {
-      _clearEventPostsCache();
-      tables.post_event_links = links.map((one) => ({ post_id: ids.post, event_id: one.id, posts: linked(), events: one }));
-      assert.deepEqual([(await ask(ids.post)).body.still, (await shown()).includes(ids.post)], [[ids.post], true]);
+  /** The other event sorts before the first one, or after it. */
+  const twoEvents = (id: string, over: Row, reversed: boolean) => {
+    _clearEventPostsCache();
+    const first = { ...tables.events!.find((one) => one.id === ids.event)! };
+    tables.events = [first, { ...first, id, ...over }];
+    tables.post_event_links = tables.events.map((one) => ({ post_id: ids.post, event_id: one.id, posts: linked(), events: one }));
+    if (reversed) tables.post_event_links.reverse();
+  };
+  const under = async () => (await list()).body.posts.filter((post: Row) => post.id === ids.post).map((post: Row) => post.linkedEventId);
+  const FIRST = "00000000-0000-4000-8000-000000000000", LAST = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+
+  for (const [what, over] of [["closed", { state: "cancelled" }], ["far away", { location_lat: 52, location_lng: 4 }]] as const) {
+    it(`a post with two events is listed under the one that is open and near when the other one is ${what}`, async () => {
+      for (const id of [FIRST, LAST]) for (const reversed of [false, true]) {
+        twoEvents(id, over, reversed);
+        assert.deepEqual(await under(), [ids.event], id);
+        assert.deepEqual(await under(), [ids.event], "from the kept list");
+        const { still, under: events } = (await ask(ids.post)).body;
+        assert.deepEqual([still, events[ids.post].includes(ids.event), events[ids.post].includes(id)], [[ids.post], true, what === "far away"], "the distance withdraws nothing");
+      }
+    });
+  }
+
+  it("a post with two events that are both open and near is listed once, under the same one in every read", async () => {
+    for (const reversed of [false, true]) {
+      twoEvents(FIRST, {}, reversed);
+      assert.deepEqual(await under(), [FIRST]);
+    }
+  });
+
+  it("a post whose shown event closes goes under its other event, and the question says so", async () => {
+    twoEvents(FIRST, {}, false);
+    assert.deepEqual(await under(), [FIRST]);
+    tables.events!.find((one) => one.id === FIRST)!.state = "cancelled";
+    assert.deepEqual((await ask(ids.post)).body, { still: [ids.post], under: { [ids.post]: [ids.event] } });
+    assert.deepEqual(await under(), [ids.event], "from the kept list");
+  });
+
+  it("a post at a venue stays for its venue when its event closes or its author takes it off the event", async () => {
+    for (const withdraw of [() => { event().state = "cancelled"; }, () => { tables.post_event_links = []; }]) {
+      _clearEventPostsCache(); event().state = "open";
+      tables.post_event_links = [{ post_id: venuePost, event_id: ids.event, posts: atVenue(), events: event() }];
+      const shownUnder = async () => (await list()).body.posts.map((post: Row) => [post.id, post.linkedEventId, post.linkedEventTitle]);
+      assert.deepEqual(await shownUnder(), [[venuePost, ids.event, "Morning walk"]]);
+      withdraw();
+      assert.deepEqual((await ask(venuePost)).body, { still: [venuePost], under: { [venuePost]: [null] } });
+      assert.deepEqual(await shownUnder(), [[venuePost, null, null]]);
     }
   });
 
@@ -1343,13 +1385,15 @@ describe("the posts of the strip Live from events", () => {
     });
   }
 
-  it("the kept list serves nothing, and says so, while its posts cannot be asked again", async () => {
-    await shown();
-    faults.add("posts");
-    const { body } = await list();
-    assert.deepEqual(body.posts, []);
-    assert.deepEqual(body.refusal?.failedSources, ["event_posts"]);
-  });
+  for (const table of ["posts", "post_event_links"]) {
+    it(`the kept list serves nothing, and says so, while ${table} cannot be asked again`, async () => {
+      await shown();
+      faults.add(table);
+      const { body } = await list();
+      assert.deepEqual(body.posts, []);
+      assert.deepEqual(body.refusal?.failedSources, ["event_posts"]);
+    });
+  }
 
   it("refuses what is not a short list of ids", async () => {
     for (const asked of ["", "osm-1", Array.from({ length: 41 }, () => randomUUID()).join(",")]) assert.equal((await ask(asked)).status, 400, asked.slice(0, 40));

@@ -34,7 +34,7 @@ function fakeDb(
   tableData: Record<string, FakeRow[]>,
   failTables: ReadonlySet<string> = new Set(),
 ) {
-  const reads: string[] = [];
+  const reads: string[] = [], lists: string[] = [];
   const makeChain = (tableName: string, rows: FakeRow[]) => {
     let filtered = [...rows];
     const failure = failTables.has(tableName)
@@ -42,7 +42,7 @@ function fakeDb(
       : null;
 
     const chain: any = {
-      select: (_cols: string) => chain,
+      select: (cols: string) => { if (/posts!inner/.test(cols)) lists.push(tableName); return chain; },
       eq: (_col: string, _val: any) => chain,
       ilike: (_col: string, _val: any) => chain,
       is: (_col: string, _val: any) => chain,
@@ -71,7 +71,7 @@ function fakeDb(
   };
 
   return {
-    _reads: reads,
+    _reads: reads, _lists: lists, // `_lists`: the reads that build the list of linked posts, not those that only ask whether the links still stand
     // The linked events are public ones without limits, of somebody else; closedTripsAndEventsElsewhere.test.ts closes them.
     from: (table: string) => makeChain(table, tableData[table] ?? (table === "posts" ? (tableData.post_event_links ?? []).map((l: any) => l.posts) : undefined)
       ?? (table === "events" ? (tableData.post_event_links ?? []).map((l: any) => ({ ...l.events, host_id: "host-1", state: "open", visibility: "public" })) : [])),
@@ -154,7 +154,7 @@ describe("Path A — explicit event link", () => {
       });
       const read = () => fetchEventPostsForDiscovery(makeParams({ db }));
       if (cached) assert.deepEqual((await read()).map(p => p.id), [BASE_POST.id]);
-      const before = db._reads.filter((table: string) => table === "post_event_links").length;
+      const before = db._lists.length;
       const from = db.from;
       db.from = (table: string) => {
         if (table === "events") follows.length = 0;
@@ -162,7 +162,7 @@ describe("Path A — explicit event link", () => {
       };
       assert.deepEqual((await read()).map(p => p.id), []);
       assert.equal(follows.length, 0, "event access was actually checked");
-      assert.equal(db._reads.filter((table: string) => table === "post_event_links").length, before + (cached ? 0 : 1));
+      assert.equal(db._lists.length, before + (cached ? 0 : 1));
       db.from = from;
       follows.push({ follower_id: "viewer-1", following_id: author });
       assert.deepEqual((await read()).map(p => p.id), [BASE_POST.id], "audience changes must not poison the shared cache");
