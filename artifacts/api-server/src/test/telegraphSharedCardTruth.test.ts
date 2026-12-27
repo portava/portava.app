@@ -48,7 +48,7 @@ import {
   type SharedCardKind,
   type SharedCardTruth,
 } from "../services/telegraph/sharedCardTruth.js";
-import { coalescableShape, coalescingClient, type CoalescingStats } from "../services/telegraph/coalescedReads.js";
+import { coalescableShape, coalescingClient, type CoalescingStats } from "../services/telegraph/coalescedReads.js"; import { resolveShareProjections } from "../services/telegraph/shareables.js"; import { _markPostgrestBackedForTest, isPostgrestBackedClient } from "../lib/supabase.js"; import { auditedLayoverClient, withLayoverSystemAudit } from "../lib/layoverServiceAudit.js";
 
 const VIEWER = "aaaaaaaa-0000-4000-8000-000000000001";
 const SENDER = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -760,5 +760,35 @@ describe("the Buddy of a booking sees its card in a chat", () => {
       assert.deepEqual([t?.state, t?.state === "live" && t.status, t?.state === "live" && t.actions], ["live", "confirmed", ["MEET_HERE", "SHARE_LOCATION", "CHECK_IN_SAFE"]]);
     }
     assert.equal(reads.rent_buddy_profiles, 1);
+  });
+});
+
+// ── the account rule, through the page's client ──────────────────────────────
+
+const PHOTO = "a7000000-0000-4000-8000-000000000001";
+const photo = (more: object = {}) => ({ id: PHOTO, owner_user_id: SENDER, caption: "The alley", alt_text: null, media_type: "image", storage_bucket: null, storage_path: null, thumbnail_url: null, public_url: "post-media/x/m1.jpg", visibility: "public", moderation_status: "approved", processing_status: "ready", deleted_at: null, updated_at: null, ...more });
+
+describe("the page's client is as much the real database as the client it wraps", () => {
+  it("a real one stays recorded through every wrapper, and a test double stays a double", () => {
+    const real = makeClient().client, double = makeClient().client;
+    _markPostgrestBackedForTest(real);
+    const audited = withLayoverSystemAudit("shared_card_test", () => auditedLayoverClient(real));
+    assert.notEqual(audited, real);
+    assert.deepEqual([real, audited, coalescingClient(real), coalescingClient(audited), coalescingClient(coalescingClient(real))].map(isPostgrestBackedClient), [true, true, true, true, true]);
+    assert.deepEqual([double, coalescingClient(double)].map(isPostgrestBackedClient), [false, false]);
+  });
+
+  it("the photo of somebody without a profile is as unreadable on a page of cards as on its own", async () => {
+    const { client, db } = makeClient();
+    _markPostgrestBackedForTest(client);
+    for (const p of db.profiles) p.user_account_states = [];
+    db.media_assets = [photo()];
+    const seen = async (c: any) => {
+      const [r] = await resolveShareProjections(c, VIEWER, THREAD, [{ objectType: "MEDIA", objectId: PHOTO }]);
+      return [r!.available, r!.available ? null : r!.reason, r!.projection?.title ?? null];
+    };
+    for (const c of [client, coalescingClient(client)]) assert.deepEqual(await seen(c), [true, null, "The alley"]);
+    db.profiles = db.profiles.filter((p) => p.id !== SENDER);
+    for (const c of [client, coalescingClient(client)]) assert.deepEqual(await seen(c), [false, "unknown", null]);
   });
 });

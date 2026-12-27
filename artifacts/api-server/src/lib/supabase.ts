@@ -116,3 +116,15 @@ import { markHotPathCacheableClient, _resetHotPathCachesForTest } from "./hotPat
 import { withV2SchemaCapability } from "./capability/v2SchemaCapability.js";
 
 import { guardStorageAddresses } from "./media/storageAddressGuard.js";
+
+/**
+ * Gives back `wrapper`, an object that sends its reads through `client`, recorded as
+ * PostgREST-backed if `client` is. Whoever wraps a client calls this: without it "no profile"
+ * and "no restrictions in the answer" would count as an open account behind the wrapper, and
+ * as unreadable in front of it. Nothing else is taken over: lib/hotPathCache.ts keeps no answer
+ * that came through a wrapper.
+ */
+export function wrapperOf<W extends object>(wrapper: W, client: object): W {
+  if (isPostgrestBackedClient(client)) postgrestBackedClients.add(wrapper);
+  return wrapper;
+}

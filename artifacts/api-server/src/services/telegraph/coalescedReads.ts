@@ -1,4 +1,4 @@
-import { SHARED_AUTHOR_SELECT } from '../sharedPostSource.js';
+import { SHARED_AUTHOR_SELECT } from '../sharedPostSource.js'; import { wrapperOf } from '../../lib/supabase.js';
 /**
  * Read coalescing for a batch of §5 share resolutions — census-telegraph T448 /
  * T359 / T445 (lane w-tg-cardtruth, 2026-10-14): "batch the re-resolution, no
@@ -385,11 +385,11 @@ export function coalescingClient<C extends object>(real: C, stats: CoalescingSta
     return proxy;
   }
 
-  return new Proxy(real, {
+  return wrapperOf(new Proxy(real, {
     get(t, prop, receiver) {
       if (prop === "from") return (table: string) => recordingBuilder(table);
       const v = Reflect.get(t, prop, receiver);
       return typeof v === "function" ? v.bind(t) : v;
     },
-  }) as C;
+  }) as C, real); // the rules behind it still know the real database: there, "no profile" is no answer
 }
