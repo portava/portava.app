@@ -20,7 +20,7 @@ import {
   View, Text, Pressable, StyleSheet, ActivityIndicator, RefreshControl,
 } from 'react-native';
 import { CachedImage } from '../../src/components/CachedImage';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { ChevronLeft, MapPin, Gem, CalendarDays, Compass } from 'lucide-react-native';
 import { listGems, type HiddenGem } from '../../src/services/hiddenGems';
 import { listEvents, type EventListItem } from '../../src/services/events';
@@ -137,7 +137,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable accessibilityRole="button" onPress={() => router.back()} hitSlop={8} style={s.back} accessibilityLabel="Back">
+        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/(tabs)/discovery')} hitSlop={8} style={s.back} accessibilityLabel="Back">
           <ChevronLeft size={24} color={color.ink} />
         </Pressable>
         <Text style={s.title} numberOfLines={1}>{cityName}</Text>

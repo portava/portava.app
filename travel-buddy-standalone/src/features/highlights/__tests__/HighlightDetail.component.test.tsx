@@ -10,7 +10,7 @@ let mockId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 let mockFocus: (() => void | (() => void)) | undefined;
 // NOTE: router effects are modeled as mount/focus callbacks; navigation is observed.
 jest.mock('expo-router', () => ({
-  router: { back: jest.fn() }, useLocalSearchParams: () => ({ id: mockId }),
+  router: { back: jest.fn(), canGoBack: () => true }, useLocalSearchParams: () => ({ id: mockId }),
   useFocusEffect: (callback: () => void | (() => void)) => { mockFocus = callback; require('react').useEffect(callback, [callback]); },
 }));
 jest.mock('../../../services/highlightDetail.ts', () => ({ ...jest.requireActual('../../../services/highlightDetail.ts'), fetchHighlightDetail: jest.fn() }));

@@ -10,7 +10,7 @@ import {
   View, Text, ScrollView, Pressable, ActivityIndicator,
   StyleSheet, RefreshControl,
 } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { FEED_FOCUS_TTL_MS } from '../../src/hooks/usePosts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -222,7 +222,7 @@ function MeetupsScreenInner() {
     <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => returnToPreviousScreen('/')} hitSlop={8}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle}>Meetups</Text><Pressable style={{ padding: 4, marginRight: space.xs }} onPress={() => router.push('/meetups/invites' as any)} hitSlop={6} accessibilityRole="button" accessibilityLabel="Meetup invites" testID="meetups-invites-link"><Inbox size={20} color={color.ink} /></Pressable>

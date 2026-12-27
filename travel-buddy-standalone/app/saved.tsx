@@ -17,7 +17,7 @@ import { CachedImage } from '../src/components/CachedImage';
 import { EmptyState } from '../src/components/ui/EmptyState';
 import { ErrorState } from '../src/components/ui/ErrorState';
 import { getPlaceCategoryFallback } from '../src/utils/placeCategoryFallback';
-import { useFocusEffect, router } from 'expo-router';
+import { useFocusEffect, router } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { color, space, radius, shadow, type as t } from '../src/theme/tokens';
 import {
@@ -620,7 +620,7 @@ function SavedForViewer() {
         />
       ) : (
         <>
-          <AppHeader variant="detail" title="Saved" onBack={router.back} />
+          <AppHeader variant="detail" title="Saved" onBack={() => returnToPreviousScreen('/(tabs)/passport')} />
           {loading ? (
             <View style={{ flex: 1 }}>
               <View style={s.center}><ActivityIndicator color={color.signal} /></View>

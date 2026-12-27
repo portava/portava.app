@@ -23,7 +23,7 @@ import { Linking,
   View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator,
   RefreshControl, AppState,
 } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Bell, BellRing, Navigation, Plane, Power, Send } from 'lucide-react-native'; import { openDirectionsTo } from '../../src/lib/maps'; // census-layover L120 — directions by the OS maps app
 import { color, space, radius, type as t, avatar } from '../../src/theme/tokens';
@@ -637,7 +637,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
         const endToast = endLayoverToast(Boolean(choice.passportStamp && result.passportStamp && !result.passportStamp.written), memory);
         if (endToast) showToast(endToast);
         // ↑ census L19/L162 (the stamp) and L275 (the Memory): ONE sentence from both of the server's answers.
-        if (choice.makePostcard === true && result.outcome === 'completed') router.replace(layoverPostcardHref(id) as any); else router.back(); // census-layover L275 / LP-2 — only a layover the SERVER recorded as completed hands off to Passport's composer, by route, with the id only
+        if (choice.makePostcard === true && result.outcome === 'completed') router.replace(layoverPostcardHref(id) as any); else returnToPreviousScreen('/'); // census-layover L275 / LP-2 — only a layover the SERVER recorded as completed hands off to Passport's composer, by route, with the id only
       } else {
         showToast('Could not end the layover');
       }
@@ -662,7 +662,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
       <View style={styles.centerFill}>
         <Stack.Screen options={{ headerShown: false }} />
         <ActivityIndicator size="large" color={color.signal} />
-        <Text style={styles.centerText}>Loading your layover…</Text>{id ? <LayoverCrewLocationCard sessionId={id} timezone={null} only="known" /> : null}{/* a share of mine that may run keeps its Stop: while the page loads, */}<Pressable accessibilityRole="button" style={styles.backLink} onPress={() => router.back()}><Text style={styles.backLinkText}>Go back</Text></Pressable>
+        <Text style={styles.centerText}>Loading your layover…</Text>{id ? <LayoverCrewLocationCard sessionId={id} timezone={null} only="known" /> : null}{/* a share of mine that may run keeps its Stop: while the page loads, */}<Pressable accessibilityRole="button" style={styles.backLink} onPress={() => returnToPreviousScreen('/')}><Text style={styles.backLinkText}>Go back</Text></Pressable>
       </View>
     );
   }
@@ -770,7 +770,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
             <Text style={styles.retryBtnText}>Try again</Text>
           </Pressable>
         )}
-        <Pressable accessibilityRole="button" style={styles.backLink} onPress={() => router.back()}>
+        <Pressable accessibilityRole="button" style={styles.backLink} onPress={() => returnToPreviousScreen('/')}>
           <Text style={styles.backLinkText}>Go back</Text>
         </Pressable>
       </FormScrollView>
@@ -825,7 +825,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
 
       {/* Top bar */}
       <View style={[styles.topBar, { paddingTop: insets.top + space.sm }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={styles.backBtn} onPress={() => returnToPreviousScreen('/')} hitSlop={8}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={styles.topTitle}>Layover</Text>

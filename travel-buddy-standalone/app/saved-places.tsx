@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { Bookmark, FolderPlus, MapPin } from 'lucide-react-native';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { EmptyState } from '../src/components/ui/EmptyState';
@@ -54,7 +54,7 @@ function SavedPlacesList() {
     : result?.state === 'unavailable' && result.places.length ? 'Saved places could not be refreshed. Showing places saved on this device.'
     : result && result.state !== 'ready' ? 'Some saved places could not be loaded.' : null;
   return <View style={s.page}>
-    <AppHeader variant="detail" title="Saved places" onBack={router.back} />
+    <AppHeader variant="detail" title="Saved places" onBack={() => returnToPreviousScreen('/(tabs)/passport')} />
     {!result ? <ActivityIndicator color={color.signal} /> :
       <FlatList data={result.places} keyExtractor={row => row.key} onRefresh={reload} refreshing={refreshing}
         contentContainerStyle={s.list}

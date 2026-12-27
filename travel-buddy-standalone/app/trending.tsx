@@ -6,7 +6,7 @@
  */
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { firstParam } from '../src/lib/routeParams.ts';
@@ -17,7 +17,7 @@ export default function TrendingScreen() {
   const params = useLocalSearchParams<{ destination?: string | string[] }>();
   return (
     <View style={s.root}>
-      <AppHeader variant="detail" title="Trending" onBack={router.back} />
+      <AppHeader variant="detail" title="Trending" onBack={() => returnToPreviousScreen('/(tabs)/discovery')} />
       <TrendingView initialDestination={firstParam(params.destination) ?? null} onNavigate={(href) => router.push(href as never)} />
     </View>
   );

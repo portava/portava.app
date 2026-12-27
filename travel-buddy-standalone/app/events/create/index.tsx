@@ -25,7 +25,7 @@ import {
   Switch, Alert, ActivityIndicator, Image, Platform,
 } from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useMediaPicker } from '../../../src/hooks/useMediaPicker.ts'; import { useLeaveQuestion } from '../../../src/hooks/useLeaveQuestion.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -615,7 +615,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
         ? ' The people you picked to invite are not kept with the draft, so pick them again before you publish.'
         : '';
       Alert.alert('Draft saved', `You can resume this draft from My Events in your Passport menu.${inviteNote}`, [
-        { text: 'OK', onPress: () => { if (currentDraft()) { draft.current.active = !router.canGoBack(); router.back(); } } }, // saved: nothing to ask on the way back
+        { text: 'OK', onPress: () => { if (currentDraft()) { draft.current.active = false; returnToPreviousScreen('/(tabs)/events'); } } }, // saved: nothing to ask on the way back
       ]);
     }
   }
@@ -712,7 +712,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   }
 
   /** `go`: the way the person was going, which is back for the arrow. */
-  function handleDiscard(go: () => void = () => router.back()) {
+  function handleDiscard(go: () => void = () => returnToPreviousScreen('/(tabs)/events')) {
     const state = draft.current;
     if (state.publishing || !currentDraft()) return;
     const scheduled = autosaveTimer.current !== null;

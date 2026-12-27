@@ -18,7 +18,7 @@ import {
   View, Text, ScrollView, Pressable, StyleSheet,
   ActivityIndicator, Alert, Linking,
 } from 'react-native';
-import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
+import { useLocalSearchParams, Stack } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import {
   Route, CheckCircle, SkipForward, StopCircle, ChevronDown, ChevronUp,
   MapPin, Shield, Compass, Maximize2, Users, AlertTriangle,
@@ -90,7 +90,6 @@ function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number)
 
 function ActiveRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const router  = useRouter();
   const {
     plan: fullPlan, loading, error, refreshFailed,
     markArrived, skipStop,
@@ -315,12 +314,12 @@ function ActiveRoute() {
                   errorCopy(e, 'It may still show as active.'),
                 );
               })
-              .finally(() => router.back());
+              .finally(() => returnToPreviousScreen('/'));
           },
         },
       ],
     );
-  }, [id, router]);
+  }, [id]);
 
   const estimatedReturnMinutes = fullPlan
     ? Math.ceil((fullPlan.legs?.reduce((sum, l) => sum + l.durationSeconds, 0) ?? 0) / 60) + 15
@@ -341,7 +340,7 @@ function ActiveRoute() {
       <View style={styles.centered}>
         <Stack.Screen options={{ title: 'Route', headerShown: true }} />
         <Text style={styles.errorText}>{error ?? 'Route not found'}</Text>
-        <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.backBtn}>
+        <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/')} style={styles.backBtn}>
           <Text style={styles.backBtnText}>Go back</Text>
         </Pressable>
       </View>

@@ -13,7 +13,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 
 import { MediaPerspectiveViewerScreen } from '../../src/features/media/screens/MediaPerspectiveViewerScreen.tsx';
 import { useInputAccountEpoch } from '../../src/platform/input-assistance/hooks/useInputAccountEpoch.ts';
@@ -53,7 +53,7 @@ function PerspectiveForAccess() {
       <MediaPerspectiveViewerScreen
         input={handoff?.input ?? null}
         initialMediaId={initialMediaId}
-        onClose={() => router.back()}
+        onClose={() => returnToPreviousScreen('/(tabs)/media')}
         onViewPlace={(placeId) => router.push(`/place/${placeId}` as never)}
         onCompassHandoff={(h) => { if (alive.current) router.push(compassHref(h) as never); }}
         // §7 context sheet: each edge links to its canonical home (census-media §19).

@@ -28,7 +28,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context'; // React Native's own keeps clear of the clock on an iPhone only
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { useReadAfterLeaving } from '../src/hooks/useRefreshOnReturn.ts';
 import { ArrowLeft, Clock, MapPin, Pencil, Trash2, XCircle, Zap } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../src/theme/tokens';
@@ -275,7 +275,7 @@ export default function PendingPostsScreen() {
     return (
       <SafeAreaView style={s.root}>
         <View style={s.header}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={s.back}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(tabs)/passport')} hitSlop={8} style={s.back}>
             <ArrowLeft size={20} color={color.ink} />
           </Pressable>
           <Text style={s.title}>Pending Posts</Text>
@@ -290,7 +290,7 @@ export default function PendingPostsScreen() {
   return (
     <SafeAreaView style={s.root}>
       <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8} style={s.back}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(tabs)/passport')} hitSlop={8} style={s.back}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <Text style={s.title}>Pending Posts</Text>

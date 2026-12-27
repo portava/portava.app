@@ -17,7 +17,7 @@ import {
 import { UserAvatarButton } from '../src/components/interaction/UserAvatarButton';
 import { UserNameButton } from '../src/components/interaction/UserNameButton';
 import { secondaryIdentityText } from '../src/lib/displayIdentity';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { normalizeNotificationRoute } from '../src/lib/notificationRoute.ts';
 import { FEED_FOCUS_TTL_MS } from '../src/hooks/usePosts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -408,7 +408,7 @@ export default function ActivityCenter() {
             <Text style={styles.markAllBtnText}>Mark all read</Text>
           </Pressable>
         )}
-        <Pressable accessibilityRole="button" accessibilityLabel="Close notifications" onPress={() => router.back()} hitSlop={8} style={{ marginLeft: space.md }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close notifications" onPress={() => returnToPreviousScreen('/')} hitSlop={8} style={{ marginLeft: space.md }}>
           <X size={24} color={color.ink} />
         </Pressable>
       </View>

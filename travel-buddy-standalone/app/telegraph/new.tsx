@@ -27,7 +27,7 @@ import {
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { Search, X, Users, Zap } from 'lucide-react-native';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { AppHeader } from '../../src/components/ui/AppHeader';
@@ -102,7 +102,7 @@ export default function NewTelegraphScreen() {
 
   return (
     <View style={styles.root}>
-      <AppHeader variant="detail" title="New Telegraph" onBack={router.back} />
+      <AppHeader variant="detail" title="New Telegraph" onBack={() => returnToPreviousScreen('/(tabs)/messages')} />
 
       <KeyboardSafeScrollView>
         <View style={styles.searchRow}>

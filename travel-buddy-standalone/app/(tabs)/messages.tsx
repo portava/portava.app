@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { useFocusEffect, router } from 'expo-router';
+import { useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { TelegraphInboxScreen } from '../../src/components/TelegraphInboxScreen';
 import { AppHeader } from '../../src/components/ui/AppHeader';
 import { postCompassFrontloadEvent } from '../../src/services/compass';
@@ -11,7 +11,7 @@ export default function MessagesTab() {
 
   return (
     <>
-      <AppHeader variant="detail" title="Messages" onBack={router.back} />
+      <AppHeader variant="detail" title="Messages" onBack={() => returnToPreviousScreen('/')} />
       <TelegraphInboxScreen topInset={0} />
     </>
   );

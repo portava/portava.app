@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { KeyboardSafeView } from '../../../src/components/ui/KeyboardSafeView'; import { AppHeader } from '../../../src/components/ui/AppHeader.tsx';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import {
   createReview,
   createEventReview,
@@ -271,7 +271,7 @@ export default function ReviewComposerScreen() {
         });
         clearReviewDraft(AsyncStorage, entityType!, entityId);
         Alert.alert('Review updated', 'Your review has been updated.', [
-          { text: 'OK', onPress: () => router.back() },
+          { text: 'OK', onPress: () => returnToPreviousScreen('/') },
         ]);
       } else if (entityType === 'event') {
         await createEventReview({
@@ -282,7 +282,7 @@ export default function ReviewComposerScreen() {
         });
         clearReviewDraft(AsyncStorage, entityType!, entityId);
         Alert.alert('Review submitted', 'Thank you for your review!', [
-          { text: 'OK', onPress: () => router.back() },
+          { text: 'OK', onPress: () => returnToPreviousScreen('/') },
         ]);
       } else {
         await createReview({
@@ -296,7 +296,7 @@ export default function ReviewComposerScreen() {
         });
         clearReviewDraft(AsyncStorage, entityType!, entityId);
         Alert.alert('Review submitted', 'Thank you for your review!', [
-          { text: 'OK', onPress: () => router.back() },
+          { text: 'OK', onPress: () => returnToPreviousScreen('/') },
         ]);
       }
     } catch (e: any) {
@@ -335,7 +335,7 @@ export default function ReviewComposerScreen() {
       : 'Booking';
 
   // The bar stands clear of the clock and leads back, also while the review is read.
-  const header = <AppHeader variant="detail" title={isEditing ? 'Edit Your Review' : 'Leave a Review'} onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as never))} />;
+  const header = <AppHeader variant="detail" title={isEditing ? 'Edit Your Review' : 'Leave a Review'} onBack={() => returnToPreviousScreen('/')} />;
 
   if (loading) {
     return (
@@ -469,7 +469,7 @@ export default function ReviewComposerScreen() {
         )}
       </TouchableOpacity>
 
-      <TouchableOpacity accessibilityRole="button" style={s.cancelBtn} onPress={() => router.back()}>
+      <TouchableOpacity accessibilityRole="button" style={s.cancelBtn} onPress={() => returnToPreviousScreen('/')}>
         <Text style={s.cancelBtnText}>Go back</Text>
       </TouchableOpacity>
 

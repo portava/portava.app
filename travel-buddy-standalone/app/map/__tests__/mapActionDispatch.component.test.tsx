@@ -134,7 +134,7 @@ jest.mock('../../../src/services/auth', () => ({
 jest.mock('expo-router', () => {
   const React = require('react');
   return {
-    router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), navigate: jest.fn(), dismiss: jest.fn() },
+    router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), navigate: jest.fn(), dismiss: jest.fn(), canGoBack: () => true },
     useRouter:            () => ({ push: jest.fn(), back: jest.fn() }),
     useLocalSearchParams: () => ({ protectArea: mockArea }),
     usePathname:          () => '/',

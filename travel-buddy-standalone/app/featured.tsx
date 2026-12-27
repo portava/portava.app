@@ -13,7 +13,7 @@ import {
   ActivityIndicator, RefreshControl,
 } from 'react-native';
 import { CachedImage } from '../src/components/CachedImage';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Trophy, MapPin, RefreshCw } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../src/theme/tokens';
@@ -245,7 +245,7 @@ export default function FeaturedHubScreen() {
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back">
+        <Pressable style={styles.backBtn} onPress={() => returnToPreviousScreen('/')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <View style={styles.headerCenter}>

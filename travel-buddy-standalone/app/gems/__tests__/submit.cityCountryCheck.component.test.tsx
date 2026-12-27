@@ -237,6 +237,8 @@ describe('wizard controls', () => {
     pickMedia.mockReset().mockResolvedValue(photo('one.jpg'));
     (submitGem as jest.Mock).mockReset().mockResolvedValue({ id: 'gem-1' });
     jest.spyOn(jest.requireMock('expo-router'), 'useRouter').mockReturnValue({ back, push: jest.fn(), dismissTo: jest.fn() });
+    // The way back is taken with the app-wide router, which first asks whether a page lies below.
+    Object.assign(jest.requireMock('expo-router').router, { back, canGoBack: () => true });
     jest.spyOn(jest.requireMock('../../../src/hooks/useMediaPicker.ts'), 'useMediaPicker').mockReturnValue({ pickMedia });
     upload = jest.spyOn(mediaService, 'uploadMedia').mockResolvedValue(done('one.jpg') as any);
   });

@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { Avatar } from '../../src/components/ui/Avatar';
 import { CachedImage } from '../../src/components/CachedImage'; import { MemoryCover } from '../../src/components/ui/MemoryCover.tsx';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams, router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, Hash, MapPin, Calendar, Users, Plane, Flag,
@@ -405,7 +405,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
     return (
       <View style={[s.container, { paddingTop: insets.top }]}>
         <View style={s.topBar}>
-          <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
+          <Pressable onPress={() => returnToPreviousScreen('/(tabs)/discovery')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
         </View>
@@ -420,7 +420,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
     return (
       <View style={[s.container, { paddingTop: insets.top }]}>
         <View style={s.topBar}>
-          <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
+          <Pressable onPress={() => returnToPreviousScreen('/(tabs)/discovery')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
             <ArrowLeft size={22} color={color.ink} />
           </Pressable>
         </View>
@@ -447,7 +447,7 @@ function HashtagForViewer({ slug, savedId }: { slug: string; savedId?: string })
     <View style={[s.container, { paddingTop: insets.top }]}>
       {/* Top bar */}
       <View style={s.topBar}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
+        <Pressable onPress={() => returnToPreviousScreen('/(tabs)/discovery')} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <View style={s.topBarCenter}>

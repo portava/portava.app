@@ -11,7 +11,7 @@ import {
   AppState, type AppStateStatus, Modal, Linking, Animated, Switch,
 } from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { Avatar } from '../../src/components/ui/Avatar';
-import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { router, useLocalSearchParams, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   ArrowLeft, MapPin, CalendarClock, Check, ThumbsUp, ThumbsDown,
@@ -525,7 +525,7 @@ export default function MeetupScreen() {
           setActioning('cancel');
           const res = await cancelMeetup(id);
           setActioning(null);
-          if (res.ok) { router.back(); }
+          if (res.ok) { returnToPreviousScreen('/'); }
           else showAlert('Error', errorCopy(res.message, 'Could not cancel meetup'));
         },
       },
@@ -536,7 +536,7 @@ export default function MeetupScreen() {
     return (
       <View style={{ flex: 1, backgroundColor: color.paper }}>
         <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} hitSlop={8}><ArrowLeft size={20} color={color.ink} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/')} hitSlop={8}><ArrowLeft size={20} color={color.ink} /></Pressable>
           <Text style={s.headerTitle}>Meetup</Text>
         </View>
         {loading ? (
@@ -561,7 +561,7 @@ export default function MeetupScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel={editing ? 'Cancel editing' : 'Back'} onPress={() => { if (editing) { setEditing(false); } else { router.back(); } }} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel={editing ? 'Cancel editing' : 'Back'} onPress={() => { if (editing) { setEditing(false); } else { returnToPreviousScreen('/'); } }} hitSlop={8}>
           {editing ? <X size={20} color={color.ink} /> : <ArrowLeft size={20} color={color.ink} />}
         </Pressable>
         <Text style={s.headerTitle} numberOfLines={1}>{editing ? 'Edit Meetup' : meetup.title}</Text>

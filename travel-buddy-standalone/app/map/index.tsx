@@ -26,7 +26,7 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { router } from 'expo-router'; import { RouteBackButton } from '../../src/components/ui/RouteBackButton.tsx';
+import { router } from 'expo-router'; import { RouteBackButton, returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { AlertTriangle } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MapPin, X as XIcon } from 'lucide-react-native';
@@ -565,7 +565,7 @@ function WebPlaceholder() {
       <Text style={p.body}>
         Open the Rumazi app on your phone to explore the interactive map.
       </Text>
-      <Pressable accessibilityRole="button" style={p.backBtn} onPress={() => router.back()}>
+      <Pressable accessibilityRole="button" style={p.backBtn} onPress={() => returnToPreviousScreen('/(tabs)/discovery')}>
         <Text style={p.backBtnText}>Go back</Text>
       </Pressable>
     </View>
@@ -1092,7 +1092,7 @@ function FullScreenMapScreenInner() {
         savingArea.current = true;
         setProtectBusy(true);
         void saveProtectedPlace(protectArea, point)
-          .then(() => { if (current()) router.back(); })
+          .then(() => { if (current()) returnToPreviousScreen('/(tabs)/discovery'); })
           .catch(() => { if (current()) Alert.alert('Protection not confirmed', 'Please try again.'); })
           .finally(() => { savingArea.current = false; setProtectBusy(false); });
       } },
@@ -2773,7 +2773,7 @@ function FullScreenMapScreenInner() {
       <MapHeader
         topInset={insets.top}
         city={title}
-        onMenuPress={() => router.back()}
+        onMenuPress={() => returnToPreviousScreen('/(tabs)/discovery')}
         onCityPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'SEARCH' })}
         onSearchPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'SEARCH' })}
         onLayersPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'LAYERS' })}

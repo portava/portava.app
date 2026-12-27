@@ -19,7 +19,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { showAlert } from '../src/lib/showAlert.ts';
-import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { router, useLocalSearchParams, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { Settings, Radio, Users, Pause, WifiOff, AlertCircle, MapPin } from 'lucide-react-native';
 
 import { AppHeader } from '../src/components/ui/AppHeader';
@@ -255,7 +255,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
   if (screenState === 'loading') {
     return (
       <View style={g.screen}>
-        <AppHeader variant="detail" title={contextLabel} onBack={() => router.back()} />
+        <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
         <View style={g.center}>
           <ActivityIndicator size="large" color={color.signal} />
         </View>
@@ -266,7 +266,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
   if (screenState === 'error') {
     return (
       <View style={g.screen}>
-        <AppHeader variant="detail" title={contextLabel} onBack={() => router.back()} />
+        <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
         <View style={g.center}>
           <AlertCircle size={40} color={color.faint} />
           <Text style={g.stateTitle}>Couldn't load Circle.</Text>
@@ -282,7 +282,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
   if (screenState === 'feature_disabled') {
     return (
       <View style={g.screen}>
-        <AppHeader variant="detail" title={contextLabel} onBack={() => router.back()} />
+        <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
         <View style={g.center}>
           <Radio size={40} color={color.faint} />
           <Text style={g.stateTitle}>Find Your Circle disabled.</Text>
@@ -305,7 +305,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
         : 'Accept your invitation and RSVP going to join the Event Circle.';
     return (
       <View style={g.screen}>
-        <AppHeader variant="detail" title={contextLabel} onBack={() => router.back()} />
+        <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
         <View style={g.center}>
           <Users size={40} color={color.faint} />
           <Text style={g.stateTitle}>{msg}</Text>
@@ -320,7 +320,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
       contextType === 'trip' ? 'This trip has ended.' : 'This event has ended.';
     return (
       <View style={g.screen}>
-        <AppHeader variant="detail" title={contextLabel} onBack={() => router.back()} />
+        <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
         <View style={g.center}>
           <Radio size={40} color={color.faint} />
           <Text style={g.stateTitle}>{msg}</Text>
@@ -333,7 +333,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
   if (screenState === 'sharing_off') {
     return (
       <View style={g.screen}>
-        <AppHeader variant="detail" title={contextLabel} onBack={() => router.back()} />
+        <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
         <View style={g.center}>
           <WifiOff size={40} color={color.faint} />
           <Text style={g.stateTitle}>Find Your Circle is off.</Text>
@@ -397,7 +397,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
 
   const listHeader = (
     <View style={g.headerArea}>
-      <AppHeader variant="detail" title={contextLabel} onBack={() => router.back()} />
+      <AppHeader variant="detail" title={contextLabel} onBack={() => returnToPreviousScreen('/')} />
       {globalPaused && (
         <View style={g.pauseBanner}>
           <Pause size={14} color={color.mute} />
@@ -619,7 +619,7 @@ function NotOpen({ title, onSafeReturn, goToSettings }: {
 }) {
   return (
     <View style={g.screen}>
-      <AppHeader variant="detail" title={title} onBack={() => router.back()} />
+      <AppHeader variant="detail" title={title} onBack={() => returnToPreviousScreen('/')} />
       <View style={g.center}>
         <Users size={40} color={color.faint} />
         <Text style={g.stateTitle}>This Circle isn't open to you.</Text>

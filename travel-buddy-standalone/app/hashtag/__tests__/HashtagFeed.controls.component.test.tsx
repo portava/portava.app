@@ -22,7 +22,7 @@ import HashtagFeedScreen from '../[slug].tsx';
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn() },
+  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true },
   useLocalSearchParams: () => ({ slug: 'nightmarket' }),
 }));
 

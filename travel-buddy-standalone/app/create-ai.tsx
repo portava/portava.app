@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native'; import { FormScrollView } from '../src/components/ui/FormScrollView.tsx';
-import { router } from 'expo-router';
+import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader } from '../src/components/ui/AppHeader.tsx';
 import { DisplayMediaImage } from '../src/components/ui/DisplayMediaImage.tsx';
@@ -103,7 +103,7 @@ function CreationStudio() {
   const locked = busy || uncertain;
   const canCreate = !busy && consent && availability?.[kind] === true && prompt.trim().length >= 3;
   return <SafeAreaView edges={['bottom']} style={styles.screen}>
-    <AppHeader variant="detail" title="AI creation" onBack={() => router.back()} />
+    <AppHeader variant="detail" title="AI creation" onBack={() => returnToPreviousScreen('/')} />
     <FormScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <Text style={styles.title}>Imagine something new</Text>
       <Text style={styles.copy}>Create an image or a silent 5-second video. Preview it privately, then save it when you’re happy with it.</Text>

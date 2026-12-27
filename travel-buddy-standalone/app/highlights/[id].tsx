@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HighlightViewer } from '../../src/components/HighlightViewer';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey';
@@ -60,7 +60,7 @@ function HighlightDetail({ id }: { id: string }) {
     }, Math.min(Math.max(0, expiresIn), 2_147_483_647));
     return () => clearTimeout(timer);
   }, [highlight, load]);
-  const close = useCallback(() => { pending.current?.abort(); router.back(); }, []);
+  const close = useCallback(() => { pending.current?.abort(); returnToPreviousScreen('/'); }, []);
   const error = !state.loading && 'error' in state ? state.error : null;
   const missing = error === 'not_found';
   const signIn = error === 'unauthenticated' || error === 'forbidden';

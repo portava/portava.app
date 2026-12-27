@@ -15,7 +15,7 @@ import {
   Alert,
 } from 'react-native';
 import { CachedImage } from '../../src/components/CachedImage';
-import { useRouter } from 'expo-router';
+import { useRouter } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { Ionicons } from '@expo/vector-icons';
 import { usePrivateSurfaceKey } from '../../src/hooks/usePrivateSurfaceKey.ts';
 import { useGemList, useSavedGems, useLayoverGems } from '../../src/hooks/useHiddenGems';
@@ -408,7 +408,7 @@ function GemsForViewer() {
     <DarkPage style={styles.root} edges={['top']}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.backBtn} hitSlop={8}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(tabs)/discovery')} style={styles.backBtn} hitSlop={8}>
           <Ionicons name="arrow-back" size={22} color="#E8F0FE" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Hidden Gems</Text>

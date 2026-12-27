@@ -17,7 +17,7 @@ import {
   ActivityIndicator,
   StyleSheet,
 } from 'react-native';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Stamp, Info, Zap, Car, Phone } from 'lucide-react-native';
 import { getMyPassportStamps } from '../../../src/services/passportStamps.ts';
@@ -164,7 +164,7 @@ export default function CountryStampsScreen() {
     <View style={[s.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => router.back()} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" style={s.backBtn} onPress={() => returnToPreviousScreen('/(tabs)/passport')} hitSlop={8}>
           <ArrowLeft size={20} color={color.ink} />
         </Pressable>
         <View style={s.titleRow}>

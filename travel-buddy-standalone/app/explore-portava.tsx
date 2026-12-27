@@ -10,7 +10,7 @@ import React, { useState, useCallback, useMemo } from 'react';
 import {
   View, Text, SectionList, Pressable, StyleSheet, Alert,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import {
   // Social
   Zap, Image as ImageIcon, Film, BookOpen, MessageSquare, Phone, UserPlus, Users, UserCheck,
@@ -340,7 +340,7 @@ export default function ExplorePortavaScreen() {
       <AppHeader
         variant="detail"
         title="Explore Rumazi"
-        onBack={() => router.back()}
+        onBack={() => returnToPreviousScreen('/')}
       />
 
       <SectionList

@@ -35,7 +35,7 @@ import {
 } from 'react-native';
 import { Avatar } from '../../src/components/ui/Avatar'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx';
 import { CachedImage } from '../../src/components/CachedImage';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams, router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { Video, ResizeMode } from 'expo-av';
 import {
   X,
@@ -682,7 +682,7 @@ function MediaViewerForSession() {
   }, []);
 
   const handleClose = useCallback(() => {
-    router.back();
+    returnToPreviousScreen('/(tabs)/media');
   }, []);
 
   // ── Render ─────────────────────────────────────────────────────────────────

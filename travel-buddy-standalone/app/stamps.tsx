@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, ScrollView, Pressable, Modal, StyleSheet, ActivityIndicator, RefreshControl } from 'react-native';
 import { X, Layers } from 'lucide-react-native';
-import { router } from 'expo-router';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../src/services/messagingOwnerRequest.ts';
 import { AppHeader } from '../src/components/ui/AppHeader';
@@ -142,7 +142,7 @@ function StampList() {
       <AppHeader
         variant="detail"
         title="STAMPS"
-        onBack={router.back}
+        onBack={() => returnToPreviousScreen('/(tabs)/passport')}
         rightActions={[
           // TM-social PASS-F09 — collections progress + the stamp catalog
           { icon: <Layers size={22} color={color.signal} />, onPress: () => router.push('/stamp-collections' as never), accessibilityLabel: 'Stamp collections' },

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'; import { showAlert } from '../src/lib/showAlert.ts';
 import { View, Text, Image, Pressable, StyleSheet, ActivityIndicator, RefreshControl, TextInput } from 'react-native'; import { FormScrollView } from '../src/components/ui/FormScrollView.tsx';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { useReadAfterLeaving } from '../src/hooks/useRefreshOnReturn.ts';
 import { MessageCircle, CalendarClock, ChevronDown, ChevronUp, Compass, Shield, UserPlus } from 'lucide-react-native';
 import { localDateKey } from '../src/utils/localDate';
@@ -133,7 +133,7 @@ export default function Circle() {
   const scope = useNotificationScope(JSON.stringify([userId, tripId, isAuthed, configured]));
   const shown = useUnderShareSheet(scope.isCurrent() && scope.owner?.ownerId === userId && configured && isAuthed ? scope : null);
   if (!shown) {
-    return <AppHeader variant="detail" title="Circle" onBack={router.back} />;
+    return <AppHeader variant="detail" title="Circle" onBack={() => returnToPreviousScreen('/')} />;
   }
   return <CircleSession key={JSON.stringify([userId, sessionRevision, tripId])} scope={shown} tripId={tripId} />;
 }
@@ -297,7 +297,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
         <AppHeader
           variant="detail"
           title="Circle"
-          onBack={router.back}
+          onBack={() => returnToPreviousScreen('/')}
           rightActions={[
             { icon: <Compass size={22} color={color.signal} />, onPress: () => router.push('/discover' as any), accessibilityLabel: 'Discover travelers' },
           ]}

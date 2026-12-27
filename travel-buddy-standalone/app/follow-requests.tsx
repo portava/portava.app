@@ -3,7 +3,7 @@ import {
   View, Text, FlatList, Pressable, StyleSheet,
   ActivityIndicator, Alert,
 } from 'react-native';
-import { useFocusEffect, router } from 'expo-router';
+import { useFocusEffect, router } from 'expo-router'; import { returnToPreviousScreen } from '../src/components/ui/RouteBackButton.tsx';
 import { UserCheck } from 'lucide-react-native';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { ErrorState } from '../src/components/ui/ErrorState';
@@ -49,7 +49,7 @@ export default function FollowRequestsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: color.paper }}>
-      <AppHeader variant="detail" title="Follow Requests" onBack={router.back} />
+      <AppHeader variant="detail" title="Follow Requests" onBack={() => returnToPreviousScreen('/(tabs)/passport')} />
       {loading ? (
         <View style={s.center}>
           <ActivityIndicator color={color.signal} />
