@@ -230,6 +230,50 @@ describe("an action that meets a trip link in use for a moment", () => {
   });
 });
 
+// 4434. Adding or removing a co-host ends unsent reviews of the outing and does not wait for one that is being read.
+describe("a host change that meets a review somebody is reading", () => {
+  const KEY = "e1000000-0000-4000-a000-000000000003";
+  const post = (path: string, body: object) => fetch(`${base}/roam/outings/${ITEM.outing}${path}`, {
+    method: "POST", headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" }, body: JSON.stringify({ checkpoint: 1, ...body }),
+  });
+  const read = { data: null, error: { code: "55P03", message: 'could not obtain lock on row in relation "roam_trip_links"' } };
+  const changes = [
+    ["taking a co-host off", () => post("/actions", { action: "revoke_cohost", cohostId: OTHER, key: KEY })],
+    ["accepting an invitation", () => post("/host-invites", { action: "accept", id: ITEM.id })],
+  ] as const;
+
+  for (const [what, send] of changes) {
+    it(`${what} is asked for again, with the same key, until the reader is gone`, async () => {
+      first = [read, read, read];
+      reply = { data: { outcome: "done" }, error: null };
+      const response = await send();
+      assert.deepEqual([response.status, await response.json()], [200, { outcome: "done" }]);
+      assert.equal(calls.length, 4);
+      for (const call of calls) assert.deepEqual(call, calls[0]);
+    });
+
+    it(`${what} answers that the outing is busy when the reader stays, and stops asking`, async () => {
+      reply = read;
+      const response = await send();
+      assert.deepEqual([response.status, await response.json()], [409, { error: "outing_busy" }], "nothing was stored, so the result is known");
+      assert.equal(calls.length, 4);
+    });
+
+    for (const code of ["57014", "08006", "40P01", undefined]) it(`${what} is not repeated after another failure: ${code ?? "no code"}`, async () => {
+      reply = { data: null, error: { code, message: "failed" } };
+      assert.equal((await send()).status, 500);
+      assert.equal(calls.length, 1);
+    });
+  }
+
+  it("no other action is asked for again", async () => {
+    reply = read;
+    assert.equal((await post("/actions", { action: "pause", key: KEY })).status, 500);
+    assert.equal((await post("/host-invites", { action: "close", id: ITEM.id })).status, 500);
+    assert.equal(calls.length, 2);
+  });
+});
+
 // After a host move another review of the same booker can already hold the new meeting. PostgreSQL then refuses the
 // older one's place and rolls the approval back, so the answer is known.
 describe("an approval whose place another review already has", () => {

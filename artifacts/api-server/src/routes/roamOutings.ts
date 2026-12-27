@@ -569,12 +569,12 @@ router.post(
     const { key, ...terms } = parsed.data;
     respond(
       res,
-      await onceMoreAfterBusyLink(terms.action, () => onceMoreAfterDeadlock(terms.action === "withdraw", () => ctx.client.rpc("roam_admission_command", {
+      await againWhileRead(terms.action === "revoke_cohost", () => onceMoreAfterBusyLink(terms.action, () => onceMoreAfterDeadlock(terms.action === "withdraw", () => ctx.client.rpc("roam_admission_command", {
         p_outing: ctx.id,
         p_actor: ctx.actor,
         p_key: key,
         p_command: terms,
-      }))),
+      })))),
     );
   }),
 );
@@ -1114,11 +1114,11 @@ router.post(
     }
     respond(
       res,
-      await ctx.client.rpc("roam_host_invites", {
+      await againWhileRead(parsed.data.action === "accept", () => ctx.client.rpc("roam_host_invites", {
         actor: ctx.actor,
         outing_id: ctx.id,
         terms: parsed.data,
-      }),
+      })),
     );
   }),
 );
@@ -1311,4 +1311,19 @@ async function onceMoreAfterBusyLink(action: string, call: () => Promise<RpcResu
   if (!NEEDS_LINK.has(action) || first.error || first.data?.error !== "party_review_required") return first;
   await new Promise((resolve) => setTimeout(resolve, 150)); // the other call holds the link for one statement
   return call();
+}
+
+/**
+ * A co-host who is added or removed ends the unsent reviews of the outing (4434). Somebody who only opens such a
+ * review locks it and can then wait for the outing, which this change has. To wait for the review would be a deadlock,
+ * so PostgreSQL refuses the change (55P03) and nothing is stored. Ask again for about a second, with the same key.
+ * After that the answer is a refusal, because the result is known.
+ */
+async function againWhileRead(retry: boolean, call: () => PromiseLike<RpcResult>): Promise<RpcResult> {
+  for (const wait of [150, 300, 600, 0]) {
+    const answer = await call();
+    if (!retry || (answer.error as { code?: unknown } | null)?.code !== "55P03") return answer;
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+  }
+  return { data: { error: "outing_busy" }, error: null };
 }

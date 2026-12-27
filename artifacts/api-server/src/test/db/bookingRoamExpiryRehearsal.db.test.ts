@@ -366,6 +366,31 @@ describe("4434: unsent Roam requests run out, in an isolated clone", { skip: !HA
     assert.deepEqual(await send(s.outsider, { action: "accept" }), again, "the host removed them since");
   });
 
+  it("co-host decision: a change that meets somebody reading a review stores nothing and works when it is asked for again", async () => {
+    const s = await r.stop(), id = randomUUID(), key = randomUUID(), handle = await w.root.one<string>("SELECT handle FROM public.profiles WHERE id=$1", [s.outsider]);
+    const invite = (who: string, body: Json) => r.service.one<Json>("SELECT public.roam_host_invites($1,$2,$3) v", [who, s.outing, JSON.stringify({ id, checkpoint: 1, ...body })]);
+    assert.equal((await invite(s.host, { action: "invite", handle })).state, "pending");
+    const now = async () => [await w.root.all("SELECT cohosts,checkpoint FROM public.roam_occurrences WHERE id=$1", [s.outing]),
+      await w.root.one<number>("SELECT count(*)::int FROM public.roam_admission_receipts WHERE action_key=$1", [key]), await s.durable()];
+    const reader = await w.session("service_role"), host = await w.session("owner");
+    /** The code the route looks for (routes/roamOutings.ts), and proof that the same call goes through afterwards.
+     *  The change has the outing. The reader has the review, which it locks first, and waits for the outing. */
+    const meets = async (text: string, values: unknown[]) => {
+      const before = await now();
+      await host.all("BEGIN; SELECT FROM public.roam_occurrences WHERE id='" + s.outing + "' FOR UPDATE");
+      const reading = reader.one<Json>("SELECT public.roam_trip_action($1,$2,'read','{}') v", [s.guest, s.link]);
+      await w.waitingOnLock(reader.pid);
+      await assert.rejects(host.one(text, values), { code: "55P03" });
+      await host.all("ROLLBACK");
+      assert.equal((await reading).error, undefined);
+      assert.deepEqual(await now(), before);
+      assert.equal((await r.service.one<Json>(text, values)).error, undefined);
+    };
+    await meets("SELECT public.roam_host_invites($1,$2,$3) v", [s.outsider, s.outing, JSON.stringify({ id, checkpoint: 1, action: "accept" })]);
+    await meets("SELECT public.roam_admission_command($1,$2,$3,$4) v", [s.outing, s.host, key, JSON.stringify({ action: "revoke_cohost", checkpoint: 2, cohostId: s.outsider })]);
+    assert.deepEqual((await w.root.all("SELECT cohosts,checkpoint FROM public.roam_occurrences WHERE id=$1", [s.outing])), [{ cohosts: [], checkpoint: 3 }]);
+  });
+
   const party = async (s: Stop) => (await w.root.all<Json>(`SELECT state, (extract(epoch FROM deadline)*1000)::float8 AS until
     FROM public.roam_parties WHERE outing_id=$1 AND request_id=$2`, [s.outing, s.link]))[0]!;
   /** What the owner decided for a party already admitted when the hosts change: it confirms again, within the outing's own reconfirmation time. */

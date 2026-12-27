@@ -1293,4 +1293,11 @@ describe("a trip whose coordinator changed", () => {
     await expect(actual.tripPartyAction("link", { action: "consent", checkpoint: 1, cycle }))
       .rejects.toThrow("The coordinator changed before your approval arrived. Review the outing again, then confirm.");
   });
+
+  it("tells a host whose change met a busy outing that nothing was changed", async () => {
+    const actual = jest.requireActual("../../../services/roamOutings.ts") as typeof import("../../../services/roamOutings.ts");
+    jest.mocked(fetchOwnedApi).mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ error: "outing_busy" }) } as any);
+    await expect(actual.updateCohost("outing", { id: "invite", checkpoint: 1, action: "accept" }))
+      .rejects.toThrow("Somebody else is using this outing right now. Nothing was changed. Try again in a moment.");
+  });
 });

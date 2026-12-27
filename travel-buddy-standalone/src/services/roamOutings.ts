@@ -151,6 +151,7 @@ async function call<T>(
       offer_unavailable: "This offer is no longer available.",
       already_bound: "You already filed a backup request.",
       invalid_window: "Check the host window against the outing deadlines.",
+      outing_busy: "Somebody else is using this outing right now. Nothing was changed. Try again in a moment.",
     };
     throw new RoamRefusal(
       messages[error] ??
