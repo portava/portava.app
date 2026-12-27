@@ -195,7 +195,7 @@ import { logger } from "../lib/logger.js"; import { readEventViewAccess, savedEv
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity.js";
 import { isFlagEnabled, isKillSwitchEngaged } from "../lib/featureFlags.js"; import { readFlagState } from "../lib/capability/schemaCapability.js";  // census-trust §30: eventTrustGatesRun
-import { isBlockedBetween } from "../lib/blockGuard.js";
+import { isBlockedBetween } from "../lib/blockGuard.js"; import { withdrawFromEventCall } from "../lib/calls/eventCallDeparture.js";
 import {
   decideEventTransition,
   eventTransitionRefusalMessage,
@@ -369,7 +369,7 @@ async function getGoingCount(sc: any, eventId: string): Promise<number | null> {
  * Keep event_attendees in sync with event_rsvps.
  * Call after every RSVP upsert/delete — non-fatal (swallows errors).
  * - going/maybe/interested → upsert into event_attendees
- * - cant_go / null (remove) → delete from event_attendees
+ * - cant_go / null (remove) → delete from event_attendees; without a going or maybe the seat in the event's call ends too
  */
 async function syncAttendee(sc: any, eventId: string, userId: string, status: string | null): Promise<void> {
   if (status && status !== "cant_go") {
@@ -382,7 +382,7 @@ async function syncAttendee(sc: any, eventId: string, userId: string, status: st
       .eq("event_id", eventId)
       .eq("user_id", userId)
       .then(undefined, () => {});
-  }
+  } if (status !== "going" && status !== "maybe") await withdrawFromEventCall(sc, eventId, userId);
 }
 
 /** Auto-transition event state based on capacity */
@@ -611,7 +611,7 @@ async function writeEventState(
       message: "The event changed while this request was in flight — reload and try again",
     };
   }
-  return { ok: true, from: decision.from, to };
+  if (["draft", "cancelled", "archived"].includes(to)) await withdrawFromEventCall(sc, eventId); return { ok: true, from: decision.from, to }; // then it is open to its staff only
 }
 
 async function syncEventState(sc: any, eventId: string, holdFreedSeat: boolean | "offered" = false): Promise<void> {
@@ -3328,7 +3328,7 @@ router.post("/events/:id/leave", async (req, res) => {
     await settleReleasedSeat(sc, id);
     res.json({ ok: true }); return;
   }
-  { const { error: refused } = await sc.from("event_attendees").delete().eq("event_id", id).eq("user_id", user.id); if (refused) req.log?.error({ err: refused }, "attendee row left behind after leaving"); }
+  { const { error: refused } = await sc.from("event_attendees").delete().eq("event_id", id).eq("user_id", user.id); if (refused) req.log?.error({ err: refused }, "attendee row left behind after leaving"); } await withdrawFromEventCall(sc, id, user.id);
 
   const going = await getGoingCount(sc, id);
   if (going !== null) await sc.from("events").update({ going_count: going }).eq("id", id);  // census-trust §30.8: an unread count is not stamped as 0

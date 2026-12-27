@@ -19,7 +19,7 @@ import { getRestrictionState } from "../../services/trust/TrustRestrictionServic
 import { isLiveTripMember } from "../http";
 import { checkEventEligibility } from "../../routes/events";
 import { readEventViewAccess } from "../eventViewAccess";
-import { isTerminal } from "./callStateMachine";
+import { isTerminal } from "./callStateMachine"; import { readFlagState } from "../capability/schemaCapability.js";
 import type { CallStatus } from "./callTypes";
 import { CALL_CONFIG } from "./callTypes"; import { readPairExclusion, isExcluded } from "../exclusionSet"; // census-telegraph T220
 import type { CallContextGateway, CallPreferences } from "./callPermissionEngine"; import { withoutBlockedSeats } from "../../lib/circleSeat.js";
@@ -112,7 +112,7 @@ export async function getFullCallPreferences(
   }
 }
 
-export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
+export function makeCallGateway(sc: SupabaseClient, reading: EventRoomReading = {}): CallContextGateway {
   return {
     async getThreadParticipants(threadId) {
       const { data, error } = await withoutBlockedSeats(sc, { threadId }, sc
@@ -204,14 +204,14 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
         const { data: ev, error } = await sc.from("events")
           .select("id,host_id,state,visibility,circle_id,trip_id,verified_only,trust_score_min,age_min,age_max")
           .eq("id", eventId).maybeSingle();
-        if (error || !ev || ev.host_id !== null && !ev.host_id || ev.id !== eventId) return "not_event_eligible"; // host_id is null once the host deleted the account: then it is open to whoever is part of it
-        if (await readEventViewAccess(sc, ev, userId) !== "allowed") return "not_event_eligible";
+        if (error || !ev || ev.host_id !== null && !ev.host_id || ev.id !== eventId) { reading.unread ||= !!error || !!ev; return "not_event_eligible"; } if (reading.withoutGates) Object.assign(ev, NO_GATES); // host_id is null once the host deleted the account: then it is open to whoever is part of it
+        const view = await readEventViewAccess(sc, ev, userId); if (view !== "allowed") { reading.unread ||= view === "unavailable"; return "not_event_eligible"; }
 
         // Delegate to the canonical event participation gates (block/ban/
         // verified/trust/age). Map the failure onto the engine's stable reasons.
         const elig = await checkEventEligibility(sc, ev as any, userId);
         if (!elig.ok) {
-          const m = elig.message.toLowerCase();
+          const m = elig.message.toLowerCase(); reading.unread ||= elig.unavailable === true;
           if (m.includes("trust score")) return "trust_ineligible";
           if (m.includes("age") || m.includes("at least") || m.includes("up to")) return "age_ineligible";
           return "not_event_eligible";
@@ -227,22 +227,22 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
           .eq("user_id", userId)
           .in("role", ["co_host", "moderator"])
           .maybeSingle();
-        if (staffError) return "not_event_eligible";
+        if (staffError) { reading.unread = true; return "not_event_eligible"; }
         // Staff bypass audience gates but never a block with the host.
-        if (staff) return ev.host_id && isExcluded(await readPairExclusion(sc, userId, ev.host_id), ev.host_id)
-          ? "not_event_eligible" : null;
+        if (staff) { const pair = ev.host_id ? await readPairExclusion(sc, userId, ev.host_id) : null; reading.unread ||= pair?.ok === false;
+          return pair && isExcluded(pair, ev.host_id) ? "not_event_eligible" : null; }
         const { data: rsvp, error: rsvpError } = await sc
           .from("event_rsvps")
           .select("status")
           .eq("event_id", eventId)
           .eq("user_id", userId)
           .maybeSingle();
-        if (rsvpError) return "not_event_eligible";
+        if (rsvpError) { reading.unread = true; return "not_event_eligible"; }
         const s = rsvp?.status;
         return s === "going" || s === "maybe" ? null : "not_event_eligible";
       } catch (err) {
         // Fail closed: a DB outage must never silently grant event room access.
-        console.warn("[callGateway] eventRoomIneligibility failed — failing closed", err);
+        console.warn("[callGateway] eventRoomIneligibility failed — failing closed", err); reading.unread = true;
         return "not_event_eligible";
       }
     },
@@ -354,4 +354,36 @@ export function makeCallGateway(sc: SupabaseClient): CallContextGateway {
       return count ?? 0;
     },
   };
+}
+
+/** How eventRoomIneligibility was read. A join is refused either way; whoever takes people out of a room must know the difference. */
+interface EventRoomReading {
+  /** Set when a refusal is only a read that failed: it says nothing about the person. */
+  unread?: boolean;
+  /** Leaves out the verified, trust and age gates, for a caller that read their switch and found it not on. */
+  withoutGates?: boolean;
+}
+const NO_GATES = { verified_only: false, trust_score_min: null, age_min: null, age_max: null };
+
+/** People asked about at a time: the rule takes several reads for each of them. */
+const EVENT_PLACES_AT_ONCE = 10;
+
+/**
+ * Which of these people may be in the voice room of the event now, by the rule that lets somebody join it. Throws when
+ * that could not be read for any of them: unread is not "may not". An unread switch runs the gates on a guess
+ * (routes/events.ts eventTrustGatesRun), which is right for a join and wrong here, so the switch is read first.
+ */
+export async function readEventPlaces(sc: SupabaseClient, eventId: string, userIds: string[]): Promise<Set<string>> {
+  const gates = await readFlagState(sc, "events_trust_gates_enabled");
+  if (gates === "unreadable") throw new Error("event room access unread: events_trust_gates_enabled");
+  const places = new Set<string>();
+  for (let i = 0; i < userIds.length; i += EVENT_PLACES_AT_ONCE) {
+    await Promise.all(userIds.slice(i, i + EVENT_PLACES_AT_ONCE).map(async (userId) => {
+      const reading: EventRoomReading = { withoutGates: gates !== "on" };
+      const refusal = await makeCallGateway(sc, reading).eventRoomIneligibility(eventId, userId);
+      if (reading.unread) throw new Error("event room access unread");
+      if (!refusal) places.add(userId);
+    }));
+  }
+  return places;
 }

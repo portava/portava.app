@@ -37,7 +37,7 @@
  *
  * NEVER REJECTS: a thrown read or write is an outcome, like a returned error.
  */
-import { decideEventTransition, eventTransitionRefusalMessage, decideEventModerationReversal, EVENT_MODERATION_REVERSIBLE_STATES, EVENT_MODERATION_STATE_ACTIVITY, type EventState, type RecordedEventModeration } from "./eventLifecycle.js"; import { readEveryRow } from "./moderationCounts.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js"; import { sendPushWithRetry } from "./pushWithRetry.js"; // the transition authority (wave 5, honesty 3)
+import { decideEventTransition, eventTransitionRefusalMessage, decideEventModerationReversal, EVENT_MODERATION_REVERSIBLE_STATES, EVENT_MODERATION_STATE_ACTIVITY, type EventState, type RecordedEventModeration } from "./eventLifecycle.js"; import { readEveryRow } from "./moderationCounts.js"; import { whoMayHearOfEvent } from "./eventViewAccess.js"; import { sendPushWithRetry } from "./pushWithRetry.js"; import { withdrawFromEventCall } from "./calls/eventCallDeparture.js"; // the transition authority (wave 5, honesty 3)
 /** The columns the moderate route may patch, and so the ones its claim is guarded on. */
 export const EVENT_MODERATION_COLUMNS = ["state", "visibility", "featured"] as const;
 type ModeratedColumn = (typeof EVENT_MODERATION_COLUMNS)[number];
@@ -171,7 +171,7 @@ export async function applyEventModeration(sc: any, req: any, ev: ModeratedEvent
   } catch (err) {
     return await undo(`The moderation audit row could not be written (${messageOf(err)})`, activityId);
   }
-  if (changes.state === "cancelled") notifyAttendeesOfModeratedCancel(sc, req, ev); return { outcome: "applied", activityId }; // the transition's side effect, only once the change and both audit rows stand
+  if (["draft", "cancelled", "archived"].includes(String(changes.state))) await withdrawFromEventCall(sc, ev.id); if (changes.state === "cancelled") notifyAttendeesOfModeratedCancel(sc, req, ev); return { outcome: "applied", activityId }; // the transition's side effect, only once the change and both audit rows stand
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

@@ -13,7 +13,7 @@ import { livekitEnvStatus, makeRoomAdmin, readLivekitEnv } from "./livekitServic
 type Store = Pick<ReturnType<typeof makeCallStore>, "findOpenGroupSession" | "getParticipant" | "markParticipantLeft"> & Parameters<typeof applyEvent>[0];
 
 /** Null when the provider is not configured: then there is no room anybody could be in. */
-function configuredRooms(): RoomAdminPort | null {
+export function configuredRooms(): RoomAdminPort | null {
   return livekitEnvStatus().ok ? makeRoomAdmin(readLivekitEnv()) : null;
 }
 

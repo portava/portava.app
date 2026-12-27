@@ -28,7 +28,7 @@ export interface CallStore {
   getParticipant?(callId: string, userId: string): Promise<CallParticipant | null>;
   /** Everybody a moderator removed from these calls (for sweeps). */ listRemovedParticipants?(callIds: string[]): Promise<Array<{ callId: string; userId: string }>>;
   /** Which of these people are on the trip now, and not only in its record. Throws when that could not be read: unread is not "not on it". */
-  readTripPlaces?(tripId: string, userIds: string[]): Promise<Set<string>>;
+  readTripPlaces?(tripId: string, userIds: string[]): Promise<Set<string>>; /** The same for the voice room of an event, by the rule that lets somebody join it. */ readEventPlaces?(eventId: string, userIds: string[]): Promise<Set<string>>;
   listOpenSessions(): Promise<Array<CallSession & { roomName: string }>>;
   /** Write the contextual system message for a terminal outcome (spec §17). */
   writeCallHistoryMessage(session: CallSession & { roomName: string }): Promise<void>;
@@ -104,9 +104,9 @@ export async function reconcileWebhookEvent(
       if (session.callType === 'group_voice') {
         if (!userId) return;
         const row = await store.getParticipant?.(session.id, userId);
-        // A token outlives the place on the trip it was given for. An unread place throws, and the provider sends the signal again.
-        const offTrip = session.contextType === 'trip_crew' && !!store.readTripPlaces && !(await store.readTripPlaces(session.contextId, [userId])).has(userId);
-        if (row?.status === 'removed' || offTrip) {
+        // A token outlives the place on the trip or at the event it was given for. An unread place throws, and the provider sends the signal again.
+        const readPlaces = placesIn(store, session), noPlace = !!readPlaces && !(await readPlaces([userId])).has(userId);
+        if (row?.status === 'removed' || noPlace) {
           if (!admin.removeParticipant) throw new Error('Room removal unavailable');
           await admin.removeParticipant(roomName, userId);
         } else if (row?.role === 'listener' && evt.participant?.permission?.canPublish) await admin.revokeParticipantPublish?.(roomName, userId); // a speaker's token outlives the demotion
@@ -182,7 +182,7 @@ export async function sweepOpenSessions(
     } else if (session.callType === 'group_voice' && session.status === 'active') liveGroups.push(session);
   }
   await disconnectRemoved(store, admin, liveGroups);
-  await disconnectOffTrip(store, admin, liveGroups);
+  await disconnectWithoutPlace(store, admin, liveGroups);
   await reconcileListeners(store, admin, liveGroups);
   return { missed, capped, ghosted };
 }
@@ -248,37 +248,44 @@ async function disconnectRemoved(
 }
 
 /**
- * Somebody whose place on the trip ended does not stay in its crew call, whatever their seat says: they may have connected
- * afterwards with a token they already held. The seat is not `removed`, so a real return can join again. The provider is
- * asked only about a room with such a seat, and nobody is disconnected while the places cannot be read.
+ * Somebody whose place on the trip or at the event ended does not stay in its call, whatever their seat says: they may have
+ * connected afterwards with a token they already held. The seat is not `removed`, so a real return can join again. The provider
+ * is asked only about a room with such a seat, and nobody is disconnected while the places cannot be read.
  */
-async function disconnectOffTrip(
+async function disconnectWithoutPlace(
   store: CallStore, admin: RoomAdminPort, sessions: Array<CallSession & { roomName: string }>,
 ): Promise<void> {
-  if (!store.getParticipants || !store.readTripPlaces || !admin.listParticipantIds || !admin.removeParticipant) return;
+  if (!store.getParticipants || !admin.listParticipantIds || !admin.removeParticipant) return;
   for (const session of sessions) {
-    if (session.contextType !== 'trip_crew') continue;
+    const readPlaces = placesIn(store, session); if (!readPlaces) continue;
     try {
       const seats = (await store.getParticipants(session.id)).filter((p) => p.status !== 'removed').map((p) => p.userId);
       if (seats.length === 0) continue;
-      const places = await store.readTripPlaces(session.contextId, seats), gone = seats.filter((id) => !places.has(id));
+      const places = await readPlaces(seats), gone = seats.filter((id) => !places.has(id));
       if (gone.length === 0) continue;
       const present = new Set(await admin.listParticipantIds(session.roomName));
       for (const userId of gone) {
         if (!present.has(userId)) continue;
         try {
-          // Unlike a final removal, a trip exit can be reversed while the
+          // Unlike a final removal, such an exit can be reversed while the
           // provider lists the room or earlier disconnects are in flight.
-          if ((await store.readTripPlaces(session.contextId, [userId])).has(userId)) continue;
+          if ((await readPlaces([userId])).has(userId)) continue;
           await admin.removeParticipant(session.roomName, userId);
         } catch (err) {
-          logger.warn({ err, callId: session.id }, 'trip membership check or disconnect failed; retrying next sweep');
+          logger.warn({ err, callId: session.id }, 'place check or disconnect failed; retrying next sweep');
         }
       }
     } catch (err) {
-      logger.warn({ err, callId: session.id }, 'people no longer on the trip were not disconnected; the next sweep tries again');
+      logger.warn({ err, callId: session.id }, 'people without a place on the trip or at the event were not disconnected; the next sweep tries again');
     }
   }
+}
+
+/** Reads who may still be in this room. Null for a call that is held to neither a trip nor an event. */
+function placesIn(store: CallStore, { contextType, contextId }: CallSession): ((userIds: string[]) => Promise<Set<string>>) | null {
+  if (contextType === 'trip_crew' && store.readTripPlaces) return (ids) => store.readTripPlaces!(contextId, ids);
+  if (contextType === 'event' && store.readEventPlaces) return (ids) => store.readEventPlaces!(contextId, ids);
+  return null;
 }
 
 // A demotion may commit while the provider is unavailable. No new join event
