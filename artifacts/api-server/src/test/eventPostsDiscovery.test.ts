@@ -73,7 +73,7 @@ function fakeDb(
   return {
     _reads: reads,
     // The linked events are public ones without limits, of somebody else; closedTripsAndEventsElsewhere.test.ts closes them.
-    from: (table: string) => makeChain(table, tableData[table]
+    from: (table: string) => makeChain(table, tableData[table] ?? (table === "posts" ? (tableData.post_event_links ?? []).map((l: any) => l.posts) : undefined)
       ?? (table === "events" ? (tableData.post_event_links ?? []).map((l: any) => ({ ...l.events, host_id: "host-1", state: "open", visibility: "public" })) : [])),
     auth: {
       getUser: async () => ({ data: { user: null }, error: null }),

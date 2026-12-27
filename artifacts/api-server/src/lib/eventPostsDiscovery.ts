@@ -254,14 +254,14 @@ export function _clearEventPostsCache(): void {
  * indistinguishable from a quiet city.
  */
 async function fetchPathA(
-  db: SupabaseClient,
+  db: SupabaseClient, only?: readonly string[],
 ): Promise<RawPost[] | null> {
   try {
     // Fetch post_event_links joined with posts and events.
     // Proximity filtering is deferred to the caller so the result can be cached
     // and reused across viewers (block lists differ per viewer; proximity coords
     // differ per viewer within the same city+radius bucket).
-    const { data, error } = await db
+    const links = db
       .from("post_event_links")
       .select(`
         post_id,
@@ -294,8 +294,8 @@ async function fetchPathA(
           location_name,
           tags
         )
-      `)
-      .limit(200);
+      `);
+    const { data, error } = await (only ? links.in("post_id", [...only]).limit(1_000) : links.limit(200));
 
     if (error || !data) return null;
 
@@ -342,7 +342,7 @@ async function fetchPathA(
         proximityLng: event.location_lng ?? null,
       });
     }
-    return results;
+    return oneLinkEach(results);
   } catch {
     return null;
   }
@@ -355,7 +355,7 @@ async function fetchPathA(
 
 async function fetchPathB(
   db: SupabaseClient,
-  city: string | null,
+  city: string | null, only?: readonly string[],
 ): Promise<RawPost[] | null> {
   try {
     // Step one: the posts. Step two (below): the venues they name, keyed on
@@ -389,7 +389,7 @@ async function fetchPathB(
     // City filter as a broad first-pass (cheaper than distance for most queries)
     if (city) {
       query = query.ilike("location_city", city);
-    }
+    } if (only) query = query.in("id", [...only]);
 
     const { data, error } = await query;
     if (error || !data) return null;
@@ -521,7 +521,7 @@ export async function fetchEventPostsForDiscovery(
     if (seenPostIds.has(post.id)) continue;
 
     near.push(post);
-  } const filtered = await openToReader(params, near);
+  } const filtered = await openToReader(params, near, existing?.posts === cachedPosts);
 
   // Score
   const maxEngagement = filtered.reduce(
@@ -665,12 +665,12 @@ async function readEventVenuesByOsmId(
  * serve: a list stays for five minutes, and an account can turn private or close in between. Unread accounts show nothing,
  * and the caller hears that a part could not be read.
  */
-async function openToReader(params: FetchEventPostsParams, posts: RawPost[]): Promise<RawPost[]> {
+async function openToReader(params: FetchEventPostsParams, posts: RawPost[], kept = false): Promise<RawPost[]> {
   if (posts.length === 0) return posts;
   try {
     // Event access can involve several reads. Check the author's current audience
     // last so an unfollow during those reads applies even to a cached list.
-    const eligible = await fromOpenEvents(params, posts);
+    const eligible = await fromOpenEvents(params, kept ? await asTheyAreNow(params.db, posts) : posts);
     const open = await filterCurrentPostAuthors(params.db, params.viewerId ?? ANYBODY,
       eligible.map((post) => ({ author_id: post.authorId, post })), { throwOnUnavailable: true });
     return open.map(({ post }) => post);
@@ -701,4 +701,47 @@ async function fromOpenEvents(params: FetchEventPostsParams, posts: RawPost[]): 
   if (!open) throw new Error("who may open the linked events could not be read");
   const told = new Set(open.map((e) => e.id));
   return posts.filter((post) => !post.linkedEventId || told.has(post.linkedEventId));
+}
+
+/**
+ * Of a stored list, the posts that are still public, with what their authors say of the place now. A post can be removed,
+ * made private or lose its place within the five minutes that a list is stored. Throws when it cannot be read.
+ */
+async function asTheyAreNow(db: SupabaseClient, posts: RawPost[]): Promise<RawPost[]> {
+  const { data, error } = await readByIds(posts.map((post) => post.id), (part) => db.from("posts")
+    .select("id, visibility, status, post_status, deleted_at, publish_eligible_at, location_privacy_mode, published_at").in("id", part));
+  if (error || !data) throw error ?? new Error("the stored event posts could not be read again");
+  const now = new Map(data.map((row) => [row.id, row]));
+  return posts.flatMap((post) => {
+    const row = now.get(post.id);
+    return row && postPassesStaticFilters(row)
+      ? [{ ...post, placeWithheld: postPlaceWithheld(row), townWithheld: postTownWithheld(row), placeDisclosureEndsAt: postLocationDisclosureExpiresAt(row) }] : [];
+  });
+}
+
+/** A post that is linked to several events is listed under one of them, the same one in every read. */
+function oneLinkEach(posts: RawPost[]): RawPost[] {
+  const chosen = new Map<string, RawPost>();
+  for (const post of posts) {
+    const other = chosen.get(post.id);
+    if (!other || String(post.linkedEventId) < String(other.linkedEventId)) chosen.set(post.id, post);
+  }
+  return [...chosen.values()];
+}
+
+/**
+ * Of these posts, the ones the list above would still give this reader. It is asked for the cards on a screen, so it goes
+ * past the stored list and leaves out what only orders or cuts one: the distance, the town, the score and the cap for
+ * each event. Null: a part could not be read, which says nothing about any post.
+ */
+export async function eventPostsStillOpen(
+  db: SupabaseClient, viewerId: string, blockedIds: Set<string>, ids: readonly string[],
+): Promise<Array<Pick<DiscoveryEventPost, "id" | "authorId" | "content">> | null> {
+  const [linked, atVenues] = await Promise.all([fetchPathA(db, ids), fetchPathB(db, null, ids)]);
+  if (!linked || !atVenues) return null;
+  const found = new Set(linked.map((post) => post.id));
+  const posts = [...linked, ...atVenues.filter((post) => !found.has(post.id))].filter((post) => !blockedIds.has(post.authorId));
+  const readStatus = { readFailed: false };
+  const open = await openToReader({ db, viewerId, blockedIds, readStatus, lat: 0, lng: 0, city: null, radiusKm: 0, seenPostIds: new Set() }, posts);
+  return readStatus.readFailed ? null : open.filter((post) => eventPostForViewer(post, viewerId) !== null);
 }

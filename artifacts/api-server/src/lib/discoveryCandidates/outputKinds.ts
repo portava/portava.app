@@ -126,25 +126,34 @@ export async function rankSharedMomentsForViewer(
 ): Promise<RankedKind<RankableMoment>> {
   const nowMs = opts.nowMs ?? Date.now();
   if (!(await flagOn(sc, nowMs, opts.enabled))) return { kind: "shared_moments", status: "flag_off", rankedBy: "none", items: [] };
-  const loaded = await loadSharedMomentCandidates(sc, viewer.userId);
-  if (loaded.failed) return { kind: "shared_moments", status: "unavailable", rankedBy: "none", items: [], unavailable: "shared_moment_memberships" };
+  const { rows, unavailable } = await openMoments(sc, viewer.userId);
+  if (unavailable) return { kind: "shared_moments", status: "unavailable", rankedBy: "none", items: [], unavailable };
+  if (rows.length === 0) return { kind: "shared_moments", status: "empty", rankedBy: "pde", items: [] };
+  return { kind: "shared_moments", status: "ranked", rankedBy: "pde", items: await rankMapped(sc, viewer, rows, nowMs) };
+}
+
+/** The rows of a kind that this viewer may be given, not ranked. `unavailable`: the read that failed; the rows say nothing then. */
+interface OpenRows<T> { rows: Array<{ place: PdePlace; item: T }>; unavailable?: string }
+
+/** `only`: just these moments, for somebody who has read already that Shared Moments are switched on. */
+async function openMoments(sc: any, userId: string, only?: string[]): Promise<OpenRows<RankableMoment>> {
+  const loaded = await loadSharedMomentCandidates(sc, userId, only ? { wanted: only, switchedOn: true } : {});
+  if (loaded.failed) return { rows: [], unavailable: "shared_moment_memberships" };
   // An owner whose account is closed drops a moment, and so does a block in
   // either direction, as on the Wall, or an owner the viewer muted: this is a
   // list of suggestions. Any of them unread drops every moment (fail closed).
-  const some = loaded.candidates.length > 0, blocks = some ? await fetchBlockedSet(sc, viewer.userId) : new Set<string>(), blocked = some ? await withMutedAuthors(sc, viewer.userId, blocks) : blocks;
-  if (blocked === null) return { kind: "shared_moments", status: "unavailable", rankedBy: "none", items: [], unavailable: blocks === null ? "blocks" : "user_mutes" };
-  const owners = await askOwners(sc, viewer.userId, loaded.candidates.map((candidate) => candidate.authorId), undefined, "recommended shared moments");
-  if (owners.unreadable) return { kind: "shared_moments", status: "unavailable", rankedBy: "none", items: [], unavailable: "profiles.standing" };
-  const rows = loaded.candidates
+  const some = loaded.candidates.length > 0, blocks = some ? await fetchBlockedSet(sc, userId) : new Set<string>(), blocked = some ? await withMutedAuthors(sc, userId, blocks) : blocks;
+  if (blocked === null) return { rows: [], unavailable: blocks === null ? "blocks" : "user_mutes" };
+  const owners = await askOwners(sc, userId, loaded.candidates.map((candidate) => candidate.authorId), undefined, "recommended shared moments");
+  if (owners.unreadable) return { rows: [], unavailable: "profiles.standing" };
+  return { rows: loaded.candidates
     .filter((c) => c.objectType === "shared_moment" && (c.authorAccountStatus ?? "active") === "active" && owners.isOpen(c.authorId) && !c.isDeleted && !blocked.has(c.authorId))
     .map((c) => {
       const city = loaded.signals.get(c.canonicalObjectId)?.city ?? null;
       const item: RankableMoment = { id: c.canonicalObjectId, ownerId: c.authorId, title: c.text ?? null, city, publishedAt: c.publishedAt };
       const place: PdePlace = { id: `moment/${c.canonicalObjectId}`, category: null, tags: [], savedCount: 0 };
       return { place, item };
-    });
-  if (rows.length === 0) return { kind: "shared_moments", status: "empty", rankedBy: "pde", items: [] };
-  return { kind: "shared_moments", status: "ranked", rankedBy: "pde", items: await rankMapped(sc, viewer, rows, nowMs) };
+    }) };
 }
 
 // ── emerging discoveries ─────────────────────────────────────────────────────
@@ -158,19 +167,26 @@ export async function rankEmergingForViewer(
   if (!(await flagOn(sc, nowMs, opts.enabled))) return { kind: "emerging_discoveries", status: "flag_off", rankedBy: "none", items: [] };
   const cityPrefix = cityPrefixOf(viewer.city);
   if (!cityPrefix) return { kind: "emerging_discoveries", status: "empty", rankedBy: "none", items: [] };
-  const ctx: RetrievalContext = { sc, userId: viewer.userId, cityPrefix, followedIds: viewer.followedIds, viewedPlaceIds: [], nowMs, memo: new Map() };
+  const admitted = opts.category && opts.category !== "for_you" ? new Set([opts.category]) : null;
+  const { rows, unavailable, unread } = await openEmerging({ sc, userId: viewer.userId, cityPrefix, followedIds: viewer.followedIds, viewedPlaceIds: [], nowMs, memo: new Map() }, admitted);
+  if (unavailable) return { kind: "emerging_discoveries", status: "unavailable", rankedBy: "none", items: [], unavailable };
+  if (rows.length === 0) { const rule = unread.find((r) => r === "blocks" || r === "user_mutes" || r === "profiles.standing"); return rule ? { kind: "emerging_discoveries", status: "unavailable", rankedBy: "none", items: [], unavailable: rule } : { kind: "emerging_discoveries", status: "empty", rankedBy: "pde", items: [] }; }  // everything withheld because an author rule could not be read is not "nothing emerging"
+  return { kind: "emerging_discoveries", status: "ranked", rankedBy: "pde", items: await rankMapped(sc, viewer, rows, nowMs) };
+}
+
+/** `unread`: reads that failed and only withhold rows; the rest may be served. `only`: just these places, by their served ids. */
+async function openEmerging(
+  ctx: RetrievalContext & { cityPrefix: string }, admitted: ReadonlySet<string> | null, only?: ReadonlySet<string>,
+): Promise<OpenRows<EmergingPlace> & { unread: string[] }> {
   let found: MomentumClaim[];
   try { found = await momentumPlaceIds(ctx, ["emerging", "rediscovered"], IN_LIST_CAP, "place_momentum.emerging", true); }
-  catch (e) { return { kind: "emerging_discoveries", status: "unavailable", rankedBy: "none", items: [], unavailable: e instanceof Error && e.message === "protected_zones" ? "protected_zones" : "place_momentum" }; }  // 2026-10-17: an unreadable zone policy (retrievals.ts momentumZonePass) is named
-  found = await disclosedTrendClaims(sc, found);  // 2026-10-17: a SERVED trend state is a disclosure — the trend API's k floor and trend reviews (foot of file)
-  if (found.length === 0) return { kind: "emerging_discoveries", status: "empty", rankedBy: "pde", items: [] };
-  const admitted = opts.category && opts.category !== "for_you" ? new Set([opts.category]) : null;
-  const mat = await materialiseCandidates(sc, found.map((f) => f.id), { viewerId: viewer.userId, cityPrefix, admitted });
-  if (mat.failedReads.includes("discovery_places")) return { kind: "emerging_discoveries", status: "unavailable", rankedBy: "none", items: [], unavailable: "discovery_places" };
-  const state = new Map(found.map((f) => [f.id, f.state]));
-  const rows = [...mat.rows.values()].map((p) => ({ place: p as PdePlace, item: { place: p, trendState: state.get(p.id) ?? "emerging" } }));
-  if (rows.length === 0) { const unread = mat.failedReads.find((r) => r === "blocks" || r === "user_mutes" || r === "profiles.standing"); return unread ? { kind: "emerging_discoveries", status: "unavailable", rankedBy: "none", items: [], unavailable: unread } : { kind: "emerging_discoveries", status: "empty", rankedBy: "pde", items: [] }; }  // everything withheld because an author rule could not be read is not "nothing emerging"
-  return { kind: "emerging_discoveries", status: "ranked", rankedBy: "pde", items: await rankMapped(sc, viewer, rows, nowMs) };
+  catch (e) { return { rows: [], unread: [], unavailable: e instanceof Error && e.message === "protected_zones" ? "protected_zones" : "place_momentum" }; }  // 2026-10-17: an unreadable zone policy (retrievals.ts momentumZonePass) is named
+  const { claims, unread } = await disclosedTrendClaims(ctx.sc, only ? found.filter((f) => only.has(f.id)) : found);  // 2026-10-17: a SERVED trend state is a disclosure — the trend API's k floor and trend reviews (foot of file)
+  if (claims.length === 0) return { rows: [], unread };
+  const mat = await materialiseCandidates(ctx.sc, claims.map((f) => f.id), { viewerId: ctx.userId, cityPrefix: ctx.cityPrefix, admitted });
+  if (mat.failedReads.includes("discovery_places")) return { rows: [], unread, unavailable: "discovery_places" };
+  const state = new Map(claims.map((f) => [f.id, f.state]));
+  return { rows: [...mat.rows.values()].map((p) => ({ place: p as PdePlace, item: { place: p, trendState: state.get(p.id) ?? "emerging" } })), unread: [...unread, ...mat.failedReads] };
 }
 
 // ── 2026-10-17: the emerging kind's served trend state, under the trend API's disclosure rules ──
@@ -187,12 +203,46 @@ export async function rankEmergingForViewer(
 import { mayDiscloseTrend } from "../discoveryTrendExplanation.js";
 import { applyPlaceTrendReviewsToRows } from "../discoveryTrendState.js";
 
-async function disclosedTrendClaims(sc: any, found: readonly MomentumClaim[]): Promise<MomentumClaim[]> {
+async function disclosedTrendClaims(sc: any, found: readonly MomentumClaim[]): Promise<{ claims: MomentumClaim[]; unread: string[] }> {
   const floored = found.filter((f) => typeof f.placeId === "string" && mayDiscloseTrend({
     place_id: f.placeId, trend_state: f.state, recent_unique_travelers: f.recentTravelers ?? null, window_unique_travelers: f.windowTravelers ?? null,
   }));
-  if (floored.length === 0) return [];
+  if (floored.length === 0) return { claims: [], unread: [] };
   const reviewed = await applyPlaceTrendReviewsToRows(sc, floored.map((f) => ({ place_id: f.placeId!, trend_state: f.state })));
   const kept = new Set(reviewed.filter((r) => r.trend_state !== "unknown").map((r) => r.place_id));
-  return floored.filter((f) => kept.has(f.placeId!));
+  // A suppressed row comes back as "unknown"; one whose review could not be read does not come back at all.
+  return { claims: floored.filter((f) => kept.has(f.placeId!)), unread: reviewed.length < floored.length ? ["trend_reviews"] : [] };
 }
+
+// ── The cards on a screen ────────────────────────────────────────────────────
+
+/**
+ * Of these items, the ones the kind may still give this viewer. Null: a rule could not be read, which says nothing about
+ * any item. The rules are those of the rankers above; the order, a Trail's destination and its place among the newest 50
+ * are left out, because they withdraw nothing. `ids` and the answer are bare ids, also for places.
+ */
+export async function outputKindsStillOpen(
+  sc: any, userId: string, kind: RankedKind<unknown>["kind"], city: string | null, ids: string[],
+): Promise<string[] | null> {
+  if (kind === "trails") {
+    const listed = await listTrails(sc, { only: ids, limit: 50 });
+    return listed.refusal ? null : listed.trails.map((t) => t.id);
+  }
+  if (kind === "shared_moments") {
+    // The capability and the ones it stands on (LIVE_PLACES_REQUIREMENTS), read so that an unread one is not taken for "off".
+    const switches = await Promise.all([
+      readFlagState(sc, "shared_moments_enabled"), readFlagState(sc, "external_places_enabled"),
+      readFlagState(sc, "live_places_enabled"), readFlagState(sc, "place_days_enabled"),
+    ]);
+    if (switches.includes("unknown")) return null;
+    if (switches.includes("off")) return [];
+    const { rows, unavailable } = await openMoments(sc, userId, ids);
+    return unavailable ? null : rows.map(({ item }) => item.id);
+  }
+  const cityPrefix = cityPrefixOf(city);
+  if (!cityPrefix) return null;
+  const { rows, unavailable, unread } = await openEmerging(
+    { sc, userId, cityPrefix, followedIds: new Set(), viewedPlaceIds: [], nowMs: Date.now(), memo: new Map() }, null, new Set(ids.map((id) => `db/${id}`)));
+  return unavailable || unread.length > 0 ? null : rows.map(({ item }) => item.place.id.slice(3));
+}
+import { readFlagState } from "../featureFlags.js";

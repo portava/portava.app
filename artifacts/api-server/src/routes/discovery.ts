@@ -2550,7 +2550,7 @@ router.get("/discovery/counts", async (req, res) => {
   }
 });
 
-router.get("/discovery/feed", async (req, res) => {
+router.get("/discovery/feed", async (req, res) => { if (req.query.ids !== undefined) { await answerEventPostsRecheck(req, res); return; }
   // One session id per feed load — mirrors the ranked feeds (routes/pulse.ts:112
   // returns `sessionId` in its envelope). It is returned to the client AND
   // handed to logDiscoveryServe, so the outcome route can narrow the impression
@@ -4715,7 +4715,7 @@ function keepChosenPlaces<T extends { id: string }>(userId: string | null, place
 }
 import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 
-const recheckedIds = z.string().max(2_000).transform((ids) => [...new Set(ids.split(","))]).pipe(z.array(z.string().uuid()).max(40));
+import { recheckedIds } from "../lib/recheckedIds.js";
 
 /**
  * `?ids=` on GET /discovery/community: which of the community cards on the screen may stay. The phone asks this every few
@@ -4766,3 +4766,26 @@ async function withoutHeldOrDismissed<T extends { id: string }>(
     holdsRead: governed.readable, dismissalsRead: !dismissed.degraded,
   };
 }
+
+/** `?ids=` on GET /discovery/feed (lib/recheckedIds.ts), for its event posts. It takes no position and no city. */
+async function answerEventPostsRecheck(req: import("express").Request, res: import("express").Response): Promise<void> {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.vary("Authorization");
+  const asked = recheckedIds.safeParse(req.query.ids);
+  if (!asked.success) { sendError(res, "invalid_payload", "ids must be up to 40 post ids"); return; }
+  const auth = await requireUser(req, res);
+  if (!auth) return;
+  const sc = getServiceClient(), viewerId = auth.user.id;
+  if (!sc) { sendError(res, "degraded_unavailable"); return; }
+  try {
+    const [blocked, choices] = await Promise.all([fetchBlockedSet(sc, viewerId), readCompassChoices(sc, viewerId)]);
+    const open = blocked && choices.ok ? await eventPostsStillOpen(sc, viewerId, blocked, asked.data) : null;
+    if (!open || !choices.ok) { sendError(res, "degraded_unavailable"); return; }
+    const kept = await keepRecommendations(sc, viewerId, open, (post) => recommendedPost({ author_id: post.authorId, content: post.content }), { choices: choices.choices, mustRead: true });
+    res.json({ still: kept.map((post) => post.id) });
+  } catch (err) {
+    req.log.warn({ err }, "discovery/feed: the event posts on the screen could not be checked");
+    sendError(res, "degraded_unavailable");
+  }
+}
+import { eventPostsStillOpen } from "../lib/eventPostsDiscovery.js";

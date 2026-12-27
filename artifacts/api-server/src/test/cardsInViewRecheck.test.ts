@@ -13,6 +13,8 @@ import type { Request, RequestHandler, Response } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import compassRouter from "../routes/compass.js";
 import discoveryRouter from "../routes/discovery.js";
+import outputKindsRouter from "../routes/discoveryOutputKinds.js";
+import { _clearEventPostsCache } from "../lib/eventPostsDiscovery.js";
 import { _clearTestClient, _setTestClient, _setTestServiceClient } from "../lib/http.js";
 import { _setTestServiceClient as setLibServiceClient } from "../lib/supabase.js";
 import compassHomeRouter, { _clearCompassHomeCache, _setTestHourUtc, buildCompassHomeProjection } from "../routes/compassHome.js";
@@ -46,10 +48,11 @@ let reads: string[];
 function database(): SupabaseClient {
   const from = (table: string) => {
     const tests: Array<(row: Row) => boolean> = [];
+    const named: unknown[] = []; // a fault can name one row: "table:value"
     let columns = "", batch = false, part: [number, number?] = [0];
     const answer = (single: boolean) => {
       reads.push(table);
-      if (faults.has(table) || (batch && faultyBatches.has(table)) || (unreadableColumn && columns.includes(unreadableColumn))) return { data: null, error: { message: "not readable" }, count: 0 };
+      if (faults.has(table) || named.some((value) => faults.has(`${table}:${value}`)) || (batch && faultyBatches.has(table)) || (unreadableColumn && columns.includes(unreadableColumn))) return { data: null, error: { message: "not readable" }, count: 0 };
       const rows = structuredClone((tables[table] ?? []).filter((row) => tests.every((test) => test(row))).slice(...part));
       return { data: single ? rows[0] ?? null : rows, error: null, count: rows.length };
     };
@@ -58,7 +61,8 @@ function database(): SupabaseClient {
         if (name === "then") return (done: any, failed: any) => Promise.resolve(answer(false)).then(done, failed);
         if (name === "maybeSingle" || name === "single") return async () => answer(true);
         if (name === "select") return (asked = "") => { columns = String(asked); return builder; };
-        if (name === "eq" || name === "is") return (column: string, value: unknown) => { tests.push((row) => row[column] === value); return builder; };
+        if (name === "eq" || name === "is") return (column: string, value: unknown) => { named.push(value); tests.push((row) => row[column] === value); return builder; };
+        if (name === "neq") return (column: string, value: unknown) => { tests.push((row) => row[column] !== value); return builder; };
         if (name === "gte") return (column: string, value: string) => { tests.push((row) => row[column] >= value); return builder; };
         if (name === "in") return (column: string, values: unknown[]) => { batch = true; tests.push((row) => values.includes(row[column])); return builder; };
         if (name === "limit") return (most: number) => { part = [0, most]; return builder; };
@@ -1183,5 +1187,195 @@ describe("community cards in view on Discovery", () => {
     for (const asked of ["", "osm-1", Array.from({ length: 41 }, () => randomUUID()).join(",")]) {
       assert.equal((await community(asked)).status, 400, asked.slice(0, 40));
     }
+  });
+});
+
+describe("the posts of the strip Live from events", () => {
+  const ask = (asked: string) => get(discoveryRouter, "/discovery/feed", {}, { ids: asked });
+  const list = () => get(discoveryRouter, "/discovery/feed", {}, { city: "Lisbon", lat: "38.72", lng: "-9.14", radiusKm: "25", includePlaces: "0" });
+  const shown = async () => (await list()).body.posts.map((post: Row) => post.id);
+  const venuePost = randomUUID();
+  /** A post belongs to the strip by the event it is linked to, or by the venue it names. */
+  const linked = () => tables.posts![0]!, atVenue = () => tables.posts![1]!;
+  const event = () => tables.events![0]!;
+  beforeEach(() => {
+    _clearEventPostsCache();
+    const common = { author_id: author, status: "active", visibility: "public", post_status: "published", deleted_at: null, publish_eligible_at: null, published_at: null, content: "An evening #quiet",
+      media_urls: [], location_city: "Lisbon", location_name: null, location_privacy_mode: "none", public_lat: null, public_lng: null, created_at: new Date().toISOString(), like_count: 0, comment_count: 0 };
+    tables.posts = [{ ...common, id: ids.post, location_place_id: null }, { ...common, id: venuePost, location_place_id: "node/1" }];
+    tables.discovery_places!.push({ osm_id: "node/1", name: "Hall", primary_category: "events", city: "Lisbon", lat: 38.72, lng: -9.14 });
+    // The embedded rows are the rows themselves, as in the database.
+    tables.post_event_links = [{ post_id: ids.post, event_id: ids.event, posts: linked(), events: event() }];
+  });
+  afterEach(() => _clearEventPostsCache());
+
+  it("names the posts that may stay, needs no place or position for it, and leaves nothing behind", async () => {
+    const { status, body } = await ask([ids.post, venuePost, randomUUID()].join(","));
+    assert.equal(status, 200);
+    assert.deepEqual(body, { still: [ids.post, venuePost] });
+    assert.deepEqual(writes, []);
+  });
+
+  const withdrawals: Array<[string, () => void, string[]]> = [
+    ["a removed post", () => { linked().status = "removed"; }, [venuePost]],
+    ["a deleted post", () => { linked().deleted_at = new Date().toISOString(); }, [venuePost]],
+    ["a post that is not public any more", () => { linked().visibility = "trip_only"; }, [venuePost]],
+    ["a venue's post whose author hides its place", () => { atVenue().location_privacy_mode = "hidden"; }, [ids.post]],
+    ["a post whose event was cancelled", () => { event().state = "cancelled"; }, [venuePost]],
+    ["the posts of somebody the viewer blocked", () => { tables.blocks = [{ blocker_id: viewer, blocked_id: author }]; }, []],
+    ["the posts of a closed account", () => { tables.profiles![1]!.account_status = "deleted"; }, []],
+    ["the posts of an account that turned private", () => { tables.profiles![1]!.is_private = true; }, []],
+    ["the posts on a subject the viewer hid", () => { tables.compass_user_preferences = [{ user_id: viewer, muted_topics: ["quiet"] }]; }, []],
+  ];
+  for (const [name, withdraw, rest] of withdrawals) {
+    it(`leaves out ${name}, and so does the list, also the one it kept`, async () => {
+      assert.deepEqual((await shown()).sort(), [ids.post, venuePost].sort());
+      withdraw();
+      const { status, body } = await ask(`${ids.post},${venuePost}`);
+      assert.equal(status, 200);
+      assert.deepEqual(body.still, rest);
+      assert.deepEqual(await shown(), rest, "a card that left must not come back with the next read of the list");
+    });
+  }
+
+  it("goes by the same linked event as the list when a post has two", async () => {
+    const other = { ...event(), id: "ffffffff-ffff-4fff-8fff-ffffffffffff", state: "cancelled" };
+    tables.events!.push(other);
+    for (const links of [[other, event()], [event(), other]]) {
+      _clearEventPostsCache();
+      tables.post_event_links = links.map((one) => ({ post_id: ids.post, event_id: one.id, posts: linked(), events: one }));
+      assert.deepEqual([(await ask(ids.post)).body.still, (await shown()).includes(ids.post)], [[ids.post], true]);
+    }
+  });
+
+  authorRules([ids.post], () => ask(ids.post));
+
+  it("cannot tell when it is not known who asks", async () => {
+    const unknown = database();
+    unknown.auth.getUser = (async () => ({ data: { user: null }, error: { message: "sign-in service unavailable", status: 503 } })) as any;
+    _setTestClient(unknown, true);
+    const { status, body } = await ask(ids.post);
+    assert.equal(status, 503);
+    assert.equal(body.still, undefined);
+  });
+
+  for (const table of ["post_event_links", "posts", "events", "discovery_places", "profiles", "blocks", "compass_user_preferences"]) {
+    it(`says that it cannot tell when ${table} is not readable`, async () => {
+      if (table === "profiles") faultyBatches.add(table); else faults.add(table);
+      const { status, body } = await ask(`${ids.post},${venuePost}`);
+      assert.equal(status, 503);
+      assert.equal(body.still, undefined);
+    });
+  }
+
+  it("the kept list serves nothing, and says so, while its posts cannot be asked again", async () => {
+    await shown();
+    faults.add("posts");
+    const { body } = await list();
+    assert.deepEqual(body.posts, []);
+    assert.deepEqual(body.refusal?.failedSources, ["event_posts"]);
+  });
+
+  it("refuses what is not a short list of ids", async () => {
+    for (const asked of ["", "osm-1", Array.from({ length: 41 }, () => randomUUID()).join(",")]) assert.equal((await ask(asked)).status, 400, asked.slice(0, 40));
+  });
+});
+
+describe("trails, shared moments and emerging places in view", () => {
+  const KINDS = ["trails", "shared_moments", "emerging_discoveries"] as const;
+  type Kind = typeof KINDS[number];
+  const ask = (kind: Kind, asked: string, query: Row = {}) =>
+    get(outputKindsRouter, "/v1/discovery/recommendations/:kind", { kind }, { ids: asked, ...(kind === "emerging_discoveries" ? { destination: "Lisbon" } : {}), ...query });
+  const list = async (kind: Kind) => {
+    const { body } = await get(outputKindsRouter, "/v1/discovery/recommendations/:kind", { kind }, { destination: "Lisbon" });
+    return body.items?.map((item: Row) => (item.id ?? item.place.id).replace(/^db\//, "")) as string[] | undefined;
+  };
+  const card = { trails: randomUUID(), shared_moments: randomUUID(), emerging_discoveries: ids.place };
+  const flag = (name: string) => tables.feature_flags!.find((row) => row.flag === name)!;
+  beforeEach(() => {
+    for (const name of ["discovery_output_kinds_enabled", "shared_moments_enabled", "external_places_enabled", "live_places_enabled", "place_days_enabled"]) tables.feature_flags!.push({ flag: name, enabled: true });
+    tables.trails = [{ id: card.trails, slug: "viewpoints", title: "Viewpoints", destination: "lisbon", destination_key: "lisbon", review_state: "approved", lifecycle_status: "active", created_at: new Date().toISOString() }];
+    tables.shared_moment_memberships = [{ moment_id: card.shared_moments, user_id: viewer, status: "accepted", role: "member",
+      shared_moments: { id: card.shared_moments, owner_id: author, status: "active", title: "Sunset", place_id: null, created_at: new Date().toISOString() } }];
+    tables.place_momentum = [{ place_id: `db/${ids.place}`, trend_state: "emerging", recent_rate: 5, computed_at: new Date(Date.now() - 1_000).toISOString(),
+      recent_unique_travelers: 40, window_unique_travelers: 40, source_surface: "discovery" }];
+  });
+
+  for (const kind of KINDS) {
+    it(`${kind}: names what may stay, ranks nothing and leaves nothing behind`, async () => {
+      const { status, body } = await ask(kind, `${card[kind]},${randomUUID()}`);
+      assert.deepEqual([status, body], [200, { kind, still: [card[kind]] }]);
+      assert.deepEqual(writes, []);
+      assert.ok(!reads.includes("ranking_config") && !reads.includes("rank_events"));
+    });
+  }
+
+  const withdrawals: Array<[Kind, string, () => void]> = [
+    ["trails", "an archived trail", () => { tables.trails![0]!.lifecycle_status = "archived"; }],
+    ["trails", "a trail whose approval was taken back", () => { tables.trails![0]!.review_state = "rejected"; }],
+    ["shared_moments", "a moment its owner removed", () => { tables.shared_moment_memberships![0]!.shared_moments.status = "removed"; }],
+    ["shared_moments", "a moment the viewer is no member of any more", () => { tables.shared_moment_memberships![0]!.status = "left"; }],
+    ["shared_moments", "a moment of somebody the viewer blocked", () => { tables.blocks = [{ blocker_id: author, blocked_id: viewer }]; }],
+    ["shared_moments", "a moment of somebody the viewer muted", () => { tables.user_mutes = [{ muter_id: viewer, muted_id: author }]; }],
+    ["shared_moments", "a moment of a closed account", () => { tables.profiles![1]!.account_status = "deleted"; }],
+    ["shared_moments", "every moment once Shared Moments are switched off", () => { flag("shared_moments_enabled").enabled = false; }],
+    ["emerging_discoveries", "a removed place", () => { tables.discovery_places![0]!.status = "hidden"; }],
+    ["emerging_discoveries", "a place a moderator withheld", () => { canonicalPlace("withheld"); }],
+    ["emerging_discoveries", "a place of somebody the viewer blocked", () => { tables.blocks = [{ blocker_id: viewer, blocked_id: author }]; }],
+    ["emerging_discoveries", "a place of a closed account", () => { tables.profiles![1]!.account_status = "deleted"; }],
+    ["emerging_discoveries", "a place too few people went to for its trend to be told", () => { tables.place_momentum![0]!.recent_unique_travelers = 1; }],
+    ["emerging_discoveries", "a place whose trend a reviewer suppressed", () => {
+      tables.trend_integrity_reviews = [{ subject_kind: "place", subject_id: `db/${ids.place}`, verdict: "suppressed", created_at: new Date().toISOString() }]; }],
+  ];
+  for (const [kind, name, withdraw] of withdrawals) {
+    it(`leaves out ${name}, and so does the list`, async () => {
+      assert.deepEqual(await list(kind), [card[kind]]);
+      withdraw();
+      const { status, body } = await ask(kind, card[kind]);
+      assert.equal(status, 200);
+      assert.deepEqual(body.still, []);
+      assert.deepEqual((await list(kind)) ?? [], []);
+    });
+  }
+
+  it("names nothing once an operator switched these recommendations off", async () => {
+    flag("discovery_output_kinds_enabled").enabled = false;
+    for (const kind of KINDS) assert.deepEqual((await ask(kind, card[kind])).body.still, [], kind);
+  });
+
+  it("cannot tell while Discovery is stopped: a stop is about the ranking and withdraws no item", async () => {
+    tables.feature_flags!.push({ flag: "disable_discovery_pde", enabled: true });
+    for (const kind of KINDS) {
+      const { status, body } = await ask(kind, card[kind]);
+      assert.deepEqual([status, body.still], [503, undefined], kind);
+    }
+  });
+
+  const unread: Array<[Kind, string]> = [
+    ["trails", "feature_flags"], ["trails", "trails"],
+    ["shared_moments", "feature_flags"], ["shared_moments", "shared_moment_memberships"], ["shared_moments", "blocks"], ["shared_moments", "user_mutes"], ["shared_moments", "profiles"],
+    ["emerging_discoveries", "feature_flags"], ["emerging_discoveries", "place_momentum"], ["emerging_discoveries", "protected_zones"], ["emerging_discoveries", "trend_integrity_reviews"],
+    ["emerging_discoveries", "discovery_places"], ["emerging_discoveries", "places"], ["emerging_discoveries", "blocks"], ["emerging_discoveries", "user_mutes"], ["emerging_discoveries", "profiles"],
+  ];
+  for (const [kind, table] of unread) {
+    it(`${kind}: says that it cannot tell when ${table} is not readable`, async () => {
+      if (table === "profiles") faultyBatches.add(table); else faults.add(table);
+      const { status, body } = await ask(kind, card[kind]);
+      assert.equal(status, 503);
+      assert.equal(body.still, undefined);
+    });
+  }
+
+  it("cannot tell when only the switch of Shared Moments is not readable", async () => {
+    for (const name of ["shared_moments_enabled", "live_places_enabled"]) {
+      faults = new Set([`feature_flags:${name}`]);
+      const { status, body } = await ask("shared_moments", card.shared_moments);
+      assert.deepEqual([status, body.still], [503, undefined], name);
+    }
+  });
+
+  it("refuses what is not a short list of ids, and emerging places without a city", async () => {
+    for (const asked of ["", "osm-1", Array.from({ length: 41 }, () => randomUUID()).join(",")]) assert.equal((await ask("trails", asked)).status, 400, asked.slice(0, 40));
+    assert.equal((await ask("emerging_discoveries", ids.place, { destination: "" })).status, 400);
   });
 });

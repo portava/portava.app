@@ -336,6 +336,16 @@
       "why": "sendError(degraded_unavailable) — the recheck of the cards on the screen is a failure, so no card is confirmed as still allowed. A block read that RETURNS an error answers the same way: excluded is null."
     },
     {
+      "key": "routes/discovery.ts::answerEventPostsRecheck::catch#1",
+      "kind": "catch",
+      "reads": [
+        "fetchBlockedSet"
+      ],
+      "fingerprint": "e684adf32f7cd3b1",
+      "closedBy": "refuses",
+      "why": "sendError(degraded_unavailable): the recheck of the event posts on the screen is a failure, so no post is confirmed as still allowed. A block read that RETURNS an error answers the same way: blocked is null."
+    },
+    {
       "key": "routes/discoverySearch.ts::get /discovery/search::catch#1",
       "kind": "catch",
       "reads": [

@@ -126,7 +126,7 @@ export interface LoaderOptions {
    * exclusive with `snapshotAtIso`: For You sets the snapshot, Following sets this.
    */
   followingCursorPublishedAt?: string;
-  wanted?: string[];
+  wanted?: string[]; /** The caller has read that the capability is on. Without it, a switch that cannot be read is an empty list. */ switchedOn?: true;
 }
 
 /** The effective created-at ceiling for a loader: the For You snapshot freeze, or
@@ -683,7 +683,7 @@ export async function loadSharedMomentCandidates(
   opts: LoaderOptions = {},
 ): Promise<LoadedWallCandidates> {
   try {
-    if (!(await areSharedMomentsEnabled(sc))) return emptyLoaded();
+    if (!opts.switchedOn && !(await areSharedMomentsEnabled(sc))) return emptyLoaded();
   } catch {
     return emptyLoaded(); // fail-closed
   }

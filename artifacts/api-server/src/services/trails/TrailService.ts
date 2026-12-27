@@ -193,7 +193,7 @@ export interface TrailListResult { refusal: TrailRefusal; trails: TrailRow[] }
 /** `11` §3 action 1 — list/search Trails. */
 export async function listTrails(
   sc: any,
-  params: { destination?: string | null; query?: string | null; limit?: number },
+  params: { destination?: string | null; query?: string | null; limit?: number; /** Just these ids. */ only?: string[] },
 ): Promise<TrailListResult> {
   if (!sc) return { refusal: "no_service_client", trails: [] };
   const limit = Math.min(50, Math.max(1, params?.limit ?? 20));
@@ -201,7 +201,7 @@ export async function listTrails(
     .neq("lifecycle_status", "archived")
     .eq("review_state", "approved") // D-66: a pending or rejected Trail is listed to nobody (its creator reads it at GET /v1/discovery/me/trails)
     .order("created_at", { ascending: false })
-    .limit(limit);
+    .limit(limit); if (params?.only) q = q.in("id", params.only);
   const destination = typeof params?.destination === "string" ? params.destination.trim().toLowerCase() : "", destKey = destination ? trailDestinationKey(destination) : "";
   if (destination) q = destKey ? q.eq("destination_key", destKey) : q.eq("destination", destination); // §77 (DV-20): 3441's stored trail_normalised_destination(destination), the key creation compares; no key (東京) → the spelling
   const term = typeof params?.query === "string" ? params.query.trim() : "", termSlug = term ? canonicalTrailSlug(term) : null;

@@ -56,7 +56,7 @@ router.get("/v1/discovery/recommendations/:kind", asyncHandler(async (req: Reque
   if (!auth) return;
 
   const sc = getServiceClient();
-  if (!sc) return sendError(res, "degraded_unavailable", "recommendations are not available in this deployment", { reason: "no_service_client" });
+  if (!sc) return sendError(res, "degraded_unavailable", "recommendations are not available in this deployment", { reason: "no_service_client" }); if (req.query["ids"] !== undefined) return answerRecheck(req, res, sc, auth.user.id);
 
   // Literal at the read site (check:flag-polarity reads call sites).
   if (!(await isFlagEnabled(sc, "discovery_output_kinds_enabled"))) {
@@ -117,5 +117,27 @@ export function outputKindServedItems(kind: ServedOutputKind, items: readonly un
     return { id: String(row.place?.id) };
   });
 }
+
+/**
+ * `?ids=` (lib/recheckedIds.ts): which of the shown items of a kind may stay. An operator who switched these
+ * recommendations off takes all of them away; a switch that cannot be read takes none. A stop of Discovery is about the
+ * ranking and withdraws no item, and it reads the same when it could not be read, so the answer is "cannot tell".
+ */
+async function answerRecheck(req: Request, res: Response, sc: SupabaseClient, userId: string): Promise<void> {
+  res.setHeader("Cache-Control", "private, no-store");
+  const kind = String(req.params["kind"] ?? ""), asked = recheckedIds.safeParse(req.query["ids"]);
+  const city = typeof req.query["destination"] === "string" ? req.query["destination"].trim().toLowerCase() : "";
+  if (!isServedKind(kind)) return sendError(res, "feature_disabled", `no recommendations of kind "${kind}"`);
+  if (!asked.success) return sendError(res, "invalid_payload", "ids must be up to 40 ids");
+  if (kind === "emerging_discoveries" && !city) return sendError(res, "invalid_payload", "emerging discoveries need a destination");
+  const enabled = await readFlagState(sc, "discovery_output_kinds_enabled");
+  const still = enabled === "off" ? [] : enabled === "on" && await unlessDiscoveryStopped(sc, true) ? await outputKindsStillOpen(sc, userId, kind, city, asked.data) : null;
+  if (!still) return sendError(res, "degraded_unavailable");
+  res.json({ kind, still });
+}
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { outputKindsStillOpen } from "../lib/discoveryCandidates/outputKinds.js";
+import { readFlagState } from "../lib/featureFlags.js";
+import { recheckedIds } from "../lib/recheckedIds.js";
 
 export default router;
