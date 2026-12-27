@@ -3,14 +3,18 @@
  * (docs/qualification/migration-crosswalk-dec18/verify-target-catalog.sql), run on the migrated chain.
  *
  * Green says that the expected values in the file are those of the current migrations. When a migration changes one
- * of the objects, this fails and names it: run make-catalog-check.mjs again. Every change below is made in the
- * transaction that the check itself rolls back. Skipped without LOCAL_DB_URL.
+ * of the objects, this fails and names it: run make-catalog-check.mjs again. It also fails when that script has
+ * changed and the file has not. Every change below is made in the transaction that the check itself rolls back. Skipped without LOCAL_DB_URL.
  */
 import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { HAVE_DB, psql } from "./localDb.ts";
+import { HAVE_DB, LOCAL_DB_URL, psql } from "./localDb.ts";
 import { bare, rollback } from "./proposalFixtures.ts";
 
 const FOLDER = new URL("../../../../../docs/qualification/migration-crosswalk-dec18/", import.meta.url);
@@ -38,6 +42,17 @@ function stops(run: ReturnType<typeof report>, expected: RegExp[]) {
   assert.equal(run.lines.length, expected.length + 1);
   assert.equal(run.status, 3);
   assert.match(run.stderr, /verify-target-catalog: the result is STOP/);
+}
+/** What a copy of make-catalog-check.mjs prints for this database. It only accepts an address without a password. */
+function printed(script: string): string {
+  const url = new URL(LOCAL_DB_URL), home = mkdtempSync(join(tmpdir(), "catalog-check-"));
+  try {
+    writeFileSync(join(home, "pass"), `*:*:*:*:${decodeURIComponent(url.password).replace(/[\\:]/g, "\\$&")}\n`, { mode: 0o600 });
+    const run = spawnSync(process.execPath, ["--input-type=module", "-"], { cwd: fileURLToPath(FOLDER), input: script, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+      env: { PATH: process.env["PATH"], PGPASSFILE: join(home, "pass"), LOCAL_DB_URL: `postgresql://${url.username}@127.0.0.1:${url.port}${url.pathname}` } });
+    assert.equal(run.status, 0, run.stderr);
+    return run.stdout;
+  } finally { rmSync(home, { recursive: true }); }
 }
 /** Replaces one text in an installed function and leaves everything else of it alone. */
 const edit = (signature: string, from: string, to: string) => `DO $edit$ DECLARE body text := pg_get_functiondef('${signature}'::regprocedure); BEGIN
@@ -178,6 +193,15 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
     /^STOP \| body differs \| public\.trail_request_current\(public\.trail_itinerary_requests, bigint\) \(row 129\): it still is the body that 4275 left; expected the one of 4349$/,
     /^STOP \| function missing \| public\.trail_review_binding_matches\(uuid, jsonb, jsonb\) \(row 129\): last set by 4349$/,
   ]));
+
+  it("the committed file is what make-catalog-check.mjs prints, so a changed list needs a new file", () => {
+    const list = readFileSync(new URL("make-catalog-check.mjs", FOLDER), "utf8");
+    assert.ok(printed(list) === CHECK, "run make-catalog-check.mjs again and commit verify-target-catalog.sql");
+    const longer = list.replace("const SCOPE = [\n", "const SCOPE = [\n  ['relation', 'public.stories', '98', '4044'],\n");
+    assert.notEqual(longer, list);
+    const other = printed(longer);
+    assert.ok(other !== CHECK && other.includes("('relation','public.stories','98','last set by 4044')"), "an object added to the list shows");
+  });
 
   it("a copy of the file that lost its read-only transaction does not pass", () => stops(inside("", ""),
     [/^STOP \| the transaction is not read only \| /]));

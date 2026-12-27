@@ -18,10 +18,10 @@
 -- write. "used by" in a line names the object that led there.
 --
 -- It compares body digest, argument names and defaults, result, SECURITY DEFINER or INVOKER,
--- search_path, owner and grants of each function, and owner, row security, grants, policies and every trigger of each table. A trigger is
--- compared with its state and a digest of its function. The check opens a READ ONLY transaction,
--- reads system catalogs only, creates nothing and rolls back. It prints no row contents. Any role
--- that may use the public schema can run it.
+-- search_path, owner and grants of each function, and owner, row security, grants, policies and
+-- every trigger of each table. A trigger is compared with its state and a digest of its function.
+-- The check opens a READ ONLY transaction, reads system catalogs only, creates nothing and rolls
+-- back. It prints no row contents. Any role that may use the public schema can run it.
 --
 -- Deliberately NOT compared:
 --   what a trigger function in turn calls, reads or writes, unless a row names that function

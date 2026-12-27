@@ -574,7 +574,7 @@ It is read-only in the same way, and reads system catalogs only. It prints one `
 
 It does not compare what a trigger function in turn uses, columns, constraints and indexes that no row names, the platform's schemas such as `auth` and `storage`, or any row. The header of the file has the whole list.
 
-[target-check-reference.md](target-check-reference.md) holds the output of both checks on a complete local database, and how that was made. The expected values come from a local replay of the committed migrations through 4462. A migration that changes one of these objects makes `targetCatalogCheck.db.test.ts` fail. Then run `make-catalog-check.mjs` again on a migrated local database.
+[target-check-reference.md](target-check-reference.md) holds the output of both checks on a complete local database, and how that was made. The expected values come from a local replay of the committed migrations through 4462. A migration that changes one of these objects makes `targetCatalogCheck.db.test.ts` fail, and so does a change to `make-catalog-check.mjs` without a new `verify-target-catalog.sql`. Then run `make-catalog-check.mjs` again on a migrated local database.
 
 ## Rollback
 
@@ -714,7 +714,7 @@ The [replay workflow](../../../.github/workflows/migration-crosswalk.yml) and th
 | `*.test.mjs` | Tests for the scripts, the target check's controls and this report |
 | `run-suites.sh`, `suite-results.mjs`, `check-suites.mjs`, `compare-suites.mjs` | Run both branches' own database suites on replayed databases, and judge them |
 | `make-verifier.mjs`, `verify-target.sql` | Generate the target check. CI fails if the committed copy is stale |
-| `make-catalog-check.mjs`, `verify-target-catalog.sql` | Generate the second target check, for the objects that roadmap rows 98, 99, 129, 147, 166, 169, 195 and 200 need. A database suite fails if the committed copy is stale |
+| `make-catalog-check.mjs`, `verify-target-catalog.sql` | Generate the second target check, for the objects that roadmap rows 98, 99, 129, 147, 166, 169, 195 and 200 need. The database suite `targetCatalogCheck.db.test.ts` runs the script and fails if the committed copy differs |
 | `target-check-reference.md` | What both target checks print on a complete local database |
 | `payout-pause.sql`, `payout-pause-check.sql` | Rehearse a temporary dispatch pause during D3. On four local mixed orders through 4386, both workers' first claims and attempts against an existing clock were blocked, a receipt could settle, and removing the pause restored the first claim. This runs only inside a rolled-back transaction. It cannot stop requests already in flight or replace draining workers and choosing one sender. |
 | `payout-clock-check.sql` | Test proposal F, and show the three cases it leaves open |

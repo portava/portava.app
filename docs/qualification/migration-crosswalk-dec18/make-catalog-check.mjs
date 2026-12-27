@@ -7,7 +7,8 @@
 // builds it. The expected values are read from it with the same query that the check runs on a
 // target. Run it again when a migration changes one of the objects below, and move THROUGH then.
 // src/test/db/targetCatalogCheck.db.test.ts runs the committed file on the migrated chain in CI,
-// so a changed object that is not recorded here fails there by name.
+// so a changed object that is not recorded here fails there by name. It also runs this script and
+// compares, so a change here without a new file fails too.
 import { trySql } from './local-database.mjs';
 
 /** The last migration in the database that the committed file was made from. */
@@ -296,10 +297,10 @@ process.stdout.write(`-- verify-target-catalog.sql: read-only comparison of the 
 -- write. "used by" in a line names the object that led there.
 --
 -- It compares body digest, argument names and defaults, result, SECURITY DEFINER or INVOKER,
--- search_path, owner and grants of each function, and owner, row security, grants, policies and every trigger of each table. A trigger is
--- compared with its state and a digest of its function. The check opens a READ ONLY transaction,
--- reads system catalogs only, creates nothing and rolls back. It prints no row contents. Any role
--- that may use the public schema can run it.
+-- search_path, owner and grants of each function, and owner, row security, grants, policies and
+-- every trigger of each table. A trigger is compared with its state and a digest of its function.
+-- The check opens a READ ONLY transaction, reads system catalogs only, creates nothing and rolls
+-- back. It prints no row contents. Any role that may use the public schema can run it.
 --
 -- Deliberately NOT compared:
 --   what a trigger function in turn calls, reads or writes, unless a row names that function
