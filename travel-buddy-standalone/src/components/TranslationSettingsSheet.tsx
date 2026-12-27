@@ -10,10 +10,10 @@ import {
   View,
   Text,
   Pressable,
-  Modal,
   StyleSheet,
   Switch,
 } from 'react-native';
+import { Modal } from './ui/Modal.tsx';
 import { X } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
 // Telegraph §16.2 — data saver, placed in the sheet a person is already in.

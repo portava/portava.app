@@ -28,12 +28,12 @@ import { useSession } from '../context/SessionContext.tsx';
 import {
   View,
   Text,
-  Modal,
   Pressable,
   FlatList,
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
+import { Modal } from './ui/Modal.tsx';
 import { Avatar } from './ui/Avatar.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';

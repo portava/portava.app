@@ -27,9 +27,9 @@
 import { beginCaptureSession, bindCameraRecording } from '../../features/capture-stamps/recordingStamp.ts';
 import React, { useState } from 'react';
 import {
-  Alert, Modal, View, Text, Pressable, StyleSheet,
+  Alert, View, Text, Pressable, StyleSheet,
   ActivityIndicator, Linking, Platform,
-} from 'react-native';
+} from 'react-native'; import { Modal } from './Modal.tsx';
 import * as ImagePicker from 'expo-image-picker'; import { phonePicker } from '../../lib/media/phonePicker.ts';
 import { Camera, ImageIcon, X } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';

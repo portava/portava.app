@@ -4,7 +4,7 @@
  * Metro picks RouteFullMapModal.web.tsx instead when bundling for web.
  */
 import React, { useState } from 'react';
-import { View, Text, Modal, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native'; import { Modal } from './ui/Modal.tsx';
 // Safe-require pattern: a static import triggers TurboModuleRegistry at module
 // evaluation time, which crashes route registration ("Tried to register two
 // views with the same name MLRNCamera") on dev builds. See

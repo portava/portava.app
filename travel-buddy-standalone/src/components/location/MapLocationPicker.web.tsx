@@ -4,12 +4,12 @@
  * The map-pick flow is native-only.
  */
 import React from 'react';
-import { View, Text, TouchableOpacity, Modal, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import type { MapLocationPickerProps } from './MapLocationPicker';
 
 export function MapLocationPicker({ visible, onCancel }: MapLocationPickerProps) {
   return (
-    <Modal visible={visible} animationType="slide">
+    <Modal visible={visible} animationType="slide" onRequestClose={onCancel}>
       <View style={s.root}>
         <Text style={s.msg}>Map location picker is only available on iOS and Android.</Text>
         <TouchableOpacity accessibilityRole="button" style={s.btn} onPress={onCancel}>

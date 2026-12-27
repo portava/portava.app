@@ -6,8 +6,8 @@
  */
 import React, { useEffect, type RefObject } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet, ActivityIndicator,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, ActivityIndicator,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { Sparkles, X } from 'lucide-react-native';
 import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
 import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';

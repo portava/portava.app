@@ -9,7 +9,7 @@
  * AI-generated impression, not a photograph of the actual venue.
  */
 import React, { useState } from 'react';
-import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { Sparkles, X, Info } from 'lucide-react-native';
 import { color, space, radius } from '../../theme/tokens.ts';
 

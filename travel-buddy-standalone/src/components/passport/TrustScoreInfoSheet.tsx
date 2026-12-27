@@ -9,8 +9,8 @@
  */
 import React from 'react';
 import {
-  View, Text, Modal, Pressable, ScrollView, StyleSheet,
-} from 'react-native';
+  View, Text, Pressable, ScrollView, StyleSheet,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { ShieldCheck, CheckCircle2, Circle, AlertTriangle, X } from 'lucide-react-native';
 import type { TrustScoreBreakdown, TrustScoreFactor } from '../../types/models.ts';
 import { PP } from '../../theme/passportTokens.ts';

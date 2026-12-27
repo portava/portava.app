@@ -5,8 +5,8 @@
  */
 import React, { useState } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet, ActivityIndicator,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, ActivityIndicator,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { X } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../theme/tokens.ts';
 import { reportWrongPlace } from '../services/posts.ts'; import { errorCopy } from '../lib/errorCopy.ts';

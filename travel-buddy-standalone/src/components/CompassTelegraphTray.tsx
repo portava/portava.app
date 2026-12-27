@@ -13,7 +13,6 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Modal,
   View,
   Text,
   Pressable,
@@ -22,6 +21,7 @@ import {
   ScrollView,
   Image,
 } from 'react-native';
+import { Modal } from './ui/Modal.tsx';
 import { CachedImage } from './CachedImage.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Compass, X, MapPin, Send, Zap } from 'lucide-react-native';

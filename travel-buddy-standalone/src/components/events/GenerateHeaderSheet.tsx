@@ -25,13 +25,13 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
 import { CachedImage } from '../CachedImage.tsx';
 import { RefreshCw, Sparkles, X, Check } from 'lucide-react-native';
 import {

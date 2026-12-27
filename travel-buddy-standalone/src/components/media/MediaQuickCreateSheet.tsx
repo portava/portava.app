@@ -15,10 +15,10 @@ import {
   View,
   Text,
   Pressable,
-  Modal,
   StyleSheet,
   ScrollView,
 } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {

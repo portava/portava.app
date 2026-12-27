@@ -12,9 +12,9 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  View, Text, Modal, Pressable, StyleSheet, TextInput,
+  View, Text, Pressable, StyleSheet, TextInput,
   ActivityIndicator, ScrollView, Image,
-} from 'react-native';
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Search, Stamp } from 'lucide-react-native';
 import { getStampOverlayOptions } from '../services/postcards.ts';

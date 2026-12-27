@@ -16,7 +16,7 @@
  * as it was read before, and what the reader looks at stays where it is.
  */
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, Alert, AppState, RefreshControl, Modal, TextInput, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, FlatList, Pressable, Alert, AppState, RefreshControl, TextInput, ActivityIndicator, StyleSheet } from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { color, space, radius, type as t } from '../../../src/theme/tokens'; import { primaryIdentityText, withoutHandleAsName } from '../../../src/lib/displayIdentity';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';

@@ -16,12 +16,12 @@ import {
   View,
   Text,
   Pressable,
-  Modal,
   StyleSheet,
   Switch,
   Alert,
   ActivityIndicator,
-} from 'react-native'; import { SavingSwitch } from './ui/SavingSwitch.tsx';
+} from 'react-native';
+import { Modal } from './ui/Modal.tsx'; import { SavingSwitch } from './ui/SavingSwitch.tsx';
 import {
   Bot,
   VolumeX,

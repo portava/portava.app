@@ -18,8 +18,8 @@
  */
 import React, { useState, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet, Platform, Animated, ScrollView,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, Platform, Animated, ScrollView,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import {
   MoreHorizontal, HelpCircle, ThumbsUp, XCircle, EyeOff,
   MapPin, CheckCircle, ShieldOff, DollarSign, Meh, Flag, Clock, BellOff,

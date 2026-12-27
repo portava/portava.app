@@ -12,7 +12,7 @@
  *     BACK; a refused save says so and changes nothing on screen.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 import { radius, space, type as t } from '../../../theme/tokens.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
 import {
   LEVEL_COPY,

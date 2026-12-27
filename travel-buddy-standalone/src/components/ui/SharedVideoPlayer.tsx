@@ -21,13 +21,13 @@
  */
 import React, { useRef, useCallback, useState, useEffect } from 'react';
 import {
-  View, ActivityIndicator, Platform, Modal,
+  View, ActivityIndicator, Platform,
   Pressable,
   StyleSheet,
   Text,
   type StyleProp,
   type ViewStyle,
-} from 'react-native';
+} from 'react-native'; import { Modal } from './Modal.tsx';
 import Slider from '@react-native-community/slider';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';

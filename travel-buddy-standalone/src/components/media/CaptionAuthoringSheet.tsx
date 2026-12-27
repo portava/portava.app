@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Modal, View, Text, TextInput, Pressable, StyleSheet } from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native'; import { Modal } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { saveCaptionTrack, deleteCaptionTrack, publishCaptionDraft, type CaptionSource, type CaptionTrackResult } from '../../services/media/captions.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
 
 export function CaptionAuthoringSheet({ source, initialVtt, initialLanguage = 'und', draftId, onClose, onSaved }: {

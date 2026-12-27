@@ -12,7 +12,7 @@
  * ambiguity; the parent owns what "resolve" does.
  */
 import React, { useEffect } from 'react';
-import { View, Text, Pressable, StyleSheet, Modal, Keyboard } from 'react-native';
+import { View, Text, Pressable, StyleSheet, Keyboard } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 import { Search } from 'lucide-react-native';
 import type { InputSuggestion } from '../types/inputSuggestion.ts';
 import { EntitySuggestionRow } from './EntitySuggestionRow.tsx';

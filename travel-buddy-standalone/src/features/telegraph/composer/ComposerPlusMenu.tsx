@@ -10,7 +10,7 @@
  * after recording.
  */
 import React, { useMemo } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 import { composerEntriesFor, type ComposerEntry, type ComposerEntryId } from './composerMenu.ts';

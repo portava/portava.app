@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, Pressable, Modal, TextInput, StyleSheet } from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+import { View, Text, Pressable, TextInput, StyleSheet } from 'react-native'; import { Modal } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { REPORT_REASON_LABELS, type ReportReason } from '../../services/reports.ts';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useSheetFocus } from '../../hooks/useSheetFocus.ts';

@@ -6,8 +6,8 @@ import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx';
 import { ImageSourceBadge } from '../visuals/ImageSourceBadge.tsx';
 import { usePlaceImage } from '../../hooks/usePlaceImage.ts';
 import {
-  View, Text, Pressable, Modal, ScrollView, StyleSheet, Linking,
-} from 'react-native';
+  View, Text, Pressable, ScrollView, StyleSheet, Linking,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { Platform } from 'react-native';
 import { X, MapPin, Globe, Phone, Tag, Plus, Bookmark, Navigation, Clock, Star, ListPlus, Sparkles, Info, Radio, Check } from 'lucide-react-native';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';

@@ -7,8 +7,8 @@
  */
 import React, { useState } from 'react';
 import {
-  Modal, View, Text, Pressable, FlatList, StyleSheet,
-} from 'react-native';
+  View, Text, Pressable, FlatList, StyleSheet,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { Avatar } from '../ui/Avatar.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';

@@ -11,8 +11,8 @@ import { savedHashtagTarget } from '../src/services/hashtag';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey.ts';
 import {
   View, Text, ScrollView, FlatList, StyleSheet,
-  ActivityIndicator, Pressable, Animated, TextInput, Modal, Keyboard,
-} from 'react-native';
+  ActivityIndicator, Pressable, Animated, TextInput, Keyboard,
+} from 'react-native'; import { Modal } from '../src/components/ui/Modal.tsx';
 import { CachedImage } from '../src/components/CachedImage';
 import { EmptyState } from '../src/components/ui/EmptyState';
 import { ErrorState } from '../src/components/ui/ErrorState';

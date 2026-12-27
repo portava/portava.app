@@ -9,9 +9,9 @@
 import React, { useState } from 'react';
 import { useReportOpening } from '../hooks/useReportOpening.ts';
 import {
-  View, Text, Pressable, Modal, StyleSheet, TextInput,
+  View, Text, Pressable, StyleSheet, TextInput,
   ActivityIndicator, ScrollView,
-} from 'react-native';
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { X } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';

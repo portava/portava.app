@@ -6,9 +6,9 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View, Text, FlatList, Pressable, Modal, TextInput,
+  View, Text, FlatList, Pressable, TextInput,
   StyleSheet, ActivityIndicator, RefreshControl, ScrollView,
-} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+} from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx'; import { closeThenNavigate } from '../../../src/lib/deferredNavigate.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, DollarSign, AlertTriangle } from 'lucide-react-native';

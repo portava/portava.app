@@ -14,7 +14,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -22,7 +21,8 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+} from 'react-native';
+import { Modal } from '../ui/Modal.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { useFocusEffect } from 'expo-router';
 import {
   Plane,

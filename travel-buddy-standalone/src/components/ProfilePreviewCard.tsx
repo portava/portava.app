@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
-  View, Text, Pressable, Modal, ActivityIndicator, StyleSheet,
-} from 'react-native';
+  View, Text, Pressable, ActivityIndicator, StyleSheet,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';

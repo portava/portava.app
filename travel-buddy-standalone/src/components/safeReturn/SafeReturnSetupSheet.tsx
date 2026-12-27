@@ -6,9 +6,9 @@
  */
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  View, Text, Modal, Pressable, Switch,
+  View, Text, Pressable, Switch,
   TextInput, StyleSheet, ActivityIndicator, Alert,
-} from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { X, Shield, ChevronDown, ChevronUp, Info } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, icon } from '../../theme/tokens.ts';

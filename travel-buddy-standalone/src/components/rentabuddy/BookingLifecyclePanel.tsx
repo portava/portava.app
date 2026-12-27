@@ -16,7 +16,7 @@
  * suggestions is an error with a retry, never "no suggestions".
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, Alert, Modal, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, Pressable, StyleSheet, Alert, ActivityIndicator } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { Play, CheckCircle, MapPin, ThumbsUp, Clock, Calendar, UserX, MessageSquare } from 'lucide-react-native';
 import { color, space, radius, type as t, layout } from '../../theme/tokens.ts';
 import {

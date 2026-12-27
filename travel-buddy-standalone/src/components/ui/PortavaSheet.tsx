@@ -36,8 +36,8 @@
  */
 import React from 'react';
 import {
-  Modal, View, Pressable, StyleSheet, type ViewStyle, type StyleProp,
-} from 'react-native';
+  View, Pressable, StyleSheet, type ViewStyle, type StyleProp,
+} from 'react-native'; import { Modal } from './Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { KeyboardSafeScrollView } from './KeyboardSafeView.tsx';
 import { color, space, shadow } from '../../theme/tokens.ts';

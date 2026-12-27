@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, ScrollView, Pressable, StyleSheet, Alert, Modal, Switch, Linking, ActivityIndicator,
-} from 'react-native';
+  View, Text, ScrollView, Pressable, StyleSheet, Alert, Switch, Linking, ActivityIndicator,
+} from 'react-native'; import { Modal } from '../../src/components/ui/Modal.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft, Shield, AlertTriangle, MapPin, Phone,
@@ -48,7 +48,7 @@ function ContactPickerModal({
   loadError: boolean;
 }) {
   return (
-    <Modal visible={visible} transparent animationType="slide">
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.xs }}>
@@ -97,7 +97,7 @@ function ContactPickerModal({
 function AddTimeModal({ visible, other, onClose, onAdd }: { visible: boolean; other: string; onClose: () => void; onAdd: (h: number) => void }) {
   const [hours, setHours] = useState(1);
   return (
-    <Modal visible={visible} transparent animationType="slide">
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>Add time</Text>
@@ -127,7 +127,7 @@ function AddTimeModal({ visible, other, onClose, onAdd }: { visible: boolean; ot
 
 function EndModal({ visible, other, onClose, onEnd }: { visible: boolean; other: string; onClose: () => void; onEnd: () => void }) {
   return (
-    <Modal visible={visible} transparent animationType="slide">
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={modal.overlay}>
         <View style={modal.sheet}>
           <Text style={modal.title}>End session?</Text>

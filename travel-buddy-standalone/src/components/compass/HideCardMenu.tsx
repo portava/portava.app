@@ -4,7 +4,7 @@
  * toast at the root, because the card is gone by then.
  */
 import React, { useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { BellOff, EyeOff, MoreHorizontal } from 'lucide-react-native';
 import { color, icon, radius, space, type as t } from '../../theme/tokens.ts';
 import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';

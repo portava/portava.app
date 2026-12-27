@@ -21,7 +21,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../../../services/messagingOwnerRequest.ts';
-import { View, Text, Modal, Pressable, StyleSheet, ScrollView, ActivityIndicator, Platform } from 'react-native';
+import { View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator, Platform } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   X,

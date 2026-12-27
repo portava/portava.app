@@ -9,9 +9,9 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, Modal, Pressable, StyleSheet, Animated,
+  View, Text, Pressable, StyleSheet, Animated,
   PanResponder, ActivityIndicator, Alert, ScrollView,
-} from 'react-native';
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { GripVertical, RotateCcw, ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { updateMyProfile } from '../../services/profile.ts';
 import {

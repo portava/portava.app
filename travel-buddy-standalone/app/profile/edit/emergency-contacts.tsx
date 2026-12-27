@@ -7,8 +7,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, ScrollView, StyleSheet, Pressable,
-  TextInput, Alert, ActivityIndicator, Modal,
-} from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+  TextInput, Alert, ActivityIndicator,
+} from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';

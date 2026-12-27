@@ -29,13 +29,13 @@
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { USER_POSITION_COLOR } from './UserPositionMarker.tsx';
 import {

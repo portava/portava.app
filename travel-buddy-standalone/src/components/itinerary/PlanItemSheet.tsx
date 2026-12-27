@@ -2,9 +2,9 @@ import React, { useState, useEffect, useRef } from 'react';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import { notDone } from '../../lib/notDone.ts';
 import {
-  View, Text, Pressable, Modal, TextInput,
+  View, Text, Pressable, TextInput,
   Alert, StyleSheet,
-} from 'react-native';
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import {
   MapPin, Clock, Tag, FileText, AlertTriangle, Pencil, Trash2, X, CheckCircle2, ChevronDown, Shield, ChevronRight, Gem, Plane,
 } from 'lucide-react-native';

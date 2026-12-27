@@ -18,9 +18,9 @@ import { uploadMedia } from '../services/media.ts';
 import { SharedVideoPlayer } from './ui/SharedVideoPlayer.tsx';
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet, TextInput,
+  View, Text, Pressable, StyleSheet, TextInput,
   Image, Alert, ActivityIndicator, ScrollView,
-} from 'react-native';
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { X, ChevronDown, Lock, Users, Globe, Heart, UserCheck } from 'lucide-react-native';
 import { useMediaComposer } from '../hooks/useMediaComposer.ts';
 import { MediaPickerButton } from './ui/MediaPickerButton.tsx';

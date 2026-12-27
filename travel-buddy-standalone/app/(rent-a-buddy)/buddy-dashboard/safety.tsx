@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
-  View, Text, ScrollView, StyleSheet, Pressable, Alert, Modal, TextInput, ActivityIndicator, Linking, AppState,
-} from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+  View, Text, ScrollView, StyleSheet, Pressable, Alert, TextInput, ActivityIndicator, Linking, AppState,
+} from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { FrontStatusBar } from '../../../src/components/ui/FrontStatusBar.tsx';
 import {

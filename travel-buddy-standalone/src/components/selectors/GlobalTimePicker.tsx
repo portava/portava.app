@@ -15,8 +15,8 @@
  */
 import React, { useState, useEffect } from 'react'; import { useKeyboardAway } from '../../hooks/useKeyboardAway.ts';
 import {
-  View, Text, Pressable, Modal, StyleSheet, ScrollView, Platform,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, ScrollView, Platform,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { X, Clock } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

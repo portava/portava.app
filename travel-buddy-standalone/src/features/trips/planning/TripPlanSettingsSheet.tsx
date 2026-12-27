@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react'; import { showAlert } from '../../../lib/showAlert.ts'; import { identityHandle, identityRealName, primaryIdentityText, secondaryIdentityText } from '../../../lib/displayIdentity.ts';
 import {
-  View, Text, Pressable, Modal, StyleSheet, ActivityIndicator,
+  View, Text, Pressable, StyleSheet, ActivityIndicator,
   ScrollView,
-} from 'react-native';
+} from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 import { X, Users, Lock, UserCheck, CheckCircle2 } from 'lucide-react-native';
 import {
   fetchTripPlanPermission, updateTripPlanPermission,

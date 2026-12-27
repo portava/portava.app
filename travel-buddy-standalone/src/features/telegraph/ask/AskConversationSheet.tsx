@@ -19,7 +19,7 @@
  *   - the request failed: the reason and Try again.
  */
 import React, { useState } from 'react';
-import { Modal, Pressable, Text, TextInput, View, ActivityIndicator, ScrollView } from 'react-native';
+import { Pressable, Text, TextInput, View, ActivityIndicator, ScrollView } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
 import { askConversation, type TelegraphSearchError } from '../services/telegraphSearch.ts'; import { SIGN_IN_UNCHECKED, signInUncheckedCopy } from '../../../services/signInMissing.ts';
 import type { SearchHit } from '../types/index.ts';

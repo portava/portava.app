@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useCallback, useRef } from 'react';
 import { router } from 'expo-router';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
-import { View, Text, Pressable, Modal, ScrollView, ActivityIndicator, StyleSheet, Animated } from 'react-native';
+import { View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet, Animated } from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Check, Plus, Search, MapPin } from 'lucide-react-native';
 import type { AttachSource, AttachTarget, AttachTargetType } from '../types/models.ts';

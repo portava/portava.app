@@ -1,7 +1,7 @@
 import React, { useState, useRef, useMemo, useCallback } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, Modal, Alert, ScrollView, Animated, PanResponder,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, Alert, ScrollView, Animated, PanResponder,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import {
   MapPin, Clock, MoreHorizontal, CheckCircle2, Pencil, Trash2, AlertTriangle, Tag, GripVertical, Plane,
 } from 'lucide-react-native';

@@ -13,9 +13,9 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, FlatList, Pressable, Modal, TextInput,
+  View, Text, FlatList, Pressable, TextInput,
   StyleSheet, ActivityIndicator, Alert, RefreshControl, ScrollView,
-} from 'react-native';
+} from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx';
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx'; import { closeThenNavigate } from '../../../src/lib/deferredNavigate.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { ArrowLeft, ShieldAlert, ShieldCheck, ShieldOff } from 'lucide-react-native';

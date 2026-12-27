@@ -12,9 +12,9 @@
  */
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, ActivityIndicator, Image, Modal,
+  View, Text, Pressable, StyleSheet, ActivityIndicator, Image,
   TextInput, ScrollView,
-} from 'react-native';
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { Avatar } from './ui/Avatar.tsx';
 import { UserPlus, X, Search, Check, Crown } from 'lucide-react-native';
 import { useSession } from '../context/SessionContext.tsx';

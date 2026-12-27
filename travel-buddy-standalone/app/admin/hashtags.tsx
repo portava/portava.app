@@ -6,9 +6,9 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View, Text, TextInput, Pressable, FlatList, Modal,
+  View, Text, TextInput, Pressable, FlatList,
   StyleSheet, ActivityIndicator, Alert,
-} from 'react-native';
+} from 'react-native'; import { Modal } from '../../src/components/ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView';
 import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { ArrowLeft, Search, ShieldOff, Shield, TrendingDown, TrendingUp, Edit2, GitMerge } from 'lucide-react-native';

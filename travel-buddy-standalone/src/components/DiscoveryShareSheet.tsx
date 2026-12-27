@@ -12,12 +12,12 @@ import {
   Text,
   TextInput,
   Pressable,
-  Modal,
   FlatList,
   ScrollView,
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
+import { Modal } from './ui/Modal.tsx';
 import { showAlert } from '../lib/showAlert.ts';
 import { Avatar } from './ui/Avatar.tsx';
 import {

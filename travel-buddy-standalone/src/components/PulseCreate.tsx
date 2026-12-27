@@ -13,9 +13,9 @@ import { RecordingStampOption } from '../features/capture-stamps/RecordingStamp.
 import { beginCaptureSession, bindCameraRecording } from '../features/capture-stamps/recordingStamp.ts';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, Pressable, Modal, ScrollView, StyleSheet, TextInput,
+  View, Text, Pressable, ScrollView, StyleSheet, TextInput,
   Image, ActivityIndicator, Switch, Platform, Alert,
-} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
+} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 // (KeyboardSafeScrollView is the bare KAV wrapper — the composer page brings
 // its own single ScrollView so the submit footer can sit below it, inside the

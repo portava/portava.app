@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { useSession } from '../../context/SessionContext.tsx';
 import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx';
 import { useLanguagePreference } from '../../context/LanguagePreferenceContext.tsx';

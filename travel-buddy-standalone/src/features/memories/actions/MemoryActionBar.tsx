@@ -23,7 +23,7 @@
  */
 import type { MemoryDetailAccess } from '../../../services/memoryOwnerRequest.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, Modal, ScrollView, ActivityIndicator, Alert, Linking, StyleSheet } from 'react-native';
+import { View, Text, Pressable, ScrollView, ActivityIndicator, Alert, Linking, StyleSheet } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 import { router } from 'expo-router';
 import { Repeat, ListPlus, Navigation, MapPin, History } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';

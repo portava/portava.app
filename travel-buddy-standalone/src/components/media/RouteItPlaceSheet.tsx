@@ -10,11 +10,11 @@ import {
   View,
   Text,
   Pressable,
-  Modal,
   StyleSheet,
   Dimensions,
   Image,
 } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MapPin, X, Navigation } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow, avatar } from '../../theme/tokens.ts';

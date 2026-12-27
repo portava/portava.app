@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
-import { View, Text, Pressable, Modal, StyleSheet, Platform } from 'react-native';
+import { View, Text, Pressable, StyleSheet, Platform } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { MoreVertical } from 'lucide-react-native';
 import { useBlockUser } from '../../hooks/useBlockUser.ts';
 import { useMuteUser } from '../../hooks/useMuteUser.ts';

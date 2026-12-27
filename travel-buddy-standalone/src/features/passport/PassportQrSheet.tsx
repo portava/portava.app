@@ -19,7 +19,7 @@
  * (native share sheet + captured card); Copy Link uses expo-clipboard.
  */
 import React, { useCallback, useState } from 'react';
-import { Modal, View, Text, Pressable, ScrollView, StyleSheet } from 'react-native';
+import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native'; import { Modal } from '../../components/ui/Modal.tsx';
 import * as Clipboard from 'expo-clipboard';
 import {
   X,

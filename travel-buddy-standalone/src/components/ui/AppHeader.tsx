@@ -20,9 +20,9 @@
  */
 import React, { useState } from 'react';
 import {
-  View, Text, Pressable, TextInput, StyleSheet, Modal,
+  View, Text, Pressable, TextInput, StyleSheet,
   TouchableOpacity,
-} from 'react-native';
+} from 'react-native'; import { Modal } from './Modal.tsx';
 import Animated from 'react-native-reanimated';
 import type { AnimatedStyle } from 'react-native-reanimated';
 import type { ViewStyle } from 'react-native';

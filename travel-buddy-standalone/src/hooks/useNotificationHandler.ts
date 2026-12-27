@@ -26,7 +26,7 @@ import {
 } from '../lib/safeNotifications.ts';
 import { useSession } from '../context/SessionContext.tsx';
 import { normalizeNotificationRoute } from '../lib/notificationRoute.ts';
-import { featuredEntryRoute } from '../lib/featuredPermissionEntry.ts'; import { ensureReturnAlertChannel, serverReminderArrived } from '../components/layover/layoverReturnAlerts.ts';
+import { featuredEntryRoute } from '../lib/featuredPermissionEntry.ts'; import { ensureReturnAlertChannel, serverReminderArrived } from '../components/layover/layoverReturnAlerts.ts'; import { closeCovers } from '../lib/covers.ts';
 
 type NotifData = Record<string, unknown> | null | undefined;
 
@@ -92,7 +92,8 @@ export function useNotificationHandler(): void {
       const key = request.identifier ? JSON.stringify([request.identifier, date, response.actionIdentifier]) : null;
       if (key && key === lastOpened?.key && (lastOpened.userId || !userId)) return;
       lastOpened = { key, userId };
-      router.push(route as never);
+      const gone = closeCovers(); // the page would open below an open sheet
+      if (gone) void gone.then(() => { if (mounted) router.push(route as never); }); else router.push(route as never);
     }
     const sub = addNotificationResponseReceivedListener(response => {
       if (!mounted) return;

@@ -6,9 +6,9 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, Pressable, Modal, ScrollView,
+  View, Text, Pressable, ScrollView,
   StyleSheet, TextInput, ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { Bookmark, FolderPlus, Check, X } from 'lucide-react-native';
 import type { EntityType, Collection } from '../services/collections.ts';
 import {

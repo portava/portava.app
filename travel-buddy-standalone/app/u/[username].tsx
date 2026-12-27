@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet,
-  Alert, Modal, TextInput, Platform, Animated, RefreshControl,
-} from 'react-native';
+  Alert, TextInput, Platform, Animated, RefreshControl,
+} from 'react-native'; import { Modal } from '../../src/components/ui/Modal.tsx';
 import PassportDocumentScreen from '../passport/[username]';
 import { Redirect, useLocalSearchParams, useFocusEffect, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeView } from '../../src/components/ui/KeyboardSafeView';
@@ -234,7 +234,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
           <Text style={[st.btnText, { color: color.ink }]}>Message</Text>
         </Pressable>
 
-        <Modal visible={showComposer} transparent animationType="slide">
+        <Modal visible={showComposer} transparent animationType="slide" onRequestClose={() => setShowComposer(false)}>
           <KeyboardSafeView style={st.modalOverlay} contentContainerStyle={{ flexGrow: 1, justifyContent: 'flex-end' }} scrollViewProps={{ bounces: false }}>
             <View style={st.modalCard}>
               <View style={st.modalHeader}>

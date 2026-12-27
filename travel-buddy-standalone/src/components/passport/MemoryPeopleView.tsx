@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx';
+import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { Modal } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSession } from '../../context/SessionContext.tsx';
 import { capturePostDestinationOwner, listPostDestinationMemories } from '../../services/postDestinations.ts';

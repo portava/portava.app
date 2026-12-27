@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { useSession } from '../../context/SessionContext.tsx';
 import { resolveCaptionSource, type CaptionSource } from '../../services/media/captions.ts';
 import { subscribeDubbingAuth } from '../../services/media/dubbing.ts'; import { isDeviceFile } from '../../lib/deviceFile.ts';

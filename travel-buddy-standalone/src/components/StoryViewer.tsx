@@ -21,10 +21,10 @@ import { RecordingStampBadge } from '../features/capture-stamps/RecordingStamp.t
 import { SharedVideoPlayer } from './ui/SharedVideoPlayer.tsx';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
-  ActivityIndicator, Animated, AppState, Easing, Modal, Pressable, TextInput,
+  ActivityIndicator, Animated, AppState, Easing, Pressable, TextInput,
   StyleSheet, Text, TouchableWithoutFeedback, View, useWindowDimensions,
   type GestureResponderEvent, type LayoutChangeEvent,
-} from 'react-native';
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Eye, Users, Bookmark, Send, ChevronLeft, ChevronRight, Pause, Play, Flag } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';

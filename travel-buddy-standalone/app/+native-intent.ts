@@ -1,15 +1,19 @@
-import { routeOf } from '../src/lib/recoveryLink.ts';
+import { routeOf } from '../src/lib/recoveryLink.ts'; import { closeCovers } from '../src/lib/covers.ts';
 
 /**
  * Expo WebBrowser owns native OAuth returns. Android also forwards the same
  * URL to Expo Router. On a warm return, an empty href leaves the active screen
  * alone. A cold launch has no waiting browser, so start at the session gate.
+ *
+ * The page of any other link opens below an open sheet, so the sheets go first. The router waits for the answer
+ * when the app is running; at the start it cannot, and nothing is open then.
  */
-export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }): string {
+export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }): string | Promise<string> {
   if (/^(?:travelbuddy|exps?):\/\//i.test(path) && routeOf(path) === 'auth/callback') {
     return initial ? '/' : '';
   }
-  return withTextOnce(path);
+  const link = withTextOnce(path);
+  return (initial ? null : closeCovers()?.then(() => link)) ?? link;
 }
 
 /**

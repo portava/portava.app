@@ -33,13 +33,13 @@
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Modal,
   View,
   Text,
   Pressable,
   ScrollView,
   StyleSheet,
 } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
 import Slider from '@react-native-community/slider';
 import { X, Timer, RotateCcw } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';

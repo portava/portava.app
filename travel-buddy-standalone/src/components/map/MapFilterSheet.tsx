@@ -10,7 +10,6 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  Modal,
   View,
   Text,
   Pressable,
@@ -18,6 +17,7 @@ import {
   StyleSheet,
   ScrollView,
 } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { X } from 'lucide-react-native';
 import { color, radius, space, type as t, shadow, avatar, icon } from '../../theme/tokens.ts';

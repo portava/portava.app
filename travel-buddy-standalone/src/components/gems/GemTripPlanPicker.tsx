@@ -21,7 +21,7 @@
  * (resolveGemCoords), so a protected gem is never revealed by this sheet.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, Pressable, Modal, ScrollView, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { X, Check, CalendarPlus, AlertCircle } from 'lucide-react-native';
 import { listMyTrips, type TripRow } from '../../services/trips.ts';
 import { addGemToPlan } from '../../services/hiddenGems.ts';

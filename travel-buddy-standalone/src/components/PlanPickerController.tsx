@@ -12,8 +12,8 @@ import React, {
   createContext, useContext, useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo,
 } from 'react';
 import {
-  View, Text, Pressable, Modal, ScrollView, ActivityIndicator, StyleSheet, Animated,
-} from 'react-native';
+  View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet, Animated,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { X, Check, MapPin, ChevronLeft, Plus } from 'lucide-react-native';

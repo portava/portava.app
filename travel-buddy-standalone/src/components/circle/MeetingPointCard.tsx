@@ -6,10 +6,10 @@ import {
   StyleSheet,
   Linking,
   TextInput,
-  Modal,
   ActivityIndicator,
   Platform,
-} from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../ui/ClockRoom.tsx';
+} from 'react-native';
+import { Modal } from '../ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import { showAlert } from '../../lib/showAlert.ts';
 import { currentWebAlert } from '../../lib/webAlert.ts';
 import { endSafeReturnCheck } from '../safeReturn/useSafeReturnSetup.ts';

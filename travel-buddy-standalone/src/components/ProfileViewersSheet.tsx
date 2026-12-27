@@ -5,9 +5,9 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  View, Text, Pressable, Modal, ScrollView,
+  View, Text, Pressable, ScrollView,
   StyleSheet, ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { Avatar } from './ui/Avatar.tsx';
 import { X, Eye } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

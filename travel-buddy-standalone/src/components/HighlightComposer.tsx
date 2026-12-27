@@ -7,9 +7,9 @@
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet, Switch,
+  View, Text, Pressable, StyleSheet, Switch,
   Image, ActivityIndicator,
-} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
+} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import type { AnyMentionSuggestion } from '../services/tagging.ts';

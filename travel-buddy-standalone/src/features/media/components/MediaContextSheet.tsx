@@ -16,7 +16,7 @@
  * implying the item belongs to nothing else.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronRight, X } from 'lucide-react-native';
 import { color, radius, space } from '../../../theme/tokens.ts';

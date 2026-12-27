@@ -13,7 +13,7 @@
  * for it explicitly.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts'; import { KeyboardSafeView } from '../../../components/ui/KeyboardSafeView.tsx';
 import type { SendableKind } from '../kinds/kindsApi.ts';

@@ -21,11 +21,11 @@ import {
   View,
   Text,
   Pressable,
-  Modal,
   FlatList,
   ActivityIndicator,
   StyleSheet,
 } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
 import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts'; import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import { X, MapPin, Check, ListPlus, AlertCircle, Plus } from 'lucide-react-native';
 import { listMyTrips, type TripRow } from '../../services/trips.ts';

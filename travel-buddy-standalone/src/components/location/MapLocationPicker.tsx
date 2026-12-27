@@ -15,8 +15,8 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
-  Modal,
 } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeSyntheticEvent } from 'react-native';
 import type { ViewStateChangeEvent } from '@maplibre/maplibre-react-native';
@@ -114,7 +114,7 @@ export function MapLocationPicker({
   const initialZoom = hasInitial ? 13 : DEFAULT_ZOOM;
 
   return (
-    <Modal visible={visible} animationType="slide" statusBarTranslucent>
+    <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={onCancel}>
       <SafeAreaView style={s.root} edges={['top', 'bottom']}>
         {/* ── Header ─────────────────────────────────────────────────────── */}
         <View style={s.header}>

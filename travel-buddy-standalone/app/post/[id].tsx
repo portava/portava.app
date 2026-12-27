@@ -3,10 +3,10 @@ import { ImageUnderstandingSheet } from '../../src/components/media/ImageUnderst
 import { RecordingStampBadge } from '../../src/features/capture-stamps/RecordingStamp.tsx';
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import {
-  View, Text, ScrollView, Pressable, Modal, Platform, StyleSheet, Alert,
+  View, Text, ScrollView, Pressable, Platform, StyleSheet, Alert,
   ActivityIndicator, useWindowDimensions,
   Keyboard,
-} from 'react-native';
+} from 'react-native'; import { Modal } from '../../src/components/ui/Modal.tsx';
 import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { PostEngagementBar } from '../../src/components/PostEngagementBar.tsx';
 import { SaveButton } from '../../src/components/SaveButton.tsx';

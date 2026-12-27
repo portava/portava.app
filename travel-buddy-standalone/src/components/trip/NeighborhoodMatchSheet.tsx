@@ -10,14 +10,14 @@ import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   ActivityIndicator,
   TextInput,
   Platform,
-} from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
+} from 'react-native';
+import { Modal } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx'; import { FormScrollView } from '../ui/FormScrollView.tsx';
 import { showAlert } from '../../lib/showAlert.ts';
 import { notDone } from '../../lib/notDone.ts';
 import Slider from '@react-native-community/slider';

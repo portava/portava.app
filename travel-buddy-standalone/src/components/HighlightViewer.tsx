@@ -22,9 +22,9 @@ import { POST_REFERENCE_MEDIA_TYPE } from '../services/postDestinations.ts';
  */
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet,
+  View, Text, Pressable, StyleSheet,
   Alert, Dimensions, ActivityIndicator, TextInput, Platform,
-} from 'react-native';
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { notDone } from '../lib/notDone.ts';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Video, ResizeMode, type AVPlaybackStatus } from 'expo-av';

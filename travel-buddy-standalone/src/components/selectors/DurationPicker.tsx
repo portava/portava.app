@@ -17,8 +17,8 @@
  */
 import React, { useState, useEffect } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet, ScrollView,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, ScrollView,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';

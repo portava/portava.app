@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet, Platform,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, Platform,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { Calendar, X } from 'lucide-react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { formatISODay, toISODate } from '../lib/dateTime/formatters.ts'; import { useKeyboardAway } from '../hooks/useKeyboardAway.ts';

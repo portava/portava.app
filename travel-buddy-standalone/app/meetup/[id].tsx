@@ -8,8 +8,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, Pressable, ActivityIndicator,
   StyleSheet, TextInput, Platform,
-  AppState, type AppStateStatus, Modal, Linking, Animated, Switch,
-} from 'react-native'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
+  AppState, type AppStateStatus, Linking, Animated, Switch,
+} from 'react-native'; import { Modal } from '../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../src/components/ui/FormScrollView.tsx';
 import { Avatar } from '../../src/components/ui/Avatar';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

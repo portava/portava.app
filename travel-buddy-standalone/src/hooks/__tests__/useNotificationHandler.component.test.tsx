@@ -4,7 +4,7 @@ import { useNotificationHandler } from '../useNotificationHandler.ts';
 import { AppState } from 'react-native';
 import { getLastNotificationResponseAsync, addNotificationResponseReceivedListener, shownAlertData } from '../../lib/safeNotifications.ts';
 import { ensureReturnAlertChannel, serverReminderArrived } from '../../components/layover/layoverReturnAlerts.ts';
-import type { NotificationResponse } from 'expo-notifications';
+import type { NotificationResponse } from 'expo-notifications'; import { COVER_GONE_MS, coverOpened } from '../../lib/covers.ts';
 
 const mockSession = { userId: 'owner', sessionRevision: 1, loading: false };
 jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: { push: jest.fn() } }));
@@ -216,4 +216,18 @@ describe('the gate unmounts the hook while an account signs in', () => {
     await sessionAs('other', screen);
     expect(jest.mocked(router.push).mock.calls).toEqual([['/trip/a-private'], ['/trip/b-own']]);
   });
+});
+
+it('a tapped notification closes the sheet that lies over the page, and its page opens once the sheet has left', async () => {
+  jest.useFakeTimers();
+  try {
+    const back = jest.fn(() => leave());
+    const leave = coverOpened(back);
+    await renderHook(useNotificationHandler);
+    await act(async () => { deliver(tap({ actionUrl: '/trip/trip1' })); });
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(router.push).not.toHaveBeenCalled();
+    await act(async () => { await jest.advanceTimersByTimeAsync(COVER_GONE_MS); });
+    expect(jest.mocked(router.push).mock.calls).toEqual([['/trip/trip1']]);
+  } finally { jest.useRealTimers(); }
 });

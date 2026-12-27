@@ -1,8 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import {
-  View, Text, Pressable, Modal, TextInput, ActivityIndicator,
+  View, Text, Pressable, TextInput, ActivityIndicator,
   Alert, StyleSheet, useWindowDimensions,
-} from 'react-native';
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { router } from 'expo-router';
 import { MapPin, Pin, MoreHorizontal, Plus, Clock, AlertCircle, Layers, ChevronDown, Lock, Ban, EyeOff, CloudOff, Image as ImageIcon } from 'lucide-react-native';
 

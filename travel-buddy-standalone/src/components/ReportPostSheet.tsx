@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet,
-  Modal, Alert, ActivityIndicator, TextInput,
-} from 'react-native'; import { FormScrollView } from './ui/FormScrollView.tsx';
+  Alert, ActivityIndicator, TextInput,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { X } from 'lucide-react-native';
 import { reportContent, type ReasonCode } from '../services/reports.ts';
 import { color, space, radius, type as t } from '../theme/tokens.ts';

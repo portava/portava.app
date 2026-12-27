@@ -6,8 +6,8 @@
  */
 import React from 'react';
 import {
-  Modal, View, Text, Pressable, ScrollView, StyleSheet,
-} from 'react-native';
+  View, Text, Pressable, ScrollView, StyleSheet,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { X, Check } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import type { VisualStyle } from '../../hooks/useVisualGeneration.ts';

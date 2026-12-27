@@ -4,8 +4,8 @@
  */
 import React from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { MapPin, Navigation, X } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { useLocationContext } from '../context/LocationContext.tsx';

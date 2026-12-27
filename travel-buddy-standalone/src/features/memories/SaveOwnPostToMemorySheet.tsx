@@ -19,7 +19,7 @@
  *   - saved → where it went.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'; import { Modal } from '../../components/ui/Modal.tsx';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { createMemory, getUserMemories, type Memory } from '../../services/memories.ts';
 import {

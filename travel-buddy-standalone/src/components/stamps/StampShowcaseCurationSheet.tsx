@@ -7,9 +7,9 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, Modal, Pressable, StyleSheet, Animated, PanResponder,
+  View, Text, Pressable, StyleSheet, Animated, PanResponder,
   ScrollView, ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { GripVertical, Check } from 'lucide-react-native';
 import type { PassportStampNew } from '../../services/passportStamps.ts';
 import { saveShowcase, MAX_SHOWCASE } from '../../services/stampShowcase.ts';

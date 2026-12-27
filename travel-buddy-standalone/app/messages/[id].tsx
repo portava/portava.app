@@ -14,12 +14,12 @@ import {
   StyleSheet,
   ActivityIndicator,
   Alert,
-  Modal,
   Animated,
   Share,
   Switch,
   TextInput,
 } from 'react-native';
+import { Modal } from '../../src/components/ui/Modal.tsx';
 import { closeThenNavigate, closeThenRun } from '../../src/lib/deferredNavigate.ts';
 import { Avatar } from '../../src/components/ui/Avatar';
 import { localDateKey, localTodayKey } from '../../src/utils/localDate';

@@ -15,11 +15,11 @@ import {
   Text,
   Pressable,
   ActivityIndicator,
-  Modal,
   FlatList,
   StyleSheet,
   Linking,
 } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
 import { notDone } from '../../lib/notDone.ts';
 import { closeThenNavigate } from '../../lib/deferredNavigate.ts';
 import { ShieldCheck, ChevronRight, Globe, Clock } from 'lucide-react-native';

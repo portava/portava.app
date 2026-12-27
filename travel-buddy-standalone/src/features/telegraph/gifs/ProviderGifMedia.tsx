@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {Modal,Pressable,Text,View,StyleSheet,type StyleProp,type ViewStyle,type TextStyle} from 'react-native'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
+import {Pressable,Text,View,StyleSheet,type StyleProp,type ViewStyle,type TextStyle} from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx'; import { ClockRoom } from '../../../components/ui/ClockRoom.tsx';
 import {Image} from 'expo-image';
 import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {useMediaSurfaceActivity} from '../../../hooks/useMediaSurfaceActivity.ts';

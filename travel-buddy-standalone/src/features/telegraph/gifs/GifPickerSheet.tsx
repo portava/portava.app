@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {Modal,Pressable,ScrollView,Text,TextInput,View} from 'react-native';
+import {Pressable,ScrollView,Text,TextInput,View} from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 import {Image} from 'expo-image';
 import {usePrivateSurfaceKey} from '../../../hooks/usePrivateSurfaceKey.ts';
 import {useMediaSurfaceActivity} from '../../../hooks/useMediaSurfaceActivity.ts';

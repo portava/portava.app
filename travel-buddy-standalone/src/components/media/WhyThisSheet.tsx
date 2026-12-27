@@ -11,12 +11,12 @@ import React from 'react';
 import {
   View,
   Text,
-  Modal,
   Pressable,
   StyleSheet,
   ScrollView,
   Platform,
 } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Compass } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';

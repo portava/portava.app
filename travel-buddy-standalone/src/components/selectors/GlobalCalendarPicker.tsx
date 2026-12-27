@@ -20,9 +20,9 @@
  */
 import React, { useState, useEffect } from 'react'; import { useKeyboardAway } from '../../hooks/useKeyboardAway.ts';
 import {
-  View, Text, Pressable, Modal, StyleSheet,
+  View, Text, Pressable, StyleSheet,
   Platform,
-} from 'react-native';
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';

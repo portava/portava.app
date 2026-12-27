@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useState } from 'react';
 import { enterPostPlaybackLayer, PostPlaybackLayer } from '../hooks/usePostPlaybackLayer.ts';
-import { Modal, View } from 'react-native';
+import { View } from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import type { ReferenceMedia } from '../services/postDestinations.ts';
 import { useMediaSurfaceActivity } from '../hooks/useMediaSurfaceActivity.ts';
 import { useSession } from '../context/SessionContext.tsx';

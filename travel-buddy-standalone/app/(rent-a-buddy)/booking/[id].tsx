@@ -1,9 +1,9 @@
 import {ProductTerms} from '../../../src/components/rentabuddy/ProductTerms'
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, Alert, Modal,
+  View, Text, Pressable, StyleSheet, Alert,
   TextInput,
-} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+} from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useReadAfterLeaving } from '../../../src/hooks/useRefreshOnReturn.ts';
 import {
@@ -208,7 +208,7 @@ function SafetyPanel({ open, onToggle, onReport }: { open: boolean; onToggle: ()
 function AddTimeModal({ visible, onClose, onAdd }: { visible: boolean; onClose: () => void; onAdd: (h: number) => void }) {
   const [hours, setHours] = useState(1);
   return (
-    <Modal visible={visible} transparent animationType="slide">
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardSafeScrollView>
       <View style={modal.overlay}>
         <View style={modal.sheet}>
@@ -265,7 +265,7 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
   const dateLabel = date ? (() => { const d = fromISODate(date); return d ? formatDisplayDate(d) : date; })() : null;
   const timeLabel = time ? (() => { const d = fromHHmm(time); return d ? formatDisplayTime(d) : time; })() : null;
   return (
-    <Modal visible={visible} transparent animationType="slide">
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardSafeScrollView>
       <View style={modal.overlay}>
         <View style={modal.sheet}>
@@ -328,7 +328,7 @@ function RebookModal({ visible, onClose, onRebook, disabledDates }: { visible: b
 function CancelModal({ visible, payer, terms, onClose, onConfirm }: { terms?: BuddyBooking['cancelTerms']; visible: boolean; payer: boolean; onClose: () => void; onConfirm: (reason: string) => void }) {
   const [reason, setReason] = useState('');
   return (
-    <Modal visible={visible} transparent animationType="slide">
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardSafeScrollView>
       <View style={modal.overlay}>
         <View style={modal.sheet}>
@@ -378,7 +378,7 @@ function DisputeModal({ visible, party, submitting, onClose, onConfirm }: {
 }) {
   const [reason, setReason] = useState<DisputeReason | null>(null);
   return (
-    <Modal visible={visible} transparent animationType="slide">
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={() => { if (!submitting) onClose(); }}>
       <KeyboardSafeScrollView>
       <View style={modal.overlay}>
         <View style={modal.sheet}>

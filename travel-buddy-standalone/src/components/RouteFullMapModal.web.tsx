@@ -5,7 +5,7 @@
  * when bundling for web.
  */
 import React from 'react';
-import { View, Text, Modal, Pressable, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, Pressable, StyleSheet, ScrollView } from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { MapPin, X } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import type { RouteStop, RouteLeg } from '../services/routePlan.ts';

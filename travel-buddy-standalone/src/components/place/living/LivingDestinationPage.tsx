@@ -23,7 +23,6 @@ import {
   Dimensions,
   FlatList,
   Linking,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -32,6 +31,7 @@ import {
   View,
   ActivityIndicator,
 } from 'react-native';
+import { Modal } from '../../ui/Modal.tsx';
 import { LinearGradient } from 'expo-linear-gradient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {

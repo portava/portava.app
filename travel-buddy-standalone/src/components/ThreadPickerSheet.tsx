@@ -6,7 +6,7 @@
  * post ShareSheet uses) and answers the chosen thread's id.
  */
 import React, { useEffect, useLayoutEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { X } from 'lucide-react-native';
 import { getMyThreads, type ThreadSummary } from '../services/messaging.ts';
 import { color, radius, space, type as t } from '../theme/tokens.ts'; import { ChatsNotLoaded } from './ChatsNotLoaded.tsx';

@@ -15,7 +15,7 @@
  * current text.
  */
 import React, { useEffect, useState } from 'react';
-import { Modal, Pressable, Text, TextInput, View, ActivityIndicator } from 'react-native';
+import { Pressable, Text, TextInput, View, ActivityIndicator } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
 import { useMessageActionSheet } from './sheetStyles.ts'; import { KeyboardSafeScrollView } from '../../../components/ui/KeyboardSafeView.tsx'; import { errorCopy } from '../../../lib/errorCopy.ts';
 

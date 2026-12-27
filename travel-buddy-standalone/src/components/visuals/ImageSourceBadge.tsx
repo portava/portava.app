@@ -17,7 +17,7 @@
  *   />
  */
 import React, { useState } from 'react';
-import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { Info, CheckCircle, Camera, User, Sparkles, TriangleAlert, X } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { IMAGE_LABEL_STRINGS, shortLabelText, type PlaceImageSourceLabel } from '../../lib/imageLabelUtils.ts';

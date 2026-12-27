@@ -12,8 +12,8 @@
  */
 import React, { type RefObject } from 'react';
 import {
-  View, Text, Pressable, Modal, ScrollView, StyleSheet, Alert,
-} from 'react-native';
+  View, Text, Pressable, ScrollView, StyleSheet, Alert,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import {
   PenLine, Camera, Image, FileText, Columns, Star, Eye,
   Stamp, MapPin, Home, Globe, Heart, Calendar,

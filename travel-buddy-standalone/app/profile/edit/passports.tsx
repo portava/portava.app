@@ -9,14 +9,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   FlatList,
-  Modal,
   Pressable,
   StyleSheet,
   Switch,
   Text,
   TextInput,
   View,
-} from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+} from 'react-native';
+import { Modal } from '../../../src/components/ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { notDone } from '../../../src/lib/notDone';
 import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { useFocusEffect } from 'expo-router';

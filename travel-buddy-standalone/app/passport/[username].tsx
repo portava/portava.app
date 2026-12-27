@@ -5,8 +5,8 @@
  */
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Alert, Modal, Platform,
-} from 'react-native';
+  View, Text, ScrollView, Pressable, ActivityIndicator, StyleSheet, Alert, Platform,
+} from 'react-native'; import { Modal } from '../../src/components/ui/Modal.tsx';
 import { Redirect, useLocalSearchParams, router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, MoreVertical } from 'lucide-react-native';

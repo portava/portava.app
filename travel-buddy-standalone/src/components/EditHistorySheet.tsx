@@ -8,12 +8,12 @@ import React, { useEffect, useState, useCallback } from 'react';
 import {
   View,
   Text,
-  Modal,
   Pressable,
   FlatList,
   StyleSheet,
   ActivityIndicator,
 } from 'react-native';
+import { Modal } from './ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Clock } from 'lucide-react-native';
 import { color, space, radius, shadow } from '../theme/tokens.ts';

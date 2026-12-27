@@ -12,9 +12,9 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  View, Text, Pressable, TextInput, Modal, ScrollView,
+  View, Text, Pressable, TextInput, ScrollView,
   ActivityIndicator, StyleSheet, KeyboardAvoidingView, Platform,
-} from 'react-native';
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { DollarSign, Sliders, X, ChevronDown, ChevronUp } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts'; import { typedNumber } from '../../lib/typedNumber.ts';
 import {

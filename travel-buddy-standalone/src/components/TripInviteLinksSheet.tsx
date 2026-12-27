@@ -11,8 +11,8 @@
 import React, { useEffect, useState, useCallback } from 'react'; import { showAlert } from '../lib/showAlert.ts'; import { knownIdentityText } from '../lib/identityLine.ts';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator,
-  Image, Modal, Alert, ScrollView,
-} from 'react-native'; import { ClockRoom } from './ui/ClockRoom.tsx';
+  Image, Alert, ScrollView,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { Avatar as SharedAvatar } from './ui/Avatar.tsx';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { X, Link2, Trash2, Users } from 'lucide-react-native';

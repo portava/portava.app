@@ -8,8 +8,8 @@ import { useHideRows } from './compass/useHideRows.ts';
 import type { HideableCard } from '../services/hiddenChoices.ts';
 import React, { useState } from 'react';
 import {
-  View, Text, Pressable, Modal, StyleSheet,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { BellOff, MoreHorizontal, ThumbsUp, ThumbsDown, X, EyeOff } from 'lucide-react-native';
 import { StampIcon } from './stamps/StampIcon.tsx';
 import { color, space, radius, type as t } from '../theme/tokens.ts';

@@ -10,8 +10,8 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, Modal, Pressable, StyleSheet, Animated, PanResponder, ActivityIndicator, Alert,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, Animated, PanResponder, ActivityIndicator, Alert,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { useSession } from '../../context/SessionContext.tsx';
 import { PassportSectionControls } from './PassportSectionControls.tsx';
 import { RotateCcw } from 'lucide-react-native';

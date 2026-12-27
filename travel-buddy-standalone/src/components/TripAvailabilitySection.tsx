@@ -16,8 +16,8 @@
 import React, { useCallback, useState } from 'react'; import { showAlert } from '../lib/showAlert.ts';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator,
-  Modal, Platform,
-} from 'react-native';
+  Platform,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { router } from 'expo-router';
 import { usePrivateSurfaceKey, usePrivateFocusEffect } from '../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';

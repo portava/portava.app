@@ -20,9 +20,9 @@ import { isPostcardDraft, postcardDraftNonempty, type PostcardDraft } from '../s
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, Modal, Pressable, StyleSheet,
+  View, Text, Pressable, StyleSheet,
   ActivityIndicator, Alert, Image, ScrollView, PanResponder,
-} from 'react-native'; import { ClockRoom } from './ui/ClockRoom.tsx';
+} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { MentionInput, type MentionInputHandle } from './MentionInput.tsx';
 import { MentionSuggestionList } from './MentionSuggestionList.tsx';
 import { WritingAssistControl } from '../platform/input-assistance/compass/WritingAssistControl.tsx';

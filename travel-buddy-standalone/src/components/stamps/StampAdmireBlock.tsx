@@ -13,7 +13,7 @@
  */
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import {
-  View, Text, Pressable, Modal, Animated, StyleSheet, ActivityIndicator,
+  View, Text, Pressable, Animated, StyleSheet, ActivityIndicator,
 } from 'react-native';
 import { notDone } from '../../lib/notDone.ts';
 import { useReducedMotion } from 'react-native-reanimated';

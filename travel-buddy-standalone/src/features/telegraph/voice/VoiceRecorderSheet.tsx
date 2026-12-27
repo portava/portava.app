@@ -33,7 +33,7 @@
  * the refusal to send a fumble — is ordinary code and is tested.
  */
 import React from 'react';
-import { View, Text, Pressable, StyleSheet, Modal, ActivityIndicator, AppState, Platform } from 'react-native';
+import { View, Text, Pressable, StyleSheet, ActivityIndicator, AppState, Platform } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 import { Mic, Square, Trash2, Send } from 'lucide-react-native'; import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';

@@ -15,8 +15,8 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator,
-  Image, Modal, TextInput, ScrollView,
-} from 'react-native';
+  Image, TextInput, ScrollView,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { Avatar as SharedAvatar } from './ui/Avatar.tsx';
 import { UserPlus, X, Search, Check, Users } from 'lucide-react-native';
 import {

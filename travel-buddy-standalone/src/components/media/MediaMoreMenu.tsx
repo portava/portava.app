@@ -19,13 +19,13 @@ import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
-  Modal,
   Pressable,
   StyleSheet,
   Alert,
   Platform,
   ScrollView,
 } from 'react-native';
+import { Modal } from '../ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {

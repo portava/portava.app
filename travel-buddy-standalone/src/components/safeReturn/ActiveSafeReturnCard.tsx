@@ -7,8 +7,8 @@
  */
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  View, Text, Pressable, Modal, ScrollView, StyleSheet, Alert, ActivityIndicator,
-} from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx';
+  View, Text, Pressable, ScrollView, StyleSheet, Alert, ActivityIndicator,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import { closeThenNavigate, closeThenRun } from '../../lib/deferredNavigate.ts'; import { showAlert } from '../../lib/showAlert.ts';
 import { router as appRouter, useRouter } from 'expo-router';
 // NOTE — deliberate exception to the app-wide Portava share icon.

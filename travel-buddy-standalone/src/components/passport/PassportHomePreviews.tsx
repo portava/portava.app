@@ -18,7 +18,7 @@
  * page. Media uses CachedImage (never a bare <Image source={{uri}}>).
  */
 import React from 'react';
-import { View, Text, Pressable, ScrollView, ActivityIndicator, Modal, StyleSheet } from 'react-native';
+import { View, Text, Pressable, ScrollView, ActivityIndicator, StyleSheet } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { router } from 'expo-router';
 import {
   Award,

@@ -5,9 +5,9 @@
  */
 import React, { useState, useEffect, useCallback } from 'react'; import { showAlert } from '../../lib/showAlert.ts';
 import {
-  View, Text, Pressable, Modal, ScrollView, Switch,
+  View, Text, Pressable, ScrollView, Switch,
   Alert, StyleSheet, TextInput,
-} from 'react-native';
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { X, MapPin, Clock, Users, Eye, Shield } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, dot} from '../../theme/tokens.ts';
 import { GpsLocationCapture } from '../location/GpsLocationCapture.tsx';

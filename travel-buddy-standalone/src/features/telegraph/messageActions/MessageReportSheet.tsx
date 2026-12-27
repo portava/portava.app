@@ -20,7 +20,7 @@
  * report can be sent again without starting over.
  */
 import React, { useEffect, useState } from 'react';
-import { Modal, Pressable, Text, TextInput, View, ActivityIndicator, ScrollView } from 'react-native';
+import { Pressable, Text, TextInput, View, ActivityIndicator, ScrollView } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
 import {
   reportMessage,

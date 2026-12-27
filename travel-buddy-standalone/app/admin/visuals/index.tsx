@@ -10,7 +10,6 @@ import {
   Alert,
   FlatList,
   Image,
-  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -19,6 +18,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Modal } from '../../../src/components/ui/Modal.tsx';
 import { SavingSwitch } from '../../../src/components/ui/SavingSwitch.tsx';
 import { CachedImage } from '../../../src/components/CachedImage';
 import { useFocusEffect } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';

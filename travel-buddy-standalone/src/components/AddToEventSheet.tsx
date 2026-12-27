@@ -12,11 +12,11 @@ import {
   View,
   Text,
   Pressable,
-  Modal,
   ScrollView,
   ActivityIndicator,
   StyleSheet,
 } from 'react-native';
+import { Modal } from './ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X, Calendar, Plus, MapPin, Check } from 'lucide-react-native';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';

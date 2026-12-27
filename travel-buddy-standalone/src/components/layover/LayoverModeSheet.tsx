@@ -8,9 +8,9 @@
 import { zoneWords } from '../../lib/meetupTime.ts';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View, Text, Modal, ScrollView, Pressable, Switch,
+  View, Text, ScrollView, Pressable, Switch,
   TextInput, StyleSheet, ActivityIndicator, Platform,
-} from 'react-native'; import { ClockRoom } from '../ui/ClockRoom.tsx';
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx'; import { ClockRoom } from '../ui/ClockRoom.tsx';
 import { useRouter } from 'expo-router';
 import {
   X, Plane, Clock, MapPin, AlertCircle, CalendarDays, Moon, BadgeCheck,

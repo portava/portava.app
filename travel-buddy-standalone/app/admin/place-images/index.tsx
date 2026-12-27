@@ -11,7 +11,6 @@ import {
   Alert,
   FlatList,
   Image,
-  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -19,7 +18,8 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
+} from 'react-native';
+import { Modal } from '../../../src/components/ui/Modal.tsx'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
 import { CachedImage } from '../../../src/components/CachedImage';
 import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

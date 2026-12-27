@@ -21,10 +21,10 @@ import {
   StyleSheet,
   ScrollView,
   ActivityIndicator,
-  Modal,
   Dimensions,
   Platform,
 } from 'react-native';
+import { Modal } from './ui/Modal.tsx';
 import type { StyleProp, ViewStyle } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { X, RotateCcw, PlayCircle, Check } from 'lucide-react-native';

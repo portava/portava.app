@@ -10,7 +10,7 @@
  * server did not confirm is reported and the list is not changed locally.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, Alert, RefreshControl, Modal, TextInput, StyleSheet } from 'react-native';
+import { View, Text, FlatList, Pressable, Alert, RefreshControl, TextInput, StyleSheet } from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';

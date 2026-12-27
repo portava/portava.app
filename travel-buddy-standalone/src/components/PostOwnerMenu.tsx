@@ -15,7 +15,6 @@ import React, { useState, useCallback } from 'react';
 import {
   View,
   Text,
-  Modal,
   Pressable,
   StyleSheet,
   Alert,
@@ -23,6 +22,7 @@ import {
   ActionSheetIOS,
   Platform,
 } from 'react-native';
+import { Modal } from './ui/Modal.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   X, Pencil, Clock, Users, EyeOff, Eye,

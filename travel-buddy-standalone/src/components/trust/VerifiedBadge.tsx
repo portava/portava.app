@@ -18,7 +18,7 @@
  * unrecognised one is not made).
  */
 import React, { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { ShieldCheck } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 

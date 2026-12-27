@@ -6,7 +6,7 @@
  * the reject-reason modal in app/admin/stamps/[catalogId].tsx.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 
 export function ReasonPromptModal({

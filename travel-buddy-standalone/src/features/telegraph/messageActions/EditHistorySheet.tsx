@@ -17,7 +17,7 @@
  *   versions  — the current text, then each earlier text, newest first.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { Modal, Pressable, Text, View, ActivityIndicator, ScrollView } from 'react-native';
+import { Pressable, Text, View, ActivityIndicator, ScrollView } from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 // census T123: colours come from the scheme's palette (useMessageActionSheet), not the static tokens.
 import { getMessageEditHistory, type MessageEditHistory } from '../../../services/messaging.ts';
 import { useMessageActionSheet } from './sheetStyles.ts';

@@ -21,11 +21,11 @@ import {
   View,
   Text,
   Pressable,
-  Modal,
   StyleSheet,
   ActivityIndicator,
   Platform,
 } from 'react-native';
+import { Modal } from './Modal.tsx';
 import { Video, ResizeMode, type AVPlaybackStatus } from 'expo-av';
 import { RefreshCw, CheckCircle } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';

@@ -10,7 +10,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   FlatList,
-  Modal,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -18,6 +17,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { Modal } from '../../src/components/ui/Modal.tsx';
 import { SavingSwitch } from '../../src/components/ui/SavingSwitch.tsx';
 import { router } from 'expo-router'; import { AppHeader } from '../../src/components/ui/AppHeader.tsx';
 import { ArrowLeft, ChevronRight, Clock, Search, X } from 'lucide-react-native';

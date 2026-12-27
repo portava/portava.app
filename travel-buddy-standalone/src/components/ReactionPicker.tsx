@@ -9,10 +9,10 @@ import React, { useCallback } from 'react';
 import {
   View,
   Text,
-  Modal,
   Pressable,
   StyleSheet,
 } from 'react-native';
+import { Modal } from './ui/Modal.tsx';
 import { color, space, radius, shadow, avatar } from '../theme/tokens.ts';
 import { useBottomInset } from '../hooks/useBottomInset.ts';
 

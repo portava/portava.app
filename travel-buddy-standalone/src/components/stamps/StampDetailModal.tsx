@@ -5,8 +5,8 @@
  */
 import React, { useState, useCallback } from 'react';
 import {
-  Modal, View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator,
-} from 'react-native'; import { SavingSwitch } from '../ui/SavingSwitch.tsx';
+  View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx'; import { SavingSwitch } from '../ui/SavingSwitch.tsx';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { X, Link, Route, Globe } from 'lucide-react-native';

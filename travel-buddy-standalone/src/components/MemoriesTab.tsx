@@ -4,8 +4,8 @@ import { FullscreenPhoto } from './ui/FullscreenPhoto.tsx';
 import React, { useState, useCallback } from 'react'; import { useNewMemoryVisibility } from '../hooks/useNewMemoryVisibility.ts';
 import {
   View, Text, StyleSheet, Pressable, Image, ScrollView,
-  ActivityIndicator, Modal, TextInput, Alert,
-} from 'react-native'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from './ui/ClockRoom.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
+  ActivityIndicator, TextInput, Alert,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { ClockRoom } from './ui/ClockRoom.tsx'; import { FormScrollView } from './ui/FormScrollView.tsx';
 import { CachedImage } from './CachedImage.tsx';
 import * as ImagePicker from 'expo-image-picker';
 import { KeyboardSafeView } from './ui/KeyboardSafeView.tsx';

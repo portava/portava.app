@@ -13,7 +13,7 @@
  * this exists so web has an equivalent that looks like the rest of Portava.
  */
 import React from 'react';
-import { View, Text, Pressable, Modal, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native'; import { Modal } from './Modal.tsx';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 
 export interface ConfirmSheetProps {

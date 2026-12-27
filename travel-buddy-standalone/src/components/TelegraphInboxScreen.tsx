@@ -2,8 +2,8 @@ import { InboxFollowingHighlights } from '../features/telegraph/inbox/InboxFollo
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, FlatList, Image, Pressable, StyleSheet,
-  ScrollView, TextInput, ActivityIndicator, Alert, Modal,
-} from 'react-native'; import { ClockRoom } from './ui/ClockRoom.tsx';
+  ScrollView, TextInput, ActivityIndicator, Alert,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { Avatar } from './ui/Avatar.tsx';
 import { router, useFocusEffect } from 'expo-router';
 import { Zap, Users, Globe, BellOff, Search, MessageCirclePlus, Compass, Bot, ShieldOff, Flag, UserCheck, UserMinus } from 'lucide-react-native';

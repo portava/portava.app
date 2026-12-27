@@ -4,8 +4,8 @@
  */
 import React from 'react';
 import {
-  View, Text, Pressable, StyleSheet, Modal,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { StampsTab } from '../StampsTab.tsx';

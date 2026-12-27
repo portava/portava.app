@@ -11,8 +11,8 @@
  */
 import React, { useState } from 'react';
 import {
-  View, Text, ScrollView, Pressable, Modal, StyleSheet, Platform,
-} from 'react-native';
+  View, Text, ScrollView, Pressable, StyleSheet, Platform,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { localTodayKey } from '../utils/localDate.ts';

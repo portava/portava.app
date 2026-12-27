@@ -12,8 +12,8 @@
  */
 import React from 'react';
 import {
-  View, Text, Pressable, Modal, ScrollView, StyleSheet,
-} from 'react-native'; import { ClockRoom } from './ui/ClockRoom.tsx';
+  View, Text, Pressable, ScrollView, StyleSheet,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Users, Eye, EyeOff, ToggleLeft } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../theme/tokens.ts';

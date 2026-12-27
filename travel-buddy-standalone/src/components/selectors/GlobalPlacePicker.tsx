@@ -34,9 +34,9 @@
  */
 import React, { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import {
-  View, Text, TextInput, Pressable, FlatList, Modal,
+  View, Text, TextInput, Pressable, FlatList,
   StyleSheet, ActivityIndicator,
-} from 'react-native';
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { KeyboardSafeScrollView } from '../ui/KeyboardSafeView.tsx';
 import { X, MapPin, Search, Navigation, Clock, TrendingUp, RefreshCw, ClipboardPaste } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

@@ -9,8 +9,8 @@
 import React, { useCallback, useState } from 'react';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator, Switch,
-  Modal, TextInput,
-} from 'react-native';
+  TextInput,
+} from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx';
 import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { PP } from '../../../src/theme/passportTokens';
 import { space, radius, type as t } from '../../../src/theme/tokens';

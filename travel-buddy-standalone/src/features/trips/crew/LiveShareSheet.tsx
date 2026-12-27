@@ -5,8 +5,8 @@
  */
 import React, { useState } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, Modal, ActivityIndicator, Switch,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, ActivityIndicator, Switch,
+} from 'react-native'; import { Modal } from '../../../components/ui/Modal.tsx';
 import { X, Navigation, Clock } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../theme/tokens.ts';
 import type { CrewMemberCard, ShareDuration, startLiveShare } from './tripCrewLocation.ts';

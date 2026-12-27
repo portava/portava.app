@@ -9,9 +9,9 @@
 import { codeWords } from '../lib/codeWords.ts';
 import React, { useState, useCallback } from 'react';
 import {
-  View, Text, Modal, ScrollView, Pressable, TextInput,
+  View, Text, ScrollView, Pressable, TextInput,
   StyleSheet, ActivityIndicator, AccessibilityInfo, Platform,
-} from 'react-native'; import { ClockRoom } from './ui/ClockRoom.tsx';
+} from 'react-native'; import { Modal } from './ui/Modal.tsx'; import { ClockRoom } from './ui/ClockRoom.tsx';
 import { X, Route, Trash2, MapPin, ChevronRight, Plus } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, icon } from '../theme/tokens.ts';

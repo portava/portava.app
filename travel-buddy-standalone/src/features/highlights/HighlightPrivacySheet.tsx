@@ -49,9 +49,9 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View, Text, Pressable, Modal, ScrollView,
+  View, Text, Pressable, ScrollView,
   StyleSheet, ActivityIndicator, Alert,
-} from 'react-native';
+} from 'react-native'; import { Modal } from '../../components/ui/Modal.tsx';
 import { X, Check, AlertTriangle } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { color, space, radius, type as t, shadow, avatar, icon } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';

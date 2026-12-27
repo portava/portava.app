@@ -19,7 +19,7 @@
  * nothing is shown as saved that the server did not confirm.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, FlatList, Pressable, Alert, RefreshControl, Modal, TextInput, Switch, StyleSheet } from 'react-native';
+import { View, Text, FlatList, Pressable, Alert, RefreshControl, TextInput, Switch, StyleSheet } from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx';
 import { Plus, Minus, Info } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
 import { useRequireAdmin } from '../../../src/hooks/useRequireAdmin';

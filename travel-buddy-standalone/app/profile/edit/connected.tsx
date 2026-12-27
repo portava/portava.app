@@ -9,8 +9,8 @@
  */
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  View, Text, Pressable, Modal, FlatList, ActivityIndicator, Alert, StyleSheet,
-} from 'react-native'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
+  View, Text, Pressable, FlatList, ActivityIndicator, Alert, StyleSheet,
+} from 'react-native'; import { Modal } from '../../../src/components/ui/Modal.tsx'; import { ClockRoom } from '../../../src/components/ui/ClockRoom.tsx';
 import { router } from 'expo-router';
 import { useSession } from '../../../src/context/SessionContext';
 import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey.ts';

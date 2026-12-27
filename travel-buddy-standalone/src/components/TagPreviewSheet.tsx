@@ -11,8 +11,8 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  Modal, View, Text, Pressable, StyleSheet, ActivityIndicator, Image, Alert,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, ActivityIndicator, Image, Alert,
+} from 'react-native'; import { Modal } from './ui/Modal.tsx';
 import { notDone } from '../lib/notDone.ts';
 import { Avatar } from './ui/Avatar.tsx';
 import {

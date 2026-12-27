@@ -20,7 +20,7 @@
  */
 import { codeWords } from '../../lib/codeWords.ts';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, View, Text, Pressable, Modal, StyleSheet, Image, Linking } from 'react-native';
+import { AccessibilityInfo, View, Text, Pressable, StyleSheet, Image, Linking } from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { directionsUrl } from '../../lib/maps.ts';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../../services/discoveryViewerScope.ts';
 import { useRouter, useFocusEffect } from 'expo-router';

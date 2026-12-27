@@ -18,7 +18,6 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
-  Modal,
   Pressable,
   FlatList,
   StyleSheet,
@@ -30,6 +29,7 @@ import {
   TextInput,
   useWindowDimensions,
 } from 'react-native';
+import { Modal } from './ui/Modal.tsx';
 import { notDone } from '../lib/notDone.ts';
 import Animated, {
   useSharedValue,

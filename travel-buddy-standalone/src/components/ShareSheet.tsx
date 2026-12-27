@@ -15,11 +15,11 @@
  * The parent (PostEngagementBar) calls recordShare(postId, target) via
  * onShareSuccess so the correct target is always persisted.
  */
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'; import { showAlert } from '../lib/showAlert.ts';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { showAlert } from '../lib/showAlert.ts';
 import {
   View,
   Text,
-  Modal,
   Pressable,
   Share,
   StyleSheet,

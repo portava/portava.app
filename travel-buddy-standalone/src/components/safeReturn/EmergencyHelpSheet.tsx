@@ -24,8 +24,8 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  View, Text, Modal, Pressable, StyleSheet, Linking, ScrollView, ActivityIndicator,
-} from 'react-native';
+  View, Text, Pressable, StyleSheet, Linking, ScrollView, ActivityIndicator,
+} from 'react-native'; import { Modal } from '../ui/Modal.tsx';
 import { X, Phone, MessageCircle, MapPin, Map as MapIcon, Users, Shield } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { getCountryEssentials, getTripEssentials, type CountryEssentials } from '../../services/countryEssentials.ts';
