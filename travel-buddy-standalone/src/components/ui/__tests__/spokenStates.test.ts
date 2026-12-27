@@ -106,7 +106,9 @@ const PICTURE_ONLY: Record<string, string> = { PostReferenceCover: 'the small pi
  *
  * Not seen: a spinner handed over in a prop (an icon beside a title), made by a hook, kept in an object or in a `let`
  * without a type, drawn by a package, or that is no ActivityIndicator; a label that is a prop, the answer of a function
- * or a text put together, and turns out empty; and a button of the app that does not hand on the label it is given.
+ * or a text put together, that is kept in an object or in a `let`, and turns out empty; a label that a spread after it
+ * takes away; a button with only a long press or a press that begins; and a button of the app that does not hand on the
+ * label it is given.
  */
 export function namelessSpinners(sources: Map<string, string>, mayWait = PICTURE_ONLY): string[] {
   const app = readApp(sources), found: string[] = [];
@@ -151,6 +153,9 @@ test('a spinner that is written elsewhere is found in the button that draws it',
   assert.equal(drawn('<Pressable onPress={go}>{saving ? spinner : <Text>Save</Text>}</Pressable>', 'const spinner = <ActivityIndicator />;'), 1);
   // The circle card of a chat: a component of its own draws the spinner, and is only handed the press.
   assert.equal(drawn('<Pressable onPress={go}><Card onPress={go} /></Pressable>', '', [['app/card.tsx', 'export const Card = ({ saving }) => <View>{saving ? <ActivityIndicator /> : <Text>View</Text>}</View>;']]), 1);
+  for (const wrap of ['React.memo(Base)', 'memo(Base)', 'forwardRef(Base)']) {
+    assert.equal(drawn('<Pressable onPress={go}><Card /></Pressable>', '', [['app/card.tsx', `const Base = ({ saving }) => saving ? <ActivityIndicator /> : <Text>Save</Text>; export const Card = ${wrap};`]]), 1, wrap);
+  }
   assert.equal(drawn('<Pressable onPress={go} accessibilityLabel="Save">{inner}</Pressable>', inner), 0);
   assert.equal(drawn('<View>{inner}<Pressable onPress={go}><Text>Go</Text></Pressable></View>', inner), 0);
   assert.equal(drawn('<Pressable onPress={go}><Card /></Pressable>', '', [['app/card.tsx', 'export const Card = ({ saving }) => <Pressable onPress={save} accessibilityLabel="Save">{saving ? <ActivityIndicator /> : <Text>Save</Text>}</Pressable>;']]), 0); // the button in it is looked at by itself

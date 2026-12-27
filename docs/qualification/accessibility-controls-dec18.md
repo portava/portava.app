@@ -18,7 +18,7 @@ With `--require-reviewed` it still ends with a failure. Its own records are from
 
 One fault outside these groups was found and repaired in `3648531f1`. Twenty-six buttons drew a spinner and had no label. Nine of them lost their name while busy, because the spinner takes the place of the words. The others kept their words and did not say that they were busy. One more was found later: the circle card in a chat. Since `ff11382b5` it says Checking your circle… in words. The wider guard of `0f33a1d01` named two other buttons, and both were changed: a flag action of the buddy admin whose label could be empty, and the retry of a saved post, which shared a spinner that it never draws.
 
-`spokenStates.test.ts` finds the next one only where it can follow the source. It follows a spinner in a const, in a function that draws it, in a component of the app, and a press handed over in a spread. It takes a label with an empty branch as missing. It does not see a spinner handed over in a prop, made by a hook, kept in an object or drawn by a package, nor a label that a caller or a function leaves empty.
+`spokenStates.test.ts` finds the next one only where it can follow the source. It follows a spinner in a const, in a function that draws it, in a component of the app, and a press handed over in a spread. It takes a label with an empty branch as missing. It does not see a spinner handed over in a prop, made by a hook, kept in an object or drawn by a package, nor a label that a caller or a function leaves empty, that is kept in an object or a `let`, or that a later spread takes away. A button that answers only to a long press is not read either.
 
 ### The 247 minor results
 
@@ -34,7 +34,7 @@ At `58bd4c61f` the checker called 247 controls minor: 245 for a touch area under
 
 The checker still lists 65: the last three rows and three repaired ones whose size it cannot read. The review list gives the file and the reason for each of the 44. In the header of a chat the icons are 28 wide and 2 apart. Their areas overlap, so each has about 30 points across for itself.
 
-`touchRoom.test.ts` fails when a small icon button is added without a reason. It covers 35 of the 44; the size or the shape of the other nine is outside what it reads. It also counts 132 small icon buttons outside the 247 that nobody has judged: 70 on the buddy screens, 12 in the admin and 50 elsewhere. Some of them are also among the 47 above. It does not see plain text that is drawn later over a hitSlop, and that text would take the touch.
+`touchRoom.test.ts` fails when a small icon button is added without a reason. Each reason names the size and the number of the buttons it stands for. In the places that nobody has judged it compares the number only, so there one repair hides one new small button. It covers 35 of the 44; the size or the shape of the other nine is outside what it reads. It also counts 132 small icon buttons outside the 247 that nobody has judged: 70 on the buddy screens, 12 in the admin and 50 elsewhere. Some of them are also among the 47 above. It does not see plain text that is drawn later over a hitSlop, and that text would take the touch.
 
 These are results from reading the source and from mounted tests. They do not establish what a screen reader says on a phone.
 

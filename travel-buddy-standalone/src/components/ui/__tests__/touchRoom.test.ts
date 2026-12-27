@@ -1,7 +1,7 @@
 /**
  * A finger needs 44 by 44 points. A button that is only an icon, or a box of a fixed size, is mostly drawn smaller, and
  * `hitSlop` makes up the rest without changing the look. This reads the sources and adds up what is written: the icon,
- * the padding, a width, a height, a least size and the hitSlop.
+ * the padding, the border, a width, a height, a least size and the hitSlop.
  *
  * A hitSlop also counts outside the parent, on both systems, unless the parent cuts off what stands out of it
  * (`overflow`, a scrolling list). Where it meets another control the later one gets the touch, so it stops short of what
@@ -110,7 +110,7 @@ export function smallTargets(sources: Map<string, string>): Small[] {
           if (inside === null) return null;
           let sum = inside;
           for (const names of pads) { const set = names.find(k => k in s); const p = set ? points(s[set]) : 0; if (p === null) return null; sum += p; }
-          return Math.max(sum, min);
+          return Math.max(sum + 2 * (points(s.borderWidth) ?? 0), min);
         };
         const w = side('width', 'minWidth', ['paddingLeft', 'paddingHorizontal', 'padding'], ['paddingRight', 'paddingHorizontal', 'padding']);
         const h = side('height', 'minHeight', ['paddingTop', 'paddingVertical', 'padding'], ['paddingBottom', 'paddingVertical', 'padding']);
@@ -126,43 +126,43 @@ export function smallTargets(sources: Map<string, string>): Small[] {
   return found;
 }
 
-/** Buttons that stay smaller, with what is in the way. */
+/** Buttons that stay smaller: how wide and high each one is with its hitSlop, and what is in the way. Another button with the same words, or a smaller one, is not excused. */
 const NO_ROOM: Record<string, string> = {
-  'app/(tabs)/events.tsx Clear city filter': 'between the text field and the Search button, 8 from each',
-  'app/(tabs)/events.tsx Clear active city filter': '42 points between the header and the invitations banner',
-  'app/events/create/index.tsx `Dismiss ${s.category} suggestion`': 'in a chip of a row that wraps, 4 from the button beside it',
-  'app/events/create/index.tsx Clear end date and time': '39 points between the time field and the edge of the screen',
-  'app/meetup/[id].tsx `Vote ${v} for ${showMeetupDay(opt.proposedDate)}, ${timeOptionPill(opt)}`': '34 wide and 8 from the next vote',
-  'app/memory/[id].tsx Search your memories': 'touches the owner menu, and is 16 from the report button',
-  'app/memory/[id].tsx Memory options': 'touches the search button',
-  'app/memory/[id].tsx Report this memory': '16 from the search button',
-  'src/components/CommentsSheet.tsx Edit your reply': 'in a column of small buttons, 6 apart',
-  'src/components/CommentsSheet.tsx `Delete ${whose}`': 'in a column of small buttons, 6 apart',
-  'src/components/CommentsSheet.tsx Cancel reply': 'a line of 24 points between the comments and the text field',
-  'src/components/CommentsSheet.tsx Close comments': 'right under the grip of the sheet, which is a button too',
-  "src/components/DailyBriefCard.tsx Refresh today's brief": 'between the title and the arrow, 8 from it, which are buttons too',
-  'src/components/DatePickerField.tsx `Clear ${label}`': '8 from the date, and 12 from the edge of a field that often has another beside it',
-  'src/components/DiscoveryWall.tsx `Share ${gem.name}`': 'in a row of buttons, 4 apart',
-  "src/components/DiscoveryWall.tsx reported ? 'Gem reported' : 'Report gem'": 'in a row of buttons, 4 apart',
-  "src/components/DiscoveryWall.tsx reported ? 'Pick reported' : 'Report pick'": 'in a row of buttons, 8 apart',
-  'src/components/HighlightComposer.tsx Clear location': 'high enough: the row stretches it to its own height, which is not read here',
-  'src/components/LivePulseCard.tsx `Dismiss ${item.title}`': '8 from the hide menu beside it and 8 from the edge of the card',
-  "src/components/MeetupCreationSheet.tsx `Remove ${u.name || u.handle || 'guest'} from invitees`": 'in a chip of a row that wraps',
-  'src/components/PassportHero.tsx Edit profile photo or highlight': 'lies on the ring around the photo, which is a button too',
-  'src/components/PeopleYouMayKnow.tsx `Dismiss ${displayName}`': 'lies on the corner of the person, who is a button too',
-  'src/components/PostcardComposer.tsx `Move stamp, ${c.label}`': '26 wide and 8 from the next corner',
-  "src/components/cards/EventCard.tsx isSaved ? 'Unsave event' : 'Save event'": 'between the hide menu and the RSVP button',
-  'src/components/discovery/SubmitPlaceSheet.tsx STAR_NAMES[star - 1]': '28 wide and 8 from the next star',
-  'src/components/media/AddGemForm.tsx Clear linked place': 'high enough: the row stretches it to its own height, which is not read here',
-  'src/components/passport/PassportTabReorderSheet.tsx `Move ${TAB_LABELS[key]} right`': 'between the left arrow and the grip, 6 from each',
-  'src/components/trip/DestinationListEditor.tsx `Move destination ${visIdx + 1} up`': '2 above the other arrow',
-  'src/components/trip/DestinationListEditor.tsx `Move destination ${visIdx + 1} down`': '2 below the other arrow',
-  'src/components/trip/DestinationListEditor.tsx `Clear dates for stop ${visIdx + 1}`': 'beside the dates, and 8 from the bin',
-  'src/components/trip/DestinationListEditor.tsx `Remove stop ${visIdx + 1}`': '35 points between the fields and the edge that the list cuts off',
-  'src/components/ui/MediaAttachmentTray.tsx Cancel upload': 'three buttons on a picture of 80 points that cuts off what stands out',
-  'src/components/ui/MediaAttachmentTray.tsx Remove attachment': 'three buttons on a picture of 80 points that cuts off what stands out',
-  "src/components/ui/MediaAttachmentTray.tsx item.isCover ? 'Cover photo' : 'Set as cover'": 'three buttons on a picture of 80 points that cuts off what stands out',
-  'src/features/media/components/MediaMapCanvas.tsx gemPinName(g)': 'a pin on the map, with other pins around it',
+  'app/(tabs)/events.tsx Clear city filter': '30x30: between the text field and the Search button, 8 from each',
+  'app/(tabs)/events.tsx Clear active city filter': '28x28: 42 points between the header and the invitations banner',
+  'app/events/create/index.tsx `Dismiss ${s.category} suggestion`': '22x22: in a chip of a row that wraps, 4 from the button beside it',
+  'app/events/create/index.tsx Clear end date and time': '31x31: 39 points between the time field and the edge of the screen',
+  'app/meetup/[id].tsx `Vote ${v} for ${showMeetupDay(opt.proposedDate)}, ${timeOptionPill(opt)}`': '34x34: 34 wide and 8 from the next vote',
+  'app/memory/[id].tsx Search your memories': '36x36: touches the owner menu, and is 16 from the report button',
+  'app/memory/[id].tsx Memory options': '38x38: touches the search button',
+  'app/memory/[id].tsx Report this memory': '36x36: 16 from the search button',
+  'src/components/CommentsSheet.tsx Edit your reply': '32x28: in a column of small buttons, 6 apart',
+  'src/components/CommentsSheet.tsx `Delete ${whose}`': '32x28 33x29: in a column of small buttons, 6 apart',
+  'src/components/CommentsSheet.tsx Cancel reply': '30x30 30x30: a line of 24 points between the comments and the text field',
+  'src/components/CommentsSheet.tsx Close comments': '40x40: right under the grip of the sheet, which is a button too',
+  "src/components/DailyBriefCard.tsx Refresh today's brief": '37x37: between the title and the arrow, 8 from it, which are buttons too',
+  'src/components/DatePickerField.tsx `Clear ${label}`': '30x30: 8 from the date, and 12 from the edge of a field that often has another beside it',
+  'src/components/DiscoveryWall.tsx `Share ${gem.name}`': '42x42: in a row of buttons, 4 apart',
+  "src/components/DiscoveryWall.tsx reported ? 'Gem reported' : 'Report gem'": '42x42: in a row of buttons, 4 apart',
+  "src/components/DiscoveryWall.tsx reported ? 'Pick reported' : 'Report pick'": '42x42: in a row of buttons, 8 apart',
+  'src/components/HighlightComposer.tsx Clear location': '44x29: high enough: the row stretches it to its own height, which is not read here',
+  'src/components/LivePulseCard.tsx `Dismiss ${item.title}`': '32x32: 8 from the hide menu beside it and 8 from the edge of the card',
+  "src/components/MeetupCreationSheet.tsx `Remove ${u.name || u.handle || 'guest'} from invitees`": '28x28: in a chip of a row that wraps',
+  'src/components/PassportHero.tsx Edit profile photo or highlight': '27x27: lies on the ring around the photo, which is a button too',
+  'src/components/PeopleYouMayKnow.tsx `Dismiss ${displayName}`': '36x36: lies on the corner of the person, who is a button too',
+  'src/components/PostcardComposer.tsx `Move stamp, ${c.label}`': '34x34: 26 wide and 8 from the next corner',
+  "src/components/cards/EventCard.tsx isSaved ? 'Unsave event' : 'Save event'": '36x36: between the hide menu and the RSVP button',
+  'src/components/discovery/SubmitPlaceSheet.tsx STAR_NAMES[star - 1]': '40x40: 28 wide and 8 from the next star',
+  'src/components/media/AddGemForm.tsx Clear linked place': '50x30: high enough: the row stretches it to its own height, which is not read here',
+  'src/components/passport/PassportTabReorderSheet.tsx `Move ${TAB_LABELS[key]} right`': '38x52: between the left arrow and the grip, 6 from each',
+  'src/components/trip/DestinationListEditor.tsx `Move destination ${visIdx + 1} up`': '30x30: 2 above the other arrow',
+  'src/components/trip/DestinationListEditor.tsx `Move destination ${visIdx + 1} down`': '30x30: 2 below the other arrow',
+  'src/components/trip/DestinationListEditor.tsx `Clear dates for stop ${visIdx + 1}`': '24x24: beside the dates, and 8 from the bin',
+  'src/components/trip/DestinationListEditor.tsx `Remove stop ${visIdx + 1}`': '31x33: 35 points between the fields and the edge that the list cuts off',
+  'src/components/ui/MediaAttachmentTray.tsx Cancel upload': '36x36: three buttons on a picture of 80 points that cuts off what stands out',
+  'src/components/ui/MediaAttachmentTray.tsx Remove attachment': '36x36: three buttons on a picture of 80 points that cuts off what stands out',
+  "src/components/ui/MediaAttachmentTray.tsx item.isCover ? 'Cover photo' : 'Set as cover'": '36x36: three buttons on a picture of 80 points that cuts off what stands out',
+  'src/features/media/components/MediaMapCanvas.tsx gemPinName(g)': '26x26: a pin on the map, with other pins around it',
 };
 
 /** Small targets that nobody has judged yet, per screen or folder. A new one makes the number wrong; so does a repair, which lowers it. */
@@ -209,7 +209,8 @@ test('no icon button of the app is smaller than 44 points without a reason', () 
     'Make up the rest with hitSlop, as far as the next control lets you. If it does not, say what is in the way in NO_ROOM.');
 });
 
-test('each reason is still needed', () => {
-  const found = new Set(smallTargets(appSources()).map(s => s.key));
-  assert.deepEqual(Object.keys(NO_ROOM).filter(key => !found.has(key)), []);
+test('each reason is still needed, and for the same buttons', () => {
+  const found: Record<string, string[]> = {};
+  for (const s of smallTargets(appSources())) (found[s.key] ??= []).push(`${s.w}x${s.h}`);
+  assert.deepEqual(Object.keys(NO_ROOM).map(key => [key, (found[key] ?? []).join(' ')]), Object.entries(NO_ROOM).map(([key, reason]) => [key, reason.slice(0, reason.indexOf(':'))]));
 });

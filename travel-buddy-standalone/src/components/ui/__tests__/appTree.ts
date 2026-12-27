@@ -81,15 +81,20 @@ export function readApp(sources: Map<string, string>) {
     })(scope);
     return all;
   }
+  /** `React.memo(Card)`, `forwardRef(Card)`: the component that is written under its own name. */
+  function unwrapped(source: Source, node: ts.Node): Made | string | null {
+    const own = ts.isCallExpression(node) && /^(React\.)?(memo|forwardRef)$/.test(node.expression.getText()) ? node.arguments[0] : undefined;
+    return own && ts.isIdentifier(own) ? look(source, own.text, source.tree) ?? { source, node } : { source, node };
+  }
   /** What a name stands for at this place: a definition of the app, or the name a package exports. */
   function look(source: Source, name: string, at: ts.Node): Made | string | null {
-    for (const scope of upwards(at)) { const own = source.made.get(name)?.find(d => d.scope === scope); if (own) return { source, node: own.node }; }
+    for (const scope of upwards(at)) { const own = source.made.get(name)?.find(d => d.scope === scope); if (own) return unwrapped(source, own.node); }
     const i = source.imports.get(name); if (!i) return null;
     return i.from ? exported(i.from, i.name) : i.name === 'default' ? name : i.name;
   }
   function exported(file: string, name: string): Made | string | null {
     const source = load(file), e = source.exports.get(name);
-    if (e && 'kind' in e) return ts.isIdentifier(e) ? look(source, e.text, source.tree) : { source, node: e };
+    if (e && 'kind' in e) return ts.isIdentifier(e) ? look(source, e.text, source.tree) : unwrapped(source, e);
     if (e) return e.from === file ? look(source, e.name, source.tree) : exported(e.from, e.name);
     if (source.made.has(name)) return look(source, name, source.tree);
     for (const from of source.stars) { const hit = exported(from, name); if (hit) return hit; }
