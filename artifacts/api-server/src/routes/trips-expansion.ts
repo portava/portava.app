@@ -1104,9 +1104,9 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
   let { data: existingRow, error: existingErr } = await readSeat();
   if (existingErr) { if (!kernelApprove) throw readUnavailable("trip_members", existingErr); sendError(res, "db_error", existingErr.message); return; } if (refuseInactiveMembership(res, existingRow)) return; // the upsert below would restore an ended membership
   const claim = await claimForApproval(res, sc, req_, user.id); if (!claim) return; // from here on nothing else answers this request: see the foot of this file
-  if (claim.resumed) { ({ data: existingRow, error: existingErr } = await readSeat()); if (existingErr) throw readUnavailable("trip_members", existingErr); if (refuseInactiveMembership(res, existingRow)) return; }
+  if (claim.resumed) { ({ data: existingRow, error: existingErr } = await readSeat()); if (existingErr) { await reopenRefused(sc, requestId, claim); throw readUnavailable("trip_members", existingErr); } if (refuseInactiveMembership(res, existingRow)) { await reopenRefused(sc, requestId, claim); return; } }
   let seated = claim.resumed && !!existingRow && (existingRow as any).role !== "invited"; // the approval that stopped had given the seat already
-  if (!seated && Date.now() > claim.seatBy) { sendError(res, "degraded_unavailable", "The approval took too long. Please try again."); return; }
+  if (!seated && Date.now() > claim.seatBy) { await reopenRefused(sc, requestId, claim); sendError(res, "degraded_unavailable", "The approval took too long. Please try again."); return; }
   if (!seated && kernelApprove && env) {
     const r = await executeTripCommand(kernelApprove, {
       commandId: crypto.randomUUID(), tripId, actorUserId: user.id,
@@ -3461,16 +3461,22 @@ async function refuseEndedOwnMembership(res: Response, sc: any, tripId: string, 
   return true;
 }
 
-/** A decline or withdrawal that wrote nothing: another answer was stored after this one read the request, and it stands. */
-async function refuseAnsweredRequest(res: Response, sc: any, requestId: string): Promise<void> {
-  // An approval that came first is mostly done in a moment, and then its answer is the one to tell. A held one is not waited for.
+/** The request as it is stored, after an approval that holds it had a moment to end. An approval is mostly done in one, and then its answer is the one to tell. Null when there is no such row. */
+async function settledRequest(sc: any, requestId: string): Promise<OpenRequest | null> {
   const until = Date.now() + 2_000;
-  const read = () => sc.from("trip_join_requests").select("status, reviewed_at").eq("id", requestId).maybeSingle();
-  let { data, error } = await read(); const held = !!data?.reviewed_at;
-  while (!error && data?.status === "pending" && data.reviewed_at && Date.now() < until) { await new Promise((r) => setTimeout(r, 100)); ({ data, error } = await read()); }
-  if (error) throw readUnavailable("trip_join_requests", error);
-  if (!data || (data.status === "pending" && !held && !data.reviewed_at)) { sendError(res, "not_found", "Join request not found"); return; }
-  sendError(res, "invalid_state_transition", data.status !== "pending" ? `Request is already ${data.status}` : data.reviewed_at ? BEING_APPROVED : "The approval did not go through. Please try again.");
+  for (;;) {
+    const { data, error } = await sc.from("trip_join_requests").select("id, user_id, status, reviewed_at").eq("id", requestId).maybeSingle();
+    if (error) throw readUnavailable("trip_join_requests", error);
+    if (data?.status !== "pending" || !data.reviewed_at || Date.now() >= until) return data ?? null;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+/** An answer that wrote nothing: another one was stored after this one read the request, and it stands. */
+async function refuseAnsweredRequest(res: Response, sc: any, requestId: string, stored?: OpenRequest | null): Promise<void> {
+  const request = stored === undefined ? await settledRequest(sc, requestId) : stored;
+  if (!request) { sendError(res, "not_found", "Join request not found"); return; }
+  sendError(res, "invalid_state_transition", request.status !== "pending" ? `Request is already ${request.status}` : request.reviewed_at ? BEING_APPROVED : REQUEST_CHANGED);
 }
 
 // ── One answer to a request to join ──────────────────────────────────────────
@@ -3481,46 +3487,80 @@ async function refuseAnsweredRequest(res: Response, sc: any, requestId: string):
 //   a decline or a withdrawal      is refused (refuseWhileApproving), also one that had read the request before the mark
 //                                  (stillAsRead: its update matches only the mark it read);
 //   an approval                    puts its own mark in place of the old one and goes on. That finishes an approval whose
-//                                  process ended after the mark or after the seat: a seat that is there is not given twice;
-//   a seat that is refused         takes the mark away, but only when no other approval can still be on its way to the seat,
-//                                  and only when the database is known to have refused. Otherwise the mark stays.
+//                                  process ended after the mark or after the seat: a seat that is there is not given twice.
 // An open request without a mark has no `reviewed_at`: asking again after a withdrawal clears it.
+//
+// The mark says two things: when the last approval that holds the request began, and how many hold it (the last three
+// digits of its microseconds). An approval that certainly gave no seat takes itself out (reopenRefused):
+//   it was the only one            the request is open again;
+//   its own mark is still there    it puts back the time that it found, so a refused approval makes no hold longer;
+//   a later one has marked since   it only counts itself out, and that one opens the request, or puts back this time.
+// One of which that is not known, because its process ended or the database did not answer, stays counted.
 //
 // What this rests on, for want of a transaction over both writes: an approval does not start with the seat later than
 // SEAT_WITHIN_MS after its mark, and that write is over APPROVAL_OVER_MS after the mark. After that an approval that
-// left no seat holds nobody back.
+// left no seat holds nobody back. The time in the mark is never earlier than the start of an approval that may be
+// running. It is later than that in one case: of three at once the middle one is refused before the last, and the first
+// never ends. Then the hold ends ten minutes after the start of the middle one. The third waits a moment for the second,
+// so this needs a seat that takes longer than two seconds to be refused.
 const SEAT_WITHIN_MS = 60_000;
 const APPROVAL_OVER_MS = 10 * 60_000;
 const BEING_APPROVED = "Request is already being approved";
+const REQUEST_CHANGED = "This request changed. Please try again.";
 
-interface OpenRequest { id: string; user_id: string; reviewed_at?: string | null }
-/** `resumed`: another approval had marked the request. `sole`: none but this one can still give the seat. */
-interface ApprovalClaim { mark: string; resumed: boolean; sole: boolean; seatBy: number }
+interface OpenRequest { id: string; user_id: string; status?: string; reviewed_at?: string | null }
+/** `mark`: when this approval began. `before`: the mark it found, of approvals that may still be running. `resumed`: what was read before the claim may be out of date. */
+interface ApprovalClaim { mark: string; before: string | null; resumed: boolean; seatBy: number }
 
+const markOf = (began: number, holding: number) => new Date(began).toISOString().replace("Z", `${String(holding).padStart(3, "0")}Z`);
 const approvalIsOver = (mark: string) => Date.now() - Date.parse(mark) >= APPROVAL_OVER_MS;
+/** How many approvals the mark counts. The database leaves out the zeros at the end. */
+const holdingIn = (mark: string) => Math.max(1, Number((/\.\d{3}(\d{1,3})/.exec(mark)?.[1] ?? "").padEnd(3, "0")));
 
 /** An update of the request as it was read: with the same mark, or still without one. */
 function stillAsRead(update: any, request: any): any {
   return request.reviewed_at ? update.eq("reviewed_at", request.reviewed_at) : update.is("reviewed_at", null);
 }
 
-/** Mark the open request for this approval. Null when it has answered: another answer or another approval came first. */
+/** Mark the open request for this approval. Null when it has answered: another answer came first, or others kept changing the request. */
 async function claimForApproval(res: Response, sc: any, request: OpenRequest, approver: string): Promise<ApprovalClaim | null> {
-  const start = Date.now(), before = request.reviewed_at ?? null;
-  const mark = new Date(before ? Math.max(start, Date.parse(before) + 1) : start).toISOString(); // never the same as the one it replaces
-  const { data, error } = await stillAsRead(sc.from("trip_join_requests").update({ reviewed_by: approver, reviewed_at: mark })
-    .eq("id", request.id).eq("status", "pending"), request).select("id");
-  if (error) { sendError(res, "db_error", error.message); return null; }
-  if ((data ?? []).length === 0) { await refuseAnsweredRequest(res, sc, request.id); return null; }
-  return { mark, resumed: before !== null, sole: before === null || approvalIsOver(before), seatBy: start + SEAT_WITHIN_MS };
+  let open = request;
+  const held = () => open.reviewed_at && !approvalIsOver(open.reviewed_at) ? open.reviewed_at : null;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (attempt > 0 || (held() && holdingIn(held()!) > 1)) {
+      const now = await settledRequest(sc, request.id);
+      if (now?.status !== "pending") { await refuseAnsweredRequest(res, sc, request.id, now); return null; }
+      open = now;
+    }
+    const start = Date.now(), resumed = attempt > 0 || !!open.reviewed_at, before = held(), holding = before ? holdingIn(before) + 1 : 1;
+    if (holding > 999) { sendError(res, "invalid_state_transition", BEING_APPROVED); return null; }
+    const mark = markOf(open.reviewed_at ? Math.max(start, Date.parse(open.reviewed_at) + 1) : start, holding); // never the same as the one it replaces
+    const { data, error } = await stillAsRead(sc.from("trip_join_requests").update({ reviewed_by: approver, reviewed_at: mark })
+      .eq("id", request.id).eq("status", "pending"), open).select("id");
+    if (error) { sendError(res, "db_error", error.message); return null; }
+    if ((data ?? []).length > 0) return { mark, before, resumed, seatBy: start + SEAT_WITHIN_MS };
+  }
+  sendError(res, "invalid_state_transition", REQUEST_CHANGED);
+  return null;
 }
 
-/** The seat was refused: the request is open again for any answer. A failure leaves the mark, and the next approval goes on from it. */
+/** This approval certainly gave no seat: it no longer holds the request, which is open again when no other one does. After a failure it stays counted. */
 async function reopenRefused(sc: any, requestId: string, claim: ApprovalClaim): Promise<void> {
-  if (!claim.sole) return;
-  const { error } = await sc.from("trip_join_requests").update({ reviewed_by: null, reviewed_at: null })
-    .eq("id", requestId).eq("status", "pending").eq("reviewed_at", claim.mark).select("id");
-  if (error) logger.warn({ err: error, requestId }, "join request: the seat was refused and the request stays marked as being approved");
+  let failure: unknown = "the mark kept changing";
+  for (let attempt = 0; attempt < 10; attempt++) {
+    if (approvalIsOver(claim.mark)) return; // it holds nobody, and may not be in the count that is there now
+    const { data, error } = await sc.from("trip_join_requests").select("status, reviewed_at").eq("id", requestId).maybeSingle();
+    if (error) { failure = error; break; }
+    if (data?.status !== "pending" || !data.reviewed_at) return;
+    const others = holdingIn(data.reviewed_at) - 1;
+    const since = Date.parse(data.reviewed_at) === Date.parse(claim.mark) && claim.before ? claim.before : data.reviewed_at;
+    const { data: left, error: leftErr } = await stillAsRead(sc.from("trip_join_requests")
+      .update(others > 0 ? { reviewed_at: markOf(Date.parse(since), others) } : { reviewed_by: null, reviewed_at: null })
+      .eq("id", requestId).eq("status", "pending"), data).select("id");
+    if (leftErr) { failure = leftErr; break; }
+    if ((left ?? []).length > 0) return;
+  }
+  logger.warn({ err: failure, requestId }, "join request: the seat was refused and the request stays marked as being approved");
 }
 
 /** The database refused the statement and said why. A lost connection (class 08), a server that stopped (class 57) or no code at all does not say that. */

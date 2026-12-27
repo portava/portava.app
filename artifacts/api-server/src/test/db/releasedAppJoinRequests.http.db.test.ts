@@ -287,6 +287,55 @@ describe("the released app's join requests and invitations, answered by today's 
       }
     });
 
+    /** The trip has no seat left. */
+    const noRoom = async (p: Pending) => {
+      if (await w.root.one("SELECT count(*)::int FROM public.trip_members WHERE trip_id=$1 AND user_id=$2", [p.id, p.owner]) === 0) await w.root.all("INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES ($1,$2,'owner','accepted')", [p.id, p.owner]);
+      await w.root.all("UPDATE public.trips SET max_members=(SELECT count(*) FROM public.trip_members WHERE trip_id=$1) WHERE id=$1", [p.id]);
+    };
+    const coHost = async (p: Pending) => {
+      const second = await person("second");
+      await w.root.all("INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES ($1,$2,'co_host','accepted')", [p.id, second]);
+      return second;
+    };
+
+    for (const [then, number] of [["withdraw", 2], ["refuse", 3]] as const) it(`${number} approvals at once whose seats are all refused open the request again: it can be ${then === "withdraw" ? "withdrawn" : "declined"}`, async () => {
+      const p = await pending(), hosts = [p.owner];
+      while (hosts.length < number) hosts.push(await coHost(p));
+      await noRoom(p);
+      const lock = await w.hold("SELECT 1 FROM public.trips WHERE id=$1 FOR UPDATE", [p.id]);
+      const all: Array<ReturnType<ReturnType<typeof released>["approve"]>> = [];
+      try {
+        for (const host of hosts) {
+          all.push(released(host).approve(p.id, p.request));
+          await waiting(all.length);
+        }
+      } finally { await lock.release(); }
+      const answers = await Promise.all(all);
+      assert.ok(answers.every((a) => a.state === "refused"), JSON.stringify(answers));
+      assert.deepEqual([await seat(p.id, p.guest), await asked(p.id, p.guest), await mark(p.request)], [[], [{ id: p.request, status: "pending" }], null]);
+      assert.equal((await released(then === "refuse" ? p.owner : p.guest)[then](p.id, p.request)).state, "done");
+    });
+
+    it("an approval that read the mark of another one, which is gone when it wants to go on from it, is not told that there is no request", async () => {
+      for (const left of ["open", "marked again", "cancelled", "removed"] as const) {
+        const p = await pending();
+        const marked = "date_trunc('milliseconds',now())+interval '1 microsecond'"; // by one approval
+        await w.root.all(`UPDATE public.trip_join_requests SET reviewed_at=${marked} WHERE id=$1`, [p.request]);
+        const other = await w.session("owner");
+        await other.all("BEGIN");
+        await other.all(left === "removed" ? "DELETE FROM public.trip_join_requests WHERE id=$1"
+          : `UPDATE public.trip_join_requests SET ${{ open: "reviewed_at=NULL", "marked again": `reviewed_at=${marked}+interval '5 milliseconds'`, cancelled: "status='cancelled'" }[left]} WHERE id=$1`, [p.request]);
+        const approval = released(p.owner).approve(p.id, p.request);
+        await waiting(1);
+        await other.all("COMMIT");
+        const answer = await approval;
+        if (left === "open" || left === "marked again") assert.equal(answer.state, "done", JSON.stringify(answer));
+        else assert.deepEqual(answer, left === "removed" ? { state: "refused", reason: "not_found", detail: "Join request not found" }
+          : { state: "refused", reason: "invalid_state_transition", detail: "Request is already cancelled" });
+        assert.equal((await seat(p.id, p.guest)).length, left === "open" || left === "marked again" ? 1 : 0, left);
+      }
+    });
+
     /** The host's approval runs in an API process of its own, which is killed at the seat: before the database hears of it, or after it was stored. */
     async function killedAtTheSeat(p: Pending, when: "before" | "after", key: string) {
       let reached!: () => void;
@@ -341,6 +390,24 @@ describe("the released app's join requests and invitations, answered by today's 
         assert.deepEqual([await seat(p.id, p.guest), await asked(p.id, p.guest), await told(p.guest), await released(p.owner).queue()],
           [[{ role: "member", status: "accepted" }], [{ id: p.request, status: "approved" }], ["trip.join_approved"], []]);
       }
+    });
+
+    it("a refused approval does not make the hold of a killed one longer, however often and by whomever it is sent", async () => {
+      const p = await pending(), second = await coHost(p);
+      await killedAtTheSeat(p, "before", `join-approve:${p.request}:killed`);
+      await noRoom(p);
+      const since = await mark(p.request);
+      assert.ok(since);
+      for (const by of [[p.owner], [second], [p.owner, second]]) {
+        const answers = await Promise.all(by.map((who) => released(who).approve(p.id, p.request)));
+        assert.ok(answers.every((a) => a.state === "refused"), JSON.stringify(answers));
+        assert.deepEqual([await mark(p.request), await asked(p.id, p.guest)], [since, [{ id: p.request, status: "pending" }]]);
+      }
+      assert.deepEqual(await released(p.guest).withdraw(p.id, p.request), { state: "refused", reason: "invalid_state_transition", detail: "Request is already being approved" });
+      await longAgo(p.request);
+      const full = await released(p.owner).approve(p.id, p.request);
+      assert.deepEqual([full.state, await mark(p.request)], ["refused", null], "the killed one is over, and this one was refused");
+      assert.equal((await released(p.guest).withdraw(p.id, p.request)).state, "done");
     });
 
     it("an approval that was killed long ago holds nobody: without a seat the request can be withdrawn or declined, with one it is approved", async () => {

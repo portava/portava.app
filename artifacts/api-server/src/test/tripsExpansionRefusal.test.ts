@@ -408,7 +408,9 @@ describe("trips-expansion: a write that did not land is not success", () => {
   it("POST .../join-requests/:id/cancel — a ZERO-ROW write is not {status:'cancelled'}", async () => {
     fake.matchNothing("trip_join_requests");
     const r = await call("POST", `/trips/${TRIP}/join-requests/${JREQ}/cancel`, { token: "other-token" });
-    assert.equal(r.status, 404, `jr cancel: ${r.status} ${JSON.stringify(r.body)}`);
+    // The request is there and still open, so "not found" would be untrue: 404 is for a request that does not exist.
+    assert.deepEqual([r.status, r.body?.error, r.body?.message], [409, "invalid_state_transition", "This request changed. Please try again."], `jr cancel: ${r.status} ${JSON.stringify(r.body)}`);
+    assert.equal(fake.tables.trip_join_requests[0].status, "pending");
     assert.notEqual(r.body?.status, "cancelled");
   });
 
