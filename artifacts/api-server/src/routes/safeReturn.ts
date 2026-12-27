@@ -23,7 +23,7 @@
  */
 import { Router, type Response } from "express";
 import { z } from "zod";
-import { requireUser, sendError } from "../lib/http";
+import { requireUser, sendError } from "../lib/http"; import { cautionZoneBox, cautionZoneCovers } from "../lib/cautionZones.js";
 import { canManageSafety } from "../domain/trips/policies/tripPolicy.js";
 import { tripOperationalProjectionsGate } from "../domain/trips/policies/tripOperationalProjections.js"; import { takesPartInTrip } from "../domain/trips/invariants/tripMembership.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
@@ -269,17 +269,17 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
     const lat = (item as any).lat as number | null;
     const lng = (item as any).lng as number | null;
     if (lat != null && lng != null) {
-      // Bounding-box pre-filter (~50 km) then check safety_rating
-      const delta = 0.45; // ~50 km in degrees
+      // A box around the plan first, then each zone by its own radius
+      const box = cautionZoneBox(lat, lng);
       const { data: zones, error: zonesErr } = await db
         .from("geo_zones")
-        .select("safety_rating")
+        .select("center_lat, center_lng, radius_meters")
         .in("safety_rating", ["caution", "avoid"])
-        .gte("center_lat", lat - delta)
-        .lte("center_lat", lat + delta)
-        .gte("center_lng", lng - delta)
-        .lte("center_lng", lng + delta)
-        .limit(1);
+        .gte("center_lat", box.minLat)
+        .lte("center_lat", box.maxLat)
+        .gte("center_lng", box.minLng)
+        .lte("center_lng", box.maxLng)
+        .order("id");
       if (zonesErr) {
         req.log?.warn(
           { err: zonesErr.message, planItemId },
@@ -287,7 +287,7 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
         );
         hasLocationCautionFlag = null;
       } else {
-        hasLocationCautionFlag = (zones ?? []).length > 0;
+        hasLocationCautionFlag = (zones ?? []).some((zone) => cautionZoneCovers(zone, lat, lng));
       }
     }
   } catch (e) {

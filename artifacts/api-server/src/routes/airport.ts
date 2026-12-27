@@ -233,7 +233,7 @@ import { createStamp } from "../services/passport/PassportStampService.js";
 import { declaredOccurrenceHasHappened } from "../services/memory/occurrenceGate.js";
 import { detectIntent } from "../services/telegraphIntent.js";
 
-import { requireAdmin } from "../lib/requireAdmin.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
+import { requireAdmin } from "../lib/requireAdmin.js"; import { CAUTION_ZONE_WORDS, cautionZoneColumns, withChosenZoneWord } from "../lib/cautionZones.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
 
 const router = Router();
 
@@ -4214,7 +4214,7 @@ router.get("/admin/airport/caution-zones", async (req, res) => {
 
   const { data, error } = await q;
   if (error) { sendError(res, "db_error", error.message); return; }
-  res.json({ zones: data ?? [] });
+  res.json({ zones: (data ?? []).map(withChosenZoneWord) });
 });
 
 // ── Admin: POST /api/admin/airport/caution-zones ─────────────────────────────
@@ -4222,7 +4222,7 @@ router.get("/admin/airport/caution-zones", async (req, res) => {
 const cautionZoneSchema = z.object({
   iataCode:     z.string().min(3).max(4).toUpperCase(),
   name:         z.string().min(1).max(200),
-  zoneType:     z.enum(["safety_zone", "no_go_zone", "caution_zone"]),
+  zoneType:     z.enum(CAUTION_ZONE_WORDS),
   centerLat:    z.number().min(-90).max(90),
   centerLng:    z.number().min(-180).max(180),
   radiusMeters: z.number().int().min(50).max(50000).default(1000),
@@ -4245,7 +4245,8 @@ router.post("/admin/airport/caution-zones", async (req, res) => {
 
   const { data, error } = await sc.from("geo_zones").insert({
     name:          d.name,
-    zone_type:     d.zoneType,
+    // The database has no word for these kinds: it keeps 'custom', and the chosen word in metadata.
+    ...cautionZoneColumns(d.zoneType, { iata_code: d.iataCode, note: d.note ?? null, source: "admin" }),
     center_lat:    d.centerLat,
     center_lng:    d.centerLng,
     radius_meters: d.radiusMeters,
@@ -4253,7 +4254,6 @@ router.post("/admin/airport/caution-zones", async (req, res) => {
     city:          d.city ?? null,
     created_by:    userId,
     is_system:     true,
-    metadata:      { iata_code: d.iataCode, note: d.note ?? null, source: "admin" },
   }).select("id").maybeSingle();
 
   if (error) { sendError(res, "db_error", error.message); return; }
