@@ -218,7 +218,7 @@ describe("CT02 tomorrow day count through actual /compass/ask", () => {
       let tomorrowRead = false;
       const { prompt } = await ask(store, (url) => {
         if (isDayCountRead(url)) tomorrowRead = true;
-        if (!tomorrowRead || !url.pathname.endsWith("/trip_members") || url.searchParams.get("select") !== "user_id,status,role") return undefined;
+        if (!tomorrowRead || !url.pathname.endsWith("/trip_members") || url.searchParams.get("select") !== "user_id,status,role,permissions") return undefined;
         return json(malformed === "null" ? null : store.trip_members.map((row) => row.user_id === VIEWER ? { ...row, user_id: ` ${VIEWER}` } : row));
       });
       assertTodayPreserved(prompt);
@@ -242,7 +242,7 @@ describe("CT02 tomorrow day count through actual /compass/ask", () => {
         let tomorrowRead = false;
         const { prompt } = await ask(store, (url) => {
           if (isDayCountRead(url)) tomorrowRead = true;
-          if (!tomorrowRead || !url.pathname.endsWith("/trip_members") || url.searchParams.get("select") !== "user_id,status,role") return undefined;
+          if (!tomorrowRead || !url.pathname.endsWith("/trip_members") || url.searchParams.get("select") !== "user_id,status,role,permissions") return undefined;
           const departed = { ...store.trip_members[0]!, status: "left" };
           const accepted = { ...departed, status: "accepted" };
           return json([store.trip_members[1], ...(order === "accepted-first" ? [accepted, departed] : [departed, accepted])]);
