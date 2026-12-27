@@ -228,6 +228,24 @@ describe("Safe Return interrupted timer recovery", { skip: PRESSED_SKIP_REASON }
     assert.deepEqual(await events(id), ["session_created", "session_started", "check_in_missed"]);
   });
 
+  for (const [answer, body, left] of [["confirm", {}, "safe_confirmed"], ["extend", { minutes: 15 }, "timer_extended"]] as const) {
+    it(`a process that ended between the miss and its history: ${answer} writes the miss, once`, async () => {
+      const owner = await user("srlostmiss");
+      const id = (await call("/sessions", owner, { timerMinutes: 30 })).body.session.id;
+      assert.equal((await call(`/sessions/${id}/start`, owner)).status, 200);
+      const miss = () => db.exec(`UPDATE public.safe_return_sessions SET status='missed', last_prompt_at=clock_timestamp(), timer_end_at=now()-interval '1 second' WHERE id='${id}'`);
+      await miss();
+      assert.deepEqual(await events(id), ["session_created", "session_started"]);
+      assert.equal((await call(`/sessions/${id}/${answer}`, owner, body)).status, 200);
+      assert.equal((await db.query(`SELECT 1 FROM public.safe_return_pending_alerts WHERE session_id='${id}'`)).length, 0, "the alert that would write it is taken back");
+      assert.deepEqual(await events(id), ["session_created", "session_started", "check_in_missed", left]);
+      if (answer === "extend") { // the miss of before stays on the row, and is not written again
+        assert.equal((await call(`/sessions/${id}/confirm`, owner, {})).status, 200);
+        assert.equal((await events(id)).filter((e) => e === "check_in_missed").length, 1);
+      }
+    });
+  }
+
   it("start and cancellation in either order end closed, with no reopened timer", async () => {
     for (const order of ["start-first", "cancel-first"] as const) {
       const owner = await user("srrace");

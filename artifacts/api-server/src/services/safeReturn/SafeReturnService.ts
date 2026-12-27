@@ -495,6 +495,7 @@ export async function extendTimer(
     const { data, error } = await write.select("*").single();
 
     const result = settleMutation(data, error, "extendTimer");
+    if (result.outcome === "ok" && result.session.lastPromptAt) await recordMiss(db, result.session); // see confirmSafe
     if (result.outcome === "ok") await writeEvent(db, sessionId, userId, "timer_extended", { minutes, newEnd });
     return result;
   } catch (err) {
@@ -529,6 +530,9 @@ export async function confirmSafe(
 
     const result = settleMutation(data, error, "confirmSafe");
     if (result.outcome !== "ok") return result;
+    // A process may have ended between storing the miss and writing it into the history. Its alert, which would write
+    // it later, is taken back by this answer, so it is written here; the same miss is never written twice.
+    if (result.session.lastPromptAt) await recordMiss(db, result.session);
     await writeEvent(db, sessionId, userId, "safe_confirmed");
     // Feed into Trust Engine (fire-and-forget; flag-gated internally)
     void recordTrustEvent(db, {

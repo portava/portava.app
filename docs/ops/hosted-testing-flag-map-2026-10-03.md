@@ -4231,7 +4231,7 @@ only because of the name. Likely the layover agent's; I did not trace its reader
   unreadable — escalating anyway rather than silently standing down"*. That is the
   right polarity for a safety job and worth knowing before anyone "fixes" it.
 - The session predicate is **fully absolute**, so a gap self-heals: the
-  story-retention thread verified this at `SafeReturnService.ts:653-658` and I did not
+  story-retention thread verified this at `SafeReturnService.ts:657-662` and I did not
   re-derive it.
 
 **What I cannot establish, and why.**
