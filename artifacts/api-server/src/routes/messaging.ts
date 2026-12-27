@@ -3875,7 +3875,7 @@ router.get('/threads/:threadId/messages/:messageId/edits', async (req, res) => {
  * GET /api/trips/:tripId/chat
  * ---------------------------------------------------------------------------
  * Returns the group chat thread for a trip (creates it on first call).
- * Caller must be an accepted trip member (role = owner or member).
+ * Caller must be an accepted trip member, in any role but `invited`.
  * Also syncs current accepted members into the thread.
  */
 router.get('/trips/:tripId/chat', async (req, res) => {
@@ -3889,7 +3889,7 @@ router.get('/trips/:tripId/chat', async (req, res) => {
   // Membership status matters even if the role was retained after departure.
   // The shared policy also recognizes trips created without an owner row.
   const crew = await requireTripMember(sc, tripId, user.id);
-  if (!crew || !['owner','member'].includes(crew.role)) {
+  if (!crew) {
     const {data:invited,error} = await sc.from('trip_members').select('role, status')
       .eq('trip_id',tripId).eq('user_id',user.id).eq('role','invited').maybeSingle();
     if (error) { refuseUnreadableAccess(req,res,'trip_members',{err:error,tripId,userId:user.id}); return; }

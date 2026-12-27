@@ -8,7 +8,7 @@
  *     — Called after a user accepts a trip invite.
  *       Finds or creates the trip's group-chat thread and reconciles the
  *       message_thread_members table with the current accepted trip members
- *       (role IN ('owner', 'member')).
+ *       (every role but 'invited').
  *
  *   syncCircleChatMembers(sc, circleOwnerId)
  *     — Called after a user accepts a circle invite.
@@ -32,7 +32,7 @@ import { publishToThread } from '../lib/telegraphEvents.js'; import { erasureSta
 
 /**
  * Ensure a 'trip' type thread exists for tripId, then reconcile its membership
- * to exactly the set of accepted trip members (role IN ('owner', 'member')).
+ * to exactly the set of accepted trip members (every role but 'invited').
  *
  * Returns the thread's UUID.
  */
@@ -151,7 +151,7 @@ export async function syncTripChatMembers(
         `${activeMembersErr.message} — refusing rather than reporting nobody to remove`,
     );
   }
-  // Get accepted trip members (owner + member, not invited).
+  // Get accepted trip members (whatever their role, not invited).
   //
   // ── AN UNREADABLE ROSTER IS NOT AN EMPTY ROSTER ────────────────────────────
   // census T344/T363. This is the input to the removal step below. With the
@@ -166,7 +166,7 @@ export async function syncTripChatMembers(
     .from('trip_members')
     .select('user_id, role, status')
     .eq('trip_id', tripId)
-    .in('role', ['owner', 'member']);
+    .in('role', ['owner', 'co_host', 'member', 'viewer']); // every role but `invited`, as lib/http.ts requireTripMember
 
   if (tripMembersErr) {
     throw new Error(

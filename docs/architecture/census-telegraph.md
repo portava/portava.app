@@ -13740,7 +13740,8 @@ on this head: tripKernel, tripMembers, deleteMemberSideEffects, tripPrivateAncho
   NULL` but `chk_thread_context` requires a trip thread to carry one. The same with and without 3763 (rehearsed).
   Trips / Telegraph schema owners.
 - The sync helpers reconcile the thread to owner / member only, so a co_host or viewer is ended by the next sync. 3763
-  deliberately does not decide whether that is right.
+  deliberately does not decide whether that is right. (27 December 2026: it was not. Both helpers and the door of the
+  trip chat take every role but `invited` now; `src/test/tripChatEveryRole.test.ts`.)
 
 ### 83.6 The headline, restated from the rows
 

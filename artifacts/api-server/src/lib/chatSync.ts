@@ -3,7 +3,7 @@
  *
  * syncTripChatMembers(tripId, sc)
  *   • Ensures a 'trip' thread exists for the trip (create if absent, idempotent).
- *   • Reads currently-accepted members from trip_members (role owner | member).
+ *   • Reads currently-accepted members from trip_members (every role but `invited`).
  *   • Adds missing members and updates roles only on active rows.
  *   • Sets left_at = now() for any thread members no longer in the accepted set.
  *
@@ -146,7 +146,7 @@ export async function syncTripChatMembers(
     .from('trip_members')
     .select('user_id, role, status')
     .eq('trip_id', tripId)
-    .in('role', ['owner', 'member']);
+    .in('role', ['owner', 'co_host', 'member', 'viewer']); // every role but `invited`, as lib/http.ts requireTripMember
 
   if (acceptedErr) {
     console.error(
