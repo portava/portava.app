@@ -539,7 +539,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
 
                 <View style={s.stateButtons}>
                   {event.state === 'draft' && (
-                    <Pressable style={s.stateBtn} onPress={() => handleStateChange('open')}>
+                    <Pressable accessibilityRole="button" style={s.stateBtn} onPress={() => handleStateChange('open')}>
                       <Text style={s.stateBtnText}>Publish (Open)</Text>
                     </Pressable>
                   )}
@@ -549,7 +549,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                       : "Events don't start automatically yet, so attendance marking and completion aren't available."}</Text>
                   )}
                   {event.state === 'started' && (
-                    <Pressable style={s.stateBtn} onPress={() => handleStateChange('completed')}>
+                    <Pressable accessibilityRole="button" style={s.stateBtn} onPress={() => handleStateChange('completed')}>
                       <Text style={s.stateBtnText}>Mark as completed</Text>
                     </Pressable>
                   )}
@@ -559,12 +559,12 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                          and notifies everyone going; PATCH { state } did none of that. */ />
                   )}
                   {['open', 'started'].includes(event.state) && (
-                    <Pressable style={s.stateBtn} onPress={handlePostpone}>
+                    <Pressable accessibilityRole="button" style={s.stateBtn} onPress={handlePostpone}>
                       <Text style={s.stateBtnText}>Postpone (back to draft)</Text>
                     </Pressable>
                   )}
                   {!['archived', 'draft'].includes(event.state) && (
-                    <Pressable style={[s.stateBtn, s.stateBtnDanger]} onPress={handleArchive}>
+                    <Pressable accessibilityRole="button" style={[s.stateBtn, s.stateBtnDanger]} onPress={handleArchive}>
                       <Text style={[s.stateBtnText, { color: '#DC2626' }]}>Archive event</Text>
                     </Pressable>
                   )}
@@ -573,7 +573,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 {['open', 'started'].includes(event.state) && (
                   <>
                     <Text style={[s.controlsLabel, { marginTop: space.lg }]}>RSVPs</Text>
-                    <Pressable style={[s.stateBtn, event.rsvpClosed ? s.stateBtnActive : {}]} onPress={handleToggleRsvp}>
+                    <Pressable accessibilityRole="button" style={[s.stateBtn, event.rsvpClosed ? s.stateBtnActive : {}]} onPress={handleToggleRsvp}>
                       <Text style={s.stateBtnText}>
                         {event.rsvpClosed ? 'Reopen RSVPs' : 'Close RSVPs'}
                       </Text>
@@ -585,7 +585,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                 {aiHeadersEnabled && (
                   <>
                     <Text style={[s.controlsLabel, { marginTop: space.lg }]}>Header image</Text>
-                    <Pressable
+                    <Pressable accessibilityRole="button"
                       style={[s.stateBtn, s.stateBtnAi]}
                       onPress={() => setGenerateSheetVisible(true)}
                     >
@@ -616,7 +616,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                   textAlignVertical="top"
                   maxLength={1000}
                 />
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ busy: posting }}
                   style={[s.postBtn, (!updateBody.trim() || posting) && { opacity: 0.5 }]}
                   onPress={handlePostUpdate}
                   disabled={!updateBody.trim() || posting}
