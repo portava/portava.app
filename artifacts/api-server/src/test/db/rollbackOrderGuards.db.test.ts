@@ -136,6 +136,31 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
     });
   });
 
+  // Not every script notices a newer one. The two pages for the operator say which do, and this keeps their lists true.
+  it("the Roam pages say which scripts refuse out of turn and which run without a warning", async () => {
+    const text = (name: string) => readFileSync(new URL(`../../../../../docs/qualification/roam/${name}.md`, import.meta.url), "utf8");
+    const apply = text("apply-4428-4432"), recovery = text("coordinator-recovery");
+    const list = (from: string, line: RegExp) => { const found = [...from.matchAll(line)]; assert.equal(found.length, 1, String(line)); return found[0]![1]!.match(/\d{4}/g)!.map(Number); };
+    // Everything newer is installed here, so it is the turn of 4441 alone.
+    const back = list(apply, /^(4441(?:, \d{4})+)\.$/gm).slice(1);
+    const table = [...recovery.matchAll(/^\| \d+ \| \[(\d{4})\]/gm)].map((m) => Number(m[1])).slice(1), older = list(recovery, /^(4332(?:, \d{4})+ and \d{4}) come after 4333, in that order\./gm);
+    const runs = new Map<number, boolean>();
+    await undone(async () => {
+      await w.root.all(`INSERT INTO public.feature_flags(flag,enabled) VALUES ('shared_moments_enabled',false)
+        ON CONFLICT(flag) DO UPDATE SET enabled=false`);
+      for (const n of new Set([...back, ...table, ...older])) {
+        await w.root.all("SAVEPOINT s");
+        try { await w.script(statements(n)); runs.set(n, true); }
+        catch (e) { assert.equal((e as { code?: string }).code, "P0001", `${n}: ${String(e)}`); runs.set(n, false); }
+        await w.root.all("ROLLBACK TO SAVEPOINT s");
+      }
+    });
+    const that = (files: number[], run: boolean) => files.filter((n) => runs.get(n) === run);
+    assert.deepEqual([list(apply, /^\| Refuses \| (.*) \|$/gm), list(apply, /^\| Runs, without a warning \| (.*) \|$/gm)], [that(back, false), that(back, true)], "apply-4428-4432.md");
+    assert.deepEqual([list(recovery, /^Started while everything newer is still installed, these refuse: (.*)\.$/gm), list(recovery, /^These run without a warning: (.*)\.$/gm)],
+      [that([...table, ...older], false), that([...table, ...older], true)], "coordinator-recovery.md");
+  });
+
   // These two change rows once and leave nothing in the catalog. Their receipt says that they ran.
   for (const [n, later] of ONCE) it(`${n} refuses while the receipt of ${later} is there`, async () => {
     await undone(async () => {

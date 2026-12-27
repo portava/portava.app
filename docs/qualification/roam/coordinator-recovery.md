@@ -11,7 +11,9 @@ The v2 master requires the owner to recheck authority when acting and to reconci
 ## Present rollback order
 
 This order replaces every shorter one in the older sections below. Pause Roam (`shared_moments_enabled` off), stop the workers and stop new submissions before the first file, and keep it so until everything is installed again.
-Skip a file that is not installed. Each file checks what it can and refuses if its turn has not come; the dates below do not matter, only the order.
+Skip a file that is not installed. The dates below do not matter, only the order, and you have to keep to it yourself: not every file notices that its turn has not come.
+Started while everything newer is still installed, these refuse: 4440, 4429, 4391, 4369, 4368, 4363, 4353, 4348, 4343, 4334, 4333, 4332, 4331, 4330, 4323.
+These run without a warning: 4434, 4432, 4431, 4430, 4428, 4346.
 
 | | Take back | What it asks for |
 | --- | --- | --- |
