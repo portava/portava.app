@@ -3,14 +3,18 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { LOGINS_KEY, beginLogin, clearEndedLogins, clearForNobody } from '../endedLogins.ts';
 import { dropAlertsOfEndedLogin } from '../endedLoginAlerts.ts';
+import { clearTelegraphOutboxForOwner } from '../../features/telegraph/outbox/runtime.ts';
 import { forgetShareStarts } from '../../services/safeReturnShareReceipt.ts';
 
 // NOTE: intentionally exhaustive — what is cleared has its own tests; here it matters for whom and whether it worked.
 jest.mock('../endedLoginAlerts.ts', () => ({ dropAlertsOfEndedLogin: jest.fn() }));
 // NOTE: intentionally exhaustive — see the note above.
 jest.mock('../../services/safeReturnShareReceipt.ts', () => ({ forgetShareStarts: jest.fn() }));
+// NOTE: intentionally exhaustive — see the note above.
+jest.mock('../../features/telegraph/outbox/runtime.ts', () => ({ clearTelegraphOutboxForOwner: jest.fn() }));
 const drop = jest.mocked(dropAlertsOfEndedLogin);
 const forget = jest.mocked(forgetShareStarts);
+const messages = jest.mocked(clearTelegraphOutboxForOwner);
 
 const listed = async () => JSON.parse((await AsyncStorage.getItem(LOGINS_KEY)) ?? '[]');
 const unnamed = jest.fn(async () => {});
@@ -23,6 +27,17 @@ beforeEach(async () => {
   unnamed.mockReset().mockResolvedValue(undefined);
   drop.mockReset().mockResolvedValue(true);
   forget.mockReset().mockResolvedValue(true);
+  messages.mockReset().mockResolvedValue(undefined);
+});
+
+it('an account stays listed until its unsent messages and offline conversations are gone', async () => {
+  await beginLogin('a', null, true, unnamed);
+  messages.mockRejectedValueOnce(new Error('storage unavailable'));
+  await clearForNobody(signedIn, null, unnamed);
+  expect(await listed()).toEqual(['a']);
+  await clearForNobody(signedIn, null, unnamed);
+  expect(messages.mock.calls).toEqual([['a'], ['a']]);
+  expect(await listed()).toEqual([]);
 });
 
 it('what names no account is cleared for whoever comes after somebody else, and kept for the same person', async () => {

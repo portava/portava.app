@@ -1,11 +1,12 @@
 /**
  * Whose things may still be on this phone. A login can end without the app hearing of it: one that was not to be
- * remembered is gone as soon as the app is ended. What it had set to ring and its open share starts would stay, and its
- * route check-ins, which name no account, would go to whoever signs in next. So the app keeps the id of every account
+ * remembered is gone as soon as the app is ended. What it had set to ring, its open share starts, its unsent messages
+ * and the conversations it kept for offline reading would stay, and its route check-ins, which name no account, would go to whoever signs in next. So the app keeps the id of every account
  * that signed in here (no token, no secret) until its things have been cleared, the latest login last.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { clearTelegraphOutboxForOwner } from '../features/telegraph/outbox/runtime.ts';
 import { forgetShareStarts } from '../services/safeReturnShareReceipt.ts';
 import { dropAlertsOfEndedLogin } from './endedLoginAlerts.ts';
 
@@ -50,7 +51,7 @@ async function clear(id: string, signedIn: () => string | null, unnamed: boolean
   if (running.has(id)) return;
   running.add(id);
   try {
-    const done = await Promise.all([forgetShareStarts(id), dropAlertsOfEndedLogin(id, unnamed)]);
+    const done = await Promise.all([forgetShareStarts(id), dropAlertsOfEndedLogin(id, unnamed), clearTelegraphOutboxForOwner(id)]); // the last: its unsent messages and offline conversations
     // Only what is cleared leaves the list, and never an account that is back meanwhile.
     if (!done.includes(false)) await inOrder(async () => { if (signedIn() !== id) await write((await listed()).filter(other => other !== id)); });
   } catch { /* it stays listed: the next start or return to the front tries again */ } finally { running.delete(id); }
