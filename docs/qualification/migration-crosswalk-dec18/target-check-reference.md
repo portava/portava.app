@@ -82,6 +82,12 @@ On a target the database name, the version, the role, the times and the number o
 
 1. `verify-target.sql`. Explain every `STOP` first.
 2. `verify-target-catalog.sql`. Expect `RESULT | OK`. Before the last migrations are applied it stops, and names what is still to come.
-3. `discovery-community-catalog.sql`, compared with the stored output line by line.
+3. `discovery-community-catalog.sql`, compared with the stored output by this command from the top of the repository:
+
+   ```bash
+   psql "$TARGET_URL" -X -v ON_ERROR_STOP=1 -f docs/qualification/discovery-community-catalog.sql | diff -b docs/qualification/discovery-community-catalog.local-4462.txt -
+   ```
+
+   The stored file has no spaces at the end of a line, and `psql` prints them, so a plain `diff` reports lines that are the same. With `-b` only the line with the database name, the server version and the time differs, and sometimes the row of dashes above it, because its length follows the time. Explain every other line.
 
 Keep the three outputs with the project, environment and commit that they belong to.
