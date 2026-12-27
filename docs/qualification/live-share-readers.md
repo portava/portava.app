@@ -18,8 +18,10 @@ Paths are relative to `artifacts/api-server/src`; tests without a folder are in 
 - The end counts as ended: at the exact moment, not one tick later.
 - What cannot be read is a refusal that can be tried again (503), or the person is left out. It is never "shared".
 - Withdrawals: Stop, the end time, Pause or Off in Settings, a block in either direction, leaving or removal, a
-  closed, banned or suspended account. Bans and suspensions are in `user_account_states` and not in
-  `profiles.account_status`, so a reader that looks at the status alone misses them (`lib/contentOwnerAccounts.ts`).
+  closed, banned or suspended account. An account is closed in two places: a ban or a suspension stands in
+  `user_account_states`, and somebody who deactivated the account or asked for its deletion stands in
+  `profiles.account_status`. A reader that looks at one of them alone misses the other, so it asks
+  `lib/contentOwnerAccounts.ts`, which reads both and withholds what it could not read.
 
 ## Safe Return: shares
 
@@ -60,7 +62,7 @@ Paths are relative to `artifacts/api-server/src`; tests without a folder are in 
 | The travelers on the map (`lib/mapTravelers.ts`) | people nearby, at the precision that the person chose | `liveReadersWithdrawal.test.ts`: "the travelers on the map, from the kept list" (the list is kept for 20 seconds; each change counts at the next look) and the closed accounts; `mapTravelers.test.ts` (consent, pause, blocks, protected places) |
 | The people of a circle on the map (`lib/circleLocationsRead.ts`) | the circle | `liveReadersWithdrawal.test.ts`; `circleLocationsRead.test.ts` (age, consent, pause, both directions of a block, standing) |
 | People nearby in chat (`services/telegraph/reachablePeopleQuery.ts`) | the person's own circles and trips, as a distance band | `liveReadersWithdrawal.test.ts`; `nearbyReachableRoute.test.ts` |
-| Message requests (`routes/messaging.ts`) | the receiver: the sender's city | `messageRequestSenderCity.test.ts` (paused, switched off, unreadable: no city) |
+| Message requests (`routes/messaging.ts`) | the receiver: the sender's city | `messageRequestSenderCity.test.ts` (paused, switched off, unreadable: no city; "the sender's account is banned", suspended, deactivated, being deleted or not readable: "no city for that sender, and the others stay as they are"; "the accounts cannot be read: the requests are listed, and no city is sent") |
 | A Safe Return contact, and an alert | see above | see above |
 | City totals (`routes/adminCompass.ts`) | administrators: numbers per city, no person | none needed: it names nobody |
 | `routes/location.ts`, `routes/discovery.ts`, `routes/compass.ts`, `compass/CompassLiveEngine.ts`, `compass/CompassNoticeProducer.ts`, `services/location/CompassLocationContext.ts` | the person alone | `locationPrivateCopy.test.ts` |
@@ -70,7 +72,7 @@ Paths are relative to `artifacts/api-server/src`; tests without a folder are in 
 
 | Reader | Who gets it | Test that a withdrawal ends it |
 |---|---|---|
-| Circle status (`lib/circleAccessGuard.ts`: for one, for many, for many viewers; `routes/circle.ts`, `routes/pulse.ts`, `routes/telegraphSharedContext.ts`) | the people of the same trip or event | `circle.test.ts`: "the moment of the end counts as ended: in the circle, for each guard, and in the own view", and the cases "target hidden when…" (sharing off, consent, context off, paused, blocked, expired); `telegraphSharedContext.test.ts` "safe presence appears only with consent…"; `tripRecordLiveViews.test.ts` |
+| Circle status (`lib/circleAccessGuard.ts`: for one, for many, for many viewers; `routes/circle.ts`, `routes/pulse.ts`, `routes/telegraphSharedContext.ts`) | the people of the same trip or event | `circle.test.ts`: "the moment of the end counts as ended: in the circle, for each guard, and in the own view", and the cases "target hidden when…" (sharing off, consent, context off, paused, blocked, expired), and the accounts: "somebody who asked for deletion has no circle status: for each guard, and in the list", the same for "is being deleted" and "is banned", and "an account that cannot be read: no guard shows the person, and each says that it could not look"; `liveReadersWithdrawal.test.ts`: "a circle status, for one", "for many" and "for many viewers", each ": the account of the person who shares", and "who is around, in Compass: the account of the person who shares"; `telegraphSharedContext.test.ts` "safe presence appears only with consent…"; `tripRecordLiveViews.test.ts` |
 | Locate My Friends (`lib/locateFriendsSession.ts`, `routes/locateFriends.ts`) | the people in the session | `locateFriendsSession.test.ts` "isSessionActive is false the instant the expiry passes", "DELETES the stored position and closes the membership in one call", "a blocked member is excluded in BOTH directions"; `locateFriendsScopeRecheck.test.ts` S1 to S4 (removed from the trip); `liveReadersWithdrawal.test.ts` (closed accounts) |
 | "With a crew" on a passport (`services/passport/PassportProjectionService.ts`) | who may see the owner's place | `safeReturnLocateFriendsBoundary.test.ts`; `passportProjection.test.ts` "with_crew: a member who has left is not with a crew" |
 | Who else has a layover (`services/layover/LayoverPresenceStore.ts`) | numbers per city | `layoverPresenceIntents.test.ts`; `layoverExpiryReadersHideExpired.test.ts`; `layoverPrivacyPresenceGate.test.ts` |
@@ -98,6 +100,9 @@ Paths are relative to `artifacts/api-server/src`; tests without a folder are in 
 4. `GET /trips/:id/presence` told where somebody is across a block, after they had left or were removed, and with a
    closed account.
 5. A circle status was still shown at the exact moment of its end.
+6. A circle status was still shown, in the circle, in the head of a chat and in Compass, of somebody who had
+   deactivated the account or asked for its deletion: only bans and suspensions were asked for.
+7. The city beside a message request was sent whatever the state of the sender's account.
 
 ## Open questions, not decided here
 
