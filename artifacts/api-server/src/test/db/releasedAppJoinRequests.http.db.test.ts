@@ -2,11 +2,19 @@
  * releasedAppJoinRequests: what the released app sends to ask, accept, decline and cancel, on today's routes and SQL.
  *
  * A phone that has not been updated goes on asking in the form it was built with. `released` below is that form, taken
- * from the app at 9cb623a50e, the last state of `main` before these routes changed: src/services/requests.ts (the
- * inbox of friend, circle and trip invitations), features/trips/joinRequests/tripJoinRequests.ts with
- * features/trips/shared/tripApi.ts, and the join requests of src/services/events.ts. The same addresses, headers and
+ * from the app at 9cb623a50e, the last state of `main` before these routes changed. The same addresses, headers and
  * bodies, and the same reading of an answer. That app sends no X-Trip-Invitation-Revision and no key with an
  * invitation, and it does not know `invitation_changed`.
+ *
+ * Covered:
+ *   src/services/requests.ts                     the inbox: friend requests, circle invitations and trip invitations
+ *   src/services/friends.ts                      accept, decline and cancel a friend request; accept and decline a circle
+ *                                                invitation; accept-invite and decline-invite of a trip
+ *   src/services/trips.ts                        accept-invite and decline-invite, which it reads in its own way
+ *   features/trips/joinRequests/tripJoinRequests.ts with features/trips/shared/tripApi.ts
+ *   src/services/events.ts                       join requests, answers to an invitation, and accepting a waiting-list offer
+ * Not covered: sending an invitation or a friend request (only what an answer needs), leaving, removing, invite links,
+ * RSVP and joining the waiting list, invitations to be a co-host, and Rent a Buddy.
  *
  * Real: the mounted routes, supabase-js, PostgREST and the installed SQL, with the trip kernel off and on.
  * Synthetic: the people, and a bearer token is a person's id.
@@ -27,6 +35,7 @@ import { _clearTestClient, _setTestClient } from "../../lib/http.js";
 import events from "../../routes/events.js";
 import friends from "../../routes/friends.js";
 import requests from "../../routes/requests.js";
+import trips from "../../routes/trips.js";
 import tripsExpansion from "../../routes/trips-expansion.js";
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
@@ -45,6 +54,8 @@ const inbox = ({ status, body }: Answer) => status < 300 ? { ok: true as const, 
 const trip = ({ status, body }: Answer) => status < 300 ? { state: "done" as const, data: body }
   : status === 503 || !body || (typeof body.reason !== "string" && typeof body.error !== "string") ? { state: "unavailable" as const }
   : { state: "refused" as const, reason: String(body.reason ?? body.error), detail: String(body.message ?? body.detail ?? `HTTP ${status}`) };
+/** acceptTripInvite and declineTripInvite of src/services/trips.ts: nothing, or the text of the error the screen shows. */
+const place = ({ status, body }: Answer) => status < 300 ? "done" : status === 410 && body?.error === "gone" ? "gone" : String(body?.message ?? `HTTP ${status}`);
 /** apiCall of src/services/events.ts. */
 const event = ({ status, body }: Answer) => status < 300 && body && typeof body === "object" ? { ok: true as const, data: body }
   : { ok: false as const, message: String(body?.message ?? body?.error ?? `HTTP ${status}`) };
@@ -62,7 +73,7 @@ describe("the released app's join requests and invitations, answered by today's 
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => { Object.assign(req, { log: { warn() {}, error() {}, debug() {}, info() {} } }); next(); });
-    app.use("/api", requests, friends, tripsExpansion, events);
+    app.use("/api", requests, friends, trips, tripsExpansion, events);
     server = app.listen(0, "127.0.0.1");
     await once(server, "listening");
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -101,6 +112,8 @@ describe("the released app's join requests and invitations, answered by today's 
       cancel: (type: string, id: string, inviteeId?: string) => social(type, id, "cancel", type === "trip_invite" ? { inviteeId } : undefined),
       // src/services/friends.ts, behind the buttons on a profile (useFriends.ts): the same answers by another address, read the same way.
       friend: (id: string, action: "accept" | "decline" | "cancel") => send(who, "POST", `/api/friend-requests/${id}/${action}`, undefined, json).then(inbox),
+      circle: (id: string, action: "accept" | "decline") => send(who, "POST", `/api/circle-invites/${id}/${action}`, undefined, json).then(inbox),
+      invitation: (id: string, action: "accept" | "decline") => send(who, "POST", `/api/trips/${id}/${action}-invite`, undefined, json),
       queue: async () => { const r = await send(who, "GET", "/api/trips/join-requests"); assert.equal(r.status, 200, JSON.stringify(r)); return r.body.requests as Json[]; },
       ask: (id: string) => write(`/api/trips/${id}/join-request`, {}),
       // intentKey("join-approve:<request>") as that app makes it; the same key again after a reply that never came.
@@ -109,6 +122,9 @@ describe("the released app's join requests and invitations, answered by today's 
       withdraw: (id: string, request: string) => write(`/api/trips/${id}/join-requests/${request}/cancel`),
       askEvent: (id: string, message?: string) => send(who, "POST", `/api/events/${id}/requests`, { message }, json).then(event),
       eventQueue: async (id: string) => { const r = event(await send(who, "GET", `/api/events/${id}/requests`, undefined, json)); assert.ok(r.ok, JSON.stringify(r)); return r.data.requests as Json[]; },
+      inviteTo: (id: string, guest: string) => send(who, "POST", `/api/events/${id}/invite`, { userId: guest }, json).then(event),
+      answerInvite: (id: string, invite: string, action: "accept" | "decline") => send(who, "POST", `/api/events/${id}/invites/${invite}/${action}`, undefined, json).then(event),
+      takeOffer: (id: string) => send(who, "POST", `/api/events/${id}/waitlist/accept`, undefined, json).then(event),
       review: (id: string, guest: string, action: "approve" | "deny") => send(who, "PATCH", `/api/events/${id}/requests/${guest}`, { action }, json).then(event),
     };
   };
@@ -375,6 +391,58 @@ describe("the released app's join requests and invitations, answered by today's 
     });
   });
 
+  for (const on of [false, true]) it(`a trip invitation is accepted or declined on the trip's own page, trip kernel ${on ? "on" : "off"}`, async () => {
+    await kernel(on);
+    async function invited() {
+      const owner = await person("owner"), guest = await person("guest"), id = await newTrip(owner);
+      await w.root.all("INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES ($1,$2,'invited','invited')", [id, guest]);
+      return { guest, id };
+    }
+    const yes = await invited(), accepted = await released(yes.guest).invitation(yes.id, "accept");
+    assert.deepEqual([place(accepted), inbox(accepted)], ["done", { ok: true, data: { status: "accepted", tripId: yes.id, role: "member" } }]);
+    const member = await seat(yes.id, yes.guest);
+    assert.deepEqual(member.map((m) => m.role), ["member"]);
+    assert.equal(place(await released(yes.guest).invitation(yes.id, "accept")), "Already a member");
+    const late = await released(yes.guest).invitation(yes.id, "decline");
+    assert.deepEqual([place(late), inbox(late)], ["Cannot decline — you are already a member", { ok: false, errorKind: "invalid_payload", message: "Cannot decline — you are already a member" }]);
+    assert.deepEqual(await seat(yes.id, yes.guest), member);
+
+    const no = await invited(), declined = await released(no.guest).invitation(no.id, "decline");
+    assert.deepEqual([place(declined), inbox(declined)], ["done", { ok: true, data: { status: "declined", tripId: no.id } }]);
+    for (const action of ["accept", "decline"] as const) {
+      const none = await released(no.guest).invitation(no.id, action);
+      assert.deepEqual([place(none), inbox(none)], ["No invitation found for this trip", { ok: false, errorKind: "not_found", message: "No invitation found for this trip" }]);
+    }
+    assert.deepEqual(await seat(no.id, no.guest), []);
+  });
+
+  it("friend requests and circle invitations on a profile: each answer is confirmed, and the other person's is refused", async () => {
+    const say = (r: ReturnType<typeof inbox>) => r.ok ? r.data.status : r.errorKind;
+    for (const [action, said, stored] of [["accept", "friends", "accepted"], ["decline", "declined", "declined"], ["cancel", "cancelled", "cancelled"]] as const) {
+      const from = await person("from"), to = await person("to");
+      const id = await w.root.one<string>("INSERT INTO public.friend_requests(requester_id,recipient_id,status) VALUES ($1,$2,'pending') RETURNING id", [from, to]);
+      const status = () => w.root.one("SELECT status FROM public.friend_requests WHERE id=$1", [id]);
+      const [mine, other] = action === "cancel" ? [from, to] : [to, from];
+      assert.deepEqual([say(await released(other).friend(id, action)), await status()], ["forbidden", "pending"], action);
+      assert.deepEqual([say(await released(mine).friend(id, action)), await status()], [said, stored], action);
+      for (const [who, late] of [[to, "accept"], [to, "decline"], [from, "cancel"]] as const) {
+        assert.deepEqual(await released(who).friend(id, late), { ok: false, errorKind: "invalid_payload", message: `Request is already ${stored}` });
+      }
+      assert.deepEqual([await status(), await w.root.one("SELECT count(*)::int FROM public.user_friendships WHERE user_a IN ($1,$2) AND user_b IN ($1,$2)", [from, to])], [stored, action === "accept" ? 1 : 0]);
+    }
+    for (const [action, stored] of [["accept", "accepted"], ["decline", "declined"]] as const) {
+      const owner = await person("owner"), to = await person("to");
+      const id = await w.root.one<string>("INSERT INTO public.circle_invites(owner_id,recipient_id,status) VALUES ($1,$2,'pending') RETURNING id", [owner, to]);
+      const left = async () => [await w.root.one("SELECT status FROM public.circle_invites WHERE id=$1", [id]), await w.root.one("SELECT count(*)::int FROM public.circle_memberships WHERE user_id=$1 AND other_id=$2", [owner, to])];
+      assert.deepEqual([say(await released(owner).circle(id, action)), await left()], ["forbidden", ["pending", 0]], action);
+      assert.equal(say(await released(to).circle(id, action)), stored);
+      const after = [stored, action === "accept" ? 1 : 0];
+      assert.deepEqual(await left(), after);
+      assert.notEqual(say(await released(to).circle(id, action === "accept" ? "decline" : "accept")), action === "accept" ? "declined" : "accepted");
+      assert.deepEqual(await left(), after, `after ${action}`);
+    }
+  });
+
   it("friend requests and circle invitations: each answer is confirmed, and a later one changes nothing", async () => {
     const kinds = {
       friend_request: { table: "friend_requests", from: "requester_id", said: "friends", joined: "SELECT count(*)::int FROM public.user_friendships WHERE user_a IN ($1,$2) AND user_b IN ($1,$2)" },
@@ -484,5 +552,37 @@ describe("the released app's join requests and invitations, answered by today's 
     const full = await released(host).review(id, late, "approve");
     assert.deepEqual([full.ok, full.ok ? full.data.status : full], [true, "approved_pending_capacity"]);
     assert.deepEqual([await going(), await request(yes), await request(no), await request(late), await released(host).eventQueue(id)], [[yes], "approved", "denied", "approved", []]);
+  });
+
+  it("an invitation to an event is accepted or declined, and an offer from the waiting list is taken", async () => {
+    const host = await person("host"), yes = await person("yes"), no = await person("no"), stranger = await person("stranger");
+    const newEvent = (seats: number) => w.root.one<string>(`INSERT INTO public.events(host_id,title,state,visibility,waitlist_enabled,max_attendees,starts_at,ends_at)
+      VALUES ($1,'Quiz','open',$2,true,$3,now()+interval '1 day',now()+interval '26 hours') RETURNING id`, [host, seats === 5 ? "invite_only" : "public", seats]);
+    const id = await newEvent(5);
+    const rsvp = (event: string, who: string) => w.root.one<string | null>("SELECT max(status) FROM public.event_rsvps WHERE event_id=$1 AND user_id=$2", [event, who]);
+    const invited = async (guest: string) => {
+      const sent = await released(host).inviteTo(id, guest);
+      assert.ok(sent.ok && typeof sent.data.inviteId === "string", JSON.stringify(sent));
+      return sent.data.inviteId as string;
+    };
+    const closed = { ok: false, message: "Invite is no longer pending" };
+
+    const first = await invited(yes);
+    assert.deepEqual(await released(stranger).answerInvite(id, first, "accept"), { ok: false, message: "This invite is not for you" });
+    const accepted = await released(yes).answerInvite(id, first, "accept");
+    assert.deepEqual([accepted.ok, accepted.ok ? accepted.data.ok : accepted, await rsvp(id, yes)], [true, true, "going"]);
+    for (const late of ["accept", "decline"] as const) assert.deepEqual(await released(yes).answerInvite(id, first, late), closed);
+    const second = await invited(no);
+    const declined = await released(no).answerInvite(id, second, "decline");
+    assert.deepEqual([declined.ok, declined.ok ? declined.data.ok : declined], [true, true]);
+    assert.deepEqual(await released(no).answerInvite(id, second, "accept"), closed);
+    assert.deepEqual([await rsvp(id, yes), await rsvp(id, no)], ["going", null]);
+
+    const small = await newEvent(1), next = await person("next"), waits = await person("waits");
+    await w.root.all("INSERT INTO public.event_waitlist(event_id,user_id,position,offer_expires_at) VALUES ($1,$2,1,now()+interval '1 hour'), ($1,$3,2,NULL)", [small, next, waits]);
+    assert.deepEqual(await released(waits).takeOffer(small), { ok: false, message: "No spot offer is pending for you" });
+    assert.deepEqual(await released(stranger).takeOffer(small), { ok: false, message: "Not on waitlist for this event" });
+    for (const again of [1, 2]) assert.deepEqual(await released(next).takeOffer(small), { ok: true, data: { status: "going", eventId: small } }, `answer ${again}`);
+    assert.deepEqual([await rsvp(small, next), await rsvp(small, waits)], ["going", null]);
   });
 });
