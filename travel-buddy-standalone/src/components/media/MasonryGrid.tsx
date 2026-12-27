@@ -23,7 +23,9 @@
  * (onLayout), not the window. On a tablet or the web the tabs sit beside a
  * 220 px sidebar in a content column capped at 720 px, so window-width columns
  * ran past the right edge and the second column was cut off. Until the first
- * layout the window width stands in, which is exact on a phone.
+ * layout the window width stands in, which is exact on a phone. Beside the
+ * sidebar it is not, so there no media is requested until the layout is known:
+ * a private picture would be signed and loaded once for each of the two widths.
  *
  * Bottom clearance: the content ends above the floating tab pill (and the
  * layover pill when one is showing), the same inset the Roam tab's FAB uses,
@@ -55,6 +57,7 @@ import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts'
 import { currentDiscoveryScope, onDiscoveryScopeChange } from '../../services/discoveryViewerScope.ts';
 import { GridTile, type GridTileProps } from './GridTile.tsx';
 import { ShimmerBox } from '../ui/ShimmerBox.tsx';
+import { useIsDesktop } from '../../hooks/useBreakpoint.ts';
 import { useLayoverAwareBottomInset } from '../../hooks/useBottomInset.ts';
 import type { MediaGridItem } from '../../types/media.ts';
 import { color } from '../../theme/tokens.ts';
@@ -118,6 +121,7 @@ function useGridBox() {
   return {
     width: box?.width || windowWidth,
     height: box?.height || windowHeight,
+    measured: !!box?.width,
     onLayout,
   };
 }
@@ -170,7 +174,8 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
     { items, refreshing, onRefresh, onLoadMore, footer, onTilePress, onScrollOffsetChange, restoreOffset = 0 },
     ref,
   ) {
-    const { width: gridWidth, height: viewportHeight, onLayout } = useGridBox();
+    const { width: gridWidth, height: viewportHeight, measured, onLayout } = useGridBox();
+    const besideSidebar = useIsDesktop();
     const colWidth = columnWidth(gridWidth);
     const bottomInset = useLayoverAwareBottomInset();
 
@@ -249,7 +254,7 @@ export const MasonryGrid = forwardRef<MasonryGridHandle, MasonryGridProps>(
       // the reader. Layout, accessible controls and the item list stay mounted.
       if (state === 'open' && (top < (LOOKAHEAD + 1) * viewportHeight ||
           (bottom > (band - LOOKAHEAD - 1) * viewportHeight && top < (band + 2 * LOOKAHEAD) * viewportHeight))) return true;
-      if (!active) return false;
+      if (!active || (besideSidebar && !measured)) return false;
       if (target > 0) return top < viewportHeight || (top < target + viewportHeight && bottom > target);
       // Don't download released media again just because it is in the long
       // lookahead. Cover every possible visible edge in this rounded band.

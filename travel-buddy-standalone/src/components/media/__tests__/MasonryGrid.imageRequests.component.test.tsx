@@ -2,13 +2,13 @@
  * MasonryGrid — how often the grid asks for each picture.
  *
  * The real MasonryGrid, GridTile, DisplayMediaImage and useHydratedMedia are
- * mounted. Only the native image view is a double. Each mounted native image
- * counts as one load, as onLoadStart does on a phone.
+ * mounted. Only the native image view and the batch signer are doubles. Each
+ * mounted native image counts as one load, as onLoadStart does on a phone.
  *
  * Run with: pnpm --dir travel-buddy-standalone run test:component
  */
 import React from 'react';
-import { Dimensions } from 'react-native';
+import { Dimensions, PixelRatio } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 // NOTE: intentional stubs — insets and layover clearance are covered by
@@ -46,6 +46,15 @@ jest.mock('../../stamps/StampButton.tsx', () => {
     },
   };
 });
+// NOTE: signer double — records each signature that is asked for and its width.
+const mockSigned: { ref: string; width?: number }[] = [];
+jest.mock('../../../lib/batchSignMedia', () => ({
+  ...jest.requireActual('../../../lib/batchSignMedia'),
+  batchSignUrls: async (refs: string[], transform?: { width?: number }) => {
+    refs.forEach(ref => mockSigned.push({ ref, width: transform?.width }));
+    return new Map(refs.map(ref => [ref, `https://storage.example.test/signed/${ref}?w=${transform?.width ?? 'original'}`]));
+  },
+}));
 
 import { MasonryGrid } from '../MasonryGrid.tsx';
 import type { MediaGridItem } from '../../../types/media.ts';
@@ -64,6 +73,7 @@ const setWindow = (width: number, height: number) => act(async () => {
 });
 beforeEach(() => {
   mockLoads.length = 0;
+  mockSigned.length = 0;
   for (const id of Object.keys(mockTileMounts)) delete mockTileMounts[id];
 });
 afterEach(async () => { await act(async () => { Dimensions.set(original); }); });
@@ -127,6 +137,23 @@ describe('MasonryGrid — picture loads', () => {
     // Only the pictures released on the way down load again on the way up.
     expect(up.total).toBe(200 - heldAtEnd);
     expect(Object.values(mockTileMounts)).toEqual(Array(200).fill(1));
+  });
+
+  // Tablet and web: the tabs give the grid 720 pt of a wider window.
+  it.each([
+    ['public', 'https://img.example.test/'],
+    ['private', 'post-media/owner-1/'],
+  ])('asks for each %s picture once when the grid is narrower than the window', async (_kind, base) => {
+    await setWindow(1180, 820);
+    await open(pictures(40, base, 3024));
+    await layout(720, 820);
+    const loads = takeLoads();
+    expect(loads.total).toBeGreaterThan(0);
+    expect(loads.most).toBe(1);
+    // Every signature is for the tile that is drawn (357 pt), never for the window's.
+    const sizes = [...new Set(mockSigned.map(({ width }) => width))];
+    expect(sizes).toEqual(base.startsWith('post-media') ? [PixelRatio.getPixelSizeForLayoutSize(357)] : []);
+    expect(new Set(mockSigned.map(({ ref }) => ref)).size).toBe(mockSigned.length);
   });
 
   it('keeps public pictures when the grid gets another width, as in a split window', async () => {
