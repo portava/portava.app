@@ -212,7 +212,7 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   // The Buddy booking chat suite (4405) joined on 2026-12-18, the checkout's Safe Return check-in on 2026-12-24.
   const databaseFiles = [...files].filter(file => file.startsWith("src/test/db/"));
   const raceFiles = [...files].filter(file => !file.startsWith("src/test/db/"));
-  assert.equal(databaseFiles.length, 100);
+  assert.equal(databaseFiles.length, 102);
   assert.ok(files.has("src/test/db/tripInviteAccess.db.test.ts"));
   assert.ok(files.has("src/test/db/tripInviteAccess.http.db.test.ts"));
   assert.ok(files.has("src/test/db/visualAcceptance.db.test.ts"));
@@ -220,6 +220,8 @@ it("requires all PostgreSQL-only files in mandatory jobs that reject skips", asy
   assert.ok(files.has("src/test/db/postcardCaptureUpload.db.test.ts"));
   assert.ok(files.has("src/test/db/postcardCanonicalLifecycle.db.test.ts"));
   assert.ok(files.has("src/test/db/eventManagerErasure.db.test.ts"));
+  assert.ok(files.has("src/test/db/eventAdmission.db.test.ts"));
+  assert.ok(files.has("src/test/db/groupCallPresence.db.test.ts"));
   assert.ok(files.has("src/test/db/accountDeletionGeneratedMedia.db.test.ts"));
   assert.ok(files.has("src/test/db/accountDeletionLeftoverFiles.db.test.ts"));
   assert.ok(files.has("src/test/db/accountDeletionWriteBlock.db.test.ts"));
