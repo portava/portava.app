@@ -321,6 +321,25 @@ describe("the other doors", () => {
     const { body } = await ask(world(states), "bob", "GET", `/trips/${TRIP}/presence`);
     assert.deepEqual([body.presence.length, body.sharingPaused], [2, false]);
   });
+  const BLOCKED = [{ blocker_id: ALICE, blocked_id: BOB }, { blocker_id: BOB, blocked_id: ALICE }].map((row) => ["across a block", { blocks: [row] }] as const);
+  const GONE: Array<readonly [string, Record<string, any[]>]> = [...BLOCKED,
+    ["who left the trip", { trip_members: [{ trip_id: TRIP, user_id: ALICE, role: "member", status: "left" }, { trip_id: TRIP, user_id: BOB, role: "member", status: "accepted" }] }],
+    ["who was removed", { trip_members: [{ trip_id: TRIP, user_id: BOB, role: "member", status: "accepted" }] }],
+    ["who is banned", { profiles: [{ id: ALICE, account_status: "active", user_account_states: [{ state: "banned", expires_at: null }] }, { id: BOB, account_status: "active", user_account_states: [] }] }],
+    ["who asked for deletion", { profiles: [{ id: ALICE, account_status: "deactivated", user_account_states: [] }, { id: BOB, account_status: "active", user_account_states: [] }] }],
+  ];
+  for (const [who, how] of GONE) it(`GET /trips/:id/presence does not say where somebody is ${who}; the reader's own row stays`, async () => {
+    const { status, body } = await ask(world({ ...states, ...how }), "bob", "GET", `/trips/${TRIP}/presence`);
+    assert.deepEqual([status, body.presence.map((p: any) => p.userId), body.sharingPaused], [200, [BOB], false]);
+  });
+  it("GET /trips/:id/presence asks to try again when it cannot be read who may be shown, and needs no such read for the own row", async () => {
+    for (const table of ["blocks", "profiles"]) {
+      const store = world(states), own = world({ trip_presence_current: [presence(BOB)] });
+      for (const one of [store, own]) one.fails = (q) => q.table === table && !(table === "profiles" && one === own);
+      assert.equal((await ask(store, "bob", "GET", `/trips/${TRIP}/presence`)).status, 503, table);
+      assert.equal((await ask(own, "bob", "GET", `/trips/${TRIP}/presence`)).status, 200, table);
+    }
+  });
   // An active session on a plan of the trip that the crew may see. `level` is who is alerted, chosen when it was made.
   const POINT = { id: "plan-1", trip_id: TRIP, creator_id: OWNER, title: "IT Park", category: "activity", status: "planned", lat: 10.33, lng: 123.9, location_is_private: false, privacy_scope: "crew", removed_at: null };
   const way = (over: object = {}) => ({ id: "r-1", trip_id: TRIP, user_id: ALICE, plan_item_id: "plan-1", status: "active", escalation_level: 0, timer_start_at: at(-HOUR), timer_end_at: at(HOUR), notify_trip_crew_enabled: false, closed_at: null, updated_at: at(-HOUR), ...over });

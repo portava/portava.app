@@ -48,7 +48,7 @@
 import { Router } from "express";
 
 import { requireUser, requireTripMember, sendError } from "../lib/http.js";
-import { getServiceClient } from "../lib/supabase.js"; import { isOnlyTheRecord } from "../domain/trips/services/TripCrewSharingStanding.js";
+import { getServiceClient } from "../lib/supabase.js"; import { isOnlyTheRecord, sharersInView } from "../domain/trips/services/TripCrewSharingStanding.js";
 import { logger } from "../lib/logger.js";
 import { asyncHandler } from "../lib/asyncHandler.js"; import { whoLetsOthersSee } from "../services/location/locationSharingAllowed.js";
 
@@ -125,10 +125,10 @@ router.get("/trips/:tripId/presence", asyncHandler(async (req, res) => {
     return;
   }
 
-  // A pause in Settings hides this too, and the row is withheld as a private one is. The caller's own row stays.
-  const visible = ((data ?? []) as PresenceRow[]).filter((r) => presenceVisibleTo(r, user.id)), shown = await whoLetsOthersSee(sc, [user.id, ...visible.map((r) => r.user_id)]);
-  if (shown === null) { sendError(res, "degraded_unavailable", "Could not read this trip's presence"); return; }
-  const seen = visible.filter((r) => r.user_id === user.id || shown.has(r.user_id));
+  // Of the others, who may be seen here by the rule of the live shares: on this trip now, the account open, not hidden in Settings, no block either way. The caller's own row stays.
+  const visible = ((data ?? []) as PresenceRow[]).filter((r) => presenceVisibleTo(r, user.id)), [shown, inView] = await Promise.all([whoLetsOthersSee(sc, [user.id]), sharersInView(sc, tripId, user.id, visible.map((r) => r.user_id).filter((id) => id !== user.id), true)]);
+  if (shown === null || inView === null) { sendError(res, "degraded_unavailable", "Could not read this trip's presence"); return; }
+  const seen = visible.filter((r) => r.user_id === user.id || inView.has(r.user_id));
 
   // Who is on the trip but has never been observed. Separate from the rows
   // above on purpose — see the header on why this is not an 'unknown' state.

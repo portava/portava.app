@@ -72,7 +72,7 @@ function makeClient(tables: Record<string, Row[]>, errorOn: string[] = []) {
         select: () => chain,
         eq: (c: string, v: any) => { filters.push((r) => r[c] === v); return chain; },
         in: (c: string, v: any[]) => { filters.push((r) => v.includes(r[c])); return chain; },
-        order: () => chain,
+        order: () => chain, or: () => chain, // `or` is the read of the blocks, and there are none here
         maybeSingle: async () => { single = true; return settle(); },
         single: async () => { single = true; return settle(); },
         then: (onF: any, onR: any) => Promise.resolve(settle()).then(onF, onR),
@@ -115,7 +115,7 @@ async function get(token = "owner-token"): Promise<{ status: number; body: any }
 }
 
 function install(tables: Record<string, Row[]>, errorOn: string[] = []) {
-  const c = makeClient(tables, errorOn);
+  const c = makeClient({ profiles: crew.map((m) => ({ id: m.user_id, account_status: "active", user_account_states: [] })), ...tables }, errorOn);
   _setTestClient(c as any, true);
   _setTestServiceClient(c as any);
 }

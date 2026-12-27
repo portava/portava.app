@@ -86,7 +86,7 @@ export async function whoMayReceive(db: SupabaseClient, tripId: string, userId: 
 const seatedOn = (trip: any, seats: any): Set<string> => withoutRecords(new Set([trip.owner_id, ...((seats as any[]) ?? []).filter(isAcceptedSeat).map((row) => row.user_id)]), seats);
 
 /** Of `sharers`, those who may share on this trip now; null when that could not be read. A pause in Settings does not count here: it hides a share and does not end it (endStrandedShares). */
-export async function inStanding(db: SupabaseClient, tripId: string, sharers: string[]): Promise<Set<string> | null> {
+export async function inStanding(db: SupabaseClient, tripId: string, sharers: string[], alsoAfterTheTrip = false): Promise<Set<string> | null> {
   const [trip, seats, standing] = await Promise.all([
     db.from("trips").select("owner_id, status").eq("id", tripId).maybeSingle(),
     db.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId).in("user_id", sharers),
@@ -96,15 +96,15 @@ export async function inStanding(db: SupabaseClient, tripId: string, sharers: st
     logger.warn({ err: trip.error ?? seats.error, tripId }, "live shares: who may still share could not be read");
     return null;
   }
-  if (crewSharingIsOver(trip.data as any)) return new Set();
+  if (!trip.data || (!alsoAfterTheTrip && crewSharingIsOver(trip.data as any))) return new Set();
   const seated = seatedOn(trip.data, seats.data);
   return new Set(standing.value.allowed.filter((id) => seated.has(id)));
 }
 
-/** Of `sharers`, those whose share this viewer may know of: in standing, not hidden by a pause in Settings, and without a block either way; null when that could not be read. */
-export async function sharersInView(db: SupabaseClient, tripId: string, viewerId: string, sharers: string[]): Promise<Set<string> | null> {
+/** Of `sharers`, those whose share this viewer may know of: in standing, not hidden by a pause in Settings, and without a block either way; null when that could not be read. A state that somebody reported (GET /trips/:id/presence) is still read `alsoAfterTheTrip`. */
+export async function sharersInView(db: SupabaseClient, tripId: string, viewerId: string, sharers: string[], alsoAfterTheTrip = false): Promise<Set<string> | null> {
   if (sharers.length === 0) return new Set();
-  const [standing, blocked, shown] = await Promise.all([inStanding(db, tripId, sharers), fetchBlockedSet(db, viewerId), whoLetsOthersSee(db, sharers)]);
+  const [standing, blocked, shown] = await Promise.all([inStanding(db, tripId, sharers, alsoAfterTheTrip), fetchBlockedSet(db, viewerId), whoLetsOthersSee(db, sharers)]);
   return standing === null || blocked === null || shown === null ? null : new Set([...standing].filter((id) => shown.has(id) && !blocked.has(id)));
 }
 
