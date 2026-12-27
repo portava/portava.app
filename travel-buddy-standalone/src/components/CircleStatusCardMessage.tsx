@@ -19,7 +19,7 @@
  * directly covered by the logic unit tests.
  */
 import React from 'react';
-import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { Users, MapPin, CheckCircle } from 'lucide-react-native';
 import { space, radius, type as t } from '../theme/tokens.ts';
 import { useTelegraphTheme, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
@@ -58,17 +58,9 @@ export function CircleStatusCardMessage({
     senderName ?? null,
   );
 
-  // ── Shared footer: "View Circle →" link or loading spinner ───────────────
-  const linkOrSpinner = onPress ? (
-    isLoading ? (
-      <ActivityIndicator
-        size="small"
-        color={mine ? palette.sentText + '99' : palette.operational}
-        style={card.spinner}
-      />
-    ) : (
-      <Text style={[card.link, mine && card.linkMine]}>View Circle →</Text>
-    )
+  // ── Shared footer. While loading, only the placeholder below is drawn. ────
+  const link = onPress ? (
+    <Text style={[card.link, mine && card.linkMine]}>View Circle →</Text>
   ) : null;
 
   // ── Privacy / unknown-subtype placeholder ─────────────────────────────────
@@ -82,13 +74,8 @@ export function CircleStatusCardMessage({
           <Text style={[card.brand, mine && card.brandMine]}>CIRCLE</Text>
         </View>
         <Text style={[card.body, mine && card.bodyMine]}>{decision.text}</Text>
-        {isLoading ? (
-          <ActivityIndicator
-            size="small"
-            color={mine ? palette.sentText + '99' : palette.operational}
-            style={card.spinner}
-          />
-        ) : null}
+        {/* In words: the whole card is one button that is read by its texts, and a spinner has none. */}
+        {isLoading ? <Text style={[card.link, mine && card.linkMine]}>Checking your circle…</Text> : null}
       </View>
     );
   }
@@ -120,7 +107,7 @@ export function CircleStatusCardMessage({
           </Text>
         ) : null}
 
-        {linkOrSpinner}
+        {link}
       </View>
     );
   }
@@ -151,7 +138,7 @@ export function CircleStatusCardMessage({
         </Text>
       ) : null}
 
-      {linkOrSpinner}
+      {link}
     </View>
   );
 }
@@ -219,5 +206,4 @@ const makeCardStyles = (p: TelegraphPalette) => StyleSheet.create({
   linkMine: { color: p.sentText + 'CC' },
 
   wrapLoading: { opacity: 0.55 },
-  spinner: { alignSelf: 'flex-start', marginTop: 2 },
 });
