@@ -7408,7 +7408,7 @@ own formulas, and the test then measured each chosen value independently.
 | Feed progress track: a light wash became an ink track | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:734#backgroundColor: 'rgba(17,17,15,0.80)',` | 0.80 | fill 1.00 → 3.11 |
 | Backing under the pause mark | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:766#width: 44, borderRadius: radius.md, backgroundColor: 'rgba(17,17,15,0.57)',` | 0.57 | 1.00 → 3.08 |
 | Swipe hint | `travel-buddy-standalone/src/components/media/WatchFeedList.tsx:798#backgroundColor: 'rgba(0,0,0,0.59)',` | 0.59 | 2.49 → 4.53 |
-| Backing under the For You / Following toggle | `travel-buddy-standalone/src/components/media/WatchFeed.tsx:128#backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 1.00 → 4.55 |
+| Backing under the For You / Following toggle | `travel-buddy-standalone/src/components/media/WatchFeed.tsx:131#backgroundColor: 'rgba(17,17,15,0.71)',` | 0.71 | 1.00 → 4.55 |
 | Mode selector row (Watch, Gems) | `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:128#backgroundColor: 'rgba(0,0,0,0.66)',` | 0.66 | inactive label 1.68 → 4.50 |
 | Mode selector, selected (Watch, Gems): an opaque onInk pill, ink label | `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:145#backgroundColor: color.onInk,` | opaque | fill 1.18 → 6.90; label 1.70 → 17.95 |
 | Mode selector on Grid: selected is an ink pill; idle text `mute` x 0.98 | `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:149#backgroundColor: color.ink,`, `travel-buddy-standalone/src/components/media/MediaModeSelector.tsx:163#color: '#696660',` | #696660 | fill 1.26 → 15.03; label 4.41 → 4.55 |

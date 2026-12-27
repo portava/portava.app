@@ -345,7 +345,8 @@ describe('the card without results', () => {
   it('a card that larger text makes taller than its area can be scrolled to its last button', async () => {
     await render(<MapStoreProvider><MapCarousel entities={[buddyFixture]} activeIndex={0} onIndexChange={jest.fn()} /></MapStoreProvider>);
     const scroll = screen.getByTestId('map-card-scroll');
-    expect(StyleSheet.flatten(scroll.props.style).maxHeight).toBe(CARD_AREA_HEIGHT);
+    expect(StyleSheet.flatten(scroll.props.style).height).toBe(CARD_AREA_HEIGHT);
+    expect(StyleSheet.flatten(scroll.props.style).overflow).toBeUndefined(); // 'visible' stops iOS from laying out more than the area
     expect(scroll.props.horizontal).toBeFalsy();
     expect(within(scroll).getByTestId('map-action-message')).toBeTruthy();
   });
@@ -363,7 +364,8 @@ describe('the card without results', () => {
     const place = screen.getByTestId('map-card-message');
     expect(within(place).getByText('No place chosen yet')).toBeTruthy();
     expect(within(place).getByRole('button', { name: 'Choose a city' })).toBeTruthy();
-    expect(StyleSheet.flatten(place.props.style).maxHeight).toBe(200);
+    expect(StyleSheet.flatten(place.props.style).height).toBe(CARD_AREA_HEIGHT);
+    expect(StyleSheet.flatten(place.props.style).overflow).toBeUndefined();
     const title = screen.getByText('Nearby').props;
     // 52 high: 8 of padding, the handle with its room 6, a gap of 4 and the line below.
     expect(StyleSheet.flatten(title.style).lineHeight * title.maxFontSizeMultiplier).toBeLessThanOrEqual(52 - 8 - 6 - 4 - 1);

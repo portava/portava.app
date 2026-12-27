@@ -86,7 +86,7 @@ export function FollowingHighlightsStrip({
     return (
       <View style={styles.wrapper}>
         <View style={styles.unreadableRow}>
-          <Text style={styles.unreadableText} numberOfLines={2}>
+          <Text style={styles.unreadableText}>
             {unreadable === 'feature_disabled'
               ? 'Highlights are not available on this version.'
               : 'We could not load Highlights from people you follow.'}

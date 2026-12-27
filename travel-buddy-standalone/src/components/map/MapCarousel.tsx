@@ -1455,7 +1455,7 @@ const cs = StyleSheet.create({
   cardWrapper: {
     width: CARD_WIDTH,
     marginHorizontal: CARD_MARGIN,
-  }, cardScroll: { maxHeight: CARD_AREA_HEIGHT, flexGrow: 0, overflow: 'visible' }, // a card that larger text makes taller than its area scrolls
+  }, cardScroll: { height: CARD_AREA_HEIGHT, flexGrow: 0 }, // a card that larger text makes taller scrolls; with overflow 'visible' iOS squeezes it to this height instead
   card: {
     backgroundColor: color.paperRaised,
     borderRadius: radius.lg,

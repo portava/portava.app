@@ -12,7 +12,7 @@ import {
   View,
   Text,
   Pressable,
-  StyleSheet,
+  ScrollView, StyleSheet, useWindowDimensions,
   ActivityIndicator,
 } from 'react-native';
 import {
@@ -30,7 +30,7 @@ import { MediaCommentSheet } from './MediaCommentSheet.tsx';
 import { MediaMoreMenu } from './MediaMoreMenu.tsx'; import { fromFeedback, isHiddenCard, useHiddenChoices } from '../../services/hiddenChoices.ts';
 import { WhyThisSheet } from './WhyThisSheet.tsx';
 import type { WatchFeedType } from '../../types/media.ts';
-import { color, type as t, space } from '../../theme/tokens.ts'; import { getOverlayHeaderTotalHeight } from '../ui/AppHeader.tsx';
+import { color, type as t, space } from '../../theme/tokens.ts'; import { getOverlayHeaderTotalHeight } from '../ui/AppHeader.tsx'; import { floatingTabBarMetrics } from '../navigation/floatingTabBarGeometry.ts';
 import { useSession } from '../../context/SessionContext.tsx'; import { useFeatureFlags } from '../../context/FeatureFlagsContext.tsx'; import { useSafeAreaInsets } from 'react-native-safe-area-context';
 // SessionContextValue exposes `userId` (string | null), not `user`
 
@@ -47,8 +47,10 @@ function EmptyState({
   subtitle?: string;
   action?: { label: string; onPress: () => void };
 }) {
+  // Larger text makes this taller than the page: it starts under the bars that float over it, and scrolls.
+  const { fontScale } = useWindowDimensions(), insets = useSafeAreaInsets(), top = getOverlayHeaderTotalHeight(insets.top) + 4 + MODE_SELECTOR_HEIGHT + TOGGLE_GAP + 44;
   return (
-    <View style={e.container}>
+    <ScrollView testID="watch-feed-message" style={e.page} alwaysBounceVertical={false} contentContainerStyle={[e.container, { paddingTop: top, paddingBottom: insets.bottom + floatingTabBarMetrics(fontScale).height + 24 }]}>
       {icon}
       <Text style={e.title}>{title}</Text>
       {subtitle ? <Text style={e.subtitle}>{subtitle}</Text> : null}
@@ -57,13 +59,14 @@ function EmptyState({
           <Text style={e.btnText}>{action.label}</Text>
         </Pressable>
       ) : null}
-    </View>
+    </ScrollView>
   );
 }
 
 const e = StyleSheet.create({
+  page: { flex: 1, backgroundColor: color.ink },
   container: {
-    flex: 1,
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: color.ink,

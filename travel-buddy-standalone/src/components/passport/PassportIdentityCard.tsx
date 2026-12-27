@@ -230,10 +230,10 @@ export function StatTicket({ n, label, onPress, iconOnly, loading }: StatItem & 
       {loading ? (
         <View testID={`passport-stat-skeleton-${label}`} style={st.statSkeleton} />
       ) : (
-        <Text style={[st.statN, { color }]} testID={`passport-stat-n-${label}`}>{n}</Text>
+        <Text style={[st.statN, { color }]} maxFontSizeMultiplier={maxTextScale.control} testID={`passport-stat-n-${label}`}>{n}</Text>
       )}
       {!iconOnly ? (
-        <Text style={st.statL}>{loading ? label : countWord(n, label)}</Text>
+        <Text style={st.statL} maxFontSizeMultiplier={maxTextScale.control}>{loading ? label : countWord(n, label)}</Text>
       ) : null}
       <View style={[st.statUnderline, { backgroundColor: color }]} />
     </Pressable>
@@ -297,12 +297,12 @@ export function PassportStatsRow({ profile, isOwner, overrideStats, onStatPress,
     { n: statsFailed ? '—' : (liveStats?.countries   ?? 0),                                                          label: 'Countries', onPress: () => onStatPress?.('Countries') },
     { n: statsFailed ? '—' : (liveStats?.totalStamps ?? 0),                                                          label: 'Stamps',    onPress: () => onStatPress?.('Stamps')    },
   ];
-  const stats = overrideStats ?? ownStats;
+  const stats = overrideStats ?? ownStats; const largeText = useWindowDimensions().fontScale > 1.3;
   const showStatsLoading = isOwner && !overrideStats && statsLoading;
 
   return (
     <View style={st.section}>
-      <View style={st.statsRow}>
+      <View style={[st.statsRow, largeText && st.statsWrap]}>
         {stats.map((item) => (
           <StatTicket key={item.label} {...item} iconOnly={iconOnly} loading={showStatsLoading} />
         ))}
@@ -359,7 +359,7 @@ export function PassportIdentityCard({
         {/* ── Left spine ──────────────────────────────────────── */}
         <View style={s.spine}>
           <View style={s.spineTextWrap}>
-            <Text style={s.spineText}>RUMAZI PASSPORT</Text>
+            <Text style={s.spineText} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.tight}>RUMAZI PASSPORT</Text>
           </View>
           <View style={s.spineIcon}>
             <Svg width={14} height={14} viewBox="0 0 24 24">
@@ -950,6 +950,7 @@ const st = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 4,
   },
+  statsWrap: { flexWrap: 'wrap', gap: 12 }, // larger words need a second row
   statTicket: {
     alignItems: 'center',
     gap: 2,
