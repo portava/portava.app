@@ -12,7 +12,7 @@ import { clearForUser as clearSavedForUser, primeSaved } from '../services/saved
 import { fetchMySavedPostIds } from '../services/postEngagement.ts';
 import { clearCachedFeed } from '../services/compass.ts';
 import { forgetShareStarts } from '../services/safeReturnShareReceipt.ts';
-import { SECURE_KEYS, deleteSecure } from '../lib/secureStore.ts';
+import { SECURE_KEYS, deleteSecure } from '../lib/secureStore.ts'; import { askUntilRead } from '../lib/askUntilRead.ts';
 import { isAccountScopedStorageEnabled } from '../config/accountScopedStorageFlag.ts';
 import { clearScopedRemindersForLogout, reconcileReminderNotifications } from '../services/reminders.ts';
 import { ANONYMOUS_VIEWER, currentDiscoveryScope, setDiscoveryViewerFromSession } from '../services/discoveryViewerScope.ts';
@@ -248,12 +248,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     const current = () => active && publishedEpoch === sessionEpoch.current;
     setRoleLoaded(false);
-    supabase.from('profiles').select('role').eq('id', userId).maybeSingle()
-      .then(
-        ({ data }) => { if (current()) { setRole((data as any)?.role ?? null); setRoleLoaded(true); } },
-        () => { if (current()) { setRole(null); setRoleLoaded(true); } }
-      );
-    return () => { active = false; };
+    const stop = askUntilRead(async () => { // a failed read gives no role, but does not say that there is none
+      const { data, error } = await supabase.from('profiles').select('role').eq('id', userId).maybeSingle()
+        .then(answer => answer, () => ({ data: null, error: true }));
+      if (current()) { setRole((data as any)?.role ?? null); setRoleLoaded(true); } return !error || !current();
+    });
+    return () => { active = false; stop(); };
   }, [userId, publishedEpoch]);
 
   // Tracks the current userId so async completions can detect a sign-out or

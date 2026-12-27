@@ -292,6 +292,27 @@ it.each(['user-y', 'user-x'])('does not finish an outgoing logout against a new 
   expect(currentDiscoveryScope().viewer).toBe('u:' + next);
 });
 
+it('reads the role again after a start without a server, and only then lets the admin pages open', async () => {
+  jest.useFakeTimers();
+  try {
+    const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+    // What the library answers when a request failed: it does not throw.
+    mockRole.mockResolvedValue({ data: null, error: { message: 'TypeError: Network request failed' } } as never);
+    await render(<SessionProvider><Probe /></SessionProvider>);
+    await wait(1_000);
+    expect(visibleRole).toBeNull();
+    mockRole.mockResolvedValue({ data: { role: 'admin' } });
+    await wait(1_000);
+    expect(visibleRole).toBe('admin');
+    const asked = mockRole.mock.calls.length;
+    await wait(300_000);
+    expect(mockRole).toHaveBeenCalledTimes(asked);
+  } finally {
+    mockRole.mockReset().mockResolvedValue({ data: { role: null } });
+    jest.useRealTimers();
+  }
+});
+
 it('discards the previous viewer’s late admin role after a switch', async () => {
   let finish!: () => void;
   mockRole.mockImplementationOnce(() => new Promise(resolve => {
