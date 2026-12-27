@@ -193,8 +193,11 @@ router.post("/profile/ensure", async (req, res) => {
   // NOTE: The table was originally called user_location_privacy and was renamed
   // to location_preferences in migration 0032_location_preferences.sql.
   // Uses ignoreDuplicates so existing preferences are never overwritten.
-  // The settings are written out: the column defaults would share with the
-  // trusted circle, which the settings page shows as off until it is chosen.
+  // The settings are written out (lib/locationPreferenceWords.ts). Left to the
+  // column defaults, a new person would share their approximate place with the
+  // trusted circle at once, while the settings page shows that as off until it
+  // is chosen; and the page would get a location mode that it has no word for.
+  // An existing row stays as it is.
   const { error: locError } = await ensureLocationPreferences(sc, user.id);
   if (locError) {
     // Non-fatal: log but don't block the response. The row will be created

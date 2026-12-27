@@ -236,6 +236,11 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   index. census-telegraph §45e moves T294 back to W. The `absentProjections`
   count is what the merged tree measures with `check:telegraph-slos`: 0 absent
   (PRJ-03 built; PRJ-01, -02, -04, -05 and -06 partial).
+- Location settings: four of the five ways to be shown in Pulse and in Discovery cannot be stored, because the CHECKs of
+  `location_preferences` are older than the settings page. The server says so and changes nothing
+  (`artifacts/api-server/src/lib/locationPreferenceWords.ts`). The proposal adds the words and corrects three column
+  defaults (`artifacts/api-server/src/test/db/proposals/location_preference_words.sql`). It has no number yet. Open with
+  the owner: what happens with rows that got "share with my trusted circle" from the old default.
 - [telegraph] `travel-buddy-standalone/src/features/telegraph/voice/voiceApi.ts`
   — a voice upload that succeeds followed by a send that fails leaves the
   uploaded audio object in `post-media`, unreferenced by any message. This is
@@ -251,11 +256,6 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   (`artifacts/api-server/src/test/db/proposals/voice_upload_notes.sql`), and its
   switch `voice_upload_cleanup_enabled` starts OFF. What it would remove is in
   `docs/ops/retention-policy.md`.
-- Location settings: four of the five ways to be shown in Pulse and in Discovery cannot be stored, because the CHECKs of
-  `location_preferences` are older than the settings page. The server says so and changes nothing
-  (`artifacts/api-server/src/lib/locationPreferenceWords.ts`). The proposal adds the words and corrects three column
-  defaults (`artifacts/api-server/src/test/db/proposals/location_preference_words.sql`). It has no number yet. Open with
-  the owner: what happens with rows that got "share with my trusted circle" from the old default.
 
   PHOTOS AND VIDEOS: STILL OPEN, because the same note would not be safe for them
   yet. The app puts a recording only into a voice message, and the server takes it

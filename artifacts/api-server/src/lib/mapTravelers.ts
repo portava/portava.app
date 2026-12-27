@@ -161,10 +161,8 @@ export function effectiveDiscoveryVisibility(
   prefs: LocationPrefsRow | null | undefined,
 ): string | null {
   const mode = locationModeInUse(prefs?.location_mode ?? "city_only");
-  if (prefs?.sharing_paused) return null;
-  if (mode === "off") return null;
-  // 'everyone' says who may look, not how exactly: somebody whose mode is "City only" is still shown by city.
-  if (mode === "city_only" && prefs?.discovery_visibility === "everyone") return "city_only";
+  if (prefs?.sharing_paused || mode === "off") return null;
+  if (mode === "city_only" && prefs?.discovery_visibility === "everyone") return "city_only"; // 'everyone' says who may look, not how exactly
   const vis = prefs?.discovery_visibility ?? MODE_DEFAULT_VIS[mode] ?? "city_only";
   return PUBLISHABLE_DISCOVERY_VIS.has(vis) ? vis : null;
 }

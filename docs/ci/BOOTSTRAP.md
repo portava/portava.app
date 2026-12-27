@@ -594,7 +594,7 @@ node --env-file-if-exists=.env --import tsx/esm src/scripts/seed-portava-account
 Note there is no `seed:portava-account` entry in `package.json` — invoke the file
 directly, as the check's own error message instructs.
 
-**Read the output.** `seed-portava-account.ts:213`–`:216` prints a warning and
+**Read the output.** `seed-portava-account.ts:212`–`:215` prints a warning and
 **exits 0** when the credentials are absent. A zero exit from this script does not
 mean it seeded anything. You are looking for `Profile inserted successfully.` or the
 patch path's message, not for a silent success.
