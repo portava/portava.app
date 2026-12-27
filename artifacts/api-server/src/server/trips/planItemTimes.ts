@@ -591,3 +591,47 @@ export async function planTimesForShift(sc: SupabaseClient, tripId: string, item
   const dayDate = day === now.day ? {} : { dayDate: day };
   return same ? { ok: true, patch: { startsAt, ...(endsAt && { endsAt }), ...dayDate } } : planTimesForChange(sc, sc, tripId, itemId, { startsAt: digits(shown!), ...dayDate });
 }
+
+// ── The zones of a page of trips ─────────────────────────────────────────────
+
+const TRIPS_PER_READ = 100;
+
+/** Their rows, a part of the ids at a time; null when one part could not be read in full. */
+async function rowsOfTrips(ids: readonly string[], read: (some: string[]) => PromiseLike<{ data: unknown; error: unknown }>): Promise<Array<Record<string, any>> | null> {
+  const parts: Array<Promise<Array<Record<string, any>> | null>> = [];
+  for (let i = 0; i < ids.length; i += TRIPS_PER_READ) parts.push(rowsOf(read(ids.slice(i, i + TRIPS_PER_READ))));
+  const found = await Promise.all(parts);
+  return found.includes(null) ? null : (found as Array<Array<Record<string, any>>>).flat();
+}
+
+/**
+ * The zone of each of these trips outside its stages, by the rule of readTripZones; null where nothing settles it. The
+ * rows need id, timezone and destination_lat, _lng and _city. One read, and only when a trip names no zone itself.
+ */
+export async function baseZonesOf(sc: SupabaseClient, trips: ReadonlyArray<Record<string, any>>): Promise<Map<string, string | null>> {
+  const own = new Map(trips.map((t) => [String(t.id), usableZone(t.timezone)]));
+  const there = new Map(trips.flatMap((t) => {
+    const zone = own.get(String(t.id)) ? null : zoneOfPlace(t.destination_lat, t.destination_lng, t.destination_city);
+    return zone ? [[String(t.id), zone] as const] : [];
+  }));
+  if (there.size === 0) return own;
+  const stops = await rowsOfTrips([...there.keys()], (some) => sc.from("trip_destinations").select("trip_id, lat, lng, city").in("trip_id", some));
+  if (!stops) return own;
+  for (const s of stops) if (zoneOfPlace(s.lat, s.lng, s.city) !== there.get(String(s.trip_id))) there.delete(String(s.trip_id));
+  return new Map([...own, ...there]);
+}
+
+/** readTripZones for many trips, each table read once for all of them. A trip that is not in the answer could not be read. */
+export async function readZonesOfTrips(sc: SupabaseClient, tripIds: readonly string[]): Promise<Map<string, TripZones>> {
+  const ids = [...new Set(tripIds)];
+  const [trips, stages] = await Promise.all([
+    rowsOfTrips(ids, (some) => sc.from("trips").select("id, timezone, destination_lat, destination_lng, destination_city").in("id", some)),
+    rowsOfTrips(ids, (some) => sc.from("trip_stages").select("trip_id, timezone, starts_at, ends_at, state").in("trip_id", some)),
+  ]);
+  if (!trips || !stages) return new Map();
+  const zones = new Map<string, TripZones>([...await baseZonesOf(sc, trips)].map(([id, base]) => [id, { base, stages: [] }]));
+  for (const s of stages) {
+    if (s.state !== "cancelled") zones.get(String(s.trip_id))?.stages.push({ zone: usableZone(s.timezone), from: storedMs(s.starts_at), to: storedMs(s.ends_at) });
+  }
+  return zones;
+}

@@ -57,7 +57,7 @@ const MODE_INFO: Record<LocationMode, { label: string; description: string }> = 
   },
   live_during_activity: {
     label: 'Live during activity',
-    description: 'Your approximate location is shown only while a trip, event or meetup you joined is running. Otherwise only your city.',
+    description: "Your approximate location is shown only while a trip, event or meetup you joined is running. Otherwise only your city. A meetup that isn't part of a trip doesn't count.",
   },
   trusted_circle_live: {
     label: 'Trusted circle',

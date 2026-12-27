@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { _clearTestClient } from "../lib/http.js";
 import { _clearMapTravelersCache, effectiveDiscoveryVisibility, listMapTravelers } from "../lib/mapTravelers.js";
 import { readCircleLocations } from "../lib/circleLocationsRead.js";
+import { peopleInActivity } from "../lib/locationActivity.js";
 import { availabilityWithheldOwners } from "../services/telegraph/availabilityInvisibility.js";
 import { readDiscoveryInvisiblePeople } from "../lib/discoveryPeoplePrivacy.js";
 import { evaluateSharingGate, publishableInGoodStanding, publishableUserIds } from "../services/airport/LayoverPrivacyGuard.js";
@@ -119,7 +120,10 @@ describe("Live during activity", () => {
   const event = { id: "event-1", host_id: THIRD, starts_at: inHours(-1), ends_at: inHours(1), state: "open", visibility: "public", circle_id: null, trip_id: null };
   const going = { event_id: event.id, user_id: HOST, status: "going", events: event };
   const attends = { event_id: event.id, user_id: HOST };
-  const meetup = { id: "meetup-1", creator_id: THIRD, trip_id: null, circle_owner_id: null, starts_at: inHours(-1), ends_at: inHours(1), status: "confirmed" };
+  // A trip without days is no activity of its own. Its zone turns the hour that is written on its meetup into a moment.
+  const undated = { id: "trip-m", owner_id: THIRD, start_date: null, end_date: null, timezone: "UTC", status: "planning" };
+  const onUndated = { trips: [undated], trip_members: [{ ...seat, trip_id: undated.id, trips: undated }] };
+  const meetup = { id: "meetup-1", creator_id: THIRD, trip_id: undated.id, circle_owner_id: null, starts_at: inHours(-1), ends_at: inHours(1), status: "confirmed" };
   const invited = { meetup_id: meetup.id, user_id: HOST, status: "going", meetups: meetup };
 
   it("outside of any activity the person is shown as in City only, also when Discovery says more", async () => {
@@ -134,8 +138,8 @@ describe("Live during activity", () => {
     ["an event they go to", { event_rsvps: [going], event_attendees: [attends] }],
     ["an event without an end that began an hour ago", { event_rsvps: [{ ...going, events: { ...event, ends_at: null } }], event_attendees: [attends] }],
     ["their own event", { events: [{ ...event, host_id: HOST }] }],
-    ["a meetup they go to", { meetup_invites: [invited] }],
-    ["their own meetup", { meetups: [{ ...meetup, creator_id: HOST }] }],
+    ["a meetup they go to", { ...onUndated, meetup_invites: [invited] }],
+    ["their own meetup", { ...onUndated, meetups: [{ ...meetup, creator_id: HOST }] }],
   ];
   for (const [what, tables] of running) {
     it(`shows the approximate place during ${what}`, async () => {
@@ -165,13 +169,90 @@ describe("Live during activity", () => {
     ["an event of a circle they are no longer in", { event_rsvps: [{ ...going, events: { ...event, visibility: "circle", circle_id: THIRD } }], event_attendees: [attends] }],
     ["an event of a trip they are no longer on", { event_rsvps: [{ ...going, events: { ...event, visibility: "trip", trip_id: "trip-9" } }], event_attendees: [attends], trips: [{ ...trip, id: "trip-9" }] }],
     ["a meetup that is not confirmed", { meetup_invites: [{ ...invited, meetups: { ...meetup, status: "proposed" } }] }],
-    ["a meetup they have not answered", { meetup_invites: [{ ...invited, status: "pending" }] }],
-    ["a meetup without a time", { meetup_invites: [{ ...invited, meetups: { ...meetup, starts_at: null, ends_at: null } }] }],
+    ["a meetup they have not answered", { ...onUndated, meetup_invites: [{ ...invited, status: "pending" }] }],
+    ["a meetup without a time", { ...onUndated, meetup_invites: [{ ...invited, meetups: { ...meetup, starts_at: null, ends_at: null } }] }],
+    ["a meetup without a trip: nobody knows its zone", { meetup_invites: [{ ...invited, meetups: { ...meetup, trip_id: null } }] }],
     ["a meetup of a trip they are no longer on", { meetup_invites: [{ ...invited, meetups: { ...meetup, trip_id: "trip-9" } }], trips: [{ ...trip, id: "trip-9" }] }],
   ];
   for (const [what, tables] of not) {
     it(`does not count ${what}`, async () => { assert.equal(await onMap(live(tables)), "city"); });
   }
+
+  describe("on the clock of the place", () => {
+    /** 11:00 in Los Angeles, 03:00 of the next day in Tokyo. A meetup keeps the hour that somebody wrote, marked as UTC. */
+    const now = new Date("2031-06-15T18:00:00Z");
+    const written = (zone: string, hours: number) => {
+      const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+        .formatToParts(new Date(now.getTime() + hours * HOUR)).map((one) => [one.type, one.value]));
+      return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:00+00:00`;
+    };
+    const counts = async (tables: Record<string, Row[]>, when = now) => (await peopleInActivity(live(tables) as any, [HOST], when)).has(HOST);
+    const inTrip = (on: Row, start: string, end: string | null, more: Record<string, Row[]> = {}) => ({
+      trips: [on], trip_members: [{ ...seat, trip_id: on.id, trips: on }],
+      meetup_invites: [{ ...invited, meetups: { ...meetup, trip_id: on.id, starts_at: start, ends_at: end } }], ...more,
+    });
+    const zones = ["America/Los_Angeles", "Asia/Tokyo", "Pacific/Pago_Pago", "Pacific/Kiritimati"];
+
+    for (const zone of zones) {
+      it(`a meetup in ${zone} counts from its hour there until its end there`, async () => {
+        const from = (start: number, end: number | null) => counts(inTrip({ ...undated, timezone: zone }, written(zone, start), end === null ? null : written(zone, end)));
+        assert.deepEqual([await from(3, null), await from(0.5, 2)], [false, false], "before");
+        assert.deepEqual([await from(-1, null), await from(-1, 1), await from(-11, null)], [true, true, true], "while it runs");
+        assert.deepEqual([await from(-10.5, -8.5), await from(-2, -0.5), await from(-13, null)], [false, false, false], "after");
+      });
+    }
+
+    it("the database is asked for a window that is wide enough for every zone", async () => {
+      const asked: Array<[table: string, call: string, args: any[]]> = [];
+      const db = { from: (table: string) => { const q: any = new Proxy({}, { get: (_, call: string) =>
+        (call === "then" ? (done: any) => done({ data: [], error: null }) : (...args: any[]) => { asked.push([table, call, args]); return q; }) }); return q; } };
+      await peopleInActivity(db as any, [HOST], now);
+      for (const table of ["meetup_invites", "meetups"]) {
+        const calls = asked.filter(([of]) => of === table).map(([, call, args]) => [call, ...args]);
+        const until = calls.find((one) => String(one[1]).endsWith("starts_at"))!.at(-1), over = String(calls.find(([call]) => call === "or")![1]);
+        const [end, start] = [/ends_at\.gt\.([^,]+)/.exec(over)![1]!, /starts_at\.gt\.([^)]+)/.exec(over)![1]!];
+        for (const zone of zones) {
+          assert.ok(Date.parse(written(zone, 0)) <= Date.parse(until), `${table} ${zone}: it begins now`);
+          assert.ok(Date.parse(written(zone, 0.1)) > Date.parse(end), `${table} ${zone}: it ends soon`);
+          assert.ok(Date.parse(written(zone, -11.9)) > Date.parse(start), `${table} ${zone}: it names no end`);
+        }
+      }
+    });
+
+    it("is that of the stage the trip is in, and none where two could be meant or none is known", async () => {
+      const home = { ...undated, timezone: "America/Los_Angeles" };
+      const [tokyo, bangkok] = ["Asia/Tokyo", "Asia/Bangkok"].map((timezone) => ({ trip_id: undated.id, state: "active", timezone, starts_at: "2031-06-10T00:00:00Z", ends_at: "2031-06-20T00:00:00Z" })) as [Row, Row];
+      const on = (zone: string, of: Row, trip_stages: Row[]) => counts(inTrip(of, written(zone, -1), written(zone, 1), { trip_stages }));
+      assert.deepEqual([await on("Asia/Tokyo", home, [tokyo]), await on("America/Los_Angeles", home, [tokyo])], [true, false]);
+      assert.equal(await on("America/Los_Angeles", home, [{ ...tokyo, state: "cancelled" }]), true);
+      assert.equal(await on("Asia/Tokyo", home, [tokyo, bangkok]), false);
+      assert.deepEqual([await on("UTC", { ...undated, timezone: null }, []), await on("UTC", { ...undated, timezone: "Mars/Base" }, [])], [false, false]);
+    });
+
+    it("is that of the trip's destination when the trip names no zone, unless it goes on to another one", async () => {
+      const on = { ...undated, timezone: null, destination_city: "Tokyo", destination_lat: 35.68, destination_lng: 139.76 };
+      const meet = (trip_destinations: Row[]) => counts(inTrip(on, written("Asia/Tokyo", -1), null, { trip_destinations }));
+      assert.deepEqual([await meet([]), await meet([{ trip_id: on.id, city: "Kyoto", lat: 35.01, lng: 135.77 }]), await meet([{ trip_id: on.id, city: "Los Angeles", lat: 34.05, lng: -118.24 }])], [true, true, false]);
+      const unread = live(inTrip(on, written("Asia/Tokyo", -1), null)); unread.unreadable.add("trip_destinations");
+      assert.equal((await peopleInActivity(unread as any, [HOST], now)).size, 0);
+    });
+
+    it("a trip's first and last day are days in its own zone, also when only its destination tells which", async () => {
+      const dated = (more: Row, when: string) => { const row = { ...undated, timezone: null, status: "active", ...more }; return counts({ trip_members: [{ ...seat, trip_id: row.id, trips: row }] }, new Date(when)); };
+      const west = { destination_city: "Los Angeles", start_date: "2031-06-10", end_date: "2031-06-15" }, east = { destination_city: "Tokyo", start_date: "2031-06-16", end_date: "2031-06-20" };
+      assert.deepEqual([await dated(west, "2031-06-16T03:00:00Z"), await dated(west, "2031-06-16T08:00:00Z")], [true, false], "the evening of the last day in Los Angeles, and the day after");
+      assert.deepEqual([await dated(west, "2031-06-10T03:00:00Z"), await dated(west, "2031-06-10T08:00:00Z")], [false, true], "the evening before the first day there, and that day");
+      assert.deepEqual([await dated(east, "2031-06-15T14:00:00Z"), await dated(east, "2031-06-15T18:00:00Z")], [false, true], "Tokyo begins its day earlier");
+      assert.deepEqual([await dated(east, "2031-06-20T14:00:00Z"), await dated(east, "2031-06-20T16:00:00Z")], [true, false], "and ends it earlier");
+      const nowhere = { destination_city: "Synthetic Falls", start_date: "2031-06-15", end_date: "2031-06-16" };
+      assert.deepEqual([await dated(nowhere, "2031-06-15T06:00:00Z"), await dated(nowhere, "2031-06-15T18:00:00Z"), await dated(nowhere, "2031-06-16T15:00:00Z")], [false, true, false], "in an unknown zone only while it is one of its days on every clock");
+    });
+
+    it("an event is stored as a moment, so its place does not move it", async () => {
+      const from = (starts_at: string, ends_at: string) => counts({ event_rsvps: [{ ...going, events: { ...event, starts_at, ends_at, location_lat: 35.68, location_lng: 139.76 } }], event_attendees: [attends] });
+      assert.deepEqual([await from("2031-06-15T17:00:00Z", "2031-06-15T19:00:00Z"), await from("2031-06-15T18:30:00Z", "2031-06-15T19:00:00Z")], [true, false]);
+    });
+  });
 
   it("a source that cannot be read is no activity; the others still count", async () => {
     const tables = { trip_members: [seat], event_rsvps: [going], event_attendees: [attends] };

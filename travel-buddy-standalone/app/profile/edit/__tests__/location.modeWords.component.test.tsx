@@ -110,9 +110,9 @@ describe('Trusted circle', () => {
   });
 });
 
-it('Live during activity says what is seen outside of one', async () => {
+it('Live during activity says what is seen outside of one, and that a meetup without a trip is none', async () => {
   await open('live_during_activity');
-  expect(rowText('Live during activity')).toMatch(/only while a trip, event or meetup you joined is running\. Otherwise only your city/);
+  expect(rowText('Live during activity')).toMatch(/only while a trip, event or meetup you joined is running\. Otherwise only your city\. A meetup that isn't part of a trip doesn't count\.$/);
 });
 
 describe('a choice that the server cannot store yet', () => {

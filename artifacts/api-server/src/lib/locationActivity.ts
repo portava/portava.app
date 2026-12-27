@@ -5,7 +5,7 @@
  * Running means that it began and is not over, by the rules its own pages use, and that the person takes part:
  *   - a trip with a first and a last day (tripStatusAtRead), of which they are the organizer or a member (takesPartInTrip);
  *   - an event they host, or said "going" to and have a seat in, begun and not over (eventIsOver);
- *   - a confirmed meetup they made or said "going" to, by the same clock.
+ *   - a confirmed meetup of a trip that they made or said "going" to, begun and not over on the clock of that trip.
  * What somebody else runs does not count across a block with them, nor when it belongs to a circle or a trip that the
  * person is no longer in.
  *
@@ -15,6 +15,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { takesPartInTrip } from "../domain/trips/invariants/tripMembership.js";
 import { tripStatusAtRead } from "../domain/trips/invariants/tripStatus.js";
+import { EARLIEST_SHIFT_MS, endClocks, hourClocks, instantOn, LATEST_SHIFT_MS, storedMs, type TripZones } from "../domain/trips/services/PlanItemTime.js";
+import { baseZonesOf, readZonesOfTrips } from "../server/trips/planItemTimes.js";
 import { membersOfCircles } from "./circleMembers.js";
 import { eventIsOver, HOURS_WITHOUT_AN_END } from "./eventListWindow.js";
 import { isExcluded, readPairDirections } from "./exclusionSet.js";
@@ -29,6 +31,8 @@ interface Part { personId: string; ownerId: string | null; circleId?: string | n
 
 const LIVE_EVENT_STATES: readonly unknown[] = ["open", "full", "waitlist", "started"];
 const PEOPLE_PER_READ = 100, DAY_MS = 86_400_000;
+/** UTC+14 and UTC-12. A trip in an unknown zone runs only while it is one of its days on both. */
+const FIRST_AND_LAST_CLOCK = ["Pacific/Kiritimati", "Etc/GMT+12"];
 
 async function rowsOf(what: string, read: PromiseLike<{ data: unknown; error: unknown }>): Promise<Row[]> {
   try {
@@ -44,19 +48,25 @@ async function rowsOf(what: string, read: PromiseLike<{ data: unknown; error: un
 async function tripsOf(db: SupabaseClient, ids: string[], now: Date): Promise<Part[]> {
   // The days are the trip's own. Its zone may be a day ahead of or behind UTC, so the reads ask a day wider than the rule.
   const first = new Date(now.getTime() + DAY_MS).toISOString().slice(0, 10), last = new Date(now.getTime() - DAY_MS).toISOString().slice(0, 10);
+  const trip = "id, owner_id, status, start_date, end_date, timezone, destination_lat, destination_lng, destination_city";
   const [seats, own] = await Promise.all([
-    rowsOf("trip members", db.from("trip_members").select("user_id, role, status, permissions, trips!inner(owner_id, status, start_date, end_date, timezone)")
+    rowsOf("trip members", db.from("trip_members").select(`user_id, role, status, permissions, trips!inner(${trip})`)
       .in("user_id", ids).filter("trips.start_date", "lte", first).filter("trips.end_date", "gte", last)),
-    rowsOf("trips", db.from("trips").select("owner_id, status, start_date, end_date, timezone").in("owner_id", ids).lte("start_date", first).gte("end_date", last)),
+    rowsOf("trips", db.from("trips").select(trip).in("owner_id", ids).lte("start_date", first).gte("end_date", last)),
   ]);
-  const running = (trip: Row | null | undefined) => Boolean(trip?.start_date && trip.end_date) && tripStatusAtRead(trip!, now) === "active";
+  const zones = await baseZonesOf(db, [...seats.map((s) => s.trips).filter(Boolean), ...own]);
+  const running = (t: Row | null | undefined) => {
+    if (!t?.start_date || !t.end_date) return false;
+    const zone = zones.get(String(t.id));
+    return (zone ? [zone] : FIRST_AND_LAST_CLOCK).every((timezone) => tripStatusAtRead({ ...t, timezone }, now) === "active");
+  };
   return [
     ...seats.filter((s) => takesPartInTrip(s) && running(s.trips)).map((s) => ({ personId: s.user_id, ownerId: s.trips.owner_id })),
     ...own.filter(running).map((t) => ({ personId: t.owner_id, ownerId: t.owner_id })),
   ];
 }
 
-/** Events and meetups share the clock: begun, and the end ahead or, without one, begun not long ago. */
+/** Begun, and the end ahead or, without one, begun not long ago. An event holds moments; for a meetup see momentsOf. */
 const going = (one: Row | null | undefined, now: Date) => Boolean(one?.starts_at) && Date.parse(one!.starts_at) <= now.getTime() && !eventIsOver(one!, now.getTime());
 const notOver = (now: Date) => `ends_at.gt.${now.toISOString()},and(ends_at.is.null,starts_at.gt.${new Date(now.getTime() - HOURS_WITHOUT_AN_END * 3_600_000).toISOString()})`;
 
@@ -82,20 +92,33 @@ async function eventsOf(db: SupabaseClient, ids: string[], now: Date): Promise<P
   ];
 }
 
+/**
+ * When a meetup begins and ends. Its columns hold the hour that somebody wrote, marked as UTC (PlanItemTime: `written`),
+ * so that hour is read on the clock of its trip, or of the stage the trip is in. Null when that is no single moment.
+ */
+function momentsOf(meetup: Row, zones: TripZones | undefined): { starts_at: string; ends_at: string | null } | null {
+  const [start, end] = [storedMs(meetup.starts_at), storedMs(meetup.ends_at)];
+  if (!zones || start === null) return null;
+  const from = instantOn(start, hourClocks(start, zones)), to = end === null ? null : instantOn(end, endClocks("written", start, end, zones));
+  if (from === null || (end !== null && to === null)) return null;
+  return { starts_at: new Date(from).toISOString(), ends_at: to === null ? null : new Date(to).toISOString() };
+}
+
+/** Only meetups of a trip: one without a trip names its place in free words, so nobody knows its zone and it never counts. */
 async function meetupsOf(db: SupabaseClient, ids: string[], now: Date): Promise<Part[]> {
-  const at = now.toISOString();
+  // A written hour can be 14 hours ahead of its moment and 12 behind it. The reads ask that much wider, and the zone decides here.
+  const until = new Date(now.getTime() + EARLIEST_SHIFT_MS).toISOString(), over = notOver(new Date(now.getTime() - LATEST_SHIFT_MS));
   const [invites, made] = await Promise.all([
-    rowsOf("meetup invites", db.from("meetup_invites").select("user_id, status, meetups!inner(creator_id, trip_id, circle_owner_id, starts_at, ends_at, status)")
-      .in("user_id", ids).eq("status", "going").filter("meetups.starts_at", "lte", at).or(notOver(now), { referencedTable: "meetups" })),
-    rowsOf("meetups", db.from("meetups").select("creator_id, trip_id, circle_owner_id, starts_at, ends_at, status").in("creator_id", ids).lte("starts_at", at).or(notOver(now))),
+    rowsOf("meetup invites", db.from("meetup_invites").select("user_id, status, meetups!inner(creator_id, trip_id, starts_at, ends_at, status)")
+      .in("user_id", ids).eq("status", "going").not("meetups.trip_id", "is", null).filter("meetups.starts_at", "lte", until).or(over, { referencedTable: "meetups" })),
+    rowsOf("meetups", db.from("meetups").select("creator_id, trip_id, starts_at, ends_at, status").in("creator_id", ids).not("trip_id", "is", null).lte("starts_at", until).or(over)),
   ]);
-  const live = (meetup: Row | null | undefined) => going(meetup, now) && meetup!.status === "confirmed";
-  // As for every reader of meetup_invites (meetupTripAccess): one with a trip is the trip's, also for its creator.
-  const part = (personId: string, m: Row): Part => ({
-    personId, ownerId: m.creator_id,
-    ...(m.trip_id ? { tripId: m.trip_id } : m.circle_owner_id && personId !== m.creator_id ? { circleId: m.circle_owner_id } : {}),
-  });
-  return [...invites.filter((i) => live(i.meetups)).map((i) => part(i.user_id, i.meetups)), ...made.filter(live).map((m) => part(m.creator_id, m))];
+  const all = [...invites.map((i) => ({ personId: i.user_id as string, meetup: i.meetups as Row | null })), ...made.map((m) => ({ personId: m.creator_id as string, meetup: m as Row | null }))];
+  const agreed = all.flatMap(({ personId, meetup }) => (meetup?.trip_id && meetup.status === "confirmed" ? [{ personId, meetup }] : []));
+  const zones = agreed.length === 0 ? new Map<string, TripZones>() : await readZonesOfTrips(db, agreed.map((one) => String(one.meetup.trip_id)));
+  // As for every reader of meetup_invites (meetupTripAccess): it is the trip's, also for its creator.
+  return agreed.filter(({ meetup }) => going(momentsOf(meetup, zones.get(String(meetup.trip_id))), now))
+    .map(({ personId, meetup }) => ({ personId, ownerId: meetup.creator_id, tripId: meetup.trip_id }));
 }
 
 /** Pairs whose blocks go into one read: coalescedReads folds no more than 900 combinations, 30 people by 30. */

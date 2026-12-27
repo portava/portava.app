@@ -171,8 +171,13 @@ it("saving one location setting changes no other, and what is stored is a choice
     await quiet("the event is over");
     exec(`INSERT INTO meetups(id, creator_id, title, starts_at, ends_at, status) VALUES('${ids.meetup}','${other}','Synthetic',now() - interval '1 hour',NULL,'confirmed')`);
     exec(`INSERT INTO meetup_invites(meetup_id, user_id, status) VALUES('${ids.meetup}','${host}','going')`);
+    await quiet("a meetup without a trip: nobody knows its zone");
+    // A meetup keeps the hour that somebody wrote, marked as UTC: here on the clock of its trip, in Tokyo.
+    const wrote = (ago: string) => exec(`UPDATE meetups SET trip_id='${ids.trip}', starts_at=((now() - interval '${ago}') AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'UTC' WHERE id='${ids.meetup}'`);
+    exec(`UPDATE trips SET timezone='Asia/Tokyo' WHERE id='${ids.trip}'`);
+    wrote("1 hour");
     await busy("a running meetup without an end");
-    exec(`UPDATE meetups SET starts_at=now() - interval '13 hours' WHERE id='${ids.meetup}'`);
+    wrote("13 hours");
     await quiet("a meetup of yesterday");
 
     // With the proposed update every choice can be saved, and a row left to the defaults is what the person was shown.
