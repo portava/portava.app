@@ -15,7 +15,7 @@
 -- It compares body digest, SECURITY DEFINER or INVOKER, search_path, owner and grants of each
 -- function, and owner, row security, grants, policies and triggers of each table. It opens a READ
 -- ONLY transaction, reads system catalogs only, creates nothing and rolls back. It prints no row
--- contents. Any role that can connect may run it. The PostgreSQL 17 privilege MAINTAIN is not
+-- contents. Any role that may use the public schema can run it. The PostgreSQL 17 privilege MAINTAIN is not
 -- compared, because PostgreSQL 16 does not have it.
 --
 -- Output: one STOP line per difference, then one RESULT line. psql exits 0 for OK, and 3 for STOP
