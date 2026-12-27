@@ -1583,7 +1583,7 @@ export async function trailDeparture(scope:FareScope,version:string,attending:bo
     const instruction=records.find(row=>row.id===fare.instruction);
     const status=instruction ? await paymentStatus(instruction,owners?.payments??getPaymentProvider()):null;
     funded=!!proof && proof.p.issuer===fare.issuer && proof.p.booking===fare.booking && proof.p.receipt===fare.receipt &&
-      status?.state==='captured' && 'captured' in status && status.captured===fare.amount && 'refunded' in status && status.refunded===0 && !instruction?.returned_outside_minor && stillPaid(instruction?.disputes);
+      status?.state==='captured' && 'captured' in status && status.captured===fare.amount && 'refunded' in status && status.refunded===0 && !instruction?.returned_outside_minor && disputesRead(instruction?.disputes);
   }
   if(!isDeepStrictEqual(first,await rpc('trail_departure_facts',args)) ||
     !isDeepStrictEqual(services,await confirmedServices(first.plan,scope,owners)))return unknown;
@@ -1794,8 +1794,8 @@ export async function recoverTrailFareIntent(provider:PaymentProvider,event:Paym
   return 'linked';
 }
 
-/** Owner, 22 Dec 2026 (D32-2): a fare lost to the payer's bank is not paid, so the group cannot depart. An open dispute
- * does not stop it. A list that was not read proves neither. */
-export function stillPaid(disputes:{state:string}[]|undefined) {
-  return disputes!==undefined && !disputes.some(d=>d.state==='lost');
+/** Owner, 27 Dec 2026: a traveler whose payment is lost in a bank dispute may still go on the trip. What was lost stays owed.
+ * Nor does an open dispute stop a fare (22 Dec 2026, D32-2). A list that was not read proves nothing, and stops it. */
+export function disputesRead(disputes:{state:string}[]|undefined) {
+  return disputes!==undefined;
 }

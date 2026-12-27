@@ -188,10 +188,11 @@ describe("an interrupted payment for a replacement", { skip: !HAVE_DB }, () => {
     w.evidence("I8", { paid: await w.choice(both, "ana", paid), released: await w.standing(held), departure: closed, ...await w.books() });
   });
 
-  it("I9 a bank dispute stops the departure only once it is lost, also when it is lost for a part (D32-2)", async () => {
+  // Owner, 27 Dec 2026: a traveler whose payment is lost in a bank dispute may still go. What was lost stays owed.
+  for (const [way, minor] of [["a part", 400], ["the whole", 1000]] as const) it(`I9 a bank dispute stops no departure: not open, not won, and not when ${way} of the payment is lost`, async () => {
     const both = await (await w.day("Disputed", { currency: "USD", hour: 6, budget: 5000, crew: ["ana", "ben"] })).offer({ shares: { ana: 1000 }, ride: { who: "ben", shares: { ben: 300 } }, booked: true });
     await both.share(); await both.agree(); both.confirm("disputed"); both.confirmFree("disputed-free");
-    const ride = both.confirmRide("disputed-ride"), departure = () => worker.call("departure", both.scope("ana"), both.version);
+    const ride = both.confirmRide("disputed-ride"), departure = (who: "ana" | "ben" = "ana") => worker.call("departure", both.scope(who), both.version);
     const paid = await w.buy(worker, both, "ana");
     await w.buy(worker, both, "ben", ride);
     const ready = { departure_ready: true, commitment: "confirmed", funding: "confirmed" };
@@ -199,8 +200,8 @@ describe("an interrupted payment for a replacement", { skip: !HAVE_DB }, () => {
     const intent = await w.one<string>("SELECT intent FROM public.trail_fare_intent_links WHERE instruction=$1", [paid]);
     // Every report is kept: the highest rank is what counts.
     const state = (ref: string) => w.one<string>("SELECT state FROM public.trail_fare_disputes WHERE dispute=$1 ORDER BY state_rank DESC, provider_time DESC LIMIT 1", [ref]);
-    const dispute = async (outcome: "won" | "lost", minor: number) => {
-      const { disputeRef } = w.processor.control.openDispute(intent, "fraudulent", minor);
+    const dispute = async (outcome: "won" | "lost", amount: number) => {
+      const { disputeRef } = w.processor.control.openDispute(intent, "fraudulent", amount);
       await w.deliver(worker);
       assert.equal(await state(disputeRef), "needs_response", "recorded");
       assert.deepEqual(await departure(), ready, "an open dispute does not stop it");
@@ -210,9 +211,14 @@ describe("an interrupted payment for a replacement", { skip: !HAVE_DB }, () => {
     };
     await dispute("won", 1000);
     assert.deepEqual(await departure(), ready);
-    await dispute("lost", 400);
-    assert.deepEqual(await departure(), { departure_ready: false, commitment: "confirmed", funding: "unverified" });
-    assert.deepEqual(await w.standing(paid), { state: "succeeded", capturable: 0, captured: 1000, refunded: 0 }, "the processor still reports the whole capture, so only the dispute says otherwise");
+    const before = await w.balances();
+    await dispute("lost", minor);
+    assert.deepEqual([await departure(), await departure("ben")], [ready, ready], "for the traveler who lost it and for the other one");
+    assert.deepEqual(await w.balances(), { ...before, "ana USD": before["ana USD"]! - minor }, "what was lost stays owed");
+    assert.deepEqual((await w.receipts(paid)).journal.map((t) => t.kind), ["capture", "chargeback"]);
+    const row = (await worker.call("history", w.id.ana, w.trip)).find((r: { id: string }) => r.id === paid);
+    assert.deepEqual([row.state, row.refund_offer], ["captured", null], "and nothing of it is offered back");
+    assert.deepEqual(await w.standing(paid), { state: "succeeded", capturable: 0, captured: 1000, refunded: 0 }, "the processor still reports the whole capture");
   });
 
   // Every other way to withdraw, and the same cases on the version before 4385: trailWithdrawalFence.db.test.ts.

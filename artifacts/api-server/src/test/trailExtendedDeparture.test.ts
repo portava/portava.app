@@ -4,7 +4,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import {createClient} from '@supabase/supabase-js';
 import { _setTestServiceClient } from '../lib/supabase.js';
 import {evaluateReviewedTrip,shadowReplanReviewedTrip} from '../lib/masterRanking/tripsHandoff.js';
-import {personalFareExposure,stillPaid,trailDeparture} from '../services/payments/trailFareAuthority.js';
+import {personalFareExposure,disputesRead,trailDeparture} from '../services/payments/trailFareAuthority.js';
 import {randomUUID} from 'node:crypto';
 
 // These facts are synthetic. Use the actual worker for both the departure gate
@@ -742,8 +742,8 @@ for (const registered of [false,true]) {
   });
 }
 
-it('a fare lost to the payer’s bank is not paid for a departure, and an open dispute does not stop it (D32-2)',()=>{
-  for(const [states,paid] of [[[],true],[['needs_response'],true],[['under_review'],true],[['won'],true],[['lost'],false],[['won','lost'],false],[['under_review','lost'],false]] as const)
-    assert.equal(stillPaid(states.map(state=>({state}))),paid,states.join());
-  assert.equal(stillPaid(undefined),false,'a list that was not read proves nothing');
+it('a fare lost to the payer’s bank stops no departure, and neither does an open dispute (owner, 27 Dec 2026)',()=>{
+  for(const states of [[],['needs_response'],['under_review'],['won'],['lost'],['won','lost'],['under_review','lost']])
+    assert.equal(disputesRead(states.map(state=>({state}))),true,states.join());
+  assert.equal(disputesRead(undefined),false,'a list that was not read proves nothing');
 });
