@@ -389,6 +389,31 @@ describe('why-now expiry survives the device cache', () => {
   });
 });
 
+describe('an answer that nobody on the way may keep', () => {
+  // Every signed-in answer of the API carries this header, so it says nothing about one page.
+  const kept = (body: unknown) => new Response(JSON.stringify(body), { status: 200,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' } });
+  const forYou = () => getCachedDiscoveryPlaces('Miami', 'for_you', 25, 1);
+
+  it('still paints For You at once for the person it was sent to, and for nobody else', async () => {
+    signInAs('user-x');
+    respond = () => kept(page('node/1'));
+    expect((await getDiscoveryPlaces('Miami', 'for_you', FILTERS)).ok).toBe(true);
+    expect(forYou()?.places[0]?.id).toBe('node/1');
+    setDiscoveryViewerFromSession('user-y');
+    expect(forYou()).toBeNull();
+    setDiscoveryViewerFromSession('user-x');
+    expect(forYou()).toBeNull();
+  });
+
+  it('leaves a page of a walk unkept, as its route asks', async () => {
+    signInAs('user-x');
+    respond = () => kept({ ...page('node/1'), pageWalk: 'issued' });
+    expect((await getDiscoveryPlaces('Miami', 'places', FILTERS, 1, null, null, null, null, null, null, null, null, false, 'start')).ok).toBe(true);
+    expect(getCachedDiscoveryPlaces('Miami', 'places', 25, 1)).toBeNull();
+  });
+});
+
 describe('scoped Discovery page continuation', () => {
   const read = (n: number, walk: string) => getDiscoveryPlaces('Miami', 'places', FILTERS,
     n, null, null, null, null, null, null, null, null, false, walk);

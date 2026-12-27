@@ -844,7 +844,7 @@ export async function getDiscoveryPlaces(
     // while this was in flight (a block or dismissal the page may predate).
     const key = _discoveryCacheKey(destination, category, filters.radiusKm, page, filters.intentMode,
       { ...filters, contextMode, ageFilter, customMinAge, customMaxAge, lat, lng, userLat, userLng });
-    const noStore = (res.headers?.get?.('Cache-Control') ?? '').split(',').some(value =>
+    const noStore = walk && (res.headers?.get?.('Cache-Control') ?? '').split(',').some(value => // asked of a walk only: every signed-in answer says no-store, to caches on the way; this one is the viewer's own memory
       ['no-store', 'no-cache'].includes(value.trim().toLowerCase().split('=')[0]));
     if (isCurrentDiscoveryScope(lease.scope)) _CLIENT_CACHE.delete(key);
     if ((!walk || page === 1) && !noStore && !filters.openNow && !refusedEverything(refusal) && isCurrentDiscoveryScope(lease.scope)) {
