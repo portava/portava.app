@@ -35,7 +35,7 @@ import { normalizeLocationName } from "./canonicalLocations";
 // bulk surface); see buildMapPresenceProjections' header. It takes the profile
 // rows already loaded above, so adopting it costs no extra read: it takes over
 // the `nameVisibilitySet` call this file used to make itself.
-import { buildMapPresenceProjections } from "../services/passport/PassportConsumerProjections.js";
+import { buildMapPresenceProjections } from "../services/passport/PassportConsumerProjections.js"; import { locationModeInUse } from "./locationPreferenceWords.js";
 
 /**
  * Compile-time schema guard: property access below type-checks against the
@@ -137,8 +137,8 @@ const MODE_DEFAULT_VIS: Record<string, string> = {
  * privacy setting they had chosen.
  *
  * `everyone` is the live default and is a genuine unrestricted grant. It is not
- * a precision word, so it takes the same rung every non-`city_only` value takes
- * (see coarsenPosition): the ~2.2 km area grid.
+ * a precision word, so the MODE decides how exactly: "City only" stays by city,
+ * every other mode takes the ~2.2 km area grid (see coarsenPosition).
  */
 const PUBLISHABLE_DISCOVERY_VIS: ReadonlySet<string> = new Set([
   // LocationPermissionService's vocabulary
@@ -160,9 +160,11 @@ const PUBLISHABLE_DISCOVERY_VIS: ReadonlySet<string> = new Set([
 export function effectiveDiscoveryVisibility(
   prefs: LocationPrefsRow | null | undefined,
 ): string | null {
-  const mode = prefs?.location_mode ?? "city_only";
+  const mode = locationModeInUse(prefs?.location_mode ?? "city_only");
   if (prefs?.sharing_paused) return null;
   if (mode === "off") return null;
+  // 'everyone' says who may look, not how exactly: somebody whose mode is "City only" is still shown by city.
+  if (mode === "city_only" && prefs?.discovery_visibility === "everyone") return "city_only";
   const vis = prefs?.discovery_visibility ?? MODE_DEFAULT_VIS[mode] ?? "city_only";
   return PUBLISHABLE_DISCOVERY_VIS.has(vis) ? vis : null;
 }

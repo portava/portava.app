@@ -15,7 +15,7 @@ import { _clearMapTravelersCache } from "../lib/mapTravelers.js";
 import { presenceFusion } from "../presence/fusion/store.js";
 import { invalidateCompassHomeCache } from "../routes/compassHome.js";
 import { invalidate as invalidateCompassFeed } from "./CompassCacheEngine.js";
-import { invalidateCompassProfile } from "./CompassProfileService.js";
+import { invalidateCompassProfile } from "./CompassProfileService.js"; import { ensureLocationPreferences, visibilityToStore } from "../lib/locationPreferenceWords.js";
 
 type Row = Record<string, unknown>;
 const TABLE = "compass_user_preferences";
@@ -131,7 +131,7 @@ function locationColumns(mode: LocationPrivacyMode, now: Row | null): Row {
   if (mode === "private") return { sharing_paused: true };
   if (mode === "city_only") {
     const opened = (["pulse_visibility", "discovery_visibility"] as const).filter((column) => WIDER_THAN_CITY.includes(now?.[column]));
-    return { sharing_paused: false, location_mode: "city_only", ...Object.fromEntries(opened.map((column) => [column, null])) };
+    return { sharing_paused: false, location_mode: "city_only", ...Object.fromEntries(opened.map((column) => [column, visibilityToStore(null)])) };
   }
   const wide = locationPrivacyInUse({ location_mode: now?.location_mode }, "city_only") === "full_sharing";
   return { sharing_paused: false, location_mode: wide ? now?.location_mode : "nearby" };
@@ -141,6 +141,7 @@ function locationColumns(mode: LocationPrivacyMode, now: Row | null): Row {
 async function saveLocationMode(db: SupabaseClient, userId: string, mode: LocationPrivacyMode) {
   const { data, error } = await db.from("location_preferences").select("location_mode, pulse_visibility, discovery_visibility").eq("user_id", userId).maybeSingle();
   if (error) return { error };
+  const made = await ensureLocationPreferences(db, userId); if (made.error) return { error: made.error };
   const saved = await db.from("location_preferences").upsert(
     { user_id: userId, ...locationColumns(mode, data as Row | null), updated_at: new Date().toISOString() } as never, { onConflict: "user_id" });
   if (!saved.error && mode === "private") presenceFusion.revokeSubject(userId, "trip_crew");

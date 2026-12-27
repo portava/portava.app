@@ -193,12 +193,9 @@ router.post("/profile/ensure", async (req, res) => {
   // NOTE: The table was originally called user_location_privacy and was renamed
   // to location_preferences in migration 0032_location_preferences.sql.
   // Uses ignoreDuplicates so existing preferences are never overwritten.
-  const { error: locError } = await sc
-    .from('location_preferences')
-    .upsert(
-      { user_id: user.id },
-      { onConflict: 'user_id', ignoreDuplicates: true },
-    );
+  // The settings are written out: the column defaults would share with the
+  // trusted circle, which the settings page shows as off until it is chosen.
+  const { error: locError } = await ensureLocationPreferences(sc, user.id);
   if (locError) {
     // Non-fatal: log but don't block the response. The row will be created
     // on first access to location features.
@@ -1920,4 +1917,4 @@ function settledRows(
 
 export default router;
 
-import { isExactObjectPath } from "../lib/mediaUrl.js";
+import { isExactObjectPath } from "../lib/mediaUrl.js"; import { ensureLocationPreferences } from '../lib/locationPreferenceWords.js';

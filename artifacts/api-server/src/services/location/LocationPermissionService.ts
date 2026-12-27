@@ -5,7 +5,7 @@
  * Exposes helper functions consumed by Discovery, Pulse, and Safe Return routes.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger as rootLogger } from "../../lib/logger"; import { withPrivateCopy } from "../../lib/locationPrivateCopy.js";
+import { logger as rootLogger } from "../../lib/logger"; import { withPrivateCopy } from "../../lib/locationPrivateCopy.js"; import { locationModeInUse, visibilityInUse } from "../../lib/locationPreferenceWords.js";
 
 const logger = rootLogger.child({ service: "LocationPermissionService" });
 
@@ -149,10 +149,10 @@ export async function loadPreferences(
   return {
     userId,
     degraded: false,
-    locationMode:       (data.location_mode as LocationMode) ?? "city_only",
+    locationMode:       locationModeInUse(data.location_mode),
     sharingPaused:      Boolean(data.sharing_paused),
-    pulseVisibility:    (data.pulse_visibility as PulseVisibility | null) ?? null,
-    discoveryVisibility:(data.discovery_visibility as PulseVisibility | null) ?? null,
+    pulseVisibility:    visibilityInUse(data.pulse_visibility),
+    discoveryVisibility:visibilityInUse(data.discovery_visibility),
     safeReturnEnabled:  data.safe_return_enabled !== false,
     trustedCircleShare: Boolean(data.trusted_circle_share),
     hotelBlurEnabled:   data.hotel_blur_enabled !== false,

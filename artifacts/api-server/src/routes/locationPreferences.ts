@@ -11,7 +11,7 @@ import { getServiceClient } from "../lib/supabase";
 import { LOCATION_MODE_DESCRIPTIONS } from "../services/location/LocationPermissionService";
 import { asyncHandler } from "../lib/asyncHandler";
 import { invalidateCompassHomeCache } from "./compassHome";
-import { _clearMapTravelersCache } from "../lib/mapTravelers.js"; import { ownSharesInView } from "../domain/trips/services/TripCrewSharesAgain.js"; import { presenceFusion } from "../presence/fusion/store.js"; import { withPrivateCopy } from "../lib/locationPrivateCopy.js";
+import { _clearMapTravelersCache } from "../lib/mapTravelers.js"; import { ownSharesInView } from "../domain/trips/services/TripCrewSharesAgain.js"; import { presenceFusion } from "../presence/fusion/store.js"; import { withPrivateCopy } from "../lib/locationPrivateCopy.js"; import { ensureLocationPreferences, LOCATION_MODES, locationModeInUse, VISIBILITY_WORDS, visibilityInUse, visibilityToStore } from "../lib/locationPreferenceWords.js";
 
 /** "Private" that was saved on the Compass page wins over what is stored here, until the person switches sharing on again here. */
 async function forgetPrivateCopy(db: NonNullable<ReturnType<typeof getServiceClient>>, userId: string, log: { warn: (o: object, m: string) => void }) {
@@ -21,14 +21,14 @@ async function forgetPrivateCopy(db: NonNullable<ReturnType<typeof getServiceCli
 
 const router = Router();
 
-const VALID_MODES = ["off", "city_only", "nearby", "live_during_activity", "trusted_circle_live"] as const;
-const VALID_VISIBILITY = ["city_only", "neighborhood", "venue_tagged", "exact_hidden", "no_location"] as const;
+/** 23514: the table does not take this word yet (the CHECKs on the two visibility columns are older than the choices). */
+const WORD_NOT_TAKEN = "23514";
 
 const patchSchema = z.object({
-  locationMode:         z.enum(VALID_MODES).optional(),
+  locationMode:         z.enum(LOCATION_MODES).optional(),
   sharingPaused:        z.boolean().optional(),
-  pulseVisibility:      z.enum(VALID_VISIBILITY).nullable().optional(),
-  discoveryVisibility:  z.enum(VALID_VISIBILITY).nullable().optional(),
+  pulseVisibility:      z.enum(VISIBILITY_WORDS).nullable().optional(),
+  discoveryVisibility:  z.enum(VISIBILITY_WORDS).nullable().optional(),
   safeReturnEnabled:    z.boolean().optional(),
   trustedCircleShare:   z.boolean().optional(),
   hotelBlurEnabled:     z.boolean().optional(),
@@ -74,10 +74,10 @@ router.get("/me/location-preferences", asyncHandler(async (req, res) => {
   }
 
   res.status(200).json({
-    locationMode:        data.location_mode ?? "city_only",
+    locationMode:        locationModeInUse(data.location_mode),
     sharingPaused:       Boolean(data.sharing_paused),
-    pulseVisibility:     data.pulse_visibility ?? null,
-    discoveryVisibility: data.discovery_visibility ?? null,
+    pulseVisibility:     visibilityInUse(data.pulse_visibility),
+    discoveryVisibility: visibilityInUse(data.discovery_visibility),
     safeReturnEnabled:   data.safe_return_enabled !== false,
     trustedCircleShare:  Boolean(data.trusted_circle_share),
     hotelBlurEnabled:    data.hotel_blur_enabled !== false,
@@ -110,17 +110,24 @@ router.patch("/me/location-preferences", asyncHandler(async (req, res) => {
   const d = parsed.data;
   if (d.locationMode         !== undefined) patch.location_mode          = d.locationMode;
   if (d.sharingPaused        !== undefined) patch.sharing_paused         = d.sharingPaused;
-  if (d.pulseVisibility      !== undefined) patch.pulse_visibility        = d.pulseVisibility;
-  if (d.discoveryVisibility  !== undefined) patch.discovery_visibility    = d.discoveryVisibility;
+  if (d.pulseVisibility      !== undefined) patch.pulse_visibility        = visibilityToStore(d.pulseVisibility);
+  if (d.discoveryVisibility  !== undefined) patch.discovery_visibility    = visibilityToStore(d.discoveryVisibility);
   if (d.safeReturnEnabled    !== undefined) patch.safe_return_enabled     = d.safeReturnEnabled;
   if (d.trustedCircleShare   !== undefined) patch.trusted_circle_share    = d.trustedCircleShare;
   if (d.hotelBlurEnabled     !== undefined) patch.hotel_blur_enabled      = d.hotelBlurEnabled;
 
-  const { error } = await db
+  // First the row as the person was shown it, then the change: saving one setting must not switch another.
+  const made = await ensureLocationPreferences(db, user.id);
+  const { error } = made.error ? made : await db
     .from("location_preferences")
     .upsert(patch, { onConflict: "user_id" });
 
   if (error) {
+    if ((d.pulseVisibility || d.discoveryVisibility) && error.code === WORD_NOT_TAKEN) {
+      req.log.error({ err: error }, "location-preferences: the table does not take this visibility yet");
+      sendError(res, "degraded_unavailable", "This choice can't be saved yet. Nothing was changed.");
+      return;
+    }
     req.log.error({ err: error }, "location-preferences: upsert failed");
     sendError(res, "db_error", error.message);
     return;

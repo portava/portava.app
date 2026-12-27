@@ -111,7 +111,8 @@ describe("one truth", () => {
     assert.equal((await describePreferences(db as any, ME, stored(db)) as any).location_privacy_mode, "full_sharing");
     await save(db, { location_privacy_mode: "city_only" });
     const real = db.tables.location_preferences[0]!;
-    assert.deepEqual([real.pulse_visibility, real.discovery_visibility], [null, "no_location"]);
+    // 'everyone' is how the table says "no choice of its own": the column takes no null (locationPreferencesRow.db.test.ts).
+    assert.deepEqual([real.pulse_visibility, real.discovery_visibility], ["everyone", "no_location"]);
     assert.equal((await describePreferences(db as any, ME, stored(db)) as any).location_privacy_mode, "city_only");
   });
 

@@ -12,7 +12,7 @@
  */
 import { useState, useEffect, useCallback } from 'react';
 import { useSession } from '../context/SessionContext.tsx';
-import { freshToken } from '../services/apiToken.ts';
+import { freshToken } from '../services/apiToken.ts'; import { knownLocationMode, knownVisibility } from '../lib/locationPrefWords.ts';
 
 export type LocationMode =
   | 'off'
@@ -97,10 +97,10 @@ export function useLocationPreferences(): UseLocationPreferencesResult {
       };
 
       const partial: Omit<LocationPreferences, 'effectivePulseVisibility'> = {
-        locationMode:       (data.locationMode as LocationMode) ?? 'city_only',
+        locationMode:       knownLocationMode(data.locationMode),
         sharingPaused:      data.sharingPaused ?? false,
-        pulseVisibility:    (data.pulseVisibility as PulseVisibility | null) ?? null,
-        discoveryVisibility:(data.discoveryVisibility as PulseVisibility | null) ?? null,
+        pulseVisibility:    knownVisibility(data.pulseVisibility),
+        discoveryVisibility:knownVisibility(data.discoveryVisibility),
         safeReturnEnabled:  data.safeReturnEnabled ?? true,
         trustedCircleShare: data.trustedCircleShare ?? false,
         hotelBlurEnabled:   data.hotelBlurEnabled !== false,

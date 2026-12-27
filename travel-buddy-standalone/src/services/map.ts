@@ -10,7 +10,7 @@
  * have been removed pending proper migrations.
  */
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts'; import { withServiceRequest } from './serviceRequest.ts'; import { answerWithin, CHANGE_ANSWER_MS } from '../lib/answerWithin.ts'; import { isDefiniteRefusal } from '../lib/refreshFailure.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { withServiceRequest } from './serviceRequest.ts'; import { answerWithin, CHANGE_ANSWER_MS } from '../lib/answerWithin.ts'; import { isDefiniteRefusal } from '../lib/refreshFailure.ts'; import { knownLocationMode, knownVisibility } from '../lib/locationPrefWords.ts';
 
 const apiBase = () => process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
 
@@ -45,21 +45,6 @@ export interface LocationPrivacy {
 }
 
 /**
- * Shape used only to fill fields the server omitted from an OTHERWISE SUCCESSFUL
- * response. It is deliberately NOT returned when the read itself fails — see
- * getMyLocationPrivacy.
- */
-const LOCATION_PRIVACY_FIELD_DEFAULTS: LocationPrivacy = {
-  locationMode: 'city_only',
-  sharingPaused: false,
-  pulseVisibility: null,
-  discoveryVisibility: null,
-  safeReturnEnabled: true,
-  trustedCircleShare: false,
-  hotelBlurEnabled: true,
-};
-
-/**
  * Loads the viewer's location-privacy settings from the API.
  *
  * Returns `null` when the settings COULD NOT BE READ — not signed in, no API
@@ -81,10 +66,10 @@ export async function getMyLocationPrivacy(): Promise<LocationPrivacy | null> {
     if (!res.ok) return null;
     const json = await res.json();
     return {
-      locationMode:        json.locationMode        ?? LOCATION_PRIVACY_FIELD_DEFAULTS.locationMode,
+      locationMode:        knownLocationMode(json.locationMode),
       sharingPaused:       Boolean(json.sharingPaused),
-      pulseVisibility:     json.pulseVisibility     ?? null,
-      discoveryVisibility: json.discoveryVisibility ?? null,
+      pulseVisibility:     knownVisibility(json.pulseVisibility),
+      discoveryVisibility: knownVisibility(json.discoveryVisibility),
       safeReturnEnabled:   json.safeReturnEnabled   !== false,
       trustedCircleShare:  Boolean(json.trustedCircleShare),
       hotelBlurEnabled:    json.hotelBlurEnabled    !== false,

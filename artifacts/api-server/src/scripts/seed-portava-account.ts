@@ -26,6 +26,7 @@
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { fileURLToPath } from "node:url";
+import { ensureLocationPreferences as writeNewLocationPreferences } from "../lib/locationPreferenceWords.js";
 
 const DRY_RUN = process.env.SEED_DRY_RUN === "true";
 
@@ -174,9 +175,7 @@ async function ensureLocationPreferences(sc: SupabaseClient, userId: string): Pr
     console.log("[DRY-RUN] would ensure location_preferences row");
     return;
   }
-  const { error } = await sc
-    .from("location_preferences")
-    .upsert({ user_id: userId }, { onConflict: "user_id", ignoreDuplicates: true });
+  const { error } = await writeNewLocationPreferences(sc, userId);
   if (error) {
     // Non-fatal: log and continue.
     console.warn("location_preferences upsert warning (non-fatal):", error.message);
