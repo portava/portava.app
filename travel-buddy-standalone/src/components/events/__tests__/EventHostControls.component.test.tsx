@@ -72,6 +72,7 @@ describe('EventAttendancePanel', () => {
     fireEvent.press(view.getByLabelText('Confirm ana attended'));
     await waitFor(() => expect(view.getByText('User does not have a Going RSVP for this event')).toBeTruthy());
     expect(view.queryByText(/^Attended/)).toBeNull();
+    expect(mockApi.getEventAttendees).toHaveBeenCalledTimes(1);
   });
 
   test.each([
@@ -85,6 +86,21 @@ describe('EventAttendancePanel', () => {
     fireEvent.press(view.getByLabelText('Confirm ana attended'));
     await waitFor(() => expect(view.getByText(UNCONFIRMED_CHANGE)).toBeTruthy());
     expect(view.queryByText(/^Attended/)).toBeNull();
+    expect(mockApi.getEventAttendees).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    ['Confirm ana attended', 'confirmAttendance', { confirmedAt: '2026-10-01T19:00:00Z' }, /^Attended/],
+    ['Mark ana as a no-show', 'markNoShow', { noShowAt: '2026-10-01T19:30:00Z' }, /^No-show/],
+  ])('%s, stored but without an answer: the list is read again and shows the mark', async (label, call, stored, shown) => {
+    mockApi.getEventAttendees.mockResolvedValueOnce({ ok: true, data: { attendees: [row()] } });
+    mockApi.getEventAttendees.mockResolvedValueOnce({ ok: true, data: { attendees: [row(stored)] } });
+    mockApi[call].mockResolvedValue({ ok: false, message: 'Network request failed' });
+    const view = await render(<EventAttendancePanel event={{ id: 'ev-1', state: 'started' }} />);
+    await waitFor(() => expect(view.getByLabelText(label)).toBeTruthy());
+    fireEvent.press(view.getByLabelText(label));
+    await waitFor(() => expect(view.getByText(UNCONFIRMED_CHANGE)).toBeTruthy());
+    await waitFor(() => expect(view.getByText(shown)).toBeTruthy());
     expect(mockApi.getEventAttendees).toHaveBeenCalledTimes(2);
   });
 

@@ -70,8 +70,8 @@ export function EventAttendancePanel({ event }: Props) {
       : await markNoShow(event.id, row.userId);
     setBusyId(null);
     if (!res.ok) {
-      setRowError({ userId: row.userId, message: errorCopy(res.message, 'That did not save. Please try again.', UNCONFIRMED_CHANGE) });
-      return;
+      const message = errorCopy(res.message, 'That did not save. Please try again.', UNCONFIRMED_CHANGE); setRowError({ userId: row.userId, message });
+      if (message === UNCONFIRMED_CHANGE) await load(); return; // no answer: the mark may stand, and the list says so
     }
     const stamp = kind === 'confirm' ? (res.data as { confirmedAt?: string } | null)?.confirmedAt : (res.data as { noShowAt?: string } | null)?.noShowAt;
     if (res.data?.ok !== true || !stamp) { // the recorded time is the receipt; without it the list says what was kept
