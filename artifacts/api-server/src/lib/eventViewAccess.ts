@@ -80,7 +80,7 @@ async function resolveEventViewAccess(client: SupabaseClient, event: EventAccess
   try {
     const role = page ? page.roles.get(event.id) : (await readAccessRow(client.from("event_roles").select("role")
       .eq("event_id", event.id).eq("user_id", viewerId).maybeSingle(), "role"))?.role;
-    if (role && ["co_host", "moderator"].includes(String(role))) return "allowed";
+    if (role && ["co_host", "moderator"].includes(String(role))) return "allowed"; if (role === "banned") return "denied"; // a ban is no part in the event
     if (["draft", "cancelled", "archived"].includes(event.state ?? "")) return "denied"; if (event.host_id === null) return role !== "banned" && (role || await answerOf(client, event.id, viewerId, page?.rsvps)) ? "allowed" : "denied"; // without a host it stays for whoever is part of it, and for nobody else, whatever its audience was
     if (event.visibility === "public") return "allowed";
     if (event.visibility === "circle") {

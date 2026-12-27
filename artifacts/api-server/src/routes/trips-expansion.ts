@@ -24,7 +24,7 @@ import {
 import {
   canViewTrip, canManageJoinRequests, canEditTrip, canHostTrip, canAccessTripContent, canContributeToTrip,
   canEditOwnOrAsOwner, canSeePrivateContributions, isTripOwner,
-} from "../domain/trips/policies/tripPolicy.js";
+} from "../domain/trips/policies/tripPolicy.js"; import { openTrips } from "../domain/trips/policies/tripView.js";
 import { isFlagEnabled } from "../lib/featureFlags.js"; import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
 import { absenceDisclosure } from "../lib/privacy/absenceDisclosure.js";
 import { sendTripRefusal } from "../domain/trips/contracts/tripReasonCodes.js";
@@ -1870,14 +1870,14 @@ router.get("/trips/:tripId/nearby-places", async (req, res) => {
 
   const { data: trip, error: tripErr } = await sc
     .from("trips")
-    .select("owner_id, status, visibility, destination_city, destination_country, destination_lat, destination_lng")
+    .select("id, owner_id, status, visibility, end_date, timezone, show_destination_city, destination_city, destination_country, destination_lat, destination_lng")
     .eq("id", tripId)
     .maybeSingle();
   if (tripErr) throw readUnavailable("trips", tripErr);
   if (!trip) { sendError(res, "not_found", "Trip not found"); return; }
 
-  const t = trip as any;
-  const isPublic = t.visibility === "public";
+  const t = trip as any, opening = (await openTrips(sc, user.id, [t])).get(tripId);
+  const isPublic = t.visibility === "public"; if (isPublic && !opening) { sendError(res, "not_found", "Trip not found"); return; } if (opening === "visitor" && t.show_destination_city === false) t.destination_city = null; // closed as its page is, by a block for example; and the places would name a town that is hidden
   if (!isPublic) {
     const membership = await requireTripMember(sc, tripId, user.id);
     const access = await canAccessTripContent(sc, { userId: user.id }, tripId, { trip: t, role: membership?.role ?? null });

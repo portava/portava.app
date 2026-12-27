@@ -27,7 +27,7 @@ import { decideHighlightViewAccessMany } from "./highlights.js";
 import { canViewEvent, checkEventEligibility } from "./events.js";
 import { canReadPost, isPostPublished, needsFollowerCheck, needsTripMembershipCheck } from "../lib/postVisibility.js";
 import { isLiveTripMember } from "../lib/http.js";
-import { canViewTrip } from "../domain/trips/policies/tripPolicy.js"; import { removeFromOwnCollections } from "../lib/collectionUnfile.js";
+import { openTrips } from "../domain/trips/policies/tripView.js"; import { removeFromOwnCollections } from "../lib/collectionUnfile.js";
 import { collectionPlacePreviews } from "../lib/savedPlaceLibrary.js";
 
 import { filterCurrentPostAuthors } from '../lib/postAuthorAudience.js';
@@ -487,7 +487,7 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
             .select("id, handle, name, avatar_url")
             .in("id", ids);
           const allowedNames = await nameVisibilitySet(sc, ids);
-          for (const r of (data ?? []) as any[]) {
+          const checked = await blockedAmong(sc, user.id, ids.filter((id) => id !== user.id)); for (const r of (data ?? []) as any[]) { if (r.id !== user.id && (!checked.ok || checked.blocked.has(r.id))) continue; // a saved person across a block keeps its place and tells nothing
             const shownName = presentedName(r, r.id === user.id || allowedNames.has(r.id));
             previewMap[`${type}:${r.id}`] = { title: shownName ?? (r.handle ? `@${r.handle}` : r.id), coverUrl: r.avatar_url ?? null };
           }
@@ -550,24 +550,24 @@ router.get("/users/me/collections/:id/items", async (req, res) => {
           }
         } else if (type === "trip") {
           // Same defect: a trip's destination and cover for any saved id. The
-          // arm now takes `canViewTrip`, GET /trips/:tripId's own ladder
-          // (blocks either way first, then owner, crew, public, mutual-follow
-          // buddies). A ladder input that could not be read refuses that row
-          // and is logged — never a preview.
+          // arm asks `openTrips`, GET /trips/:tripId's own ladder for a page of
+          // trips (blocks either way first, then owner, crew, public, mutual-
+          // follow buddies, and the organizer's account). What could not be
+          // read opens nothing.
           const { data, error } = await sc
             .from("trips")
-            .select("id, destination_city, cover_url")
+            .select("id, destination_city, cover_url, owner_id, visibility, status, end_date, timezone, show_destination_city, show_header_publicly")
             .in("id", ids);
-          if (error) throw error;
+          if (error) throw error; const opened = await openTrips(sc, user.id, (data ?? []) as any[]);
           for (const r of (data ?? []) as any[]) {
-            let allowed = false;
-            try {
-              allowed = (await canViewTrip(sc, { userId: user.id }, r.id as string)).allowed;
-            } catch (err) {
-              req.log.error({ err, type, tripId: r.id }, "collections: trip visibility could not be decided — preview withheld");
-            }
-            if (!allowed) continue;
-            previewMap[`${type}:${r.id}`] = { title: r.destination_city ?? "Trip", coverUrl: r.cover_url ?? null };
+            const opening = opened.get(r.id as string);
+            if (!opening) continue;
+            // A visitor gets the town and the picture only while the organizer
+            // shows them, as on the trip's page.
+            const visitor = opening === "visitor";
+            const title = visitor && r.show_destination_city === false ? null : r.destination_city;
+            const coverUrl = visitor && r.show_header_publicly === false ? null : r.cover_url;
+            previewMap[`${type}:${r.id}`] = { title: title ?? "Trip", coverUrl: coverUrl ?? null };
           }
         } else if (type === "event") {
           // Same defect: an event's title and cover for any saved id — invite-

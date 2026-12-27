@@ -1781,7 +1781,9 @@ describe("GET /api/media/feed — linked entity privacy gating", () => {
     _setTestClient(makeClient(linkedEntityState()) as any, true);
   });
 
-  it("post linked to private event returns linkedEntity with only safe fields — no address, dates, attendees, or invite code", async () => {
+  // This test, the one of the private trip and the one of the invited person used to ask that a stranger gets the title of
+  // the private event or trip. The pages of both answer such a reader that there is nothing, so a card must not name them.
+  it("post linked to private event names no event to somebody who may not open it", async () => {
     const res = await request("GET", "/api/media/feed?mode=fullscreen", { token: TOKEN });
     assert.equal(res.status, 200, `expected 200 got ${res.status}: ${JSON.stringify(res.body)}`);
 
@@ -1789,24 +1791,9 @@ describe("GET /api/media/feed — linked entity privacy gating", () => {
     const item = items.find((i: any) => i.id === POST_WITH_PRIVATE_EVENT_ID);
     assert.ok(item, `post ${POST_WITH_PRIVATE_EVENT_ID} should appear in feed`);
 
-    const entity = item.linkedEntity;
-    assert.ok(entity !== null && entity !== undefined, "linkedEntity must be populated for a post with event_id");
-    assert.equal(entity.type, "event");
-    assert.equal(entity.id, PRIVATE_EVENT_ID);
-    assert.equal(entity.title, "Secret Gala");
-    assert.equal(entity.isPrivate, true);
-
-    // Cover must be null (show_header_publicly=false and viewer is not host)
-    assert.equal(entity.coverImageUrl, null, "cover must be null when show_header_publicly=false for non-host");
-
-    // Sensitive fields must be completely absent from the response
-    assert.equal(entity.location_address, undefined, "location_address must not leak");
-    assert.equal(entity.location_lat, undefined, "location_lat must not leak");
-    assert.equal(entity.location_lng, undefined, "location_lng must not leak");
-    assert.equal(entity.starts_at, undefined, "starts_at must not leak");
-    assert.equal(entity.ends_at, undefined, "ends_at must not leak");
-    assert.equal(entity.attendees, undefined, "attendees must not leak");
-    assert.equal(entity.invite_code, undefined, "invite_code must not leak");
+    // Without the card nothing of it can be told: not the address, the dates, the guests or the invite code either.
+    assert.equal(item.linkedEntity, null);
+    assert.equal(JSON.stringify(res.body).includes("Secret Gala"), false, "nor anywhere else in the answer");
   });
 
   it("post linked to public event returns linkedEntity with cover and full safe header", async () => {
@@ -1824,7 +1811,7 @@ describe("GET /api/media/feed — linked entity privacy gating", () => {
     assert.ok(entity.coverImageUrl !== null, "public event cover must be included");
   });
 
-  it("post linked to private trip returns linkedEntity with only safe fields — no hotel, itinerary, or invite code", async () => {
+  it("post linked to private trip names no trip to somebody who may not open it", async () => {
     const res = await request("GET", "/api/media/feed?mode=fullscreen", { token: TOKEN });
     assert.equal(res.status, 200);
 
@@ -1832,22 +1819,9 @@ describe("GET /api/media/feed — linked entity privacy gating", () => {
     const item = items.find((i: any) => i.id === POST_WITH_PRIVATE_TRIP_ID);
     assert.ok(item, `post ${POST_WITH_PRIVATE_TRIP_ID} should appear in feed`);
 
-    const entity = item.linkedEntity;
-    assert.ok(entity !== null && entity !== undefined, "linkedEntity must be populated for a post with trip_id");
-    assert.equal(entity.type, "trip");
-    assert.equal(entity.id, PRIVATE_TRIP_ID);
-    assert.equal(entity.title, "Secret Europe Trip");
-    assert.equal(entity.isPrivate, true);
-
-    // Cover must be null (show_header_publicly=false and viewer is not owner)
-    assert.equal(entity.coverImageUrl, null, "cover must be null when show_header_publicly=false for non-owner");
-
-    // Sensitive fields must be absent
-    assert.equal(entity.hotel_name, undefined, "hotel_name must not leak");
-    assert.equal(entity.hotel_address, undefined, "hotel_address must not leak");
-    assert.equal(entity.meeting_point, undefined, "meeting_point must not leak");
-    assert.equal(entity.itinerary, undefined, "itinerary must not leak");
-    assert.equal(entity.invite_code, undefined, "invite_code must not leak");
+    // Without the card nothing of it can be told: not the hotel, the meeting point or the invite code either.
+    assert.equal(item.linkedEntity, null);
+    assert.equal(JSON.stringify(res.body).includes("Secret Europe Trip"), false, "nor anywhere else in the answer");
   });
 
   it("post with no event_id or trip_id has linkedEntity === null", async () => {
@@ -1860,7 +1834,7 @@ describe("GET /api/media/feed — linked entity privacy gating", () => {
     assert.equal(item.linkedEntity, null, "post without event/trip reference must have linkedEntity=null");
   });
 
-  it("viewer with non-accepted trip_members row (status=invited) still gets private trip stripped — not treated as a member", async () => {
+  it("viewer with non-accepted trip_members row (status=invited) is not told of the private trip — not treated as a member", async () => {
     // A pending invite should never grant access to private trip header fields.
     const state = linkedEntityState();
     state.tripMembers = [
@@ -1880,14 +1854,9 @@ describe("GET /api/media/feed — linked entity privacy gating", () => {
     const item = items.find((i: any) => i.id === POST_WITH_PRIVATE_TRIP_ID);
     assert.ok(item, `post ${POST_WITH_PRIVATE_TRIP_ID} should appear in feed`);
 
-    const entity = item.linkedEntity;
-    assert.ok(entity !== null && entity !== undefined, "linkedEntity must be populated");
-    assert.equal(entity.isPrivate, true, "entity must be marked private");
-    // Cover must still be null — invited-but-not-accepted is outsider
-    assert.equal(entity.coverImageUrl, null, "invited (non-accepted) member must not see cover");
-    // Sensitive fields must be absent
-    assert.equal(entity.hotel_name, undefined, "hotel_name must not leak to non-accepted invitee");
-    assert.equal(entity.invite_code, undefined, "invite_code must not leak to non-accepted invitee");
+    // Invited but not accepted is an outsider: no card, so no title, cover, hotel or invite code.
+    assert.equal(item.linkedEntity, null);
+    assert.equal(JSON.stringify(res.body).includes("Secret Europe Trip"), false, "nor anywhere else in the answer");
   });
 });
 

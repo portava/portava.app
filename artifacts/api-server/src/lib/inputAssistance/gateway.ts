@@ -316,7 +316,7 @@ export async function generateSuggestions(
   // issues no query and produces the identity transform.
   const needsTypedCandidates = wantsEntities && q.length >= Math.max(2, policy.minChars);
   const taskConstraintReady = needsTypedCandidates && (sessionContext?.cityId || sessionContext?.tripId)
-    ? resolveTaskConstraint(sc, sessionContext).catch(() => EMPTY_TASK_CONSTRAINT)
+    ? resolveTaskConstraint(sc, sessionContext, userId).catch(() => EMPTY_TASK_CONSTRAINT)
     : Promise.resolve(EMPTY_TASK_CONSTRAINT);
 
   const personalizationOn = policy.allowPersonalization === true;

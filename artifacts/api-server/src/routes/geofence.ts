@@ -12,7 +12,7 @@
  */
 import { Router } from "express";
 import { z } from "zod";
-import { isLiveTripMember, requireUser, sendError } from "../lib/http.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
+import { isLiveTripMember, requireUser, sendError } from "../lib/http.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { openTrips } from "../domain/trips/policies/tripView.js";
 import { getServiceClient } from "../lib/supabase.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { nameVisibilitySet } from "../lib/publicIdentity.js";
 import { calculateDistanceMeters } from "../lib/locationVerify.js";
@@ -41,10 +41,10 @@ const ATTENDANCE_STATUSES    = ["not_checked_in","on_the_way","nearby","arrived"
 // geofence purposes (view + check-in); only pending invitees are excluded.
 const ACCEPTED_TRIP_ROLES = new Set(["owner", "co_host", "member", "viewer"]);
 
-// Trip visibility values that expose a non-member public preview card. Mirrors
-// GET /trips/:tripId gating in routes/trips-expansion.ts (private/invite → no
-// preview). A missing value is treated as "private" (no preview).
-const PUBLIC_PREVIEW_VISIBILITIES = new Set(["public", "buddies"]);
+// Whether somebody who is not on the trip gets the public preview card is the
+// question of the trip's own page: openTrips, asked in GET /trips/:tripId/geofence.
+// (These four lines stay four: lines below are cited by number.)
+// A trip that cannot be read has no preview.
 
 // ── Schema ────────────────────────────────────────────────────────────────────
 
@@ -389,17 +389,17 @@ router.get("/trips/:tripId/geofence", async (req, res) => {
 
   // Non-members get a stripped public card (no coords, no check-in data)
   if (!role) {
-    // GEOFENCE-2: never emit a public preview card for a trip that is not itself
-    // publicly visible. Mirror GET /trips/:tripId visibility gating
-    // (routes/trips-expansion.ts): only "public"/"buddies" trips expose a
-    // non-member preview; "private"/"invite" (or a missing value) reveal nothing.
+    // GEOFENCE-2: never emit a public preview card for a trip whose own page is
+    // closed to this reader (openTrips): not of a private or invite-only one,
+    // of a friends-only one to somebody else, or to somebody the organizer
+    // blocked.
     const { data: tripVis } = await db
       .from("trips")
-      .select("visibility")
+      .select("id, owner_id, visibility, status, end_date, timezone, show_destination_city")
       .eq("id", tripId)
       .maybeSingle();
-    const visibility = ((tripVis as any)?.visibility ?? "private") as string;
-    if (!PUBLIC_PREVIEW_VISIBILITIES.has(visibility)) {
+    const townHidden = (tripVis as any)?.show_destination_city === false; // the organizer's switch: then no part of the place is told
+    if (!tripVis || !(await openTrips(db, user.id, [tripVis as any])).has(tripId)) {
       sendError(res, "not_found", "No geofence preview available");
       return;
     }
@@ -409,20 +409,20 @@ router.get("/trips/:tripId/geofence", async (req, res) => {
     // permits.
     //   city_only     → city only
     //   neighborhood  → city + neighborhood
-    //   venue_tagged  → city + neighborhood + venueName + locationName
+    //   venue_tagged  → city + neighborhood + venueName (the settings say "no address", so never locationName)
     const level = (g.public_preview_level ?? "neighborhood") as string;
-    const showNeighborhood = level === "neighborhood" || level === "venue_tagged";
-    const showVenue        = level === "venue_tagged";
+    const showNeighborhood = !townHidden && (level === "neighborhood" || level === "venue_tagged");
+    const showVenue        = !townHidden && level === "venue_tagged";
 
     res.status(200).json({
       featureEnabled: true,
       geofence: {
         id:                 g.id,
         publicPreviewLevel: level,
-        city:               g.city ?? null,
+        city:               townHidden ? null : g.city ?? null,
         neighborhood:       showNeighborhood ? (g.neighborhood ?? null) : null,
         venueName:          showVenue ? (g.venue_name ?? null) : null,
-        locationName:       showVenue ? (g.location_name ?? null) : null,
+        locationName:       null,
         exactRevealLabel:   "Exact meetup revealed after acceptance",
         hostEnabled:        g.host_enabled,
         viewerRole:         "none",

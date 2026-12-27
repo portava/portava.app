@@ -105,6 +105,10 @@ function makeEntitySc(tables: Record<string, any[]>, throwOn?: string) {
   return {
     from: (table: string) => {
       if (table === throwOn) throw new Error("simulated lookup failure");
+      // Every trip and event here is of one person whose account is open; closedTripsAndEventsElsewhere.test.ts closes it.
+      if (table === "trips") return makeBuilder((tables.trips ?? []).map((r) => ({ owner_id: USER_ID, ...r })));
+      if (table === "events") return makeBuilder((tables.events ?? []).map((r) => ({ host_id: USER_ID, ...r })));
+      if (table === "profiles") return makeBuilder(tables.profiles ?? [{ id: USER_ID, account_status: "active", is_private: false }]);
       return makeBuilder(tables[table] ?? []);
     },
     auth: { getUser: async () => ({ data: { user: null }, error: { message: "no auth" } }) },

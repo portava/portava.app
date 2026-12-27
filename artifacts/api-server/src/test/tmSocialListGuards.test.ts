@@ -393,7 +393,7 @@ describe("GET /places/:id/reviews — blocked reviewers are not shown", () => {
 describe("GET /trips/:id/reviews — the same rule on trips", () => {
   it("a review by someone the viewer blocked is dropped", async () => {
     scenarios++;
-    install({
+    install({ trips: [{ id: TRIP, owner_id: OWNER, visibility: "public", status: "completed" }],
       reviews: [review("t-third", THIRD, "trip", TRIP, 4, "2026-05-02T00:00:00Z"), review("t-fourth", FOURTH, "trip", TRIP, 2, "2026-05-01T00:00:00Z")],
       blocks: [{ blocker_id: VIEWER, blocked_id: THIRD }],
     });
@@ -405,17 +405,17 @@ describe("GET /trips/:id/reviews — the same rule on trips", () => {
   it("FAILURE: an unreadable aggregate is an error", async () => {
     scenarios++;
     let reviewReads = 0;
-    install({ reviews: [review("t-third", THIRD, "trip", TRIP, 4, "2026-05-02T00:00:00Z")] },
+    install({ trips: [{ id: TRIP, owner_id: OWNER, visibility: "public", status: "completed" }], reviews: [review("t-third", THIRD, "trip", TRIP, 4, "2026-05-02T00:00:00Z")] },
       (ctx) => ctx.table === "reviews" && ++reviewReads === 2);
     const r = await get(`/api/trips/${TRIP}/reviews`, VIEWER_TOKEN);
-    assert.notEqual(r.status, 200);
+    assert.notEqual(r.status, 200); assert.equal(reviewReads, 2, "the page of the trip was open, so it is the aggregate that failed");
   });
 });
 
 describe("GET /users/:id/reviews — host reviews", () => {
   const rows = () => ({
-    trips: [{ id: TRIP, owner_id: OWNER }],
-    events: [{ id: EVENT, host_id: OWNER }],
+    trips: [{ id: TRIP, owner_id: OWNER, visibility: "public", status: "completed" }], // their pages are open, so the words are told
+    events: [{ id: EVENT, host_id: OWNER, visibility: "public", state: "completed" }],
     reviews: [review("u-third", THIRD, "trip", TRIP, 5, "2026-06-02T00:00:00Z"), review("u-fourth", FOURTH, "trip", TRIP, 3, "2026-06-01T00:00:00Z")],
     event_reviews: [{ id: "e-1", event_id: EVENT, reviewer_id: THIRD, rating: 4, body: "ok", anonymous: false, created_at: "2026-06-03T00:00:00Z" }],
   });

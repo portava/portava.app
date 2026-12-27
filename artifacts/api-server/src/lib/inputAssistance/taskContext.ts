@@ -34,7 +34,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { SearchResult } from './searchCandidates';
 import { searchKey } from '../canonicalLocations';
 import { partitionByFeasibility } from './creation';
-import type { SuggestSessionContext } from './types';
+import type { SuggestSessionContext } from './types'; import { isLiveTripMember } from '../http.js';
 
 /** The active task's bounds, as far as the session context can establish them. */
 export interface TaskConstraint {
@@ -89,7 +89,7 @@ function endOfDay(date: string | null): string | null {
  */
 export async function resolveTaskConstraint(
   db: SupabaseClient,
-  sessionContext: SuggestSessionContext | undefined,
+  sessionContext: SuggestSessionContext | undefined, userId: string,
 ): Promise<TaskConstraint> {
   const cityId = sessionContext?.cityId ?? null;
   const tripId = sessionContext?.tripId ?? null;
@@ -116,7 +116,7 @@ export async function resolveTaskConstraint(
     }
   }
 
-  if (tripId) {
+  if (tripId && await isLiveTripMember(db, tripId, userId).catch(() => false)) { // the app sends the id: of a trip the person is not on, the order of the answers would tell town and days
     try {
       const { data, error } = await (db as any)
         .from('trips')

@@ -48,7 +48,7 @@ import {
   resolveOgImageBytes,
   renderOgImagePng,
 } from "../lib/ogImage.js";
-import { isBlockedBetween } from "../lib/blockGuard.js"; import { shareableCover, type CoverHolder } from "../lib/sharedCover.js";
+import { isBlockedBetween } from "../lib/blockGuard.js"; import { shareableCover, type CoverHolder } from "../lib/sharedCover.js"; import { refusedOwners } from "../lib/contentOwnerAccounts.js"; import { openTrips } from "../domain/trips/policies/tripView.js"; const CLOSED_STATES = ["draft", "cancelled", "archived"];
 
 const router = Router();
 
@@ -308,7 +308,7 @@ async function resolveEntity(
     // generic private card.  Block check: a blocked host → fallback.
     const evVis = (ev as any).visibility as string ?? "invite_only";
     const isPublic = evVis === "public";
-    const hostBlocked = viewerId ? await blocked(sc, viewerId, (ev as any).host_id) : false;
+    const hostBlocked = CLOSED_STATES.includes((ev as any).state) || (viewerId ? await blocked(sc, viewerId, (ev as any).host_id) : false) || (await refusedOwners(sc, viewerId, [(ev as any).host_id], undefined, "event link")).size > 0; // or their account is closed
 
     if (!isPublic || hostBlocked) return PRIVATE_ENTITY(path);
 
@@ -333,11 +333,11 @@ async function resolveEntity(
 
     const { data: trip } = await sc
       .from("trips")
-      .select("id, title, destination_city, destination_country, visibility, owner_id, cover_url, cover_image_width, cover_image_height, show_destination_city")
+      .select("id, title, destination_city, destination_country, visibility, owner_id, cover_url, cover_image_width, cover_image_height, show_destination_city, show_header_publicly, status, end_date, timezone")
       .eq("id", idSafe)
       .maybeSingle();
 
-    if (!trip) return PRIVATE_ENTITY(path);
+    if (!trip || CLOSED_STATES.includes((trip as any).status) || !(await openTrips(sc, viewerId, [trip as any])).has((trip as any).id)) return PRIVATE_ENTITY(path); // its page, which a closed account closes too
 
     // Only public trips get real OG metadata.
     const tripVis = (trip as any).visibility as string ?? "private";
@@ -357,7 +357,7 @@ async function resolveEntity(
       publicCard: {
         title: `${(trip as any).title} · Rumazi`,
         description: loc ? `A trip to ${loc} on Rumazi.` : "A trip shared on Rumazi.",
-        imageRef: ((trip as any).cover_url ?? null) as string | null, coverOf: { type: "trip", id: (trip as any).id, ownerId: (trip as any).owner_id },
+        imageRef: ((trip as any).show_header_publicly === false ? null : (trip as any).cover_url ?? null) as string | null, coverOf: { type: "trip", id: (trip as any).id, ownerId: (trip as any).owner_id },
         handle: null,
       },
     };

@@ -89,6 +89,8 @@ function makeGeofenceClient(opts: {
         eq:     (..._a: any[]) => builder,
         in:     (..._a: any[]) => builder,
         is:     (..._a: any[]) => builder,
+        or:     (..._a: any[]) => builder,
+        neq:    (..._a: any[]) => builder,
         gt:     (..._a: any[]) => builder,
         lt:     (..._a: any[]) => builder,
         order:  (..._a: any[]) => builder,
@@ -110,7 +112,7 @@ function makeGeofenceClient(opts: {
           if (table === "feature_flags") return { data: { enabled: true }, error: null };
 
           if (table === "trips") {
-            return { data: { owner_id: OWNER_ID, visibility: tripVisibility }, error: null };
+            return { data: { id: TRIP_ID, owner_id: OWNER_ID, visibility: tripVisibility, status: "planning" }, error: null };
           }
 
           if (table === "trip_members") {
@@ -150,8 +152,11 @@ function makeGeofenceClient(opts: {
           return { data: null, error: null };
         },
         then: (onF: any) => {
-          // Used for location_trust_events insert
-          return Promise.resolve({ data: null, error: null }).then(onF);
+          // Used for location_trust_events insert, and for the lists behind "may
+          // this reader open the trip's page": no blocks, no places on it, and
+          // an organizer whose account is open.
+          const lists: Record<string, any[]> = { blocks: [], trip_members: [], profiles: [{ id: OWNER_ID, account_status: "active", is_private: false }], user_account_states: [] };
+          return Promise.resolve({ data: lists[table] ?? null, error: null }).then(onF);
         },
       };
       return builder;

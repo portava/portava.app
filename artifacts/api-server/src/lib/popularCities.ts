@@ -112,12 +112,12 @@ async function aggregateActivity(db: SupabaseClient): Promise<Map<string, CitySc
       .limit(ROW_LIMIT),
     db.from("trips")
       .select("destination_city, destination_country, destination_lat, destination_lng")
-      .not("destination_city", "is", null)
+      .not("destination_city", "is", null).eq("visibility", "public").not("show_destination_city", "is", false) // this list needs no account: a closed trip and a town that is not shown count for nothing
       .gte("created_at", since)
       .limit(ROW_LIMIT),
     db.from("events")
       .select("city, location_lat, location_lng")
-      .not("city", "is", null)
+      .not("city", "is", null).eq("visibility", "public")
       .gte("created_at", since)
       .limit(ROW_LIMIT),
     db.from("profiles")

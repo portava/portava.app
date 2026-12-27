@@ -82,14 +82,14 @@ function world(overrides: Partial<Seed> = {}): Seed {
   return {
     profiles: [
       profile(VIEWER, "viewer"), profile(OPTED, "opted"), profile(PLAIN, "plain"), profile(ANON, "anon"),
-      profile(GONE, "gone"),
-    ],
+      profile(GONE, "gone"), profile(HOST, "host", { is_private: false, passport_visibility: "public" }),
+    ], trip_members: [],
     profile_privacy_settings: [{ user_id: OPTED, show_real_name: true }],
     blocks: [],
     user_account_states: [],
     feature_flags: [],
-    trips: [{ id: TRIP, owner_id: HOST }],
-    events: [{ id: EVENT, host_id: HOST }],
+    trips: [{ id: TRIP, owner_id: HOST, visibility: "public", status: "completed" }], // their pages are open, so the words are told
+    events: [{ id: EVENT, host_id: HOST, visibility: "public", state: "completed" }],
     reviews: [
       review("r-opted", OPTED, "trip", TRIP, 5, 5),
       review("r-plain", PLAIN, "trip", TRIP, 3, 4),
@@ -144,7 +144,7 @@ function installStrict(seed: Seed) {
     const select = b.select;
     b.select = (c?: string, o?: any) => { cols = c ?? ""; if (table === "reviews" || table === "event_reviews") reviewSelects.push(cols); return select(c, o); };
     const inFilter = b.in;
-    b.in = (col: string, vals: unknown[]) => { if (table === "profiles" && col === "id") profileReads.push({ cols, ids: vals }); return inFilter(col, vals); };
+    b.in = (col: string, vals: unknown[]) => { if (table === "profiles" && col === "id" && !onlyTheHost(vals)) profileReads.push({ cols, ids: vals }); return inFilter(col, vals); };
     b.or = (expr: string) => { preds.push(orPredicate(expr)); return b; };
     b.range = (lo: number, hi: number) => { window = [lo, hi]; return b; };
     const then = b.then;
@@ -171,7 +171,7 @@ function installFailClosed(seed: Seed, failOn?: (ctx: FakeReadContext) => boolea
     users: { [TOKEN]: VIEWER },
     failOn: (ctx) => {
       const batch = ctx.filters.find((f) => f.op === "in" && f.col === "id");
-      if (ctx.table === "profiles" && batch) profileBatches.push(batch.val as unknown[]);
+      if (ctx.table === "profiles" && batch && !onlyTheHost(batch.val as unknown[])) profileBatches.push(batch.val as unknown[]);
       return failOn?.(ctx) ? { message: "server closed the connection unexpectedly", code: "08006" } : null;
     },
   });
@@ -188,7 +188,7 @@ async function get(path: string, token?: string): Promise<{ status: number; body
   return { status: res.status, body, raw };
 }
 
-const isProfileBatch = (ctx: FakeReadContext) => ctx.table === "profiles" && ctx.filters.some((f) => f.op === "in" && f.col === "id");
+const isProfileBatch = (ctx: FakeReadContext) => ctx.table === "profiles" && ctx.filters.some((f) => f.op === "in" && f.col === "id" && !onlyTheHost(f.val as unknown[]));
 const reviewerOf = (body: any, id: string) => body.reviews.find((r: any) => r.id === id)?.reviewer;
 
 // ── 1. Each list works on the schema-strict double and keeps its shape ───────
@@ -390,3 +390,8 @@ describe("both doubles refuse `profiles!reviewer_id(...)` from `reviews` (the le
     assert.doesNotThrow(() => makeSchemaStrictClient({}).from("event_reviews").select("id, profiles!reviewer_id(handle)"));
   });
 });
+
+/** The other read of an account: whether the host's own is open, which the page of the trip or the event asks. Not a batch of reviewers. */
+function onlyTheHost(ids: unknown[]): boolean {
+  return ids.length === 1 && ids[0] === HOST;
+}

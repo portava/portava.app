@@ -4816,7 +4816,7 @@ router.get("/events/:id/reviews", async (req, res) => {
   if (!ev) { sendError(res, "not_found", "Event not found"); return; }
   if (!await viewableOrThrow(sc, ev as any, user.id)) { sendError(res, "not_found", "Event not found or access denied"); return; }
   if (await isBlocked(sc, user.id, (ev as any).host_id)) { sendError(res, "not_found", "Event not found or access denied"); return; }
-
+  const readElig = await checkEventEligibility(sc, ev as any, user.id); if (!readElig.ok) { if (readElig.unavailable) throw new EventAccessUnavailableError("eligibility", readElig.message); sendError(res, "not_found", "Event not found or access denied"); return; } // as the event's page asks: a ban, age, trust, verified
   const page  = Math.max(1, parseInt((req.query.page as string) ?? "1"));
   const limit = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "20")));
   const offset = (page - 1) * limit;

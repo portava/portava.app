@@ -57,7 +57,7 @@ import {
 } from "../lib/reportReasons.js";
 import { reportRateLimit } from "../lib/rateLimit.js";
 import { hidePostForViewer } from "../lib/postHide.js";
-import { nameVisibilitySet } from "../lib/publicIdentity.js";
+import { nameVisibilitySet } from "../lib/publicIdentity.js"; import { eventsStillOpenTo } from "../compass/CompassEventAccess.js"; import { openTrips } from "../domain/trips/policies/tripView.js";
 import {
   loadGemPlaceContext,
   gemCeilingAtPlace,
@@ -244,14 +244,14 @@ function protectedGridLabel(
  * columns and produce the MediaFeedLinkedEntity shape.
  */
 const EVENT_LINKED_COLUMNS =
-  "id, title, visibility, host_id, cover_url, show_header_publicly, " +
+  "id, title, visibility, host_id, cover_url, show_header_publicly, state, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max, " +
   "profiles!host_id(username, full_name)";
 
 /**
  * Columns fetched from the trips table for linked-entity resolution.
  */
 const TRIP_LINKED_COLUMNS =
-  "id, title, visibility, owner_id, cover_url, show_header_publicly, " +
+  "id, title, visibility, owner_id, cover_url, show_header_publicly, status, end_date, timezone, " +
   "profiles!owner_id(username, full_name)";
 
 /**
@@ -259,9 +259,9 @@ const TRIP_LINKED_COLUMNS =
  *
  * For each post that has an event_id or trip_id:
  *   1. Fetches the entity row (safe columns only).
- *   2. Checks if the viewer is a member/attendee.
- *   3. If private and viewer is not a member, applies the appropriate strip helper.
- *   4. If public, returns all safe header fields directly.
+ *   2. Asks what its own page asks (eventsStillOpenTo, openTrips): closed there, not named here.
+ *   3. If the viewer is not a member, applies the strip helper: the cover only when it is shown publicly.
+ *   4. The host's or organizer's name only when that person shows it.
  *
  * Returns a Map<postId, MediaFeedLinkedEntity> (absent key = no linked entity).
  * Non-fatal: any DB error for an individual entity returns null (no entity).
@@ -364,15 +364,15 @@ async function resolveLinkedEntities(
     })(),
   ]);
 
-  // ── Resolve events ─────────────────────────────────────────────────────────
-  for (const ev of eventRows) {
+  const [openEvents, openedTrips, named] = await Promise.all([eventsStillOpenTo(sc, eventRows, viewerUserId), openTrips(sc, viewerUserId, tripRows), nameVisibilitySet(sc, [...eventRows.map((e) => e.host_id), ...tripRows.map((t) => t.owner_id)])]); if (!openEvents) failed?.note("events", new Error("who may open the linked events could not be read"));
+  for (const ev of openEvents ?? []) {
     const postIds = eventIdToPostIds.get(ev.id as string) ?? [];
     if (postIds.length === 0) continue;
 
     const hostProfile = Array.isArray(ev.profiles) ? ev.profiles[0] : ev.profiles;
     const entityBase = {
       ...ev,
-      host_display_name: hostProfile?.full_name ?? null,
+      host_display_name: ev.host_id === viewerUserId || named.has(ev.host_id) ? hostProfile?.full_name ?? null : null,
       host_username: hostProfile?.username ?? null,
     };
 
@@ -381,7 +381,7 @@ async function resolveLinkedEntities(
     const viewerIsMember = viewerIsHost || viewerEventRsvpIds.has(ev.id as string);
 
     let entity: MediaFeedLinkedEntity;
-    if (isPublic || viewerIsMember) {
+    if (viewerIsMember) {
       // Expose all safe header fields
       entity = {
         type: "event",
@@ -393,11 +393,11 @@ async function resolveLinkedEntities(
         ownerUsername: (entityBase.host_username as string | null) ?? null,
       };
     } else {
-      // Private and viewer is not a member — strip sensitive fields
-      entity = stripPrivateEventFields(entityBase, {
+      // Open to the viewer, who is not a member — strip sensitive fields
+      entity = { ...stripPrivateEventFields(entityBase, {
         viewerIsHost: false,
-        showHeaderPublicly: Boolean(ev.show_header_publicly),
-      });
+        showHeaderPublicly: ev.show_header_publicly !== false,
+      }), isPrivate: !isPublic };
     }
 
     for (const postId of postIds) result.set(postId, entity);
@@ -405,13 +405,13 @@ async function resolveLinkedEntities(
 
   // ── Resolve trips ──────────────────────────────────────────────────────────
   for (const trip of tripRows) {
-    const postIds = tripIdToPostIds.get(trip.id as string) ?? [];
+    const postIds = openedTrips.has(trip.id as string) ? tripIdToPostIds.get(trip.id as string) ?? [] : [];
     if (postIds.length === 0) continue;
 
     const ownerProfile = Array.isArray(trip.profiles) ? trip.profiles[0] : trip.profiles;
     const entityBase = {
       ...trip,
-      owner_display_name: ownerProfile?.full_name ?? null,
+      owner_display_name: trip.owner_id === viewerUserId || named.has(trip.owner_id) ? ownerProfile?.full_name ?? null : null,
       owner_username: ownerProfile?.username ?? null,
     };
 
@@ -420,7 +420,7 @@ async function resolveLinkedEntities(
     const viewerIsMember = viewerIsOwner || viewerTripMemberIds.has(trip.id as string);
 
     let entity: MediaFeedLinkedEntity;
-    if (isPublic || viewerIsMember) {
+    if (viewerIsMember) {
       entity = {
         type: "trip",
         id: trip.id as string,
@@ -431,10 +431,10 @@ async function resolveLinkedEntities(
         ownerUsername: (entityBase.owner_username as string | null) ?? null,
       };
     } else {
-      entity = stripPrivateTripFields(entityBase, {
+      entity = { ...stripPrivateTripFields(entityBase, {
         viewerIsOwner: false,
-        showHeaderPublicly: Boolean(trip.show_header_publicly),
-      });
+        showHeaderPublicly: trip.show_header_publicly !== false,
+      }), isPrivate: !isPublic };
     }
 
     for (const postId of postIds) result.set(postId, entity);

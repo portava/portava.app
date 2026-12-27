@@ -27,7 +27,7 @@ import { invalidateDiscoveryCacheForOsmId } from "../lib/discoveryPersistentCach
 import { evictOsmPlaceFromL1Cache } from "./discovery.js";
 
 import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { refusedOwnGeneralReview } from "../lib/adminOwnCases.js";
-import { checkRateLimit } from "../lib/rateLimit.js"; import { tripStatusAtRead } from "../domain/trips/invariants/tripStatus.js"; import { isPendingTripInvite } from "../domain/trips/invariants/tripMembership.js";
+import { checkRateLimit } from "../lib/rateLimit.js"; import { tripStatusAtRead } from "../domain/trips/invariants/tripStatus.js"; import { isPendingTripInvite } from "../domain/trips/invariants/tripMembership.js"; import { canViewTrip } from "../domain/trips/policies/tripPolicy.js"; import { openTrips } from "../domain/trips/policies/tripView.js"; import { eventsStillOpenTo } from "../compass/CompassEventAccess.js"; import { passportAudience } from "../services/passport/PassportAudience.js";
 
 const router = Router();
 
@@ -294,7 +294,7 @@ router.get("/trips/:id/reviews", asyncHandler(async (req, res) => {
 
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
-
+  if (!(await canViewTrip(sc, { userId: auth.user.id }, id)).allowed) { sendError(res, "not_found", "Trip not found"); return; } // reviews hang on the trip's page: closed there, closed here
   const page  = Math.max(1, parseInt((req.query.page as string) ?? "1"));
   const limit = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "20")));
   const offset = (page - 1) * limit;
@@ -450,10 +450,10 @@ router.get("/users/:id/reviews", asyncHandler(async (req, res) => {
 
   const limit = Math.min(50, Math.max(1, parseInt((req.query.limit as string) ?? "10")));
 
-  // Trips hosted by this user
+  if (await passportAudience(sc, id, auth.user.id) !== "open") { sendError(res, "forbidden", "User not available"); return; } // a private or closed account, as its passport answers
   const blockedSet = await fetchBlockedSet(sc, auth.user.id); if (!blockedSet) { sendError(res, "degraded_unavailable", "Your block list could not be read"); return; } if (blockedSet.has(id)) { sendError(res, "forbidden", "User not available"); return; } const { data: hostedTrips, error: hostedTripsErr } = await sc
     .from("trips")
-    .select("id")
+    .select("id, owner_id, visibility, status, end_date, timezone")
     .eq("owner_id", id);
 
   if (hostedTripsErr) { sendError(res, "db_error", hostedTripsErr.message); return; } const tripIds = ((hostedTrips as any[]) ?? []).map((t: any) => t.id as string);
@@ -461,7 +461,7 @@ router.get("/users/:id/reviews", asyncHandler(async (req, res) => {
   // Events hosted by this user
   const { data: hostedEvents, error: hostedEventsErr } = await sc
     .from("events")
-    .select("id")
+    .select("id, host_id, state, visibility, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max")
     .eq("host_id", id);
 
   if (hostedEventsErr) { sendError(res, "db_error", hostedEventsErr.message); return; } const eventIds = ((hostedEvents as any[]) ?? []).map((e: any) => e.id as string);
@@ -524,7 +524,7 @@ router.get("/users/:id/reviews", asyncHandler(async (req, res) => {
 
   // Merge + sort by date, return most recent `limit` items. The page is cut from the RAW rows first (census-trust wave 5),
   // so the reviewer read is ONE batch of at most `limit` ids, and a withheld reviewer shortens the page as on trips/places.
-  const page = [...tripRows.map((r: any) => ({ kind: "trip" as const, r })), ...eventRows.map((r: any) => ({ kind: "event" as const, r }))]
+  const told = await reviewsOfOpenPages(sc, auth.user.id, hostedTrips as any[], hostedEvents as any[], tripRows, eventRows); if (!told) { sendError(res, "degraded_unavailable", "Which of the events are open to you could not be read"); return; } const page = told
     .sort((a, b) => new Date(b.r.created_at).getTime() - new Date(a.r.created_at).getTime()).slice(0, limit);
   const reviewers = await readReviewerProfiles(sc, page.map((p) => p.r)); if (!reviewers) { req.log.error("get user host reviews: reviewer profiles unreadable"); sendError(res, "degraded_unavailable", REVIEWER_PROFILES_UNREADABLE); return; }
   const merged = page.filter((p) => reviewers.has(p.r.reviewer_id)).map(({ kind, r: row }) => { const r: any = { ...row, profiles: reviewers.get(row.reviewer_id) }; return kind === "trip" ? {
@@ -1128,4 +1128,22 @@ function withReviewerProfiles(rows: any[], reviewers: Map<string, ReviewerProfil
   return rows
     .filter((r: any) => reviewers.has(r.reviewer_id as string))
     .map((r: any) => ({ ...r, profiles: reviewers.get(r.reviewer_id as string) }));
+}
+
+/**
+ * Of the reviews of a host, those of trips and events whose page opens for this reader. The average and the number count
+ * every review; only the words are told of what is open. Null when it could not be read which events are.
+ */
+async function reviewsOfOpenPages(sc: any, viewerId: string, trips: any[], events: any[], tripRows: any[], eventRows: any[]): Promise<Array<{ kind: "trip" | "event"; r: any }> | null> {
+  const reviewed = new Set<string>([...tripRows.map((r) => r.entity_id), ...eventRows.map((r) => r.event_id)]);
+  const [openedTrips, openedEvents] = await Promise.all([
+    openTrips(sc, viewerId, trips.filter((t) => reviewed.has(t.id))),
+    eventsStillOpenTo(sc, events.filter((e) => reviewed.has(e.id)), viewerId),
+  ]);
+  if (!openedEvents) return null;
+  const eventIds = new Set(openedEvents.map((e: any) => e.id));
+  return [
+    ...tripRows.filter((r) => openedTrips.has(r.entity_id)).map((r) => ({ kind: "trip" as const, r })),
+    ...eventRows.filter((r) => eventIds.has(r.event_id)).map((r) => ({ kind: "event" as const, r })),
+  ];
 }

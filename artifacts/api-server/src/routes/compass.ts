@@ -27,7 +27,7 @@ import { priorCompassCards, compassReasoningPolicy, compassFocusLines } from "..
 import { Router, type Response } from "express";
 import { z } from "zod";
 import { COMPASS_QUICK_ACTION_TYPES } from "../lib/compassDecisionActions.js";
-import { requireUser, sendError, canEditPlan, isAcceptedTripMember } from "../lib/http.js"; import { readBlockExclusions } from "../lib/exclusionSet.js"; import { isAdmin } from "../lib/requireAdmin.js";
+import { requireUser, sendError, canEditPlan, isAcceptedTripMember, isLiveTripMember } from "../lib/http.js"; import { isExcluded, readBlockExclusions } from "../lib/exclusionSet.js"; import { isAdmin } from "../lib/requireAdmin.js";
 import { getServiceClient } from "../lib/supabase.js";
 import {
   tripKernelClient,
@@ -4626,7 +4626,7 @@ router.get("/compass/recommendations", async (req, res) => {
         try {
           // census-compass CT-02: the trip's accepted member ids from Trips' projection
           // (somebody who left keeps a row and is no signal); unread is no signal.
-          const members = privacy.settings.use_trip_data ? await buildTripCompassTripMemberIdsProjection(sc, tripId) : null;
+          const members = privacy.settings.use_trip_data && await isLiveTripMember(sc, tripId, user.id) ? await buildTripCompassTripMemberIdsProjection(sc, tripId) : null;
           const memberSet = new Set<string>(
             members?.ok && acceptTripProjection(members.projection, {
               acceptedSchemaVersion: TRIP_PROJECTION_SCHEMA_VERSION, metric: "TripCompassTripMemberIdsProjection",
@@ -5151,11 +5151,11 @@ router.get("/compass/telegraph", async (req, res) => {
       cityContext = profile?.currentCity ?? null;
     }
 
-    if (!cityContext && participantIds.length > 0) {
+    if (!cityContext && participantIds.length > 0) { const townsKnown = await readBlockExclusions(sc, user.id, { among: participantIds.filter((id) => id !== user.id) });
       const { data: profileRows } = await sc
         .from("profiles")
         .select("home_city")
-        .in("id", participantIds.filter((id) => id !== user.id));
+        .in("id", townsKnown.ok ? participantIds.filter((id) => id !== user.id && !isExcluded(townsKnown, id)) : []).eq("is_private", false).eq("account_status", "active"); // the town of a private account, or across a block, is nobody's context
       const cities = ((profileRows as any[]) ?? [])
         .map((r: any) => r.home_city as string | null)
         .filter(Boolean);

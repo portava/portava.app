@@ -669,10 +669,32 @@ async function openToReader(params: FetchEventPostsParams, posts: RawPost[]): Pr
   if (posts.length === 0) return posts;
   try {
     const open = await filterCurrentPostAuthors(params.db, params.viewerId ?? ANYBODY, posts.map((post) => ({ author_id: post.authorId, post })), { throwOnUnavailable: true });
-    return open.map(({ post }) => post);
+    return await fromOpenEvents(params, open.map(({ post }) => post));
   } catch {
     if (params.readStatus) params.readStatus.readFailed = true;
     return [];
   }
 }
 import { ANYBODY, filterCurrentPostAuthors } from "./postAuthorAudience.js";
+import { readByIds } from "./idParts.js";
+
+/**
+ * Without the posts of an event whose page is closed to this reader: such a post would tell its title and address, and
+ * anybody can link a post to any event. Somebody who is not signed in gets those of public events without limits.
+ * Throws when it cannot be read.
+ */
+async function fromOpenEvents(params: FetchEventPostsParams, posts: RawPost[]): Promise<RawPost[]> {
+  const ids = [...new Set(posts.flatMap((post) => post.linkedEventId ?? []))];
+  if (ids.length === 0) return posts;
+  const { data, error } = await readByIds(ids, (part) => params.db.from("events")
+    .select("id, host_id, state, visibility, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max").in("id", part));
+  if (error) throw error;
+  const events = (data ?? []) as any[];
+  const { eventsStillOpenTo } = await import("../compass/CompassEventAccess.js"); // here, because it loads the event routes
+  const open = params.viewerId ? await eventsStillOpenTo(params.db, events, params.viewerId)
+    : events.filter((e) => e.host_id && e.visibility === "public" && !["draft", "cancelled", "archived"].includes(e.state)
+      && !e.verified_only && [e.trust_score_min, e.age_min, e.age_max].every((limit) => limit == null));
+  if (!open) throw new Error("who may open the linked events could not be read");
+  const told = new Set(open.map((e) => e.id));
+  return posts.filter((post) => !post.linkedEventId || told.has(post.linkedEventId));
+}

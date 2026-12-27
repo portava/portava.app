@@ -369,7 +369,7 @@ function discoveryDb(tables: Record<string, Row[]>) {
     };
     return chain;
   };
-  return { db: { from: (t: string) => chainFor(t, tables[t] ?? (t === "discovery_places" ? [...EVENT_VENUES.values()] : [])) } as any, reads, selects };
+  const events = () => (tables.post_event_links ?? []).map((l) => ({ ...l.events, host_id: "host-1", state: "open", visibility: "public" })); /* public ones without limits, of somebody else */ return { db: { from: (t: string) => chainFor(t, tables[t] ?? (t === "discovery_places" ? [...EVENT_VENUES.values()] : t === "events" ? events() : [])) } as any, reads, selects };
 }
 
 function discoveryPost(id: string, mode: string | null, over: Row = {}): Row {
@@ -403,7 +403,7 @@ const EVENT_WITH_VENUE = {
 const EVENT_NO_VENUE = { ...EVENT_WITH_VENUE, id: "event-novenue", title: "Pop-up", location_name: null };
 const EVENT_PLACE = { name: "Hotel Alfama", primary_category: "events", city: "Lisbon", lat: 38.711, lng: -9.13 };
 const EVENT_VENUES = new Map<string, Row>(); // census-discovery wave 5: the discovery_places ROWS placeRow() puts a post at, served by discoveryDb (Path B reads them by osm_id)
-const linkRow = (post: Row, event: Row) => ({ post_id: post.id, event_id: event.id, posts: post, events: event });
+const PER_READER = ["profiles", "events", "blocks", "event_rsvps", "event_roles"]; /* asked for each reader over the cached posts: the authors' accounts and whether the event's page opens, never `posts` or `post_event_links` */ const linkRow = (post: Row, event: Row) => ({ post_id: post.id, event_id: event.id, posts: post, events: event });
 const placeRow = (post: Row) => (EVENT_VENUES.set(post.location_place_id, { osm_id: post.location_place_id, ...EVENT_PLACE }), { ...post }); // was a pretend `discovery_places` embed on the post: production refused it (PGRST200)
 
 /** Restated from the pre-change module (5956c6233): Path A's served object. */
@@ -500,7 +500,7 @@ describe("B. eventPostsDiscovery — the owner's location mode, per viewer, afte
     const readsAfterFill = reads.length;
     clock.mock.mockImplementation(() => realNow + 2 * 60_000);
     const second = await fetchEventPostsForDiscovery(discoveryParams(db, VIEWER));
-    assert.deepEqual(reads.slice(readsAfterFill), ["profiles"], "precondition: served from the cache, nothing re-read but the authors' accounts");
+    assert.deepEqual([...new Set(reads.slice(readsAfterFill))], PER_READER, "precondition: served from the cache, nothing re-read but whether the authors' accounts and the events are open to this reader");
     assert.deepEqual(second.find((p) => p.id === "a-edge"), { ...pathAShape(post, EVENT_WITH_VENUE), publicLat: null, publicLng: null }, "two minutes later, from the same cache entry: withheld");
   });
 
@@ -553,7 +553,7 @@ describe("B. eventPostsDiscovery — the owner's location mode, per viewer, afte
     const owner = await fetchEventPostsForDiscovery(discoveryParams(f.db, AUTHOR));
     const readsAfterOwner = f.reads.length;
     const other = await fetchEventPostsForDiscovery(discoveryParams(f.db, VIEWER));
-    assert.deepEqual(f.reads.slice(readsAfterOwner), ["profiles"], "precondition: the second call was served from the (city, radius) cache; only the authors' accounts are asked again");
+    assert.deepEqual([...new Set(f.reads.slice(readsAfterOwner))], PER_READER, "precondition: the second call was served from the (city, radius) cache; only the authors' accounts and the events are asked again");
     const mine = new Map(owner.map((p) => [p.id, p]));
     assert.deepEqual(mine.get("a-own"), pathAShape(a, EVENT_NO_VENUE), "owner: event link in full, own venue included");
     assert.deepEqual(mine.get("b-own"), pathBShape(b), "owner: venue category in full");

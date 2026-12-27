@@ -602,7 +602,7 @@ const EVENT_OUTSIDE_ISO = `${tripDay(30)}T12:00:00.000Z`;
 function bkkTripState(extra: FakeState = {}): FakeState {
   return {
     trips: [{
-      id: TRIP_ID, destination_city: "Bangkok", destination_country: "Thailand",
+      id: TRIP_ID, owner_id: ME, destination_city: "Bangkok", destination_country: "Thailand",
       start_date: TRIP_WINDOW_START, end_date: TRIP_WINDOW_END, status: "upcoming",
       destination_lat: 13.7563, destination_lng: 100.5018,
     }],
@@ -619,8 +619,8 @@ function bkkTripState(extra: FakeState = {}): FakeState {
 
 describe("§16/§18 task constraint (G107/G122/G125) — the pure resolver", () => {
   it("reads the Trip's city and date window from the session context", async () => {
-    const sc = makeFakeClient(bkkTripState()) as any;
-    const c = await resolveTaskConstraint(sc, { tripId: TRIP_ID });
+    const sc = makeFakeClient(bkkTripState()) as any; assert.ok(isEmptyConstraint(await resolveTaskConstraint(sc, { tripId: TRIP_ID }, HOST)), "of a trip somebody is not on, the order of the answers would tell town and days");
+    const c = await resolveTaskConstraint(sc, { tripId: TRIP_ID }, ME);
     assert.equal(c.city, "Bangkok");
     assert.equal(c.windowStart, TRIP_WINDOW_START);
     assert.equal(c.windowEnd, `${TRIP_WINDOW_END}T23:59:59.999Z`, "the Trip's LAST evening is inside the window");
@@ -629,7 +629,7 @@ describe("§16/§18 task constraint (G107/G122/G125) — the pure resolver", () 
 
   it("a session with no task issues no query and constrains nothing", async () => {
     const sc = makeFakeClient(bkkTripState()) as any;
-    const c = await resolveTaskConstraint(sc, undefined);
+    const c = await resolveTaskConstraint(sc, undefined, ME);
     assert.deepEqual(c, EMPTY_TASK_CONSTRAINT);
     assert.ok(isEmptyConstraint(c));
     assert.equal(classifyFeasibility([result({ id: "x", type: "places", title: "X" })], c).demotedIds.size, 0);

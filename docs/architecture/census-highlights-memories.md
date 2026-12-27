@@ -7985,7 +7985,7 @@ The cases:
 
 §AE closed the Memory and Highlight arms of `GET /users/me/collections/:id/items`. The post, trip and event arms are closed here, each on its own route's rule:
 - **post:** `GET /posts/:postId`'s rule plus a two-way block (`artifacts/api-server/src/routes/collections.ts:494#} else if (type === "post") {`).
-- **trip:** `canViewTrip` (`artifacts/api-server/src/routes/collections.ts:565#allowed = (await canViewTrip(sc, { userId: user.id }, r.id as string)).allowed;`).
+- **trip:** `openTrips`, the page's own ladder for many trips (`artifacts/api-server/src/routes/collections.ts:561#const opened = await openTrips(sc, user.id, (data ?? []) as any[]);`).
 - **event:** a block, then `canViewEvent`, then `checkEventEligibility` (`artifacts/api-server/src/routes/collections.ts:591#if (!(await canViewEvent(sc, r, user.id))) continue;`).
 
 Cases: `artifacts/api-server/src/test/collectionsPreviewPrivacy.test.ts:571#collection preview of a saved POST`, `artifacts/api-server/src/test/collectionsPreviewPrivacy.test.ts:630#collection preview of a saved TRIP`, `artifacts/api-server/src/test/collectionsPreviewPrivacy.test.ts:679#collection preview of a saved EVENT`. Mutants PT1–PT5, TR1, EV1 and EV2 are killed. EV3 (the event arm's block pre-check skipped) survives as an equivalent, because `checkEventEligibility` repeats the block. No row in this census grades post, trip or event previews.

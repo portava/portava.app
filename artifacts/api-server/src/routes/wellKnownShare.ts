@@ -429,11 +429,11 @@ const ENTITY_SPECS: EntitySpec[] = [
     async resolve(sc, id) {
       const { data } = await sc
         .from("trips")
-        .select("title, visibility, status, destination_city, destination_country, show_destination_city")
+        .select("title, visibility, status, destination_city, destination_country, show_destination_city, owner_id")
         .eq("id", id)
         .maybeSingle();
       if (!data) return null;
-      if (data.visibility !== "public") return null;
+      if (data.visibility !== "public" || await ownerRefused(sc, data.owner_id, "trip link")) return null;
       if (["draft", "cancelled", "archived"].includes(String(data.status))) return null;
       // show_destination_city is the owner's own toggle for revealing where they
       // are going; honour it here rather than routing around it.
@@ -462,11 +462,11 @@ const ENTITY_SPECS: EntitySpec[] = [
     async resolve(sc, id) {
       const { data } = await sc
         .from("trips")
-        .select("title, visibility, status")
+        .select("title, visibility, status, owner_id")
         .eq("id", id)
         .maybeSingle();
       if (!data) return null;
-      if (data.visibility !== "public") return null;
+      if (data.visibility !== "public" || await ownerRefused(sc, data.owner_id, "plan link")) return null;
       if (["draft", "cancelled", "archived"].includes(String(data.status))) return null;
       const title = clamp(data.title, 60);
       return {
@@ -488,7 +488,7 @@ const ENTITY_SPECS: EntitySpec[] = [
         .eq("id", id)
         .maybeSingle();
       if (!data || data.host_id === null) return null; // without a host it is open to nobody new
-      if (data.visibility !== "public") return null;
+      if (data.visibility !== "public" || await ownerRefused(sc, data.host_id, "event link")) return null;
       if (["draft", "cancelled", "archived"].includes(String(data.state))) return null;
       const where = joinPlace(data.city, data.country);
       const blurb = clamp(data.description, 200);
@@ -775,4 +775,8 @@ function readShareToken(raw: unknown): ShareToken {
   return { sent: raw !== undefined, query: token ? `?share=${token}` : "" };
 }
 
+/** Whether the account behind a trip or an event is gone, closed or cannot be read: then its page is open to no visitor, and a link says nothing. */
+async function ownerRefused(sc: any, ownerId: string | null, where: string): Promise<boolean> {
+  return !ownerId || (await refusedOwners(sc, null, [ownerId], undefined, where)).size > 0;
+}
 import { refusedOwners } from "../lib/contentOwnerAccounts.js"; import { ANYBODY, filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";

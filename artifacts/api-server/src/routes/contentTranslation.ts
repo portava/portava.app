@@ -14,7 +14,7 @@ import { Router } from 'express';
 import { createHash } from 'node:crypto';
 import { requireUser, sendError, isAcceptedTripMember, isLiveTripMember } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
-import { isBlockedBetween } from '../lib/blockGuard.js'; import { retainedAccessOf } from '../lib/tripRetainedRecordGuard.js';
+import { isBlockedBetween } from '../lib/blockGuard.js'; import { retainedAccessOf } from '../lib/tripRetainedRecordGuard.js'; import { eventsStillOpenTo } from '../compass/CompassEventAccess.js'; import { openTrips } from '../domain/trips/policies/tripView.js';
 import { asyncHandler } from '../lib/asyncHandler.js'; import { withoutBlockedMembers } from '../lib/circleMembers.js'; import { EventAccessUnavailableError, readEventViewAccess } from '../lib/eventViewAccess.js';
 import { createAuthorizedTranslationService } from '../services/platformTranslation.js';
 import { languageDisplayName, TRANSLATION_ENABLED } from '../lib/translation.js';
@@ -145,7 +145,7 @@ async function authorizeEvent(
 ) {
   const { data: ev } = await sc
     .from('events')
-    .select('id, host_id, visibility, state, circle_id, trip_id, title, description, original_language')
+    .select('id, host_id, visibility, state, circle_id, trip_id, title, description, original_language, verified_only, trust_score_min, age_min, age_max')
     .eq('id', eventId)
     .maybeSingle();
   if (!ev) return null;
@@ -232,7 +232,8 @@ async function authorizeEvent(
 
 /**
  * Check whether viewerId can read a trip.
- * Public trips are open; private trips require accepted membership.
+ * The people on it read all of it; whoever else may open its page (openTrips)
+ * reads the title.
  */
 async function authorizeTrip(
   sc: NonNullable<ReturnType<typeof getServiceClient>>,
@@ -241,19 +242,18 @@ async function authorizeTrip(
 ) {
   const { data: trip } = await sc
     .from('trips')
-    .select('id, owner_id, visibility, title, trip_notes, original_language')
+    .select('id, owner_id, visibility, title, trip_notes, original_language, status, end_date, timezone')
     .eq('id', tripId)
     .maybeSingle();
   if (!trip) return null;
   const gone = (trip as any).owner_id === null; if (!gone && (!(trip as any).owner_id || await isBlockedBetween(sc, viewerId, (trip as any).owner_id))) return null; // the organizer deleted the account: the people on the trip still read it, and nobody else
 
-  const visibility = (trip as any).visibility as string;
-  if (visibility === 'public' && !gone) return trip as any;
   if ((trip as any).owner_id === viewerId) return trip as any;
 
-  // buddies/private: must be accepted member
+  // On the trip: all of it. Anybody else for whom its page opens gets the
+  // title alone; that page never tells a visitor the notes.
   const isMember = await isAcceptedTripMember(sc, tripId, viewerId);
-  if (!isMember) return null;
+  if (!isMember) return (await openTrips(sc, viewerId, [trip as any])).has(tripId) ? { ...(trip as any), trip_notes: null } : null;
 
   return trip as any;
 }
@@ -319,8 +319,8 @@ async function fetchAuthorizedEntityContent(
       };
     }
     case 'event': {
-      const row = await authorizeEvent(sc, entityId, viewerId);
-      if (!row) return null;
+      const row = await authorizeEvent(sc, entityId, viewerId); const open = row ? await eventsStillOpenTo(sc, [row], viewerId) : []; if (!open) throw new EventAccessUnavailableError('event view', 'not read');
+      if (!row || !open.length) return null; // the ban, age, trust and verified limits of its page
       const fields: TranslatedFields = { title: row.title ?? '' };
       if (row.description) fields.description = row.description;
       return { fields, sourceLanguage: row.original_language ?? null };

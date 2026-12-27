@@ -1918,13 +1918,13 @@ router.get("/pulse/live", async (req, res) => {
     if (newSavedIds.length > 0) {
       const { data: savedEvents, error: savedEventsErr } = await readByIds(newSavedIds, (part) => sc
         .from("events")
-        .select("id, title, starts_at, ends_at, city, state, visibility, going_count, max_attendees, host_id")
+        .select("id, title, starts_at, ends_at, city, state, visibility, going_count, max_attendees, host_id, circle_id, trip_id, verified_only, trust_score_min, age_min, age_max")
         .in("id", part)
         .in("state", ["open", "started"])
         .or(`ends_at.gt.${now},and(ends_at.is.null,starts_at.gt.${openEndedSince})`)
         .in("visibility", ["public", "friends_only"])); noteUnread("events", savedEventsErr);
-
-      for (const ev of (savedEvents as any[]) ?? []) {
+      const stillOpen = await eventsStillOpenTo(sc, (savedEvents as any[]) ?? [], user.id); if (!stillOpen) noteUnread("events", new Error("who may open the saved events could not be read")); // a save outlives a friendship and a ban
+      for (const ev of stillOpen ?? []) {
         if (ev.host_id === null || blockedSet.has(ev.host_id as string)) continue; // saved is no answer, and without a host an event is offered to nobody new
         if (citySlug && (context === 'currentCity' || context === 'savedCity' || context === 'tripCity')) {
           const evCity = ((ev.city as string | null) ?? '').toLowerCase().replace(/\s+/g, '-');
@@ -2135,7 +2135,7 @@ function pulseEngagementOf(byPost: ReadonlyMap<string, PostEngagement>, postId: 
 import { choicesForRecommendations, keepRecommendations, liftLanguages, placeSubmitters, readUntilEnough, recommendedGem, recommendedPost, removesNothing, type CardFeedback } from "../lib/recommendationChoices.js"; const gemFeedback = (gem: any): CardFeedback => ({ category: gem.category ?? null, hashtags: gem.vibe_tags ?? [] });
 
 // Events with no end time. Declared at the tail so no cited line moves.
-import { EVENT_CHECKIN_ASSUMED_DURATION_MS } from "./events.js";
+import { EVENT_CHECKIN_ASSUMED_DURATION_MS } from "./events.js"; import { eventsStillOpenTo } from "../compass/CompassEventAccess.js";
 
 /** When the card leaves the rail: the recorded end, else the assumed one. `ends_at` itself stays null. */
 export function eventCardExpiry(ev: { starts_at?: string | null; ends_at?: string | null }): string | null {

@@ -12,7 +12,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { publishToUsers } from "../telegraphEvents";
 import { logger } from "../logger";
-import { nameVisibleFor, presentedName } from "../publicIdentity";
+import { nameVisibleFor, presentedName } from "../publicIdentity"; import { whoMayHearOfEvent } from "../eventViewAccess.js";
 import { retainedAccessOf } from "../tripRetainedRecordGuard";
 import { getFullCallPreferences } from "./callGatewayAdapter";
 import { makeCallStore, type StoredCallSession } from "./callStoreAdapter";
@@ -300,7 +300,7 @@ export async function getEventAudienceIds(sc: SupabaseClient, eventId: string): 
       .eq("event_id", eventId)
       .in("status", ["going", "maybe"]);
     for (const r of (rsvps as any[]) ?? []) ids.add(r.user_id);
-    return [...ids];
+    return [...await whoMayHearOfEvent(sc, eventId, [...ids])]; // an answer stays after a block with the host, and opens nothing then
   } catch {
     return [];
   }

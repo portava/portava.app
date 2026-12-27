@@ -67,6 +67,7 @@ function makeClient() {
     const b: any = {
       select: () => b,
       eq: (col: string, val: any) => { filters.push((r) => r[col] === val); return b; },
+      in: (col: string, vals: any[]) => { filters.push((r) => vals.includes(r[col])); return b; },
       or: () => b,
       limit: () => b,
       maybeSingle: async () => ({ data: rows.find((r) => filters.every((f) => f(r))) ?? null, error: null }),
@@ -80,6 +81,7 @@ function makeClient() {
     from: (name: string) => {
       if (name === "events") return table(EVENTS);
       if (name === "trips") return table(TRIPS);
+      if (name === "profiles") return table([{ id: ALICE_ID, account_status: "active", is_private: false }]); // whose they are: an open account
       return table([]);
     },
     storage: {

@@ -260,7 +260,7 @@ export async function searchTripDiscoveryProjections(sc: any, q: TripDiscoverySe
     const { data, error } = await currentTripPage(query, q.offset, q.limit, now);
     if (error) return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: String(error.message ?? error) };
     const rows: any[] = Array.isArray(data) ? data : [];
-    return { ok: true, generatedAt, projections: rows.filter(r => isTripDiscoverable(r, new Date(generatedAt))).map((r) => projectTripForDiscovery(r, generatedAt, guard && (viewerId === null || r.owner_id !== viewerId))) };
+    return { ok: true, generatedAt, projections: rows.filter(r => isTripDiscoverable(r, new Date(generatedAt)) && !(r.show_destination_city === false && r.owner_id !== viewerId && foundByTownOnly(r, q.text))).map((r) => projectTripForDiscovery(r, generatedAt, guard && (viewerId === null || r.owner_id !== viewerId))) };
   } catch (e) {
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: (e as Error)?.message ?? String(e) };
   }
@@ -282,6 +282,12 @@ export async function readTripDiscoveryProjections(sc: any, tripIds: readonly st
   } catch (e) {
     return { ok: false, reason: "TRIP_PROJECTION_UNAVAILABLE", detail: (e as Error)?.message ?? String(e) };
   }
+}
+
+/** Whether the words of a search stand only in the trip's town. For a trip that does not show its town, being found would tell it. */
+export function foundByTownOnly(row: { title?: string | null; destination_country?: string | null }, text: string): boolean {
+  const words = text.replace(/[,()]/g, "").toLowerCase();
+  return ![row.title, row.destination_country].some((shown) => (shown ?? "").toLowerCase().includes(words));
 }
 
 /**
