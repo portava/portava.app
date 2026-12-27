@@ -361,18 +361,19 @@ export default router;
 
 /**
  * Before a block is removed: a circle membership that was left when it began would put the two back into each other's
- * circle. If the circles cannot be cleared the answer is "try again" and the block stays; every write may be repeated.
+ * circle, and an accept that never led to a conversation would be offered again. If these cannot be cleared the answer is
+ * "try again" and the block stays; every write may be repeated.
  * Without a block of this person there is nothing to remove, and a membership of the two is a rightful one: "none".
  */
 async function blockToRemove(req: Request, res: Response, client: SupabaseClient, userId: string, otherId: string): Promise<"ready" | "none" | "refused"> {
   const pair = await readPairDirections(client, userId, otherId);
   if (pair.ok && !pair.aBlockedB) return "none";
-  const cleared = !pair.ok ? [{ error: pair.reason }] : [await endCircleStanding(client, userId, otherId), await endCircleStanding(client, otherId, userId)];
+  const cleared = !pair.ok ? [{ error: pair.reason }] : [await endCircleStanding(client, userId, otherId), await endCircleStanding(client, otherId, userId), await endUnfinishedAccepts(client, req.log, userId, otherId)];
   const left = cleared.find((c) => c.error);
   if (!left) return "ready";
-  req.log.error({ err: left.error, blockerId: userId, blockedId: otherId }, "unblock refused: the block could not be read, or a circle membership of the two not ended");
+  req.log.error({ err: left.error, blockerId: userId, blockedId: otherId }, "unblock refused: the block could not be read, or a circle membership or an unfinished accept of the two not ended");
   sendError(res, "degraded_unavailable", "We could not unblock this person right now. Please try again shortly.");
   return "refused";
 }
 
-import { readByIds } from "../lib/idParts.js";
+import { readByIds } from "../lib/idParts.js"; import { endUnfinishedAccepts } from "./messaging.js";

@@ -45,7 +45,7 @@ export async function findDirectThreadBetween(
     // response to "absent" is to create a duplicate. Refuse instead.
     log.error({ userA, cap: DM_THREAD_SCAN_CAP },
       'direct-thread lookup: membership scan hit the cap — cannot prove no thread exists, refusing rather than creating a duplicate');
-    return { undecided: true };
+    return TOO_MANY_CONVERSATIONS;
   }
 
   // B's rows inside A's threads, not those threads' whole rosters. A roster can
@@ -216,3 +216,6 @@ export async function chatDespiteMessageSetting(
     return null;
   }
 }
+
+/** findDirectThreadBetween at its cap: undecided although no read failed, so asking again gives the same answer. Compare by identity. */
+export const TOO_MANY_CONVERSATIONS: { undecided: true } = { undecided: true };

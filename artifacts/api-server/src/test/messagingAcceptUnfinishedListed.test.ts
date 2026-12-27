@@ -10,8 +10,8 @@
 import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  makeWorld, oldConversation, killAfter, nth, ANA, BEN, CLEO, REQUEST, REVERSED, OLD_THREAD, PAST_LEASE_MS,
-  type Api, type World,
+  makeWorld, oldConversation, killAfter, gate, nth, ANA, BEN, CLEO, REQUEST, REVERSED, OLD_THREAD, PAST_LEASE_MS,
+  type Api, type Reply, type World,
 } from "./helpers/acceptRecoveryWorld.ts";
 
 let w: World;
@@ -33,6 +33,18 @@ async function list(api: Api): Promise<any[]> {
   return reply.body.requests;
 }
 const ids = (rows: any[]) => rows.map((r) => r.requestId);
+const decline = (api: Api, who = BEN) => api.call(who, "POST", `/message-requests/${REQUEST}/decline`);
+/** Holds the first statement with this label until `run` has finished. Lets go of it in any case: the world cannot close otherwise. */
+async function during(label: string, asking: () => Promise<Reply>, run: () => Promise<void>): Promise<Reply> {
+  const hold = gate(), match = nth(label);
+  w.gw.before = async (op) => { if (match(op)) await hold.arrive(); };
+  const reply = asking();
+  try {
+    assert.equal(await Promise.race([hold.reached.then(() => "held"), reply.then((r) => `answered ${r.status}`)]), "held");
+    await run();
+  } finally { hold.open(); }
+  return reply;
+}
 
 describe("an accept that stopped before there was a conversation", () => {
   for (const [label, rejoin] of [["request:accept", false], ["thread:create", false], ["request:hold", false], ["request:accept", true]] as const) {
@@ -56,12 +68,19 @@ describe("an accept that stopped before there was a conversation", () => {
     assert.deepEqual(await list(await w.api()), []);
   });
 
-  it("declining it is refused and changes nothing; accepting still finishes it", async () => {
+  it("the recipient can decline it instead: it leaves the list, and accepting it is over", async () => {
     await cutShort("request:accept");
     const api = await later();
-    assert.equal((await api.call(BEN, "POST", `/message-requests/${REQUEST}/decline`)).status, 400);
-    assert.deepEqual(ids(await list(api)), [REQUEST]);
-    assert.equal((await api.accept()).status, 200);
+    const reply = await decline(api);
+    assert.deepEqual([reply.status, reply.body], [200, { status: "declined", requestId: REQUEST }]);
+    assert.deepEqual(await list(api), []);
+    assert.equal((await api.accept()).status, 400);
+    assert.equal((await decline(api)).status, 400, "it is declined once");
+    await w.settle();
+    const p = await w.picture();
+    assert.deepEqual([p.request, p.conversations.length, p.empty, p.accepted], ["declined", 0, 0, 0]);
+    // As with every declined request: its sender hears of it, once, and nobody else.
+    assert.deepEqual(w.journal().filter((e) => e.type === "request.declined").map((e) => e.to), [[ANA]]);
   });
 
   it("stands beside the pending requests, the newest first, and only it is marked", async () => {
@@ -85,6 +104,135 @@ describe("an accept that stopped before there was a conversation", () => {
     await cutShort("request:accept");
     const api = await later();
     for (const who of [ANA, CLEO]) assert.deepEqual((await api.call(who, "GET", "/me/message-requests")).body.requests, []);
+  });
+});
+
+describe("declining an accepted request", () => {
+  it("is refused while the accept may still be running, and changes nothing", async () => {
+    await cutShort("request:accept");
+    const reply = await decline(await w.api());
+    assert.deepEqual([reply.status, reply.body.error], [503, "degraded_unavailable"]);
+    assert.equal((await (await later()).accept()).status, 200);
+  });
+
+  it("is refused once there is a conversation, and after someone left it", async () => {
+    const api = await w.api();
+    assert.equal((await api.accept()).status, 200);
+    assert.equal((await decline(api)).status, 400);
+    assert.equal((await api.call(BEN, "POST", `/threads/${(await w.picture()).conversations[0]!.id}/leave`)).status, 200);
+    assert.equal((await decline(await later())).status, 400);
+    assert.equal((await w.picture()).request, "accepted");
+  });
+
+  it("is refused to everybody but the recipient", async () => {
+    await cutShort("request:accept");
+    const api = await later();
+    for (const who of [ANA, CLEO]) assert.equal((await decline(api, who)).status, 403);
+    assert.deepEqual(ids(await list(api)), [REQUEST]);
+  });
+
+  it("stops a process that was held up and goes on afterwards", async () => {
+    const slow = await w.api(), other = await later();
+    let declined!: Reply;
+    const accepted = await during("thread:create", () => slow.accept(), async () => { declined = await decline(other); });
+    assert.equal(declined.status, 200);
+    assert.notEqual(accepted.status, 200);
+    await w.settle();
+    const p = await w.picture();
+    assert.deepEqual([p.request, p.conversations.length, p.empty, p.accepted], ["declined", 0, 0, 0]);
+  });
+
+  it("and finishing it at the same moment: one of them counts", async () => {
+    await cutShort("request:accept");
+    const [a, b] = [await later(), await later()];
+    let accepted!: Reply;
+    const declined = await during("request:declined", () => decline(a), async () => { accepted = await b.accept(); });
+    assert.deepEqual([accepted.status, declined.status], [200, 503]);
+    const p = await w.picture();
+    assert.deepEqual([p.request, p.conversations.length, p.conversations[0]!.active], ["accepted", 1, 2]);
+  });
+});
+
+describe("a block between the two ends an unfinished accept for good", () => {
+  const block = async (api: Api, who: string, whom: string) => assert.equal((await api.call(who, "POST", `/users/${whom}/block`)).status, 200);
+  const unblock = (api: Api, who: string, whom: string) => api.call(who, "DELETE", `/users/${whom}/block`);
+  const over = async (api: Api) => {
+    assert.deepEqual(await list(api), []);
+    assert.equal((await api.accept()).status, 400);
+    const p = await w.picture();
+    assert.deepEqual([p.request, p.conversations.length, p.empty], ["cancelled", 0, 0]);
+  };
+
+  for (const [who, whom] of [[BEN, ANA], [ANA, BEN]] as const) {
+    it(`${who === BEN ? "the recipient" : "the sender"} blocked the other and lifted it again`, async () => {
+      await cutShort("request:accept");
+      const api = await later();
+      await block(api, who, whom);
+      assert.equal((await unblock(api, who, whom)).status, 200);
+      await over(api);
+    });
+  }
+
+  it("declining it across the block, as the app does right after blocking, tells the sender nothing", async () => {
+    await cutShort("request:accept");
+    const api = await later();
+    await block(api, BEN, ANA);
+    assert.equal((await decline(api)).status, 200);
+    await w.settle();
+    assert.deepEqual(w.journal().filter((e) => e.type === "request.declined"), []);
+    assert.equal((await unblock(api, BEN, ANA)).status, 200);
+    assert.deepEqual([await list(api), (await w.picture()).request], [[], "declined"]);
+  });
+
+  it("the block came while the accept was running", async () => {
+    const api = await w.api();
+    const reply = await during("read:message_thread_members", () => api.accept(), () => w.gw.insert("blocks", { blocker_id: BEN, blocked_id: ANA }));
+    assert.equal(reply.status, 403);
+    assert.equal((await unblock(api, BEN, ANA)).status, 200);
+    await over(await later());
+  });
+
+  it("and lifted before the two minutes are over", async () => {
+    await cutShort("request:accept");
+    const api = await w.api();
+    await block(api, BEN, ANA);
+    assert.equal((await unblock(api, BEN, ANA)).status, 200);
+    await over(await later());
+  });
+
+  it("a finished accept stays one: the conversation is there again", async () => {
+    const api = await w.api();
+    assert.equal((await api.accept()).status, 200);
+    await block(api, BEN, ANA);
+    assert.equal((await unblock(api, BEN, ANA)).status, 200);
+    const p = await w.picture();
+    assert.deepEqual([p.request, p.conversations.length, p.conversations[0]!.active], ["accepted", 1, 2]);
+  });
+
+  it("when that cannot be stored, the block stays and it can be tried again", async () => {
+    await cutShort("request:accept");
+    const api = await later();
+    await block(api, BEN, ANA);
+    for (const broken of [(op: any) => op.label === "request:cancelled", (op: any) => op.label === "read:message_requests", (op: any) => op.label === "read:message_thread_members"]) {
+      w.gw.before = (op) => broken(op) ? { error: { status: 503, code: "57014", message: "unavailable" } } : undefined;
+      const reply = await unblock(api, BEN, ANA);
+      assert.deepEqual([reply.status, reply.body.error], [503, "degraded_unavailable"]);
+      assert.equal((await w.gw.rows("blocks")).length, 1);
+    }
+    w.gw.before = null;
+    assert.equal((await unblock(api, BEN, ANA)).status, 200);
+    await over(api);
+  });
+
+  it("someone with more conversations than the lookup reads can still be unblocked", async () => {
+    await cutShort("request:accept");
+    const api = await later();
+    await block(api, BEN, ANA);
+    const at = "2026-11-01T00:00:00.000Z", threads = Array.from({ length: 1000 }, (_, n) => `eeeeeeee-0000-4000-8000-${String(n).padStart(12, "0")}`);
+    await w.gw.insert("message_threads", ...threads.map((id) => ({ id, thread_type: "group", created_at: at, updated_at: at, last_message_at: at })));
+    await w.gw.insert("message_thread_members", ...threads.map((thread_id) => ({ thread_id, user_id: ANA, joined_at: at })));
+    assert.equal((await unblock(api, BEN, ANA)).status, 200);
+    assert.equal((await w.gw.rows("blocks")).length, 0);
   });
 });
 

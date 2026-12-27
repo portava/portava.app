@@ -217,7 +217,7 @@ export function offAppAlertThreshold(log?: ThresholdLogger): number {
   return parsed;
 }
 
-import { findDirectThreadBetween, ensureDirectPair, provenRejection, chatDespiteMessageSetting, type DedupeLogger } from '../services/telegraph/directConversation.js'; import { ownCircleChatWithoutSync, seatErrorCode, withoutBlockedSeats } from '../lib/circleSeat.js'; import { countPendingCircleInvites } from '../lib/circleStanding.js';
+import { findDirectThreadBetween, TOO_MANY_CONVERSATIONS, ensureDirectPair, provenRejection, chatDespiteMessageSetting, type DedupeLogger } from '../services/telegraph/directConversation.js'; import { ownCircleChatWithoutSync, seatErrorCode, withoutBlockedSeats } from '../lib/circleSeat.js'; import { countPendingCircleInvites } from '../lib/circleStanding.js';
 export { findDirectThreadBetween };
 
 /* ---------------------------------------------------------------------------
@@ -771,7 +771,7 @@ router.get('/me/message-requests', async (req, res) => {
   const requests = (listed ?? []).filter((row: unknown) => !!row && typeof row === 'object' && 'sender_id' in row && typeof row.sender_id === 'string' && !blocked.withhold(row.sender_id)).map((r: any) => {
     const p = profileMap[r.sender_id];
     return {
-      requestId: r.id, ...(unfinished.rows.includes(r) ? { acceptUnfinished: true as const } : {}), // already accepted: accepting again finishes it, and it cannot be declined
+      requestId: r.id, ...(unfinished.rows.includes(r) ? { acceptUnfinished: true as const } : {}), // already accepted: accepting again finishes it, declining it ends it
       previewText: r.preview_text ?? null,
       createdAt: r.created_at,
       // §22's origin. `verified` travels to the client because the client has
@@ -914,7 +914,7 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
   const existingDirectThreadId: string | null = acceptLookup.threadId;
 
   // A block that landed since the first check is newer than this decision. Nobody
-  // is added or put back across one, and the request is not offered again.
+  // is added or put back across one. The request ends when the block is lifted (endUnfinishedAccepts), so it is not offered again.
   const blockedSince = await identityWithheldAcrossBlocks(sc, user.id, [req_.sender_id]);
   if (blockedSince.unreadable || blockedSince.withhold(req_.sender_id)) {
     if (!blockedSince.unreadable) sendError(res, 'forbidden', 'Cannot accept this message request');
@@ -1073,7 +1073,7 @@ router.post('/message-requests/:requestId/decline', async (req, res) => {
   }
   if (!mr) { sendError(res, 'not_found', 'Message request not found'); return; }
   const req_ = mr as any;
-  if (req_.recipient_id !== user.id) { sendError(res, 'forbidden', 'Only the recipient can decline this request'); return; }
+  if (req_.recipient_id !== user.id) { sendError(res, 'forbidden', 'Only the recipient can decline this request'); return; } if (req_.status === 'accepted') { await declineUnfinishedAccept(sc, req, res, req_); return; }
   if (req_.status !== 'pending') { sendError(res, 'invalid_payload', `Request is already ${req_.status}`); return; }
 
   const now = new Date().toISOString();
@@ -4469,41 +4469,41 @@ function introductionId(requestId: string): string {
  *   finished   both people are in their conversation
  *   answered   a newer decision stands: someone left the conversation since, or
  *              another request between the two was declined or withdrawn since
- *   wait       unfinished, and its process may still be running; or unreadable
- *   abandoned  unfinished for longer than any running accept takes
+ *   wait       unfinished, and its process may still be running; or it cannot be told, `unread` when a read failed
+ *   abandoned  unfinished for longer than any running accept takes (`leaseMs`)
  */
-async function readAcceptProgress(sc: any, log: DedupeLogger, req_: any): Promise<
-  { state: 'finished'; threadId: string; decidedAt: string | null } | { state: 'abandoned'; decidedAt: string; leaseAt: string } | { state: 'answered' } | { state: 'wait' }
+async function readAcceptProgress(sc: any, log: DedupeLogger, req_: any, leaseMs = ACCEPT_LEASE_MS): Promise<
+  { state: 'finished'; threadId: string; decidedAt: string | null } | { state: 'abandoned'; decidedAt: string; leaseAt: string } | { state: 'answered' } | { state: 'wait'; unread?: boolean }
 > {
   const { data: request, error: requestErr } = await sc.from('message_requests').select('status, responded_at, updated_at').eq('id', req_.id).maybeSingle();
   if (requestErr || request?.status !== 'accepted') {
     if (requestErr) log.error({ err: requestErr, requestId: req_.id }, 'message-request accept: cannot read when the request was accepted');
-    return { state: 'wait' };
+    return { state: 'wait', unread: Boolean(requestErr) };
   }
   const decidedAt = (request.responded_at ?? null) as string | null, decided = Date.parse(decidedAt ?? '');
   const leaseAt = request.updated_at;
   if (!decidedAt || !Number.isFinite(decided) || !Number.isFinite(Date.parse(leaseAt))) return { state: 'wait' };
   let finishedId: string | undefined;
   const lookup = await findDirectThreadBetween(sc, req_.sender_id, req_.recipient_id, log);
-  if ('undecided' in lookup) return { state: 'wait' };
+  if ('undecided' in lookup) return { state: 'wait', unread: lookup !== TOO_MANY_CONVERSATIONS };
   if (lookup.threadId) {
     const { data, error } = await sc.from('message_thread_members').select('user_id, left_at').eq('thread_id', lookup.threadId).limit(3);
     if (error || data?.length !== 2) {
       log.error({ err: error, threadId: lookup.threadId }, 'message-request accept: cannot read who is in the conversation');
-      return { state: 'wait' };
+      return { state: 'wait', unread: Boolean(error) };
     }
     const left = (data as any[]).filter((m) => m.left_at != null);
     if (left.length === 0) finishedId = lookup.threadId;
     if (left.some((m) => !(Date.parse(m.left_at) < decided))) return { state: 'answered' };
   }
-  if (!finishedId && Date.now() - Math.max(decided, Date.parse(leaseAt)) < ACCEPT_LEASE_MS) return { state: 'wait' };
+  if (!finishedId && Date.now() - Math.max(decided, Date.parse(leaseAt)) < leaseMs) return { state: 'wait' };
   const pair = [req_.sender_id, req_.recipient_id];
   const { data: others, error: othersErr } = await sc.from('message_requests').select('id, created_at, responded_at')
     .in('sender_id', pair).in('recipient_id', pair).in('status', ['declined', 'cancelled']).neq('id', req_.id)
     .order('created_at', { ascending: false }).limit(100);
   if (othersErr || !Array.isArray(others) || others.length >= 100) {
     log.error({ err: othersErr, requestId: req_.id }, 'message-request accept: cannot read whether a newer request was refused');
-    return { state: 'wait' };
+    return { state: 'wait', unread: Boolean(othersErr) };
   }
   // A withdrawal stores no time of its own, so only its request's can date it.
   const newer = ((others ?? []) as any[]).some((o) => !(Date.parse(o.responded_at ?? o.created_at) < decided));
@@ -4757,4 +4757,52 @@ async function unfinishedAccepts(sc: any, log: DedupeLogger, recipientId: string
   if (sendersErr) return unread(sendersErr, 'senders');
   const gone = (id: string) => ((senders ?? []).find((p) => p.id === id)?.account_status ?? 'active') === 'deleted';
   return { rows: abandoned.filter((r) => !gone(r.sender_id)), whole };
+}
+
+/**
+ * Declining a request that this person accepted, when the accept stopped before there was a conversation. One that
+ * finished stays, and so does one whose process may still be running.
+ *
+ * A compare-and-swap from the decision and the lease that were read: a process that takes the accept over at the same
+ * moment wins or loses as a whole. The time of the refusal is later than that of the accept, so a process that was held
+ * up and goes on afterwards adds nobody (4352, direct_conversation_refusal_stands).
+ */
+async function declineUnfinishedAccept(sc: any, req: Request, res: Response, req_: any): Promise<void> {
+  const requestId = req_.id as string, now = new Date().toISOString();
+  const progress = await readAcceptProgress(sc, req.log, req_);
+  if (progress.state === 'finished' || progress.state === 'answered') { sendError(res, 'invalid_payload', 'Request is already accepted'); return; }
+  if (progress.state === 'wait') { sendError(res, 'degraded_unavailable', ACCEPT_UNFINISHED_MESSAGE); return; }
+  const { data: declined, error } = await sc.from('message_requests').update({ status: 'declined', responded_at: now, updated_at: now })
+    .eq('id', requestId).eq('recipient_id', req_.recipient_id).eq('status', 'accepted').eq('responded_at', progress.decidedAt).eq('updated_at', progress.leaseAt).select('id');
+  if (error || declined?.length !== 1) {
+    if (error) req.log.error({ err: error, requestId }, 'message-request decline: an unfinished accept could not be declined');
+    sendError(res, 'degraded_unavailable', ACCEPT_UNFINISHED_MESSAGE);
+    return;
+  }
+  res.status(200).json({ status: 'declined', requestId });
+  // The app declines right after a block too. The person who was blocked is told nothing.
+  const blocked = await identityWithheldAcrossBlocks(sc, req_.recipient_id, [req_.sender_id]);
+  if (!blocked.unreadable && !blocked.withhold(req_.sender_id)) publishToUsers([req_.sender_id], { type: 'request.declined', payload: { requestId } });
+}
+
+/**
+ * Before a block between these two is removed: the accepts that never led to a conversation end with it. While the block
+ * stands nobody is offered them; afterwards the next list would carry them as if nothing had been decided since. An accept
+ * that finished stays. With an error the block has to stay as well, and everything here may be repeated. More
+ * conversations than the lookup reads are no error: such a request is never offered either.
+ */
+export async function endUnfinishedAccepts(sc: any, log: DedupeLogger, first: string, second: string): Promise<{ error: unknown }> {
+  const pair = [first, second];
+  const { data: accepted, error } = await sc.from('message_requests').select('id, sender_id, recipient_id')
+    .in('sender_id', pair).in('recipient_id', pair).eq('status', 'accepted').limit(100);
+  if (error) return { error };
+  for (const r of (accepted ?? []) as any[]) {
+    const progress = await readAcceptProgress(sc, log, r, 0); // also one that is still running: the block came after it
+    if (progress.state === 'wait' && progress.unread) return { error: 'an accepted request could not be read' };
+    if (progress.state !== 'abandoned') continue;
+    const ended = await sc.from('message_requests').update({ status: 'cancelled', updated_at: new Date().toISOString() })
+      .eq('id', r.id).eq('status', 'accepted').eq('responded_at', progress.decidedAt).eq('updated_at', progress.leaseAt).select('id');
+    if (ended.error || ended.data?.length !== 1) return { error: ended.error ?? 'an unfinished accept changed meanwhile' };
+  }
+  return { error: null };
 }

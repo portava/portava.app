@@ -239,21 +239,30 @@ describe('a request whose accept stopped before there was a conversation', () =>
   afterEach(() => { mockUnfinished = {}; mockAcceptRequest.mockReset(); mockPush.mockReset(); jest.restoreAllMocks(); });
   const open = async () => { const view = await render(<TelegraphInboxScreen />); await fireEvent.press(view.getByLabelText('Requests, 1 pending request')); return view; };
 
-  it('can be accepted, which opens the conversation, and not declined', async () => {
+  it('can be accepted, which opens the conversation', async () => {
     mockAcceptRequest.mockResolvedValue({ ok: true, data: { status: 'accepted', requestId: 'r1', threadId: 't9' } });
     const view = await open();
-    expect(view.queryByText('Decline')).toBeNull();
     await act(async () => { fireEvent.press(view.getByText('Accept')); });
     expect(mockAcceptRequest).toHaveBeenCalledWith('r1');
     expect(String(mockPush.mock.calls[0]?.[0])).toMatch(/^\/messages\/t9\?/);
   });
 
-  it('blocking its sender does not report a decline that failed', async () => {
+  it.each([[true, []], [false, ['Decline not confirmed']]])('can be declined instead, and a decline that failed is not hidden (ok: %s)', async (ok, said) => {
+    mockDecline.mockReset().mockResolvedValue({ ok, data: null });
+    const alerts = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const view = await open();
+    await act(async () => { fireEvent.press(view.getByText('Decline')); });
+    expect(mockDecline).toHaveBeenCalledWith('r1');
+    expect(alerts.mock.calls.map((c) => c[0])).toEqual(said);
+  });
+
+  it('blocking its sender declines it too, without another word', async () => {
     mockBlockUser.mockReset().mockResolvedValue({ ok: true });
-    mockDecline.mockReset().mockResolvedValue({ ok: false, data: null });
+    mockDecline.mockReset().mockResolvedValue({ ok: true, data: { status: 'declined', requestId: 'r1' } });
     const alerts = autoConfirmBlock();
     await openRequestsAndBlock();
     expect(mockBlockUser).toHaveBeenCalledWith('stranger-1');
+    expect(mockDecline).toHaveBeenCalledWith('r1');
     expect(alerts.mock.calls.map((c) => c[0])).toEqual(['Block this person?']);
   });
 
