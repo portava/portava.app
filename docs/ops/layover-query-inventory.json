@@ -3495,6 +3495,78 @@
       "name": "created_at"
     },
     {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 337,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "notifications",
+      "name": "notifications"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 337,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "notifications",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 337,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "notifications",
+      "name": "source_type"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 337,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "notifications",
+      "name": "created_at"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 343,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "notification_delivery_attempts",
+      "name": "notification_delivery_attempts"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 343,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "notification_delivery_attempts",
+      "name": "status"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 346,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "notification_devices",
+      "name": "notification_devices"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 346,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "notification_devices",
+      "name": "layover_return_reminders_capable"
+    },
+    {
       "file": "src/services/airport/LayoverPlaceDwell.ts",
       "line": 120,
       "via": null,
@@ -3916,6 +3988,123 @@
       "method": "select",
       "table": "layover_plan_stops",
       "name": "recommendation_id"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 113,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "notifications",
+      "name": "notifications"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 113,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "notifications",
+      "name": "source_type"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 113,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "notifications",
+      "name": "created_at"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 113,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "notifications",
+      "name": "metadata"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 150,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "notification_devices",
+      "name": "notification_devices"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 150,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "notification_devices",
+      "name": "layover_return_reminders_capable"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 181,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "notifications",
+      "name": "notifications"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 181,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "notifications",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 192,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "notifications",
+      "name": "notifications"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 192,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "notifications",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 224,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "layover_sessions",
+      "name": "layover_sessions"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 224,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_sessions",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 224,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "layover_sessions",
+      "name": "user_id"
     },
     {
       "file": "src/services/airport/LayoverSafeReturnService.ts",
@@ -15042,6 +15231,78 @@
       "name": "user_id"
     },
     {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 337,
+      "via": null,
+      "kind": "filter",
+      "method": "order",
+      "table": "notifications",
+      "name": "created_at"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 337,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "notifications",
+      "name": "source_id"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 337,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "notifications",
+      "name": "source_type"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 337,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "notifications",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 343,
+      "via": null,
+      "kind": "filter",
+      "method": "in",
+      "table": "notification_delivery_attempts",
+      "name": "status"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 343,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "notification_delivery_attempts",
+      "name": "channel"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 343,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "notification_delivery_attempts",
+      "name": "notification_id"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 346,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "notification_devices",
+      "name": "user_id"
+    },
+    {
       "file": "src/services/airport/LayoverPlaceDwell.ts",
       "line": 120,
       "via": null,
@@ -15742,6 +16003,132 @@
       "method": "eq",
       "table": "layover_plan_stops",
       "name": "session_id"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 113,
+      "via": null,
+      "kind": "filter",
+      "method": "order",
+      "table": "notifications",
+      "name": "created_at"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 113,
+      "via": null,
+      "kind": "filter",
+      "method": "in",
+      "table": "notifications",
+      "name": "source_type"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 113,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "notifications",
+      "name": "source_id"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 113,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "notifications",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 150,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "notification_devices",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 181,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "notifications",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 192,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "notifications",
+      "name": "user_id"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 192,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "notifications",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 224,
+      "via": null,
+      "kind": "filter",
+      "method": "lt",
+      "table": "layover_sessions",
+      "name": "departure_time"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 224,
+      "via": null,
+      "kind": "filter",
+      "method": "in",
+      "table": "layover_sessions",
+      "name": "status"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 228,
+      "via": null,
+      "kind": "table",
+      "method": "gt",
+      "table": "layover_sessions",
+      "name": "layover_sessions"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 228,
+      "via": null,
+      "kind": "filter",
+      "method": "gt",
+      "table": "layover_sessions",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 229,
+      "via": null,
+      "kind": "table",
+      "method": "order",
+      "table": "layover_sessions",
+      "name": "layover_sessions"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 229,
+      "via": null,
+      "kind": "filter",
+      "method": "order",
+      "table": "layover_sessions",
+      "name": "id"
     },
     {
       "file": "src/services/airport/LayoverRouteFanout.ts",
@@ -22379,6 +22766,33 @@
       ]
     },
     {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 337,
+      "via": null,
+      "table": "notifications",
+      "variants": [
+        "id, source_type, created_at"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 343,
+      "via": null,
+      "table": "notification_delivery_attempts",
+      "variants": [
+        "status"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 346,
+      "via": null,
+      "table": "notification_devices",
+      "variants": [
+        "layover_return_reminders_capable"
+      ]
+    },
+    {
       "file": "src/services/airport/LayoverPlaceDwell.ts",
       "line": 120,
       "via": null,
@@ -22484,6 +22898,51 @@
       "table": "layover_plan_stops",
       "variants": [
         "id,recommendation_id"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 113,
+      "via": null,
+      "table": "notifications",
+      "variants": [
+        "source_type, created_at, metadata"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 150,
+      "via": null,
+      "table": "notification_devices",
+      "variants": [
+        "layover_return_reminders_capable"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 181,
+      "via": null,
+      "table": "notifications",
+      "variants": [
+        "id"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 192,
+      "via": null,
+      "table": "notifications",
+      "variants": [
+        "id"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 224,
+      "via": null,
+      "table": "layover_sessions",
+      "variants": [
+        "id, user_id"
       ]
     },
     {
@@ -23897,6 +24356,38 @@
       "op": "eq"
     },
     {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 343,
+      "table": "notification_delivery_attempts",
+      "column": "status",
+      "literal": "sent",
+      "op": "in"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 343,
+      "table": "notification_delivery_attempts",
+      "column": "status",
+      "literal": "delivered",
+      "op": "in"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 343,
+      "table": "notification_delivery_attempts",
+      "column": "status",
+      "literal": "accepted_unconfirmed",
+      "op": "in"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 343,
+      "table": "notification_delivery_attempts",
+      "column": "channel",
+      "literal": "push",
+      "op": "eq"
+    },
+    {
       "file": "src/services/airport/LayoverRecommendationService.ts",
       "line": 305,
       "table": "discovery_places",
@@ -23911,6 +24402,14 @@
       "column": "event_type",
       "literal": "recommendation_generated",
       "op": "eq"
+    },
+    {
+      "file": "src/services/airport/LayoverReturnReminders.ts",
+      "line": 113,
+      "table": "notifications",
+      "column": "source_type",
+      "literal": "layover_return",
+      "op": "in"
     },
     {
       "file": "src/services/airport/LayoverSafeReturnService.ts",

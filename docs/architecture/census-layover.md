@@ -9063,7 +9063,7 @@ The answer reports what was done (`modelProse.mode`, `droppedSentences`). §50.1
 
 What the alerts do:
 - **Scheduling.** Local notifications are scheduled on the phone at RETURN_SOON (deadline − 30 min) and RETURN_NOW (the deadline), from the server's certified hard return time only (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:184#export function planReturnAlerts(`).
-- **Permission.** `syncReturnAlerts` never asks for permission. A denial is shown as a denial, and "nobody has asked" is offered "Turn on" (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:312#export async function syncReturnAlerts(`).
+- **Permission.** `syncReturnAlerts` never asks for permission. A denial is shown as a denial, and "nobody has asked" is offered "Turn on" (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:510#export function syncReturnAlerts(`).
 - **Rescheduling.** The alerts are rescheduled only when the deadline moves by 5 minutes or more, the same figure as the server's `REMINDER_MATERIAL_DRIFT_MIN`.
 - **Cancelling.** The ids are stored per session, so a later mount, or the end of the layover, cancels what an earlier mount scheduled.
 - **Device refusal.** A schedule the device refuses is undone and reported `unavailable`, never half on.
@@ -9922,7 +9922,7 @@ Headline unchanged: **C=78 W=159 N=59 X=0** over 296.
 
 ### §62.2 What changed
 
-- **Server: one additive field.** `returnAlertPolicy` on GET `/airport/sessions/:id/overview` (`artifacts/api-server/src/routes/airport.ts:2306#returnAlertPolicy: returnAlertPolicy()`). It publishes the ladder's RETURN_SOON and RETURN_NOW rungs and `REMINDER_MATERIAL_DRIFT_MIN`, read from the ladder, never copied (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:419#export function returnAlertPolicy(): ReturnAlertPolicy {`). It still sends nothing. No other server behaviour changes.
+- **Server: one additive field.** `returnAlertPolicy` on GET `/airport/sessions/:id/overview` (`artifacts/api-server/src/routes/airport.ts:2306#returnAlertPolicy: returnAlertPolicy(await serverSendsReturnReminders(sc))`). It publishes the ladder's RETURN_SOON and RETURN_NOW rungs and `REMINDER_MATERIAL_DRIFT_MIN`, read from the ladder, never copied (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:419#export function returnAlertPolicy(serverSends = false): ReturnAlertPolicy {`). It still sends nothing by itself. No other server behaviour changes.
 - **Loudness per rung, from the server.** `travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:106#export function alertLoudness(`:
   - a rung whose published priority is `urgent` is urgent, and every other known priority stays at the platform default;
   - the published ladder makes RETURN_NOW urgent and RETURN_SOON default;
@@ -10217,8 +10217,8 @@ No row moves.
 ### §66.6 Rework for OD-1012-LAY-4a
 
 - **The switch is a rollout switch; the DEVICE says what it can do.**
-  - The app reports its own entitlement gate with its push-token registration: `capabilities.iosTimeSensitive` (`travel-buddy-standalone/src/hooks/usePushToken.ts:78#savePushToken(pushToken, { iosTimeSensitive: iosTimeSensitiveAvailable() })`; body at `travel-buddy-standalone/src/services/pushTokenService.ts:147#capabilities: { iosTimeSensitive: opts.iosTimeSensitive }`). Older builds send nothing.
-  - The server stores it on that token's row, `notification_devices.ios_time_sensitive_capable` (migration 3771, additive, nullable, no default; `artifacts/api-server/src/migrations/3771_notification_devices_ios_time_sensitive_capable.sql:43#ADD COLUMN IF NOT EXISTS ios_time_sensitive_capable boolean NULL`), always rewriting it on registration so NULL means "this build reported nothing" (`artifacts/api-server/src/lib/pushDeviceCapability.ts:43#export async function recordPushDeviceCapabilities(`; route at `artifacts/api-server/src/routes/notifications.ts:316#capabilities: z.object({ iosTimeSensitive: z.boolean().optional() }).optional()`). Clients hold no write path to the table (0062: one SELECT-own policy).
+  - The app reports its own entitlement gate with its push-token registration: `capabilities.iosTimeSensitive` (`travel-buddy-standalone/src/hooks/usePushToken.ts:78#savePushToken(pushToken, { iosTimeSensitive: iosTimeSensitiveAvailable(), layoverReturnReminders: true })`; body at `travel-buddy-standalone/src/services/pushTokenService.ts:154#capabilities: { iosTimeSensitive: opts.iosTimeSensitive, layoverReturnReminders: opts.layoverReturnReminders }`). Older builds send nothing.
+  - The server stores it on that token's row, `notification_devices.ios_time_sensitive_capable` (migration 3771, additive, nullable, no default; `artifacts/api-server/src/migrations/3771_notification_devices_ios_time_sensitive_capable.sql:43#ADD COLUMN IF NOT EXISTS ios_time_sensitive_capable boolean NULL`), always rewriting it on registration so NULL means "this build reported nothing" (`artifacts/api-server/src/lib/pushDeviceCapability.ts:43#export async function recordPushDeviceCapabilities(`; route at `artifacts/api-server/src/routes/notifications.ts:316#capabilities: z.object({ iosTimeSensitive: z.boolean().optional(), layoverReturnReminders: z.boolean().optional() }).optional()`). Clients hold no write path to the table (0062: one SELECT-own policy).
   - The router asks for time-sensitive only when the switch is on AND the warning is actionable AND the token's row says `true` (`artifacts/api-server/src/services/airport/LayoverReturnEscalation.ts:590#export function timeSensitivePushTokens(`; read at `artifacts/api-server/src/lib/pushDeviceCapability.ts:76#export async function timeSensitiveCapableTokens(`). NULL, false, the legacy profile token, an unreadable or absent column: ordinary. Unapplied, 3771 degrades to "every device ordinary" and registration never fails.
 - **Missing history: attempted, bounded.** An essential warning on an unreadable ledger is attempted at most **2 times per user + category + event type + source (one session + one action) in any rolling 30 minutes**, in process memory that does not depend on the unavailable ledger (`artifacts/api-server/src/services/notifications/essentialAttemptBudget.ts:66#export function takeEssentialAttempt(`). A third inside the window is suppressed as `essential_attempt_cap`. Memory is capped at 10,000 keys. A readable ledger never consumes the budget. Across process restarts the budget starts empty, so the bound is 2 per window per process start; nothing on this path restarts a process, and each attempt still needs a new replan.
 - **Unchanged deadline.** A replan whose action did not change still attempts an ESSENTIAL warning (leave now / get help) when no warning row for that session + action exists at any age — the only thing the server can know about "not received" (`artifacts/api-server/src/services/airport/LayoverOpportunityNotifier.ts:217#async function unsentEssentialWarning(`). A row on record: nothing re-sent. History unreadable: attempted, under the same bound. Start heading back is never re-raised this way.
@@ -13615,3 +13615,23 @@ The dashboard's "Reminder set" could stand above a phone that would not ring.
 ### Headline
 
 No row moves. 296 = 91 C / 191 W / 14 N / 0 X, as §86.
+
+---
+
+## §88 — 2026-12-27: the server sends the two timed return reminders, behind a switch that is off; NO ROW MOVES
+
+*By the owner's decision of this day, which replaces "nothing goes server-side" of §54.3. Migration 4462 is not applied, the
+switch is off, and no push was sent.*
+
+- **The sender** looks once a minute at every running layover, certifies its return time again, and says "soon" 30 minutes before it
+  and "now" at it (`artifacts/api-server/src/services/airport/LayoverReturnReminders.ts:134#export async function sendDueReturnReminder(`). Never for a flight that has left, never for
+  an instant that had passed when the server began to send, never a third one, and once over any number of servers.
+- **The phone keeps its own two alerts**, for when it is offline, and takes one back when it learns that the server's has arrived
+  (`travel-buddy-standalone/src/components/layover/layoverReturnAlerts.ts:541#export async function serverReminderArrived(`).
+- **Both are heard** when the push comes while the app is not open: then no code of the app runs. They are a minute or two apart and
+  carry one name, by which the phone shows the later in place of the earlier. The page says that one may be heard twice.
+- **An older app** never reported that it knows these reminders, so it gets none and warns by itself, as before.
+
+### Headline
+
+No row moves. 296 = 91 C / 191 W / 14 N / 0 X, as §87. Open: apply 4462, the releases, the switch, and physical phones.

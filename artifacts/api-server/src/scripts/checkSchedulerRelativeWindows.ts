@@ -401,6 +401,17 @@ export const ALLOWLIST: readonly AllowEntry[] = [
       "than that loses nothing. A gap LONGER than 61 hours (09:00 after the last day to 22:00 two days later) can forfeit " +
       "the stamps, the credit and the question of trips that ended inside it. The trace stops at `now`, a parameter.",
   },
+  {
+    key: 'services/airport/LayoverReturnReminders.ts::sendDueReturnReminders::layover_sessions.gt("departure_time")',
+    kind: "governed",
+    requires: ["export const REMINDER_WINDOW_MIN = 10", "return r.at > sinceMs ? r : null"],
+    reason:
+      "Not a look-back: the bound leaves out layovers whose flight has left, who by the owner's decision (2026-12-27) " +
+      "must never be told to head back. Nothing is consumed per window: every pass reads every running layover whose " +
+      "flight is still to leave, and what was said is known from stored notices, so a short gap loses nothing. A " +
+      "reminder more than ten minutes late is not sent, also by decision: the phone's own alert at the same instant " +
+      "is the backup for a server that was suspended. The trace stops at the injected clock.",
+  },
 
   // ── known defects: a real relative window nobody has fixed ────────────────
   {

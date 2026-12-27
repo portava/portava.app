@@ -313,7 +313,7 @@ router.put('/me/notification-preferences', async (req, res) => {
 const RegisterDeviceSchema = z.object({
   pushToken: z.string().min(10),
   platform:  z.enum(['expo', 'apns', 'fcm']).optional().default('expo'),
-  label:     z.string().max(100).optional(), capabilities: z.object({ iosTimeSensitive: z.boolean().optional() }).optional(), // OD-1012-LAY-4a: what THIS build can do (absent = an older build: unknown, ordinary delivery)
+  label:     z.string().max(100).optional(), capabilities: z.object({ iosTimeSensitive: z.boolean().optional(), layoverReturnReminders: z.boolean().optional() }).optional(), // OD-1012-LAY-4a: what THIS build can do (absent = an older build: unknown, ordinary delivery)
 });
 
 /** POST /me/devices */

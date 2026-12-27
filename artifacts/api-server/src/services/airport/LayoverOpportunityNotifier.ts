@@ -153,9 +153,9 @@ export function layoverReturnWarningPayload(sessionId: string, publication: Repl
  * NEVER "DELIVERED". `emitted` means the row exists and routing started; the
  * router records the push as `sent` to Expo at best, and nothing here or there
  * reads that as the traveller having seen it. The phone's own local alerts at
- * the certified RETURN_SOON / RETURN_NOW instants are scheduled independently
- * (travel-buddy-standalone layoverReturnAlerts.ts) and are not cancelled by a
- * push — they are the fallback when a push never arrives.
+ * the certified RETURN_SOON / RETURN_NOW instants (travel-buddy-standalone
+ * layoverReturnAlerts.ts) are not cancelled by this warning. Only the server's
+ * TIMED reminder of the same instant (LayoverReturnReminders.ts) takes one back.
  */
 async function emitReturnWarning(
   db: SupabaseClient,
@@ -165,7 +165,7 @@ async function emitReturnWarning(
   w: LayoverReturnWarningPayload,
 ): Promise<LayoverOpportunityOutcome> {
   try { const dedupNotBefore = await returnWarningSupersededSince(db, userId, sessionId, w.sourceId); // V-L99 D1: an older same-action row is a duplicate only if nothing about this session was said after it
-    const { row, refusal } = await new NotificationService(db).createDetailed({
+    const leftOut = await phonesLeftOutByTimedReminder(db, userId, w.sourceId, dedupNotBefore); if (leftOut === "none") return { emitted: false, reason: "duplicate_or_refused" }; /* roadmap 342: the server's timed reminder has already told every phone this */ const { row, refusal } = await new NotificationService(db).createDetailed({
       userId,
       eventType: w.eventType,
       title: w.title,
@@ -180,7 +180,7 @@ async function emitReturnWarning(
         returnWarning: { action: w.action, from: w.from, essential: w.essential },
         notifyReason: publication.notify.reason,
         eventType: publication.event.eventType,
-        causedByDedupKey: publication.event.dedupKey,
+        causedByDedupKey: publication.event.dedupKey, ...(leftOut === "some" ? { layoverReminder: { onlyPhonesWithout: true } } : {}),
       },
     });
     // No row: deduplicated (this session already has this action's warning, and nothing newer superseded it), refused
@@ -317,3 +317,38 @@ export async function returnWarningSupersededSince(
     return "unknown";
   }
 }
+
+/**
+ * The server's timed reminder (LayoverReturnReminders.ts) says the same words
+ * and goes only to phones whose app knows it. Has it already told the phones
+ * this warning is for?
+ *   all    no timed reminder of this action stands: every phone is warned, as before
+ *   some   it was sent, and there are phones it left out: only those are warned
+ *   none   it was sent, and it left out no phone
+ * "Stands": its push was handed over, and nothing else was said about this
+ * layover since. Whatever cannot be read answers `all`: a phone may then be told
+ * twice, and none is left without the warning.
+ */
+async function phonesLeftOutByTimedReminder(
+  db: SupabaseClient, userId: string, sourceId: string, supersededSince: string | null | "unknown",
+): Promise<"all" | "some" | "none"> {
+  try {
+    if (supersededSince === "unknown") return "all";
+    const timed = await db.from("notifications").select("id, source_type, created_at")
+      .eq("user_id", userId).eq("source_type", TIMED_REMINDER_SOURCE_TYPE).eq("source_id", sourceId)
+      .order("created_at", { ascending: false }).limit(1);
+    const last = timed.error ? null : (timed.data as Array<{ id: string; source_type?: string; created_at: string }> | null)?.[0];
+    if (!last || last.source_type !== TIMED_REMINDER_SOURCE_TYPE) return "all";
+    if (supersededSince !== null && Date.parse(last.created_at) <= Date.parse(supersededSince)) return "all";
+    const pushed = await db.from("notification_delivery_attempts").select("status")
+      .eq("notification_id", last.id).eq("channel", "push").in("status", ["sent", "delivered", "accepted_unconfirmed"]).limit(1);
+    if (pushed.error || !pushed.data?.length) return "all";
+    const phones = await db.from("notification_devices").select("layover_return_reminders_capable").eq("user_id", userId);
+    if (phones.error || !Array.isArray(phones.data)) return "all";
+    return phones.data.every((p: { layover_return_reminders_capable?: unknown }) => p.layover_return_reminders_capable === true) ? "none" : "some";
+  } catch (err) {
+    logger.warn({ err, sourceId }, "layover return warning: whether a timed reminder already said this is unknown; every phone is warned");
+    return "all";
+  }
+}
+import { TIMED_REMINDER_SOURCE_TYPE } from "./LayoverReturnEscalation.js";

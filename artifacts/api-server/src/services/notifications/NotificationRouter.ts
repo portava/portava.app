@@ -19,7 +19,7 @@ import { isFlagEnabled, readFlagState } from "../../lib/featureFlags.js";
 import { NotificationPreferenceService } from "./NotificationPreferenceService.js";
 import { NotificationPrivacyGuard } from "./NotificationPrivacyGuard.js";
 import { TEMPLATES } from "./NotificationTemplateService.js";
-import type { NotificationRow } from "./NotificationService.js"; import { iosTimeSensitiveRolloutEnabled, returnActionIsEssential, returnWarningActionOf, returnWarningPushDelivery } from "../airport/LayoverReturnEscalation.js"; import { timeSensitiveCapableTokens } from "../../lib/pushDeviceCapability.js";
+import type { NotificationRow } from "./NotificationService.js"; import { iosTimeSensitiveRolloutEnabled, returnActionIsEssential, returnReminderAudience, returnWarningActionOf, returnWarningPushDelivery } from "../airport/LayoverReturnEscalation.js"; import { returnReminderAddresses, timeSensitiveCapableTokens } from "../../lib/pushDeviceCapability.js";
 import type { NotificationPriority, NotificationChannel } from "./NotificationTemplateService.js"; import { bandFor } from "../../domain/telegraph/policies/attentionLadder.js";
 import {
   evaluateNotification,
@@ -349,14 +349,14 @@ export class NotificationRouter {
       // Expo token that later landed in devices.push_token, so for most users
       // the two sources return the SAME string and every routed push was
       // delivered twice.
-      const tokens = [
+      const returnTo = returnReminderAudience(notification.metadata as Record<string, unknown> | null); let tokens = [ // roadmap 342: a timed layover reminder goes only to phones whose app knows it
         ...new Set(
           [
             ...((devices ?? []) as any[]).map((d: any) => d.push_token as string),
             (profile as any)?.expo_push_token ?? null,
           ].filter((t) => Boolean(t) && !endedSessions.has(t)),
         ),
-      ];
+      ]; if (returnTo.to !== "all" && tokens.length > 0) tokens = await returnReminderAddresses(this.db, userId, returnTo.to, tokens);
 
       // ── "THIS USER HAS NO DEVICE" vs "WE COULD NOT READ THEIR DEVICES" ──────
       // Both reads above used to discard `{ error }`. supabase-js RESOLVES on a
@@ -434,7 +434,7 @@ export class NotificationRouter {
         body:     strippedPayload.body,
         data:     strippedPayload.data ?? {},
         ...(pushPriority   !== undefined ? { priority:  pushPriority  } : {}),
-        ...((pushChannelId ?? returnDelivery.channelId) !== undefined ? { channelId: pushChannelId ?? returnDelivery.channelId } : {}), ...(timeSensitiveTokens.length > 0 ? { timeSensitiveTokens } : {}),
+        ...((pushChannelId ?? returnDelivery.channelId) !== undefined ? { channelId: pushChannelId ?? returnDelivery.channelId } : {}), ...(timeSensitiveTokens.length > 0 ? { timeSensitiveTokens } : {}), ...(returnTo.to === "timed" && returnTo.replaceId ? { replaceId: returnTo.replaceId } : {}),
       };
 
       // Owner decision E holds for the first dispatch and for its recovery pass too: a notice

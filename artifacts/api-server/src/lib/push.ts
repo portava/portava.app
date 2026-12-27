@@ -52,7 +52,7 @@ export interface PushPayload {
    * older build is never in it. Never `critical`: no field here can ask for it.
    * Serialisable, so a retried push (PushRetryQueue) keeps the same per-token levels.
    */
-  timeSensitiveTokens?: string[];
+  timeSensitiveTokens?: string[]; /** The name this alert has on the phone (Expo `collapseId` on iOS, `tag` on Android; Apple allows 64 bytes): it is shown in place of one already there under the same name, also one the app set itself. */ replaceId?: string;
 }
 
 export interface PushTicket {
@@ -131,7 +131,7 @@ export async function sendPushNotification(
     // the correct channel (e.g. "incoming_calls_v2" with MAX importance).
     ...(payload.channelId !== undefined ? { channelId: payload.channelId } : {}),
     // iOS interruption level (OD-1012-LAY-4a), only for a token the caller listed.
-    ...(payload.timeSensitiveTokens?.includes(to) ? { interruptionLevel: "time-sensitive" as const } : {}), ...(pushTtl(payload) !== undefined ? { ttl: pushTtl(payload) } : {}),
+    ...(payload.timeSensitiveTokens?.includes(to) ? { interruptionLevel: "time-sensitive" as const } : {}), ...(pushTtl(payload) !== undefined ? { ttl: pushTtl(payload) } : {}), ...(payload.replaceId ? { collapseId: payload.replaceId, tag: payload.replaceId } : {}),
   }));
 
   // Review N68: a test without a stand-in never reaches the real provider. Thrown here, outside the exchange below,

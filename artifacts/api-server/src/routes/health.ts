@@ -406,7 +406,7 @@ function schedulerReports(): JobReport[] {
     lastSuccessAt: null,
     consecutiveFailures: waitlist.consecutiveFailures,
   });
-  const notices = getCompassNoticeStatus(); reports.push({ job: "compassNotices", status: classify(notices), lastRunAt: notices.lastRunAt, lastSuccessAt: notices.lastSuccessAt, consecutiveFailures: notices.consecutiveFailures, detail: notices.off ? "switched off" : `last pass: ${notices.people} people, ${notices.sent} notices, ${notices.errors} errors` }); const endings = getEndingNoticeStatus(); reports.push({ job: "rentBuddyEndingNotices", status: classify({ ...endings, consecutiveFailures: endings.consecutiveFailures + endings.stuck }), lastRunAt: endings.lastRunAt, lastSuccessAt: null, consecutiveFailures: endings.consecutiveFailures, detail: `${endings.stuck} bookings whose follow-up after the end keeps failing (tried at most every 6 hours)` }); // 4406. The page is public: a number, never which
+  const notices = getCompassNoticeStatus(); reports.push({ job: "compassNotices", status: classify(notices), lastRunAt: notices.lastRunAt, lastSuccessAt: notices.lastSuccessAt, consecutiveFailures: notices.consecutiveFailures, detail: notices.off ? "switched off" : `last pass: ${notices.people} people, ${notices.sent} notices, ${notices.errors} errors` }); const endings = getEndingNoticeStatus(); reports.push({ job: "rentBuddyEndingNotices", status: classify({ ...endings, consecutiveFailures: endings.consecutiveFailures + endings.stuck }), lastRunAt: endings.lastRunAt, lastSuccessAt: null, consecutiveFailures: endings.consecutiveFailures, detail: `${endings.stuck} bookings whose follow-up after the end keeps failing (tried at most every 6 hours)` }); const reminders = getLayoverReturnReminderStatus(); reports.push({ job: "layoverReturnReminders", status: classify(reminders), lastRunAt: reminders.lastRunAt, lastSuccessAt: reminders.lastSuccessAt, consecutiveFailures: reminders.consecutiveFailures, detail: reminders.off ? "switched off" : reminders.last ? `last pass: ${reminders.last.examined} layovers, ${reminders.last.sent} reminders, ${reminders.last.failed} not decided` : undefined }); // 4406. The page is public: a number, never which
   const buddy = getBuddyRequestSweepStatus();
   reports.push({
     job: "rentBuddyRequestSweeper",
@@ -614,7 +614,7 @@ router.get("/healthz/schedulers", asyncHandler(async (_req, res) => { await sche
 }));
 
 export default router;
-import { getLayoverMetricsStatus } from '../lib/layoverMetricsScheduler.js';
+import { getLayoverMetricsStatus } from '../lib/layoverMetricsScheduler.js'; import { getLayoverReturnReminderStatus } from "../lib/layoverReturnReminderScheduler.js";
 import { schedulerHeartbeatReady, schedulerHeartbeatReport } from "../lib/schedulerHeartbeat.js";
 
 // ── GET /healthz/client-ip (#817) ────────────────────────────────────────────

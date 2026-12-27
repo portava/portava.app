@@ -1,5 +1,5 @@
 /**
- * Current registry: 82 schedulers; 31 reported, 14 durable, 49 with no trace (the trip departure notices, which only log, and the three Roam workers — coordinator, delivery worker, slate retention — report nothing yet; the retired automatic account-erasure scheduler left the no-trace set and the Higgsfield generation worker reports).
+ * Current registry: 83 schedulers; 32 reported, 14 durable, 49 with no trace (the trip departure notices, which only log, and the three Roam workers — coordinator, delivery worker, slate retention — report nothing yet; the retired automatic account-erasure scheduler left the no-trace set and the Higgsfield generation worker reports).
  * Which background schedulers this process starts, and how anyone could tell
  * whether each one is still running.
  *
@@ -106,7 +106,7 @@ export const STARTED_SCHEDULERS: readonly SchedulerRow[] = [
   { start: "startInviteSlotReconciler", reportedAs: ["inviteSlotReconciler"] },
   { start: "startInviteSlotSweeper", reportedAs: ["inviteSlotSweeper"] },
   { start: "startLayoverCrewExpiryScheduler" }, { start: "startLayoverAuditRetentionScheduler", reportedAs: ["layoverAuditRetention", "layoverSnapshotCompaction"], persists: ["layoverSnapshotCompaction"] },
-  { start: "startLayoverExternalEventScheduler" }, { start: "startLayoverPresenceExpiryScheduler" }, { start: "startLayoverMetricsScheduler", reportedAs: ["layoverMetrics"] }, // census L196 presence half (3900): unobservable like the crew sweep, so 44 -> 45; line-neutral
+  { start: "startLayoverExternalEventScheduler" }, { start: "startLayoverPresenceExpiryScheduler" }, { start: "startLayoverMetricsScheduler", reportedAs: ["layoverMetrics"] }, { start: "startLayoverReturnReminderScheduler", reportedAs: ["layoverReturnReminders"] }, // census L196 presence half (3900): unobservable like the crew sweep, so 44 -> 45; line-neutral
   { start: "startLocationSnapshotPurgeScheduler" },
   { start: "startMediaDedupWorker" },
   { start: "startMediaProcessingWorker" },
