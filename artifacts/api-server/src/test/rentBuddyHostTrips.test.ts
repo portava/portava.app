@@ -42,7 +42,9 @@ describe("Rent-a-Buddy host trip sharing", () => {
     for (const id of [owner,alice,bob,otherOwner]) await db.query("INSERT INTO profiles VALUES($1)",[id]);
     await db.query("INSERT INTO rent_buddy_profiles VALUES($1,$2,'active','active'),($3,$4,'active','active')",[host,owner,otherHost,otherOwner]);
     await db.query("INSERT INTO rent_buddy_packages VALUES($1,$2,true,'approved'),($3,$4,true,'approved')",[pkg,host,otherPkg,otherHost]);
-    await db.query("INSERT INTO trips VALUES($1,$2,'public',true,'planning',true,current_date+2,current_date+6,'America/New_York',2)",[trip,owner]);
+    await db.query(`INSERT INTO trips
+      SELECT $1,$2,'public',true,'planning',true,today+2,today+6,'America/New_York',2
+      FROM (SELECT (now() AT TIME ZONE 'America/New_York')::date AS today) AS local_day`,[trip,owner]);
     await db.query("INSERT INTO trip_members VALUES($1,$2,'owner','accepted',now())",[trip,owner]);
   });
 
@@ -66,8 +68,32 @@ describe("Rent-a-Buddy host trip sharing", () => {
     await db.query("UPDATE trips SET show_on_profile=true WHERE id=$1",[trip]);
     assert.equal((await apply()).status,"not_found");
     assert.equal(await share(owner,"shared"),"ok"); assert.equal((await apply()).status,"not_found");
-    await db.query("UPDATE trips SET end_date=current_date-1 WHERE id=$1",[trip]);
+    await db.query(`UPDATE trips SET start_date=(now() AT TIME ZONE timezone)::date-2,
+      end_date=(now() AT TIME ZONE timezone)::date-1 WHERE id=$1`,[trip]);
     assert.equal(await share(),"not_joinable");
+  });
+
+  it("allows requests through the trip's last local day and closes them the following day", async () => {
+    await db.exec("BEGIN");
+    try {
+      // These zones are 25 hours apart, so the database session is always at
+      // least a date ahead. PostgreSQL fixes now() throughout the transaction.
+      await db.exec("SET LOCAL TIME ZONE 'Pacific/Kiritimati'");
+      await db.query(`UPDATE trips SET timezone='Pacific/Pago_Pago', start_date=today-1, end_date=today
+        FROM (SELECT (now() AT TIME ZONE 'Pacific/Pago_Pago')::date AS today) AS local_day
+        WHERE id=$1`,[trip]);
+      assert.equal(await scalar("SELECT current_date > end_date AS value FROM trips WHERE id=$1",[trip]),true);
+      assert.equal(await share(),"ok");
+      const request = await apply();
+      assert.equal(request.status,"pending");
+      await db.query("UPDATE trips SET end_date=end_date-1 WHERE id=$1",[trip]);
+      assert.equal(await scalar("SELECT share_mode AS value FROM rent_buddy_trip_shares WHERE trip_id=$1",[trip]),"shared");
+      assert.equal(await share(),"not_joinable");
+      assert.equal((await apply(bob)).status,"not_found");
+      assert.equal((await approve(request.requestId!)).status,"closed");
+    } finally {
+      await db.exec("ROLLBACK");
+    }
   });
 
   it("rejects draft and foreign packages, preserves an omitted package, and never sells or admits a customer on request", async () => {
