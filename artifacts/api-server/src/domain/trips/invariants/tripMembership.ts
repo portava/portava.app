@@ -79,7 +79,7 @@ export interface MembershipRead {
  * prevent". An unreadable `trip_members` did precisely that to a real crew, and
  * silently, because the caller had no way to see the difference. Holding only the record of an ended trip counts here: Safe
  * Return asks, and a call for help keeps its place. */
-export async function readAcceptedTripMembership(sc: any, tripId: string, userId: string): Promise<MembershipRead> {
+export async function readAcceptedTripMembership(sc: any, tripId: string, userId: string, options: { withRecordHolders?: boolean } = { withRecordHolders: true }): Promise<MembershipRead> {
   if (!sc || !tripId || !userId) return { readable: false, member: false };
   try {
     const { data: trip, error: tripErr } = await sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle();
@@ -88,7 +88,7 @@ export async function readAcceptedTripMembership(sc: any, tripId: string, userId
 
     const { data: member, error: memberErr } = await sc
       .from("trip_members")
-      .select("role, status")
+      .select("role, status, permissions")
       .eq("trip_id", tripId)
       .eq("user_id", userId)
       .maybeSingle();
@@ -97,29 +97,29 @@ export async function readAcceptedTripMembership(sc: any, tripId: string, userId
     // wrong, and this read returns at most one row. An unanswered invitation is
     // stored as accepted; every other role is a place on the trip.
     if (memberErr) return { readable: false, member: false };
-    return { readable: true, member: Boolean(member) && isAcceptedStatus(member) && (member as any).role !== "invited" };
+    return { readable: true, member: Boolean(member) && takesPartInTrip(options.withRecordHolders ? { ...member, permissions: null } : member) };
   } catch {
     return { readable: false, member: false };
   }
 }
 
 /**
- * True iff `userId` is the owner or an accepted member of `tripId`.
+ * True iff `userId` owns `tripId` or takes part in it now, in any role. Whoever
+ * holds only the record of a trip that ended does not: they were on it, and
+ * "you are on the same trip" would not be true (takesPartInTrip).
  *
  * WHY THIS ONE DOES NOT THROW, unlike its namesake in `lib/http.ts` (which
- * §29.6 made throw `TripAccessUnavailableError`). Its two callers —
- * `services/intel/IntelCaptureService.ts` and
- * `domain/telegraph/policies/requestOrigin.ts` — are outside this module's
- * lane and neither has a catch for it, so making this throw would turn a
- * degraded read into an unhandled rejection in two other subsystems. The
- * distinction is therefore OFFERED rather than forced:
- * `readAcceptedTripMembership` above carries it, this wrapper discards it, and
- * the discarding is now a decision a reader can see instead of an accident of
- * destructuring. Converting those two callers is the remaining work, and it is
- * recorded as such rather than done here.
+ * §29.6 made throw `TripAccessUnavailableError`). Its one caller,
+ * `domain/telegraph/policies/requestOrigin.ts`, says to somebody "you are on
+ * the same trip" only when that was proved, so for it an unread roster and a
+ * roster without them are the same answer. The distinction is OFFERED rather
+ * than forced: `readAcceptedTripMembership` above carries it, this wrapper
+ * discards it, and the discarding is a decision a reader can see instead of an
+ * accident of destructuring. A caller that must tell "not on the trip" from
+ * "could not be read" asks the other one.
  */
 export async function isAcceptedTripMember(sc: any, tripId: string, userId: string): Promise<boolean> {
-  return (await readAcceptedTripMembership(sc, tripId, userId)).member;
+  return (await readAcceptedTripMembership(sc, tripId, userId, { withRecordHolders: false })).member;
 }
 
 /**

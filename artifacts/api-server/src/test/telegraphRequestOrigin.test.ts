@@ -127,9 +127,11 @@ const RECIPIENT = "bbbbbbbb-0000-4000-8000-00000000e002";
 const TRIP = "cccccccc-0000-4000-8000-00000000e003";
 
 /** A client shaped like `isAcceptedTripMember`'s reads and nothing else. */
-function tripClient(members: string[], opts: { error?: boolean; throws?: boolean } = {}) {
+function tripClient(members: string[], opts: { error?: boolean; throws?: boolean; seats?: Record<string, object> } = {}) {
   function from(table: string) {
     const filters: Record<string, any> = {};
+    let roles: string[] | null = null;
+    const seat = (uid: string) => ({ user_id: uid, role: "member", status: "accepted", ...opts.seats?.[uid] });
     const target: any = {
       select() { return proxy; },
       eq(col: string, val: any) { filters[col] = val; return proxy; },
@@ -141,12 +143,13 @@ function tripClient(members: string[], opts: { error?: boolean; throws?: boolean
         if (table === "trip_members") {
           const uid = filters["user_id"];
           return Promise.resolve({
-            data: members.includes(uid) ? { user_id: uid, status: "accepted" } : null,
+            data: members.includes(uid) && (!roles || roles.includes(seat(uid).role)) ? seat(uid) : null,
             error: null,
           });
         }
         return Promise.resolve({ data: null, error: null });
       },
+      in(col: string, values: string[]) { if (col === "role") roles = values; return proxy; },
       then(resolve: (v: any) => void) {
         if (opts.throws) throw new Error("boom");
         if (opts.error) return Promise.resolve({ data: null, error: { message: "db down" } }).then(resolve);
@@ -171,6 +174,18 @@ describe("§22 request origin — a claim only becomes a fact when the server pr
       senderId: SENDER, recipientId: RECIPIENT, claim: { type: "trip", id: TRIP },
     });
     assert.deepEqual(r, { type: "trip", id: TRIP, verified: true });
+  });
+
+  it("a co-host and a viewer are on the trip; who was invited, who left and who holds only its record are not", async () => {
+    const verified = async (who: string, seat: object) => (await resolveRequestOrigin(tripClient([SENDER, RECIPIENT], { seats: { [who]: seat } }) as any, {
+      senderId: SENDER, recipientId: RECIPIENT, claim: { type: "trip", id: TRIP },
+    }))!.verified;
+    for (const who of [SENDER, RECIPIENT]) {
+      for (const role of ["owner", "co_host", "member", "viewer"]) assert.equal(await verified(who, { role }), true, role);
+      assert.equal(await verified(who, { role: "invited" }), false, "an unanswered invitation is stored as accepted");
+      assert.equal(await verified(who, { role: "co_host", status: "left" }), false, "left");
+      assert.equal(await verified(who, { permissions: { access: "retained_record_only" } }), false, "the record of a trip that ended");
+    }
   });
 
   it("a trip only the SENDER is in does not verify — that is the attack", async () => {
