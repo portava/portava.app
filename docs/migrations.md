@@ -7599,7 +7599,7 @@ while 4443 is installed or while somebody it would open still waits. The stricte
 of 4329 comes back; seats that are open stay open.
 
 **Order of the rollbacks around returning to a trip:** 4441 and 4440; 4442 and 4443 in either order;
-4329 and 4427 in either order; 4328 last. The 4328 rollback refuses while 4329 is installed.
+4329 and 4427 in either order; 4328 last. The 4328 rollback refuses while 4329 is installed. [Rehearsed with an older server](qualification/trip-invitations/README.md).
 
 **Proofs.** `src/test/db/tripRemovedChatReturn.db.test.ts`, with a control on the schema from before, and
 `rollbackOrderGuards` (order, receipt, planner).
