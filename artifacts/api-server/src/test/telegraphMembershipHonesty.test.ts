@@ -54,8 +54,8 @@
  *
  * Run: node --import tsx/esm --test src/test/telegraphMembershipHonesty.test.ts
  */
-import { describe, it, before, after, beforeEach } from "node:test";
-import assert from "node:assert/strict";
+import { describe, it, before, after, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict"; import { subscribe } from "../lib/telegraphEvents.js";
 
 import { _setTestClient } from "../lib/http.js";
 import { _resetRateLimit } from "../lib/rateLimit.js"; import { _setTestServiceClient } from "../lib/supabase.js";
@@ -610,6 +610,36 @@ describe("§14.2 — a departed member may not change a thread they have left", 
       });
     });
   }
+});
+
+// ── A departure is news for the person's other devices too: they keep a copy of the conversation for offline reading ──
+describe("POST /threads/:id/leave tells whoever is connected", () => {
+  let heard: string[] = [], stop: Array<() => void> = [];
+  beforeEach(() => {
+    heard = [];
+    stop = Object.entries({ "leaver's phone": A, "leaver's tablet": A, other: B, stranger: C }).map(([who, id]) =>
+      subscribe(id, (event) => { heard.push(`${who}: ${event.type} ${event.threadId === DM} ${JSON.stringify(event.payload)}`); }));
+  });
+  afterEach(() => { stop.forEach((end) => end()); _setTestServiceClient(null); });
+  const leave = async (broken: boolean) => {
+    const c: any = use(store()), from = c.from.bind(c), failed = { data: null, error: { code: "57014", message: "canceling statement due to statement timeout" } };
+    const refused: any = { eq: () => refused, or: () => refused, then: (f: any, r: any) => Promise.resolve(failed).then(f, r) };
+    if (broken) c.from = (table: string) => { const b = from(table); if (table === "message_thread_members") b.update = () => refused; return b; };
+    _setTestServiceClient(c);
+    const { status } = await req(messagingHarness.base, "POST", `/threads/${DM}/leave`, A);
+    await new Promise((resolve) => setTimeout(resolve, 20)); // it is told after the answer
+    return status;
+  };
+
+  it("each of the person's own devices and the others, once each, and nobody else", async () => {
+    assert.equal(await leave(false), 200);
+    const told = `member.left true ${JSON.stringify({ userId: A })}`;
+    assert.deepEqual(heard.sort(), [`leaver's phone: ${told}`, `leaver's tablet: ${told}`, `other: ${told}`]);
+  });
+  it("nobody when the departure was not stored", async () => {
+    assert.equal(await leave(true), 500);
+    assert.deepEqual(heard, []);
+  });
 });
 
 // ── D17-1: leaving a chat after 4329 was rolled back ──────────────────────────

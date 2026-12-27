@@ -576,9 +576,10 @@ describe("what the server withdraws after a departure, by the real services", ()
       assert.deepEqual(await leaves(w, t), { status: 200, body: { status: "left", tripId: TRIP }, failed: [] });
       assert.deepEqual(await w.ended(), ALL);
       assert.deepEqual(w.others(), w.untouched);
-      assert.deepEqual(heard, ["crew true"]);
+      // The person's own devices hear it too: they keep a copy of the chat for offline reading, and it goes with the seat.
+      assert.deepEqual(heard.sort(), ["crew true", "leaver true"]);
       assert.deepEqual(await leaves(w, t), { status: 200, body: { status: "left", tripId: TRIP, idempotent: true }, failed: [] }, "repeating it is safe");
-      assert.deepEqual([await w.ended(), w.others(), heard], [ALL, w.untouched, ["crew true"]]);
+      assert.deepEqual([await w.ended(), w.others(), heard], [ALL, w.untouched, ["crew true", "leaver true"]]);
     } finally { stop.forEach((end) => end()); }
   });
 

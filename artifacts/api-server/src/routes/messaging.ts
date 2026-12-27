@@ -4095,7 +4095,7 @@ router.post('/threads/:threadId/leave', async (req, res) => {
 
   res.status(200).json({ ok: true });
 
-  // Realtime: notify remaining members that someone left.
+  publishToUsers([user.id], { type: 'member.left', threadId, payload: { userId: user.id } }); // the person's own devices, which still keep the conversation; below, the remaining members
   void publishToThread(
     sc,
     threadId,

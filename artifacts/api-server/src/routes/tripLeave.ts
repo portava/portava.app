@@ -21,7 +21,7 @@ import { getServiceClient } from "../lib/supabase.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
 import { logger } from "../lib/logger.js";
 import { syncTripChatMembers } from "../lib/chatSync.js";
-import { publishToThread } from "../lib/telegraphEvents.js";
+import { publishToThread, publishToUsers } from "../lib/telegraphEvents.js";
 import { endTripCallSeat } from "../lib/calls/tripCallDeparture.js";
 import { nameVisibleFor } from "../lib/publicIdentity.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { truncateDisplayName } from "../lib/displayName.js";
@@ -89,6 +89,7 @@ async function withdraw(sc: SupabaseClient, tripId: string, userId: string, firs
     chat: async () => {
       const thread = await syncTripChatMembers(tripId, sc);
       if (!thread) throw new Error("trip chat not synchronized");
+      if (first) publishToUsers([userId], { type: "member.left", threadId: thread, payload: { userId } }); // the person's own devices, which still keep the chat
       if (first) await publishToThread(sc, thread, { type: "member.left", payload: { userId } }, { excludeUserId: userId });
     },
     // The transaction stopped the share. This ends the position kept in memory, which it cannot reach.
