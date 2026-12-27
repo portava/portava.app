@@ -1,6 +1,6 @@
 import { inviteAgain, mayInviteAgain, invitationRevision, replayInvitation, reviewedInvitation, respondLegacyInvitation, declineHost, canSendTripInviteNow, closeOwnJoinRequest } from "../domain/trips/commands/tripInviteResponse.js";
 import { wholeTrailReviews } from '../lib/masterRanking/wholeTrail.js';
-import { isAcceptedStatus, isPendingTripInvite } from "../domain/trips/invariants/tripMembership.js";
+import { isAcceptedStatus, isPendingTripInvite, takesPartInTrip } from "../domain/trips/invariants/tripMembership.js";
 import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import { TRIP_STAMP_TARGETS } from "../services/passport/tripStampProgress.js";
 import { Router } from "express";
@@ -151,9 +151,9 @@ export async function awardTripCompletionStamps(
   // because the completion is the user's and the stamps are ours.
   const { data: membersData, error: membersErr } = await sc
     .from("trip_members")
-    .select("user_id")
+    .select("user_id, role, status, permissions")
     .eq("trip_id", tripId)
-    .in("role", ["owner", "member"]).eq("status", "accepted");
+    .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted");
 
   if (membersErr || !Array.isArray(membersData)) {
     log?.warn?.(
@@ -164,7 +164,7 @@ export async function awardTripCompletionStamps(
     return false;
   }
 
-  const memberIds: string[] = membersData.map((m: any) => m.user_id as string);
+  const memberIds: string[] = membersData.filter(takesPartInTrip).map((m: any) => m.user_id as string);
   if (ownerId && !memberIds.includes(ownerId)) memberIds.push(ownerId);
   const memberCount = memberIds.length;
 

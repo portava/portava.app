@@ -16,14 +16,14 @@
  *             are read here without a time limit, and who has one is not asked again.
  * A failed read gives nothing and is tried again at the next run.
  *
- * Who took part: the accepted owner and members, never somebody who is only invited, has left or was removed. Stamps need
+ * Who took part: everybody on the trip, in whatever role, never who is only invited, has left, was removed or has just the record. Stamps need
  * a check-in on the trip as before (tripCompletionPresence.ts); the credit and the question do not, also as before. A trip
  * that was written down after its last day gives no credit.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
 import { sendTripPush } from "../../domain/trips/policies/tripPush.js";
-import { todayInTimezone } from "../../domain/trips/invariants/tripStatus.js";
+import { todayInTimezone } from "../../domain/trips/invariants/tripStatus.js"; import { takesPartInTrip } from "../../domain/trips/invariants/tripMembership.js";
 import { localClock } from "../../domain/trips/services/TripOperationalPhase.js";
 import { NotificationService } from "../notifications/NotificationService.js";
 import { tripStatusEventId } from "../notifications/causalEvents.js";
@@ -54,13 +54,13 @@ const writtenDownAfterwards = (trip: EndedTrip): boolean =>
 export async function creditAndAskAfterTrip(sc: SupabaseClient, trip: EndedTrip, actorId?: string): Promise<boolean> {
   const eventId = tripStatusEventId(trip.id, "completed"); // census-telegraph T397: the trip's completion, whoever reports it
   if (!eventId) return false;
-  const members = await sc.from("trip_members").select("user_id").eq("trip_id", trip.id)
-    .in("role", ["owner", "member"]).eq("status", "accepted");
+  const members = await sc.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", trip.id)
+    .in("role", ["owner", "co_host", "member", "viewer"]).eq("status", "accepted");
   if (members.error || !Array.isArray(members.data)) {
     log.warn({ err: members.error, tripId: trip.id }, "trip end: the members could not be read; nobody is credited or asked");
     return false;
   }
-  const memberIds = [...new Set((members.data as Array<{ user_id: string }>).map((m) => m.user_id))];
+  const memberIds = [...new Set((members.data as Array<{ user_id: string }>).filter(takesPartInTrip).map((m) => m.user_id))];
   if (memberIds.length === 0) return true;
 
   const [asked, credited] = await Promise.all([

@@ -494,3 +494,21 @@ it("the hourly reminder scheduler runs it, also when the reminders fail", async 
   await pollOnce();
   assert.deepEqual(everything(s), ALL);
 });
+
+for (const role of ["co_host", "viewer"]) it(`a ${role} took part like everybody else, and whoever travelled with one did not travel alone`, async () => {
+  const s = store({ trip_members: [seat(TRIP, ANA, "owner"), seat(TRIP, BEN, role)] });
+  await run(s);
+  assert.deepEqual(everything(s), ALL);
+});
+
+it("who was removed and got only the record of the trip back is neither counted, credited nor asked", async () => {
+  const s = store({ trip_members: [seat(TRIP, ANA, "owner"), { ...seat(TRIP, BEN, "member"), permissions: { access: "retained_record_only" } }] });
+  await run(s);
+  assert.deepEqual(everything(s), { asked: [ANA], credited: [ANA], ana: ["first_trip_completed", "international_voyager", "solo_traveler"], ben: [] });
+});
+
+it("an invitation nobody answered is stored as accepted and gives nothing", async () => {
+  const s = store({ trip_members: [seat(TRIP, ANA, "owner"), seat(TRIP, BEN, "invited")] });
+  await run(s);
+  assert.deepEqual(everything(s), { asked: [ANA], credited: [ANA], ana: ["first_trip_completed", "international_voyager", "solo_traveler"], ben: [] });
+});
