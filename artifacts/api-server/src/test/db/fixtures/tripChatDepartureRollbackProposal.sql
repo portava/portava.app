@@ -37,6 +37,8 @@ BEGIN
   END IF;
 END $guard$;
 -- end added
+-- Refuse an in-flight membership writer. Keep writers paused between scripts.
+LOCK TABLE public.trip_members IN SHARE ROW EXCLUSIVE MODE NOWAIT;
 -- Pause chat sync, leave and trip membership changes and roll back the
 -- dependent handlers together. Keep every closed interval closed. Once
 -- the marker is dropped a historical exit can no longer resume implicitly.
@@ -73,4 +75,5 @@ BEGIN
   EXECUTE replace(body,needle,replacement);
 END $patch$;
 ALTER TABLE public.message_thread_members DROP COLUMN trip_access_ended_at;
+DELETE FROM public.schema_migration_ledger WHERE filename='4329_trip_chat_departure.sql';
 COMMIT;
