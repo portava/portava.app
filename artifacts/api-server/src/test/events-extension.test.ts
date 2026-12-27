@@ -785,6 +785,35 @@ describe("POST /api/events/:id/postpone, /complete, /archive", () => {
   });
 });
 
+// The host's screen shows a change as done only when the reply names the event,
+// or the person, and the result. Only fields were added: what was there stays.
+describe("a host's change answers with the event it was made to and what came of it", () => {
+  const from = (state: string) => makeEvent({ id: ID.ev1, state, host_id: ID.host1 });
+  const at = `/api/events/${ID.ev1}`;
+  for (const [method, path, body, state, status, expected] of [
+    ["POST", "/postpone", {}, "started", 200, { ok: true, eventId: ID.ev1, state: "draft" }],
+    ["POST", "/complete", {}, "started", 200, { ok: true, eventId: ID.ev1, state: "completed" }],
+    ["POST", "/archive", {}, "started", 200, { ok: true, eventId: ID.ev1, state: "archived" }],
+    ["POST", "/archive", {}, "archived", 200, { ok: true, eventId: ID.ev1, state: "archived" }],
+    ["POST", "/close-rsvps", {}, "open", 200, { ok: true, eventId: ID.ev1, rsvpClosed: true }],
+    ["POST", "/reopen-rsvps", {}, "open", 200, { ok: true, eventId: ID.ev1, rsvpClosed: false }],
+    ["POST", "/invite", { userId: ID.user1 }, "open", 201, { ok: true, eventId: ID.ev1, userId: ID.user1, status: "pending" }],
+    ["POST", "/updates", { body: "Gate moved", pinned: true }, "open", 201, { ok: true, eventId: ID.ev1, body: "Gate moved", pinned: true }],
+    ["POST", "/cohosts", { userId: ID.user1 }, "open", 201, { ok: true, eventId: ID.ev1, userId: ID.user1 }],
+    ["DELETE", `/cohosts/${ID.user1}`, null, "open", 200, { ok: true, eventId: ID.ev1, userId: ID.user1 }],
+  ] as const) {
+    it(`${method} ${path.replace(ID.user1, ":userId")} on an event that is ${state}`, async () => {
+      _setTestClient(makeFakeClient({ events: { rows: [from(state)] } }), true);
+      const { port, close } = await startServer();
+      try {
+        const reply = await req(port, method, `${at}${path}`, body, ID.host1);
+        assert.equal(reply.status, status, JSON.stringify(reply.body));
+        assert.deepEqual(Object.fromEntries(Object.keys(expected).map((k) => [k, reply.body[k]])), expected);
+      } finally { await close(); }
+    });
+  }
+});
+
 // ── RSVP closed enforcement ───────────────────────────────────────────────────
 
 describe("RSVP closed enforcement", () => {

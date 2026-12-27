@@ -73,8 +73,12 @@ export function EventAttendancePanel({ event }: Props) {
       setRowError({ userId: row.userId, message: errorCopy(res.message, 'That did not save. Please try again.', UNCONFIRMED_CHANGE) });
       return;
     }
-    const at = kind === 'confirm' ? (res.data as { confirmedAt?: string } | null)?.confirmedAt : (res.data as { noShowAt?: string } | null)?.noShowAt;
-    const stamp = at ?? new Date().toISOString();
+    const stamp = kind === 'confirm' ? (res.data as { confirmedAt?: string } | null)?.confirmedAt : (res.data as { noShowAt?: string } | null)?.noShowAt;
+    if (res.data?.ok !== true || !stamp) { // the recorded time is the receipt; without it the list says what was kept
+      setRowError({ userId: row.userId, message: UNCONFIRMED_CHANGE });
+      await load();
+      return;
+    }
     setRows((prev) => (prev ?? []).map((r) => (r.userId !== row.userId ? r
       : kind === 'confirm' ? { ...r, confirmedAt: stamp } : { ...r, noShowAt: stamp })));
   }

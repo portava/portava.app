@@ -10,14 +10,16 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet, TextInput, ActivityIndicator } from 'react-native';
 import { cancelEventWithReason } from '../../services/events.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts'; import { changeFailure, confirmsChange } from '../../lib/hostChange.ts';
 
 interface Props {
   eventId: string;
   onCancelled: () => void;
+  /** The event may be cancelled, but no reply says so: read it again. */
+  onUnconfirmed?: () => void;
 }
 
-export function EventCancelControl({ eventId, onCancelled }: Props) {
+export function EventCancelControl({ eventId, onCancelled, onUnconfirmed }: Props) {
   const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -43,7 +45,12 @@ export function EventCancelControl({ eventId, onCancelled }: Props) {
     setError(null);
     const res = await cancelEventWithReason(eventId, reason);
     setBusy(false);
-    if (!res.ok) { setError(errorCopy(res.message, 'The event was not cancelled. Please try again.', UNCONFIRMED_CHANGE)); return; }
+    if (!confirmsChange(res, { eventId, state: 'cancelled' })) {
+      const text = changeFailure(res, 'The event was not cancelled. Please try again.');
+      setError(text);
+      if (text === UNCONFIRMED_CHANGE) onUnconfirmed?.();
+      return;
+    }
     setConfirming(false);
     onCancelled();
   }

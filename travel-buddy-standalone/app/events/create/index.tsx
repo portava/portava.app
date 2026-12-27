@@ -37,7 +37,7 @@ import {
   createEvent, createDraft, updateDraft, publishDraft, getDraft, inviteUserToEvent,
   type EventVisibility, type EventRsvpStatus, type EventDraft,
 } from '../../../src/services/events';
-import { postCompassCreateSuggestions, type CompassCreateSuggestion } from '../../../src/services/compass';
+import { confirmsChange } from '../../../src/lib/hostChange'; import { postCompassCreateSuggestions, type CompassCreateSuggestion } from '../../../src/services/compass';
 import { getMyCircles, type CircleRow } from '../../../src/services/circles';
 import { listMyTrips, type TripRow } from '../../../src/services/trips';
 import { searchUsers, type TravelerSearchResult } from '../../../src/services/follows';
@@ -477,7 +477,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
     let failed = 0;
     for (const u of invitees) {
       const r = await inviteUserToEvent(eventId, u.id);
-      if (!r.ok) failed += 1;
+      if (!confirmsChange(r, { eventId, userId: u.id })) failed += 1;
     }
     return failed;
   }

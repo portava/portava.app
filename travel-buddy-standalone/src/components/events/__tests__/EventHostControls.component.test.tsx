@@ -29,6 +29,7 @@ jest.mock('../../../services/events.ts', () => ({
 import { EventAttendancePanel } from '../EventAttendancePanel.tsx';
 import { EventCohostsPanel } from '../EventCohostsPanel.tsx';
 import { EventCancelControl } from '../EventCancelControl.tsx';
+import { UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
 
 beforeEach(() => jest.clearAllMocks());
 afterEach(async () => { await act(async () => {}); });
@@ -73,6 +74,20 @@ describe('EventAttendancePanel', () => {
     expect(view.queryByText(/^Attended/)).toBeNull();
   });
 
+  test.each([
+    ['says ok:false', { ok: false, confirmedAt: '2026-10-01T19:00:00Z' }],
+    ['carries no recorded time', { ok: true }],
+  ])('a mark whose reply %s is unconfirmed: the list is read again and decides', async (_what, data) => {
+    mockApi.getEventAttendees.mockResolvedValue({ ok: true, data: { attendees: [row()] } });
+    mockApi.confirmAttendance.mockResolvedValue({ ok: true, data });
+    const view = await render(<EventAttendancePanel event={{ id: 'ev-1', state: 'started' }} />);
+    await waitFor(() => expect(view.getByLabelText('Confirm ana attended')).toBeTruthy());
+    fireEvent.press(view.getByLabelText('Confirm ana attended'));
+    await waitFor(() => expect(view.getByText(UNCONFIRMED_CHANGE)).toBeTruthy());
+    expect(view.queryByText(/^Attended/)).toBeNull();
+    expect(mockApi.getEventAttendees).toHaveBeenCalledTimes(2);
+  });
+
   test('before the stored state is started, no marking buttons and the reason is said', async () => {
     mockApi.getEventAttendees.mockResolvedValue({ ok: true, data: { attendees: [row()] } });
     const view = await render(<EventAttendancePanel event={{ id: 'ev-1', state: 'open' }} />);
@@ -102,8 +117,8 @@ describe('EventCohostsPanel', () => {
     mockApi.getEventCohosts
       .mockResolvedValueOnce({ ok: true, data: { cohosts: [] } })
       .mockResolvedValueOnce({ ok: true, data: { cohosts: [{ user_id: 'u-2', handle: 'bo', displayName: null, avatarUrl: null, permissions: null, added_by: 'host', added_at: null }] } });
-    mockApi.addEventCohost.mockResolvedValue({ ok: true, data: { ok: true, userId: 'u-2' } });
-    mockApi.removeEventCohost.mockResolvedValue({ ok: true, data: { ok: true } });
+    mockApi.addEventCohost.mockResolvedValue({ ok: true, data: { ok: true, eventId: 'ev-1', userId: 'u-2' } });
+    mockApi.removeEventCohost.mockResolvedValue({ ok: true, data: { ok: true, eventId: 'ev-1', userId: 'u-2' } });
     const onChanged = jest.fn();
     const view = await render(<EventCohostsPanel event={event} onChanged={onChanged} />);
     await waitFor(() => expect(view.getByText('No co-hosts yet')).toBeTruthy());
@@ -115,6 +130,24 @@ describe('EventCohostsPanel', () => {
     await waitFor(() => expect(view.getByText('No co-hosts yet')).toBeTruthy());
     expect(mockApi.removeEventCohost).toHaveBeenCalledWith('ev-1', 'u-2');
     expect(onChanged).toHaveBeenCalledTimes(2);
+  });
+
+  test.each([
+    ['says ok:false', { ok: false, eventId: 'ev-1', userId: 'u-2' }],
+    ['names another event', { ok: true, eventId: 'ev-2', userId: 'u-2' }],
+    ['names another person', { ok: true, eventId: 'ev-1', userId: 'u-9' }],
+    ['names nobody', { ok: true }],
+  ])('a removal whose reply %s is unconfirmed: the co-host stays and the list is read again', async (_what, data) => {
+    mockApi.getEventCohosts.mockResolvedValue({ ok: true, data: { cohosts: [{ user_id: 'u-2', handle: 'bo', displayName: null, avatarUrl: null, permissions: null, added_by: 'host', added_at: null }] } });
+    mockApi.removeEventCohost.mockResolvedValue({ ok: true, data });
+    const onChanged = jest.fn();
+    const view = await render(<EventCohostsPanel event={event} onChanged={onChanged} />);
+    await waitFor(() => expect(view.getByLabelText('Remove @bo as co-host')).toBeTruthy());
+    fireEvent.press(view.getByLabelText('Remove @bo as co-host'));
+    await waitFor(() => expect(view.getByText(UNCONFIRMED_CHANGE)).toBeTruthy());
+    expect(view.getByLabelText('Remove @bo as co-host')).toBeTruthy();
+    expect(mockApi.getEventCohosts).toHaveBeenCalledTimes(2);
+    expect(onChanged).not.toHaveBeenCalled();
   });
 
   test('a refused add (e.g. blocked) is shown as the server message', async () => {
@@ -138,7 +171,7 @@ describe('EventCohostsPanel', () => {
 
 describe('EventCancelControl', () => {
   test('two steps; sends the reason to POST /cancel; success calls onCancelled', async () => {
-    mockApi.cancelEventWithReason.mockResolvedValue({ ok: true, data: { ok: true } });
+    mockApi.cancelEventWithReason.mockResolvedValue({ ok: true, data: { ok: true, eventId: 'ev-1', state: 'cancelled' } });
     const onCancelled = jest.fn();
     const view = await render(<EventCancelControl eventId="ev-1" onCancelled={onCancelled} />);
     await act(async () => { fireEvent.press(view.getByTestId('event-cancel-start')); });

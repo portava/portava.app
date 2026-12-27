@@ -4265,7 +4265,7 @@ ban take no report id).
   offers to buy it. Mounted in `travel-buddy-standalone/src/components/passport/PassportIdentityCard.tsx:455#<VerifiedBadge badge={(profile as PublicProfile).identityBadge}`,
   `travel-buddy-standalone/src/components/ReviewsSection.tsx:87#<VerifiedBadge badge={review.reviewer.identityBadge}`,
   `travel-buddy-standalone/src/components/BuddyCard.tsx:135#<VerifiedBadge badge={buddy.identityBadge}`,
-  `travel-buddy-standalone/src/components/events/EventAttendancePanel.tsx:117#<VerifiedBadge badge={r.identityBadge}`,
+  `travel-buddy-standalone/src/components/events/EventAttendancePanel.tsx:121#<VerifiedBadge badge={r.identityBadge}`,
   and as an optional prop of `UserIdentityLink`
   (`travel-buddy-standalone/src/components/interaction/UserIdentityLink.tsx:139#<VerifiedBadge badge={identityBadge} />`).
 

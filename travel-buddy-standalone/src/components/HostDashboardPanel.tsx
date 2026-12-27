@@ -18,13 +18,13 @@ import {
   getJoinRequests, reviewJoinRequest, assignEventRole, removeEventRole,
   postEventUpdate, updateEvent, getEventWaitlist,
   postponeEvent, archiveEvent, closeRsvps, reopenRsvps, inviteUserToEvent, completeEvent,
-  type EventDetail, type JoinRequest, type WaitlistEntry,
+  type ApiResult, type EventDetail, type JoinRequest, type WaitlistEntry,
 } from '../services/events.ts';
 import { searchUsers, type TravelerSearchResult } from '../services/follows.ts';
 import { Avatar } from './ui.tsx';
 import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx';
-import { GenerateHeaderSheet } from './events/GenerateHeaderSheet.tsx'; import { EventAttendancePanel } from './events/EventAttendancePanel.tsx'; import { EventCohostsPanel } from './events/EventCohostsPanel.tsx'; import { EventCancelControl } from './events/EventCancelControl.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
+import { GenerateHeaderSheet } from './events/GenerateHeaderSheet.tsx'; import { EventAttendancePanel } from './events/EventAttendancePanel.tsx'; import { EventCohostsPanel } from './events/EventCohostsPanel.tsx'; import { EventCancelControl } from './events/EventCancelControl.tsx'; import { errorCopy, UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts'; import { changeFailure, confirmsChange } from '../lib/hostChange.ts';
 import { SmallButton } from './ui/SmallButton.tsx';
 
 interface Props {
@@ -193,28 +193,36 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
   async function handlePostUpdate() {
     if (!updateBody.trim()) return;
     setPosting(true);
-    const res = await postEventUpdate(event.id, updateBody.trim(), true);
+    const body = updateBody.trim();
+    const res = await postEventUpdate(event.id, body, true);
     setPosting(false);
-    if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'Your update was not posted. Please try again.', UNCONFIRMED_CHANGE));
+    // With no answer the event would not load either, and the text would go with the dashboard.
+    if (!confirmsChange(res, { eventId: event.id, body, pinned: true })) notDone(res, 'Your update was not posted. Please try again.', res.ok);
     else { setUpdateBody(''); Alert.alert('Posted!', 'Your pinned update has been sent to attendees.'); }
   }
 
-  async function handleStateChange(newState: 'open' | 'started' | 'completed' | 'cancelled') {
-    const labels: Record<string, string> = {
-      open: 'Open event to RSVPs',
-      started: 'Mark as started',
-      completed: 'Mark as completed',
-      cancelled: 'Cancel event',
-    };
-    Alert.alert(labels[newState] ?? 'Change state', 'Are you sure?', [
+  // Said of every change that its reply did not confirm. It may have happened
+  // all the same, so the event is read again; a refusal changed nothing.
+  function notDone(res: ApiResult<unknown>, failure: string, reread = true) {
+    const text = changeFailure(res, failure);
+    Alert.alert('Error', text);
+    if (reread && text === UNCONFIRMED_CHANGE) onRefresh();
+  }
+
+  async function handleStateChange(newState: 'open' | 'completed') {
+    Alert.alert(newState === 'open' ? 'Open event to RSVPs' : 'Mark as completed', 'Are you sure?', [
       { text: 'No', style: 'cancel' },
       {
         text: 'Yes',
-        style: newState === 'cancelled' ? 'destructive' : 'default',
         onPress: async () => {
-          const res = newState === 'completed' ? await completeEvent(event.id) : await updateEvent(event.id, { state: newState }); // POST /complete awards attendance trust, stamps and review prompts; PATCH skipped them
-          if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'The event could not be changed. Please try again.', UNCONFIRMED_CHANGE));
-          else onRefresh();
+          const failure = 'The event could not be changed. Please try again.';
+          if (newState === 'completed') { // POST /complete awards attendance trust, stamps and review prompts; PATCH skipped them
+            const res = await completeEvent(event.id);
+            if (confirmsChange(res, { eventId: event.id, state: 'completed' })) onRefresh(); else notDone(res, failure);
+            return;
+          }
+          const res = await updateEvent(event.id, { state: 'open' }); // answers with the event itself, which may already be full
+          if (res.ok && res.data?.id === event.id && ['open', 'full', 'waitlist'].includes(res.data.state)) onRefresh(); else notDone(res, failure);
         },
       },
     ]);
@@ -227,7 +235,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
         text: 'Postpone',
         onPress: async () => {
           const res = await postponeEvent(event.id);
-          if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'The event could not be postponed. Please try again.', UNCONFIRMED_CHANGE));
+          if (!confirmsChange(res, { eventId: event.id, state: 'draft' })) notDone(res, 'The event could not be postponed. Please try again.');
           else { Alert.alert('Postponed', 'Event moved to draft. Update the date and republish.'); onRefresh(); }
         },
       },
@@ -241,7 +249,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
         text: 'Archive', style: 'destructive',
         onPress: async () => {
           const res = await archiveEvent(event.id);
-          if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'The event could not be archived. Please try again.', UNCONFIRMED_CHANGE));
+          if (!confirmsChange(res, { eventId: event.id, state: 'archived' })) notDone(res, 'The event could not be archived. Please try again.');
           else onRefresh();
         },
       },
@@ -251,7 +259,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
   async function handleToggleRsvp() {
     const isOpen = !event.rsvpClosed;
     const res = isOpen ? await closeRsvps(event.id) : await reopenRsvps(event.id);
-    if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'RSVPs could not be opened or closed. Please try again.', UNCONFIRMED_CHANGE));
+    if (!confirmsChange(res, { eventId: event.id, rsvpClosed: isOpen })) notDone(res, 'RSVPs could not be opened or closed. Please try again.');
     else onRefresh();
   }
 
@@ -268,7 +276,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
     setInviteSending(userId);
     const res = await inviteUserToEvent(event.id, userId);
     setInviteSending(null);
-    if (!res.ok) Alert.alert('Error', errorCopy(res.message, 'Could not send invite'));
+    if (!confirmsChange(res, { eventId: event.id, userId })) notDone(res, 'Could not send invite');
     else setInvitedIds((prev) => new Set([...prev, userId]));
   }
 
@@ -512,7 +520,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                     </Pressable>
                   )}
                   {!['cancelled', 'completed', 'archived'].includes(event.state) && (
-                    <EventCancelControl eventId={event.id} onCancelled={onRefresh}
+                    <EventCancelControl eventId={event.id} onCancelled={onRefresh} onUnconfirmed={onRefresh}
                       /* POST /events/:id/cancel records the reason, applies the host-cancel trust rule
                          and notifies everyone going; PATCH { state } did none of that. */ />
                   )}

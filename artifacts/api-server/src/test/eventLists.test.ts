@@ -723,7 +723,7 @@ describe("who may still be told about an event", () => {
         await new Promise((done) => setTimeout(done, 60));
         return [r.status, { ...r.body, inviteId: "x" }, sent.length, w.tables.notifications!.length];
       };
-      const answer = [201, { inviteId: "x", status: "pending" }];
+      const answer = [201, { ok: true, eventId: EVENT, userId: BEN, inviteId: "x", status: "pending" }];
       assert.deepEqual(await invite(make()), [...answer, 1, 1], "control: a member");
       for (const [who, by, whom] of BLOCKS) { const w = make(); w.block(by, whom); assert.deepEqual(await invite(w), [...answer, 0, 0], who); }
       const out = make(); out.tables.circle_memberships = out.tables.circle_memberships!.filter((m) => m.other_id !== BEN);

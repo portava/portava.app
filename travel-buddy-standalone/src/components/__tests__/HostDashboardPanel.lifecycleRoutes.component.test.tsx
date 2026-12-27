@@ -54,7 +54,7 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => {}); });
 
 test('Mark as completed calls the complete route, not PATCH', async () => {
-  mockApi.completeEvent.mockResolvedValue({ ok: true, data: { ok: true } });
+  mockApi.completeEvent.mockResolvedValue({ ok: true, data: { ok: true, eventId: 'ev-1', state: 'completed' } });
   const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation((_t, _m, buttons) => {
     const yes = (buttons ?? []).find((b) => b.text === 'Yes');
     yes?.onPress?.();

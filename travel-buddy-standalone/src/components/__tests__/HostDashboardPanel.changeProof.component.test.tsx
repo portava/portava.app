@@ -1,0 +1,288 @@
+/**
+ * HostDashboardPanel — a host's change is shown as done only when the answer
+ * proves it: ok is true, it names this event, and it carries the result that
+ * was asked for. Anything else is said as unconfirmed, and the event is read
+ * again.
+ *
+ * An older server answers { ok: true } alone. That is no proof by itself: the
+ * services read what the change left behind and the panel decides from it.
+ *
+ * Driven through the REAL events service; only `fetch` and the session it reads
+ * its bearer token from are faked.
+ */
+import React from 'react';
+import { Alert } from 'react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
+
+// NOTE: intentionally exhaustive — requireActual would construct the real
+// Supabase client, whose auto-refresh timer outlives the test environment.
+jest.mock('../../lib/supabase', () => ({
+  isSupabaseConfigured: true,
+  authedClient: () => null,
+  supabase: {
+    auth: {
+      getSession: async () => ({ data: { session: { access_token: 'tok', expires_at: Math.floor(Date.now() / 1000) + 3600 } } }),
+      refreshSession: async () => ({ data: { session: { access_token: 'tok' } } }),
+    },
+  },
+}));
+// NOTE: intentional stub — not under test here.
+jest.mock('../events/GenerateHeaderSheet.tsx', () => ({ GenerateHeaderSheet: () => null }));
+
+import type { HostDashboardPanel as Panel } from '../HostDashboardPanel.tsx';
+import { UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
+
+type Reply = { status: number; body: unknown } | Error;
+const ok = (body: unknown): Reply => ({ status: 200, body });
+const LOST = new TypeError('Network request failed');
+
+let HostDashboardPanel: typeof Panel;
+let replies: Record<string, Reply | Reply[]>;
+let sent: string[];
+let alert: jest.SpyInstance;
+const onRefresh = jest.fn();
+
+const baseEvent: any = {
+  id: 'ev-1', state: 'started', rsvpClosed: false, coverUrl: null, isHost: true, myRole: 'host', hostId: 'host',
+  goingAttendees: [{ id: 'guest', handle: 'ari', displayName: 'Ari', avatarUrl: null }],
+};
+
+beforeAll(() => {
+  // The services read their base address at import time.
+  process.env.EXPO_PUBLIC_API_BASE_URL = 'http://api.test';
+  ({ HostDashboardPanel } = require('../HostDashboardPanel.tsx'));
+});
+beforeEach(() => {
+  sent = [];
+  replies = { 'GET /api/events/ev-1/requests': ok({ requests: [] }) };
+  onRefresh.mockReset();
+  (globalThis as any).fetch = jest.fn(async (url: string, init?: RequestInit) => {
+    const key = `${init?.method ?? 'GET'} ${String(url).replace(/^https?:\/\/[^/]+/, '').split('?')[0]}`;
+    sent.push(key);
+    const planned = replies[key];
+    const reply = (Array.isArray(planned) ? planned.shift() : planned) ?? { status: 404, body: { message: 'Nothing here.' } };
+    if (reply instanceof Error) throw reply;
+    return { ok: reply.status < 300, status: reply.status, json: async () => reply.body };
+  });
+  // Every question is answered with its own "yes".
+  alert = jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+    buttons?.find((b) => b.style !== 'cancel')?.onPress?.();
+  });
+});
+afterEach(async () => { await act(async () => {}); alert.mockRestore(); });
+
+const settle = () => act(async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); });
+const said = () => alert.mock.calls.filter(([, , buttons]) => !buttons).map(([title, message]) => [title, message]);
+
+async function open(tab: string, event: object = {}) {
+  const view = await render(<HostDashboardPanel event={{ ...baseEvent, ...event }} onRefresh={onRefresh} onDismiss={jest.fn()} />);
+  await settle();
+  await act(async () => { fireEvent.press(view.getByText(tab)); });
+  await settle();
+  return view;
+}
+
+const CHANGES = [
+  { name: 'postpone', label: 'Postpone (back to draft)', event: {}, call: 'POST /api/events/ev-1/postpone', result: { state: 'draft' }, other: { state: 'started' } },
+  { name: 'archive', label: 'Archive event', event: {}, call: 'POST /api/events/ev-1/archive', result: { state: 'archived' }, other: { state: 'started' } },
+  { name: 'complete', label: 'Mark as completed', event: {}, call: 'POST /api/events/ev-1/complete', result: { state: 'completed' }, other: { state: 'started' } },
+  { name: 'close RSVPs', label: 'Close RSVPs', event: {}, call: 'POST /api/events/ev-1/close-rsvps', result: { rsvpClosed: true }, other: { rsvpClosed: false } },
+  { name: 'reopen RSVPs', label: 'Reopen RSVPs', event: { rsvpClosed: true }, call: 'POST /api/events/ev-1/reopen-rsvps', result: { rsvpClosed: false }, other: { rsvpClosed: true } },
+];
+
+describe.each(CHANGES)('$name', ({ name, label, event, call, result, other }) => {
+  async function press() {
+    const view = await open('Controls', event);
+    await act(async () => { fireEvent.press(view.getByText(label)); });
+    await settle();
+    await view.unmount();
+  }
+  const isDone = () => {
+    expect(said()).toEqual(name === 'postpone' ? [['Postponed', 'Event moved to draft. Update the date and republish.']] : []);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  };
+  const isUnconfirmed = () => {
+    expect(said()).toEqual([['Error', UNCONFIRMED_CHANGE]]);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  };
+
+  test('done: the reply says ok, names the event and carries the result', async () => {
+    replies[call] = ok({ ok: true, eventId: 'ev-1', ...result });
+    await press();
+    isDone();
+    expect(sent).not.toContain('GET /api/events/ev-1');
+  });
+
+  test.each([
+    ['says ok:false', { ok: false, eventId: 'ev-1', ...result }],
+    ['does not say ok', { eventId: 'ev-1', ...result }],
+    ['names another event', { ok: true, eventId: 'ev-2', ...result }],
+    ['carries another result', { ok: true, eventId: 'ev-1', ...other }],
+  ])('unconfirmed: a reply that %s', async (_what, body) => {
+    replies[call] = ok(body);
+    await press();
+    isUnconfirmed();
+  });
+
+  test('an older server: done when the event, read again, shows the result', async () => {
+    replies[call] = ok({ ok: true });
+    replies['GET /api/events/ev-1'] = ok({ ...baseEvent, ...event, ...result });
+    await press();
+    isDone();
+  });
+
+  test.each([
+    ['is unchanged', ok({ ...baseEvent, ...event })],
+    ['is another one', ok({ ...baseEvent, ...event, ...result, id: 'ev-2' })],
+    ['cannot be read', { status: 503, body: { message: 'Try later.' } } as Reply],
+  ])('an older server: unconfirmed when the event read again %s', async (_what, read) => {
+    replies[call] = ok({ ok: true });
+    replies['GET /api/events/ev-1'] = read;
+    await press();
+    isUnconfirmed();
+  });
+
+  test('a lost reply is unconfirmed and the event is read again; a refusal is the server’s own sentence', async () => {
+    replies[call] = LOST;
+    await press();
+    isUnconfirmed();
+    alert.mockClear();
+    onRefresh.mockReset();
+    replies[call] = { status: 403, body: { message: 'Only the host can do this.' } };
+    await press();
+    expect(said()).toEqual([['Error', 'Only the host can do this.']]);
+    expect(onRefresh).not.toHaveBeenCalled();
+  });
+
+  test('a success that cannot be read is unconfirmed too', async () => {
+    replies[call] = ok(null);
+    await press();
+    isUnconfirmed();
+  });
+});
+
+describe('publish', () => {
+  async function publish(body: unknown) {
+    replies['PATCH /api/events/ev-1'] = ok(body);
+    const view = await open('Controls', { state: 'draft' });
+    await act(async () => { fireEvent.press(view.getByText('Publish (Open)')); });
+    await settle();
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  }
+  test('done: the event comes back open', async () => {
+    await publish({ ...baseEvent, state: 'open' });
+    expect(said()).toEqual([]);
+  });
+  test.each([
+    ['another event', { ...baseEvent, id: 'ev-2', state: 'open' }],
+    ['a draft still', { ...baseEvent, state: 'draft' }],
+    ['ok:false', { ...baseEvent, state: 'open', ok: false }],
+    ['no event', { ok: true }],
+  ])('unconfirmed: %s comes back', async (_what, body) => {
+    await publish(body);
+    expect(said()).toEqual([['Error', UNCONFIRMED_CHANGE]]);
+  });
+});
+
+describe('pinned update', () => {
+  const row = { id: 'up-1', body: 'Gate moved', pinned: true, created_at: '2026-10-01T18:00:00Z' };
+  const POSTED = [['Posted!', 'Your pinned update has been sent to attendees.']];
+  async function post(body: Reply): Promise<string> {
+    replies['POST /api/events/ev-1/updates'] = body;
+    const view = await open('Controls');
+    const input = () => view.getByPlaceholderText(/^Announce a change/);
+    await act(async () => { fireEvent.changeText(input(), ' Gate moved '); });
+    await act(async () => { fireEvent.press(view.getByText('Post & notify attendees')); });
+    await settle();
+    const left = input().props.value;
+    await view.unmount();
+    return left;
+  }
+
+  test('posted: the reply carries this event and the text that was sent', async () => {
+    expect(await post(ok({ ...row, ok: true, eventId: 'ev-1' }))).toBe('');
+    expect(said()).toEqual(POSTED);
+  });
+  test.each([
+    ['ok:false', { ...row, ok: false, eventId: 'ev-1' }],
+    ['another event', { ...row, ok: true, eventId: 'ev-2' }],
+    ['another text', { ...row, ok: true, eventId: 'ev-1', body: 'Bring water' }],
+    ['an update that is not pinned', { ...row, ok: true, eventId: 'ev-1', pinned: false }],
+  ])('unconfirmed, and the text is kept: %s', async (_what, body) => {
+    expect(await post(ok(body))).toBe(' Gate moved ');
+    expect(said()).toEqual([['Error', UNCONFIRMED_CHANGE]]);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+  test('an older server: posted when the event’s updates show it, unconfirmed when they do not', async () => {
+    replies['GET /api/events/ev-1/comments'] = [ok({ updates: [{ ...row, author_id: 'host', author: null }] }), ok({ updates: [] })];
+    await post(ok(row));
+    expect(said()).toEqual(POSTED);
+    alert.mockClear();
+    await post(ok(row));
+    expect(said()).toEqual([['Error', UNCONFIRMED_CHANGE]]);
+  });
+});
+
+describe('invite', () => {
+  const reply = { inviteId: 'inv-1', status: 'pending' };
+  /** True when the row says "Sent". */
+  async function invite(body: Reply): Promise<boolean> {
+    replies['GET /api/users/search'] = ok({ users: [{ id: 'lou', displayName: 'Lou', username: 'lou', avatarUrl: null }] });
+    replies['POST /api/events/ev-1/invite'] = body;
+    const view = await open('Invite');
+    await act(async () => { fireEvent.changeText(view.getByPlaceholderText(/^Search by name/), 'lou'); });
+    await settle();
+    await act(async () => { fireEvent.press(view.getByRole('button', { name: 'Invite' })); });
+    await settle();
+    const done = view.queryByText('Sent ✓') !== null;
+    await view.unmount();
+    return done;
+  }
+  test('sent: the reply names this event and this person', async () => {
+    expect(await invite(ok({ ...reply, ok: true, eventId: 'ev-1', userId: 'lou' }))).toBe(true);
+    expect(said()).toEqual([]);
+  });
+  test.each([
+    ['ok:false', { ...reply, ok: false, eventId: 'ev-1', userId: 'lou' }],
+    ['another event', { ...reply, ok: true, eventId: 'ev-2', userId: 'lou' }],
+    ['another person', { ...reply, ok: true, eventId: 'ev-1', userId: 'kim' }],
+  ])('unconfirmed: %s', async (_what, body) => {
+    expect(await invite(ok(body))).toBe(false);
+    expect(said()).toEqual([['Error', UNCONFIRMED_CHANGE]]);
+  });
+  test('an older server: sent when the event’s record shows this invitation, unconfirmed when it does not', async () => {
+    replies['GET /api/events/ev-1/activity'] = [
+      ok({ activity: [{ event_id: 'ev-1', action: 'user_invited', metadata: { inviteeId: 'lou' } }] }),
+      ok({ activity: [{ event_id: 'ev-1', action: 'user_invited', metadata: { inviteeId: 'kim' } }] }),
+    ];
+    expect(await invite(ok(reply))).toBe(true);
+    expect(said()).toEqual([]);
+    expect(await invite(ok(reply))).toBe(false);
+    expect(said()).toEqual([['Error', UNCONFIRMED_CHANGE]]);
+  });
+});
+
+describe('cancel', () => {
+  /** What the open question says went wrong, or null when it is gone. */
+  async function cancel(body: Reply): Promise<string | null> {
+    replies['POST /api/events/ev-1/cancel'] = body;
+    const view = await open('Controls');
+    await act(async () => { fireEvent.press(view.getByTestId('event-cancel-start')); });
+    await act(async () => { fireEvent.press(view.getByTestId('event-cancel-submit')); });
+    await settle();
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    return view.queryByTestId('event-cancel-error')?.props.children ?? null;
+  }
+  test('a server that answers { ok: true } alone: done when the event read again is cancelled', async () => {
+    replies['GET /api/events/ev-1'] = ok({ ...baseEvent, state: 'cancelled' });
+    expect(await cancel(ok({ ok: true }))).toBeNull();
+  });
+  test.each([
+    ['ok:false', { ok: false }],
+    ['another event', { ok: true, eventId: 'ev-2', state: 'cancelled' }],
+    ['{ ok: true } while the event still runs', { ok: true }],
+  ])('unconfirmed: %s', async (_what, body) => {
+    replies['GET /api/events/ev-1'] = ok(baseEvent);
+    expect(await cancel(ok(body))).toBe(UNCONFIRMED_CHANGE);
+  });
+});

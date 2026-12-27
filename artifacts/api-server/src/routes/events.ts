@@ -4434,7 +4434,7 @@ router.post("/events/:id/updates", async (req, res) => {
     })();
   }
 
-  res.status(201).json(update);
+  res.status(201).json({ ...update, ok: true, eventId: id });
 });
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -5130,7 +5130,7 @@ router.post("/events/:id/postpone", async (req, res) => {
     }
   })();
 
-  res.json({ ok: true });
+  res.json({ ok: true, eventId: id, state: "draft" });
 });
 
 // ── POST /api/events/:id/complete ─────────────────────────────────────────────
@@ -5274,7 +5274,7 @@ router.post("/events/:id/complete", async (req, res) => {
     } catch { /* non-fatal */ }
   })();
 
-  res.json({ ok: true });
+  res.json({ ok: true, eventId: id, state: "completed" });
 });
 
 // ── POST /api/events/:id/archive ──────────────────────────────────────────────
@@ -5298,12 +5298,12 @@ router.post("/events/:id/archive", async (req, res) => {
   // completed event was re-archived silently.
   const { data: archEv, error: archErr } = await sc.from("events").select("state").eq("id", id).maybeSingle(); if (archErr) { sendError(res, "degraded_unavailable", "The event could not be read right now, so nothing was changed. Please try again."); return; } // a failed read answered 404 (wave 5)
   if (!archEv) { sendError(res, "not_found", "Event not found"); return; }
-  if ((archEv as any).state === "archived") { res.json({ ok: true }); return; } const archHold = await refuseHostWriteUnderModeration(sc, id, { visibility: false, stateFrom: (archEv as any).state }); if (!archHold.ok) { sendError(res, archHold.code, archHold.message); return; } // a moderator's cancel holds until restored: archiving it made the cancel irreversible (wave 5)
+  if ((archEv as any).state === "archived") { res.json({ ok: true, eventId: id, state: "archived" }); return; } const archHold = await refuseHostWriteUnderModeration(sc, id, { visibility: false, stateFrom: (archEv as any).state }); if (!archHold.ok) { sendError(res, archHold.code, archHold.message); return; } // a moderator's cancel holds until restored: archiving it made the cancel irreversible (wave 5)
   const archiveWrite = await writeEventState(sc, id, (archEv as any).state, "archived");
   if (!archiveWrite.ok) { sendError(res, archiveWrite.code, archiveWrite.message); return; }
   await logEventActivity(sc, id, user.id, "archived", {});
 
-  res.json({ ok: true });
+  res.json({ ok: true, eventId: id, state: "archived" });
 });
 
 // ── POST /api/events/:id/close-rsvps ─────────────────────────────────────────
@@ -5329,7 +5329,7 @@ router.post("/events/:id/close-rsvps", async (req, res) => {
   if (!await writeRsvpClosed(sc, id, true, res)) return;
   await logEventActivity(sc, id, user.id, "rsvps_closed", {});
 
-  res.json({ ok: true });
+  res.json({ ok: true, eventId: id, rsvpClosed: true });
 });
 
 // ── POST /api/events/:id/reopen-rsvps ────────────────────────────────────────
@@ -5355,7 +5355,7 @@ router.post("/events/:id/reopen-rsvps", async (req, res) => {
   if (!await writeRsvpClosed(sc, id, false, res)) return;
   await logEventActivity(sc, id, user.id, "rsvps_reopened", {});
 
-  res.json({ ok: true });
+  res.json({ ok: true, eventId: id, rsvpClosed: false });
 });
 
 // ── PATCH /api/events/:id/attendees/:userId/status ────────────────────────────
@@ -5700,7 +5700,7 @@ router.post("/events/:id/invite", async (req, res) => {
 
 
 
-  res.status(201).json({ inviteId: (invite as any).id, status: "pending" });
+  res.status(201).json({ ok: true, eventId: id, userId: inviteeId, inviteId: (invite as any).id, status: "pending" });
 });
 
 // ── POST /api/events/:id/invites/:inviteId/accept ─────────────────────────────
@@ -5868,7 +5868,7 @@ router.post("/events/:id/cohosts", async (req, res) => {
 
   await logEventActivity(sc, id, user.id, "cohost_added", { targetUserId: targetId });
 
-  res.status(201).json({ ok: true, userId: targetId, permissions });
+  res.status(201).json({ ok: true, eventId: id, userId: targetId, permissions });
 });
 
 // ── DELETE /api/events/:id/cohosts/:userId ────────────────────────────────────
@@ -5896,11 +5896,11 @@ router.delete("/events/:id/cohosts/:userId", async (req, res) => {
   if (typeof removed !== "boolean") {
     sendError(res, "degraded_unavailable", "Co-host removal could not be confirmed. Refresh the event."); return;
   }
-  if (!removed) { res.json({ ok: true }); return; }
+  if (!removed) { res.json({ ok: true, eventId: id, userId }); return; }
 
   await logEventActivity(sc, id, user.id, "cohost_removed", { targetUserId: userId });
 
-  res.json({ ok: true });
+  res.json({ ok: true, eventId: id, userId });
 });
 
 // ── PATCH /api/events/:id/cohosts/:userId/permissions ─────────────────────────

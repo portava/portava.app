@@ -17,10 +17,10 @@ import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-nati
 import { Crown, UserPlus, X } from 'lucide-react-native';
 import {
   getEventCohosts, addEventCohost, removeEventCohost,
-  type EventCohost, type EventDetail,
+  type ApiResult, type EventCohost, type EventDetail,
 } from '../../services/events.ts';
 import { Avatar } from '../ui.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts'; import { changeFailure, confirmsChange } from '../../lib/hostChange.ts';
 
 interface Props {
   event: Pick<EventDetail, 'id' | 'hostId' | 'isHost' | 'myRole' | 'goingAttendees'>;
@@ -57,9 +57,16 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
     setActionError(null);
     const res = await addEventCohost(event.id, userId);
     setBusyId(null);
-    if (!res.ok) { setActionError(errorCopy(res.message, 'Could not add this co-host.')); return; }
+    if (!confirmsChange(res, { eventId: event.id, userId })) { await notDone(res, 'Could not add this co-host.'); return; }
     await load();
     onChanged?.();
+  }
+
+  // The list is the answer when no reply is: what may have changed is read again.
+  async function notDone(res: ApiResult<unknown>, failure: string) {
+    const text = changeFailure(res, failure);
+    setActionError(text);
+    if (text === UNCONFIRMED_CHANGE) await load();
   }
 
   async function remove(userId: string) {
@@ -68,7 +75,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
     setActionError(null);
     const res = await removeEventCohost(event.id, userId);
     setBusyId(null);
-    if (!res.ok) { setActionError(errorCopy(res.message, 'Could not remove this co-host.')); return; }
+    if (!confirmsChange(res, { eventId: event.id, userId })) { await notDone(res, 'Could not remove this co-host.'); return; }
     setCohosts((prev) => (prev ?? []).filter((c) => c.user_id !== userId));
     onChanged?.();
   }

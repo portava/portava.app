@@ -5,7 +5,7 @@ import { withServiceRequest } from './serviceRequest.ts';
 import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
 import { postAttributedEvent } from './eventMenuEvidence.ts';
 import { supabase, isSupabaseConfigured } from '../lib/supabase.ts';
-import { freshToken as freshApiToken } from './apiToken.ts';
+import { freshToken as freshApiToken } from './apiToken.ts'; import { UNCONFIRMED_CHANGE } from '../lib/errorCopy.ts';
 
 const BASE = (() => {
   const domain = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
@@ -201,7 +201,7 @@ async function apiCall<T>(
       const json = r.status === 204 ? {} : await r.json().catch(() => null);
       if (!r.ok) return { ok: false, message: json?.message ?? json?.error ?? `HTTP ${r.status}` };
       if (!json || typeof json !== 'object' || Array.isArray(json)) {
-        return { ok: false, message: 'The event response could not be read. Refresh to check its status.' };
+        return { ok: false, message: UNREADABLE_REPLY };
       }
       return { ok: true, data: json as T };
     } catch (err: any) {
@@ -209,6 +209,48 @@ async function apiCall<T>(
     }
 
   }, { signal: options.signal ?? undefined }).catch((e: unknown): ApiResult<T> => { return { ok: false, message: e instanceof Error ? e.message : 'Network error' }; });
+}
+
+const UNREADABLE_REPLY = 'The event response could not be read. Refresh to check its status.';
+
+/**
+ * A host's change is done only when the reply says so for what was asked
+ * (lib/hostChange.ts compares them). An older server answers { ok: true } or a
+ * bare row, without the event or the result. Its reply is completed from a read
+ * of what the change left behind, and stays incomplete when that shows nothing.
+ * What the reply itself says always stands; nothing is sent twice.
+ */
+async function completeReply<T extends object>(
+  r: ApiResult<T>, needed: (keyof T)[], readBack: () => Promise<Partial<T> | null>,
+): Promise<ApiResult<T>> {
+  if (!r.ok) return r.message === UNREADABLE_REPLY ? { ok: false, message: UNCONFIRMED_CHANGE } : r;
+  const reply = r.data as Partial<T> & { ok?: boolean };
+  if (reply.ok === false || needed.every((field) => reply[field] !== undefined)) return r;
+  const seen = await readBack();
+  return seen ? { ok: true, data: { ...seen, ...reply } as T } : r;
+}
+
+/** What a change of the event answers: the event it was made to, and what that event is now. */
+export interface HostChangeReply {
+  ok: boolean;
+  eventId: string;
+  state?: EventState;
+  rsvpClosed?: boolean;
+}
+
+/** What a change of one person's part in the event answers. */
+export interface HostPersonReply { ok: boolean; eventId: string; userId: string }
+
+async function changeEvent(
+  eventId: string, action: string, result: 'state' | 'rsvpClosed', body?: object,
+): Promise<ApiResult<HostChangeReply>> {
+  const r = await apiCall<HostChangeReply>(`/api/events/${eventId}/${action}`, {
+    method: 'POST', ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  return completeReply(r, ['eventId', result], async () => {
+    const now = (await getEvent(eventId)).data;
+    return now?.id ? { eventId: now.id, state: now.state, rsvpClosed: now.rsvpClosed } : null;
+  });
 }
 
 // ── Create event ──────────────────────────────────────────────────────────────
@@ -392,8 +434,8 @@ export interface UpdateEventInput {
 }
 
 export async function updateEvent(eventId: string, input: UpdateEventInput): Promise<ApiResult<EventSummary>> {
-  const r = await apiCall<EventSummary>(`/api/events/${eventId}`, { method: 'PATCH', body: JSON.stringify(input) });
-  if (r.ok && (typeof r.data?.id !== 'string' || !r.data.id)) return { ok: false, message: 'Event could not be confirmed. Refresh to check its status.' };
+  const r = await apiCall<EventSummary & { ok?: boolean }>(`/api/events/${eventId}`, { method: 'PATCH', body: JSON.stringify(input) });
+  if (r.ok && (r.data?.ok === false || r.data?.id !== eventId)) return { ok: false, message: UNCONFIRMED_CHANGE }; // the changed event is the receipt
   return r.ok ? { ok: true, data: normalizeEventSummary(r.data!) } : r;
 }
 
@@ -608,10 +650,14 @@ export async function postEventUpdate(
   eventId: string,
   body: string,
   pinned?: boolean,
-): Promise<ApiResult<{ id: string; body: string; pinned: boolean; created_at: string }>> {
-  return apiCall(`/api/events/${eventId}/updates`, {
+): Promise<ApiResult<{ ok: boolean; eventId: string; id: string; body: string; pinned: boolean; created_at: string }>> {
+  const r = await apiCall<{ ok: boolean; eventId: string; id: string; body: string; pinned: boolean; created_at: string }>(`/api/events/${eventId}/updates`, {
     method: 'POST',
     body: JSON.stringify({ body, pinned }),
+  });
+  return completeReply(r, ['ok', 'eventId'], async () => {
+    const updates = (await getEventComments(eventId)).data?.updates;
+    return Array.isArray(updates) && updates.some((u) => u.id === r.data?.id) ? { ok: true, eventId } : null;
   });
 }
 
@@ -950,27 +996,34 @@ export async function inviteUserToEvent(
   eventId: string,
   userId: string,
   message?: string,
-): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/invite`, {
+): Promise<ApiResult<HostPersonReply>> {
+  const r = await apiCall<HostPersonReply>(`/api/events/${eventId}/invite`, {
     method: 'POST',
     body: JSON.stringify({ userId, message }),
   });
+  return completeReply(r, ['ok', 'eventId', 'userId'], async () => {
+    // The event's record names who was invited; without that record an invitation does not count.
+    const read = await apiCall<{ activity: { action: string; metadata: { inviteeId?: string } | null }[] }>(`/api/events/${eventId}/activity`);
+    const rows = read.data?.activity;
+    return Array.isArray(rows) && rows.some((a) => a.action === 'user_invited' && a.metadata?.inviteeId === userId)
+      ? { ok: true, eventId, userId } : null;
+  });
 }
 
-export async function postponeEvent(eventId: string): Promise<ApiResult<EventSummary>> {
-  return apiCall(`/api/events/${eventId}/postpone`, { method: 'POST' });
+export async function postponeEvent(eventId: string): Promise<ApiResult<HostChangeReply>> {
+  return changeEvent(eventId, 'postpone', 'state');
 }
 
-export async function archiveEvent(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/archive`, { method: 'POST' });
+export async function archiveEvent(eventId: string): Promise<ApiResult<HostChangeReply>> {
+  return changeEvent(eventId, 'archive', 'state');
 }
 
-export async function closeRsvps(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/close-rsvps`, { method: 'POST' });
+export async function closeRsvps(eventId: string): Promise<ApiResult<HostChangeReply>> {
+  return changeEvent(eventId, 'close-rsvps', 'rsvpClosed');
 }
 
-export async function reopenRsvps(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/reopen-rsvps`, { method: 'POST' });
+export async function reopenRsvps(eventId: string): Promise<ApiResult<HostChangeReply>> {
+  return changeEvent(eventId, 'reopen-rsvps', 'rsvpClosed');
 }
 
 // ── User events ───────────────────────────────────────────────────────────────
@@ -1062,15 +1115,12 @@ export async function getEventAttendees(
 export async function cancelEventWithReason(
   eventId: string,
   reason?: string,
-): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/cancel`, {
-    method: 'POST',
-    body: JSON.stringify(reason && reason.trim() ? { reason: reason.trim() } : {}),
-  });
+): Promise<ApiResult<HostChangeReply>> {
+  return changeEvent(eventId, 'cancel', 'state', reason && reason.trim() ? { reason: reason.trim() } : {});
 }
 
-export async function completeEvent(eventId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/complete`, { method: 'POST' });
+export async function completeEvent(eventId: string): Promise<ApiResult<HostChangeReply>> {
+  return changeEvent(eventId, 'complete', 'state');
 }
 
 // ── Co-hosts ─────────────────────────────────────────────────────────────────
@@ -1092,12 +1142,19 @@ export async function getEventCohosts(eventId: string): Promise<ApiResult<{ coho
 export async function addEventCohost(
   eventId: string,
   userId: string,
-): Promise<ApiResult<{ ok: boolean; userId: string }>> {
-  return apiCall(`/api/events/${eventId}/cohosts`, { method: 'POST', body: JSON.stringify({ userId }) });
+): Promise<ApiResult<HostPersonReply>> {
+  const r = await apiCall<HostPersonReply>(`/api/events/${eventId}/cohosts`, { method: 'POST', body: JSON.stringify({ userId }) });
+  return completeReply(r, ['eventId', 'userId'], () => cohostReadBack(eventId, userId, true));
 }
 
-export async function removeEventCohost(eventId: string, userId: string): Promise<ApiResult<{ ok: boolean }>> {
-  return apiCall(`/api/events/${eventId}/cohosts/${userId}`, { method: 'DELETE' });
+export async function removeEventCohost(eventId: string, userId: string): Promise<ApiResult<HostPersonReply>> {
+  const r = await apiCall<HostPersonReply>(`/api/events/${eventId}/cohosts/${userId}`, { method: 'DELETE' });
+  return completeReply(r, ['eventId', 'userId'], () => cohostReadBack(eventId, userId, false));
+}
+
+async function cohostReadBack(eventId: string, userId: string, listed: boolean) {
+  const cohosts = (await getEventCohosts(eventId)).data?.cohosts;
+  return Array.isArray(cohosts) && cohosts.some((c) => c.user_id === userId) === listed ? { eventId, userId } : null;
 }
 
 // ── Posts, photos and updates (participants only) ────────────────────────────
