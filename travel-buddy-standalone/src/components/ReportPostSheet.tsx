@@ -81,7 +81,7 @@ export function ReportPostSheet({
             <>
               <View style={rps.header}>
                 <Text style={rps.title}>Report post</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="Close" testID="report-post-close" onPress={handleClose} hitSlop={8}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close" testID="report-post-close" onPress={handleClose} hitSlop={{ top: 15, bottom: 9, left: 12, right: 12 }}>
                   <X size={20} color={color.ink} />
                 </Pressable>
               </View>

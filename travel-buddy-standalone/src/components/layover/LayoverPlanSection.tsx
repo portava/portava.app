@@ -190,13 +190,13 @@ function LayoverPlanEditor({
           </View>
           {canEdit && (
             <View style={styles.stopActions}>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Move ${s.title} up`} hitSlop={6} disabled={i === 0} onPress={() => handleMove(i, -1)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Move ${s.title} up`} hitSlop={{ top: 14, bottom: 14, left: 22, right: 6 }} disabled={i === 0} onPress={() => handleMove(i, -1)}>
                 <ArrowUp size={16} color={i === 0 ? color.haze : color.mute} />
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Move ${s.title} down`} hitSlop={6} disabled={i === stops.length - 1} onPress={() => handleMove(i, 1)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Move ${s.title} down`} hitSlop={{ top: 14, bottom: 14, left: 6, right: 6 }} disabled={i === stops.length - 1} onPress={() => handleMove(i, 1)}>
                 <ArrowDown size={16} color={i === stops.length - 1 ? color.haze : color.mute} />
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${s.title}`} hitSlop={6} onPress={() => handleDelete(s.id)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${s.title}`} hitSlop={{ top: 14, bottom: 14, left: 6, right: 22 }} onPress={() => handleDelete(s.id)}>
                 <Trash2 size={16} color={color.signalDim} />
               </Pressable>
             </View>
@@ -226,7 +226,7 @@ function LayoverPlanEditor({
         <View style={styles.form}>
           <View style={styles.formHead}>
             <Text style={styles.formTitle}>New stop</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} onPress={() => updateDraft(() => setAdding(false))}><X size={16} color={color.mute} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close" hitSlop={{ top: 17, bottom: 11, left: 16, right: 12 }} onPress={() => updateDraft(() => setAdding(false))}><X size={16} color={color.mute} /></Pressable>
           </View>
           <TextInput
             style={styles.input}

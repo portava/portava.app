@@ -147,7 +147,7 @@ export function LayoverRecsSection({
                 <View style={styles.addedBadge} testID={`layover-rec-added-${idx}`}><Check size={15} color={color.success} /></View>
               ) : rec.available === false ? null /* census L38/L50/L97: the server served this card as unavailable (BLOCKED, STALE, EXPIRED, SUPERSEDED) and refuses its add; never offer it */ : (
                 <Pressable accessibilityRole="button" accessibilityState={{ busy: addingRecId === recId }}
-                  style={styles.addBtn}
+                  style={styles.addBtn} hitSlop={5}
                   disabled={addingRecId === recId}
                   onPress={() => { holdRecommendationSnapshot(recId, rec.snapshotId); onAddToPlan(recId); }}
                   accessibilityLabel={`Add ${rec.title} to plan`}

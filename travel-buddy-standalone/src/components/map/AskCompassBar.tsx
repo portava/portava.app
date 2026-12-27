@@ -217,7 +217,7 @@ export function AskCompassBar({ onAsk,
         {errorMsg && !loading && (
           <View style={s.errorToast}>
             <Text style={s.errorText} numberOfLines={1}>{errorMsg}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={handleClearError} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={handleClearError} hitSlop={{ top: 16, bottom: 15, left: 19, right: 12 }}>
               <X size={13} color={color.onInk} />
             </Pressable>
           </View>

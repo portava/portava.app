@@ -169,7 +169,7 @@ export default function StampCatalogDetail() {
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/admin/stamps')} hitSlop={8} style={styles.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/admin/stamps')} hitSlop={{ top: 14, bottom: 8, left: 11, right: 11 }} style={styles.backBtn}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title} numberOfLines={1}>{entry.display_name}</Text>

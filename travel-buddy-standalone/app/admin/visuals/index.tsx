@@ -803,7 +803,7 @@ function HistoryTab({ onSelect }: { onSelect: (v: AdminVisual) => void }) {
             autoCorrect={false}
           />
           {!!search && (
-            <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => { setSearch(''); setEntityId(''); }} hitSlop={8}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => { setSearch(''); setEntityId(''); }} style={{ padding: 5 }} hitSlop={{ top: 10, bottom: 10, left: 8, right: 12 }}>
               <X size={14} color={color.mute ?? '#6B7280'} />
             </Pressable>
           )}
@@ -1067,7 +1067,7 @@ const sc = StyleSheet.create({
   chipActive: { backgroundColor: color.ink },
   chipText:   { ...t.small, color: color.mute ?? '#6B7280', fontSize: 12 },
   chipTextActive: { color: '#fff' },
-  searchRow:  { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.xs ?? 4 },
+  searchRow:  { flexDirection: 'row', alignItems: 'center', minHeight: 44, gap: space.sm, paddingHorizontal: space.md, paddingVertical: space.xs ?? 4 },
   searchInput:{ flex: 1, ...t.body, lineHeight: undefined, minHeight: 22, color: color.ink, fontSize: 13, padding: 0 },
   totalText:  { ...t.small, color: color.mute ?? '#6B7280', padding: space.md, paddingBottom: 0 },
 

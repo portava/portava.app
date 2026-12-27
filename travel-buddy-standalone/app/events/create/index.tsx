@@ -761,7 +761,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
             {draftSavedAt && <Text style={styles.headerSaved}>Draft saved {draftSavedAt}</Text>}
           </View>
           <Pressable
-            style={styles.headerBtn}
+            style={styles.headerBtn} hitSlop={10}
             onPress={handleSaveDraft}
             disabled={drafting || !title.trim()}
             accessibilityRole="button"

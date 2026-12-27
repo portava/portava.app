@@ -192,7 +192,7 @@ export function MeetHereSheet({
       <View style={[styles.sheet, styles.front, { paddingBottom: Math.max(insets.bottom, space.md) }]}>
         <View style={styles.header}>
           <Text style={styles.title}>Can’t meet here</Text>
-          <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
+          <Pressable onPress={onClose} hitSlop={{ top: 12, bottom: 14, left: 14, right: 12 }} accessibilityRole="button" accessibilityLabel="Close">
             <XIcon size={18} color={mapChrome.textOnDarkMute} />
           </Pressable>
         </View>
@@ -300,7 +300,7 @@ export function MeetHereSheet({
             <Text style={styles.place} numberOfLines={1}>{proposal.title}</Text>
           </View>
         </View>
-        <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Close">
+        <Pressable onPress={onClose} hitSlop={{ top: 12, bottom: 14, left: 14, right: 12 }} accessibilityRole="button" accessibilityLabel="Close">
           <XIcon size={18} color={mapChrome.textOnDarkMute} />
         </Pressable>
       </View>

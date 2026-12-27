@@ -1040,7 +1040,7 @@ export function GroupChatScreen({ type, id, title, memberLabel, banner }: Props)
                   ((input.trim() || mediaPicker.media) && !sending) ? styles.sendBtnActive : styles.sendBtnDisabled,
                 ]}
                 onPress={handleSend}
-                accessibilityRole="button" accessibilityLabel="Send message"
+                accessibilityRole="button" accessibilityLabel="Send message" hitSlop={2}
                 accessibilityState={{ busy: sending }}
                 disabled={(!input.trim() && !mediaPicker.media) || sending}
               >

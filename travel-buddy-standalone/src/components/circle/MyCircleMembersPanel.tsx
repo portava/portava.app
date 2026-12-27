@@ -169,7 +169,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
             user={m}
             action={
               <Pressable
-                style={s.removeBtn}
+                style={s.removeBtn} hitSlop={6}
                 onPress={() => confirmRemove(m)}
                 disabled={removingId !== null}
                 accessibilityRole="button"

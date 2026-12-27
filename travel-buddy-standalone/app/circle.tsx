@@ -389,7 +389,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
                   <Pressable accessibilityRole="switch" accessibilityLabel="Enable age restriction" accessibilityState={{ checked: ageEnabled }}
                     style={[styles.toggle, ageEnabled && styles.toggleOn]}
                     onPress={() => setAgeEnabled((v) => !v)}
-                    hitSlop={8}
+                    hitSlop={{ top: 10, bottom: 8, left: 8, right: 8 }}
                   >
                     <View style={[styles.toggleThumb, ageEnabled && styles.toggleThumbOn]} />
                   </Pressable>

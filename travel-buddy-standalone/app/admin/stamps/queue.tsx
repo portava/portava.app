@@ -124,7 +124,7 @@ export default function StampQueueScreen() {
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/admin/stamps')} hitSlop={8} style={styles.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/admin/stamps')} hitSlop={{ top: 14, bottom: 8, left: 11, right: 11 }} style={styles.backBtn}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title}>Catalog Queue</Text>
@@ -205,7 +205,7 @@ function statusBg(s: string) {
 const styles = StyleSheet.create({
   root:          { flex: 1, backgroundColor: color.paper },
   header:        { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn:       { marginRight: space.sm },
+  backBtn:       { marginRight: space.md },
   title:         { ...t.heading, color: color.ink, flex: 1 },
   count:         { ...t.small, color: color.mute },
   searchRow:     { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.xs, borderBottomWidth: 1, borderBottomColor: color.haze, gap: space.xs },

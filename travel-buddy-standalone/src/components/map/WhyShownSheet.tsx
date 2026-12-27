@@ -78,7 +78,7 @@ export function WhyShownSheet({ visible, object, onClose, now }: WhyShownSheetPr
           </View>
           <Pressable
             onPress={onClose}
-            hitSlop={8}
+            hitSlop={{ top: 12, bottom: 6, left: 9, right: 9 }}
             style={s.closeBtn}
             accessibilityLabel="Close"
             accessibilityRole="button"

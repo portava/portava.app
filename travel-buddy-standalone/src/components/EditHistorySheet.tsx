@@ -87,7 +87,7 @@ export function EditHistorySheet({ visible, postId, onClose }: Props) {
       <View style={[s.sheet, { paddingBottom: insets.bottom + space.md }]}>
         <View style={s.header}>
           <Text style={s.title}>Edit History</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>

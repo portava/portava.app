@@ -129,7 +129,7 @@ export default function StampStudioIndex() {
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/profile/edit/connected')} hitSlop={8} style={styles.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/profile/edit/connected')} hitSlop={{ top: 14, bottom: 8, left: 11, right: 11 }} style={styles.backBtn}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title}>Stamp Studio</Text>
@@ -303,7 +303,7 @@ function statusBg(status: string) {
 const styles = StyleSheet.create({
   root:         { flex: 1, backgroundColor: color.paper },
   header:       { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn:      { marginRight: space.sm },
+  backBtn:      { marginRight: space.md },
   title:        { ...t.heading, color: color.ink },
   center:       { flex: 1, justifyContent: 'center', alignItems: 'center' },
   content:      { padding: space.md, gap: space.sm },

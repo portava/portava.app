@@ -701,7 +701,7 @@ export default function PlaceImagesAdminScreen() {
     <View style={[sc.root, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={sc.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/profile/edit/connected')} hitSlop={8} style={sc.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/profile/edit/connected')} hitSlop={{ top: 14, bottom: 8, left: 11, right: 11 }} style={sc.backBtn}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={sc.headerTitle}>Place Images</Text>
@@ -803,7 +803,7 @@ const sc = StyleSheet.create({
     paddingHorizontal: space.md, paddingVertical: space.sm,
     borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.haze,
   },
-  backBtn:     { marginRight: space.sm },
+  backBtn:     { marginRight: space.md },
   headerTitle: { ...t.heading, color: color.ink },
 
   tabBar: {

@@ -537,7 +537,7 @@ function ActiveRoute() {
                       <Pressable accessibilityRole="button" style={styles.arrivedBtn} onPress={() => setStopStatus(stop.id, 'arrived')}>
                         <Text style={styles.arrivedBtnText}>Arrived</Text>
                       </Pressable>
-                      <Pressable accessibilityRole="button" style={styles.skipBtn} onPress={() => setStopStatus(stop.id, 'skipped')} hitSlop={8} accessibilityLabel="Skip stop">
+                      <Pressable accessibilityRole="button" style={styles.skipBtn} onPress={() => setStopStatus(stop.id, 'skipped')} hitSlop={{ top: 12, bottom: 12, left: 8, right: 15 }} accessibilityLabel="Skip stop">
                         <SkipForward size={13} color={color.mute} />
                       </Pressable>
                     </View>

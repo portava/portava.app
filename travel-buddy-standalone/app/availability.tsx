@@ -8,7 +8,7 @@ import { useAvailabilityStore } from '../src/context/AvailabilityStore';
 import { resolveStatus, STATUS_LABEL } from '../src/lib/availability';
 import type { Weekday, TimeBlock } from '../src/types/models';
 import type { QuickStatus } from '../src/services/availability';
-import { color, space, radius, type as t, shadow, layout, avatar, icon } from '../src/theme/tokens';
+import { color, space, radius, type as t, shadow, avatar, icon } from '../src/theme/tokens';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
 
@@ -104,7 +104,7 @@ export default function AvailabilityScreen() {
             <Text style={s.statusLabel}>Current status</Text>
             <Text style={s.statusValue}>{STATUS_LABEL[status]}</Text>
           </View>
-          <Pressable style={[s.toggle, availability.openToMeet && s.toggleOn]} accessibilityRole="switch" accessibilityLabel="Open to meet" accessibilityState={{ checked: availability.openToMeet }} onPress={() => setOpenToMeet(!availability.openToMeet)}>
+          <Pressable style={[s.toggle, availability.openToMeet && s.toggleOn]} accessibilityRole="switch" accessibilityLabel="Open to meet" hitSlop={{ top: 8, bottom: 8 }} accessibilityState={{ checked: availability.openToMeet }} onPress={() => setOpenToMeet(!availability.openToMeet)}>
             <View style={[s.knob, availability.openToMeet && s.knobOn]} />
           </Pressable>
         </View>
@@ -209,7 +209,7 @@ export default function AvailabilityScreen() {
                     <Text style={s.tripCity}>{w.citySlug}</Text>
                     <Text style={s.tripMeta}>{(w.startDate ?? '').slice(0, 10)} – {(w.endDate ?? '').slice(0, 10)} · {w.blocks.join(', ') || 'flexible'}</Text>
                   </View>
-                  <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${w.citySlug}`} hitSlop={layout.hitSlop} onPress={() => removeTripWindow(w.id)}><Trash2 size={17} color={color.mute} /></Pressable>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${w.citySlug}`} hitSlop={{ top: 14, bottom: 14, left: 15, right: 12 }} onPress={() => removeTripWindow(w.id)}><Trash2 size={17} color={color.mute} /></Pressable>
                 </View>
               ))}
             </View>

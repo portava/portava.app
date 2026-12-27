@@ -130,7 +130,7 @@ function FlagHistorySheet({
               <Text style={sh.subtitle} numberOfLines={1}>{flagName}</Text>
             )}
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close flag history" onPress={onClose} hitSlop={10} style={sh.closeBtn}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close flag history" onPress={onClose} hitSlop={12} style={sh.closeBtn}>
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
@@ -418,7 +418,7 @@ function FlagList({ initialOwner }: { initialOwner: MessagingOwnerRequest }) {
           accessibilityLabel="Search feature flags"
         />
         {query.length > 0 && (
-          <Pressable accessibilityRole="button" onPress={() => setQuery('')} hitSlop={8} accessibilityLabel="Clear search">
+          <Pressable accessibilityRole="button" onPress={() => setQuery('')} style={{ padding: 4 }} hitSlop={{ top: 10, bottom: 10, left: 4, right: 16 }} accessibilityLabel="Clear search">
             <X size={16} color={color.faint} />
           </Pressable>
         )}

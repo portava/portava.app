@@ -12,7 +12,7 @@ import {
 } from 'lucide-react-native';
 import type { PulseFeedItem } from '../types/models.ts';
 import { TranslatedContent } from './TranslatedContent.tsx';
-import { color, space, radius, type as t, shadow, layout, avatar, icon } from '../theme/tokens.ts';
+import { color, space, radius, type as t, shadow, avatar, icon } from '../theme/tokens.ts';
 import { usePlanPicker } from './PlanPickerController.tsx';
 import { RichText } from './RichText.tsx';
 import { CompassFeedbackMenu } from './compass/CompassFeedbackMenu.tsx';
@@ -185,7 +185,7 @@ function AuthorRow({
         ) : null}
         <Text style={[s.meta, light ? { color: color.onInkMute } : undefined]}>{item.timeAgo}{item.neighborhood ? ` · ${item.neighborhood}` : item.city ? ` · ${item.city}` : ''}</Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Post options" hitSlop={layout.hitSlop} onPress={openOverflow} testID="overflow-menu-btn">
+      <Pressable accessibilityRole="button" accessibilityLabel="Post options" style={{ paddingLeft: 2 }} hitSlop={{ top: 13, bottom: 13, left: 8, right: 16 }} onPress={openOverflow} testID="overflow-menu-btn">
         <MoreHorizontal size={18} color={light ? color.onInkMute : color.faint} />
       </Pressable>
 

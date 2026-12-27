@@ -144,7 +144,7 @@ export default function VerificationScreen() {
           style={v.refreshBtn}
           onPress={() => loadStatus()}
           disabled={refreshing || loading}
-          hitSlop={8}
+          hitSlop={{ top: 13, bottom: 13, left: 8, right: 8 }}
           accessibilityLabel="Refresh verification status"
         >
           {refreshing ? (

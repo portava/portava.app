@@ -2207,7 +2207,7 @@ function ThreadContent({ params, userId, sessionRevision }: {
           <Pressable
             style={[styles.sendBtn, (hasInput && !sendBusy && !isWaitingForReply) ? styles.sendBtnActive : styles.sendBtnDisabled]}
             onPress={handleSend}
-            accessibilityRole="button" accessibilityLabel="Send message"
+            accessibilityRole="button" accessibilityLabel="Send message" hitSlop={2}
             accessibilityState={{ busy: sendBusy }}
             disabled={!hasInput || sendBusy || isWaitingForReply}
           >

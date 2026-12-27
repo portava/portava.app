@@ -293,7 +293,7 @@ export function MapSearchSheet({
         {loading ? <ActivityIndicator size="small" color={mapChrome.textOnDarkMute} /> : null}
         <Pressable
           onPress={onClose}
-          hitSlop={12}
+          hitSlop={{ top: 13, bottom: 13, left: 8, right: 18 }}
           accessibilityRole="button"
           accessibilityLabel="Close search"
         >

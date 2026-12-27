@@ -83,7 +83,7 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
         <View style={s.headerRow}>
           <Heart size={18} color={color.signal} fill={color.signal} />
           <Text style={s.title}>Close Friends</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12}>
             <X size={20} color={color.mute} />
           </Pressable>
         </View>
@@ -132,7 +132,7 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
                 <Pressable
                   accessibilityRole="button" accessibilityLabel={`Remove ${item.name ?? item.handle ?? 'Traveler'}`}
                   onPress={() => handleRemove(item.userId, item.name ?? item.handle ?? 'Traveler')}
-                  hitSlop={8}
+                  hitSlop={{ top: 10, bottom: 10, left: 20 }}
                   style={s.removeBtn}
                 >
                   <X size={16} color={color.mute} />

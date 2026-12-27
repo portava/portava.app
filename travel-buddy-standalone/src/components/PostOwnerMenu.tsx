@@ -206,7 +206,7 @@ export function PostOwnerMenu({
         <View style={[s.sheet, { paddingBottom: insets.bottom + space.md }]}>
           <View style={s.header}>
             <Text style={s.title}>Post Options</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={12}>
               <X size={20} color={color.ink} />
             </Pressable>
           </View>

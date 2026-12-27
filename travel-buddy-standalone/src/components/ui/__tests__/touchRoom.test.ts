@@ -163,23 +163,12 @@ const NO_ROOM: Record<string, string> = {
   'src/components/ui/MediaAttachmentTray.tsx Remove attachment': '36x36: three buttons on a picture of 80 points that cuts off what stands out',
   "src/components/ui/MediaAttachmentTray.tsx item.isCover ? 'Cover photo' : 'Set as cover'": '36x36: three buttons on a picture of 80 points that cuts off what stands out',
   'src/features/media/components/MediaMapCanvas.tsx gemPinName(g)': '26x26: a pin on the map, with other pins around it',
+  'app/(rent-a-buddy)/buddy-dashboard/offer.tsx `Remove ${i}`': '44x36: in a chip of a row that wraps, 8 from the next line',
+  'app/messages/[id].tsx End-to-end encrypted. Tap to verify safety number.': '29x29: beside the name in the title of the chat, which is a button too; it is switched off',
+  'src/components/PulseLiveCarousel.tsx `Go to event ${i + 1}`': '21x21: dots of 5 points, 5 apart; a swipe over the card does the same',
+  'src/components/TrustScoreCard.tsx About the trust score': '32x32: in a line of 12 points, 4 above the score; no page shows this card',
+  'src/components/layover/LayoverPlanSection.tsx `Move ${s.title} down`': '28x44: between two other buttons, 12 from each',
 };
-
-/** Small targets that nobody has judged yet, per screen or folder. A new one makes the number wrong; so does a repair, which lowers it. */
-const NOT_JUDGED: Record<string, number> = {
-  'app/(rent-a-buddy)': 70, 'app/admin': 12, 'src/components/rentabuddy': 1,
-  'app/(tabs)/ai.tsx': 1, 'app/availability.tsx': 2, 'app/circle-presence.tsx': 1, 'app/circle.tsx': 1, 'app/events/create/index.tsx': 1, 'app/map/index.tsx': 1, 'app/memory/[id].tsx': 1, 'app/messages/[id].tsx': 2,
-  'app/profile/verification.tsx': 1, 'app/route/[id].tsx': 1, 'app/saved-people.tsx': 1,
-  'src/components/CloseFriendsSheet.tsx': 2, 'src/components/DiscoveryWall.tsx': 1, 'src/components/EditHistorySheet.tsx': 1, 'src/components/GroupChatScreen.tsx': 1,'src/components/PostOwnerMenu.tsx': 1, 'src/components/PulseFeedCard.tsx': 1,
-  'src/components/PulseLiveCarousel.tsx': 1, 'src/components/ReportPostSheet.tsx': 1, 'src/components/RouteMinimapView.tsx': 1, 'src/components/SavedPlacesMapView.tsx': 1, 'src/components/StoryViewer.tsx': 1,
-  'src/components/TripInviteLinksSheet.tsx': 1, 'src/components/TripPage.tsx': 2, 'src/components/TrustScoreCard.tsx': 1, 'src/components/circle/MeetingPointCard.tsx': 4, 'src/components/circle/MyCircleMembersPanel.tsx': 1,
-  'src/components/domainCards.tsx': 1, 'src/components/events/EventCommunitySection.tsx': 1, 'src/components/interaction/ProfileActionBar.tsx': 1, 'src/components/layover/LayoverPlanSection.tsx': 4,
-  'src/components/layover/LayoverRecsSection.tsx': 1, 'src/components/map/AskCompassBar.tsx': 1, 'src/components/map/MapContributionSheet.tsx': 1, 'src/components/map/MapEntityPreviewCard.tsx': 1,
-  'src/components/map/MapSearchSheet.tsx': 1, 'src/components/map/MeetHereSheet.tsx': 2, 'src/components/map/WhyShownSheet.tsx': 1,
-};
-const fileOf = (s: Small) => s.key.slice(0, s.key.indexOf('.tsx') + 4);
-const FOLDERS = Object.keys(NOT_JUDGED).filter(name => !name.endsWith('.tsx'));
-const areaOf = (s: Small) => FOLDERS.find(folder => fileOf(s).startsWith(`${folder}/`)) ?? fileOf(s);
 
 const sizes = (body: string, before = '', styles = '') => smallTargets(new Map([['app/page.tsx',
   `import { X, Plus } from 'lucide-react-native';\n${before}\nexport function Page() { ${styles.includes('useTelegraphTheme') ? styles : ''} return ${body}; }\nconst s = StyleSheet.create({ box: { width: 30, height: 30 }, pad: { padding: 4 }, tall: { minHeight: 44, paddingHorizontal: space.md } });\nconst makeStyles = (p) => StyleSheet.create({ dismiss: { padding: 2 } });`]])).map(t => [t.w, t.h]);
@@ -202,10 +191,8 @@ test('one that reaches 44 points, has words in it or grows with its row is not r
 });
 
 test('no icon button of the app is smaller than 44 points without a reason', () => {
-  const open = smallTargets(appSources()).filter(s => !(s.key in NO_ROOM)), count: Record<string, number> = {};
-  for (const s of open) count[areaOf(s)] = (count[areaOf(s)] ?? 0) + 1;
-  const wrong = [...new Set([...Object.keys(count), ...Object.keys(NOT_JUDGED)])].filter(area => (count[area] ?? 0) !== (NOT_JUDGED[area] ?? 0));
-  assert.deepEqual(wrong.map(area => ({ area, expected: NOT_JUDGED[area] ?? 0, found: open.filter(s => areaOf(s) === area).map(s => `${s.what} (${s.key.slice(fileOf(s).length + 1)})`) })), [],
+  const open = smallTargets(appSources()).filter(s => !(s.key in NO_ROOM));
+  assert.deepEqual(open.map(s => `${s.what} (${s.key.slice(s.key.indexOf('.tsx') + 5)})`), [],
     'Make up the rest with hitSlop, as far as the next control lets you. If it does not, say what is in the way in NO_ROOM.');
 });
 

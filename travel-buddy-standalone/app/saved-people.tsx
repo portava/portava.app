@@ -97,7 +97,7 @@ export default function SavedPeopleScreen() {
                   </View>
                 </Pressable>
                 <Pressable
-                  style={s.unsaveBtn}
+                  style={s.unsaveBtn} hitSlop={5}
                   onPress={() => { void unsave(item); }}
                   disabled={removing !== null}
                   accessibilityRole="button"

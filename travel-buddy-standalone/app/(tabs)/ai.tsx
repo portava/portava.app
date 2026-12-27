@@ -535,7 +535,7 @@ function CompassConversation({ handoff }: { handoff: CompassHandoff | null }) {
       ) : null}
       <View style={styles.inputBar}>
         <Pressable
-          style={styles.layoverBtn}
+          style={styles.layoverBtn} hitSlop={4}
           onPress={() => setLayoverOpen(true)}
           accessibilityLabel="Layover mode"
           accessibilityRole="button"

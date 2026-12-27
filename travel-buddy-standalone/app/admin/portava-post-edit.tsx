@@ -236,7 +236,7 @@ export default function PortavaPostEditScreen() {
             <View style={s.scheduleRow}>
               <Text style={s.label}>Keep schedule</Text>
               <Pressable accessibilityRole="switch" accessibilityLabel="Schedule for later" accessibilityState={{ checked: scheduleEnabled }}
-                style={[s.toggle, scheduleEnabled && s.toggleOn]}
+                style={[s.toggle, scheduleEnabled && s.toggleOn]} hitSlop={{ top: 12, bottom: 4 }}
                 onPress={() => setSchedule((v) => !v)}
               >
                 <View style={[s.toggleThumb, scheduleEnabled && s.toggleThumbOn]} />

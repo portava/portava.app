@@ -625,7 +625,7 @@ export function SavedIdeasSection({ items }: { items: SavedDiscoveryItem[] }) {
                 <Plus size={13} color={color.signal} /><Text style={sv.addText}>Add to Plan</Text>
               </Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${it.name} from saved`}
-                hitSlop={layout.hitSlop}
+                hitSlop={{ top: 14, bottom: 14, left: 12, right: 15 }}
                 onPress={() => {
                   setRemoved((prev) => new Set([...prev, it.id]));
                   removeSaved(it.id).catch(() => {

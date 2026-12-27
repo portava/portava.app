@@ -265,7 +265,7 @@ function OfficialPostEditor({ ownerId }: { ownerId: string }) {
         <View style={s.scheduleRow}>
           <Text style={s.label}>Schedule for later</Text>
           <Pressable accessibilityRole="switch" accessibilityLabel="Schedule for later" accessibilityState={{ checked: scheduleEnabled }}
-            style={[s.toggle, scheduleEnabled && s.toggleOn]}
+            style={[s.toggle, scheduleEnabled && s.toggleOn]} hitSlop={{ top: 12, bottom: 4 }}
             onPress={() => setSchedule((v) => !v)}
           >
             <View style={[s.toggleThumb, scheduleEnabled && s.toggleThumbOn]} />

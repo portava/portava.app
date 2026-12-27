@@ -143,7 +143,7 @@ export default function StampDuplicatesScreen() {
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/admin/stamps')} hitSlop={8} style={styles.backBtn}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/admin/stamps')} hitSlop={{ top: 14, bottom: 8, left: 11, right: 11 }} style={styles.backBtn}>
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.title}>Duplicate Entries</Text>
@@ -177,7 +177,7 @@ export default function StampDuplicatesScreen() {
 const styles = StyleSheet.create({
   root:        { flex: 1, backgroundColor: color.paper },
   header:      { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: color.haze },
-  backBtn:     { marginRight: space.sm },
+  backBtn:     { marginRight: space.md },
   title:       { ...t.heading, color: color.ink, flex: 1 },
   count:       { ...t.small, color: color.mute },
   center:      { flex: 1, justifyContent: 'center', alignItems: 'center' },

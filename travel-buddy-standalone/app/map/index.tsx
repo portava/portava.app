@@ -2897,7 +2897,7 @@ function FullScreenMapScreenInner() {
               <Pressable accessibilityRole="button" accessibilityLabel="Clear"
                 style={s.filterClearBtn}
                 onPress={handleCompassClear}
-                hitSlop={8}
+                hitSlop={{ top: 14, bottom: 12, left: 13, right: 13 }}
               >
                 <XIcon size={12} color="#fff" />
               </Pressable>

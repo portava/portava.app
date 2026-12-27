@@ -168,7 +168,7 @@ export function MeetingPointCard({
             <Pressable
               style={s.actionBtn}
               onPress={openDirections}
-              hitSlop={8}
+              hitSlop={{ top: 10, bottom: 10, left: 18, right: 2 }}
               accessibilityRole="button"
               accessibilityLabel={`Directions to ${destination}`}
             >
@@ -179,7 +179,7 @@ export function MeetingPointCard({
             <Pressable
               style={s.actionBtn}
               onPress={openEdit}
-              hitSlop={8}
+              hitSlop={{ top: 10, bottom: 10, left: 2, right: 18 }}
               accessibilityRole="button"
               accessibilityLabel={sheetTitle}
             >
@@ -200,7 +200,7 @@ export function MeetingPointCard({
           <View style={m.header}>
             <Pressable
               onPress={() => setEditOpen(false)}
-              hitSlop={8}
+              hitSlop={11}
               accessibilityRole="button"
               accessibilityLabel="Close meeting point editor"
             >
@@ -211,7 +211,7 @@ export function MeetingPointCard({
               ref={saveButton}
               onPress={handleSave}
               disabled={saving || !editOpen} // until the sheet is gone: a second press would save again
-              hitSlop={8}
+              hitSlop={11}
               accessibilityRole="button"
               accessibilityLabel="Save meeting point"
               aria-busy={saving} // accessibilityState does not reach a browser

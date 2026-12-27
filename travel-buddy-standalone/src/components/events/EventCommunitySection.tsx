@@ -208,7 +208,7 @@ export function EventCommunitySection({ event }: Props) {
               accessibilityLabel={tab === 'posts' ? 'New post' : 'New comment'}
             />
             <Pressable
-              style={[s.send, (!draft.trim() || sending) && { opacity: 0.5 }]}
+              style={[s.send, (!draft.trim() || sending) && { opacity: 0.5 }]} hitSlop={4}
               onPress={send}
               disabled={!draft.trim() || sending}
               accessibilityRole="button"

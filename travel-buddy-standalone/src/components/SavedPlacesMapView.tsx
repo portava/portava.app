@@ -119,7 +119,7 @@ function CalloutCard({ place, onPlanRoute, onDismiss }: CalloutCardProps) {
             <Text style={card.address} numberOfLines={1}>{place.address}</Text>
           ) : null}
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onDismiss} hitSlop={8}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onDismiss} hitSlop={{ top: 14, bottom: 14, left: 16, right: 12 }}>
           <X size={16} color={color.mute} />
         </Pressable>
       </View>

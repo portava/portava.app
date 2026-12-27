@@ -196,7 +196,7 @@ function TrailDetailContent({
               <Text style={[ds.ghostText, following && ds.ghostTextOn]}>{following ? 'Following' : 'Follow'}</Text>
             </Pressable>
           )}
-          <Pressable style={ds.ghost} onPress={() => setReporting((v) => !v)} accessibilityRole="button" accessibilityLabel="Report a problem with this Trail" testID="trail-report-open">
+          <Pressable style={ds.ghost} hitSlop={{ left: 3, right: 3 }} onPress={() => setReporting((v) => !v)} accessibilityRole="button" accessibilityLabel="Report a problem with this Trail" testID="trail-report-open">
             <Flag size={14} color={color.ink} />
           </Pressable>
         </View>}

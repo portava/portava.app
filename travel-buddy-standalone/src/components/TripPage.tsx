@@ -593,7 +593,7 @@ export function TripPlans({ plans, tripId }: { plans: TripPlan[]; tripId?: strin
                 {plan.hasGroup ? (
                   <Pressable accessibilityRole="button" accessibilityLabel="Open chat"
                     style={pl.msgBtn}
-                    hitSlop={layout.hitSlop}
+                    hitSlop={{ top: 6, bottom: 8, left: 7, right: 7 }}
                     onPress={async () => {
                       if (!tripId) { router.push('/(tabs)/messages' as any); return; }
                       const res = await openTripChat(tripId);
@@ -681,7 +681,7 @@ export function TripCircle({ cityCount, inCity, suggested, currentUserId, tripId
               <Avatar uri={u.avatarUrl} name={u.name} size={40} />
             </Pressable>
           ))}
-          <Pressable accessibilityRole="button" accessibilityLabel="View all" style={cr.suggestMore} onPress={goToCircle}><ChevronRight size={18} color={color.mute} /></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="View all" style={cr.suggestMore} hitSlop={2} onPress={goToCircle}><ChevronRight size={18} color={color.mute} /></Pressable>
         </ScrollView>
       </View>
     </View>
@@ -1181,7 +1181,7 @@ const cr = StyleSheet.create({
   inviteText: { ...t.small, fontWeight: '700', color: color.signal },
   divider: { height: 1, backgroundColor: color.haze },
   suggestLabel: { ...t.small, color: color.mute, fontWeight: '600' },
-  suggestRow: { gap: space.sm, alignItems: 'center' },
+  suggestRow: { gap: space.sm, alignItems: 'center', paddingVertical: 2, paddingRight: 2 },
   suggestMore: { width: avatar.s40, height: avatar.s40, borderRadius: avatar.s40 / 2, borderWidth: 1, borderColor: color.haze, alignItems: 'center', justifyContent: 'center' },
 });
 
