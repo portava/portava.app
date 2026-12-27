@@ -108,8 +108,9 @@ function DeletedScreen() {
   );
 }
 
+/** No status. The server refused the sign-in, and only a new one helps; or it could not be asked, and asking again may. */
 function StatusErrorScreen() {
-  const { signOut, refreshAccountStatus } = useSession();
+  const { signOut, refreshAccountStatus, signInRefused } = useSession();
   const [retrying, setRetrying] = useState(false);
 
   async function handleRetry() {
@@ -124,22 +125,28 @@ function StatusErrorScreen() {
         <Text style={styles.icon}>⚠️</Text>
         <Text style={styles.heading}>Couldn't verify your account</Text>
         <Text style={styles.body}>
-          We were unable to confirm your account status. Please check your
-          connection and try again.
+          {signInRefused
+            ? 'Your sign-in is no longer valid. Please sign in again.'
+            : 'We were unable to confirm your account status. Please check your connection and try again.'}
         </Text>
+        {signInRefused ? (
+          <TouchableOpacity accessibilityRole="button" style={styles.primaryBtn} onPress={() => signOut()} activeOpacity={0.8}>
+            <Text style={styles.primaryBtnLabel}>Sign in again</Text>
+          </TouchableOpacity>
+        ) : null}
         <TouchableOpacity
           accessibilityLabel="Try again"
           accessibilityState={{ busy: Boolean(retrying) }}
           accessibilityRole="button"
-          style={[styles.primaryBtn, retrying && styles.btnDisabled]}
+          style={[signInRefused ? styles.secondaryBtn : styles.primaryBtn, retrying && styles.btnDisabled]}
           onPress={handleRetry}
           disabled={retrying}
           activeOpacity={0.8}
         >
           {retrying ? (
-            <ActivityIndicator color={color.onInk} />
+            <ActivityIndicator color={signInRefused ? color.ink : color.onInk} />
           ) : (
-            <Text style={styles.primaryBtnLabel}>Try again</Text>
+            <Text style={signInRefused ? styles.secondaryBtnLabel : styles.primaryBtnLabel}>Try again</Text>
           )}
         </TouchableOpacity><TouchableOpacity accessibilityRole="button" style={styles.secondaryBtn} onPress={() => signOut()} activeOpacity={0.7}><Text style={styles.secondaryBtnLabel}>Sign out</Text></TouchableOpacity>
       </ScrollView>
@@ -154,7 +161,7 @@ function StatusErrorScreen() {
  *  - Unauthenticated users pass straight through (auth stack renders normally).
  *  - Authenticated users wait behind a loading screen until the status is known
  *    so we never show the home screen before knowing the account is 'active'.
- *  - null (fetch failed) → show blocking retry screen — fail-closed: we cannot
+ *  - null (no status) → show a blocking screen, to try again or, after a refused sign-in, to sign in again — fail-closed: we cannot
  *    confirm the account is active so we do not let the user through.
  *  - 'deactivated'       → show reactivation interstitial.
  *  - 'pending_deletion'  → show cancellation interstitial. Without a deadline once the deletion was claimed: recovery is closed then.

@@ -218,6 +218,48 @@ describe('AccountStatusGate — false auth wall (3658)', () => {
     expect(mockGetAccountStatus).toHaveBeenCalledTimes(2);
   });
 
+  it('a refused sign-in says to sign in again, and does not speak of the connection', async () => {
+    mockGetAccountStatus.mockResolvedValue({ ok: false, data: null, errorKind: 'unauthenticated', message: 'Invalid or expired token' });
+    await renderGate();
+    const again = await screen.findByRole('button', { name: 'Sign in again' });
+    expect(screen.getByText('Your sign-in is no longer valid. Please sign in again.')).toBeTruthy();
+    expect(screen.queryByText(/connection/)).toBeNull();
+    await fireEvent.press(again);
+    expect(signOut).toHaveBeenCalledTimes(1);
+    expect(mockGetAccountStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('a lost connection says to try again, and does not send anybody to the sign-in', async () => {
+    mockGetAccountStatus.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'db_error', message: 'API 500' })
+      .mockResolvedValueOnce({ ok: false, data: null, errorKind: 'network_unreachable' })
+      .mockResolvedValue({ ok: true, data: { accountStatus: 'active', deletionScheduledAt: null } });
+    await renderGate();
+    for (let read = 1; read <= 2; read++) {
+      await waitFor(() => expect(mockGetAccountStatus).toHaveBeenCalledTimes(read));
+      expect(await screen.findByText(/check your connection and try again/)).toBeTruthy();
+      expect(screen.queryByText('Sign in again')).toBeNull();
+      await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    }
+    expect(await screen.findByText(APP)).toBeTruthy();
+    expect(signOut).not.toHaveBeenCalled();
+  });
+
+  it('a refusal stays one while the connection is gone, and ends with the next answer of the server', async () => {
+    mockGetAccountStatus.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'unauthenticated' })
+      .mockResolvedValueOnce({ ok: false, data: null, errorKind: 'network_unreachable' })
+      .mockResolvedValueOnce({ ok: false, data: null, errorKind: 'db_error', message: 'API 500' })
+      .mockResolvedValue({ ok: true, data: { accountStatus: 'active', deletionScheduledAt: null } });
+    await renderGate();
+    await fireEvent.press(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(mockGetAccountStatus).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('Sign in again')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/check your connection and try again/)).toBeTruthy();
+    expect(screen.queryByText('Sign in again')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(APP)).toBeTruthy();
+  });
+
   it('drops a restriction on viewer replacement before the new offline check', async () => {
     mockGetAccountStatus.mockResolvedValueOnce({
       ok: true, data: { accountStatus: 'deactivated', deletionScheduledAt: null, reactivateUntil: '2099-01-01T00:00:00Z' },
