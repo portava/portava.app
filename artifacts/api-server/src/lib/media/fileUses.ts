@@ -13,9 +13,9 @@
  * ── A USE TOO MANY KEEPS A FILE, ONE TOO FEW DESTROYS IT ─────────────────────
  * So a row counts whoever made it: the crew of a trip that was handed over keeps the cover
  * its first organiser uploaded. A row counts whatever its audience and state. The only rows
- * that do not count are deleted ones that nobody can bring back: a message, a post and a
- * postcard (one way to delete a post sets only its `status`), and a contribution taken out of
- * a shared moment. A post that a moderator removed is not one of them: see inRemovedPosts.
+ * that do not count are deleted ones that nobody can bring back: a message, a highlight, a post
+ * and a postcard (one way to delete a post sets only its `status`), and a contribution taken out
+ * of a shared moment. What a moderator removed is not one of them: see inRemovedPosts.
  *
  * Left out on purpose: `intel_evidence.reference`, which is sealed and cannot be compared
  * (the app uploads anew for each report from the map), the media record of the file
@@ -38,8 +38,8 @@ type Place = { table: string; column: string; how: "address" | "path" | "list" |
 
 /** Each read is written out, so that the checks which compare the source with the schema can see it. */
 export const FILE_PLACES: readonly Place[] = [
-  { table: "highlights", column: "media_url", how: "address", rows: (sc) => sc.from("highlights").select("media_url") },
-  { table: "highlights", column: "media_thumbnail_url", how: "address", rows: (sc) => sc.from("highlights").select("media_thumbnail_url") },
+  { table: "highlights", column: "media_url", how: "address", rows: (sc) => sc.from("highlights").select("media_url").is("deleted_at", null) },
+  { table: "highlights", column: "media_thumbnail_url", how: "address", rows: (sc) => sc.from("highlights").select("media_thumbnail_url").is("deleted_at", null) },
   { table: "memory_items", column: "media_url", how: "address", rows: (sc) => sc.from("memory_items").select("media_url") },
   { table: "passport_memories", column: "photo_url", how: "address", rows: (sc) => sc.from("passport_memories").select("photo_url") },
   { table: "passport_postcards", column: "media_url", how: "address", rows: (sc) => sc.from("passport_postcards").select("media_url").is("deleted_at", null).neq("status", "deleted") },
@@ -146,20 +146,22 @@ const REMOVAL_COMMAND = "REMOVE_REPORTED_CONTENT_V1";
  * back (services/appeals/resolveAppeal.ts), and its photo has to be there then. The removal
  * writes the same words into the post as its author's own "Delete", so the record of the
  * removal is asked: it carries the moment that the post was deleted at. With another moment
- * its author deleted it later themselves, and nobody brings it back.
+ * its author deleted it later themselves, and nobody brings it back. So it is with highlights.
  */
 async function inRemovedPosts(sc: any, files: readonly AskedFile[]): Promise<string[]> {
   const authors = new Set(files.flatMap(({ path }) => (path === null ? [] : ownerFromPath(path) ?? [])));
   const moments = new Set<string>();
   for (const names of portionsOf([...authors])) {
     const records = await everyRow(() => sc.from("moderation_actions").select("id, created_at, metadata").in("target_user_id", names)
-      .eq("action_type", "content_removed").eq("metadata->>command", REMOVAL_COMMAND).eq("metadata->>target_type", "post"));
+      .eq("action_type", "content_removed").eq("metadata->>command", REMOVAL_COMMAND).in("metadata->>target_type", ["post", "highlight"]));
     for (const { created_at, metadata } of records) moments.add(`${metadata.target_id} ${Date.parse(created_at)}`);
   }
   const held = new Set<string>();
   for (const ids of portionsOf([...new Set([...moments].map((moment) => moment.split(" ")[0]!))])) {
-    const posts = (await everyRow(() => sc.from("posts").select("id, deleted_at, media_urls, media_thumbnail_url").in("id", ids)))
-      .filter((post) => moments.has(`${post.id} ${Date.parse(post.deleted_at)}`));
+    const removed = (row: any) => moments.has(`${row.id} ${Date.parse(row.deleted_at)}`);
+    const highlights = await everyRow(() => sc.from("highlights").select("id, deleted_at, media_url, media_thumbnail_url").in("id", ids));
+    for (const text of textsIn(highlights.filter(removed))) held.add(text);
+    const posts = (await everyRow(() => sc.from("posts").select("id, deleted_at, media_urls, media_thumbnail_url").in("id", ids))).filter(removed);
     if (posts.length === 0) continue;
     const attachments = await everyRow(() => sc.from("post_media").select("id, storage_path, thumbnail_storage_path, feed_storage_path").in("post_id", posts.map(({ id }) => id)));
     for (const text of textsIn([posts, attachments])) held.add(text);
@@ -204,8 +206,8 @@ export async function findFileUses(sc: any, files: readonly AskedFile[]): Promis
   for (const [keys, use] of answers.flat()) note(keys, use);
 
   const open = files.filter(({ key }) => uses.get(key)?.kind !== "referenced");
-  try { note(await inRemovedPosts(sc, open), { kind: "referenced", detail: "referenced by a post that a moderator removed" }); }
-  catch (error) { if (!saysNothingThere(error, "metadata")) note(open.map(({ key }) => key), { kind: "unverifiable", detail: `posts that a moderator removed unreadable (${String((error as any)?.code ?? "") || "unknown"})` }); }
+  try { note(await inRemovedPosts(sc, open), { kind: "referenced", detail: "referenced by a post or highlight that a moderator removed" }); }
+  catch (error) { if (!saysNothingThere(error, "metadata")) note(open.map(({ key }) => key), { kind: "unverifiable", detail: `posts and highlights that a moderator removed unreadable (${String((error as any)?.code ?? "") || "unknown"})` }); }
 
   // The slower question, only about files that nothing holds so far.
   for (const { key, path } of files) {

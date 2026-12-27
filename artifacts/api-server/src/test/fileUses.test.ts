@@ -267,6 +267,48 @@ describe("a post that a moderator removed", () => {
   });
 });
 
+describe("a highlight that is deleted", () => {
+  const HIGHLIGHT = "66666666-6666-4666-8666-666666666666", AT = "2026-10-01T10:20:30.123456+00:00";
+  const made = (over: Row = {}) => { w.tables.highlights = []; put("highlights", { id: HIGHLIGHT, owner_id: OWNER, media_url: FILE, media_thumbnail_url: null, expires_at: inDays(300), deleted_at: AT, ...over }); };
+  const removal = (over: Row = {}, metadata: Row = {}) => put("moderation_actions", { id: randomUUID(), target_user_id: OWNER, performed_by: OTHER, action_type: "content_removed", created_at: AT, metadata: { command: "REMOVE_REPORTED_CONTENT_V1", target_type: "highlight", target_id: HIGHLIGHT, ...metadata }, ...over });
+  const ways: Row[] = [{}, { media_url: "x", media_thumbnail_url: publicUrlFor("post-media", PATH) }];
+
+  it("by its owner: no longer holds the file of the story they deleted as well", async () => {
+    for (const how of ways) {
+      w.files.add(FILE); w.tables.stories = [due()]; made(how);
+      const pass = await cleanUp();
+      isGone(JSON.stringify(how));
+      assert.deepEqual([pass.objectsDeleted, pass.retained, pass.failures], [1, 0, []]);
+    }
+  });
+
+  it("by a moderator: holds it, for an appeal can bring it back", async () => {
+    for (const how of ways) {
+      w.tables.stories = [due()]; w.tables.moderation_actions = [];
+      made(how); removal();
+      const pass = await cleanUp();
+      isKept(JSON.stringify(how));
+      assert.deepEqual([pass.objectsDeleted, pass.retained, pass.failures], [0, 1, []]);
+    }
+  });
+
+  it("by its owner after it came back, or by nobody the record names: no longer holds it", async () => {
+    for (const [over, metadata] of [[{ created_at: "2026-10-02T10:20:30.123456+00:00" }, {}], [{}, { target_id: randomUUID() }], [{}, { target_type: "comment" }], [{ action_type: "content_restored" }, {}]] as const) {
+      w.files.add(FILE); w.tables.stories = [due()]; w.tables.moderation_actions = [];
+      made(); removal(over, metadata);
+      await cleanUp();
+      isGone(JSON.stringify([over, metadata]));
+    }
+  });
+
+  it("the removed ones cannot be read: nothing is destroyed", async () => {
+    made(); removal();
+    w.readErrors.moderation_actions = DOWN;
+    await cleanUp();
+    isPutOff("the records");
+  });
+});
+
 describe("two stories of one upload", () => {
   const story = (over: Row = {}): Row => ({ ...due(), state: "active", deleted_at: null, expires_at: inDays(0.5), ...over });
 
