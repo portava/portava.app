@@ -246,6 +246,34 @@ describe("v2 migration checks on the service client", () => {
       }
     });
   }
+  it("checks appointment and late rescue columns against their own receipts before sending booking inserts", async () => {
+    const quote = ["rab_expected_generation", "rab_expected_quote", "rab_open_digest", "rab_party_fence",
+      "rab_proof_expires", "rab_provider_version", "rab_source_version", "rab_terms_digest", "rab_zone"];
+    const rescue = ["rab_rescue_of", "rab_rescue_revision"];
+    for (const missing of ["4202_", "4207_", "none"]) {
+      const sent: unknown[] = [];
+      const guarded = withV2SchemaCapability(base, async (input, init) => {
+        if (String(input).includes("schema_migration_ledger"))
+          return Response.json(ledger.filter(row => !row.filename.startsWith(missing)));
+        sent.push(JSON.parse(String(init?.body)));
+        return Response.json([]);
+      });
+      const insert = (row: object) => guarded(url + "rent_buddy_bookings", { method: "POST", body: JSON.stringify(row) });
+      const ordinary = { status: "requested" };
+      assert.equal((await insert(ordinary)).status, 200);
+      const expected: object[] = [ordinary];
+      for (const column of [...quote, ...rescue]) {
+        const row = { [column]: null };
+        const blocked = missing === (quote.includes(column) ? "4202_" : "4207_");
+        assert.equal((await insert(row)).status, blocked ? 503 : 200, missing + column);
+        if (!blocked) expected.push(row);
+      }
+      const both = { rab_quote_version: 1, rab_rescue_revision: 1 };
+      assert.equal((await insert(both)).status, missing === "none" ? 200 : 503);
+      if (missing === "none") expected.push(both);
+      assert.deepEqual(sent, expected);
+    }
+  });
   it("checks admission on Going while preserving removals under the same management authority", async () => {
     for (const missing of ['4337_', '4356_', '4357_', '4358_']) {
       const guarded = withV2SchemaCapability(base, async input => {
