@@ -676,7 +676,7 @@ router.get("/compass/feed", async (req, res) => {
       settings.use_location === false && settings.use_chosen_city === false
         ? { ...profile, currentCity: null as string | null }
         : profile;
-    const unread = new Set<string>(), items = await hydrateCompassItems(sc, hydrateProfile, unread);
+    const unread = new Set<string>(), items = await hydrateCompassItems(sc, hydrateProfile, unread, settings.show_buddy_recommendations !== false);
 
     // Apply type-based candidate gates driven by settings toggles.
     const excludeTypes = new Set<string>();
@@ -794,7 +794,7 @@ router.get("/compass/feed/section/:section", async (req, res) => {
       sectionSettings.use_location === false && sectionSettings.use_chosen_city === false
         ? { ...profile, currentCity: null as string | null }
         : profile;
-    const unread = new Set<string>(), items = await hydrateCompassItems(sc, sectionHydrateProfile, unread);
+    const unread = new Set<string>(), items = await hydrateCompassItems(sc, sectionHydrateProfile, unread, sectionSettings.show_buddy_recommendations !== false);
 
     // Apply type-gate and session-suppression filters (same logic as /feed)
     const sectionExcludeTypes = new Set<string>();
@@ -4591,7 +4591,7 @@ router.get("/compass/recommendations", async (req, res) => {
     // the k-anonymity aggregation, so it can only reorder what a user may
     // already see, never widen it.
     if (temporaryIntent) context.temporaryIntent = temporaryIntent;
-    const unread = new Set<string>(), items = (await hydrateCompassItems(sc, effectiveProfile, unread)).filter(item =>
+    const unread = new Set<string>(), items = (await hydrateCompassItems(sc, effectiveProfile, unread, privacy.settings.show_buddy_recommendations)).filter(item =>
       !privacy.suppressed.has(item.id) &&
       (privacy.settings.show_buddy_recommendations || item.type !== "buddy") &&
       (privacy.settings.show_people_recommendations || (item.type !== "user" && item.type !== "traveler"))

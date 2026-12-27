@@ -366,7 +366,7 @@ async function loadTier1(
         signals.activeTripNow = signals.upcomingTripWithin48h = signals.hasFutureTripScheduled = signals.activeBooking = false;
       }
       const context = buildCompassContext(profile, signals);
-      const unread = new Set<string>(), items_ = (await hydrateCompassItems(db, profile, unread)).filter(item =>
+      const unread = new Set<string>(), items_ = (await hydrateCompassItems(db, profile, unread, settings?.show_buddy_recommendations !== false)).filter(item =>
         !hidden.has(item.id) && !(item.type === "buddy" && settings?.show_buddy_recommendations === false) &&
         !(item.type === "user" && settings?.show_people_recommendations === false) &&
         !flags[`COMPASS_${item.type.toUpperCase()}_SAFETY_BLOCK`]);

@@ -426,12 +426,12 @@ async function fetchHiddenGems(
  */
 export async function hydrateCompassItems(
   db: SupabaseClient,
-  profile: CompassProfile, unread: Set<string> = new Set(),
+  profile: CompassProfile, unread: Set<string> = new Set(), withBuddies = true, // false: the viewer switched them off, so they are not read and cannot be missing
 ): Promise<CompassItem[]> {
   const linkedPlaces = new Map<string, string>(); // of the gems, never served
   const [posts, buddies, places, events, hiddenGems] = await Promise.allSettled([
     fetchPosts(db, profile, unread),
-    fetchBuddies(db, profile, unread),
+    withBuddies ? fetchBuddies(db, profile, unread) : [],
     fetchPlaces(db, profile, unread),
     fetchEvents(db, profile, unread),
     fetchHiddenGems(db, profile, unread, linkedPlaces),

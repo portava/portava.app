@@ -834,6 +834,59 @@ describe("the shorter Compass lists of the trip page and the Passport", () => {
   });
 });
 
+describe("a Compass list of somebody who switched the suggestions of Buddies off", () => {
+  const switched = (on: boolean) => {
+    tables.compass_settings = [{ user_id: viewer, use_location: true, use_chosen_city: true, use_trip_data: true, use_saved_items: true, use_history: true,
+      show_buddy_recommendations: on, show_people_recommendations: true, allow_smart_notifications: true, updated_at: "2026-12-01T00:00:00.000Z" }];
+  };
+  const nothingElse = () => { for (const table of ["posts", "events", "discovery_places", "hidden_gems"]) tables[table] = []; };
+  const lists: Array<[string, () => Promise<{ status: number; body: Row }>, (body: Row) => string[]]> = [
+    ["the feed", () => get(compassRouter, "/compass/feed", {}, {}), cardsOf],
+    ["a section", compassList, cardsOf],
+    ["the recommendations", () => get(compassRouter, "/compass/recommendations", {}, { surface: "for_you" }), (body) => body.recommendations.map((one: Row) => one.type)],
+  ];
+  for (const [name, ask, of] of lists) {
+    it(`${name}: Buddies that cannot be read are neither an error nor missing`, async () => {
+      switched(false);
+      faults.add("rent_buddy_profiles");
+      const some = await ask();
+      assert.deepEqual([some.status, of(some.body).length > 0, some.body.unreadSources], [200, true, undefined]);
+      nothingElse(); clearL1Cache();
+      const none = await ask();
+      assert.deepEqual([none.status, none.body.unreadSources], [200, undefined], "there is nothing, and that is known");
+      assert.deepEqual(of(none.body), []);
+    });
+
+    it(`${name}: nor is the account of a Buddy who is not asked for`, async () => {
+      switched(false); nothingElse();
+      faultyBatches.add("profiles");
+      assert.equal((await ask()).status, 200);
+    });
+
+    it(`${name}: they are still named when they are switched on, and nothing is said when the switch cannot be read`, async () => {
+      switched(true);
+      faults.add("rent_buddy_profiles");
+      assert.deepEqual((await ask()).body.unreadSources, ["buddies"]);
+      nothingElse(); clearL1Cache();
+      assert.equal((await ask()).status, 503);
+      switched(false); faults.add("compass_settings");
+      assert.equal((await ask()).status, 503, "the switch");
+    });
+  }
+
+  it("the page that is loaded ahead is not held back for them either", async () => {
+    faults.add("rent_buddy_profiles");
+    const ahead = async (show_buddy_recommendations: boolean) => {
+      clearL1Cache();
+      const settings = { use_location: true, use_chosen_city: true, use_trip_data: true, use_saved_items: true, show_buddy_recommendations, show_people_recommendations: true };
+      const { tier1 } = await buildFrontLoadPayload(database(), viewer, null, await getCompassProfile(database(), viewer), { privacy: { revision: "now", suppressed: new Set(), settings } });
+      return tier1.find((one) => one.type === "first_feed_page")!.data as Row | null;
+    };
+    assert.ok(cardsOf((await ahead(false))!).length > 0);
+    assert.equal(await ahead(true), null);
+  });
+});
+
 describe("community cards in view on Discovery", () => {
   const other = randomUUID();
 
