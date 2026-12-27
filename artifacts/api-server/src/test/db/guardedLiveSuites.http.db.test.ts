@@ -65,7 +65,7 @@ describe("the guarded live suites, on the local database", { skip: !HAVE_DB }, (
   });
   after(async () => {
     for (const id of [me, other]) if (id) exec(`DELETE FROM public.compass_memories WHERE user_id = '${id}'; DELETE FROM public.profiles WHERE id = '${id}'; DELETE FROM auth.users WHERE id = '${id}';`);
-    if (gateway && gateway.exitCode === null) { gateway.kill(); await once(gateway, "exit"); }
+    if (gateway && gateway.exitCode === null) { gateway.kill("SIGKILL"); await once(gateway, "exit"); } // PostgREST does not always end on SIGTERM, and it keeps nothing
   });
 
   describe("the places a person picked (input_selection_history)", () => {

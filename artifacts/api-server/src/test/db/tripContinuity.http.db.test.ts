@@ -467,7 +467,7 @@ it('serves accepted succession, private copies and dated exports over the instal
     assert.equal(chat(),'0');
   } finally {
     server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));
-    pg.kill();await ended;_setTestServiceClient(null);_setTestClient(null,false);
+    pg.kill('SIGKILL');await ended;_setTestServiceClient(null);_setTestClient(null,false); // PostgREST does not always end on SIGTERM, and it keeps nothing
     // As in tripMembershipThreadAtomic, tear down only this fixture's
     // conversation before deleting the synthetic trip that owns it.
     exec(`DELETE FROM public.message_threads WHERE trip_id='${trip}' AND thread_type='trip'`);

@@ -166,7 +166,7 @@ describe('Discovery audience lab — persistence across a change of access', () 
     if (evidencePath) writeFileSync(evidencePath, JSON.stringify({city: CITY, people, places, sessions, issued, evidence}, null, 2));
     // The entire isolated database is discarded after this run. Never issue cleanup SQL against a rejected target.
     server?.close();
-    pg?.kill('SIGTERM');
+    pg?.kill('SIGKILL'); // PostgREST does not always end on SIGTERM, and it keeps nothing
     if (pg && pg.exitCode === null) await once(pg, 'exit');
   });
 

@@ -72,7 +72,7 @@ describe("the Map gateway and the Wall's first page, on the real schema", { skip
   });
   after(async () => {
     front?.closeAllConnections(); front?.close();
-    if (gateway && gateway.exitCode === null) { gateway.kill(); await once(gateway, "exit"); }
+    if (gateway && gateway.exitCode === null) { gateway.kill("SIGKILL"); await once(gateway, "exit"); } // PostgREST does not always end on SIGTERM, and it keeps nothing
     admin(`DROP DATABASE IF EXISTS "${copy}" WITH (FORCE);`);
   });
 

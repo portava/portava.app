@@ -6,6 +6,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 import {
   RELEASE_LIMITS, REQUIRED_RUNS, displayedFrames, formatScroll, formatTimes, judgeScroll, judgeTimes, savedScreenRuns,
@@ -137,7 +138,7 @@ describe('the timing file of the phone', () => {
 });
 
 it('no build profile switches the measuring on', () => {
-  const eas = readFileSync(new URL('../../../../eas.json', import.meta.url), 'utf8');
+  const eas = readFileSync(fileURLToPath(import.meta.url).replace(/src\/lib\/perf\/.*$/, 'eas.json'), 'utf8');
   assert.ok(eas.includes('EXPO_PUBLIC_API_BASE_URL'));
   assert.ok(!eas.includes('EXPO_PUBLIC_DEVICE_TIMING'));
 });

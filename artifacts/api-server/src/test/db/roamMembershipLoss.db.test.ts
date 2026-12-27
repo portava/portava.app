@@ -95,8 +95,8 @@ describe("a traveler loses the trip around one Roam request", { skip: !HAVE_DB }
       const row = await w.hold("SELECT state FROM public.roam_parties WHERE request_id=$1 FOR UPDATE", [s.link]);
       assert.deepEqual(row.rows, [{ state: "pending" }]);
       const host = await w.session(), key = randomUUID();
-      const approve = () => ["SELECT public.roam_admission_command($1,$2,$3,$4) v", [s.outing, s.host, key,
-        JSON.stringify({ action: "approve", checkpoint: 1, bookerId: s.booker, requestId: s.link, party: 2 })]] as const;
+      const approve = (): [string, unknown[]] => ["SELECT public.roam_admission_command($1,$2,$3,$4) v", [s.outing, s.host, key,
+        JSON.stringify({ action: "approve", checkpoint: 1, bookerId: s.booker, requestId: s.link, party: 2 })]];
       const waiting = host.one<Json>(...approve());
       waiting.catch(() => {});
       await w.waitingOnLock(host.pid);

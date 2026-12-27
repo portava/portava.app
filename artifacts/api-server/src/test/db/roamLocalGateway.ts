@@ -48,11 +48,11 @@ export async function localGateway(database: string) {
       if (await fetch(`${origin}/feature_flags?limit=0`, { headers: { Authorization: `Bearer ${service}` } }).then((r) => r.ok, () => false)) return child.pid!;
       await new Promise((r) => setTimeout(r, 50));
     }
-    await stopped(child);
+    await stopped(child, "SIGKILL");
     return assert.fail("the local database gateway never answered");
   }
   await start();
-  return { origin, service, pid: () => child.pid!, start, stop: () => stopped(child) };
+  return { origin, service, pid: () => child.pid!, start, stop: () => stopped(child, "SIGKILL") }; // PostgREST does not always end on SIGTERM, and it keeps nothing
 }
 
 /** The client the server uses, on a loopback gateway. `personOf` says whose a bearer token is; only that identity check is synthetic. */

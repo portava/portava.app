@@ -219,7 +219,7 @@ it("admits people only through links whose creator could invite", { skip: !LOCAL
     assert.deepEqual(await answer(token), revoked);
   } finally {
     server.close(); server.closeAllConnections();
-    gateway.kill(); await ended;
+    gateway.kill("SIGKILL"); await ended; // PostgREST does not always end on SIGTERM, and it keeps nothing
     _setTestClient(null, false);
   }
 }));
