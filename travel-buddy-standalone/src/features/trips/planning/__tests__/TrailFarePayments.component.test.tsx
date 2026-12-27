@@ -212,7 +212,7 @@ describe('a payment that was started and has no outcome yet', () => {
     expect(await screen.findByText('The fare decision was refused. Review the current details.')).toBeTruthy();
   });
 
-  it.each([['already_charged', 'This payment was already charged, so it cannot be withdrawn. Only a refund can return the money.'], ['something newer', 'The fare decision was refused. Review the current details.']])('a refusal (%s) says why where that is known', async (reason, text) => {
+  it.each([['already_charged', 'This payment was already charged, so it cannot be withdrawn. Only a refund can return the money.'], ['payments_paused', 'New payments are paused for a short time. Nothing was reserved or charged. Please try again later.'], ['payments_unknown', 'New payments are paused for a short time. Nothing was reserved or charged. Please try again later.'], ['something newer', 'The fare decision was refused. Review the current details.']])('a refusal (%s) says why where that is known', async (reason, text) => {
     await open(held);
     call.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ error: 'conflict', reason }) } as never).mockResolvedValueOnce(ok(held) as never);
     await fireEvent.press(await screen.findByRole('button', { name: WITHDRAW }));

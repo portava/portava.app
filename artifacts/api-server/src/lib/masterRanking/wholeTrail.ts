@@ -4,7 +4,7 @@ import { expandRecurrences, RecurrenceHorizonError } from '../../domain/trips/in
 import { rowToRule } from '../../domain/trips/services/TripRoutineContext.js';
 import { isDeepStrictEqual } from 'node:util';
 import { decideFare, fareDecision, fareHistoryCursor, fareHistoryPage, personalFareExposure, readFareReview, releaseWithdrawnHolds, startedFarePayment, type WithdrawalRefusal } from '../../services/payments/trailFareAuthority.js';
-import { projectPersonalTrailReview } from '../../domain/trips/projections/TripCompassTrailReview.js';
+import { projectPersonalTrailReview } from '../../domain/trips/projections/TripCompassTrailReview.js'; import { newFarePaymentRefusal } from '../../services/payments/newFarePaymentsStop.js';
 import { isCompassEnabled } from '../../compass/flags.js';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
@@ -210,6 +210,7 @@ function fareRoute(write:boolean) {
     if(write){
       const command=fareDecision.safeParse(req.body);
       if(!command.success) return sendError(res,'invalid_payload');
+      const stopped=await newFarePaymentRefusal(getServiceClient(),command.data.action); if(stopped) return sendError(res,'degraded_unavailable',stopped.message,{reason:stopped.reason});
       const decision=await decideFare(scope,command.data,owners);
       if(!decision) return sendError(res,'conflict','Refresh the fare review.');
       if('error' in decision && decision.error) return withdrawalRefused(res,decision.error);

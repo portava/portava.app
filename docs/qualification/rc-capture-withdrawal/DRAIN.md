@@ -79,12 +79,28 @@ The API has no shutdown handler that waits for payment requests. Killing a proce
 therefore leave a capture claimed, with or without the processor having received it.
 That is what step 3 finds.
 
+This order was carried out on a throwaway database with two API processes of this version and the local
+processor, from the rollback of 4395 and 4385 to the installation of both and new payments
+(`artifacts/api-server/src/test/db/trailDrainRehearsal.db.test.ts`, which reads the SQL of steps 1, 6 and 7 from here).
+It read the flag each time, so the 15 seconds are from reading the code.
+
 ## Steps
 
-1. **Open nothing new.** Refuse `authorize` and `place_hold` in `POST …/fare-payments`.
-   Leave `capture`, `request_void`, `withdraw`, the payment history and the webhooks
-   working. The API has no switch for this: it takes something in front of it that can
-   read the `action` in the body. If nothing can, replace every old process with a new
+1. **Open nothing new.** Refuse `authorize` and `place_hold` in `POST …/fare-payments`, and nothing else:
+   capture, release, withdrawal, cancellation, refund, the payment history, the webhooks and the sweep go on.
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -c "INSERT INTO public.feature_flags (flag, enabled, description)
+     VALUES ('disable_new_trail_payments', true, 'Drain: no new Trail payments') ON CONFLICT (flag) DO UPDATE SET enabled = true"
+   ```
+
+   No migration creates this row, and the admin screen can only change a row that is there. Without it nothing is
+   stopped. The payer is told that new payments are paused and can try again later (503, `payments_paused`); a flag
+   that cannot be read counts as set. Then **wait at least 15 seconds**: a process remembers the flag that long, and a
+   hold that was sent before is not called back.
+
+   Only processes that have `services/payments/newFarePaymentsStop.ts` ask for the flag. In front of an older one it
+   takes something that can read the `action` in the body. If nothing can, replace every old process with a new
    one here instead. A new process refuses holds **and** captures while 4385 is missing,
    so payments then settle only by release or by the hold ending.
 2. **Settle what is open**, one payment at a time. List them with
@@ -100,6 +116,7 @@ That is what step 3 finds.
    | --- | --- |
    | Captured, canceled or expired | Deliver its webhook again, or open that payer's payment history. Either records it. |
    | Held, and everything the payer approved still stands | The payer captures it. The key is the same, so a capture that did arrive is not repeated. Or the next row. |
+   | Held, for a fare that others share, and somebody else's share is not on hold | With 4395 it cannot be captured, and the other share cannot be placed now. It ends as in the next row, or with 4395 when its payer asks to cancel. |
    | Held, and the payer withdrew, anybody shared their limits again, the split was changed, the fares were quoted again, the review was replaced, or the deadline passed | It can no longer be captured. Either the carrier releases the booking and the payer asks for the release, which cancels it at the processor, or wait until the processor ends the hold and read that back. |
    | Opened, never held | No capture of it was ever claimed, but the check counts it. The carrier releases it as above. Or, only while old processes still serve and if the approval still stands, let `place_hold` through for this one payer, and it is one of the rows above. |
    | No such payment | It never reached the processor and is not listed. |
@@ -121,8 +138,9 @@ That is what step 3 finds.
    has to stop, and processes that know 4385 keep serving while it is installed. It waits up to three
    seconds for its lock, and new payment requests wait behind it. If it does not get the lock it fails
    and has changed nothing: run the applier again at a quieter moment.
-   A new process without 4395 opens, holds and captures nothing, offers no request to cancel, releases
-   nothing by itself, and tells the other payers of an ended trip nothing.
+   A new process without 4395 holds and captures nothing, offers no request to cancel, releases
+   nothing by itself, and tells the other payers of an ended trip nothing. It does still record a payer's
+   permission (`authorize`). That reaches no processor, reserves nothing and is in nobody's way.
 6. **Check the ledger rows, before any new process starts:**
 
    ```sh
@@ -141,6 +159,11 @@ That is what step 3 finds.
 7. **Start new processes only.** They refuse to claim until they have seen both rows, which
    they read at most every 30 seconds. Withdrawals, history, releases, refunds and webhooks
    are not held back by that.
+   When they serve, let new payments in again. It takes up to 15 seconds here too:
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 "$DATABASE_URL" -c "DELETE FROM public.feature_flags WHERE flag = 'disable_new_trail_payments'"
+   ```
 
 ## No old API process after the installation
 
@@ -164,8 +187,9 @@ sweep does it for what came after.
 
 ## Rolling back 4395
 
-1. Close `authorize`, `place_hold` and `capture`, as in step 1 above. Keep one new process running:
-   its sweep releases what is still held.
+1. Open nothing new, as in step 1 above. Captures may go on: the preflight and the rollback refuse while one is on
+   its way, and step 4 below stops everything first. Keep one new process running: its sweep releases a hold whose
+   permission ended. A hold that its payer may still take stays, and does not stop this rollback.
 2. Stop deletion workers. If installed, undo 4411 and then 4403 under their own drain procedures. Verify each rollback before continuing. Keep deletion stopped until 4395, 4403 and 4411 are restored and verified. If 4440 is installed, undo it next (4441 before it, once its notices are drained): it changed `trail_fare_over`, and nobody can leave a trip themselves until it is back after 4395. Run the preflight until it says `ready`. It refuses while a capture is on its way, while a payment
    whose permission ended has no outcome on record, and while a withdrawn payment's permission still
    stands (the sweep ends that within a minute). An operator can ask to cancel each one (`GET` and
@@ -262,12 +286,13 @@ Then steps 1 to 3, so that every API process is stopped, then
 `db/rollback/2026-12-18-4385-trail-capture-withdrawal-fence-rollback.sql`. Two things differ
 while 4385 is still installed:
 
-- **Step 1: with 4395 gone, new processes open, hold and capture nothing.** While 4395 is still
-  installed they do. If nothing in front of the API can read the `action` then, close the whole
-  `POST …/fare-payments`. That also closes retry and release, so a payment then settles only by
-  its webhook, the payment history, the operator's routes, or the hold ending.
+- **Step 1: with 4395 gone, new processes hold and capture nothing,** with or without the stop. Release on the
+  carrier's word, the payment history and the webhooks still work. The operator's routes and a payer's
+  request to cancel need 4395.
 - **Step 2: only payments with a `mark` have to be settled.** Other holds are listed and do not
-  stop the rollback.
+  stop the rollback. **They do stop 4385 from being installed again**, and by then nobody can capture them or ask to
+  cancel them: only the carrier's release, the processor's own word or the end of the hold is left. So settle
+  them before 4395 comes off, if you can.
 
 About the rollback itself:
 

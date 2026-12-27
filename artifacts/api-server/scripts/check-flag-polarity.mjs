@@ -1103,6 +1103,15 @@ const UNSEEDED_READS = [{ flag: 'voice_upload_cleanup_enabled', file: 'services/
       'notified: INSERT INTO feature_flags (flag, enabled, description) VALUES (\'compass_personal_notices_enabled\', ' +
       'true, \'Personal Compass notices\'). Seeding it would only add a switch before that decision.',
   },
+  {
+    flag: 'disable_new_trail_payments',
+    file: 'services/payments/newFarePaymentsStop.ts',
+    disposition: 'deliberate',
+    reason:
+      'An operator\'s stop for the drain in docs/qualification/rc-capture-withdrawal/DRAIN.md. No row means that ' +
+      'nobody stopped anything, which is the default that is wanted. The drain comes before migrations are installed ' +
+      'or taken back, so its row cannot come with one of them: the page creates the row and removes it again.',
+  },
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────

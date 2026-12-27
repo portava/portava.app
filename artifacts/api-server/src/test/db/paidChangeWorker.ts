@@ -95,11 +95,11 @@ if (process.env["PAID_CHANGE_CLAIMS_UNNAMED"]) {
     return send(fn, { ...args, p }, ...rest);
   }) as typeof bridge.client.rpc;
 }
-// This revision's worker on a database whose ledger has no 4385: the real gate answers before the database does.
-if (process.env["PAID_CHANGE_LEDGER_WITHOUT_4385"]) {
+// This revision's worker on a database whose ledger has no 4385: the real gate answers before the database does. With PAID_CHANGE_LEDGER it reads the ledger that is there.
+if (process.env["PAID_CHANGE_LEDGER_WITHOUT_4385"] || process.env["PAID_CHANGE_LEDGER"]) {
   const base = "https://paid-change.invalid", send = bridge.client.rpc.bind(bridge.client);
   const gate = withV2SchemaCapability(base, async (input) => Response.json(String(input).includes("/schema_migration_ledger")
-    ? migrationContracts.filter(([name]) => !name.startsWith("4385_")).map(([filename, checksum]) => ({ filename, checksum })) : {}));
+    ? process.env["PAID_CHANGE_LEDGER"] ? (await pool.query("SELECT filename, checksum FROM public.schema_migration_ledger")).rows : migrationContracts.filter(([name]) => !name.startsWith("4385_")).map(([filename, checksum]) => ({ filename, checksum })) : {}));
   bridge.client.rpc = (async (fn: string, args: unknown, ...rest: []) => {
     const r = await gate(`${base}/rest/v1/rpc/${fn}`, { method: "POST", body: JSON.stringify(args ?? {}) });
     return r.ok ? send(fn, args as never, ...rest) : { data: null, error: await r.json(), status: r.status };

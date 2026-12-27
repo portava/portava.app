@@ -97,8 +97,8 @@ export function TrailFarePayments({base,head,names,recoveryOnly=false,open=false
           const saved=await fetchOwnedApi(base+'/'+change.request+'/fare-payments',{owner,method:'POST',body:change.body});
           if(!saved.ok) {
             refused=true;
-            const said=z.object({reason:z.literal('already_charged')}).safeParse(await Promise.resolve().then(()=>saved.json()).catch(()=>null));
-            notice=said.success ? 'This payment was already charged, so it cannot be withdrawn. Only a refund can return the money.' : 'The fare decision was refused. Review the current details.';
+            const said=z.object({reason:z.enum(['already_charged','payments_paused','payments_unknown'])}).safeParse(await Promise.resolve().then(()=>saved.json()).catch(()=>null));
+            notice=said.success ? said.data.reason==='already_charged' ? 'This payment was already charged, so it cannot be withdrawn. Only a refund can return the money.' : 'New payments are paused for a short time. Nothing was reserved or charged. Please try again later.' : 'The fare decision was refused. Review the current details.';
           }
         } catch(error) {notice=requestNotSent(error) ? 'Your request was not sent, so nothing was changed. Check the recorded status below before trying again.' : 'The reply was interrupted. Check the recorded status below.';}
       }
