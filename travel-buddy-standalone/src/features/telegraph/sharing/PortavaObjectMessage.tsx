@@ -18,7 +18,7 @@ import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTh
 import { parsePortavaObjectBody } from './shareApi.ts';
 import { useShareRevocation, revokedLabel } from './useShareRevocation.ts';
 import { hasSharedMessageMedia, SharedMessageMedia, SharedPostMediaMessage } from './SharedMessageMedia.tsx';
-import { PlaceLiveInformation } from './PlaceLiveInformation.tsx';
+import { PlaceLiveInformation, useCurrentPlaceClaims } from './PlaceLiveInformation.tsx';
 
 const CARD_MAX_WIDTH = 280;
 
@@ -38,7 +38,7 @@ export function PortavaObjectMessage({ body, mine, threadId, messageId }: Portav
   const revocation = useShareRevocation(
     threadId,
     parsed ? { objectType: parsed.objectType, objectId: parsed.objectId, messageId } : null,
-  );
+  ); const placeClaims = useCurrentPlaceClaims(parsed?.objectType === 'PLACE' && revocation.resolved?.available ? revocation.resolved.projection?.liveIntelligence : undefined);
 
   if (!parsed) {
     return (
@@ -81,7 +81,7 @@ export function PortavaObjectMessage({ body, mine, threadId, messageId }: Portav
     <Text style={styles.kind}>{prettyType(parsed.objectType).toUpperCase()}</Text>
     {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
     <SharedMessageMedia key={projection.objectId} projection={projection} messageId={messageId} />
-    <Pressable accessibilityRole="button" accessibilityLabel={`View ${prettyType(parsed.objectType)}`} onPress={() => router.push(projection.deepLink as never)}><Text style={styles.title} numberOfLines={3}>{title}</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={`View ${prettyType(parsed.objectType)}`} accessibilityValue={{ text: title }} onPress={() => router.push(projection.deepLink as never)}><Text style={styles.title} numberOfLines={3}>{title}</Text></Pressable>
     {parsed.caption ? <Text style={styles.caption}>{parsed.caption}</Text> : null}
   </View>;
   return (
@@ -89,7 +89,7 @@ export function PortavaObjectMessage({ body, mine, threadId, messageId }: Portav
       style={[styles.wrap, { width }, mine ? styles.wrapMine : null]}
       testID="telegraph-portava-object-card"
       accessibilityRole="button"
-      accessibilityLabel={`${revocation.resolved?.status === 'cancelled' ? 'Cancelled: ' : ''}${prettyType(parsed.objectType)}: ${title}`} accessibilityValue={{ text: [subtitle, parsed.caption].filter(Boolean).join(', ') || undefined }}
+      accessibilityLabel={`${revocation.resolved?.status === 'cancelled' ? 'Cancelled: ' : ''}${prettyType(parsed.objectType)}: ${title}`} accessibilityValue={{ text: [subtitle, parsed.caption, ...placeClaims].filter(Boolean).join(', ') || undefined }}
       disabled={!deepLink}
       onPress={() => {
         if (deepLink) router.push(deepLink as any);

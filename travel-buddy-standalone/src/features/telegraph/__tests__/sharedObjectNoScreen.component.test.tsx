@@ -5,7 +5,7 @@
  * the shared-plans list says that the item cannot be opened.
  */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 // NOTE: intentional stub — the network answer is the seam; the card, the hook and the parser are the real ones.
 jest.mock('../sharing/shareApi.ts', () => ({ ...jest.requireActual('../sharing/shareApi.ts'), resolveShareProjections: jest.fn() }));
@@ -47,6 +47,21 @@ it('a shared object with a screen still opens it', async () => {
   await screen.findByText('Paper lanterns');
   await fireEvent.press(screen.getByTestId('telegraph-portava-object-card'));
   expect(push).toHaveBeenCalledWith(`/event/${ID}`);
+});
+
+it('a shared place speaks what it draws about the place now, and stops when that has expired', async () => {
+  jest.useFakeTimers();
+  try {
+    const place = answer('PLACE', `/place/${ID}`) as { data: { projections: { projection: object }[] } };
+    Object.assign(place.data.projections[0].projection, { subtitle: 'Alfama', liveIntelligence: { whyNow: ['crowd_busy'], whyNowValidForMs: 60_000, expiresAtMs: Date.now() + 60_000 } });
+    jest.mocked(resolveShareProjections).mockResolvedValue(place as never);
+    await render(<PortavaObjectMessage body={body('PLACE')} mine={false} threadId={THREAD} />);
+    await act(async () => {});
+    expect(screen.getByText('crowd busy')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Place: Paper lanterns', value: { text: 'Alfama, crowd busy' } })).toBeTruthy();
+    await act(async () => { jest.advanceTimersByTime(60_001); });
+    expect(screen.getByRole('button', { name: 'Place: Paper lanterns', value: { text: 'Alfama' } })).toBeTruthy();
+  } finally { jest.useRealTimers(); }
 });
 
 it('the list of shared plans says that such an item cannot be opened', async () => {

@@ -22,7 +22,7 @@ export function LinkPreviewCard({ preview, mine }: { preview: LinkPreview; mine:
       style={[styles.card, mine && styles.cardMine]}
       onPress={() => { Linking.openURL(preview.url).catch(() => {}); }}
       accessibilityRole="link"
-      accessibilityLabel={`${title}, ${preview.host}`}
+      accessibilityLabel={`${title}, ${preview.host}`} accessibilityValue={{ text: [site !== preview.host && site !== title && site, preview.description.trim()].filter(Boolean).join(', ') || undefined }}
       testID="telegraph-link-preview"
     >
       <View style={[styles.edge, mine && styles.edgeMine]} />

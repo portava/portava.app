@@ -63,7 +63,7 @@ export function SharedMessageMedia({projection, messageId}: {projection: Telegra
   const isPost = projection.objectType === 'POST';
   const action = () => { if (isPost) setOpen(true); else router.push(projection.deepLink as never); };
   return <View style={s.preview} testID="shared-message-media">
-    <ImagePressable accessibilityRole="button" accessibilityLabel={isPost ? 'Open shared post' : 'Open shared media'} onPress={action} style={StyleSheet.absoluteFill}>
+    <ImagePressable accessibilityRole="button" accessibilityLabel={isPost ? 'Open shared post' : 'Open shared media'} accessibilityValue={{ text: [video && 'Video', (projection.media?.length ?? 0) > 1 && `${projection.media!.length} items`].filter(Boolean).join(', ') || undefined }} onPress={action} style={StyleSheet.absoluteFill}>
       {poster ? <DisplayMediaImage uri={poster} width={244} height={152} resizeMode="cover" style={StyleSheet.absoluteFill} /> : null}
       {video && selected && !paused ? <FeedAutoplayVideo key={original!} uri={original!} muted={controls?.muted ?? true} initialPositionMillis={position.current} onPositionChange={value => { position.current = value; }} /> : null}
       {video && (!selected || paused) ? <View style={s.indicator} pointerEvents="none"><Play color="#fff" size={24} /></View> : null}
