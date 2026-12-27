@@ -281,7 +281,7 @@ export function FeaturedCard({ item, onAdd }: { item: DiscoveryItem; onAdd?: () 
         <View style={fc.locRow}><MapPin size={11} color={color.mute} /><Text style={fc.loc} numberOfLines={1}>{item.neighborhood}</Text></View>
         <View style={fc.btnRow}>
           <Pressable accessibilityRole="button" style={fc.addBtn} onPress={onAdd}><Text style={fc.addText}>Add to Plan</Text></Pressable>
-          <Pressable style={fc.saveBtn} hitSlop={6}><Bookmark size={16} color={color.mute} /></Pressable>
+          {/* No bookmark: these are written ideas ("Rooftop Bars"), and only a place can be saved. */}
         </View>
       </View>
     </Pressable>
@@ -744,7 +744,6 @@ const fc = StyleSheet.create({
   btnRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.sm },
   addBtn: { flex: 1, borderWidth: 1.5, borderColor: color.signal, borderRadius: radius.sm, paddingVertical: 6, alignItems: 'center' },
   addText: { ...t.small, fontWeight: '800', color: color.signal, fontSize: 12 },
-  saveBtn: { padding: 4 },
 });
 
 const sh = StyleSheet.create({

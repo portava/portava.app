@@ -87,8 +87,8 @@ jest.mock('../CachedImage.tsx', () => ({
 
 // ── Imports (after mocks) ────────────────────────────────────────────────────
 
-import { HiddenGemCard, TravelerPickCard } from '../DiscoveryWall.tsx';
-import type { DiscoveryItem, TravelerPick } from '../../data/discovery.ts';
+import { FeaturedCard, HiddenGemCard, TravelerPickCard } from '../DiscoveryWall.tsx';
+import { featuredExperiences, type DiscoveryItem, type TravelerPick } from '../../data/discovery.ts';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -163,6 +163,14 @@ it.each(['gem', 'pick'])('names a %s bookmark and disables it after the save is 
   expect(saved).toBeDisabled();
   await fireEvent.press(saved);
   expect(saveCommunityPlace).toHaveBeenCalledTimes(1);
+});
+
+it('shows no bookmark on a featured experience, which cannot be saved; Add to Plan stays', async () => {
+  const onAdd = jest.fn();
+  await render(<FeaturedCard item={featuredExperiences[0]!} onAdd={onAdd} />);
+  expect(screen.queryByTestId('icon-Bookmark')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Add to Plan' }));
+  expect(onAdd).toHaveBeenCalledTimes(1);
 });
 
 it('does not offer a community gem to a chat, which cannot open it; the other actions stay (D35-2)', async () => {
