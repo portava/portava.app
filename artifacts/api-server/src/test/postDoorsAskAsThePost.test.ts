@@ -305,3 +305,19 @@ describe("something of one's own can still be taken back", () => {
     assert.equal(w.tables.post_saves!.length, 1);
   });
 });
+
+describe("the page of a trip post in Media when the trips of the reader cannot be read", () => {
+  it("answers the crew that it could not be checked, which can be tried again, and never an internal error", async () => {
+    world({ visibility: "trip_only", trip_id: TRIP, post_reference_id: null, post_media: [{ id: id("e000", 1), post_id: POST, media_type: "image", public_url: "https://x.test/p.jpg", thumbnail_url: null, processing_status: "ready", moderation_status: "approved", sort_order: 0, deleted_at: null }] });
+    const rpc = w.client.rpc.bind(w.client);
+    let trips: { data: unknown; error: unknown } = { data: [TRIP], error: null };
+    (w.client as any).rpc = (name: string, ...rest: any[]) => name === "roam_viewer_trips" ? Promise.resolve(trips) : (rpc as any)(name, ...rest);
+    w.tables.feature_flags!.push({ flag: "roam_v2_for_you_enabled", enabled: true });
+    const open = await ask("crew", "GET", `/media/${POST}`);
+    assert.equal(open.status, 200, `control: ${open.text}`);
+    trips = { data: null, error: { code: "57014", message: "statement timeout" } };
+    const { status, text } = await ask("crew", "GET", `/media/${POST}`);
+    assert.equal(status, 503);
+    assert.equal(JSON.parse(text).error, "degraded_unavailable");
+  });
+});

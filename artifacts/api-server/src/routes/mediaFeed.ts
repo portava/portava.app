@@ -2146,9 +2146,9 @@ router.get("/media/:id", asyncHandler(async (req, res) => {
   const singleItemFeedType = viewerFollowsAuthor || authorId === user.id || (row as any).visibility === "trip_only" ? "following" : "for_you"; // one's own item opens whatever its audience, and nobody follows themselves
   // The visibility gate fails closed on a trip_only item when viewerTripIds is absent. It does not ask for one's own item, so a failing trip read must not close that.
   const singleItemViewerTripIds = singleItemFeedType === "following" && authorId !== user.id
-    ? await loadViewerTripIds(sc, user.id)
+    ? await loadViewerTripIds(sc, user.id).catch((err) => { req.log.warn({ err, id }, "media item: the viewer's trips could not be read"); return null; })
     : undefined;
-
+  if (singleItemViewerTripIds === null) { sendError(res, "degraded_unavailable", "Could not check whether you can see this item. Please try again."); return; }
   const { eligible, blockFetchFailed } = await filterEligibleMediaCandidates(
     [candidate],
     {
