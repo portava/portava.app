@@ -20,7 +20,7 @@ const systemCodes = new Set([
   "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "ABORT_ERR",
   "ERR_CANCELED", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT",
   "db_error", "invalid_payload", "not_found", "unauthenticated", "forbidden", "rate_limited",
-  "server_not_configured", "feature_disabled", "conflict", "upstream_error", "degraded_unavailable",
+  "server_not_configured", "feature_disabled", "conflict", "upstream_error", "degraded_unavailable", "WHOLE_READ_CUT",
 ]);
 const errorTypes = new Set(["TypeError", "RangeError", "SyntaxError", "AbortError", "TimeoutError",
   "PostgrestError", "DatabaseError", "AggregateError", "ValidationError", "ZodError", "ReferenceError"]);
@@ -69,6 +69,38 @@ function withheldText(text: string): string {
   return `${read}withheld${names.length ? ` (${names.join(", ")})` : ""}`;
 }
 
+// A reason is mostly the server's own word, and those stay. But a failed read or
+// write gives its error's text as the reason, so a sentence is withheld unless it
+// is one of ours (diagnosticPrivacy.test.ts checks that each is still in use).
+const reasonKey = /^reasons?$|Reasons?$|_reasons?$/;
+const reasonWord = /^(?:[a-z][a-z0-9]*(?:[_.:-][a-z0-9]+)*|[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*)$/;
+const reasonSentences = new Set([
+  "user_account_states embed missing from the profiles row", "user_account_states embed is not a row list",
+  "an account came back without its restrictions, or not at all", "no service client", "trip not found", "read threw",
+  "blocks unreadable", "exclusion table unreadable", "moderation count unreadable", "a blocks row did not name its counter-party",
+  "a blocks row outside the read's own filter", "a scoped blocks read answered a count that does not match its rows",
+  "a user_mutes row did not name who was muted", "a trip source returned no array", "trips count returned null",
+]);
+// The same few sentences about one table or one missing argument, in many files.
+const reasonOfRead = /^(?:(?:profiles|blocks|geo_zones|location_sessions|safe_return_(?:sessions|contacts)) read (?:returned no (?:result|rows array)|answered something other than a row list)|a (?:blocks|user_mutes|user_restrictions|reports)(?: count)? read answered without its count|no client(?:(?:, | or )(?:user|viewer|user pair|direction))*)$/;
+
+function isOwnReason(text: string): boolean {
+  if (reasonWord.test(text) || plainWord.test(text) || reasonSentences.has(text) || reasonOfRead.test(text)) return true;
+  // What errorText() gives: a code or a type, then a status and a rule.
+  const [, first, rest] = /^(fetch failed|socket hang up|connection refused|network error|\w+)((?: status [1-5][0-9]{2})?(?: [a-z_][a-z0-9_]{0,62})?)$/i.exec(text) ?? [];
+  if (!first) return false;
+  const rule = rest.replace(/^ status [0-9]{3}/, "");
+  return (first.includes(" ") || plainWord.test(first) || systemCodes.has(first) || errorTypes.has(first)) && (!rule || first.startsWith("23"));
+}
+
+function withheldReason(text: string): string {
+  if (!text || isOwnReason(text)) return text;
+  const lead = /^[a-z][a-z0-9_]*(?: (?:\([a-z]+\) )?(?:(?:read|count|write) )?(?:failed|threw|refused|unreadable))?: ?/.exec(text)?.[0] ?? "";
+  const rest = text.slice(lead.length);
+  if (lead && isOwnReason(rest)) return text;
+  return /[ _]\w/.test(lead) ? lead + withheldText(rest) : withheldText(text);
+}
+
 const isPlain = (value: object) => [Object.prototype, null].includes(Object.getPrototypeOf(value));
 
 // Copies plain objects and arrays, the caller's stay as they are. Requests and
@@ -76,9 +108,9 @@ const isPlain = (value: object) => [Object.prototype, null].includes(Object.getP
 function withoutRawText(value: unknown, key: string, raw: boolean, depth: number): unknown {
   if (key === "err" || key === "error" || value instanceof Error) return errorFields(value);
   raw ||= textKey.test(key);
-  if (typeof value === "string") return raw ? withheldText(value) : value;
+  if (typeof value === "string") return raw ? withheldText(value) : reasonKey.test(key) ? withheldReason(value) : value;
   if (value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return depth > 5 ? "nested" : value.map((one) => withoutRawText(one, "", raw, depth + 1));
+  if (Array.isArray(value)) return depth > 5 ? "nested" : value.map((one) => withoutRawText(one, reasonKey.test(key) ? key : "", raw, depth + 1));
   if (!isPlain(value)) return value;
   if (depth > 5) return "nested";
   if (raw && "message" in value) return errorFields(value);

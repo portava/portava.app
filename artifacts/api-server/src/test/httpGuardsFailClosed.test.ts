@@ -140,10 +140,10 @@ describe("A1 — readAccountStatus is a three-state read", () => {
   });
 
   it("unavailable: a failed read is NOT collapsed into absent", async () => {
-    const client = makeClient({ tables: { profiles: { error: { message: "connection reset" } } } });
+    const client = makeClient({ tables: { profiles: { error: { code: "08006", message: "connection reset" } } } });
     const read = await readAccountStatus(client, USER.id);
     assert.equal(read.state, "unavailable", "a failed read must not read as 'absent'");
-    assert.match((read as any).reason, /connection reset/);
+    assert.equal((read as any).reason, "08006"); // the reason is logged: the code, not the text
   });
 });
 

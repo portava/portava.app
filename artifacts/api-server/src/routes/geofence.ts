@@ -23,7 +23,7 @@ import { createSuggestedMemory } from "../services/passport/PassportMemoryServic
 import { recordTrustEvent } from "../services/trust/TrustEventService.js";
 import { recordActivityEvent } from "../compass/CompassActiveUserRewardEngine.js";
 import { endFairExposure } from "../compass/CompassFairExposureEngine.js";
-import { logger as rootLogger } from "../lib/logger.js";
+import { errorText, logger as rootLogger } from "../lib/logger.js";
 import { affectedRows } from "../lib/affectedRows.js";
 
 const logger = rootLogger.child({ route: "geofence" });
@@ -226,7 +226,7 @@ async function getAdminDefaults(
     // which is the case that must refuse.
     const code = String((error as any)?.code ?? "");
     if (TABLE_ABSENT_CODES.has(code)) return { ok: true, defaults: GEOFENCE_FALLBACK_DEFAULTS };
-    return { ok: false, reason: String((error as any)?.message ?? code ?? error) };
+    return { ok: false, reason: errorText(error) };
   }
   return {
     ok: true,

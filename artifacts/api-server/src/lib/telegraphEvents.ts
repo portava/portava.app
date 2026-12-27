@@ -25,7 +25,7 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger } from "./logger"; import { readBlockExclusions } from "./exclusionSet.js"; // census-telegraph §51 (P-T6): presence never crosses a block
+import { errorText, logger } from "./logger"; import { readBlockExclusions } from "./exclusionSet.js"; // census-telegraph §51 (P-T6): presence never crosses a block
 import { strategyForAudience } from "../domain/telegraph/policies/transportClass.js"; import { withoutBlockedSeats } from "./circleSeat.js";
 
 export type TelegraphEventType =
@@ -960,7 +960,7 @@ async function presenceAudience(
   try {
     blocks = await readBlockExclusions(sc, actorId, { among: userIds });
   } catch (err) {
-    blocks = { ok: false, reason: String((err as Error)?.message ?? err) };
+    blocks = { ok: false, reason: errorText(err) };
   }
   if (!blocks.ok) {
     logger.warn({ type, reason: blocks.reason }, "telegraph: presence-class event DROPPED — the actor's block state could not be read");

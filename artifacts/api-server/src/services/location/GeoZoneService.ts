@@ -5,7 +5,7 @@
  * Used by Discovery and Pulse to scope by neighborhood.
  * Falls back gracefully if the table doesn't exist yet.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { errorText } from "../../lib/logger.js";
 
 export interface GeoZone {
   id: string;
@@ -70,7 +70,7 @@ export type GeoZoneRead =
 
 const readFailure = (e: unknown): { ok: false; reason: string } => ({
   ok: false,
-  reason: String((e as any)?.message ?? (e as any)?.code ?? e ?? "db_error"),
+  reason: errorText(e),
 });
 
 /** Find neighborhood zones containing a given coordinate. */
@@ -221,7 +221,7 @@ export async function checkNearPrivateStay(
     if (error) {
       return {
         near: "unknown",
-        reason: String((error as any)?.message ?? (error as any)?.code ?? "db_error"),
+        reason: errorText(error),
       };
     }
     if (!Array.isArray(data)) {
@@ -235,7 +235,7 @@ export async function checkNearPrivateStay(
     return near ? { near: true } : { near: false };
   } catch (err) {
     // Transport-level rejection only; PostgREST failures arrive via `error`.
-    return { near: "unknown", reason: String((err as any)?.message ?? err) };
+    return { near: "unknown", reason: errorText(err) };
   }
 }
 

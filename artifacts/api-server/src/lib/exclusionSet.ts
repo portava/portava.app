@@ -65,7 +65,7 @@
  *                    shape, so NEW callers use this module instead.
  */
 import type { Request, Response } from "express";
-import { sendError } from "./http.js"; import { readWhole, afterKey } from "./feedReads.js"; // census-telegraph T220: the per-direction whole-list readers below read whole, by key
+import { sendError } from "./http.js"; import { errorText } from "./logger.js"; import { readWhole, afterKey } from "./feedReads.js"; // census-telegraph T220: the per-direction whole-list readers below read whole, by key
 
 /**
  * The result of reading an exclusion table.
@@ -82,10 +82,10 @@ export type ExclusionSet =
 
 /** Construct the unreadable result. Exported so tests and adapters can build one. */
 export function exclusionsUnavailable(reason: unknown): Extract<ExclusionSet, { ok: false }> {
-  const r = reason as { message?: unknown; code?: unknown } | null;
+  // The callers log it: our own words as they are, of an error the code and not its text.
   return {
     ok: false,
-    reason: String(r?.message ?? r?.code ?? reason ?? "exclusion table unreadable"),
+    reason: typeof reason === "string" ? reason : reason == null ? "exclusion table unreadable" : errorText(reason),
   };
 }
 

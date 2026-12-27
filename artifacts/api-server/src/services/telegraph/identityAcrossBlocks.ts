@@ -35,7 +35,7 @@
  * ids are asked in chunks so no `.in()` list grows past a URL PostgREST
  * accepts; one unreadable chunk makes the whole answer unreadable.
  */
-import { isExcluded, readBlockExclusions, type ExclusionSet } from "../../lib/exclusionSet.js";
+import { isExcluded, readBlockExclusions, type ExclusionSet } from "../../lib/exclusionSet.js"; import { errorText } from "../../lib/logger.js";
 
 /** Ids per `.in()` read. Well under PostgREST's URL limit and db-max-rows. */
 export const IDENTITY_BLOCK_CHUNK = 150;
@@ -60,7 +60,7 @@ export async function identityWithheldAcrossBlocks(
     try {
       set = await readBlockExclusions(sc, viewerId, { among: others.slice(i, i + IDENTITY_BLOCK_CHUNK) });
     } catch (err) {
-      set = { ok: false, reason: String((err as Error)?.message ?? err) };
+      set = { ok: false, reason: errorText(err) };
     }
     if (!set.ok) unreadable = true;
     else for (const id of set.ids) blocked.add(id);

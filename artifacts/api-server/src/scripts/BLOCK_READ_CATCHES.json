@@ -201,9 +201,9 @@
       "reads": [
         "readBlockExclusions"
       ],
-      "fingerprint": "8688aa6dad7ba2a5",
+      "fingerprint": "262ff4443c32b7a8",
       "closedBy": "answers-unreadable",
-      "why": "Sets blocks = { ok: false }; a presence-class event is then DROPPED for every member (P-T6, pinned by telegraphPresenceAcrossBlocks.test.ts)."
+      "why": "Sets blocks = { ok: false }; a presence-class event is then DROPPED for every member (P-T6, pinned by telegraphPresenceAcrossBlocks.test.ts). Re-judged 2026-12-27: the reason is now the error's code instead of its text; the answer is still { ok: false }."
     },
     {
       "key": "lib/mediaEligibility.ts::filterEligibleMediaCandidates::catch#1",
@@ -452,9 +452,9 @@
       "reads": [
         "readBlockExclusions"
       ],
-      "fingerprint": "8a6bb767969cf615",
+      "fingerprint": "4fd2965e7b8fcb34",
       "closedBy": "answers-unreadable",
-      "why": "Sets set = { ok: false }: unreadable, every other identity withheld (§45d.3). V-RH V6 mutated exactly this catch; readBlockExclusions no longer rejects, so this is defence in depth, pinned here by fingerprint."
+      "why": "Sets set = { ok: false }: unreadable, every other identity withheld (§45d.3). V-RH V6 mutated exactly this catch; readBlockExclusions no longer rejects, so this is defence in depth, pinned here by fingerprint. Re-judged 2026-12-27: the reason is now the error's code instead of its text; the answer is still { ok: false }."
     },
     {
       "key": "services/telegraph/locationAcrossBlocks.ts::withheldLocationIds::catch#1",

@@ -71,7 +71,7 @@
 import type { Request, Response } from "express";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { sendError, type ApiErrorCode } from "./http.js";
-import { isPostgrestBackedClient } from "./supabase.js"; import { REVOKED_DEVICE_MESSAGE, endRevokedSession, isRevokedDeviceSession } from "./deviceSessionGate.js";
+import { isPostgrestBackedClient } from "./supabase.js"; import { errorText } from "./logger.js"; import { REVOKED_DEVICE_MESSAGE, endRevokedSession, isRevokedDeviceSession } from "./deviceSessionGate.js";
 
 // ---------------------------------------------------------------------------
 // The one read path
@@ -190,7 +190,7 @@ async function readGateInputs(
       .maybeSingle();
     if (!result || typeof result !== "object") return { ok: false, reason: "profiles read returned no result" };
     if (result.error) {
-      return { ok: false, reason: String(result.error.message ?? result.error.code ?? "db_error") };
+      return { ok: false, reason: errorText(result.error) };
     }
     const row = result.data as any;
     if (row == null) return { ok: true, accountStatus: "active", rows: [], noProfile: true };
@@ -204,7 +204,7 @@ async function readGateInputs(
     return { ok: true, accountStatus: status, rows: embedded };
   } catch (err) {
     // Transport-level rejection only (socket, DNS).
-    return { ok: false, reason: String((err as any)?.message ?? err) };
+    return { ok: false, reason: errorText(err) };
   }
 }
 

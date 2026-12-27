@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type { Request, Response } from "express";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
-import { getServiceClient, isServiceClientReady, _setTestServiceClient } from "./supabase"; import { REVOKED_DEVICE_MESSAGE, endRevokedSession, isRevokedDeviceSession } from "./deviceSessionGate.js";
+import { getServiceClient, isServiceClientReady, _setTestServiceClient } from "./supabase"; import { errorText } from "./logger.js"; import { REVOKED_DEVICE_MESSAGE, endRevokedSession, isRevokedDeviceSession } from "./deviceSessionGate.js";
 export { _setTestServiceClient } from "./supabase"; import { optionalUserFromToken, sendTokenRefusal, resolveGateAccountRestriction, verifiedBearerUser, restrictionRefusal, withRefusalReason, sendSignInUnchecked, signInDeadline, refusedToSave } from "./accountStateGate.js"; import { isSensitiveRoute } from "./sensitiveRoutes.js"; export { AccountStatusUnavailableError, AccountRestrictedError, optionalUserFromToken, requireUserFromToken, enforceAccountState, resolveAccountRestriction, getGatedUser, rethrowAccountGateRefusal, isAccountGateRefusal } from "./accountStateGate.js"; import { bindIdempotencyKey, type IdempotencyBinding } from "./idempotencyKey"; // one line: census docs cite this file by line (PAY-046, 09 §7, rides on it too)
 
 /**
@@ -240,7 +240,7 @@ export async function readAccountStatus(
     if (result.error) {
       return {
         state: "unavailable",
-        reason: String(result.error.message ?? result.error.code ?? "db_error"),
+        reason: errorText(result.error),
       };
     }
     const status = (result.data as any)?.account_status;
@@ -254,7 +254,7 @@ export async function readAccountStatus(
     // Transport-level rejection only (socket, DNS). PostgREST failures arrive
     // through `error` above, which is why the pre-existing code could never
     // reach a catch written to handle them.
-    return { state: "unavailable", reason: String((err as any)?.message ?? err) };
+    return { state: "unavailable", reason: errorText(err) };
   }
 }
 

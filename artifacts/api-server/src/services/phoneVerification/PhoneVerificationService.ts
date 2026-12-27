@@ -154,7 +154,7 @@ export async function startPhoneVerification(
   // Refuse before generating anything if nothing can deliver it.
   const status = smsProviderStatus();
   if (!status.operational) {
-    logger.error({ provider: status.provider, reason: status.reason },
+    logger.error({ provider: status.provider, setup: status.reason },
       "phone verification requested while no SMS provider is operational");
     return { ok: false, failure: "provider_unavailable" };
   }

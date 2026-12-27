@@ -391,7 +391,7 @@ export async function readProjectionPolicies(
       .select(PROJECTION_POLICY_COLUMNS.join(", "))
       .in("highlight_id", part));
     if (error) {
-      return { state: "unreadable", reason: `${PROJECTION_POLICY_TABLE} read failed: ${String((error as any)?.message ?? error)}` };
+      return { state: "unreadable", reason: `${PROJECTION_POLICY_TABLE} read failed: ${errorText(error)}` };
     }
     const byHighlightId = new Map<string, Record<string, unknown>>();
     for (const r of (data ?? []) as Array<Record<string, unknown>>) {
@@ -400,8 +400,8 @@ export async function readProjectionPolicies(
     }
     return { state: "ready", byHighlightId };
   } catch (err) {
-    return { state: "unreadable", reason: `${PROJECTION_POLICY_TABLE} read threw: ${String((err as any)?.message ?? err)}` };
+    return { state: "unreadable", reason: `${PROJECTION_POLICY_TABLE} read threw: ${errorText(err)}` };
   }
 }
 
-import { readByIds } from "../../lib/idParts.js";
+import { readByIds } from "../../lib/idParts.js"; import { errorText } from "../../lib/logger.js";

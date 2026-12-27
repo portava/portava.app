@@ -418,7 +418,7 @@ export async function readResurfacingSuppressionsForOwners(
       .select(RESURFACING_COLUMNS.join(", "))
       .in("owner_id", part));
     if (error) {
-      return { state: "unreadable", reason: `${RESURFACING_TABLE} read failed: ${String((error as any)?.message ?? error)}` };
+      return { state: "unreadable", reason: `${RESURFACING_TABLE} read failed: ${errorText(error)}` };
     }
     const rows = new Set<string>();
     for (const r of (data ?? []) as Array<Record<string, unknown>>) {
@@ -444,8 +444,8 @@ export async function readResurfacingSuppressionsForOwners(
     }
     return { state: "ready", rows };
   } catch (err) {
-    return { state: "unreadable", reason: `${RESURFACING_TABLE} read threw: ${String((err as any)?.message ?? err)}` };
+    return { state: "unreadable", reason: `${RESURFACING_TABLE} read threw: ${errorText(err)}` };
   }
 }
 
-import { readByIds } from "../../lib/idParts.js";
+import { readByIds } from "../../lib/idParts.js"; import { errorText } from "../../lib/logger.js";

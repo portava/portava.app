@@ -55,7 +55,7 @@ import { getRestrictionState } from "../services/trust/TrustRestrictionService.j
 import {
   decideTrustAction, RESTRICTION_SENTENCES, RESTRICTION_UNVERIFIABLE_MESSAGE, type GatedRestriction,
 } from "./discoveryTrustGate.js";
-import { sendError } from "./http.js";
+import { sendError } from "./http.js"; import { errorText } from "./logger.js";
 
 export type TripRestrictedAction = "change_shared_plan" | "create_proposal";
 
@@ -109,8 +109,8 @@ export async function readTripShape(sc: SupabaseClient | null | undefined, tripI
       sc.from("trip_members").select("user_id, status, role, permissions").eq("trip_id", tripId),
       sc.from("trips").select("id, owner_id").eq("id", tripId).maybeSingle(),
     ]);
-    if (members?.error) return { kind: "unreadable", reason: `trip_members: ${members.error.message ?? "read failed"}` };
-    if (trip?.error) return { kind: "unreadable", reason: `trips: ${trip.error.message ?? "read failed"}` };
+    if (members?.error) return { kind: "unreadable", reason: `trip_members: ${errorText(members.error)}` };
+    if (trip?.error) return { kind: "unreadable", reason: `trips: ${errorText(trip.error)}` };
     if (!trip?.data) return { kind: "unreadable", reason: "trip not found" };
     const accepted = new Set<string>();
     const withRow = new Set<string>();
@@ -128,7 +128,7 @@ export async function readTripShape(sc: SupabaseClient | null | undefined, tripI
     accepted.delete(actorId);
     return accepted.size === 0 ? { kind: "solo", actorAccess } : { kind: "group", otherAcceptedMembers: accepted.size, actorAccess };
   } catch (e) {
-    return { kind: "unreadable", reason: e instanceof Error ? e.message : "read threw" };
+    return { kind: "unreadable", reason: e instanceof Error ? errorText(e) : "read threw" };
   }
 }
 

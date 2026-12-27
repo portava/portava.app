@@ -8,7 +8,7 @@
  * Uses the service-role client — never fires user-auth requests — so it is safe
  * to run as a true internal cron path independent of any HTTP request lifecycle.
  */
-import { logger as rootLogger } from "./logger";
+import { errorText, logger as rootLogger } from "./logger";
 import { getServiceClient } from "./supabase";
 import {
   findExpiredActiveSessions,
@@ -219,7 +219,7 @@ export async function processExpiredLiveShares(
     settled.forEach((r, i) => {
       const shareId = String((stale as any[])[i]?.id ?? "unknown");
       if (r.status === "rejected") {
-        unavailable.push({ shareId, reason: String((r.reason as any)?.message ?? r.reason ?? "threw") });
+        unavailable.push({ shareId, reason: errorText(r.reason) });
         return;
       }
       if (r.value.outcome === "ok") ok += 1;

@@ -7,7 +7,7 @@
  * are untouched; new sessions write to safe_return_sessions only.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger as rootLogger } from "../../lib/logger";
+import { errorText, logger as rootLogger } from "../../lib/logger";
 import { recordTrustEvent } from "../trust/TrustEventService.js";
 import { affectedRows } from "../../lib/affectedRows";
 
@@ -162,7 +162,7 @@ export type SafeReturnMutation =
   | { outcome: "unavailable"; reason: string };
 
 function describeError(error: unknown): string {
-  return String((error as any)?.message ?? (error as any)?.code ?? "db_error");
+  return errorText(error); // the routes log it: the code and the rule, not the row that was refused
 }
 
 /** PostgREST's "no (or multiple) rows returned" — a matched-nothing UPDATE. */

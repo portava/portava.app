@@ -618,7 +618,7 @@ function refuseWhenProviderNotOperational(req: Request, res: Response): boolean 
   const status = identityProviderStatus();
   if (status.operational) return false;
   req.log?.warn(
-    { provider: status.provider, reason: status.reason },
+    { provider: status.provider, setup: status.reason },
     "verification: session refused — the configured identity provider is not operational (P-5); no provider call made",
   );
   // Same code and shape as the booking gate (lib/rentBuddyKycGate.ts); no provider,
