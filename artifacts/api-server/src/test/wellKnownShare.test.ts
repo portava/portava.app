@@ -427,12 +427,13 @@ describe("E: entity share landing pages", () => {
 
   it("withholds a stamp whose owner's passport is closed to visitors: banned, suspended, unreadable or private", async () => {
     const stamp = { id: EID, user_id: USER_ID, visibility: "public", is_revoked: false, title_override: "Withheld stamp" };
-    for (const [why, profile, states] of [
+    const cases: [string, Record<string, unknown>, Record<string, unknown>[]][] = [
       ["deactivated", { account_status: "deactivated" }, []],
       ["banned", {}, [{ user_id: USER_ID, state: "banned", expires_at: null }]],
       ["suspended", {}, [{ user_id: USER_ID, state: "suspended", expires_at: null }]],
       ["private", { is_private: true }, []],
-    ] as const) {
+    ];
+    for (const [why, profile, states] of cases) {
       _setTestServiceClient(makeEntitySc({
         user_stamps: [stamp], profiles: [{ id: USER_ID, account_status: "active", is_private: false, ...profile }], user_account_states: [...states],
       }) as any);
