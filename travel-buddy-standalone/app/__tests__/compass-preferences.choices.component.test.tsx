@@ -181,6 +181,20 @@ it.each([
   expect(isPicked(name)).toBe(true);
 });
 
+it('the location choices say which of them stands for a mode that the page does not have', async () => {
+  await open();
+  const says = (name: string) => screen.getByRole('button', { name }).props.accessibilityHint as string;
+  expect(says('City only')).toMatch(/Also marked for Trusted circle: then people nearby don't see where you are, and only your circle can see your area\./);
+  expect(says('Full sharing')).toMatch(/Also marked for Live during activity: then only while an activity is running, otherwise your city\./);
+});
+
+it('a tap on the location choice that is marked already sends nothing: it may stand for a narrower mode', async () => {
+  await open();
+  await tap('City only');
+  await tap('Private');
+  await waitFor(() => expect(sent).toEqual([{ location_privacy_mode: 'private' }]));
+});
+
 it('a refused change goes back to what is stored', async () => {
   await open();
   refuse = true;

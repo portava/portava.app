@@ -425,7 +425,7 @@ function ViewerPreferences() {
 
           <Text style={[s.fieldLabel, { marginTop: space.md }]}>Location privacy mode</Text>
           <Text style={s.fieldSubLabel}>The same setting as in your location settings.</Text>
-          <OptionRows options={LOCATION_MODES} value={locationMode} onChange={(key) => toggle('location_privacy_mode', key)} />
+          <OptionRows options={LOCATION_MODES} value={locationMode} onChange={(key) => { if (key !== locationMode) void toggle('location_privacy_mode', key); }} />
           <Pressable accessibilityRole="button" style={s.linkRow} onPress={() => router.push('/profile/edit/location' as any)}>
             <Text style={s.linkLabel}>Open location settings →</Text>
           </Pressable>

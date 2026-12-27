@@ -127,7 +127,7 @@ it("saving one location setting changes no other, and what is stored is a choice
     assert.deepEqual(await settings(compass), { ...shown, locationMode: "nearby" });
     assert.equal((await save(compass, { locationMode: "trusted_circle_live", discoveryVisibility: "no_location" })).status, 200);
     await choose(compass, "full_sharing");
-    assert.deepEqual(await settings(compass), { ...shown, locationMode: "trusted_circle_live", discoveryVisibility: "no_location" }, "it opens nothing that was chosen narrower");
+    assert.deepEqual(await settings(compass), { ...shown, locationMode: "nearby", discoveryVisibility: "no_location" }, "Full sharing is the mode; a narrower choice for Discovery stays");
     await choose(compass, "city_only");
     assert.deepEqual(await settings(compass), { ...shown, discoveryVisibility: "no_location" });
 

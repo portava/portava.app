@@ -99,11 +99,28 @@ describe("one truth", () => {
     assert.deepEqual([real()?.sharing_paused, await shown()], [true, "private"]);
     await save(db, { location_privacy_mode: "full_sharing" });
     assert.deepEqual([real()?.sharing_paused, real()?.location_mode, await shown()], [false, "nearby", "full_sharing"]);
-    real()!.location_mode = "trusted_circle_live";
-    await save(db, { location_privacy_mode: "full_sharing" });
-    assert.equal(real()?.location_mode, "trusted_circle_live");
     await save(db, { location_privacy_mode: "city_only" });
     assert.deepEqual([real()?.location_mode, await shown()], ["city_only", "city_only"]);
+  });
+
+  it("location: 'Trusted circle' is not shown as Full sharing, and who chooses Full sharing gets it", async () => {
+    // What the page calls Full sharing, by the mode in the location settings. In Trusted circle people nearby see nothing.
+    for (const [mode, expected] of [["trusted_circle_live", "city_only"], ["live_during_activity", "full_sharing"], ["nearby", "full_sharing"], ["city_only", "city_only"], ["off", "private"]] as const) {
+      const db = world(), real = { user_id: ME, location_mode: mode as string, sharing_paused: false, pulse_visibility: "everyone", discovery_visibility: "everyone" };
+      db.tables.location_preferences = [real];
+      const shown = async () => ((await describePreferences(db as any, ME, stored(db))) as any).location_privacy_mode;
+      assert.equal(await shown(), expected, mode);
+      await save(db, { location_privacy_mode: "full_sharing" });
+      assert.deepEqual([db.tables.location_preferences[0]!.location_mode, await shown()], ["nearby", "full_sharing"], mode);
+    }
+  });
+
+  it("location: a wider choice for Discovery is not in force in 'Trusted circle'; one for posts is", async () => {
+    for (const [column, expected] of [["discovery_visibility", "city_only"], ["pulse_visibility", "full_sharing"]] as const) {
+      const db = world();
+      db.tables.location_preferences = [{ user_id: ME, location_mode: "trusted_circle_live", sharing_paused: false, pulse_visibility: "everyone", discovery_visibility: "everyone", [column]: "neighborhood" }];
+      assert.equal((await describePreferences(db as any, ME, stored(db)) as any).location_privacy_mode, expected, column);
+    }
   });
 
   it("location: 'City only' takes back what was opened wider for the map or posts, and keeps what is stricter", async () => {
