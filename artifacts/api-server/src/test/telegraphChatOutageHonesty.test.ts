@@ -495,6 +495,24 @@ describe("Telegraph preferences and previously issued suggestions", () => {
       assert.equal(db._store.telegraph_chat_suggestions?.[0]?.status, "shown");
     });
   }
+  for (const late of [false, true]) it(late ? "a suggestion that expires while permission is checked is not answered" : "one that is still valid after that check is answered", async () => {
+    const state = store({profiles:[{...profile}]});
+    state.telegraph_chat_suggestions![0].expires_at = new Date(Date.now() + 60_000).toISOString();
+    const db = use(state);
+    const now = Date.now, from = db.from.bind(db);
+    let read = false;
+    db.from = ((table: string) => {
+      if (table === "telegraph_chat_suggestions") read = true;
+      // The permission lookup after the suggestions were read takes longer than they last.
+      else if (read && late) Date.now = () => now() + 120_000;
+      return from(table);
+    }) as typeof db.from;
+    try {
+      const r = await call(harness.base, "GET", SUGGESTIONS, A);
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.body.suggestions.map((row: {id: string}) => row.id), late ? [] : [SUG]);
+    } finally { Date.now = now; }
+  });
   it("removing the traveler from the trip withholds the earlier suggestion", async () => {
     use(store({trip_members:[], trips:[], profiles:[{...profile}]}));
     const r = await call(harness.base, "GET", SUGGESTIONS, A);
