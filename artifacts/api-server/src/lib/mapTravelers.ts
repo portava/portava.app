@@ -7,7 +7,7 @@ import { loadPersonalProtectedZones, personalPointSuppressed } from './mapPerson
  *   - Only users whose location sharing is on: location_mode != 'off',
  *     not sharing_paused, effective discovery visibility != 'no_location'.
  *     Missing prefs row = product default (city_only mode → city precision). "Show me in Nearby Travelers" off → excluded.
- *   - profiles: account_status='active', is_private=false only.
+ *   - profiles: account_status='active', is_private=false only; nobody banned or suspended.
  *   - profile_privacy_settings.allow_profile_discovery=false → excluded.
  *   - user_privacy_settings.allow_location_sharing=false → excluded.
  *   - user_privacy_settings.age_restriction_enabled=true → excluded
@@ -27,7 +27,7 @@ import { loadPersonalProtectedZones, personalPointSuppressed } from './mapPerson
  * (self + blocks, and who still wants to be shown) happens per request, AFTER the shared cache.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "./database.types"; import { withPrivateCopy } from "./locationPrivateCopy.js"; import { readManyCompassChoices } from "./compassChoices.js";
+import type { Database } from "./database.types"; import { withPrivateCopy } from "./locationPrivateCopy.js"; import { readManyCompassChoices } from "./compassChoices.js"; import { askOwners } from "./contentOwnerAccounts.js";
 import { normalizeLocationName } from "./canonicalLocations";
 // Spec §21/§35: the map does not rebuild identity — it REQUESTS the Passport's
 // map-presence projection. That projection is batch-only by construction (the
@@ -280,8 +280,8 @@ async function loadCandidates(
   const personalProtection = await loadPersonalProtectedZones(db, ids);
   if (personalProtection === null) return null;
 
-  const [shown, profsQ, noDiscQ, upsQ] = await Promise.all([
-    readWhoIsShown(db, ids),
+  const [shown, accounts, profsQ, noDiscQ, upsQ] = await Promise.all([
+    readWhoIsShown(db, ids), askOwners(db, null, ids, undefined, "map travelers"),
     db.from("profiles")
       .select("id, handle, name, display_name, avatar_url, show_profile_picture_publicly, verified, open_to_meet, is_private, account_status")
       .in("id", ids),
@@ -296,7 +296,7 @@ async function loadCandidates(
 
   // Fail-closed: if ANY privacy-relevant query fails, show nobody — and say so,
   // rather than presenting the refusal as an empty neighbourhood.
-  if (!shown || profsQ.error || noDiscQ.error || upsQ.error) return null;
+  if (!shown || accounts.unreadable || profsQ.error || noDiscQ.error || upsQ.error) return null;
 
   const profById = new Map<string, any>(
     (profsQ.data ?? []).map((p: any) => [p.id as string, p]),
@@ -317,7 +317,7 @@ async function loadCandidates(
     if (typeof loc.lat === "number" && typeof loc.lng === "number" && personalPointSuppressed(personalProtection.get(id), { lat: loc.lat, lng: loc.lng })) continue;
     const prof = profById.get(id);
     if (!prof) continue; // unknown profile → exclude (fail-closed)
-    if (prof.account_status !== "active") continue;
+    if (prof.account_status !== "active" || !accounts.isOpen(id)) continue; // a ban or a suspension is no account_status
     if (prof.is_private === true) continue;
     if (noDiscSet.has(id) || upsExcluded.has(id)) continue;
     const vis = shown.get(id);

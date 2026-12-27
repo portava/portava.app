@@ -32,7 +32,7 @@
  *   6. Sharing state — effectiveDiscoveryVisibility() === null (paused, mode
  *      'off', or 'no_location') emits NOTHING for that member: not even a
  *      coarsened row, because city/country/updatedAt is itself a location.
- *   7. Account standing — profiles.account_status must be 'active'. A member
+ *   7. Account standing — active, and neither banned nor suspended. A member
  *      with no profiles row at all is DROPPED (status unknown → fail closed),
  *      and an unreadable profiles read is now an ERROR rather than a silent
  *      degradation, because "no name" and "no standing check" are not the same
@@ -217,7 +217,7 @@ export async function readCircleLocations(
   // closed instead: report the stage and let the caller answer db_error.
   if (profileRes.error) {
     return { ok: false, stage: "profiles", message: profileRes.error.message };
-  }
+  } const accounts = await askOwners(sc, null, visibleIds, undefined, "circle locations"); if (accounts.unreadable) return { ok: false, stage: "profiles", message: "the members' accounts could not be read" };
 
   const profileMap = new Map((profileRes.data ?? []).map((p: any) => [p.id as string, p]));
 
@@ -284,7 +284,7 @@ export async function readCircleLocations(
     // closes the remaining statuses ('deactivated', 'pending_deletion') on the
     // one surface that would otherwise still plot them.
     if (!profile) continue;
-    if (((profile.account_status as string | null) ?? "active") !== "active") continue;
+    if (((profile.account_status as string | null) ?? "active") !== "active" || !accounts.isOpen(uid)) continue; // a ban or a suspension is no account_status
 
     // ── Gate 8: freshness ─────────────────────────────────────────────────
     //
@@ -349,4 +349,4 @@ export async function readCircleLocations(
   return { ok: true, locations };
 }
 
-import { confirmedCircleMembers } from "./circleConsent.js";
+import { confirmedCircleMembers } from "./circleConsent.js"; import { askOwners } from "./contentOwnerAccounts.js";

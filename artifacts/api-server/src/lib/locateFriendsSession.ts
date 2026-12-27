@@ -1422,7 +1422,7 @@ export async function readSessionForViewer(
   let otherIds = ((memberRows as MembershipRow[]) ?? [])
     .filter((r) => isMembershipLive(r, nowMs))
     .map((r) => r.user_id)
-    .filter((id) => id !== viewerId && !blocked.has(id)); if (deps.scopeMember) otherIds = await membersStillInScope(deps, db, session, otherIds); // census-map M93: a member removed from the group is not served either
+    .filter((id) => id !== viewerId && !blocked.has(id)); if (deps.scopeMember) otherIds = await membersStillInScope(deps, db, session, otherIds); const accounts = await askOwners(db as any, viewerId, otherIds, undefined, "locate friends"); if (accounts.unreadable) return { ...EMPTY_READ, status: "unreadable" }; otherIds = otherIds.filter(accounts.isOpen); // census-map M93: a member removed from the group is not served either
 
   if (otherIds.length === 0) {
     return { status: "ok", session: summarize(session, nowMs), members: [] };
@@ -1579,3 +1579,5 @@ async function membersStillInScope(deps: FusedReadDeps, db: Db, session: Session
   const answers = await Promise.all(ids.map(async (id) => [id, await scopeStillHolds(deps, db, session, id)] as const));
   return answers.filter(([, ok]) => ok).map(([id]) => id);
 }
+
+import { askOwners } from "./contentOwnerAccounts.js";

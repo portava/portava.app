@@ -366,8 +366,8 @@ export async function loadReachablePeople(
     }
   }
 
-  const candidateIds = [...new Set([...circleIds, ...tripPeerCount.keys()])]
-    .filter((id) => id !== viewerId && !blockedSet.has(id))
+  const accounts = await askOwners(db, viewerId, [...circleIds, ...tripPeerCount.keys()], undefined, "people nearby"); if (accounts.unreadable) return { ok: false, stage: "candidate_privacy", message: "the accounts of the candidates could not be read" }; const candidateIds = [...new Set([...circleIds, ...tripPeerCount.keys()])]
+    .filter((id) => id !== viewerId && !blockedSet.has(id)).filter(accounts.isOpen)
     .sort()
     .slice(0, cap);
 
@@ -653,4 +653,4 @@ export async function loadReachablePeople(
   };
 }
 
-import { confirmedCircleMembers } from "../../lib/circleConsent.js";
+import { confirmedCircleMembers } from "../../lib/circleConsent.js"; import { askOwners } from "../../lib/contentOwnerAccounts.js";
