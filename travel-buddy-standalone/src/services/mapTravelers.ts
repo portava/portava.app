@@ -42,9 +42,10 @@ export async function getMapTravelers(
   const token = await freshToken();
   if (!token) return { ok: false, error: 'Not authenticated' };
 
+  // The centre may be where the phone is; a search tens of kilometers wide needs no more than about 1 km of it.
   const params = new URLSearchParams({
-    lat: String(lat),
-    lng: String(lng),
+    lat: lat.toFixed(2),
+    lng: lng.toFixed(2),
     radiusKm: String(radiusKm),
   });
 

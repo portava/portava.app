@@ -16,13 +16,30 @@ if (process.env.ZZ_PHONE) {
   const ev = mapApiEvent(raw, 'Los Angeles', 'los-angeles');
   const weekly = (day: string) => ({ trips: [], weekly: { days: { [day]: ['evening'] } } }) as never;
   const trip = (startDate: string, endDate: string) => ({ trips: [{ citySlug: 'los-angeles', startDate, endDate, blocks: ['evening'] }] }) as never;
+  // The subtitle includes a live status. Each phone must see the same instants.
+  const subtitleAt = (instant: string) => {
+    const originalNow = Date.now;
+    try {
+      Date.now = () => Date.parse(instant);
+      return formatCompassSubtitle({ type: 'event', data: { startsAt: START, endsAt: END, timezone: LA, city: 'Los Angeles' } })
+        .replace(/\s*\(.*?\)/, '');
+    } finally {
+      Date.now = originalNow;
+    }
+  };
   console.log(JSON.stringify({
     block: ev.block,
     onThatDay: eventHour(ev.startAt, ev.timezone, new Date('2026-12-26T20:00:00Z')).replace(/\s*\(.*\)/, ''),
     dayBefore: eventHour(ev.startAt, ev.timezone, new Date('2026-12-26T02:00:00Z')).replace(/\s*\(.*\)/, ''),
     saturday: isWithinAvailability(weekly('sat'), ev), sunday: isWithinAvailability(weekly('sun'), ev),
     tripThatDay: isWithinAvailability(trip('2026-12-26', '2026-12-26'), ev), tripNextDay: isWithinAvailability(trip('2026-12-27', '2026-12-28'), ev),
-    compass: formatCompassSubtitle({ type: 'event', data: { startsAt: START, endsAt: END, timezone: LA, city: 'Los Angeles' } } as never).replace(/\s*\(.*?\)/, ''),
+    compass: [
+      subtitleAt('2026-12-27T02:59:59Z'),
+      subtitleAt('2026-12-27T03:00:00Z'),
+      subtitleAt(START),
+      subtitleAt('2026-12-27T06:00:00Z'),
+      subtitleAt(END),
+    ],
     buddy: buildRentBuddyCtaUrl({ state: 'open', visibility: 'public', city: 'Los Angeles', category: 'music', startsAt: START, timezone: LA }),
     without: mapApiEvent({ ...raw, timezone: null }, 'Los Angeles', 'los-angeles').block, none: mapApiEvent({ id: 'n', title: 'n' }, 'x', 'x').block,
   }));
@@ -33,7 +50,14 @@ if (process.env.ZZ_PHONE) {
     const got = on(phone);
     assert.deepEqual([got.block, plain(got.onThatDay), plain(got.dayBefore)], ['evening', '8:00 PM', 'Sat, Dec 26 · 8:00 PM']);
     assert.deepEqual([got.saturday, got.sunday, got.tripThatDay, got.tripNextDay], [true, null, true, null]);
-    assert.equal(plain(got.compass).replace(' · Upcoming', ''), 'Sat, Dec 26 · 8:00 PM – 11:00 PM · Los Angeles');
+    const hours = 'Sat, Dec 26 · 8:00 PM – 11:00 PM';
+    assert.deepEqual(got.compass.map(plain), [
+      hours + ' · Los Angeles',
+      hours + ' · Starting soon · Los Angeles',
+      hours + ' · Ongoing · Los Angeles',
+      hours + ' · Ends soon · Los Angeles',
+      hours + ' · Ended · Los Angeles',
+    ]);
     assert.match(got.buddy, /bookingDate=2026-12-26$/);
     assert.equal(got.none, 'late');
   });

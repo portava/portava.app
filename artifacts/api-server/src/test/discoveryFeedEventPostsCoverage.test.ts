@@ -455,3 +455,36 @@ describe("GET /discovery/feed — an unresolved viewer's event-post read is a fa
 import { SERVE_REQUEST_RPC } from "../lib/discoveryServeLog.js";
 // census-discovery wave 5: the venue venuePost() names, as the discovery_places ROW Path B now reads by osm_id (appended so no line above moves).
 const THE_VENUE = { osm_id: "node/1", name: "The Venue", primary_category: "events", city: "Miami", lat: 25.77, lng: -80.19 };
+
+describe("GET /discovery/feed — event posts while the viewer's block list cannot be read", () => {
+  it("B1 an unreadable block list withholds the event posts, names the source and logs no exposure", async () => {
+    setClient({ rows: { posts: [venuePost("p-blocks")] } });
+    const healthy = await get(FEED_POSTS_ONLY);
+    assert.deepEqual(healthy.body.posts.map((p: { id: string }) => p.id), ["p-blocks"], "control: a readable, empty block list serves the post");
+    await settle();
+    inserts = [];
+
+    setClient({ errorTables: ["blocks"], rows: { posts: [venuePost("p-blocks")] } });
+    const r = await get(FEED_POSTS_ONLY);
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.posts, [], "posts were served without the block filter");
+    assert.equal(r.body.refusal?.code, "feed_event_posts_read_failed");
+    assert.equal(r.body.refusal?.coverage, "nothing");
+    assert.deepEqual(r.body.refusal?.failedSources, ["event_posts"]);
+    await settle();
+    assert.equal(rankRows().length, 0, "nothing was served, so nothing is an impression");
+  });
+
+  it("B2 CONTROL: a readable block list removes the blocked author's post and carries no refusal", async () => {
+    setClient({ rows: { posts: [venuePost("p-blocked")], blocks: [{ blocker_id: VIEWER, blocked_id: AUTHOR }] } });
+    const r = await get(FEED_POSTS_ONLY);
+    assert.deepEqual(r.body.posts, []);
+    assert.equal(r.body.refusal, undefined, "a filtered feed is not a failed one");
+  });
+
+  it("B3 an unreadable MUTE list does not withhold posts: the block list is the post filter and it was read", async () => {
+    setClient({ errorTables: ["user_mutes"], rows: { posts: [venuePost("p-mutes")] } });
+    const r = await get(FEED_POSTS_ONLY);
+    assert.deepEqual(r.body.posts.map((p: { id: string }) => p.id), ["p-mutes"]);
+  });
+});

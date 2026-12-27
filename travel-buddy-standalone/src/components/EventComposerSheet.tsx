@@ -438,7 +438,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <Text style={s.label}>Title *</Text>
                 <TextInput
                   style={s.input}
-                  placeholder="e.g. Sunset hike at Mount Batang"
+                  accessibilityLabel="Title" placeholder="e.g. Sunset hike at Mount Batang"
                   placeholderTextColor={color.faint}
                   value={title}
                   onChangeText={setTitle}
@@ -449,7 +449,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <Text style={s.label}>Description</Text>
                 <TextInput
                   style={[s.input, s.textarea]}
-                  placeholder="Tell people what to expect…"
+                  accessibilityLabel="Description" placeholder="Tell people what to expect…"
                   placeholderTextColor={color.faint}
                   value={description}
                   onChangeText={setDescription}
@@ -462,7 +462,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <Text style={s.label}>Category</Text>
                 <TextInput
                   style={s.input}
-                  placeholder="e.g. Hiking, Food, Nightlife…"
+                  accessibilityLabel="Category" placeholder="e.g. Hiking, Food, Nightlife…"
                   placeholderTextColor={color.faint}
                   value={category}
                   onChangeText={setCategory}
@@ -667,7 +667,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <Text style={s.label}>City (optional)</Text>
                 <TextInput
                   style={s.input}
-                  placeholder="e.g. Cebu City"
+                  accessibilityLabel="City (optional)" placeholder="e.g. Cebu City"
                   placeholderTextColor={color.faint}
                   value={city}
                   onChangeText={setCity}
@@ -677,7 +677,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <Text style={s.label}>Country (optional)</Text>
                 <TextInput
                   style={s.input}
-                  placeholder="e.g. Philippines"
+                  accessibilityLabel="Country (optional)" placeholder="e.g. Philippines"
                   placeholderTextColor={color.faint}
                   value={country}
                   onChangeText={setCountry}
@@ -692,7 +692,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <Text style={s.label}>Max attendees (optional)</Text>
                 <TextInput
                   style={s.input}
-                  placeholder="Leave blank for unlimited"
+                  accessibilityLabel="Max attendees (optional)" placeholder="Leave blank for unlimited"
                   placeholderTextColor={color.faint}
                   value={maxAttendees}
                   onChangeText={setMaxAttendees}
@@ -704,7 +704,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <View style={s.row}>
                   <TextInput
                     style={[s.input, { flex: 1 }]}
-                    placeholder="Min age"
+                    accessibilityLabel="Min age (optional)" placeholder="Min age"
                     placeholderTextColor={color.faint}
                     value={ageMin}
                     onChangeText={setAgeMin}
@@ -714,7 +714,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   <Text style={s.rangeSep}>–</Text>
                   <TextInput
                     style={[s.input, { flex: 1 }]}
-                    placeholder="Max age"
+                    accessibilityLabel="Max age (optional)" placeholder="Max age"
                     placeholderTextColor={color.faint}
                     value={ageMax}
                     onChangeText={setAgeMax}
@@ -726,7 +726,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <Text style={s.label}>Minimum trust score (0–100, optional)</Text>
                 <TextInput
                   style={s.input}
-                  placeholder="e.g. 60"
+                  accessibilityLabel="Minimum trust score, 0 to 100 (optional)" placeholder="e.g. 60"
                   placeholderTextColor={color.faint}
                   value={trustScoreMin}
                   onChangeText={setTrustScoreMin}
@@ -797,7 +797,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 {priceType === 'external' && (
                   <TextInput
                     style={s.input}
-                    placeholder="https://tickets.example.com/…"
+                    accessibilityLabel="Ticket link" placeholder="https://tickets.example.com/…"
                     placeholderTextColor={color.faint}
                     value={priceUrl}
                     onChangeText={(v) => { setPriceUrl(v); if (isTicketLinkRefusal(error)) setError(null); }}

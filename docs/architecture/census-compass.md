@@ -1927,7 +1927,7 @@ Three rules is not an aesthetic complaint. `.limit(1)` takes whichever active
 trip the database returned first, so **Compass Live could ground its rolling
 context on a different trip from the one `get_current_trip` calls current, from
 the same rows, in the same minute** — and the traveller has no way to tell which
-surface they are talking to. `artifacts/api-server/src/test/compass-trip-context.test.ts:616#G. Live and the tool resolve`
+surface they are talking to. `artifacts/api-server/src/test/compass-trip-context.test.ts:617#G. Live and the tool resolve`
 pins them to one answer.
 
 **And the duplication was hiding a defect.** `toolGetCurrentTrip` bound `error`

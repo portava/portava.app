@@ -4065,7 +4065,7 @@ router.post("/events/:id/attendance/:userId", async (req, res) => {
   // throws, so each write's error is checked.
   const kept = await keepFirstAttendanceReceipt(sc, id, userId, now, user.id, "confirmed_at");
   if ("error" in kept) { sendAdmissionFailure(res, kept.error); return; }
-  if (!kept.created) { res.json({ ok: true, confirmedAt: kept.at }); return; }
+  if (!kept.created) { res.json({ ok: true, eventId: id, userId, confirmedAt: kept.at }); return; }
 
   // Trust Score event (fire-and-forget)
   void (async () => {
@@ -4086,7 +4086,7 @@ router.post("/events/:id/attendance/:userId", async (req, res) => {
     }
   })();
 
-  res.json({ ok: true, confirmedAt: kept.at });
+  res.json({ ok: true, eventId: id, userId, confirmedAt: kept.at });
 });
 
 // ── POST /api/events/:id/noshow/:userId ───────────────────────────────────────
@@ -4124,7 +4124,7 @@ router.post("/events/:id/noshow/:userId", async (req, res) => {
   // resolves rather than throws, so each write's error is checked.
   const kept = await keepFirstAttendanceReceipt(sc, id, userId, now, user.id, "no_show_at");
   if ("error" in kept) { sendAdmissionFailure(res, kept.error); return; }
-  if (!kept.created) { res.json({ ok: true, noShowAt: kept.at }); return; }
+  if (!kept.created) { res.json({ ok: true, eventId: id, userId, noShowAt: kept.at }); return; }
 
   // Trust Score penalty (fire-and-forget)
   void (async () => {
@@ -4146,7 +4146,7 @@ router.post("/events/:id/noshow/:userId", async (req, res) => {
     }
   })();
 
-  res.json({ ok: true, noShowAt: kept.at });
+  res.json({ ok: true, eventId: id, userId, noShowAt: kept.at });
 });
 
 /**

@@ -105,17 +105,7 @@ export async function getCurrentGps(options?: { prompt?: boolean }): Promise<Gps
   }
 }
 
-/** Check permission without prompting. */
-export async function checkLocationPermission(): Promise<'granted' | 'denied' | 'prompt' | 'unavailable'> {
-  try {
-    const { status } = await Location.getForegroundPermissionsAsync();
-    if (status === 'granted') return 'granted';
-    if (status === 'denied') return 'denied';
-    return 'prompt';
-  } catch {
-    return 'unavailable';
-  }
-}
+export { checkLocationPermission } from './locationPermission.ts';
 
 /**
  * Canonical reverse geocode — returns a full Place object.

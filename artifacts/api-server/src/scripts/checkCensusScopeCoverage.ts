@@ -44,7 +44,7 @@
 import { readdirSync, readFileSync, existsSync, statSync } from "node:fs";
 import { join, posix } from "node:path";
 import { execFileSync } from "node:child_process";
-import { measureCensusCoverage, resolveAmongCandidates, type Resolution } from "./lib/censusScopeCoverage.js";
+import { coveragePercent, measureCensusCoverage, resolveAmongCandidates, type Resolution } from "./lib/censusScopeCoverage.js";
 
 const REPO = new URL("../../../../", import.meta.url).pathname.replace(/\/$/, "");
 const CENSUS_DIR = join(REPO, "docs/architecture");
@@ -259,7 +259,7 @@ for (const f of files) {
   rows.push(
     `  ${f.padEnd(34)} ${String(cited.length).padStart(3)} cited · ` +
       `${String(cited.length - uncovered.length).padStart(3)} watched · ` +
-      `${(ratio * 100).toFixed(0).padStart(3)}%` +
+      `${coveragePercent(ratio).padStart(4)}` +
       (floor != null ? ` (floor ${(floor * 100).toFixed(0)}%)` : " (no floor set)") +
       (ambiguous ? ` · ${ambiguous} ambiguous basename(s) not resolved` : "") +
       (unresolved ? ` · ${unresolved} citation(s) name no file in the tree` : "") +
@@ -277,7 +277,7 @@ for (const f of files) {
 
   if (floor != null && ratio < floor) {
     problems.push(
-      `::error::${f} watches ${(ratio * 100).toFixed(0)}% of the files it cites, below its floor of ` +
+      `::error::${f} watches ${cited.length - uncovered.length} of ${cited.length} cited files (${coveragePercent(ratio)}), below its floor of ` +
         `${(floor * 100).toFixed(0)}%. Either add the uncovered paths to CENSUS_SCOPE in ` +
         `checkCensusFreshness.ts, or — if they are genuinely not what this census grades — say so, ` +
         `with a "- NOT-GRADED: <repo path> — <reason>" line in the census (lib/censusScopeCoverage.ts; ` +

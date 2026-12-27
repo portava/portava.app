@@ -332,6 +332,8 @@ describe("a second staff decision keeps the first receipt", () => {
     await settle();
     assert.equal(r.status, 200, r.raw);
     assert.equal(r.body.confirmedAt, at(30));
+    assert.equal(r.body.eventId, EV);
+    assert.equal(r.body.userId, W1);
     assert.equal(d.seed.event_attendee_states![0].confirmed_by, COHOST);
   });
   it("C7 — a second no-show mark answers the first receipt and leaves it unchanged", async () => {
@@ -341,6 +343,8 @@ describe("a second staff decision keeps the first receipt", () => {
     await settle();
     assert.equal(r.status, 200, r.raw);
     assert.equal(r.body.noShowAt, at(31));
+    assert.equal(r.body.eventId, EV);
+    assert.equal(r.body.userId, W1);
     assert.equal(d.seed.event_attendee_states![0].no_show_by, COHOST);
   });
 });

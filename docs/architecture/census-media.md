@@ -13144,9 +13144,9 @@ too, and the suite checks it over every mode × status (D1).
   (`artifacts/api-server/src/lib/eventPostsDiscovery.ts:537#const capped = applyDiversityCap(scored).map((p) => eventPostForViewer(p, params.viewerId))`,
   `artifacts/api-server/src/lib/eventPostsDiscovery.ts:590#function eventPostForViewer(`).
 - **Path B:** a withheld post is not listed for a non-owner
-  (`artifacts/api-server/src/lib/eventPostsDiscovery.ts:592#if (post.sourceKind === "venue_category") return null;`).
+  (`artifacts/api-server/src/lib/eventPostsDiscovery.ts:592#if (post.sourceKind === "venue_category" || post.townWithheld) return null;`).
   This is lane P's place-page rule (§36.5, 4).
-- **Path A:** a withheld post stays under the event its author linked it to.
+- **Path A:** hidden posts are omitted from the town list for other viewers. Other withheld posts can remain under the linked event if the viewer still has access to the event and the author’s posts.
   Media's event page lists linked posts the same way
   (`artifacts/api-server/src/services/media/MediaExperienceResolver.ts:224#Hero media: posts explicitly linked to the event (post_event_links)`).
   Its venue becomes the event's own or nothing, and its coordinates are
@@ -13199,10 +13199,10 @@ The first row passing on both sides is the proof that nothing else changed.
 - `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:436#describe("B. eventPostsDiscovery`
   includes the shared-cache case (owner first, then non-owner, and the reverse)
   and the cap case
-  (`artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:566#it("B7. the page a non-owner gets is the page as scored and capped`).
-- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:648#describe("C. GET /api/trips/:tripId/posts`
+  (`artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:567#it("B7. the page a non-owner gets is the page as scored and capped`).
+- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:649#describe("C. GET /api/trips/:tripId/posts`
   uses the shared posts-route harness.
-- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:699#describe("D. postPlaceWithheld ≡ mapPublicPost`.
+- `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:700#describe("D. postPlaceWithheld ≡ mapPublicPost`.
 
 For each reader, the suite checks:
 - a withholding mode reaches a non-owner without the venue;
@@ -16647,7 +16647,7 @@ that goes red without it. N1 and N5 are Passport's (census-passport §34; number
   Tests:
   - `artifacts/api-server/src/test/postReleaseTimingAndAuthor.test.ts:113#updatedAtForViewer (verifier N2)`, plus the F6 route cases, now with a realistic `updated_at`;
   - the trip feed and the single-post read, driven through the router (`artifacts/api-server/src/test/postReleaseTimingAndAuthor.test.ts:160#describe("F6 / N2. the trip feed and the single-post read"`);
-  - `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:744#describe("N2. GET /api/pulse`.
+  - `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:745#describe("N2. GET /api/pulse`.
 
   Test E in `mediaLocationDisclosureLifetime` is retitled: the release instant goes to the author alone,
   not "nobody is served it". §50.6 and §50.9 are corrected in place.

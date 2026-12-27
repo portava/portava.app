@@ -42,6 +42,11 @@ function clock(iso: string | null): string {
 }
 
 export function EventAttendancePanel({ event }: Props) {
+  // A late response for the previous event must never update the new roster.
+  return <AttendanceRoster key={event.id} event={event} />;
+}
+
+function AttendanceRoster({ event }: Props) {
   const [rows, setRows] = useState<EventAttendanceRow[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -70,11 +75,17 @@ export function EventAttendancePanel({ event }: Props) {
       : await markNoShow(event.id, row.userId);
     setBusyId(null);
     if (!res.ok) {
-      setRowError({ userId: row.userId, message: errorCopy(res.message, 'That did not save. Please try again.', UNCONFIRMED_CHANGE) });
+      const message = errorCopy(res.message, 'That did not save. Please try again.', UNCONFIRMED_CHANGE); setRowError({ userId: row.userId, message });
+      if (message === UNCONFIRMED_CHANGE) await load(); return; // no answer: the mark may stand, and the list says so
+    }
+    const stamp = kind === 'confirm' ? (res.data as { confirmedAt?: string } | null)?.confirmedAt : (res.data as { noShowAt?: string } | null)?.noShowAt;
+    // An older server may omit the identifiers. Read the saved state without repeating the write.
+    if (res.data?.ok !== true || res.data.eventId !== event.id || res.data.userId !== row.userId ||
+        typeof stamp !== 'string' || !Number.isFinite(Date.parse(stamp))) {
+      setRowError({ userId: row.userId, message: UNCONFIRMED_CHANGE });
+      await load();
       return;
     }
-    const at = kind === 'confirm' ? (res.data as { confirmedAt?: string } | null)?.confirmedAt : (res.data as { noShowAt?: string } | null)?.noShowAt;
-    const stamp = at ?? new Date().toISOString();
     setRows((prev) => (prev ?? []).map((r) => (r.userId !== row.userId ? r
       : kind === 'confirm' ? { ...r, confirmedAt: stamp } : { ...r, noShowAt: stamp })));
   }
@@ -124,7 +135,7 @@ export function EventAttendancePanel({ event }: Props) {
               </View>
               {rowError?.userId === r.userId && <Text style={s.error}>{rowError.message}</Text>}
             </View>
-            {open && (busy ? <ActivityIndicator size="small" color={color.signal} /> : (
+            {open && (busy ? <ActivityIndicator accessibilityLabel={`Saving attendance of ${r.handle ?? 'attendee'}`} size="small" color={color.signal} /> : (
               <View style={s.actions}>
                 <Pressable
                   accessibilityState={{ selected: Boolean(m === 'confirmed') }}
