@@ -28,8 +28,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, MapPin, Clock, UserPlus, MessageCircle, ShieldAlert } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
 import { CachedImage } from '../../components/CachedImage.tsx'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
-import { handleUnderName, primaryIdentityText } from '../../lib/displayIdentity.ts';
-import { VerifiedStamp } from '../../components/ui/VerifiedStamp.tsx';
+import { VerifiedStamp } from '../../components/ui/VerifiedStamp.tsx'; import { handleUnderName, primaryIdentityText } from '../../lib/displayIdentity.ts';
 import { resolveEventPassport, type EventPassportProjectionView } from './eventPassport.ts';
 import { shareRemainingLabel } from './eventPassportShareUtils.ts';
 
@@ -161,8 +160,7 @@ export function EventPassportBody({
   expiresAt: string;
 }) {
   'use no memo'; const remaining = shareRemainingLabel({ expiresAt });
-  const restricted = Boolean(passport.restricted);
-  const who = { name: passport.identity.firstName, handle: passport.identity.handle };
+  const restricted = Boolean(passport.restricted); const who = { name: passport.identity.firstName, handle: passport.identity.handle };
   return (
     <ScrollView contentContainerStyle={s.body}>
       <View style={s.card}>

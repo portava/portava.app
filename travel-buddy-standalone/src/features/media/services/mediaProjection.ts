@@ -327,7 +327,7 @@ export function mapMediaProjection(raw: unknown): MediaProjection {
       ? {
           id: asString(co.id) ?? '',
           displayName:
-            contributorText(asString(co.name) ?? asString(co.displayName), asString(co.username)),
+            primaryIdentityText(withoutHandleAsName({ name: asString(co.name) ?? asString(co.displayName), username: asString(co.username) }), 'Contributor'),
           username: asString(co.username),
           avatarUrl: asString(co.avatarUrl),
           verified: asBool(co.verified),
@@ -726,11 +726,7 @@ export function mapHiddenGemList(raw: unknown): HiddenGemMediaProjection[] {
 
 // ── People lens (§27) ─────────────────────────────────────────────────────────
 
-/** The server puts the bare username in `name` when the real name is not shown: such a person is "@username". */
-const contributorText = (name: string | null, username: string | null) =>
-  primaryIdentityText(withoutHandleAsName({ name, username }), 'Contributor');
-
-/** Map a server contributor object → client MediaContributor. */
+/** Map a server contributor object → client MediaContributor. Its `name` is the bare username when the real name is not shown: "@username". */
 function mapContributor(raw: unknown): MediaContributor | null {
   if (!isObj(raw)) return null;
   const id = asString(raw.id);
@@ -738,7 +734,7 @@ function mapContributor(raw: unknown): MediaContributor | null {
   return {
     id,
     displayName:
-      contributorText(asString(raw.name) ?? asString(raw.displayName), asString(raw.username)),
+      primaryIdentityText(withoutHandleAsName({ name: asString(raw.name) ?? asString(raw.displayName), username: asString(raw.username) }), 'Contributor'),
     username: asString(raw.username),
     avatarUrl: asString(raw.avatarUrl),
     verified: asBool(raw.verified),

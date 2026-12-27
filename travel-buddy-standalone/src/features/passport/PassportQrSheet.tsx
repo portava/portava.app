@@ -34,8 +34,7 @@ import {
 } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar, icon } from '../../theme/tokens.ts';
 import { CachedImage } from '../../components/CachedImage.tsx'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
-import { primaryIdentityText } from '../../lib/displayIdentity.ts';
-import { VerifiedStamp } from '../../components/ui/VerifiedStamp.tsx';
+import { VerifiedStamp } from '../../components/ui/VerifiedStamp.tsx'; import { primaryIdentityText } from '../../lib/displayIdentity.ts';
 import { PassportShareCard } from '../../components/PassportShareCard.tsx';
 import { usePassportShare } from '../../hooks/usePassportShare.ts';
 import { PassportQrCode } from './PassportQrCode.tsx';

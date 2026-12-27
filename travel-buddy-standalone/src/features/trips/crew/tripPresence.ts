@@ -47,9 +47,7 @@ export const PRESENCE_FRESHNESS = ['live', 'recent', 'last_known', 'offline'] as
 export type PresenceFreshness = (typeof PRESENCE_FRESHNESS)[number];
 
 export interface PresenceEntry {
-  userId: string;
-  /** Whose row it is: `name` is null unless they show their real name. An older server sends neither. */
-  name?: string | null; handle?: string | null;
+  userId: string; name?: string | null; handle?: string | null; // `name` is null unless they show their real name; an older server sends neither
   state: string;
   visibility: string;
   /** How it was observed. NULL means we do not know — not "self reported". */
