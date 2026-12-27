@@ -273,4 +273,22 @@ describe('DiscoveryHub — map view is not covered by the Featured banner', () =
     expect(mockForYouProps.at(-1)?.viewMode).toBe('list');
     expect(screen.getByLabelText(BANNER_A11Y_LABEL)).toBeTruthy();
   });
+
+  // Seen in the running app: the banner and the links lay on the cards that scrolled under them and hid their titles.
+  it('clears the banner and the links while the list is away from its top, and gives them back at the top', async () => {
+    await render(<DiscoveryHub />);
+    await act(async () => {});
+    const inset = mockForYouProps.at(-1)?.listTopInset;
+    const away = async (value: boolean) => act(async () => { (mockForYouProps.at(-1)!.onAwayFromTop as (away: boolean) => void)(value); });
+    const strips = () => screen.getByTestId('discovery-list-strips', { includeHiddenElements: true });
+
+    expect(strips().props.pointerEvents).toBe('box-none');
+    await away(true);
+    expect(strips().props.pointerEvents).toBe('none');
+    expect(strips().props.style).toEqual({ opacity: 0 });
+    expect(screen.queryByLabelText(BANNER_A11Y_LABEL)).toBeNull(); // a screen reader does not find them either
+    expect(mockForYouProps.at(-1)?.listTopInset).toBe(inset); // the list does not jump
+    await away(false);
+    expect(screen.getByLabelText(BANNER_A11Y_LABEL)).toBeTruthy();
+  });
 });

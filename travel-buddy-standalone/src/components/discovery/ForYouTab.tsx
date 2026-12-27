@@ -62,7 +62,7 @@ interface ForYouTabProps {
   viewMode?: 'list' | 'map';
   sortBy?: string | null;
   /** Height of the Discover screen's floating chrome (tab bar + filters + banner) so the list starts below it. */
-  listTopInset?: number;
+  listTopInset?: number; /** Told whether the list has left its top, so that Discover can clear what floats over it. */ onAwayFromTop?: (away: boolean) => void;
   bottomInset?: number;
   /** Bottom chrome clearance for map controls, including the Layover entry. */
   mapBottomInset?: number;
@@ -94,7 +94,7 @@ function compassItemToPlace(item: import('../../services/compass.ts').CompassFee
   };
 }
 
-export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode, intentMode, lat, lng, userLat, userLng, fallbackZoom, viewMode = 'list', sortBy, listTopInset, bottomInset, mapBottomInset, onRefresh, onPickDestination }: ForYouTabProps) {
+export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode, intentMode, lat, lng, userLat, userLng, fallbackZoom, viewMode = 'list', sortBy, listTopInset, onAwayFromTop, bottomInset, mapBottomInset, onRefresh, onPickDestination }: ForYouTabProps) {
   const pageOptions = { sortBy, contextMode, lat, lng, userLat: sortBy === 'nearest' ? userLat : null,
     userLng: sortBy === 'nearest' ? userLng : null };
   const { isAuthed, userId } = useSession(); const forYouPde = useFeatureFlags().isEnabled('discovery_for_you_pde_enabled') && isAuthed;  // census-discovery §79 (C32/A05), migration 3455 seeded FALSE: ON ⇒ GET /discovery's for_you page IS the one-pipeline page (Compass's gates, PDE's order, the chosen intent mode), so the Compass feed must not replace it with a second ordering that carries no mode. Unknown ⇒ off (fail-soft) = today's tab.
@@ -375,7 +375,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   return (
     <>
       <CardsInViewContext.Provider value={cards}><EventMenuScrollView
-        testID="main-scroll"
+        testID="main-scroll" onAwayFromTop={onAwayFromTop}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.list, listTopInset ? { paddingTop: listTopInset + space.md } : null]}
         refreshControl={

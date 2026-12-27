@@ -14,7 +14,7 @@
  */
 
 import React from 'react';
-import { render, screen, waitFor, act } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor, act } from '@testing-library/react-native';
 
 // ── Services ──────────────────────────────────────────────────────────────────
 
@@ -186,5 +186,12 @@ describe('ForYouTab — pull-to-refresh', () => {
     await act(async () => { screen.getByTestId('main-scroll').props.refreshControl.props.onRefresh(); });
     await waitFor(() => expect(mockGetDiscoveryFeed.mock.calls.length).toBeGreaterThan(afterFirst));
     expect(await screen.findByTestId('discovery-event-posts-rail-refused')).toBeTruthy();
+  });
+
+  it('tells Discover when the list has left its top', async () => {
+    const tell = jest.fn();
+    await render(<ForYouTab destination="Lisbon" onAddToPlan={jest.fn()} onAwayFromTop={tell} />);
+    await fireEvent.scroll(await getScroll(), { nativeEvent: { contentOffset: { x: 0, y: 200 }, contentSize: { width: 300, height: 5000 }, layoutMeasurement: { width: 300, height: 600 } } });
+    expect(tell).toHaveBeenLastCalledWith(true);
   });
 });

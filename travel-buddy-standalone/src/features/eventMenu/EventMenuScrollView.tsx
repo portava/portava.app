@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useMemo, useRef, type RefObject } from 'react';
-import { FlatList, type FlatListProps, type ScrollView, type ScrollViewProps } from 'react-native'; import { FormScrollView } from '../../components/ui/FormScrollView.tsx';
+import { FlatList, type FlatListProps, type ScrollView, type ScrollViewProps } from 'react-native'; import { FormScrollView } from '../../components/ui/FormScrollView.tsx'; import { useAwayFromTop } from '../../hooks/useAwayFromTop.ts';
 import type { NativeMeasurement } from './viewport.ts';
 
 type ScrollHost = () => NativeMeasurement | null;
@@ -42,11 +42,11 @@ export function EventViewport({ viewportRef, active = true, children }: {
   return <EventViewportContext.Provider value={hosts}>{children}</EventViewportContext.Provider>;
 }
 
-export function EventMenuFlatList<Item>(props: FlatListProps<Item>) {
-  const list = useRef<FlatList<Item>>(null);
+export function EventMenuFlatList<Item>({ onAwayFromTop, ...props }: FlatListProps<Item> & { onAwayFromTop?: (away: boolean) => void }) {
+  const list = useRef<FlatList<Item>>(null), top = useAwayFromTop(onAwayFromTop);
   return (
     <EventViewport viewportRef={list}>
-      <FlatList keyboardShouldPersistTaps="handled" {...props} ref={list} />
+      <FlatList keyboardShouldPersistTaps="handled" {...props} {...top} ref={list} />
     </EventViewport>
   );
 }
@@ -54,14 +54,14 @@ export function EventMenuFlatList<Item>(props: FlatListProps<Item>) {
 // Keep the actual scroll viewport accessible to native hosts that expose only
 // measureInWindow. Nested horizontal rails inherit the vertical page viewport.
 export function EventMenuScrollView({
-  scrollRef,
+  scrollRef, onAwayFromTop,
   ...props
-}: ScrollViewProps & { scrollRef?: RefObject<ScrollView | null> }) {
-  const local = useRef<ScrollView>(null);
+}: ScrollViewProps & { scrollRef?: RefObject<ScrollView | null>; onAwayFromTop?: (away: boolean) => void }) {
+  const local = useRef<ScrollView>(null), top = useAwayFromTop(onAwayFromTop);
   const ref = scrollRef ?? local;
   return (
     <EventViewport viewportRef={ref}>
-      <FormScrollView {...props} ref={ref} />
+      <FormScrollView {...props} {...top} ref={ref} />
     </EventViewport>
   );
 }

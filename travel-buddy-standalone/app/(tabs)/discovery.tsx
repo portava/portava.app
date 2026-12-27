@@ -257,7 +257,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
     };
   }, [compassRequest]));
   const [filtersExpanded, setFiltersExpanded] = useState(false);
-  const [tabRowHeight, setTabRowHeight] = useState(46);
+  const [tabRowHeight, setTabRowHeight] = useState(46); const [stripsAway, setStripsAway] = useState(false);
 
   // Deep-link from Pulse place cards: ?placeId=... opens PlaceDetailSheet
   useEffect(() => {
@@ -891,7 +891,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
               viewMode={viewMode}
               fallbackZoom={destinationZoom}
               sortBy={activeFilters.sortBy ?? null}
-              listTopInset={tabRowHeight}
+              listTopInset={tabRowHeight} onAwayFromTop={setStripsAway}
               bottomInset={bottomInset}
               mapBottomInset={bottomInset + (detailVisible ? 0 : layoverEntryHeight)}
             />
@@ -918,7 +918,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
               userLng={locationState.coords?.lng ?? null}
               filters={activeFilters}
               fallbackZoom={destinationZoom}
-              listTopInset={tabRowHeight}
+              listTopInset={tabRowHeight} onAwayFromTop={setStripsAway}
               bottomInset={bottomInset}
               mapBottomInset={bottomInset + (detailVisible ? 0 : layoverEntryHeight)}
             />
@@ -1125,7 +1125,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
               listTopInset pads the list), so on a signed-in phone ~290pt of opaque cards covered the map and
               its controls. They stay in list view, while the filters are closed: open filters and these together left
               the list a strip of 70pt. */}
-          {viewMode !== 'map' && !filtersExpanded && (<>
+          {viewMode !== 'map' && !filtersExpanded && (<View testID="discovery-list-strips" style={stripsAway ? styles.stripsAway : null} pointerEvents={stripsAway ? 'none' : 'box-none'} accessibilityElementsHidden={stripsAway} importantForAccessibility={stripsAway ? 'no-hide-descendants' : 'auto'}>{/* once the list moves they would lie on its cards; the room above the list stays, so nothing jumps */}
           {/* ── Featured by Portava entry point ── */}
           <Pressable
             style={styles.featuredBanner}
@@ -1174,7 +1174,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
               ))}
             </ScrollView>
           )}
-          </>)}
+          </View>)}
 
         </View>
       </View>
@@ -1318,7 +1318,7 @@ const styles = StyleSheet.create({
     flex: 1,
     overflow: 'hidden',
   },
-  floatingChrome: {
+  stripsAway: { opacity: 0 }, floatingChrome: {
     position: 'absolute',
     top: 0,
     left: 0,

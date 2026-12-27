@@ -408,7 +408,7 @@ interface DiscoveryCategoryTabProps {
   /** Called when the user pulls to refresh, after the re-fetch is initiated. */
   onRefresh?: () => void;
   /** Padding applied to the list top so first items clear the floating chrome overlay. 0 for map mode. */
-  listTopInset?: number;
+  listTopInset?: number; /** Told whether the list has left its top, so that Discover can clear what floats over it. */ onAwayFromTop?: (away: boolean) => void;
   bottomInset?: number;
   /** Bottom chrome clearance for map controls, including the Layover entry. */
   mapBottomInset?: number;
@@ -433,7 +433,7 @@ export function DiscoveryCategoryTab({
   userLng,
   fallbackZoom,
   filters = DEFAULT_FILTERS,
-  listTopInset = 0,
+  listTopInset = 0, onAwayFromTop,
   bottomInset,
   mapBottomInset,
   onRefresh,
@@ -770,7 +770,7 @@ export function DiscoveryCategoryTab({
               }}
             /></VisibleRecommendation>
           )}
-          contentContainerStyle={listTopInset > 0 ? [styles.list, { paddingTop: listTopInset + space.sm }] : styles.list}
+          contentContainerStyle={listTopInset > 0 ? [styles.list, { paddingTop: listTopInset + space.sm }] : styles.list} onAwayFromTop={onAwayFromTop}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl

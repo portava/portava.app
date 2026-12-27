@@ -151,7 +151,7 @@ export function ExploreTodaySection({
       <View style={s.fallback}>
         <CalendarDays size={28} color={color.mute} />
         <Text style={s.fallbackTitle}>
-          Nothing on the calendar{city ? ` in ${city}` : ''} yet
+          Nothing on the calendar{city ? ` in ${city}` : ''} today
         </Text>
         <Text style={s.fallbackSub}>Be the first — create a plan for today.</Text>
         <Pressable accessibilityRole="button"

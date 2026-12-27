@@ -12,7 +12,7 @@
  */
 
 import React from 'react';
-import { render, screen, waitFor, act } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor, act } from '@testing-library/react-native';
 
 // ── Services ──────────────────────────────────────────────────────────────────
 
@@ -145,5 +145,16 @@ describe('DiscoveryCategoryTab — pull-to-refresh', () => {
     await waitFor(() =>
       expect(screen.getByTestId('main-scroll').props.refreshControl.props.refreshing).toBe(false),
     );
+  });
+
+  it('tells Discover when the list has left its top, and takes it back when the map comes', async () => {
+    const tell = jest.fn();
+    const tab = (viewMode: 'list' | 'map') => <DiscoveryCategoryTab category="places" destination="Lisbon" viewMode={viewMode}
+      filters={{ radiusKm: 10, openNow: false, minRating: null }} onSelectPlace={jest.fn()} onAddToPlan={jest.fn()} onAwayFromTop={tell} />;
+    const view = await render(tab('list'));
+    await fireEvent.scroll(await screen.findByTestId('main-scroll'), { nativeEvent: { contentOffset: { x: 0, y: 200 }, contentSize: { width: 300, height: 5000 }, layoutMeasurement: { width: 300, height: 600 } } });
+    expect(tell).toHaveBeenLastCalledWith(true);
+    await view.rerender(tab('map'));
+    expect(tell).toHaveBeenLastCalledWith(false);
   });
 });
