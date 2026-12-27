@@ -419,10 +419,10 @@ export function retrieveCircleContext(ctx: RetrievalContext): Promise<RetrievalO
 // rules below are ones the rest of Discovery already applies; neither is a new
 // number:
 //
-//   AGE    a run is used only while the trend API would serve it: computed no
-//          more than TREND_SNAPSHOT_MAX_AGE_MS ago and not in the future
-//          (lib/discoveryTrendExplanation isCurrentRun — same constant, same
-//          comparison). An older run is no run, never "the best we have".
+//   AGE    a list uses a run only while the trend API would serve it (isCurrentRun, same constant):
+//          at most TREND_SNAPSHOT_MAX_AGE_MS old and not in the future. An older run is no run for it.
+//          The question which cards may stay on a screen (`onScreen`) ignores the age of the run;
+//          the zone rule, the traveler floor and the reviews still take a card away.
 //   ZONES  while ANY active protected zone exists no run is used: the global
 //          guard lib/discoveryLocalMomentum.loadLocalMomentum and the rebuild
 //          scheduler apply (lib/discoveryTrendProducerPrivacy). An unreadable
