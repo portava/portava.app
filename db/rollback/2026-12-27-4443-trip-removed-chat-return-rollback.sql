@@ -1,4 +1,4 @@
--- PROPOSAL for review. Undoes tripRemovedChatReturnProposal.sql. Run it before the 4329 rollback.
+-- Undoes 4443_trip_removed_chat_return.sql. Run it before the rollback of 4329.
 -- Chats it opened stay open with their interval. Marks it wrote stay, and nothing opens those chats meanwhile.
 -- Installing it again opens the ones whose traveler is back by then. A removal made meanwhile gets no mark and stays closed.
 -- The stricter direct-read function stays: a rollback must not show anybody more.
@@ -12,7 +12,7 @@ BEGIN
        IS DISTINCT FROM 'f60801f81fcda03364e5d8a37027a2d8'
      OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.trip_members_end_thread_membership()'))
        IS DISTINCT FROM '216c37c60034df89e2fca89934b27e63' THEN
-    RAISE EXCEPTION 'the trip chat return after a removal is not the proposed one';
+    RAISE EXCEPTION 'the trip chat return after a removal is not the 4443 one';
   END IF;
 END
 $guard$;
@@ -63,4 +63,5 @@ BEGIN
     RAISE EXCEPTION 'the trip departure trigger is not the 4329 body';
   END IF;
 END $patch$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4443_trip_removed_chat_return.sql';
 COMMIT;

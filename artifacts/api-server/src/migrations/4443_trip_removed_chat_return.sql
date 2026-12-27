@@ -1,5 +1,4 @@
--- PROPOSAL for review (D17-2). Not a migration: Codex assigns the number and adds the ledger entry.
--- Loaded only into disposable databases by tripRemovedChatReturn.db.test.ts.
+-- A traveler the host removed, and later invited back, gets the trip chat again (D17-2).
 --
 -- Owner decision, 22 December 2026: a traveler the host removed and later invited back regains the trip chat and sees
 -- only messages from the new acceptance on. A chat the person left themself stays closed.
@@ -28,12 +27,13 @@
 -- them; with telegraph_history_bound_enabled on, the API still limits them by the new acceptance. And a membership that
 -- was turned back into an invitation, and accepted again before this file was installed, is not opened by the switch.
 --
--- Needs 4329. Independent of tripReturnChatRecoveryProposal.sql: either order. Undo this before 4329 is undone; the
+-- Needs 4329. Independent of 4442: either order. Undo this before 4329 is undone; the
 -- 4329 rollback refuses while the changed trigger function is installed.
 -- Removals made before this file have no mark and stay closed, as 4329 says of older exits.
+-- Rollback: db/rollback/2026-12-27-4443-trip-removed-chat-return-rollback.sql.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-DO $guard$
+DO $pre$
 BEGIN
   IF to_regprocedure('public.resume_trip_chat_after_removal()') IS NOT NULL
      OR to_regprocedure('public.resume_removed_trip_chats_after_protection()') IS NOT NULL THEN
@@ -50,7 +50,7 @@ BEGIN
     RAISE EXCEPTION 'the trip chat departure functions are not the 4329 bodies';
   END IF;
 END
-$guard$;
+$pre$;
 
 DO $patch$
 DECLARE
@@ -92,7 +92,7 @@ BEGIN
   EXECUTE replace(body,needle,replacement);
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.trip_members_end_thread_membership()'::regprocedure)
      IS DISTINCT FROM '216c37c60034df89e2fca89934b27e63' THEN
-    RAISE EXCEPTION 'the trip departure trigger is not the proposed body';
+    RAISE EXCEPTION 'the trip departure trigger is not the reviewed body';
   END IF;
 END $patch$;
 
@@ -200,4 +200,24 @@ $window$;
 
 -- 4329's guard accepts a reopening only from inside a trigger, so chats that waited through a rollback open here.
 UPDATE public.feature_flags SET enabled=enabled WHERE flag='telegraph_history_bound_enabled' AND enabled;
+
+DO $post$
+DECLARE who text; fn text;
+BEGIN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.resume_trip_chat_after_removal()'::regprocedure)
+       IS DISTINCT FROM '4b0884c908fc3be9f4fc9fab210ab424'
+     OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.resume_removed_trip_chats_after_protection()'::regprocedure)
+       IS DISTINCT FROM 'f60801f81fcda03364e5d8a37027a2d8' THEN
+    RAISE EXCEPTION 'the trip chat return after a removal is not the reviewed one'; END IF;
+  FOREACH who IN ARRAY ARRAY['anon','authenticated'] LOOP
+    FOREACH fn IN ARRAY ARRAY['resume_trip_chat_after_removal()','resume_removed_trip_chats_after_protection()'] LOOP
+      IF has_function_privilege(who,'public.'||fn,'EXECUTE') THEN RAISE EXCEPTION '% may call %',who,fn; END IF;
+    END LOOP;
+  END LOOP;
+  IF (SELECT count(*) FROM pg_trigger WHERE tgenabled='O' AND (tgrelid,tgname) IN (
+      ('public.trip_members'::regclass,'resume_trip_chat_after_removal'),
+      ('public.feature_flags'::regclass,'resume_removed_trip_chats_after_protection')))<>2 THEN
+    RAISE EXCEPTION 'a return after a removal opens no chat'; END IF;
+END
+$post$;
 COMMIT;

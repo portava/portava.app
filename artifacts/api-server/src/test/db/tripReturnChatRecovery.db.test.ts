@@ -21,7 +21,8 @@ const CATALOG = `SELECT jsonb_build_object(
 
 describe("4442: turning chat history protection on opens the chats of travelers who returned meanwhile", { skip: !HAVE_DB }, () => {
   let w: World;
-  before(async () => { w = await bookingOwnerWorld("return_chat"); await w.root.all(UNDO); });
+  // Without 4443 either: each opens the chats of its own travelers.
+  before(async () => { w = await bookingOwnerWorld("return_chat"); for (const sql of [UNDO, rollback(4443)]) await w.root.all(sql); });
   after(async () => { await w?.close(); });
 
   const protect = (on: boolean) => exec(`SET ROLE service_role; INSERT INTO public.feature_flags(flag,enabled) VALUES ('telegraph_history_bound_enabled',${on})

@@ -1,7 +1,7 @@
 /**
- * PROPOSED (D17-2): a traveler the host removed and invited back gets the trip chat back, from the new acceptance on
- * (fixtures/tripRemovedChatReturnProposal.sql, on top of 4329), in a throwaway clone. The control removes and accepts
- * with 4329 alone and must see the chat stay closed. The offline cases prove the pins and the restored text.
+ * D17-2: a traveler the host removed and invited back gets the trip chat back, from the new acceptance on (4443, on top of
+ * 4329). This suite takes 4443 off in a throwaway clone, where the control removes and accepts with 4329 alone and must
+ * see the chat stay closed, and installs it again. The offline cases prove the pins and the restored text.
  */
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -9,9 +9,9 @@ import { randomUUID } from "node:crypto";
 
 import { HAVE_DB, asUser, command, exec, jsonLiteral, kernel, scalar, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
-import { bodyOf, chatsOff, fixture, md5, migration, noticesOff, rollback } from "./proposalFixtures.ts";
+import { bodyOf, chatsOff, md5, migration, noticesOff, orderOf, rollback } from "./proposalFixtures.ts";
 
-const LAYER = fixture("tripRemovedChatReturnProposal"), UNDO = fixture("tripRemovedChatReturnRollbackProposal");
+const LAYER = migration(4443), UNDO = rollback(4443);
 const RECOVERY = migration(4442), LEAVE = migration(4440);
 const INSTALLED = "SELECT to_regprocedure('public.resume_trip_chat_after_removal()') IS NOT NULL";
 const CATALOG = `SELECT jsonb_build_object(
@@ -44,10 +44,10 @@ it("every pin is the md5 of the text it stands for", () => {
   assert.ok(UNDO.includes(`IS DISTINCT FROM '${md5(body)}'`));
 });
 
-describe("PROPOSED: the trip chat of a traveler who was removed and came back", { skip: !HAVE_DB }, () => {
+describe("4443: the trip chat of a traveler who was removed and came back", { skip: !HAVE_DB }, () => {
   let w: World;
-  // Without 4442, 4441 and 4440, which come off before 4329. One case below installs 4440 and 4442 again.
-  before(async () => { w = await bookingOwnerWorld("removed_chat"); for (const sql of [noticesOff(), rollback(4440), rollback(4442)]) await w.root.all(sql); });
+  // Without 4443, 4442, 4441 and 4440, which come off before 4329. One case below installs 4440 and 4442 again.
+  before(async () => { w = await bookingOwnerWorld("removed_chat"); for (const sql of [noticesOff(), rollback(4440), rollback(4442), UNDO]) await w.root.all(sql); });
   afterEach(async () => { await w?.sweep(); });
   after(async () => { await w?.close(); });
 
@@ -243,9 +243,9 @@ describe("PROPOSED: the trip chat of a traveler who was removed and came back", 
     protect(true);
     assert.equal(open(t), false);
     // This is an accepted return waiting for 4329, not a removal. Check the
-    // dedicated rollback guard here, then end this seat before the separate
-    // out-of-order rollback test so its trigger check can actually run.
-    await refused(rollback(4329), /a returned traveler still waits for the trip chat/);
+    // dedicated rollback guard here, without the order line that refuses first
+    // while 4443 is installed, then end this seat before the rollback case below.
+    await refused(rollback(4329).replace(orderOf(4329), ""), /a returned traveler still waits for the trip chat/);
     assert.equal(open(t), false);
     depart(t);
   });
@@ -296,14 +296,17 @@ describe("PROPOSED: the trip chat of a traveler who was removed and came back", 
     const before = crew();
     remove(before, "kernel"); invite(before); accept(before, "kernel");
     const was = seat(before), full = await w.root.one<any>(CATALOG);
-    for (const older of [rollback(4329), chatsOff()]) await refused(older, /unexpected trip departure trigger|Synchronize that chat/);
+    for (const older of [rollback(4329), chatsOff()]) await refused(older, /Roll back 4443 before 4329/);
     assert.deepEqual(await w.root.one(CATALOG), full);
     const waiting = crew(), late = crew();
     remove(waiting, "kernel"); invite(waiting);
     await w.root.all(UNDO);
     assert.equal(await w.root.one(INSTALLED), false);
-    await refused(UNDO, /not the proposed one/);
+    await refused(UNDO, /not the 4443 one/);
+    protect(false);
     accept(waiting, "kernel");
+    await refused(rollback(4329), /removed and is back still waits for the trip chat/);
+    protect(true);
     remove(late, "kernel"); invite(late); accept(late, "kernel");
     assert.deepEqual([open(waiting), open(late), seat(before)], [false, false, was]);
     await w.root.all(LAYER);

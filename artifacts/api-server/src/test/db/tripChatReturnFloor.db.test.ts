@@ -18,7 +18,7 @@ const RECOVERY = migration(4442), RECOVERY_UNDO = rollback(4442);
 
 it("the rollback refuses before its first change, and names the step that repairs what it cannot see", () => {
   const code = ROLLBACK.replace(/^\s*--.*$/gm, ""), changes = code.search(/^(DROP|ALTER|CREATE|DELETE|UPDATE)\b/m);
-  for (const why of ["Roll back 4442 before 4329", "Synchronize that chat before rollback", "still waits for the trip chat"])
+  for (const why of ["Roll back 4442 before 4329", "Roll back 4443 before 4329", "Synchronize that chat before rollback", "traveler still waits for the trip chat", "is back still waits for the trip chat"])
     assert.ok(code.indexOf(why) > 0 && code.lastIndexOf(why) < changes, why);
   assert.match(ROLLBACK, /-- 2026-12-16-4329-trip-chat-departure-resume\.sql: it gives those rows their start/);
 });
@@ -28,7 +28,7 @@ describe("a returned traveler keeps the start of the trip chat", { skip: !HAVE_D
   const notices: string[] = [];
   before(async () => {
     w = await bookingOwnerWorld("chat_floor");
-    for (const sql of [noticesOff(), rollback(4440), RECOVERY_UNDO]) await w.root.all(sql); // they come off before 4329
+    for (const sql of [noticesOff(), rollback(4440), RECOVERY_UNDO, rollback(4443)]) await w.root.all(sql); // they come off before 4329
     w.root.client.on("notice", (n) => { notices.push(String(n.message)); });
     await w.root.all("INSERT INTO public.feature_flags(flag,enabled) VALUES ('telegraph_history_bound_enabled',false) ON CONFLICT(flag) DO UPDATE SET enabled=false");
   });

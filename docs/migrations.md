@@ -7575,6 +7575,21 @@ and while one still waits for it. After 4329 was away and is installed again, ru
 
 **Proofs.** `src/test/db/tripReturnChatRecovery.db.test.ts` and `src/test/db/tripChatReturnFloor.db.test.ts`, each with a
 control on the schema from before; `rollbackOrderGuards` (order, receipt, planner).
+## Pending: 4443 the chat of somebody who was removed and invited back (December 27)
+
+`4443_trip_removed_chat_return.sql` is applied nowhere. Owner decision of 22 December 2026 (D17-2): a traveler the host
+removed and later invited back gets the trip chat again and sees only messages from the new acceptance on. A chat the
+person left themself stays closed. **Needs** 4329; independent of 4442.
+
+**Turn `telegraph_history_bound_enabled` on with it.** While that flag is off, the chat waits. Somebody who was removed
+before they ever had a chat row waits then too; before this file the next chat sync would have added them, with the
+messages of their absence. Turning the flag on opens the chats that waited, from that moment on.
+
+**Rollback.** `db/rollback/2026-12-27-4443-trip-removed-chat-return-rollback.sql`, before that of 4329, which refuses
+while 4443 is installed or while somebody it would open still waits. The stricter limit on direct reads stays.
+
+**Proofs.** `src/test/db/tripRemovedChatReturn.db.test.ts`, with a control on the schema from before, and
+`rollbackOrderGuards` (order, receipt, planner).
 
 ## Pending: 4450 an end time for every Safe Return location share (December 27)
 
