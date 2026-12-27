@@ -30,7 +30,7 @@ import { router } from 'expo-router'; import { RouteBackButton, returnToPrevious
 import { AlertTriangle } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MapPin, X as XIcon } from 'lucide-react-native';
-import { color, space, radius, type as t, icon, avatar } from '../../src/theme/tokens.ts';
+import { color, space, radius, type as t, icon, avatar, maxTextScale } from '../../src/theme/tokens.ts';
 import { MapTopControls } from '../../src/components/map/MapTopControls.tsx';
 import { MapFloatingControls } from '../../src/components/map/MapFloatingControls.tsx';
 import { pruneBaseMapRegions } from '../../src/features/map/cache/offlineBaseMap.ts';
@@ -815,7 +815,7 @@ function FullScreenMapScreenInner() {
     },
     [pickMedia],
   );
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight, fontScale } = useWindowDimensions(), noticeRung = mapNoticeRung(fontScale);
   const { userId } = useSession();
   const params = useLocalSearchParams<{
     entityTypes?: string;
@@ -2724,7 +2724,7 @@ function FullScreenMapScreenInner() {
   const mapUnread = !choosing && (!!entitiesError || !!unreadLayers?.length || layoverPins.unread); const readMapAgain = () => { if (layoverPins.unread) void layoverPins.refresh(); if (entitiesError || unreadLayers?.length) refreshEntities(); };
   const bottom = mapBottomLayout({
     windowHeight, safeBottom: insets.bottom, controlsBottom: mapTopControlsBottom(insets.top), buttonsBottom: mapNoticeTop(insets.top),
-    noticesBottom: mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * (noticesAbove + Number(mapUnread) + Number(!!area.notFound)),
+    noticesBottom: mapNoticeTop(insets.top) + noticeRung * (noticesAbove + Number(mapUnread) + Number(!!area.notFound)),
     bar: isFlagEnabled('map_search_enabled') ? barHeight : 0, detent: previewDetent, shelfHeight,
   });
   const onShelf = shelfParts({
@@ -2854,20 +2854,20 @@ function FullScreenMapScreenInner() {
       {showCityLocationBanner ? (
         <View style={[s.cityBanner, { top: mapNoticeTop(insets.top) }]} pointerEvents="none">
           <AlertTriangle size={12} color="#fff" />
-          <Text style={s.cityBannerText}>
+          <Text style={s.cityBannerText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale.control}>
             Using city location — enable location for better results
           </Text>
         </View>
       ) : null}
-      {placesAreFew ? (<View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + (showCityLocationBanner ? MAP_NOTICE_RUNG : 0) }]} pointerEvents="none" testID="map-places-partial"><AlertTriangle size={12} color="#fff" /><Text style={s.cityBannerText}>{listPartialNotice('places')}</Text></View>) : null}{area.notFound ? (<View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * (noticesAbove + Number(mapUnread)) }]} pointerEvents="none" testID="map-city-not-found" accessibilityLiveRegion="polite"><AlertTriangle size={12} color="#fff" /><Text style={[s.cityBannerText, { flexShrink: 1 }]} numberOfLines={1}>{area.notFound}</Text></View>) : null}
+      {placesAreFew ? (<View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + (showCityLocationBanner ? noticeRung : 0) }]} pointerEvents="none" testID="map-places-partial"><AlertTriangle size={12} color="#fff" /><Text style={s.cityBannerText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale.control}>{listPartialNotice('places')}</Text></View>) : null}{area.notFound ? (<View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + noticeRung * (noticesAbove + Number(mapUnread)) }]} pointerEvents="none" testID="map-city-not-found" accessibilityLiveRegion="polite"><AlertTriangle size={12} color="#fff" /><Text style={[s.cityBannerText, { flexShrink: 1 }]} numberOfLines={fontScale > 1.15 ? 2 : 1} maxFontSizeMultiplier={maxTextScale.control}>{area.notFound}</Text></View>) : null}
       {/* Passport mode banner */}
       {mode === 'passport' ? (
-        <View style={[s.modeBanner, { top: mapNoticeTop(insets.top) + 2 * MAP_NOTICE_RUNG }]} pointerEvents="none">
-          <Text style={s.modeBannerText}>🗺 Passport map · your travel stamps</Text>
+        <View style={[s.modeBanner, { top: mapNoticeTop(insets.top) + 2 * noticeRung }]} pointerEvents="none">
+          <Text style={s.modeBannerText} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>🗺 Passport map · your travel stamps</Text>
         </View>
       ) : mode === 'circle' ? (
-        <View style={[s.modeBanner, { top: mapNoticeTop(insets.top) + 2 * MAP_NOTICE_RUNG }]} pointerEvents="none">
-          <Text style={s.modeBannerText}>👥 Circle map · friends nearby</Text>
+        <View style={[s.modeBanner, { top: mapNoticeTop(insets.top) + 2 * noticeRung }]} pointerEvents="none">
+          <Text style={s.modeBannerText} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>👥 Circle map · friends nearby</Text>
         </View>
       ) : null}
 
@@ -3100,7 +3100,7 @@ function FullScreenMapScreenInner() {
         <View style={[s2.cacheBanner, { top: insets.top + 116 }]} pointerEvents="none">
           <Text style={s2.cacheBannerText}>{staleness.label} · showing saved data</Text>
         </View>
-      ) : null}{atTemporalOffset || choosing || previewDetent === 'full' /* the open card lies there */ ? null : <MapUnreadNotice failed={!!entitiesError} layers={unreadLayers} layovers={layoverPins.unread} onRetry={readMapAgain} top={mapNoticeTop(insets.top) + MAP_NOTICE_RUNG * noticesAbove} />}
+      ) : null}{atTemporalOffset || choosing || previewDetent === 'full' /* the open card lies there */ ? null : <MapUnreadNotice failed={!!entitiesError} layers={unreadLayers} layovers={layoverPins.unread} onRetry={readMapAgain} top={mapNoticeTop(insets.top) + noticeRung * noticesAbove} />}
 
       {/* ── §8 Live Place sheet ─────────────────────────────────────────────
           Replaces the legacy preview card for objects whose contract says they
@@ -3732,9 +3732,9 @@ const s = StyleSheet.create({
   },
 });
 
-/** One notice strip's height (paddingVertical 6 around an 11pt line): the partial-results notice drops one rung under the
+/** One notice strip's height (paddingVertical 6 around an 11pt line, or around two once larger text needs them): the partial-results notice drops one rung under the
  *  city-location banner, and the passport / circle pill two. */
-const MAP_NOTICE_RUNG = 26;
+const mapNoticeRung = (fontScale: number) => (fontScale > 1.15 ? 12 + 2 * Math.ceil(14 * Math.min(fontScale, maxTextScale.control)) : 26);
 
 /**
  * Where the map's notices start: under the whole floating stack — MapHeader, the filter chips, and MapTopControls'
@@ -3764,15 +3764,15 @@ function MapUnreadNotice({ failed, layers, layovers, onRetry, top }: {
   onRetry: () => void;
   top: number;
 }) {
-  if (!failed && !layers?.length && !layovers) return null;
+  const { fontScale } = useWindowDimensions(); if (!failed && !layers?.length && !layovers) return null;
   return (
     <View style={[s.cityBanner, { top }]} testID="map-unread-notice" accessibilityLiveRegion="polite">
       <AlertTriangle size={12} color="#fff" />
-      <Text style={[s.cityBannerText, { flexShrink: 1 }]} numberOfLines={1}>
+      <Text style={[s.cityBannerText, { flexShrink: 1 }]} numberOfLines={fontScale > 1.15 ? 2 : 1} maxFontSizeMultiplier={maxTextScale.control}>
         {failed ? 'The map could not be updated.' : `Not loaded: ${[...(layers ?? []).map((l) => MAP_LAYER_CONFIG[l].label), ...(layovers ? ['Layovers'] : [])].join(', ')}.`}
       </Text>
       <Pressable accessibilityRole="button" accessibilityLabel="Try loading the map again" onPress={onRetry} hitSlop={16}>
-        <Text style={[s.cityBannerText, { textDecorationLine: 'underline' }]}>Try again</Text>
+        <Text style={[s.cityBannerText, { textDecorationLine: 'underline' }]} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>Try again</Text>
       </Pressable>
     </View>
   );

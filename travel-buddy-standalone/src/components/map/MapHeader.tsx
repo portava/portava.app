@@ -45,7 +45,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronDown, Layers, Menu, Search } from 'lucide-react-native';
-import { dot, icon, radius, space, type as t } from '../../theme/tokens.ts';
+import { dot, icon, radius, space, type as t, maxTextScale } from '../../theme/tokens.ts';
 import { mapChrome } from '../../theme/mapChrome.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 /**
@@ -161,12 +161,12 @@ export function MapHeader({
           <View style={s.cityText}>
             <Text
               style={[s.cityName, !hasCity && s.cityNamePlaceholder]}
-              numberOfLines={1}
+              numberOfLines={1} maxFontSizeMultiplier={areaLabel ? maxTextScale.tight : maxTextScale.control}
             >
               {cityLabel}
             </Text>
             {areaLabel ? (
-              <Text style={s.areaName} numberOfLines={1}>
+              <Text style={s.areaName} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.tight}>
                 {areaLabel}
               </Text>
             ) : null}

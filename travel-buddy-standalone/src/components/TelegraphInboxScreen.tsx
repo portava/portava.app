@@ -16,7 +16,7 @@ import { useBlockedIds } from '../context/BlockedIdsContext.tsx';
 import { HighlightRing } from './HighlightRing.tsx';
 import { HighlightViewer } from './HighlightViewer.tsx';
 import { useHighlightRingState } from '../hooks/useHighlightRingState.ts';
-import { color, space, radius, type as t, typography, avatar } from '../theme/tokens.ts';
+import { color, space, radius, type as t, typography, avatar, maxTextScale } from '../theme/tokens.ts';
 import { TG_AVATAR } from '../theme/telegraphTokens.ts'; import { useTelegraphTheme, useTelegraphStyles, type TelegraphPalette } from '../features/telegraph/theme/telegraphTheme.ts';
 import { TelegraphAvatar, TelegraphRow } from './telegraph/TelegraphPrimitives.tsx';
 import { KeyboardSafeScrollView, KeyboardSafeView } from './ui/KeyboardSafeView.tsx';
@@ -453,7 +453,7 @@ export function TelegraphInboxScreen({ topInset }: Props) {
             <View style={s.brandIcon}>
               <Zap size={14} color={palette.operationalOn} fill={palette.operationalOn} />
             </View>
-            <Text style={s.brandName}>Telegraph</Text>
+            <Text style={s.brandName} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.title}>Telegraph</Text>
           </View>
           {isAuthed && (
             // WP-08: Saved messages and Message settings beside New Telegraph

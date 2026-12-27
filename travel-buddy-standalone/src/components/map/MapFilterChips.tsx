@@ -47,7 +47,7 @@
  */
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { radius, space, type as t } from '../../theme/tokens.ts';
+import { radius, space, type as t, maxTextScale } from '../../theme/tokens.ts';
 import { mapChrome } from '../../theme/mapChrome.ts';
 import {
   HOME_FILTERS,
@@ -108,12 +108,12 @@ function Chip({
         pressed && !isActive && s.chipPressed,
       ]}
     >
-      <Text style={[s.chipLabel, isActive && s.chipLabelActive]} numberOfLines={1}>
+      <Text style={[s.chipLabel, isActive && s.chipLabelActive]} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>
         {label}
       </Text>
       {count != null ? (
         <View style={[s.badge, isActive && s.badgeActive]}>
-          <Text style={[s.badgeText, isActive && s.badgeTextActive]} numberOfLines={1}>
+          <Text style={[s.badgeText, isActive && s.badgeTextActive]} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>
             {count > 99 ? '99+' : String(count)}
           </Text>
         </View>

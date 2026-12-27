@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Text, Pressable, StyleSheet } from 'react-native';
 import { MapPin, ChevronDown } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow } from '../../theme/tokens.ts';
+import { color, space, radius, type as t, shadow, maxTextScale } from '../../theme/tokens.ts';
 import { GlobalPlacePicker } from '../selectors/GlobalPlacePicker.tsx';
 import { GEO_FIELD_IDS } from '../../platform/input-assistance/geographic/geoFields.ts';
 import type { Place } from '../../lib/location/placeTypes.ts';
@@ -18,7 +18,7 @@ export function DestinationBar({ destination, onSelectPlace }: DestinationBarPro
     <>
       <Pressable accessibilityRole="button" style={styles.bar} onPress={() => setPickerVisible(true)}>
         <MapPin size={14} color={color.signal} />
-        <Text style={styles.dest} numberOfLines={1}>
+        <Text style={styles.dest} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>
           {destination || 'Pick a destination'}
         </Text>
         <ChevronDown size={14} color={color.mute} />

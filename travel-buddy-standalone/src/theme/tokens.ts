@@ -266,3 +266,13 @@ export const layout = {
   hitSlop: { top: 6, bottom: 6, left: 6, right: 6 },
   pressedOpacity: 0.85,
 } as const;
+
+/**
+ * How far words grow with the text size of the phone where their place cannot grow with them. iOS itself lets a large
+ * title grow to about 1.8 times. Words that a person reads scroll instead, and have no limit.
+ */
+export const maxTextScale = {
+  title: 1.7,    // the title of a page, in its bar
+  control: 1.6,  // a button or a chip in a row of one height
+  tight: 1.25,   // two lines in such a row, or a row that lies on the map beside other buttons
+} as const;

@@ -10,7 +10,7 @@
  */
 
 import React from 'react';
-import type { View } from 'react-native';
+import { Dimensions, type View } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { PassportIdentityCard } from '../PassportIdentityCard.tsx';
 
@@ -156,4 +156,16 @@ it('names the menu button as a button and exposes it for focus return', async ()
   await fireEvent.press(screen.getByRole('button', { name: 'Passport menu' }));
   expect(open).toHaveBeenCalledTimes(1);
   expect(menu.current).toBeTruthy();
+});
+
+/** The largest text cut the name on the card after two letters. */
+it.each([[1, 1], [2, 2], [3.1, 2]])('at text size %s the name has %s line(s), and grows no further than a title does', async (fontScale, lines) => {
+  const screenSize = Dimensions.get('screen'), usual = Dimensions.get('window');
+  Dimensions.set({ window: { ...usual, fontScale }, screen: screenSize });
+  try {
+    await render(<PassportIdentityCard profile={publicProfile} isOwner={false} />);
+    const name = screen.getByText('Test User').props;
+    expect(name.numberOfLines).toBe(lines);
+    expect(name.maxFontSizeMultiplier).toBeLessThanOrEqual(1.8);
+  } finally { Dimensions.set({ window: usual, screen: screenSize }); }
 });

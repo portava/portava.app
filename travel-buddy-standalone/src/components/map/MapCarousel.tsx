@@ -65,7 +65,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { StampIcon } from '../stamps/StampIcon.tsx';
-import { color, space, radius, type as t, shadow, avatar, dot} from '../../theme/tokens.ts';
+import { color, space, radius, type as t, shadow, avatar, dot, maxTextScale } from '../../theme/tokens.ts';
 import { eventDay } from '../../lib/eventDateTime.ts';
 import { useMapStore } from '../../stores/mapStore.tsx';
 import type { PreviewDetent } from '../../stores/mapStore.tsx';
@@ -295,10 +295,10 @@ function PeekStrip({
         {cfg ? (
           <View style={[cs.peekBadge, { backgroundColor: cfg.color + '22' }]}>
             <View style={[cs.peekDot, { backgroundColor: cfg.color }]} />
-            <Text style={[cs.peekBadgeText, { color: cfg.color }]}>{cfg.label}</Text>
+            <Text style={[cs.peekBadgeText, { color: cfg.color }]} maxFontSizeMultiplier={maxTextScale.control}>{cfg.label}</Text>
           </View>
         ) : null}
-        <Text style={cs.peekTitle} numberOfLines={1}>{label}</Text>
+        <Text style={cs.peekTitle} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.tight}>{label}</Text>
         <View style={cs.peekSpacer} />
         {/* Toggle: X collapses from full → medium; ChevronUp expands to next detent */}
         <Pressable
@@ -1360,7 +1360,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
         />
         {/* Card carousel — clipped to zero when collapsed via overflow:hidden */}
         <EventViewport viewportRef={flatListRef} active={previewDetent !== 'collapsed'}>
-          <View style={cs.cards}>{renderCardArea()}</View>
+          <View style={cs.cards}>{entities.length ? renderCardArea() : <ScrollView testID="map-card-message" style={cs.cardScroll} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">{renderCardArea()}</ScrollView>}</View>
         </EventViewport>
         {/* Full-detent extended detail — only rendered in the full state */}
         {previewDetent === 'full' && peekEntity ? (
@@ -1478,7 +1478,7 @@ const cs = StyleSheet.create({
   emptyTitle: {
     ...t.bodyStrong,
     color: color.ink,
-    fontSize: 15,
+    fontSize: 15, textAlign: 'center',
   },
   emptyBody: {
     ...t.small,

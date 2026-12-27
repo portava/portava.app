@@ -357,4 +357,15 @@ describe('the card without results', () => {
     expect(room('paddingTop')).toBeGreaterThan(0);
     expect(room('paddingBottom')).toBe(room('paddingTop'));
   });
+
+  it('a message that larger text makes taller than its place scrolls, and the strip above it keeps its words whole', async () => {
+    await render(<MapStoreProvider><MapCarousel entities={[]} activeIndex={0} onIndexChange={jest.fn()} onChooseCity={jest.fn()} /></MapStoreProvider>);
+    const place = screen.getByTestId('map-card-message');
+    expect(within(place).getByText('No place chosen yet')).toBeTruthy();
+    expect(within(place).getByRole('button', { name: 'Choose a city' })).toBeTruthy();
+    expect(StyleSheet.flatten(place.props.style).maxHeight).toBe(200);
+    const title = screen.getByText('Nearby').props;
+    // 52 high: 8 of padding, the handle with its room 6, a gap of 4 and the line below.
+    expect(StyleSheet.flatten(title.style).lineHeight * title.maxFontSizeMultiplier).toBeLessThanOrEqual(52 - 8 - 6 - 4 - 1);
+  });
 });

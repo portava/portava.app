@@ -37,7 +37,7 @@ import { EmptyState } from '../../src/components/ui/EmptyState';
 import { ErrorState } from '../../src/components/ui/ErrorState';
 import { useSession } from '../../src/context/SessionContext';
 import { useLocationContext } from '../../src/context/LocationContext';
-import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
+import { color, space, radius, type as t, shadow, maxTextScale } from '../../src/theme/tokens';
 import { useScreenTiming } from '../../src/hooks/useScreenTiming';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { _clearSnapshot } from '../../src/hooks/snapshotCacheUtils'; import { spokenValue } from '../../src/lib/spokenValue.ts';
@@ -586,7 +586,7 @@ function EventsTabScreen() {
     <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Events</Text>
+        <Text style={styles.headerTitle} maxFontSizeMultiplier={maxTextScale.title}>Events</Text>
         <View style={styles.headerActions}>
           <Pressable accessibilityState={{ expanded: showFilters }}
             style={[styles.filterBtn, activeFilters > 0 && styles.filterBtnActive]}
@@ -608,7 +608,7 @@ function EventsTabScreen() {
             accessibilityRole="button"
           >
             <Plus size={16} color={color.onInk} />
-            <Text style={styles.createBtnText}>Create</Text>
+            <Text style={styles.createBtnText} maxFontSizeMultiplier={maxTextScale.control}>Create</Text>
           </Pressable>
         </View>
       </View>

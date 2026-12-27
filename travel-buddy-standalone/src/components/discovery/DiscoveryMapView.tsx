@@ -37,7 +37,7 @@ import { TravelerFlowLayer } from '../map/TravelerFlowLine.tsx';
 import { UserPositionMarker, hasViewerPosition } from '../map/UserPositionMarker.tsx'; import { MapCredit } from '../map/MapCredit.tsx'; import { SpokenMarker } from '../map/SpokenMarker.tsx';
 import type { MapObject } from '../../types/mapObjects.ts'; import { useOptionalMapStore } from '../../stores/mapStore.tsx'; import { cameraThatEndsFollowing, useMapLive, type MapLive } from '../../features/map/live/mapLivePosition.ts';
 import type { MapEntity, ToggleableEntityType } from '../../types/mapTypes.ts';
-import { color, space, radius, type as t, avatar, icon, dot } from '../../theme/tokens.ts';
+import { color, space, radius, type as t, avatar, icon, dot, maxTextScale } from '../../theme/tokens.ts';
 import {
   loadMapFilter,
   saveMapFilter,
@@ -736,7 +736,7 @@ export function DiscoveryMapView({
               onLongPress={active ? () => { didLongPress.current = true; handleFilterReset(); } : undefined}
               hitSlop={4}
             >
-              <Text style={[s.filterBtnText, active && s.filterBtnTextActive]}>
+              <Text style={[s.filterBtnText, active && s.filterBtnTextActive]} maxFontSizeMultiplier={maxTextScale.tight}>
                 {opt.label}
               </Text>
             </Pressable>

@@ -14,7 +14,7 @@ jest.mock('@react-navigation/native', () => ({ ...jest.requireActual('@react-nav
  */
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { AppState, Linking, StyleSheet, type AppStateStatus } from 'react-native';
+import { AppState, Dimensions, Linking, StyleSheet, type AppStateStatus } from 'react-native';
 import { router } from 'expo-router';
 import FullScreenMapScreen from '../index.tsx';
 import { mapHeaderStackOffset } from '../../../src/components/map/MapHeader.tsx';
@@ -141,7 +141,16 @@ const noticeHolding = (text: string) => {
   return n;
 };
 
-it('city banner, partial notice and mode pill all start under the header stack, on their 26pt ladder', async () => {
+/** The phone's text size: 1 is the usual one, and the library's test phone has 2. */
+const textSize = (fontScale: number) => {
+  const { width, height, scale } = Dimensions.get('window');
+  Dimensions.set({ window: { width, height, scale, fontScale }, screen: Dimensions.get('screen') });
+};
+afterEach(() => textSize(2));
+
+// One line of 11pt, or two that have grown to 1.6 times; larger text grows no further, so the ladder stays short.
+it.each([[1, 26], [2, 58], [3.1, 58]])('at text size %s city banner, partial notice and mode pill all start under the header stack, on a ladder of %spt', async (size, rung) => {
+  textSize(size);
   await render(<FullScreenMapScreen />);
   await waitFor(() => expect(screen.getByTestId('map-view')).toBeTruthy());
   expect(await screen.findByTestId('map-places-partial', {}, { timeout: 5000 })).toBeTruthy();
@@ -157,8 +166,11 @@ it('city banner, partial notice and mode pill all start under the header stack, 
     expect(top).toBeGreaterThanOrEqual(stackBottom);
   }
   expect(screen.getByTestId('map-view').props.filterRowOffset).toBe(stackBottom); expect(screen.getByTestId('map-view').props.topInset).toBe(stackBottom); expect(city).toBe(stackBottom + 58 + 36 + space.sm); // the map's own controls hang under the card (the filter row sat behind it at 180pt; legend / travelers at 14 / 58pt behind the status bar and header), the notices under the lowest (travelers, 58 + 36)
-  expect(partial).toBe(city + 26);
-  expect(mode).toBe(city + 52);
+  expect(partial).toBe(city + rung);
+  expect(mode).toBe(city + 2 * rung);
+  // What stands on a rung is no higher than the rung.
+  const { style, numberOfLines, maxFontSizeMultiplier } = screen.getByText('Using city location — enable location for better results').props;
+  if (size > 1) expect(12 + numberOfLines * 1.25 * StyleSheet.flatten(style).fontSize * maxFontSizeMultiplier).toBeLessThanOrEqual(rung);
 });
 
 describe('return from location settings', () => {

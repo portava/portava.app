@@ -31,7 +31,7 @@ import { DiscoveryIntentModeSelector, useDiscoveryIntentModeCapability } from '.
 import { DestinationBar } from '../../src/components/discovery/DestinationBar';
 import { usePlanPicker, type PlanPickerSource } from '../../src/components/PlanPickerController';
 import { listMyTrips } from '../../src/services/trips';
-import { color, space, radius, type as t } from '../../src/theme/tokens';
+import { color, space, radius, type as t, maxTextScale } from '../../src/theme/tokens';
 import { useSession } from '../../src/context/SessionContext';
 import { useLocationContext } from '../../src/context/LocationContext';
 import { ManualCityPicker } from '../../src/components/ManualCityPicker';
@@ -846,7 +846,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
       {/* ── Header ── */}
       <View style={styles.header}>
         <Compass size={20} color={color.signal} />
-        <Text style={styles.headerTitle} numberOfLines={1}>Discover</Text>
+        <Text style={styles.headerTitle} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.control}>Discover</Text>
         <View style={{ flex: 1 }} />
         <DestinationBar destination={destination} onSelectPlace={handleSelectPlaceFromBar} />
         {isAuthed && (
@@ -1010,14 +1010,14 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
                   accessibilityRole="button"
                   accessibilityState={{ selected: Boolean(viewMode === 'list') }}
                   style={[styles.toggleBtn, viewMode === 'list' && styles.toggleBtnActive]} onPress={() => setViewMode('list')}>
-                  <Text style={[styles.toggleBtnText, viewMode === 'list' && styles.toggleBtnTextActive]}>List</Text>
+                  <Text style={[styles.toggleBtnText, viewMode === 'list' && styles.toggleBtnTextActive]} maxFontSizeMultiplier={maxTextScale.tight}>List</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ selected: Boolean(viewMode === 'map') }}
                   style={[styles.toggleBtn, viewMode === 'map' && styles.toggleBtnActive]} onPress={() => setViewMode('map')}>
                   <MapPin size={11} color={viewMode === 'map' ? color.signal : color.mute} />
-                  <Text style={[styles.toggleBtnText, viewMode === 'map' && styles.toggleBtnTextActive]}>Map</Text>
+                  <Text style={[styles.toggleBtnText, viewMode === 'map' && styles.toggleBtnTextActive]} maxFontSizeMultiplier={maxTextScale.tight}>Map</Text>
                 </Pressable>
               </View>
             )}

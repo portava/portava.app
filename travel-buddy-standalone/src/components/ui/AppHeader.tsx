@@ -28,7 +28,7 @@ import type { AnimatedStyle } from 'react-native-reanimated';
 import type { ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, X, MoreHorizontal } from 'lucide-react-native';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t, maxTextScale } from '../../theme/tokens.ts';
 
 /** Exported so overlay consumers (e.g. media mode selector) can offset content. */
 export const OVERLAY_HEADER_HEIGHT = 44;
@@ -184,7 +184,7 @@ export function AppHeader({
   const centeredTitle = (textColor: string = color.ink) => (
     <View style={StyleSheet.absoluteFillObject} pointerEvents="none">
       <View style={s.barTitleWrap}>
-        <Text style={[s.barTitle, { color: textColor }]} numberOfLines={1}>{title}</Text>
+        <Text style={[s.barTitle, { color: textColor }]} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.title}>{title}</Text>
       </View>
     </View>
   );
@@ -194,7 +194,7 @@ export function AppHeader({
     const primaryInner = (
       <View style={[s.primary, { paddingTop: insets.top + space.sm }]}>
         <View style={s.primaryRow}>
-          <Text style={s.primaryTitle} numberOfLines={1}>{title}</Text>
+          <Text style={s.primaryTitle} numberOfLines={1} maxFontSizeMultiplier={maxTextScale.title}>{title}</Text>
           {renderActions()}
         </View>
         {subtitle ? <Text style={s.subtitle}>{subtitle}</Text> : null}

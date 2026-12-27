@@ -8,7 +8,7 @@
  */
 import React, { useState, useEffect } from 'react';
 import {
-  View, Text, Pressable, StyleSheet, ActivityIndicator,
+  View, Text, Pressable, StyleSheet, ActivityIndicator, useWindowDimensions,
 } from 'react-native';
 import Svg, { Circle, Path, Rect, Text as SvgText } from 'react-native-svg';
 import {
@@ -33,7 +33,7 @@ import { AvailabilityChip } from './AvailabilityChip.tsx';
 import type { AvailabilityChipState } from '../../lib/availabilityChip.ts';
 import { TravelerStateChip } from './TravelerStateChip.tsx';
 import type { TravelerStateView } from '../../services/passportProjection.ts';
-import { avatar } from '../../theme/tokens.ts';
+import { avatar, maxTextScale } from '../../theme/tokens.ts';
 import { countWord } from '../../lib/countWord.ts';
 
 type AnyProfile = OwnProfile | PublicProfile;
@@ -331,7 +331,7 @@ export function PassportIdentityCard({
   };
   // Cap at the 30-char display-name limit — legacy accounts created before
   // the limit may still have longer names stored in the DB.
-  const resolvedName  = truncateDisplayName(primaryIdentityText(identity));
+  const resolvedName  = truncateDisplayName(primaryIdentityText(identity)); const largeText = useWindowDimensions().fontScale > 1.3;
   const handleSubline = secondaryIdentityText(identity);
   const avatarUrl     = resolveAvatarUrl(profile.avatarUrl);
   const initials      = fallbackInitials(profile);
@@ -448,7 +448,7 @@ export function PassportIdentityCard({
                 currentUserId={isOwner ? profile.id : undefined}
                 style={s.nameRow}
               >
-                <Text style={s.displayName} numberOfLines={1}>
+                <Text style={s.displayName} numberOfLines={largeText ? 2 : 1} maxFontSizeMultiplier={maxTextScale.title}>
                   {resolvedName}
                 </Text>
                 {isOfficial ? <OfficialBadge size="md" /> : isVerified ? <VerifiedStamp size="md" /> : null}
