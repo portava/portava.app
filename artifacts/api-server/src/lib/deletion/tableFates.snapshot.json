@@ -294,6 +294,7 @@
   {"table":"report_evidence","column":"report_id","link":"attached","to":"reports","outcome":"held","why":"report evidence"},
   {"table":"roam_activity_deliveries","column":"outing","link":"attached","to":"roam_occurrences","outcome":"gone"},
   {"table":"roam_admission_receipts","column":"outing_id","link":"attached","to":"roam_occurrences","outcome":"gone"},
+  {"table":"roam_approval_restarts","column":"link","link":"attached","to":"roam_trip_links","outcome":"gone"},
   {"table":"roam_assistance_grants","column":"outing_id","link":"attached","to":"roam_occurrences","outcome":"gone"},
   {"table":"roam_assisted_offers","column":"grant_id","link":"attached","to":"roam_assistance_grants","outcome":"gone"},
   {"table":"roam_assisted_offers","column":"source","link":"attached","to":"roam_occurrences","outcome":"gone"},

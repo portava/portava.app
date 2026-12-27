@@ -656,6 +656,7 @@ WITH measured(child,columns,parent,rule) AS (VALUES
   ('roam_activity_deliveries','recipient','profiles','c'),
   ('roam_activity_deliveries','sender','profiles','c'),
   ('roam_admission_receipts','outing_id','roam_occurrences','c'),
+  ('roam_approval_restarts','link','roam_trip_links','c'),
   ('roam_assistance_consent','viewer','profiles','c'),
   ('roam_assistance_grants','outing_id','roam_occurrences','c'),
   ('roam_assisted_offers','grant_id','roam_assistance_grants','c'),
