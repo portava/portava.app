@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { listMyEvents, listEvents } from '../../../services/events.ts';
 import { listMyTrips } from '../../../services/trips.ts';
-import { experienceIdsFrom } from '../state/experienceSources.ts';
+import { experienceIdsFrom } from '../state/experienceSources.ts'; import { useInputAccountEpoch } from '../../../platform/input-assistance/hooks/useInputAccountEpoch.ts';
 
 const NEARBY_EVENT_RADIUS_KM = 10;
 
@@ -26,9 +26,9 @@ export function useExperienceSources(opts: {
   const deepKey = (opts.deepLinkedIds ?? []).join(',');
   const lat = opts.center?.lat ?? null;
   const lng = opts.center?.lng ?? null;
-  const [found, setFound] = useState<{ ids: string[]; sources: SourcesState }>(() => ({
-    ids: experienceIdsFrom({ deepLinked: opts.deepLinkedIds ?? [] }), sources: 'loading',
-  }));
+  const epoch = useInputAccountEpoch(); // another account, or a block: what was found before is not theirs to see
+  const unasked = { ids: experienceIdsFrom({ deepLinked: opts.deepLinkedIds ?? [] }), sources: 'loading' as const };
+  const [found, setFound] = useState<{ ids: string[]; sources: SourcesState; epoch: number }>({ ...unasked, epoch });
   const [attempt, setAttempt] = useState(0);
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
 
@@ -51,12 +51,13 @@ export function useExperienceSources(opts: {
         nearby.status === 'fulfilled' && nearby.value && nearby.value.ok ? nearby.value.data?.events ?? [] : [];
       const failed = trips.status === 'rejected'
         || [mine, over, nearby].some((r) => r.status === 'rejected' || r.value?.ok === false);
-      setFound({ ids: experienceIdsFrom({ deepLinked, myEvents, myTrips, nearbyEvents }), sources: failed ? 'unread' : 'read' });
+      setFound({ ids: experienceIdsFrom({ deepLinked, myEvents, myTrips, nearbyEvents }), sources: failed ? 'unread' : 'read', epoch });
     });
     return () => {
       cancelled = true;
     };
-  }, [deepKey, lat, lng, attempt]);
+  }, [deepKey, lat, lng, attempt, epoch]);
 
-  return { ...found, reload };
+  const { ids, sources } = found.epoch === epoch ? found : unasked;
+  return { ids, sources, reload };
 }
