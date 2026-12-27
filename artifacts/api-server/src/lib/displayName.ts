@@ -28,12 +28,13 @@ export function circleThreadTitle(displayName: string): string {
 }
 
 /**
- * The title of a circle's chat as one person may see it: the owner as they are called now, and by the handle where they
+ * The title of a circle's chat as one person may see it: the owner as they are called now, and by the @handle where they
  * hide their name. `named` is who shows their name (nameVisibilitySet, which counts an unreadable choice as hidden).
  */
 export function circleTitleFor(owner: IdentityRow, named: Set<string>, viewerId: string): string {
   const shown = sanitizeIdentity(owner, named, viewerId);
-  return circleThreadTitle(shown.name ?? shown.full_name ?? resolveHandle(shown) ?? 'Circle');
+  const handle = resolveHandle(shown);
+  return circleThreadTitle(shown.name ?? shown.full_name ?? (handle ? `@${handle}` : 'Circle'));
 }
 
 import { resolveHandle, sanitizeIdentity, type IdentityRow } from './publicIdentity.js';

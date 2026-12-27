@@ -68,7 +68,7 @@ const shows = (t: Tables) => { t.profile_privacy_settings!.push({ user_id: BEN, 
 describe("the inbox names a circle's chat after its owner as this person may see them", () => {
   it("by the handle where the owner hides their name, and by the present name where they show it", async () => {
     const { titles, text } = await inbox();
-    assert.deepEqual(titles, { [BENS]: "ben_h's Circle", [CLEOS]: "Cleo's Circle", [DANS]: "dan_h's Circle", [GROUP]: "Climbers", [TRIP_CHAT]: "Hue in spring" });
+    assert.deepEqual(titles, { [BENS]: "@ben_h's Circle", [CLEOS]: "Cleo's Circle", [DANS]: "@dan_h's Circle", [GROUP]: "Climbers", [TRIP_CHAT]: "Hue in spring" });
     for (const hidden of ["Benjamin", "Daniel", "Old Cleo"]) assert.ok(!text.includes(hidden), hidden);
   });
   it("the owner sees their own name", async () => {
@@ -76,7 +76,7 @@ describe("the inbox names a circle's chat after its owner as this person may see
   });
   it("a choice that cannot be read counts as hidden", async () => {
     const { titles } = await inbox(ANA, undefined, unreadableChoice);
-    assert.deepEqual([titles[BENS], titles[CLEOS]], ["ben_h's Circle", "cleo_h's Circle"]);
+    assert.deepEqual([titles[BENS], titles[CLEOS]], ["@ben_h's Circle", "@cleo_h's Circle"]);
   });
   it("an owner who has no seat in the chat is still named, and one who is gone is not", async () => {
     const { titles } = await inbox(ANA, (t) => {
@@ -96,12 +96,12 @@ describe("the inbox names a circle's chat after its owner as this person may see
 describe("GET /circles/:circleOwnerId/chat gives the same title", () => {
   it("without the name that the owner hides, for a member; with it, for the owner", async () => {
     const seen = await door();
-    assert.deepEqual(seen, { threadId: BENS, threadType: "circle", title: "ben_h's Circle", tripId: null, circleOwnerId: BEN });
+    assert.deepEqual(seen, { threadId: BENS, threadType: "circle", title: "@ben_h's Circle", tripId: null, circleOwnerId: BEN });
     assert.equal((await door(BEN)).title, "Benjamin's Circle");
   });
   it("with the name that the owner shows, and without it while the choice cannot be read", async () => {
     assert.equal((await door(ANA, shows)).title, "Benjamin's Circle");
-    assert.equal((await door(ANA, shows, unreadableChoice)).title, "ben_h's Circle");
+    assert.equal((await door(ANA, shows, unreadableChoice)).title, "@ben_h's Circle");
   });
   it("the inbox, the door and the header agree, whoever asks", async () => {
     for (const change of [undefined, shows]) for (const who of [ANA, BEN]) {
