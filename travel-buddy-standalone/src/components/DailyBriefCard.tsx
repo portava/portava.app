@@ -103,6 +103,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
   // cache re-keyed first: briefCacheKey is `${userId}:${date}` and the cache
   // table is UNIQUE (user_id, brief_date), so a trip-scoped brief would serve
   // trip A's brief on trip B's page. Left for a deliberate change.
+  if (access === 'full' && !note && (!brief || brief.briefType === 'general')) return null; // a member: nothing for this trip today
   if (access !== 'full' || !brief || brief.briefType === 'general') {
     return (
       <View style={s.wrap}>
@@ -761,6 +762,14 @@ async function dismissSuggestion(tripId: string, sug: any, reads: BriefReads): P
  *         parent. An unreadable membership or a failed request is not a refusal:
  *         the brief on screen stays, and a first load offers Retry.
  */
+/**
+ * The server writes one brief a day, for the trip the person is on. On the page of another trip it is somebody else's:
+ * its place, its free days and its buttons, which would act on the trip of the page.
+ */
+function briefOfTrip<B extends { activeTripId?: string | null }>(brief: B | null | undefined, tripId: string): B | null {
+  return brief && (!brief.activeTripId || brief.activeTripId === tripId) ? brief : null;
+}
+
 function useBriefReads(tripId: string, date: string | undefined, onGapDays: DailyBriefCardProps['onGapDays']) {
   const view = useBriefView(onGapDays);
   const { setLoading, setError, setNote, shown, show, withdrawGapDays } = view;
@@ -811,7 +820,7 @@ function useBriefReads(tripId: string, date: string | undefined, onGapDays: Dail
     if (order < applied.current) return;
     if (res.ok && res.data?.access === 'full') {
       applied.current = order;
-      show(order, 'full', res.data.brief ?? null);
+      show(order, 'full', briefOfTrip(res.data.brief, tripId));
       setNote((n) => (kind === 'refresh' || n === NOT_REFRESHED || n === UNCONFIRMED ? null : n));
       return;
     }

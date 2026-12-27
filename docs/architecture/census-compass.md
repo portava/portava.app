@@ -3712,7 +3712,7 @@ suggestion's `…` menu → **Dismiss**; tap a quick action (**View plan**, **As
   it now treats only the server's `ok: true` as executed and keeps the status, so a 403 says
   "Only accepted trip members can do that" and does not navigate.
 - A dismissal leaves the card only once the server recorded it
-  (`travel-buddy-standalone/src/components/DailyBriefCard.tsx:741#async function dismissSuggestion(`); it used to be removed
+  (`travel-buddy-standalone/src/components/DailyBriefCard.tsx:742#async function dismissSuggestion(`); it used to be removed
   optimistically even when the write failed.
 - **Server defect fixed.** The dismiss route answered `{ ok: true }` when its write failed ("best-effort");
   it now answers 503 (`artifacts/api-server/src/routes/dailyBrief.ts:1040#if (evtError) { briefLogger.warn(`).
