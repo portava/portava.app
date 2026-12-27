@@ -84,7 +84,7 @@ import {
   type MediaSessionState, type MediaRankedItem,
 } from "../services/ranking/MediaFeedRankingService.js"; import { isWatchStage24RankingEnabled, orderWatchCandidatesByStage24 } from "../services/media/WatchStage24Ranking.js";
 import { recordMediaEvent } from "../lib/mediaAnalytics.js";
-import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { syncPostPlace } from "../lib/places/postPlace.js"; import { postRowForViewer } from "../lib/postPlaceDisclosure.js";
+import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { readPostAccess } from "../lib/postReadAccess.js"; import { syncPostPlace } from "../lib/places/postPlace.js"; import { postRowForViewer } from "../lib/postPlaceDisclosure.js";
 import { writeMediaViewReceipt } from "../lib/mediaViewReceipt.js";
 import { gemIdentityFilter, gemVisibleTo, mayDiscloseGemIdentity, mayOpenGem, resolveGemCoords, type GemCoordContext } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { inRadiusBox, radiusBox } from "../services/hiddenGems/radiusBox.js"; import { withdrawGem } from "../services/hiddenGems/gemWithdrawal.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, countRowsPerId, exactCount, known } from "../lib/feedReads.js"; import { loadGemPageReads } from "../lib/mediaFeedReads.js"; import { recountPostCounter, recountGemSaves } from "../lib/postCounters.js"; // census-media §47
 
@@ -2141,10 +2141,10 @@ router.get("/media/:id", asyncHandler(async (req, res) => {
   // A post by a private-profile author that the viewer follows must pass
   // "following" eligibility (not "for_you" which requires public visibility).
   const candidate = row as MediaCandidate;
-  const singleItemFeedType = viewerFollowsAuthor ? "following" : "for_you";
-  // Same rule as the feed paths: without this a genuine trip member would get a
-  // 404 on a single trip_only item, because the visibility gate fails closed
-  // when viewerTripIds is absent. for_you never reaches trip_only, so skip it.
+  const opens = await readPostAccess(sc, user.id, row as any); // the question of the post's own page: the crew of a trip need not follow the author, and nobody opens the post of a suspended account
+  if (opens === "closed") { sendError(res, "not_found", "Media item not found"); return; } if (opens === "unreadable") { sendError(res, "degraded_unavailable", "Could not check whether you can see this item. Please try again."); return; }
+  const singleItemFeedType = viewerFollowsAuthor || (row as any).visibility === "trip_only" ? "following" : "for_you";
+  // The visibility gate fails closed on a trip_only item when viewerTripIds is absent.
   const singleItemViewerTripIds = singleItemFeedType === "following"
     ? await loadViewerTripIds(sc, user.id)
     : undefined;
@@ -2154,7 +2154,7 @@ router.get("/media/:id", asyncHandler(async (req, res) => {
     {
       viewerUserId: user.id,
       feedType: singleItemFeedType,
-      followedCreatorIds: followedIds,
+      followedCreatorIds: singleItemFeedType === "following" && authorId ? new Set<string>([authorId]) : followedIds,
       viewerTripIds: singleItemViewerTripIds,
     },
     sc,

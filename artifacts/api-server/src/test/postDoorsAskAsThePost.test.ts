@@ -50,6 +50,7 @@ function world(post: Row = {}, author: Row = {}): void {
   for (const name of ["blocks", "post_reactions", "post_saves", "comment_likes", "content_stamps", "content_translations", "content_tags", "hashtag_usages", "hashtag_usage", "hashtags", "notifications", "feature_flags", "hidden_gems", "post_entity_mentions", "user_restrictions", "friend_requests", "media_comments", "media_stamp_reactions", "media_saves", "user_privacy_settings", "outcome_signals", "post_media"]) t[name] = [];
   t.feature_flags = ["MEDIA_COMMENTS_ENABLED", "MEDIA_SAVES_ENABLED", "MEDIA_LIKES_ENABLED"].map((flag) => ({ flag, enabled: true }));
   t.profiles = [person("author", { preferred_language: "es", ...author }), ...(Object.keys(PEOPLE) as Who[]).slice(1).map((who) => person(who))];
+  t.user_account_states = ((author.user_account_states ?? []) as Row[]).map((state) => ({ user_id: PEOPLE.author, ...state }));
   t.user_follows = [{ follower_id: PEOPLE.follower, following_id: PEOPLE.author }];
   t.blocks = [{ id: "b", blocker_id: PEOPLE.author, blocked_id: PEOPLE.blocked }];
   t.trips = [{ id: TRIP, owner_id: PEOPLE.crew, title: "Trip", status: "upcoming", visibility: "private" }];
@@ -102,7 +103,7 @@ const CASES: Array<[string, Row, Row, Who[]]> = [
   ["a public post", {}, {}, ["follower", "stranger"]],
   ["a public post of a private account", {}, { is_private: true }, ["follower"]],
   ["a public post of a deactivated account", {}, { account_status: "deactivated" }, []],
-  ["a public post of a suspended account", {}, { account_status: "suspended" }, []],
+  ["a public post of a suspended account", {}, { user_account_states: [{ state: "suspended", expires_at: null }] }, []],
   ["a post for followers only", { visibility: "followers_only" }, {}, ["follower"]],
   ["a private post", { visibility: "private" }, {}, []],
   ["a post for a trip's crew", { visibility: "trip_only", trip_id: TRIP }, {}, ["crew"]],
@@ -135,6 +136,19 @@ for (const [what, post, author, open] of CASES) {
     }
   });
 }
+
+describe("the page of its picture in Media", () => {
+  const picture = { post_media: [{ id: id("e000", 1), post_id: POST, media_type: "image", public_url: "https://x.test/p.jpg", thumbnail_url: null, processing_status: "ready", moderation_status: "approved", sort_order: 0, deleted_at: null }] };
+  for (const [what, post, author, open] of CASES) {
+    for (const who of OTHERS) {
+      const may = open.includes(who) || (what === "a public post" && who === "crew");
+      it(`${what} ${may ? "opens" : "stays closed"} for the ${who}`, async () => {
+        world({ ...post, ...picture }, author);
+        assert.equal((await ask(who, "GET", `/media/${POST}`)).status, may ? 200 : 404);
+      });
+    }
+  }
+});
 
 describe("nobody is told of a comment that was refused", () => {
   it("a stranger under the post of a private account", async () => {
