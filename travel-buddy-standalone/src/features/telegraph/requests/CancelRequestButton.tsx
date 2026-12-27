@@ -17,7 +17,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'; import { showAlert } from '../../../lib/showAlert.ts';
 import { captureObservedOwnerSnapshot } from '../../../services/observedOwnerSnapshot.ts';
 import { Alert, Pressable, Text, ActivityIndicator, StyleSheet } from 'react-native';
-import { cancelMessageRequest } from '../../../services/messaging.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
+import { ALREADY_ACCEPTED_TITLE, wasAlreadyAccepted } from './alreadyAccepted.ts'; import { cancelMessageRequest } from '../../../services/messaging.ts'; import { useTelegraphTheme, type TelegraphPalette } from '../theme/telegraphTheme.ts';
 
 export interface CancelRequestButtonProps {
   requestId: string;
@@ -75,6 +75,10 @@ export function CancelRequestButton({ requestId, refreshing = false, onCancelled
     }
     function reread(result: Awaited<ReturnType<typeof cancelMessageRequest>> | null) {
       if (result?.ok && result.data?.requestId === requestId && result.data.status === 'cancelled') {
+        return onCancelled();
+      }
+      if (wasAlreadyAccepted(result)) {
+        showAlert(ALREADY_ACCEPTED_TITLE, 'They accepted your request before it was cancelled.');
         return onCancelled();
       }
       if (result && !result.ok && result.errorKind === 'invalid_payload'

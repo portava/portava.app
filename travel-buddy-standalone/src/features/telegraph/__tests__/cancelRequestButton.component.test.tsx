@@ -174,6 +174,15 @@ it('reports a confirmed recipient answer and reloads', async () => {
   expect(alertSpy.mock.calls.some(c => c[0] === 'Already answered')).toBe(true);
 });
 
+it('names an acceptance only when the server says that it is one for good', async () => {
+  const reload = jest.fn();
+  mockCancel.mockResolvedValueOnce({ ok: false, data: null, errorKind: 'invalid_payload', message: 'Request is already accepted', reason: 'already_accepted' });
+  await render(<CancelRequestButton requestId="req-7" onCancelled={reload} />);
+  await confirm();
+  await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  expect(titles()).toEqual(['Cancel request?', 'Already accepted']);
+});
+
 describe('held answers, duplicates and stale outcomes (button callbacks; parent stubbed)', () => {
   it('shows pending feedback and offers no second prompt while the answer is held', async () => {
     const reply = hold();
