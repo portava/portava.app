@@ -1,6 +1,7 @@
 /**
  * The location settings of a person, over PostgREST and the mounted routes, on the table as it is: with the column
- * defaults and CHECKs of production. A fake table hides what goes wrong here, because it has neither.
+ * defaults and CHECKs of production. A fake table hides what goes wrong here, because it has neither. The same goes for
+ * the first save on the privacy page, of a passport setting and in a notification category.
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -16,8 +17,11 @@ import { _setTestClient } from "../../lib/http.ts";
 import { effectiveDiscoveryVisibility } from "../../lib/mapTravelers.ts";
 import { _setTestServiceClient } from "../../lib/supabase.ts";
 import locationPreferences from "../../routes/locationPreferences.ts";
+import passportStamps from "../../routes/passportStamps.ts";
 import profile from "../../routes/profile.ts";
 import { effectivePulseVisibility, loadPreferences } from "../../services/location/LocationPermissionService.ts";
+import { NotificationPreferenceService } from "../../services/notifications/NotificationPreferenceService.ts";
+import { loadCollectionVisibility } from "../../services/passport/PassportProjectionService.ts";
 import { LOCAL_DB_URL, exec, scalar, seedUser } from "./localDb.ts";
 import { onOwnCopy } from "./tripInviteCopy.ts";
 
@@ -48,7 +52,7 @@ it("saving one location setting changes no other, and what is stored is a choice
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => { Object.assign(req, { log: { warn() {}, error() {}, debug() {}, info() {} } }); next(); });
-  app.use("/api", locationPreferences, profile);
+  app.use("/api", locationPreferences, profile, passportStamps);
   const server = app.listen(0, "127.0.0.1");
   try {
     const api = `http://127.0.0.1:${await portOf(server)}/api`;
@@ -126,6 +130,36 @@ it("saving one location setting changes no other, and what is stored is a choice
     assert.equal((await save(later, { pulseVisibility: "neighborhood" })).status, 503);
     exec(proposal("location_preference_words.sql"));
     assert.equal((await save(later, { pulseVisibility: "neighborhood" })).status, 200);
+
+    // The privacy page: opening it writes nothing, and a change writes only itself.
+    const privacy = person("privacy");
+    assert.equal((await call(privacy, "GET", "/me/privacy")).status, 200);
+    assert.equal(scalar(`SELECT count(*)::text FROM profile_privacy_settings WHERE user_id='${privacy}'`), "0", "a page that was only opened chose nothing");
+    exec(`INSERT INTO profile_privacy_settings(user_id, show_current_city) VALUES('${privacy}', false)`);
+    assert.equal((await call(privacy, "PATCH", "/me/privacy", { allow_messages_from: "nobody" })).status, 200);
+    assert.equal(scalar(`SELECT show_current_city::text || ' ' || allow_messages_from FROM profile_privacy_settings WHERE user_id='${privacy}'`), "false nobody");
+
+    // The first passport setting leaves the memories as open as they were, and a later one leaves the row's own choice.
+    const passport = person("passport");
+    const stranger = async () => (await loadCollectionVisibility(db, passport, "public")).memories;
+    assert.equal(await stranger(), true);
+    assert.equal((await call(passport, "PATCH", "/me/passport/visibility-preferences", { showCityMap: false })).status, 200);
+    assert.equal(await stranger(), true, "one switch does not close the memories");
+    exec(`UPDATE passport_visibility_preferences SET memories_visible='circle' WHERE user_id='${passport}'`);
+    assert.equal((await call(passport, "PATCH", "/me/passport/visibility-preferences", { showCityMap: true })).status, 200);
+    assert.equal(await stranger(), false);
+
+    // The first switch of a category keeps its digest, also when an older app sends all four. The next save counts as it is.
+    const notices = new NotificationPreferenceService(db), reader = person("reader");
+    const digest = async (category: string) => (await notices.getCategoryPreferences(reader)).find((c) => c.category === category)?.digestEnabled;
+    const older4 = { inAppEnabled: true, pushEnabled: false, emailEnabled: false, digestEnabled: false };
+    await notices.upsertCategoryPreferences(reader, "trips", { pushEnabled: false });
+    await notices.upsertCategoryPreferences(reader, "pulse", older4);
+    assert.deepEqual([await digest("trips"), await digest("pulse")], [true, true]);
+    await notices.upsertCategoryPreferences(reader, "pulse", older4);
+    await notices.upsertCategoryPreferences(reader, "trips", { inAppEnabled: false });
+    assert.deepEqual([await digest("trips"), await digest("pulse")], [true, false]);
+    assert.equal(scalar(`SELECT push_enabled::text || ' ' || in_app_enabled FROM notification_category_preferences WHERE user_id='${reader}' AND category='trips'`), "false false");
   } finally {
     server.close(); server.closeAllConnections();
     gateway.kill(); await ended;
