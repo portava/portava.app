@@ -23,6 +23,12 @@
  * database, and returned to them as a 200 carrying the reverted row as though
  * they had asked for it. Nothing was logged.
  *
+ * Since then the write names only the fields that were sent, and the database
+ * leaves the others alone. The first case used to ask for the stored
+ * restrictions in the write itself. That was the next defect: writing back what
+ * was read undoes what somebody saved in between (settingsSavedTogether.test.ts).
+ * It now asks that no other column is named. The refusal below stays.
+ *
  * ── DEFECT 2: THE UNAPPLIED `is_private` ────────────────────────────────────
  * `profiles.is_private` is the column discovery and search actually exclude on.
  * Setting `profile_visibility: "private"` synced it with
@@ -121,7 +127,7 @@ async function patchPrivacy(body: Record<string, unknown>) {
 }
 
 describe("PATCH /me/privacy: an unread merge base is not an empty one", () => {
-  it("HEALTHY: a one-field patch merges onto the stored row and keeps every other restriction", async () => {
+  it("HEALTHY: a one-field patch names that field only, so every other restriction stays", async () => {
     const spec: FakeClientSpec = { rows: rows([{ ...RESTRICTED_ROW }]) };
     install(spec);
 
@@ -131,10 +137,8 @@ describe("PATCH /me/privacy: an unread merge base is not an empty one", () => {
     const written = (spec.inserted?.["profile_privacy_settings"] ?? [])[0];
     assert.ok(written, "the upsert must be ISSUED");
     assert.equal(written.show_stamps, false, "the patched field is applied");
-    // The whole point of the merge base: untouched restrictions survive.
-    assert.equal(written.allow_tagging, false, "a stored restriction must survive an unrelated patch");
-    assert.equal(written.allow_profile_discovery, false, "a stored restriction must survive an unrelated patch");
-    assert.equal(written.allow_follow, false, "a stored restriction must survive an unrelated patch");
+    // Untouched restrictions survive, because no other column is named.
+    assert.deepEqual(Object.keys(written).sort(), ["show_stamps", "updated_at", "user_id"], "a stored restriction must survive an unrelated patch");
   });
 
   it("HEALTHY: a first-time patch with genuinely no stored row still succeeds on the defaults", async () => {

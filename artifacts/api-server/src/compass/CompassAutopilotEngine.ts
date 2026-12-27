@@ -269,12 +269,12 @@ export async function upsertAutopilotSettings(
 ): Promise<AutopilotSettingsRead> {
   // A FAILED READ MUST NOT BECOME A WRITE.
   //
-  // This read-merge-upsert writes all four columns, and the read it merges onto
-  // used to answer an unreadable row with `defaultAutopilotSettings()`. So a
-  // user toggling ONE switch while the read failed had the other three
-  // overwritten with defaults — their revoked `allowMoveFlexible` restored to
-  // `true`, by the act of changing something else. The transient failure became
-  // a durable grant, and nothing anywhere said so.
+  // This wrote all four columns, and the read it merged onto used to answer an
+  // unreadable row with `defaultAutopilotSettings()`: toggling ONE switch gave
+  // back a revoked `allowMoveFlexible`, and nothing anywhere said so. Only the
+  // switches that were sent are written now. So a permission that is taken back
+  // between this read and the write stays taken back as well. A new row gets
+  // the rest from the column defaults, the same as `defaultAutopilotSettings()`.
   const current = await getAutopilotSettings(sc, tripId, userId);
   if (current.status === "unread") return current;
   const next: AutopilotSettings = { ...current.settings, ...patch };
@@ -282,10 +282,10 @@ export async function upsertAutopilotSettings(
     {
       trip_id: tripId,
       user_id: userId,
-      enabled: next.enabled,
-      allow_move_flexible: next.allowMoveFlexible,
-      allow_move_optional: next.allowMoveOptional,
-      allow_remove_optional: next.allowRemoveOptional,
+      ...(patch.enabled === undefined ? {} : { enabled: patch.enabled }),
+      ...(patch.allowMoveFlexible === undefined ? {} : { allow_move_flexible: patch.allowMoveFlexible }),
+      ...(patch.allowMoveOptional === undefined ? {} : { allow_move_optional: patch.allowMoveOptional }),
+      ...(patch.allowRemoveOptional === undefined ? {} : { allow_remove_optional: patch.allowRemoveOptional }),
       updated_at: new Date().toISOString(),
     },
     { onConflict: "trip_id,user_id" },

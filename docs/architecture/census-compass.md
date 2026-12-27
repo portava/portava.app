@@ -4022,13 +4022,13 @@ SEND posture — but that default is no longer an ANSWER or a write base.
   `503 {"error":"degraded_unavailable","message":"Your Compass Sense settings could not be read right now. Please try again shortly.","retryable":true}`,
   never `presenceLevel: "passive"` (`artifacts/api-server/src/routes/compassSense.ts:63#sendSenseSettingsUnavailable(res, "get")`).
 - `PUT` needs the current row whenever the patch leaves the level or any category unnamed; it then
-  refuses before writing (`artifacts/api-server/src/compass/CompassSenseEngine.ts:202#throw new SenseSettingsUnavailable("read")`),
+  refuses before writing (`artifacts/api-server/src/compass/CompassSenseEngine.ts:205#throw new SenseSettingsUnavailable("read")`),
   answered `503 degraded_unavailable` "…could not be read, so nothing was changed…" through
   `artifacts/api-server/src/routes/compassSense.ts:95#senseSettingsRefused(res, err)`. The stored categories are left exactly as they were.
   A patch naming the level and all five categories needs nothing from the row
   (`artifacts/api-server/src/compass/CompassSenseEngine.ts:839#export function senseSettingsPatchComplete(`) and is written as sent.
 - A write the database reports as failed is a `503` "…could not be saved…", no longer a 200 carrying
-  settings that were never stored (`artifacts/api-server/src/compass/CompassSenseEngine.ts:219#throw new SenseSettingsUnavailable("write"`).
+  settings that were never stored (`artifacts/api-server/src/compass/CompassSenseEngine.ts:217#throw new SenseSettingsUnavailable("write"`).
 
 **(b) The daily cap fails closed.** `countDeliveredToday` answers `null` over an unread log
 (`artifacts/api-server/src/compass/CompassSenseEngine.ts:579#Promise<number | null>`); every candidate that reaches the cap gate is

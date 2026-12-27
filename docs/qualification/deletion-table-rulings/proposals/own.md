@@ -312,7 +312,7 @@ Goes already. One of the 312 undecided tables.
 
 - **Holds:** How often the assistant may send hints, and about what.
 - **Why:** These are your own settings. They go with the account.
-- **Shown by:** measured: user_id gone. Written at src/compass/CompassSenseEngine.ts:211, one row per person. Ruling 1, NOT-3.
+- **Shown by:** measured: user_id gone. Written at src/compass/CompassSenseEngine.ts:213, one row per person. Ruling 1, NOT-3.
 
 ## `compass_settings`
 
@@ -589,7 +589,7 @@ Goes already. One of the 312 undecided tables.
 - **Holds:** Who may see which part of their profile, and who may contact them.
 - **Why:** These settings only apply to your own profile. They go with the account.
 - **Who else notices:** If somebody the team had limited in this way registers again, the limit does not hold for the new account.
-- **Shown by:** measured: user_id gone. Written at src/routes/profile.ts:1654 and :1760, and by the functions that hide an account and bring it back (src/migrations/4040_account_recovery_authority.sql:56, :91, :154, :176). An administrator sets some of the same switches as a measure: messages closed, profile hidden, posts hidden (src/routes/admin.ts:1905, :1924, :1943). The record of such a measure is in its own log (moderation_actions), which has its own proposal. Only switches, no text. Ruling 1, NOT-3.
+- **Shown by:** measured: user_id gone. Written at src/routes/profile.ts:1760, and by the functions that hide an account and bring it back (src/migrations/4040_account_recovery_authority.sql:56, :91, :154, :176). An administrator sets some of the same switches as a measure: messages closed, profile hidden, posts hidden (src/routes/admin.ts:1905, :1924, :1943). The record of such a measure is in its own log (moderation_actions), which has its own proposal. Only switches, no text. Ruling 1, NOT-3.
 
 ## `profiles`
 

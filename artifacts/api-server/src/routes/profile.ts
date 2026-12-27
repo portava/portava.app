@@ -1649,17 +1649,17 @@ router.get("/me/privacy", async (req, res) => {
   const showPicPublicly = await fetchShowProfilePicPublicly(sc, user.id, req.log);
 
   if (!data) {
-    // First access: persist defaults so PATCH can merge against a real row
-    const defaults = { ...PRIVACY_DEFAULTS, user_id: user.id };
-    void sc.from("profile_privacy_settings")
-      .upsert(defaults, { onConflict: "user_id" })
-      .then(
-        ({ error: e }: any) => {
-          if (e) req.log.warn({ err: e }, "privacy/get: failed to seed defaults");
-        },
-        (err: unknown) => req.log.warn({ err }, "privacy/get: default seeding rejected"),
-      );
-    res.status(200).json({ ...defaults, show_profile_picture_publicly: showPicPublicly });
+    // Nothing chosen yet: the defaults are the answer, and nothing is written.
+    //
+    // This used to write PRIVACY_DEFAULTS as the person's row, behind the
+    // answer. A choice that was saved between the read above and that write was
+    // replaced by the open defaults, although PATCH had answered that it was
+    // saved. So was a restriction set by an administrator (routes/admin.ts),
+    // or by the closing of the account (migration 4040).
+    //
+    // Nothing needs the row to be here: PATCH makes it when something is
+    // chosen, and the rest then gets the same values from the column defaults.
+    res.status(200).json({ ...PRIVACY_DEFAULTS, user_id: user.id, show_profile_picture_publicly: showPicPublicly });
     return;
   }
 
@@ -1714,24 +1714,25 @@ router.patch("/me/privacy", async (req, res) => {
 
   const now = new Date().toISOString();
 
-  // Fetch existing to merge (prevents overwriting fields not in this PATCH).
+  // ONLY THE FIELDS THAT WERE SENT ARE WRITTEN.
   //
-  // THE MERGE BASE IS LOAD-BEARING AND IT USED TO FAIL OPEN. This was
-  // `.maybeSingle().then(undefined, () => ({ data: null }))` — a REJECTION
-  // handler on a client that RESOLVES its errors, so an unreadable
-  // `profile_privacy_settings` produced `existing = null` indistinguishably
-  // from "this user has no row yet". `mergedRow` then spread PRIVACY_DEFAULTS
-  // as the base and upserted it, and those defaults are the PERMISSIVE ones
-  // (`allow_tagging: true`, `allow_profile_discovery: true`,
-  // `precise_location_visible` reset). So a one-field PATCH landing during a
-  // transient read failure silently REVERTED every privacy restriction the user
-  // had ever set, wrote the reversion to the database, and returned 200 with
-  // the reverted row as if the user had asked for it.
+  // This used to put the patch over the row it had read and write every column
+  // back. Whatever was saved between that read and that write was undone: the
+  // person's own choice from another phone, a restriction set by an
+  // administrator, an account that was closing. Two saves at once could leave
+  // the row public and discoverable while `profiles.is_private` said private.
   //
-  // A merge base that could not be read is not an empty merge base.
-  const { data: existing, error: existingErr } = await sc
+  // On a conflict the database updates the named columns only. A person without
+  // a row gets the column defaults for the rest. They are the same as
+  // PRIVACY_DEFAULTS; settingsSavedTogether.test.ts compares the two.
+  //
+  // The read stays as a check. supabase-js RESOLVES its errors, and a read that
+  // failed once counted as "no row yet", so that the open defaults were written
+  // over every restriction the person had set. Settings that cannot be read are
+  // not written either: the person is told, and nothing changes.
+  const { error: existingErr } = await sc
     .from("profile_privacy_settings")
-    .select("*")
+    .select("user_id")
     .eq("user_id", user.id)
     .maybeSingle();
 
@@ -1739,7 +1740,7 @@ router.patch("/me/privacy", async (req, res) => {
     // 42P01/PGRST205 = the table itself is absent (a legitimate pre-migration
     // deploy state that GET /me/privacy already handles by serving defaults);
     // anything else means the row may exist and we cannot see it.
-    req.log.error({ err: existingErr, userId: user.id }, "privacy/patch: could not read existing settings to merge");
+    req.log.error({ err: existingErr, userId: user.id }, "privacy/patch: could not read existing settings");
     sendError(res, "db_error", "Could not load your current privacy settings. Please try again.");
     return;
   }
@@ -1748,17 +1749,16 @@ router.patch("/me/privacy", async (req, res) => {
   // Extract it before building the upsert row so it never reaches the wrong table.
   const { show_profile_picture_publicly: showPicPublicly, ...privacyFields } = parsed.data;
 
-  const mergedRow = {
-    ...PRIVACY_DEFAULTS,
-    ...(existing ?? {}),
+  const patchedRow = {
     ...privacyFields,
     user_id: user.id,
     updated_at: now,
   };
 
+  // The answer is the whole row, as it is stored after this write.
   const { data, error } = await sc
     .from("profile_privacy_settings")
-    .upsert(mergedRow, { onConflict: "user_id" })
+    .upsert(patchedRow, { onConflict: "user_id" })
     .select("*")
     .single();
 

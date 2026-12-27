@@ -97,7 +97,7 @@ export const DEDUPE_WINDOW_MS = 24 * 60 * 60 * 1_000;
 export interface SenseSettings {
   presenceLevel: PresenceLevel;
   categories: Record<SenseCategory, boolean>;
-}
+} /** What the read of the stored row said: `settings` when it failed, `savedAt` when there is a row. */ export interface SenseSettingsRead { settings: boolean; savedAt?: string }
 
 export interface CandidateNudge {
   type:
@@ -169,17 +169,17 @@ export function defaultSenseSettings(): SenseSettings {
 
 export async function getSenseSettings(
   sc: SupabaseClient,
-  userId: string, unread?: { settings: boolean }, // DV-83: set when the row could not be read; the answer stays passive
+  userId: string, unread?: SenseSettingsRead, // DV-83: set when the row could not be read; the answer stays passive
 ): Promise<SenseSettings> {
   try {
     const { data, error } = await sc
       .from("compass_sense_settings")
-      .select("presence_level, categories")
+      .select("presence_level, categories, updated_at")
       .eq("user_id", userId)
       .maybeSingle();
     const defaults = defaultSenseSettings(); if (error && unread) unread.settings = true;
     if (!data) return defaults;
-    const row = data as any;
+    const row = data as any; if (unread) unread.savedAt = row.updated_at;
     const level = ["passive", "aware", "active"].includes(row.presence_level)
       ? (row.presence_level as PresenceLevel)
       : "passive";
@@ -199,25 +199,25 @@ export async function upsertSenseSettings(
   userId: string,
   patch: { presenceLevel?: PresenceLevel; categories?: Partial<Record<SenseCategory, boolean>> },
 ): Promise<SenseSettings> {
-  const read = { settings: false }; const current = await getSenseSettings(sc, userId, read); if (read.settings && !senseSettingsPatchComplete(patch)) throw new SenseSettingsUnavailable("read"); // DV-83: never merge a patch into defaults over an unread row
-  const next: SenseSettings = {
-    presenceLevel: patch.presenceLevel ?? current.presenceLevel,
-    categories: { ...current.categories },
-  };
-  for (const c of SENSE_CATEGORIES) {
-    const v = patch.categories?.[c];
-    if (typeof v === "boolean") next.categories[c] = v;
-  }
-  const written = await sc.from("compass_sense_settings").upsert(
-    {
-      user_id: userId,
-      presence_level: next.presenceLevel,
-      categories: next.categories,
+  const sent = SENSE_CATEGORIES.filter((c) => typeof patch.categories?.[c] === "boolean"), partly = sent.length > 0 && sent.length < SENSE_CATEGORIES.length;
+  // `categories` is one column: a patch that names some of them is put into what is stored, and written only if that is still what was read.
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const read: SenseSettingsRead = { settings: false }; const current = await getSenseSettings(sc, userId, read); if (read.settings && !senseSettingsPatchComplete(patch)) throw new SenseSettingsUnavailable("read"); // DV-83: never merge a patch into defaults over an unread row
+    const next: SenseSettings = { presenceLevel: patch.presenceLevel ?? current.presenceLevel, categories: { ...current.categories } }; for (const c of sent) next.categories[c] = patch.categories![c]!;
+    // Only what was sent is written: another device may have changed the rest since the read.
+    const row = {
+      ...(patch.presenceLevel === undefined ? {} : { presence_level: patch.presenceLevel }),
+      ...(sent.length === 0 ? {} : { categories: next.categories }),
       updated_at: new Date().toISOString(),
-    },
-    { onConflict: "user_id" },
-  ); if (written.error) throw new SenseSettingsUnavailable("write", written.error); // a failed write is not a saved setting
-  return next;
+    };
+    const table = sc.from("compass_sense_settings");
+    const write = !partly ? table.upsert({ user_id: userId, ...row }, { onConflict: "user_id" })
+      : read.savedAt === undefined ? table.upsert({ user_id: userId, ...row }, { onConflict: "user_id", ignoreDuplicates: true }).select("user_id")
+      : table.update(row).eq("user_id", userId).eq("updated_at", read.savedAt).select("user_id");
+    const written = await write; if (written.error) throw new SenseSettingsUnavailable("write", written.error); // a failed write is not a saved setting
+    if (!partly || (written.data as unknown[] | null)?.length) return next;
+  }
+  throw new SenseSettingsUnavailable("write");
 }
 
 // ── Signal evaluators ─────────────────────────────────────────────────────────
