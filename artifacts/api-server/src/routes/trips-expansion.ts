@@ -1106,7 +1106,7 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
   const claim = await claimForApproval(res, sc, req_, user.id); if (!claim) return; // from here on nothing else answers this request: see the foot of this file
   if (claim.resumed) { ({ data: existingRow, error: existingErr } = await readSeat()); if (existingErr) { await reopenRefused(sc, requestId, claim, claim.found); throw readUnavailable("trip_members", existingErr); } if (refuseInactiveMembership(res, existingRow)) { await reopenRefused(sc, requestId, claim); return; } }
   let seated = claim.resumed && !!existingRow && (existingRow as any).role !== "invited"; // the approval that stopped had given the seat already
-  if (!seated && Date.now() > claim.seatBy) { await reopenRefused(sc, requestId, claim); sendError(res, "degraded_unavailable", "The approval took too long. Please try again."); return; }
+  const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString(); /* one reading for the check and what is stored */ if (!seated && nowMs > claim.seatBy) { await reopenRefused(sc, requestId, claim); sendError(res, "degraded_unavailable", "The approval took too long. Please try again."); return; }
   if (!seated && kernelApprove && env) {
     const r = await executeTripCommand(kernelApprove, {
       commandId: crypto.randomUUID(), tripId, actorUserId: user.id,
@@ -1115,7 +1115,7 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
       type: existingRow ? "SET_PARTICIPANT_ROLE" : "ADD_PARTICIPANT",
       payload: existingRow
         ? { user_id: requestedUserId, role: "member" }
-        : { user_id: requestedUserId, role: "member", status: "accepted", joined_at: new Date().toISOString() },
+        : { user_id: requestedUserId, role: "member", status: "accepted", joined_at: nowIso },
     });
     if (!r.ok) { if (r.reason !== "TRIP_KERNEL_UNAVAILABLE" || certainlyNotStored(r)) await reopenRefused(sc, requestId, claim); sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
@@ -1126,7 +1126,7 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
   // trip-kernel:legacy-path — the flag-off twin of ADD_PARTICIPANT / SET_PARTICIPANT_ROLE above.
   const { error: memErr } = seated ? { error: null } : await sc
     .from("trip_members")
-    .upsert({ trip_id: tripId, user_id: requestedUserId, role: "member", status: "accepted", joined_at: new Date().toISOString() },
+    .upsert({ trip_id: tripId, user_id: requestedUserId, role: "member", status: "accepted", joined_at: nowIso },
              { onConflict: "trip_id,user_id" });
   if (memErr) { if (certainlyNotStored(memErr)) await reopenRefused(sc, requestId, claim); sendError(res, "db_error", memErr.message); return; }
 
@@ -1137,7 +1137,7 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
   // both a failure and a zero-row match answered {status:"approved"}.
   const { data: approvedRows, error: approvedErr } = await sc
     .from("trip_join_requests")
-    .update({ status: "approved", reviewed_by: user.id, reviewed_at: new Date().toISOString() })
+    .update({ status: "approved", reviewed_by: user.id, reviewed_at: nowIso })
     .eq("id", requestId).eq("status", "pending")
     .select("id");
   if (approvedErr) { sendError(res, "db_error", approvedErr.message); return; }
