@@ -153,7 +153,7 @@ function DmThreadAvatar({ item, currentUserId, ring }: { item: ThreadSummary; cu
 
   return (
     <>
-      <HighlightRing size={48} hasActive allViewed={ringState.allViewed} onPress={() => setViewerOpen(true)}>
+      <HighlightRing size={48} hasActive allViewed={ringState.allViewed} onPress={() => setViewerOpen(true)} accessibilityLabel={`Open highlights for ${primaryIdentityText({ name: other?.name, handle: other?.handle })}`}>
         {inner}
       </HighlightRing>
       <HighlightViewer

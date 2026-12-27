@@ -401,7 +401,7 @@ export function PassportIdentityCard({
                     size={AVATAR_SIZE}
                     ringWidth={2}
                     gap={2}
-                    onPress={onHighlightRingPress}
+                    onPress={onHighlightRingPress} accessibilityLabel={!isOwner ? `Open highlights for ${resolvedName}` : hasHighlights ? 'Open your highlights' : 'Add a highlight'}
                   >
                     <Pressable accessibilityRole={onAvatarPress ? "button" : "image"} accessibilityLabel="Profile photo"
                       style={s.avatarPressable}

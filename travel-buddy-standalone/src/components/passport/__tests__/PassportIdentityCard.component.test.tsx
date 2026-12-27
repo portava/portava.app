@@ -58,7 +58,10 @@ jest.mock('../../../lib/verification', () => ({
 // NOTE: intentionally an exhaustive stub — requiring the actual component module
 // would execute its heavy/native dependency imports under jest.
 jest.mock('../../HighlightRing', () => ({
-  HighlightRing: ({ children }: { children: React.ReactNode }) => children,
+  HighlightRing: ({ children, accessibilityLabel }: { children: React.ReactNode; accessibilityLabel?: string }) => {
+    const { View } = require('react-native'); // the name the ring is given; the real one speaks it
+    return <View testID="ring" accessibilityLabel={accessibilityLabel}>{children}</View>;
+  },
 }));
 
 // ── Services ─────────────────────────────────────────────────────────────────
@@ -135,6 +138,15 @@ describe('PassportIdentityCard — Saved shortcut', () => {
     await waitFor(() => expect(screen.queryByTestId('saved-btn')).toBeNull());
     expect(onSavedPress).not.toHaveBeenCalled();
   });
+});
+
+it('the ring is named after what a press on it does: your highlights, a first highlight, those of the person', async () => {
+  const view = await render(<PassportIdentityCard profile={ownProfile} isOwner hasHighlights onHighlightRingPress={jest.fn()} />);
+  expect(screen.getByTestId('ring').props.accessibilityLabel).toBe('Open your highlights');
+  await view.rerender(<PassportIdentityCard profile={ownProfile} isOwner hasHighlights={false} onHighlightRingPress={jest.fn()} />);
+  expect(screen.getByTestId('ring').props.accessibilityLabel).toBe('Add a highlight');
+  await view.rerender(<PassportIdentityCard profile={publicProfile} isOwner={false} hasHighlights onHighlightRingPress={jest.fn()} />);
+  expect(screen.getByTestId('ring').props.accessibilityLabel).toBe('Open highlights for Test User');
 });
 
 it('names the menu button as a button and exposes it for focus return', async () => {
