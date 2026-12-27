@@ -6,7 +6,7 @@ import {
   patchMyQuickStatus,
   type QuickStatus,
 } from '../services/availability.ts';
-import { useSession } from './SessionContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts';
+import { useSession } from './SessionContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts'; import { askUntilRead } from '../lib/askUntilRead.ts';
 
 interface AvailabilityContextValue {
   availability: Availability;
@@ -182,12 +182,12 @@ export function AvailabilityProvider({ children }: { children: React.ReactNode }
     return false;
   }, [account]);
 
-  /** Read it from the server — at sign-in, and on screen focus to stay fresh. */
-  const refresh = useCallback(async () => {
+  /** Read it from the server. Until that worked, what is shown stays: "loading" or "could not be loaded". */
+  const load = useCallback(async () => {
     if (account === null) return;
     const read = (now.current.read += 1);
     const change = now.current.change;
-    setLoadFailed(false);
+
     const res = await getMyAvailability().catch(() => null);
     const at = now.current;
     // A newer read is under way, or somebody else is signed in by now.
@@ -196,7 +196,7 @@ export function AvailabilityProvider({ children }: { children: React.ReactNode }
     if (at.known && at.change !== change) return;
     if (!res?.ok) { setLoadFailed(!at.known); return; }
     at.known = true;
-    setKnown(true);
+    setKnown(true); setLoadFailed(false);
     if (!res.data) return;
     const d = res.data;
     setAvailability({
@@ -207,9 +207,9 @@ export function AvailabilityProvider({ children }: { children: React.ReactNode }
     confirmedOpenToMeet.current = d.openToMeet;
     setQuickStatusState((d.quickStatus?.status ?? null) as QuickStatus | null);
     setQuickStatusExpiresAt(d.quickStatus?.expiresAt ?? null);
-  }, [account]);
-
-  useEffect(() => { void refresh(); }, [refresh]);
+  }, [account]); /** At a page's opening, or its Retry. */ const refresh = useCallback(() => { setLoadFailed(false); return load(); }, [load]);
+  // At sign-in. City Pulse goes by it and never asks, so after a start without a server it is read again here.
+  useEffect(() => (account === null ? undefined : askUntilRead(async () => { if (!now.current.known) await load(); return now.current.known; })), [account, load]);
 
   const loading = account !== null && !known && !loadFailed;
   const value = useMemo(
