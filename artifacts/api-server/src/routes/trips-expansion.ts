@@ -1881,7 +1881,7 @@ router.get("/trips/:tripId/nearby-places", async (req, res) => {
   if (!isPublic) {
     const membership = await requireTripMember(sc, tripId, user.id);
     const access = await canAccessTripContent(sc, { userId: user.id }, tripId, { trip: t, role: membership?.role ?? null });
-    if (!access.allowed) { sendTripRefusal(res, "not_member", access.reason, "Not a trip member"); return; }
+    if (!access.allowed) { sendTripRefusal(res, "not_member", access.reason, "Not a trip member"); return; } if (!opening) { sendError(res, "not_found", "Trip not found"); return; } // across a block the page is closed to somebody on the trip too
   }
 
   if (!t.destination_city) {

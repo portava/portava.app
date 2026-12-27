@@ -180,6 +180,21 @@ describe("a trip whose page is closed", () => {
     w.add("profile_privacy_settings", { user_id: ANNA, show_real_name: true });
     assert.equal(await says("/api/media/feed?mode=fullscreen", "Anna Realname")(), true);
   });
+
+  it("the places near it are not told across a block with the organizer, also to somebody still on the trip", async () => {
+    const near = () => routes.call("ben", `/api/trips/${TRIP}/nearby-places`);
+    for (const visibility of ["public", "private", "invite", "buddies"]) for (const blocked of [[ANNA, BEN], [BEN, ANNA]] as const) {
+      world({ visibility }); crew();
+      const before = await near();
+      assert.deepEqual([before.status, before.text.includes("Hoi An")], [200, true], `${visibility}, no block: ${before.text}`);
+      w.block(...blocked);
+      const after = await near();
+      assert.deepEqual([after.status, after.text.includes("Hoi An"), after.text.includes("Lantern street")], [404, false, false], `${visibility}: ${after.text}`);
+    }
+    // The record of a trip that is over still opens it.
+    world({ visibility: "private", status: "completed" }); crew({ permissions: { access: "retained_record_only" } });
+    assert.equal((await near()).status, 200);
+  });
 });
 
 describe("an event whose page is closed", () => {
