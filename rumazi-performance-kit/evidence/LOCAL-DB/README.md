@@ -165,3 +165,41 @@ Protocol, committed before any sample of it was taken:
 - Eight rounds; both conditions and all versions in every round; order rotated. 20 measured requests a run.
 - Same estimator as the first series: ratio of pooled p50 (and p95), 95% interval by resampling rounds. A latency change is claimed for a pair and condition only if its p50 interval lies wholly below 1.
 - Primary pairs: PERF-004 → PERF-005 and PERF-005 → PERF-002 A in each condition. Baseline → PERF-002 A is the cumulative figure. A run that fails its harness cases is reported, not dropped.
+
+## Results of the second series
+
+All 64 runs passed 16 of 16 harness cases; every page landed 150 `rank_events` rows. 160 samples per version and condition.
+
+| Condition | Version | DB requests per page | p50 ms | p95 ms |
+|---|---|---|---|---|
+| loopback | Original | 275 | 116.1 | 187.1 |
+| loopback | PERF-001+003+004 (integrated) | 79 | 53.5 | 63.3 |
+| loopback | + PERF-005 (held) | 79 | 52.0 | 60.3 |
+| loopback | + PERF-002 A (held) | 79 | 47.0 | 57.4 |
+| delay10 | Original | 275 | 732.7 | 818.6 |
+| delay10 | PERF-001+003+004 (integrated) | 79 | 486.8 | 525.0 |
+| delay10 | + PERF-005 (held) | 79 | 476.7 | 515.9 |
+| delay10 | + PERF-002 A (held) | 79 | 396.3 | 449.8 |
+
+| Condition | Pair | Rounds faster | p50 ratio [95%] | p95 ratio [95%] | p50 verdict |
+|---|---|---|---|---|---|
+| loopback | PERF-001+003+004 (integrated) → + PERF-005 (held) | 6/8 | 0.97 [0.93, 1.02] | 0.95 [0.90, 1.00] | not resolved |
+| loopback | + PERF-005 (held) → + PERF-002 A (held) | 8/8 | 0.90 [0.87, 0.95] | 0.95 [0.90, 1.07] | lower |
+| loopback | PERF-001+003+004 (integrated) → + PERF-002 A (held) | 7/8 | 0.88 [0.84, 0.93] | 0.91 [0.82, 1.04] | lower |
+| loopback | Original → PERF-001+003+004 (integrated) | 8/8 | 0.46 [0.42, 0.49] | 0.34 [0.28, 0.45] | lower |
+| loopback | Original → + PERF-002 A (held) | 8/8 | 0.41 [0.38, 0.42] | 0.31 [0.28, 0.39] | lower |
+| delay10 | PERF-001+003+004 (integrated) → + PERF-005 (held) | 6/8 | 0.98 [0.92, 1.01] | 0.98 [0.93, 1.01] | not resolved |
+| delay10 | + PERF-005 (held) → + PERF-002 A (held) | 8/8 | 0.83 [0.81, 0.92] | 0.87 [0.85, 0.88] | lower |
+| delay10 | PERF-001+003+004 (integrated) → + PERF-002 A (held) | 8/8 | 0.81 [0.79, 0.86] | 0.86 [0.80, 0.89] | lower |
+| delay10 | Original → PERF-001+003+004 (integrated) | 8/8 | 0.66 [0.61, 0.70] | 0.64 [0.59, 0.68] | lower |
+| delay10 | Original → + PERF-002 A (held) | 8/8 | 0.54 [0.52, 0.58] | 0.55 [0.51, 0.59] | lower |
+
+Reading it:
+
+- **The integrated changes are resolved in both conditions.** Original → PERF-004 was not named a primary pair in the protocol; it is reported because it is what was integrated. It agrees with the first series.
+- **PERF-005 makes one page no faster.** None was expected: it helps pages that miss together, which this harness does not do.
+- **PERF-002 A is faster in both.** Fewer rounds matter more when each round costs a round trip.
+- With a delay the relative gain is smaller. The likely reason, not tested: the 150 single writes were issued side by side, so batching them saves work and connections but little waiting.
+- Eight rounds, one machine shared with other work, one user at a time. Not production latency, not load.
+
+Reproduce: `second-series/series.sh`, then `python3 second-series/analyze.py second-series/raw`. `run-samples.sh` names the first session's scratch directory for its throwaway local token; point it at your own.

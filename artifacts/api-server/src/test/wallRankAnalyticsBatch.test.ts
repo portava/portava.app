@@ -40,7 +40,7 @@
  *
  * Pure and offline.
  */
-import { describe, it, beforeEach, afterEach, mock } from "node:test";
+import { describe, it, before, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { rankItems } from "../services/ranking/DiscoveryRankingService.js";
 import type { RankingInput, RankingViewerContext } from "../services/ranking/DiscoveryRankingService.js";
@@ -49,6 +49,10 @@ import {
   rankForYou, FOR_YOU_ANALYTICS_SURFACE, FOR_YOU_WEIGHT_PROFILE, WALL_RANK_VERSION,
 } from "../services/wall/WallRankingService.js";
 import { logger } from "../lib/logger.js";
+import { awaitLoggerTransportReady } from "./helpers/loggerTransportReady.js";
+
+// This file mocks setTimeout, and the logger's transport starts on a real one.
+before(async () => { await awaitLoggerTransportReady(); });
 
 const VIEWER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-000000000001";
 const FATIGUED_CREATOR = "cccccccc-cccc-4ccc-8ccc-000000000009";
