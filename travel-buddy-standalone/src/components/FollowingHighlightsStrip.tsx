@@ -128,7 +128,7 @@ export function FollowingHighlightsStrip({
           const allViewed = u.highlights.every(
             (h) => h.viewedByMe || sessionViewedIds.has(h.id),
           );
-          const label = primaryIdentityText(u), letter = label.replace(/^@/, '')[0].toUpperCase();
+          const label = primaryIdentityText(u);
           const firstHighlight = u.highlights[0];
           const mediaType = firstHighlight?.mediaType;
           const posterUri = resolveRingPosterUri(u);
@@ -157,7 +157,7 @@ export function FollowingHighlightsStrip({
                     fallback={
                       <View style={[styles.avatar, styles.avatarFallback]}>
                         <Text style={styles.avatarInitial}>
-                          {letter}
+                          {label.replace(/^@/, '')[0].toUpperCase()}
                         </Text>
                       </View>
                     }
@@ -168,7 +168,7 @@ export function FollowingHighlightsStrip({
                 ) : (
                   <View style={[styles.avatar, styles.avatarFallback]}>
                     <Text style={styles.avatarInitial}>
-                      {letter}
+                      {label.replace(/^@/, '')[0].toUpperCase()}
                     </Text>
                   </View>
                 )}

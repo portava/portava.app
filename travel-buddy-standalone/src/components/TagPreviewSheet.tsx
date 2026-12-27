@@ -192,16 +192,16 @@ function UserCard({ data, onNavigate }: { data: UserPreview; onNavigate: () => v
   return (
     <View style={s.card}>
       <View style={s.userRow}>
-        <Avatar
-          uri={data.avatarUrl}
-          name={primaryIdentityText(data)}
-          size={56}
-        />
+        <Avatar uri={data.avatarUrl} name={primaryIdentityText(data)} size={56} />
         <View style={s.userInfo}>
           <Text style={s.userName}>
             {primaryIdentityText(data)}
           </Text>
-          {handleUnderName(data) ? <Text style={s.userHandle}>{handleUnderName(data)}</Text> : null}
+          {handleUnderName(data) ? (
+            <Text style={s.userHandle}>
+              {handleUnderName(data)}
+            </Text>
+          ) : null}
           {data.followersCount != null && (
             <Text style={s.entitySub}>{data.followersCount.toLocaleString()} followers</Text>
           )}
