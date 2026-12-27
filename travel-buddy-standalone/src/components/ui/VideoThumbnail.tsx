@@ -49,7 +49,7 @@ export function VideoThumbnail({ posterUri, duration, style, onPress, accessibil
   // Hydrate the poster URL through the signed-URL layer.
   // undefined = still loading: a public poster shows its plain URI, a private
   // one the placeholder, because its reference is no address. null = refused.
-  const { uri: poster, resolved: hydratedMap, sources, recover } = useSizedMedia(posterUri, thumbnailWidth);
+  const { uri: poster, resolved: hydratedMap, sources, recover, keep } = useSizedMedia(posterUri, thumbnailWidth);
   const hydratedPoster = poster ? hydratedMap[poster] : null;
   const effectivePosterUri = hydratedPoster !== undefined ? hydratedPoster
     : poster && !isPrivateMediaRefOf(poster) ? poster : null;
@@ -98,6 +98,7 @@ export function VideoThumbnail({ posterUri, duration, style, onPress, accessibil
           contentFit="cover"
           transition={150}
           pointerEvents="none"
+          onLoad={keep}
           onError={() => { if (!recover()) setPosterFailed(true); }}
         />
       ) : (

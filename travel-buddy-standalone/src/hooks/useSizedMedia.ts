@@ -1,9 +1,9 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { _evictBatchSignEntry } from '../lib/batchSignMedia.ts';
 import { derivedVideoPosterRef, isVideoRef } from '../lib/media/videoPosterRef.ts';
 import { useHydratedMedia } from '../services/mediaUrl.ts';
 import { isPrivateMediaRefOf, mediaSigningReference } from '../services/playbackUri.ts';
-import { useMediaScopeKey } from './useMediaScopeKey.ts';
+import { sameMediaScope, useMediaScopeKey } from './useMediaScopeKey.ts';
 
 /** What an image view may draw for `source`: never a video file, but the poster the server stores beside a private one. */
 function stillOf(source: string | null | undefined): string | null {
@@ -25,23 +25,37 @@ function stillOf(source: string | null | undefined): string | null {
  * signature or a failed load: a new signature, for the original. It returns
  * false when none is left (no size, a public picture, a video's poster, or
  * already used). A poster that does not load was never made.
+ * A credential refresh of the same account does not ask again for an address
+ * that needs no credential, or whose picture is drawn (`keep()`, on load). If
+ * such an address fails later, `recover()` asks again under the new credential.
+ *
  * `waiting` says that the picture has no address only for the moment. It is asked
  * for again when the scope or the credentials of the viewer move.
  * `requestKey` moves whenever another address is needed: a new reference,
  * viewer or size.
  */
 export function useSizedMedia(source: string | null | undefined, width?: number) {
+  'use no memo'; // `kept` is read while drawing
   const scopeKey = useMediaScopeKey();
   const uri = stillOf(source);
-  const owner = JSON.stringify([source ?? null, scopeKey]);
+  const kept = useRef<{ uri: string; width?: number; key: string } | null>(null);
+  const [, askAgain] = useReducer((n: number) => n + 1, 0);
+  const held = kept.current;
+  const key = held && held.uri === uri && held.width === width && sameMediaScope(held.key, scopeKey) ? held.key : scopeKey;
+  const owner = JSON.stringify([source ?? null, key]);
   const [originalFor, setOriginalFor] = useState<string | null>(null);
   const size = uri && width && originalFor !== owner && isPrivateMediaRefOf(uri) ? width : undefined;
-  const { resolved, sources, waiting } = useHydratedMedia(uri ? [uri] : [], size ? { width: size, quality: 80 } : undefined);
+  const { resolved, sources, waiting } = useHydratedMedia(uri ? [uri] : [], size ? { width: size, quality: 80 } : undefined, key);
+  const keep = useCallback(() => { if (uri) kept.current = { uri, width, key }; }, [uri, width, key]);
+  const request = uri ? sources?.[uri] : null;
+  useEffect(() => { if (request && !request.headers) keep(); }, [request, keep]);
   const recover = useCallback(() => {
-    if (!uri || !size || uri !== source) return false;
+    kept.current = null;
+    const older = key !== scopeKey; // the address is from before the last credential refresh
+    if (!uri || (older ? !request?.headers && !isPrivateMediaRefOf(uri) : !size || uri !== source)) return false;
     _evictBatchSignEntry(mediaSigningReference(uri));
-    setOriginalFor(owner);
+    if (older) askAgain(); else setOriginalFor(owner);
     return true;
-  }, [uri, source, size, owner]);
-  return { uri, resolved, sources, waiting: !!uri && waiting?.[uri] === true, recover, requestKey: JSON.stringify([owner, size ?? null]) };
+  }, [uri, source, size, owner, key, scopeKey, request]);
+  return { uri, resolved, sources, waiting: !!uri && waiting?.[uri] === true, recover, keep, requestKey: JSON.stringify([owner, size ?? null]) };
 }

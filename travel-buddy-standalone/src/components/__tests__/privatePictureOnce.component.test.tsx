@@ -308,6 +308,18 @@ describe.each(cards)('%s, when the signer is away', (_name, _width, card) => {
   });
 });
 
+it.each(cards)('%s is not signed or loaded again when the credentials of the account are refreshed', async (_name, width, card) => {
+  await render(card(REF));
+  await settle();
+  await refresh();
+  await refresh();
+  expect(requests).toHaveLength(1);
+  expect(mockLoads).toEqual([address(width)]);
+  expect(shown()).toEqual([address(width)]);
+  await viewer(null);
+  expect(shown()).toEqual([]);
+});
+
 it.each(cards.filter(([name]) => !name.startsWith('the video cover')))('%s stays gone when its address does not load', async (_name, _width, card) => {
   await render(card(REF));
   await settle();

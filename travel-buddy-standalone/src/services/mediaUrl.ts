@@ -202,12 +202,16 @@ function hydrateMountedMedia(
  *                 signed-in viewer no answer about the picture
  *
  * @param transform Optional size and quality for the authorized image request.
+ * @param heldScopeKey An earlier key of the same scope, from a caller that keeps
+ *   its answer through a credential refresh (hooks/useSizedMedia.ts).
  */
 export function useHydratedMedia(
   urls: (string | null | undefined)[],
   transform?: { width?: number; quality?: number },
+  heldScopeKey?: string,
 ): { resolved: Record<string, string | null>; sources: Record<string, MediaRequestSource | null>; waiting: Record<string, boolean>; loading: boolean } {
-  const scopeKey = useMediaScopeKey();
+  const currentScopeKey = useMediaScopeKey();
+  const scopeKey = heldScopeKey ?? currentScopeKey;
   const [answer, setAnswer] = useState<{ key: string; resolved: Record<string, string | null>; sources: Record<string, MediaRequestSource | null>; waiting: Record<string, boolean> } | null>(null);
 
   // Build a stable string key from the SORTED unique non-null URLs so the

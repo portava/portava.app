@@ -124,7 +124,7 @@ export function CachedImage({
   );
 
   // `uri` is the address, or the poster of a video file: an image never gets the video.
-  const { uri, resolved: hydrated, sources, waiting, recover, requestKey: identity } = useSizedMedia(address, thumbnailWidth);
+  const { uri, resolved: hydrated, sources, waiting, recover, keep, requestKey: identity } = useSizedMedia(address, thumbnailWidth);
   const [failed, setFailed] = useState(false);
 
   // Latest onError, held in a ref so the hydration effect below can call it
@@ -150,8 +150,9 @@ export function CachedImage({
   // path), it re-latched `failed = true` and the flag was never cleared again
   // once `uri` stabilized — even after this component's own hydration below
   // resolved the correct signed URL, permanently blanking the tile.
-  // The key also moves on an account switch, block or credential refresh, so a
-  // previous viewer's source is retired in the same render.
+  // The key also moves on an account switch or block, so a previous viewer's
+  // source is retired in the same render. On a credential refresh it stays for
+  // a picture that is drawn or whose address needs no credential.
   const prevUri = useRef(identity);
   if (prevUri.current !== identity) {
     prevUri.current = identity;
@@ -219,7 +220,7 @@ export function CachedImage({
       // Private bytes and authenticated relay sources never reach the disk cache.
       cachePolicy={privateSource || resolvedSource.headers ? 'none' : 'disk'}
       transition={200}
-      onLoad={onLoad ? () => onLoad() : undefined}
+      onLoad={() => { keep(); onLoad?.(); }}
       onError={() => {
         if (recover()) return; // the original, under a new signature, is still to come
         setFailed(true);
