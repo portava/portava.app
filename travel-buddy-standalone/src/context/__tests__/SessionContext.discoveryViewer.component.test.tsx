@@ -104,7 +104,7 @@ function Probe() {
 }
 
 beforeEach(() => {
-  jest.mocked(clearTelegraphOutboxForOwner).mockReset().mockResolvedValue(undefined);
+  jest.mocked(clearTelegraphOutboxForOwner).mockReset().mockResolvedValue(true);
   mockAuthCallback = null; mockFirstAnswer = 'user-x';
   signOutFromUi = null;
   _resetDiscoveryViewerScopeForTests();
@@ -247,7 +247,7 @@ it('the viewer change observes an empty Telegraph cursor header even before clea
 it('waits for the old account outbox erase before publishing the replacement account', async () => {
   const view = await mountProvider();
   let release!: () => void;
-  jest.mocked(clearTelegraphOutboxForOwner).mockReturnValue(new Promise<void>((resolve) => { release = resolve; }));
+  jest.mocked(clearTelegraphOutboxForOwner).mockReturnValue(new Promise<boolean>((resolve) => { release = () => resolve(true); }));
   await act(async () => { mockAuthCallback!('replacement'); });
   expect(clearTelegraphOutboxForOwner).toHaveBeenCalledWith('user-x');
   // Repeated SDK events must not publish early while the erase is pending.
@@ -278,6 +278,7 @@ it.each(['user-y', 'user-x'])('does not finish an outgoing logout against a new 
   jest.mocked(clearTelegraphOutboxForOwner).mockImplementationOnce(async () => {
     entered();
     await new Promise<void>(resolve => { resume = resolve; });
+    return true;
   });
   await act(async () => {
     const signOut = signOutFromUi!();

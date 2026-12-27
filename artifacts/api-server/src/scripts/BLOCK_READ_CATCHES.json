@@ -176,6 +176,16 @@
       "why": "The empty catch falls through to step 4 'Nothing references it → DENY (fail-closed)': the generated visual is not served."
     },
     {
+      "key": "lib/postReadAccess.ts::readPostAccess::catch#1",
+      "kind": "catch",
+      "reads": [
+        "readPairExclusion"
+      ],
+      "fingerprint": "abe9d2faa64cc524",
+      "closedBy": "answers-unreadable",
+      "why": "Answers \"unreadable\", never \"open\". Its three callers (opensAsThePost in routes/posts.ts, the stamp doors in routes/contentStamps.ts, GET of one media item in routes/mediaFeed.ts) each refuse with degraded_unavailable and go no further."
+    },
+    {
       "key": "lib/places/placeLivingDedup.ts::projectLivingDedup::catch#1",
       "kind": "catch",
       "reads": [

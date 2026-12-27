@@ -27,7 +27,7 @@ beforeEach(async () => {
   unnamed.mockReset().mockResolvedValue(undefined);
   drop.mockReset().mockResolvedValue(true);
   forget.mockReset().mockResolvedValue(true);
-  messages.mockReset().mockResolvedValue(undefined);
+  messages.mockReset().mockResolvedValue(true);
 });
 
 it('an account stays listed until its unsent messages and offline conversations are gone', async () => {
