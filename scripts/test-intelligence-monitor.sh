@@ -15,11 +15,11 @@ psql_args=(-X -v ON_ERROR_STOP=1 -h "$monitor_tmp" -U postgres -d postgres)
 psql "${psql_args[@]}" -f "$repo_dir/supabase/tests/intelligence_system_monitor.fixture.sql" > /dev/null
 # pg_cron is a hosted extension. Validate the entire schema and collector here;
 # scheduling is separately verified on the authorized production project.
-awk '/^create extension if not exists pg_cron/{exit} {print}' "$repo_dir/supabase/migrations/20261113111829_intelligence_system_monitor.sql" > "$monitor_tmp/schema.sql"
+awk '/^create extension if not exists pg_cron/{exit} {print}' "$repo_dir/artifacts/api-server/src/migrations/4026_intelligence_system_monitor.sql" > "$monitor_tmp/schema.sql"
 psql "${psql_args[@]}" -f "$monitor_tmp/schema.sql" > /dev/null
 psql "${psql_args[@]}" -f "$repo_dir/supabase/tests/intelligence_system_monitor.sql" > /dev/null
 psql "${psql_args[@]}" -f "$repo_dir/supabase/tests/intelligence_system_monitor.fixture-checks.sql" > /dev/null
 psql "${psql_args[@]}" -f "$repo_dir/supabase/tests/whole_system_monitor.fixture.sql" > /dev/null
-psql "${psql_args[@]}" -f "$repo_dir/supabase/migrations/20261113120000_whole_system_monitor.sql" > /dev/null
+psql "${psql_args[@]}" -f "$repo_dir/artifacts/api-server/src/migrations/4027_whole_system_monitor.sql" > /dev/null
 psql "${psql_args[@]}" -f "$repo_dir/supabase/tests/whole_system_monitor.fixture-checks.sql" > /dev/null
 echo "PASS: monitor privacy, state semantics, deduplication, timing, outage isolation, and thirteen-system collection and same-hour upgrade."

@@ -51,11 +51,10 @@ On a host with working native PostgreSQL tools:
 bash scripts/test-intelligence-monitor.sh
 ```
 
-Embedded alternative used for this rehearsal (dependency stays outside the app):
+The API test list runs the embedded alternative on every push (`offlineToolExercises.test.ts`), with the PGlite that the API already has. By hand:
 
 ```sh
-npm install --prefix /private/tmp/portava-monitor-validation --ignore-scripts --no-audit --no-fund --save-exact @electric-sql/pglite@0.5.16
-node scripts/test-intelligence-monitor.mjs /private/tmp/portava-monitor-validation/node_modules/@electric-sql/pglite/dist/index.js
+node scripts/test-intelligence-monitor.mjs "$PWD/artifacts/api-server/node_modules/@electric-sql/pglite/dist/index.js"
 ```
 
 `supabase/tests/intelligence_system_monitor.sql` contains post-deployment assertions. The `.fixture.sql` and `.fixture-checks.sql` files are **local throwaway database only**; never run them against production.

@@ -1234,6 +1234,16 @@ const EXEMPT = [
       'NOT SAFE — if the origin or the token ever comes from the environment, the exemption is void.',
   },
   {
+    file: 'src/test/offlineToolExercises.test.ts',
+    pinnedTestEnv: true,
+    reason:
+      'Registered test that runs the exercises beside the media workers, the monitor and the release scripts as ' +
+      'child processes. It names SUPABASE_URL and the service key only to SET them for those children, to the dead ' +
+      'loopback port and to "dummy"; they inherit no other setting. It constructs no client, and the exercises use ' +
+      'a database in memory. EXEMPTION MEANS UNGUARDED, NOT SAFE — if a child is ever given an address or key from ' +
+      'the environment, the exemption is void.',
+  },
+  {
     file: 'src/test/mediaAccessFailClosed.test.ts',
     pinnedTestEnv: true,
     reason:

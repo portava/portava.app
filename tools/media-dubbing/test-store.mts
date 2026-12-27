@@ -303,8 +303,8 @@ try {
   equal(storage.size, 1, "changed configured bucket cannot delete the original ledger or bytes");
   const restartedStore = createDubbingStore(client, "media-private-fixture", { loadTranslatedSource: async () => { throw new Error("cleanup must not load captions or a model"); }, canRead: async () => false });
   await assert.rejects(restartedStore.eraseOwned(owner), (error) => error instanceof DubbingError && error.code === "cleanup_failed"); checks++;
-  equal(storage.size, 0, "fresh cleanup instance removes late bytes while OFF and after source deletion");
-  equal(await scalar("SELECT count(*)::int FROM media_dubbing_artifacts WHERE id=$1 AND write_state='pending'", [unknownRow.id]), 1, "physical removal is not falsely reported as completed erasure while writer outcome remains unknown");
+  equal(storage.size, 1, "bytes stay with their ledger row until the writer outcome is known");
+  equal(await scalar("SELECT count(*)::int FROM media_dubbing_artifacts WHERE id=$1 AND write_state='pending'", [unknownRow.id]), 1, "the unknown writer outcome keeps its cleanup identity and is not reported as erased");
   equal(await scalar("SELECT count(*)::int FROM media_dubbing_readable"), 0, "unsettled artifacts never become readable");
   console.log(JSON.stringify({ status: "passed", checks, database: "actual isolated PGlite SQL including parent 3980", storage: "in-memory protocol fixture, not Supabase Storage proof" }));
 } finally { await database.close(); }
