@@ -49,7 +49,7 @@ export function freshWorld(people: Record<string, string>): OwnedFilesWorld {
 }
 
 export interface Doors {
-  ask(who: string | null, path: string, body?: Row, method?: string): Promise<{ status: number; body: any; text: string }>;
+  ask(who: string | null, path: string, body?: Row, method?: string, headers?: Record<string, string>): Promise<{ status: number; body: any; text: string }>;
   close(): void;
 }
 
@@ -64,10 +64,10 @@ export async function openDoors(modules: readonly string[]): Promise<Doors> {
   await new Promise<void>((done) => server.once("listening", () => done()));
   const base = `http://127.0.0.1:${(server.address() as any).port}/api`;
   return {
-    async ask(who, path, body, method = body ? "POST" : "GET") {
+    async ask(who, path, body, method = body ? "POST" : "GET", headers = {}) {
       const r = await fetch(base + path, {
         method, redirect: "manual",
-        headers: { ...(who ? { authorization: `Bearer ${who}` } : {}), ...(body ? { "content-type": "application/json" } : {}) },
+        headers: { ...headers, ...(who ? { authorization: `Bearer ${who}` } : {}), ...(body ? { "content-type": "application/json" } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
       const text = await r.text();

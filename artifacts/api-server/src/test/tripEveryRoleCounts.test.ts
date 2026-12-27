@@ -128,6 +128,29 @@ describe("events beside a trip", () => {
     assert.ok(status === 200 || status === 403, text);
     return status === 200;
   });
+  /** The app asks for a receipt of the list, and the database makes one for an owner or a member only (migration 4263). */
+  const asTheApp = async (who: Who, at: World) => {
+    const HIDDEN = thing(62), session = thing(63), token = `a.${Buffer.from(JSON.stringify({ session_id: session })).toString("base64url")}.${who}`;
+    events(at); at.w.tables.events!.push({ ...at.w.tables.events![0]!, id: HIDDEN });
+    at.w.tables.event_menu_private_hides = [{ viewer: PEOPLE[who], event: HIDDEN }, { viewer: PEOPLE.host, event: EVENT }];
+    at.w.tokens[token] = PEOPLE[who];
+    return doors.ask(token, `/events/near-trip/${at.trip.id}`, undefined, "GET", { "x-event-menu-evidence": "1" });
+  };
+  for (const who of ["cohost", "viewer"] as const) {
+    it(`the app of a ${who} gets them as well, without a receipt and without the one they hid`, async () => {
+      const { status, body, text } = await asTheApp(who, world());
+      assert.equal(status, 200, text);
+      assert.deepEqual(body.events.map((e: Row) => e.id), [EVENT]);
+      assert.equal(body.evidenceResponse, null);
+    });
+    it(`the app of a ${who} is told when it can not be read what they hid`, async () => {
+      const at = world(); at.w.readErrors.event_menu_private_hides = { code: "57014", message: "canceling statement" };
+      const { status, body, text } = await asTheApp(who, at);
+      assert.equal(status, 503, text);
+      assert.equal(body.error, "degraded_unavailable");
+      assert.equal(body.message, "Event preferences could not be checked");
+    });
+  }
   /** A viewer reads the trip and does not write its plan (domain/trips/policies/tripPolicy.ts, CONTRIBUTING_ROLES). */
   for (const [who, right] of Object.entries({ host: true, cohost: true, member: true, viewer: false, invited: false, record: false, stranger: false }) as [Who, boolean][]) {
     it(`one of them ${right ? "goes" : "does not go"} into its plan when a ${who} adds it`, async () => {

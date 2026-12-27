@@ -137,3 +137,22 @@ export async function recordCardAction(req: Request, res: Response) {
     return sendError(res, 'conflict', 'This event list is no longer available');
   return res.json({ status: result });
 }
+
+/**
+ * The same page for a co-host or a viewer of the trip. The database issues a receipt to an owner or a member only
+ * (event_menu_legacy_list, migration 4263), so there is none here, as when two contexts match: what they do with a card
+ * is no evidence, and what they hid stays away.
+ */
+export async function pageWithoutReceipt<T extends { id: string }>(req: Request, res: Response, viewer: string, events: T[]) {
+  if (req.get('x-event-menu-evidence') !== '1' || req.method === 'HEAD') return { events };
+  const db = getServiceClient();
+  const hidden = events.length === 0 ? { data: [], error: null }
+    : await db?.from('event_menu_private_hides').select('event').eq('viewer', viewer).in('event', events.map((e) => e.id));
+  if (!hidden || hidden.error || !Array.isArray(hidden.data)) {
+    sendError(res, 'degraded_unavailable', 'Event preferences could not be checked');
+    return null;
+  }
+  res.set('Cache-Control', 'private, no-store');
+  const away = new Set((hidden.data as Array<{ event: string }>).map((h) => h.event));
+  return { events: events.filter((e) => !away.has(e.id)), evidenceResponse: null };
+}

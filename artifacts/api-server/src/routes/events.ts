@@ -184,7 +184,7 @@
 import { insertInAppNotice } from "../services/notifications/insertInAppNotice.js";
 import { readCountryScope, countryPatterns } from "../lib/destinationScope.js";
 import { sessionIdFromAccessToken } from "../lib/deviceSessionGate.js";
-import { legacyPage, recordCardAction, evidenceResponse, menuWriteContext } from "../lib/masterRanking/legacyEvidence.js";
+import { legacyPage, pageWithoutReceipt, recordCardAction, evidenceResponse, menuWriteContext } from "../lib/masterRanking/legacyEvidence.js";
 import { sendEventMenu } from "../lib/masterRanking/sendEventMenu.js";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
@@ -2460,7 +2460,7 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
     filtered.push(ev);
   }
 
-  await leaveOutUnchosen(sc, user.id, filtered, answers); const delivered = await legacyPage(req,res,user.id,'trip_planning',tripId,city,filtered);
+  await leaveOutUnchosen(sc, user.id, filtered, answers); const delivered = ['co_host', 'viewer'].includes((mem as any).role) ? await pageWithoutReceipt(req,res,user.id,filtered) : await legacyPage(req,res,user.id,'trip_planning',tripId,city,filtered);
   if (!delivered) return;
   sendEventMenu(res, { ...delivered, events: delivered.events.map((e) => formatEvent(e, user.id)), tripId, city },
     req.app.locals.masterRankingShadow, () => ({
