@@ -7497,11 +7497,11 @@ it takes, and apply, with [the owner's note](qualification/intel-promotion-conse
 **Proofs.** `src/test/intelPromotionContributorConsent.pglite.test.ts` runs 2174, 3002, 3310, 4426 and the rollback on
 PGlite and reads `intel_claims`: with 2174's body nobody's report is promoted; with 4426 those of consenting people are,
 under this week's and last week's id, and nobody else's. It also takes each condition out and shows what goes wrong.
-## Pending: 4428 to 4432 the Roam steps of the rollout window (December 27)
+## Pending: 4428 to 4434 the steps of the Roam rollout window (December 27)
 
 Applied nowhere. They end what was approved or handed over under the rules before 4343, 4363 and 4391, once, and let a
-paired Trail stop go on after a withdrawal. 4428, 4430 and 4432 change rows and refuse unless Roam is paused. 4429, 4430
-and 4431 replace function bodies, each checked by its digest. 4430 adds `roam_approval_restarts`, one row per restarted
+paired Trail stop go on after a withdrawal. 4428, 4430, 4432 and 4434 change rows and refuse unless Roam is paused. 4429, 4430,
+4431 and 4434 replace function bodies, each checked by its digest. 4430 adds `roam_approval_restarts`, one row per restarted
 review, which no API role can read.
 
 - **4428** ends unsent reviews that a closed request should have ended (4330 missed two kinds).
@@ -7509,9 +7509,13 @@ review, which no API role can read.
 - **4430** makes everyone on an unsent request approve again and tells them.
 - **4431** leaves the uncovered amount out of the dispatch digest, so a host can approve the first of two paired stops.
 - **4432** ends the unsent handovers that are left.
+- **4433** ends a Buddy coordinator's reservation that cannot be completed any more. Its only row change is on reservations
+  whose coordinator has no permission now. It needs no pause.
+- **4434** lets a queued handover run out after 15 minutes and ends it when the coordinator or the hosts change. It adds
+  `enqueued_at` and `unsent_reason` to `roam_core_jobs` and closes the jobs that are queued when it is installed.
 
 **Needs** 4343, 4363, 4369 and 4391, and this order: 4430 and 4432 refuse without 4429 where a paired stop is affected,
-and 4432 refuses without 4430. The window, the 30 seconds the workers need, the manual ledger rows and what each refusal
+4432 refuses without 4430, and 4434 without 4391 and 4429. The window, the 30 seconds the workers need, the manual ledger rows and what each refusal
 means are in [the run document](qualification/roam/apply-4428-4432.md).
 
 **Rollback.** `db/rollback/2026-12-27-44NN-*-rollback.sql`, newest first and before those of 4391, 4369, 4363, 4333 and
@@ -7519,7 +7523,8 @@ means are in [the run document](qualification/roam/apply-4428-4432.md).
 approvals were ended once.
 
 **Proofs.** `roamRetirementReconciliation`, `trailPairedReapproval`, `trailRetiredReplacement`, `roamApprovalRestart`,
-`trailTwoStopAdmission` and `rollbackOrderGuards` in `src/test/db`.
+`trailTwoStopAdmission`, `bookingBuddyReleaseRehearsal`, `bookingRoamExpiryRehearsal`, `bookingRecoveryRollbackProposal`
+and `rollbackOrderGuards` in `src/test/db`.
 
 ## Pending: 4460 departure after a lost bank dispute (December 27)
 

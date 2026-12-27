@@ -18,6 +18,23 @@ For Codex, before any production logic changes. Written by the Task 5 session (t
 | 5 | One successful capture per checkout, enforced in the database | A second captured attempt is stored | A database rule, and a separate place for an unexpected outside capture |
 | 6 | The late-withdrawal hold is 600 seconds | 600 seconds, in `roam_withdrawal_hold_seconds()` | Nothing. A test now pins the value |
 
+## Numbered on December 27
+
+The owner approved numbers for the tested proposals on 2026-12-27 and called these decisions final. The rest of this document describes the time before. All of these are applied nowhere yet.
+
+| Decision | Migration | What it does |
+|---|---|---|
+| 1, A | 4430, then 4432 | Everyone on an unsent Roam request approves again, once. The handovers that are left end |
+| 2, 3, B and Q for Buddy | 4433 | A reservation ends at once on a cancellation or a permission that is switched off, and ten minutes after it ran out |
+| 4, B, C, P and Q for Roam | 4434 | A handover runs out 15 minutes after it was first queued, and ends when the coordinator or the hosts change |
+
+They run in the window of [this run document](../roam/apply-4428-4432.md). Not numbered, because something is missing:
+
+- **The 15 minutes for paired Trail stops (D and S), `bookingPairedExpiryRehearsal.sql`.** A pair that ran out keeps its registration and nothing can register it again or resolve it: missing are the fresh registration, the operator's way to close a retained pair, and the booker's notice. It has no rollback. Until then a paired stop has no 15-minute limit, and a change of its Roam coordinator does not end the members' approvals.
+- **The coordinator cycle, `bookingCoordinatorCycleProposal.sql`.** It goes on after the paired rule. The API and the app that send the cycle have to be released first, or older apps cannot approve after a change. The deletion of an account does not clear its two tables yet (`roam_approvals_shown`, `roam_approval_cycles`), which the owner decided it must. Until then 4434 ends the approvals after a change without telling the members, and an approval that was on its way during the change can count for the new coordinator.
+- **Decision 5, one capture per checkout.** The six payment drafts go in together or not at all, and [what has to be settled first](payment-contract-20261222.md) is not settled. `bookingCaptureRehearsal.sql` cannot stand beside them, has no rollback, and refuses to install over an existing second capture.
+- **The booker's notice when a queued handover runs out later (C, R).** 4430 tells the people of requests that are open at the rollout. Afterwards nothing writes a notice; the draft is `../rc-notification-cutover/roam-notices-draft.sql`.
+
 ## How the current behaviour was established
 
 Each "today" statement rests on the installed function text at `d046142d6` and on a test that hosted CI runs on a throwaway database.
@@ -266,7 +283,7 @@ The owner's wording for fresh approval (2026-12-22): the booker handing over aga
 
 "Unsent" includes a review the booker had not handed over yet. The review's `roster_revision` moves too, so a handover prepared before the change is refused.
 
-Where: `roam_end_removed_permission` in `bookingRoamExpiryRehearsal.sql` for standalone reviews, `trail_pair_revoke` in `bookingPairedExpiryRehearsal.sql` for paired ones. The paired layer has to be installed for paired reviews to be covered. No function was added, so `bookingRecoveryRollbackProposal.sql` is unchanged and still removes the standalone rule.
+Where: `roam_end_removed_permission` in 4434 for standalone reviews, `trail_pair_revoke` in `bookingPairedExpiryRehearsal.sql` for paired ones. The paired layer has to be installed for paired reviews to be covered. The rollback of 4434 removes the standalone rule.
 
 Tests: six new ones in `bookingRoamExpiryRehearsal.db.test.ts`, one in `trailRetiredReplacement.db.test.ts`. The existing test of a permission removed and restored exactly as it was now requires every member's new approval; it used to accept the booker's handover alone. Before the SQL changed, that test, four of the six and the paired one failed on the approvals still standing. The other two pin what must be kept.
 
@@ -304,7 +321,7 @@ An eight-second run with two members, two handover sessions and one operator on 
 - `roamJourney.component.test.tsx`: five new ones, for the coordinator, the reason, the cycle sent back, an older server and the late approval's message.
 - The author reported 295 passing tests across 21 files on PostgreSQL 17.11 for the proposal. The combined rehearsal still needs GitHub database evidence.
 
-`bookingRecoveryRollbackProposal.sql` is unchanged. The new layer's rollback has to run before it. It restores the functions below it exactly, and gives no ended approval back.
+The new layer's rollback has to run before that of 4434. It restores the functions below it exactly, and gives no ended approval back.
 
 ### Still open for this rule
 

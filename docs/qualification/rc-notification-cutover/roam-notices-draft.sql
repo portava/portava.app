@@ -8,7 +8,7 @@
 --
 -- Remove these notices before rolling back the recovery fixtures.
 -- It installs ON TOP of Codex's rehearsal fixtures, which it does not change:
---   src/test/db/fixtures/bookingRoamExpiryRehearsal.sql    (roam_core_jobs.enqueued_at, unsent_reason, roam_end_unsubmitted)
+--   src/migrations/4434_roam_unsent_expiry.sql             (roam_core_jobs.enqueued_at, unsent_reason, roam_end_unsubmitted)
 --   src/test/db/fixtures/bookingPairedExpiryRehearsal.sql  (trail_mixed_recoveries.stopped_for) (required)
 -- Migrations 4253, 4257 and 4391 are not edited: the reader is patched in place,
 -- the way 4391 patches its functions, and the patch refuses to install when the

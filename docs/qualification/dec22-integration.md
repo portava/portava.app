@@ -107,7 +107,7 @@ Profile analytics returned zero for a recent impression in a regression test. It
 
 ## Co-host notice and payment holds
 
-The [recovery rehearsal](../../artifacts/api-server/src/test/db/fixtures/bookingRoamExpiryRehearsal.sql) advances the checkpoint and starts a deadline for admitted parties after a co-host change. It writes no activity asking them to reconfirm. The [Roam inbox](../../travel-buddy-standalone/app/roam/activity.tsx) has a meeting update label but no co-host change label. The owner decision recorded in the local booking handoff at `d8add76e8` makes this a release blocker. A meeting update alone would misstate what changed.
+The [recovery rehearsal](../../artifacts/api-server/src/migrations/4434_roam_unsent_expiry.sql) advances the checkpoint and starts a deadline for admitted parties after a co-host change. It writes no activity asking them to reconfirm. The [Roam inbox](../../travel-buddy-standalone/app/roam/activity.tsx) has a meeting update label but no co-host change label. The owner decision recorded in the local booking handoff at `d8add76e8` makes this a release blocker. A meeting update alone would misstate what changed.
 
 Before rollout, prove that each affected member can receive and act on the correct request before expiry. Cover additions, removals, repeated changes, late delivery and stale responses. A previous checkpoint must never approve a newer change. Separately, prove that the booker receives a notice when a job closes for review. Check the installed client and a previous client during mixed deployment.
 
@@ -145,6 +145,6 @@ An ordinary traveller cancellation during an imposed change records a decline in
 
 A sequence of prices uses the latest accepted or applied price. A traveller request needs the Buddy’s agreement. A declined or expired imposed change after the booking started or ended goes to manual review. It cannot automatically establish a full refund.
 
-The [recovery rollback](../../artifacts/api-server/src/test/db/fixtures/bookingRecoveryRollbackProposal.sql) now owns its transaction. All eight local rollback cases passed, including refusal under plain psql while a worker holds a lease and refusal after the co-host function was modified. The paired layer stays installed until the dependent layer is removed.
+The [recovery rollback](../../db/rollback/2026-12-27-4434-roam-unsent-expiry-rollback.sql) now owns its transaction. All eight local rollback cases passed, including refusal under plain psql while a worker holds a lease and refusal after the co-host function was modified. The paired layer stays installed until the dependent layer is removed.
 
 This rehearsal records the reason and amount basis for a refund. No provider was called. It does not implement payment collection, crediting the traveller, settling partially delivered service, or communicating a deadline. The application must send the version it displayed, show updated terms on a mismatch and collect an explicit new answer. No installed booking flow uses this fixture.

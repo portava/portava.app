@@ -16,7 +16,7 @@ Each was driven through competing callers, withdrawal during a lock wait, a lost
 
 - 62 database tests: 25 Roam coordinator, 20 Buddy coordinator, 12 assisted-offer release, 5 on the 4363 cutover. Locally all pass with none skipped.
 - In every schedule there was at most one admission request per Roam link, one confirmation per Buddy appointment and one party per traveler, and every later read returned the receipt first written.
-- No duplicate was produced and no receipt was lost in the recovery of any of the three. Seven behaviours were raised; they are under [Decisions](#decisions). Five are still open. Decisions 6 and 7, the two with a harm to a person, were decided by the owner on 2026-12-18 and are put into effect by migration 4391 ([what it does](../roam-withdrawal-hold/README.md)). The tables below describe the code with 4391 installed. How long places are held after a late withdrawal is still not decided.
+- No duplicate was produced and no receipt was lost in the recovery of any of the three. Seven behaviours were raised; they are under [Decisions](#decisions). Decisions 6 and 7, the two with a harm to a person, were decided by the owner on 2026-12-18 and are put into effect by migration 4391 ([what it does](../roam-withdrawal-hold/README.md)). The tables below describe the code with 4391 installed. Decisions 1 to 5 and the 600 seconds that places are held were decided on 2026-12-22 ([what has a number and what is missing](owner-decisions-20261222.md#numbered-on-december-27)).
 - Nothing here ran against a deployed or shared database. Target checks for 4350, 4351 and 4363 stay open, and so does item 167 until they are done.
 
 ## What counts as an owner here
@@ -223,12 +223,12 @@ That class also contains every grant given after 4363, because nothing dates a g
 
 ## Decisions
 
-Decisions 1 to 5 are not taken here and are still open. Decisions 6 and 7 were decided by the owner on 2026-12-18, as relayed by the integration review. Migration 4391 puts them into effect, and the tests named below check the result. The length of the hold is the one part still open.
+The owner decided 1 to 5 on 2026-12-22. The numbered paragraphs below describe the behaviour before 4430, 4432, 4433 and 4434, which are applied nowhere yet; [this list](owner-decisions-20261222.md#numbered-on-december-27) says what each changes and what still has no number. Decisions 6 and 7 were decided by the owner on 2026-12-18, as relayed by the integration review. Migration 4391 puts them into effect, and the tests named below check the result.
 
 What the owner agreed:
 
 - People can always withdraw or cancel, even while a block stands, and a guest who withdraws is freed at once for other outings.
-- After a late withdrawal the party's places are held briefly and then released, and the booker and the host are told. The length of the hold is not decided yet.
+- After a late withdrawal the party's places are held briefly and then released, and the booker and the host are told. The hold lasts 600 seconds (decided 2026-12-22).
 - A block ends any booking permission that has not been used yet, for good.
 - People can ask to join a public outing before it starts.
 
@@ -243,7 +243,7 @@ What the owner agreed:
    - A member can withdraw approval while the block stands. The answer says only that their approval is withdrawn.
    - A block that was made and undone before 4391 was installed left no record, so it cannot be honoured.
    - A stop removed and restored still leaves no fence. No route or function was found that restores a removed stop.
-7. **Consent withdrawn after the host has approved.** Decided, and in effect with 4391, except for the length of the hold. It is 600 seconds in one place, `roam_withdrawal_hold_seconds()`, until the owner settles it. This is the seat-retention question in [`../roam/coordinator-recovery.md`](../roam/coordinator-recovery.md).
+7. **Consent withdrawn after the host has approved.** Decided, and in effect with 4391. The hold is 600 seconds, set in one place, `roam_withdrawal_hold_seconds()`. This is the seat-retention question in [`../roam/coordinator-recovery.md`](../roam/coordinator-recovery.md).
    - **The guest is free at once.** Another outing in the same hours no longer refuses them.
    - **The places are held, then released.** The party waits in `reconfirm` with a deadline. It keeps its places until then, cannot check in, and stops counting at the deadline without a job.
    - **The booker and the host are told.** Each has one notice per request, renewed if the limit changes. It does not say who withdrew.

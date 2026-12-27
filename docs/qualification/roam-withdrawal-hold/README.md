@@ -81,7 +81,7 @@ The final checks of every migration in the tree were also run on that database. 
 
 ## Questions for the owner
 
-- **How long should places be held?** It is 600 seconds until this is decided, set in one place: `roam_withdrawal_hold_seconds()`.
+- **How long should places be held?** Answered on 2026-12-22: 600 seconds, set in one place: `roam_withdrawal_hold_seconds()`. A comment in 4391 still calls it undecided; the file is approved and stays as it is.
 - **Is a row in the notification list enough for "the booker and the host are told"?** No push is sent, and people who switched these notifications off get nothing.
 - **Should a guest who was removed from the trip also free their places?** They are left as they are.
 
