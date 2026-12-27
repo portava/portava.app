@@ -53,6 +53,9 @@ app.use("/api", (await src("routes/wall.ts")).default);
 app.use("/api", (await src("routes/mediaWorld.ts")).default);
 app.use("/api", (await src("routes/mediaFeed.ts")).default);
 const server = app.listen(0, "127.0.0.1");
+// psql runs synchronously in this process. A series of files can take longer than
+// the default idle limit, and the next call would then reuse a closing socket.
+server.keepAliveTimeout = 0;
 await once(server, "listening");
 const base = "http://127.0.0.1:" + server.address().port + "/api";
 async function call(role, url, body, status = 200) {
@@ -938,33 +941,46 @@ async function exerciseSeats() {
   const holdDown = "../../db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql";
   const holdUp = "src/migrations/4391_roam_withdrawal_hold.sql";
   const holdInstalled = sql("select to_regprocedure('public.roam_my_withdrawals(uuid)') is not null")==="t";
-  const refused = migrate(withdrawalDown);
-  assert.notEqual(refused.status,0);
-  assert.match(refused.stderr,/Pause the Roam owner/);
-  const rejected = migrate(down);
-  assert.notEqual(rejected.status, 0);
-  assert.match(rejected.stderr, /Pause the Roam owner before rollback/);
-  assert.equal(pendingState(), original);
+  const integrated=sql("select to_regclass('public.trail_mixed_recoveries') is not null")==="t";
+  const retirementDown = "../../db/rollback/2026-12-17-4369-trail-retired-replacement-rollback.sql";
+  const retirementUp = "src/migrations/4369_trail_retired_replacement.sql";
+  const retirementInstalled = sql("select to_regprocedure('public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)') is not null")==="t";
+  const setOwner = enabled => sql(sharedFlag+enabled+" where flag='shared_moments_enabled'");
+  const install = file => {
+    const result=migrate(file);
+    assert.equal(result.status,0,result.stderr);
+  };
+  const refuse = (file,reason) => {
+    const rejected=migrate(file);
+    assert.notEqual(rejected.status,0,file);
+    assert.match(rejected.stderr,reason);
+    assert.equal(pendingState(),original);
+  };
+  const ownerOn=/Pause the Roam owner before rollback/;
+  // With every later file gone, each script still refuses while the owner is on.
+  const undo = file => {
+    setOwner(true);
+    refuse(file,ownerOn);
+    setOwner(false);
+    install(file);
+    assert.equal(pendingState(),original);
+  };
+  // The check of the order comes before the check of the pause.
+  refuse(withdrawalDown,holdInstalled ? /Roll back 4391 before 4363/ : retirementInstalled ? /Roll back 4369 before 4363/ : ownerOn);
+  refuse(down,ownerOn);
   try {
-    sql(sharedFlag+"false where flag='shared_moments_enabled'");
-    const integrated=sql("select to_regclass('public.trail_mixed_recoveries') is not null")==="t";
-    if (holdInstalled) {
-      const held=migrate(holdDown);
-      assert.equal(held.status,0,held.stderr);
+    if (holdInstalled) undo(holdDown);
+    if (retirementInstalled) {
+      setOwner(false);
+      refuse(withdrawalDown,/Roll back 4369 before 4363/);
+      install(retirementDown);
+      assert.equal(pendingState(),original);
     }
-    const withdrawal=migrate(withdrawalDown);
-    assert.equal(withdrawal.status,0,withdrawal.stderr);
-    const rosterDown=migrate("../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql");
-    assert.equal(rosterDown.status,0,rosterDown.stderr);
-    if (integrated) {
-      const dispatchDown=migrate("../../db/rollback/2026-12-16-4334-trail-dispatch-owner-rollback.sql");
-      assert.equal(dispatchDown.status,0,dispatchDown.stderr);
-    }
-    const retireDown=migrate("../../db/rollback/2026-12-16-4330-roam-trip-replacement-consent-rollback.sql");
-    assert.equal(retireDown.status,0,retireDown.stderr);
-    const rollback = migrate(down);
-    assert.equal(rollback.status, 0, rollback.stderr);
-    assert.equal(pendingState(), original);
+    undo(withdrawalDown);
+    undo("../../db/rollback/2026-12-16-4343-roam-trip-access-rollback.sql");
+    if (integrated) undo("../../db/rollback/2026-12-16-4334-trail-dispatch-owner-rollback.sql");
+    undo("../../db/rollback/2026-12-16-4330-roam-trip-replacement-consent-rollback.sql");
+    undo(down);
     const waiting=receive(paused);
     paused.send({continue:true});
     assert.equal((await waiting).state,"waiting");
@@ -978,28 +994,19 @@ async function exerciseSeats() {
     const reclaimed = pendingState();
     assert.ok(reclaimed);
     assert.notEqual(JSON.parse(reclaimed)[0].lease, JSON.parse(original)[0].lease);
-    const reapply = migrate(up);
-    assert.equal(reapply.status, 0, reapply.stderr);
-    const retireUp=migrate("src/migrations/4330_roam_trip_replacement_consent.sql");
-    assert.equal(retireUp.status,0,retireUp.stderr);
-    if (integrated) {
-      const dispatchUp=migrate("src/migrations/4334_trail_dispatch_owner.sql");
-      assert.equal(dispatchUp.status,0,dispatchUp.stderr);
-    }
-    const rosterUp=migrate("src/migrations/4343_roam_trip_access.sql");
-    assert.equal(rosterUp.status,0,rosterUp.stderr);
-    const withdrawalUp=migrate("src/migrations/4363_roam_dispatch_withdrawal.sql");
-    assert.equal(withdrawalUp.status,0,withdrawalUp.stderr);
-    if (holdInstalled) {
-      const held=migrate(holdUp);
-      assert.equal(held.status,0,held.stderr);
-    }
+    install(up);
+    install("src/migrations/4330_roam_trip_replacement_consent.sql");
+    if (integrated) install("src/migrations/4334_trail_dispatch_owner.sql");
+    install("src/migrations/4343_roam_trip_access.sql");
+    install("src/migrations/4363_roam_dispatch_withdrawal.sql");
+    if (retirementInstalled) install(retirementUp);
+    if (holdInstalled) install(holdUp);
     assert.equal(pendingState(), reclaimed);
     log("Two workers preserved the pending reservation during flag and schema rollback", {
       workers:2, newReceipts:0, refusedWhileEnabled:true, migration:4323, ownershipAndGrantsPreserved:true,
     });
   } finally {
-    sql(sharedFlag+"true where flag='shared_moments_enabled'");
+    setOwner(true);
   }
   sql(`update roam_core_jobs set due=now() where operation='${op.operation}'`);
   const firstProcess = startCoordinator("interrupt");

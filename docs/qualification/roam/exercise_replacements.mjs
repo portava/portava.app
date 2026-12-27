@@ -172,66 +172,105 @@ export async function exerciseReplacements({
   const holdInstalled = sql("select to_regprocedure('public.roam_my_withdrawals(uuid)') is not null")==="t";
   const draftDown = "../../db/rollback/2026-12-16-4346-roam-draft-party-rollback.sql";
   const draftUp = "src/migrations/4346_roam_draft_party.sql";
-  const snapshot = pendingState();
-  assert.ok(snapshot);
-  for (const file of integrated ? [ownerDown,claimDown,mixedDown,receiptDown,down] : [receiptDown,down]) {
-    const rejected=migrate(file);
-    assert.notEqual(rejected.status,0);
-    assert.match(rejected.stderr,/Pause the Roam owner/);
-  }
-  sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
-  try {
-    if (holdInstalled) install(holdDown);
-    // 4353 patches the reader installed by 4332. Keep the owner paused while
-    // its legacy enum comparison is present and put back the tested reader.
-    if (integrated && !f.upgradeReplacements) {
-      const wrongOrder = migrate(mixedDown);
-      assert.notEqual(wrongOrder.status,0);
-      assert.match(wrongOrder.stderr,/Could not restore trail_mixed_native/);
-      install(retirementDown);
-      install(generationDown);
-      install(fundingDown);
-      install(readerDown);
+  const hostDown = "../../db/rollback/2026-12-16-4348-trail-host-admission-rollback.sql";
+  const hostUp = "src/migrations/4348_trail_host_admission.sql";
+  const has = fn => sql(`select to_regprocedure('public.${fn}') is not null`)==="t";
+  const hostInstalled = () => has("trail_host_admission_current(public.roam_parties)");
+  const retirementInstalled = () => has("trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)");
+  const setOwner = enabled => sql(`update feature_flags set enabled=${enabled} where flag='shared_moments_enabled'`);
+  // Requests, jobs and reservations of this stop, and every seat, receipt and grant of the trip's parties.
+  const stored = () => pendingState()+"\n"+["roam_parties","roam_admission_receipts","roam_delegations","roam_trip_coordinators"]
+    .map(table=>sql(`select jsonb_agg(to_jsonb(t) order by to_jsonb(t)::text) from ${table} t`)).join("\n");
+  const paused = /Pause the Roam owner/;
+  const undrained = file => new RegExp(`Drain dispatch and resolve outstanding Roam requests before rolling back ${file}`);
+  // Undo the reviewed files latest first and put them back. 4331 and 4332 refuse while a request is outstanding.
+  // Then they stay installed, and everything around them must still come off and return without touching the request.
+  const rehearse = drained => {
+    const snapshot = stored();
+    const same = () => assert.equal(stored(),snapshot);
+    const refused = (file,reason) => {
+      const rejected=migrate(file);
+      assert.notEqual(rejected.status,0,file);
+      assert.match(rejected.stderr,reason);
+      same();
+    };
+    // Each script refuses while the owner is on, with all later files already gone.
+    const undo = file => { setOwner(true); refused(file,paused); setOwner(false); install(file); same(); };
+    const reapply = file => { install(file); same(); };
+    // An upgrade has no reader patches at first. The first rehearsal ends with them installed.
+    const patched = integrated && sql(`select encode(sha256(convert_to(prosrc,'UTF8')),'hex')<>'76c0ea8028ef10ee064d3bdcaac35fecb4fee5960d9256039cd9a5071b75493e'
+      from pg_proc where oid='public.trail_mixed_native(public.trail_mixed_recoveries)'::regprocedure`)==="t";
+    if (integrated) assert.equal(patched,drained || !f.upgradeReplacements);
+    const host = integrated && hostInstalled(), retirement = integrated && retirementInstalled();
+    // The check of the order comes before the check of the pause.
+    if (holdInstalled) refused(holdDown,paused);
+    if (host) refused(hostDown,paused);
+    if (rosterInstalled) {
+      refused(withdrawalDown,holdInstalled ? /Roll back 4391 before 4363/ : retirement ? /Roll back 4369 before 4363/ : paused);
+      refused(draftDown,paused);
+      refused(rosterDown,paused);
     }
-    // The mixed dispatch exercise restores 4348 after roster drills.
-    if (integrated && sql("select to_regprocedure('public.trail_host_admission_current(public.roam_parties)') is not null")==="t")
-      install("../../db/rollback/2026-12-16-4348-trail-host-admission-rollback.sql");
-    if (rosterInstalled) { install(withdrawalDown); install(draftDown); install(rosterDown); }
     if (integrated) {
-      const wrongOrder=migrate(receiptDown);
-      assert.notEqual(wrongOrder.status,0);
-      assert.match(wrongOrder.stderr,/Roll back 4332 before 4331/);
-      const early=migrate(claimDown);
-      assert.notEqual(early.status,0);
-      assert.match(early.stderr,/Roll back 4334 before 4333/);
-      install(ownerDown);
-      install(claimDown);
-      install(mixedDown);
+      refused(ownerDown,paused);
+      refused(claimDown,retirement ? /Roll back 4369 before 4333/ : host ? /Roll back 4348 before 4333/ : paused);
+      refused(mixedDown,paused);
     }
-    install(receiptDown);
-    install(down);
-    assert.equal(pendingState(),snapshot);
-    install(up);
-    install(receiptUp);
-    if (integrated) {
-      install(mixedUp);
-      install(claimUp);
-      install(ownerUp);
-      install(readerUp);
-      install(fundingUp);
-      install(generationUp);
-      assert.equal(sql(`select bool_and(not has_function_privilege(r,f,'EXECUTE'))
-        from unnest(array['anon','authenticated','service_role']) r,
-        unnest(array['trail_dispatch_current(uuid,uuid,uuid,uuid,text)',
-          'trail_dispatch_digest(trail_mixed_recoveries,text,jsonb,jsonb)']) f`),"t");
+    refused(receiptDown,host ? /Roll back 4348 before 4331/ : paused);
+    refused(down,paused);
+    setOwner(false);
+    try {
+      if (holdInstalled) undo(holdDown);
+      if (retirement) {
+        if (rosterInstalled) refused(withdrawalDown,/Roll back 4369 before 4363/);
+        install(retirementDown);
+        same();
+      }
+      if (patched) {
+        // 4353 and 4368 patch the reader installed by 4332. Keep the owner paused while its legacy enum
+        // comparison is present and put back the tested reader.
+        refused(mixedDown,drained ? /Could not restore trail_mixed_native/ : undrained(4332));
+        for (const file of [generationDown,fundingDown,readerDown]) { install(file); same(); }
+      }
+      if (host) {
+        refused(claimDown,/Roll back 4348 before 4333/);
+        undo(hostDown);
+      }
+      if (rosterInstalled) for (const file of [withdrawalDown,draftDown,rosterDown]) undo(file);
+      if (integrated) {
+        refused(receiptDown,drained ? /Roll back 4332 before 4331/ : undrained(4331));
+        refused(claimDown,/Roll back 4334 before 4333/);
+        undo(ownerDown);
+        undo(claimDown);
+        if (drained) undo(mixedDown);
+        else refused(mixedDown,undrained(4332));
+      }
+      if (drained) undo(receiptDown);
+      else refused(receiptDown,undrained(4331));
+      undo(down);
+      reapply(up);
+      if (drained) reapply(receiptUp);
+      if (integrated) {
+        if (drained) reapply(mixedUp);
+        for (const file of [claimUp,ownerUp,readerUp,fundingUp,generationUp]) reapply(file);
+        assert.equal(sql(`select bool_and(not has_function_privilege(r,f,'EXECUTE'))
+          from unnest(array['anon','authenticated','service_role']) r,
+          unnest(array['trail_dispatch_current(uuid,uuid,uuid,uuid,text)',
+            'trail_dispatch_digest(trail_mixed_recoveries,text,jsonb,jsonb)']) f`),"t");
+      }
+      if (rosterInstalled) for (const file of [rosterUp,draftUp]) reapply(file);
+      if (host) reapply(hostUp);
+      if (rosterInstalled) reapply(withdrawalUp);
+      if (retirement) reapply(retirementUp);
+      if (holdInstalled) reapply(holdUp);
+    } finally {
+      setOwner(true);
     }
-    if (rosterInstalled) { install(rosterUp); install(draftUp); install(withdrawalUp); }
-    if (holdInstalled) install(holdUp);
-    assert.equal(pendingState(),snapshot);
-    log("Paused receipt rollback preserved earlier admissions and a pending review",{integrated});
-  } finally {
-    sql("update feature_flags set enabled=true where flag='shared_moments_enabled'");
-  }
+    same();
+    log(drained ? "Paused rollback and reapplication of every reviewed file kept the drained requests"
+      : "Refused to roll the receipt checks back beside a pending review, and the files around them kept it",{integrated});
+  };
+  assert.equal(sql(`select count(*) from roam_core_jobs where state='queued' and operation='${fresh.operation}'`),"1");
+  rehearse(false);
   assert.equal(sql(`select bool_and(not has_function_privilege(r,f,'EXECUTE'))
       from unnest(array['anon','authenticated','service_role']) r,
       unnest(array['roam_request_recorded(uuid,jsonb)','roam_retire_competing_reviews(uuid,uuid,uuid)','roam_release_review_authority()','roam_review_open(roam_trip_links,roam_occurrences)']) f`),"t");
@@ -247,6 +286,28 @@ export async function exerciseReplacements({
   assert.equal(receipts(second),1);
   await compass(later);
   await approve(second);
+  await compass(second,later);
+  // A job whose permission was gone before its first reservation ends as needs_review, and no command changes it
+  // again. 4331 and 4332 refuse beside it. Whoever rolls back has to read its fenced native operation and settle it.
+  const uncertain = Number(sql("select count(*) from roam_core_jobs where state='needs_review'"));
+  if (uncertain) {
+    setOwner(false);
+    try {
+      const before=stored();
+      if (integrated) {
+        const rejected=migrate(mixedDown);
+        assert.notEqual(rejected.status,0);
+        assert.match(rejected.stderr,undrained(4332));
+      }
+      assert.equal(stored(),before);
+    } finally { setOwner(true); }
+    assert.equal(Number(sql(`with settled as (update roam_core_jobs j set state='fenced' where j.state='needs_review' and j.lease is null
+      and j.receipt is null and exists(select from roam_coord_operations n where n.principal=j.principal and n.operation=j.operation
+        and n.link=j.link and n.review=j.review and n.state='fenced' and n.receipt is null) returning 1) select count(*) from settled`)),uncertain);
+    log("Refused beside jobs that ended without a certain outcome until each was settled against its fenced operation",{settled:uncertain});
+  }
+  assert.equal(sql("select count(*) from roam_core_jobs where state in ('queued','needs_review') or lease is not null"),"0");
+  rehearse(true);
   await compass(second,later);
   assert.deepEqual(await withdraw(),released);
   assert.deepEqual((await second.review()).receipt,(await second.submit()).receipt);
@@ -339,7 +400,8 @@ export async function exerciseReplacements({
   log("Ending a checked-in party kept its receipt and retired a competing review", {checkedIn:true,newRequests:0});
   const {exerciseRoster}=await import("./exercise_roster.mjs");
   await exerciseRoster({sql,log,call,trip,booker,attendee,manager,propose,publish,owner,approve,compass,
-    action,cmd,work,receipts,install,migrate,rosterInstalled,rosterUp,rosterDown,draftUp,draftDown,withdrawalUp,withdrawalDown,holdInstalled,holdUp,holdDown});
+    action,cmd,work,receipts,install,migrate,rosterInstalled,rosterUp,rosterDown,draftUp,draftDown,withdrawalUp,withdrawalDown,
+    retirementInstalled,retirementUp,retirementDown,holdInstalled,holdUp,holdDown});
   const {exerciseDraftParty}=await import("./exercise_draft_party.mjs");
   if (f.upgradeReplacements) {
     install(draftUp);
@@ -365,9 +427,9 @@ export async function exerciseReplacements({
   await exerciseDraftParty({f,sql,log,call,trip,stop,propose,publish,owner,action,cmd,work,receipts,
     install,migrate,draftUp,draftDown,at});
   if (integrated) {
-    // Restore the retirement worker only after the roster drill has restored
-    // its native 4363 delegation fence.
-    install(retirementUp);
+    // An upgrade adds the retirement worker only after the roster drill has
+    // installed its native 4363 delegation fence.
+    if (!retirementInstalled()) install(retirementUp);
     const {exerciseMixedDispatch}=await import("./exercise_mixed_dispatch.mjs");
     await exerciseMixedDispatch({sql,log,call,trip,stop,booker,manager,propose,publish,owner,compass,action,cmd,install,migrate,upgrade:f.upgradeReplacements,holdInstalled,holdUp,holdDown});
   }

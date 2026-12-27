@@ -33,8 +33,25 @@ export async function exerciseMixedDispatch({
   const {review}=await owner.review(target.id);
   const pair=randomUUID(), version=randomUUID(), request=randomUUID(), prior=randomUUID();
   const sources=["trail_reviewed_job(uuid,uuid,uuid,uuid)","trail_mixed_native(public.trail_mixed_recoveries)"];
-  const saved=sources.map(fn=>sql(`select pg_get_functiondef('public.${fn}'::regprocedure)`));
+  const definitions=()=>sources.map(fn=>sql(`select pg_get_functiondef('public.${fn}'::regprocedure)`));
+  const saved=definitions();
   const restore=saved.map(source=>source+";").join("\n");
+  const standIns=`
+      create or replace function public.trail_reviewed_job(actor uuid,target uuid,request_id uuid,version_id uuid)
+      returns jsonb language sql stable security definer set search_path=pg_catalog,public as $$
+        select plan from fixture_review where approved and actor='${booker}' and target='${trip}'
+          and request_id='${request}' and version_id='${version}'
+      $$;
+      create or replace function public.trail_mixed_native(x public.trail_mixed_recoveries)
+      returns jsonb language sql stable security definer set search_path=pg_catalog,public as $$
+        select jsonb_build_object('currentTerms',true,'assigned',true,'rabReceipt',f.evidence,'link',l.id,
+          'roamState',z.state,'people',l.people,'party',cardinality(l.people),'currency','USD','rabPrice',100,
+          'starts',extract(epoch from o.starts_at),'ends',extract(epoch from o.ends_at),'place',o.venue,
+          'rabStarts',extract(epoch from o.starts_at),'rabEnds',extract(epoch from o.ends_at))
+        from fixture_review f cross join roam_trip_links l join roam_occurrences o on o.id=l.outing_id
+        left join roam_coord_operations z on z.link=l.id and z.operation=x.roam
+        where l.id='${target.id}' and x.id='${pair}'
+      $$;`;
   const recorded=()=>sql(`select count(*) from roam_admission_receipts where action_key='${target.id}'`);
   const work=claim=>({operation,review,claim});
   const run=(op,claim,status=200)=>target.coordinate("manager",{action:op,operation,review,...(claim?{claim}:{})},status);
@@ -51,21 +68,7 @@ export async function exerciseMixedDispatch({
              'stop',l.stop_id,'place',o.venue,'start',extract(epoch from o.starts_at),'duration',extract(epoch from o.ends_at-o.starts_at),'price',100)))) as plan
         from roam_trip_links l join roam_occurrences o on o.id=l.outing_id where l.id='${target.id}';
       revoke all on fixture_review from public,anon,authenticated,service_role;
-      create or replace function public.trail_reviewed_job(actor uuid,target uuid,request_id uuid,version_id uuid)
-      returns jsonb language sql stable security definer set search_path=pg_catalog,public as $$
-        select plan from fixture_review where approved and actor='${booker}' and target='${trip}'
-          and request_id='${request}' and version_id='${version}'
-      $$;
-      create or replace function public.trail_mixed_native(x public.trail_mixed_recoveries)
-      returns jsonb language sql stable security definer set search_path=pg_catalog,public as $$
-        select jsonb_build_object('currentTerms',true,'assigned',true,'rabReceipt',f.evidence,'link',l.id,
-          'roamState',z.state,'people',l.people,'party',cardinality(l.people),'currency','USD','rabPrice',100,
-          'starts',extract(epoch from o.starts_at),'ends',extract(epoch from o.ends_at),'place',o.venue,
-          'rabStarts',extract(epoch from o.starts_at),'rabEnds',extract(epoch from o.ends_at))
-        from fixture_review f cross join roam_trip_links l join roam_occurrences o on o.id=l.outing_id
-        left join roam_coord_operations z on z.link=l.id and z.operation=x.roam
-        where l.id='${target.id}' and x.id='${pair}'
-      $$;
+      ${standIns}
       insert into trail_party_funding(trip,request,version,generation,payer,currency,planned,uncovered,valid_until)
        values ('${trip}','${request}','${version}',1,'${booker}','USD',100,0,extract(epoch from now())::bigint+600);
       commit;`);
@@ -179,6 +182,8 @@ export async function exerciseMixedDispatch({
     assert.match(unsafe.stderr,/Pause the Roam owner/);
     sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
     try {
+      // 4391 also patches the native reader. Put the installed owners back while the files come off and return.
+      sql("begin;"+restore+"commit;");
       withoutHold(()=>{
         install(down);
         assert.equal(installed(),false);
@@ -186,6 +191,8 @@ export async function exerciseMixedDispatch({
         install(up);
         assert.equal(unchanged(),baseline);
       });
+      assert.deepEqual(definitions(),saved);
+      sql("begin;"+standIns+"commit;");
       assert.equal(unchanged(),baseline);
     } finally {
       sql("update feature_flags set enabled=true where flag='shared_moments_enabled'");

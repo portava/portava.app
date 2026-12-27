@@ -6,7 +6,7 @@ import { once } from "node:events";
 export async function exerciseRoster({
   sql,log,call,trip,booker,attendee,manager,propose,publish,owner,approve,compass,
   action,cmd,work,receipts,install,migrate,rosterInstalled,rosterUp,rosterDown,draftUp,draftDown,withdrawalUp,withdrawalDown,
-  holdInstalled,holdUp,holdDown,
+  retirementInstalled,retirementUp,retirementDown,holdInstalled,holdUp,holdDown,
 }) {
   const member = `where trip_id='${trip}' and user_id='${attendee}'`;
   const change = patch => sql(`update trip_members set ${patch} ${member}`);
@@ -60,12 +60,15 @@ export async function exerciseRoster({
   sql("update feature_flags set enabled=false where flag='shared_moments_enabled'");
   try {
     if (holdInstalled) install(holdDown);
+    const retirement = retirementInstalled();
+    if (retirement) install(retirementDown);
     install(withdrawalDown);
     if (rosterInstalled) install(draftDown);
     install(rosterDown);
     install(rosterUp);
     if (rosterInstalled) install(draftUp);
     install(withdrawalUp);
+    if (retirement) install(retirementUp);
     if (holdInstalled) install(holdUp);
   } finally {
     sql("update feature_flags set enabled=true where flag='shared_moments_enabled'");
