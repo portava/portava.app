@@ -17,7 +17,6 @@
     "routes/contentStamps.ts::verifyEventStampAccess::trip_members.maybeSingle": "FAIL-CLOSED: no row -> deny / not-found; a DB error is silently reported as that denial and never logged",
     "routes/contentStamps.ts::verifyEventStampAccess::event_rsvps.maybeSingle#2": "FAIL-CLOSED: no row -> deny / not-found; a DB error is silently reported as that denial and never logged",
     "routes/contentStamps.ts::verifyEventStampAccess::event_roles.maybeSingle#3": "FAIL-CLOSED: no row -> deny / not-found; a DB error is silently reported as that denial and never logged",
-    "routes/contentStamps.ts::verifyTripStampAccess::trip_members.maybeSingle": "FAIL-CLOSED: no row -> deny / not-found; a DB error is silently reported as that denial and never logged",
     "routes/contentStamps.ts::verifyProfileStampAccess::user_follows.maybeSingle": "FAIL-CLOSED: no row -> deny / not-found; a DB error is silently reported as that denial and never logged",
     "routes/contentStamps.ts::verifyMemoryStampAccess::user_follows.maybeSingle": "FAIL-CLOSED: no row -> deny / not-found; a DB error is silently reported as that denial and never logged",
     "routes/contentStamps.ts::verifyMemoryStampAccess::user_follows.maybeSingle#2": "FAIL-CLOSED: no row -> deny / not-found; a DB error is silently reported as that denial and never logged",

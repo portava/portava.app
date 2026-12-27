@@ -188,9 +188,9 @@ function fixture(): Record<string, any[]> {
       { id: "m-share-1", thread_id: THREAD, sender_id: BOB, msg_type: "portava_object", subtype: "layover_plan", deleted_at: null, body: JSON.stringify(buildPortavaObjectBody("LAYOVER_PLAN", LAY_TRIP, null)) },
     ],
     trip_members: [
-      { trip_id: TRIP_SHARED, user_id: ALICE, status: "accepted" },
-      { trip_id: TRIP_SHARED, user_id: BOB, status: "accepted" },
-      { trip_id: TRIP_OTHER, user_id: BOB, status: "accepted" },
+      { trip_id: TRIP_SHARED, user_id: ALICE, role: "member", status: "accepted" },
+      { trip_id: TRIP_SHARED, user_id: BOB, role: "member", status: "accepted" },
+      { trip_id: TRIP_OTHER, user_id: BOB, role: "member", status: "accepted" },
     ],
   };
 }

@@ -848,6 +848,9 @@ describe("the crew map of a trip, its live shares and who has arrived", () => {
   it("the meeting place itself stays readable: it is part of the trip's record", async () => {
     w.tables.plan_geofences = [{ id: id(320), trip_id: TRIP, lat: 38.7, lng: -9.1, check_in_radius_m: 150, exact_visibility: "exact_after_acceptance", host_enabled: true, location_name: "The pier" }];
     w.tables.plan_checkins = [];
+    const again = await get("restored", `/trips/${TRIP}/geofence`);
+    assert.deepEqual([again.status, JSON.stringify(again.body).includes("The pier")], [404, false], said("a trip that was opened again: its record is no place on it", again));
+    Object.assign(w.tables.trips![0]!, { status: "completed", start_date: day(-9), end_date: day(-3) });
     const r = await get("restored", `/trips/${TRIP}/geofence`);
     assert.equal(r.status, 200, said("the meeting place", r));
     assert.equal(r.body.geofence.locationLabel, "The pier");

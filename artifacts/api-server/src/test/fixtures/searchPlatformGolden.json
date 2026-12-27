@@ -654,8 +654,7 @@
           },
           "destinationRoute": "/trip/trip-alice/plan",
           "metadata": {
-            "tripId": "trip-alice",
-            "creatorId": "c1000000-0000-4000-a000-000000000001"
+            "tripId": "trip-alice"
           },
           "createdAt": "2026-01-01T00:00:00Z",
           "startsAt": null
@@ -677,8 +676,7 @@
           },
           "destinationRoute": "/trip/trip-gus/plan",
           "metadata": {
-            "tripId": "trip-gus",
-            "creatorId": "c3000000-0000-4000-a000-000000000003"
+            "tripId": "trip-gus"
           },
           "createdAt": "2026-01-01T00:00:00Z",
           "startsAt": null
@@ -700,8 +698,7 @@
           },
           "destinationRoute": "/trip/trip-hal/plan",
           "metadata": {
-            "tripId": "trip-hal",
-            "creatorId": "c4000000-0000-4000-a000-000000000004"
+            "tripId": "trip-hal"
           },
           "createdAt": "2026-01-01T00:00:00Z",
           "startsAt": null
@@ -2450,8 +2447,7 @@
           },
           "destinationRoute": "/trip/trip-alice/plan",
           "metadata": {
-            "tripId": "trip-alice",
-            "creatorId": "c1000000-0000-4000-a000-000000000001"
+            "tripId": "trip-alice"
           },
           "createdAt": "2026-01-01T00:00:00Z",
           "startsAt": null
@@ -2730,8 +2726,7 @@
           },
           "destinationRoute": "/trip/trip-gus/plan",
           "metadata": {
-            "tripId": "trip-gus",
-            "creatorId": "c3000000-0000-4000-a000-000000000003"
+            "tripId": "trip-gus"
           },
           "createdAt": "2026-01-01T00:00:00Z",
           "startsAt": null
@@ -3329,8 +3324,7 @@
           },
           "destinationRoute": "/trip/trip-alice/plan",
           "metadata": {
-            "tripId": "trip-alice",
-            "creatorId": "c1000000-0000-4000-a000-000000000001"
+            "tripId": "trip-alice"
           },
           "createdAt": "2026-01-01T00:00:00Z",
           "startsAt": null
@@ -4165,8 +4159,7 @@
           },
           "destinationRoute": "/trip/trip-alice/plan",
           "metadata": {
-            "tripId": "trip-alice",
-            "creatorId": "c1000000-0000-4000-a000-000000000001"
+            "tripId": "trip-alice"
           },
           "createdAt": "2026-01-01T00:00:00Z",
           "startsAt": null
@@ -4418,8 +4411,7 @@
           },
           "destinationRoute": "/trip/trip-gus/plan",
           "metadata": {
-            "tripId": "trip-gus",
-            "creatorId": "c3000000-0000-4000-a000-000000000003"
+            "tripId": "trip-gus"
           },
           "createdAt": "2026-01-01T00:00:00Z",
           "startsAt": null
@@ -5015,8 +5007,7 @@
           },
           "destinationRoute": "/trip/trip-alice/plan",
           "metadata": {
-            "tripId": "trip-alice",
-            "creatorId": "c1000000-0000-4000-a000-000000000001"
+            "tripId": "trip-alice"
           },
           "createdAt": "2026-01-01T00:00:00Z",
           "startsAt": null
@@ -5293,8 +5284,7 @@
           },
           "destinationRoute": "/trip/trip-gus/plan",
           "metadata": {
-            "tripId": "trip-gus",
-            "creatorId": "c3000000-0000-4000-a000-000000000003"
+            "tripId": "trip-gus"
           },
           "createdAt": "2026-01-01T00:00:00Z",
           "startsAt": null
@@ -5940,8 +5930,7 @@
           },
           "destinationRoute": "/trip/trip-alice/plan",
           "metadata": {
-            "tripId": "trip-alice",
-            "creatorId": "c1000000-0000-4000-a000-000000000001"
+            "tripId": "trip-alice"
           },
           "createdAt": "2026-01-01T00:00:00Z",
           "startsAt": null
@@ -6198,8 +6187,7 @@
           },
           "destinationRoute": "/trip/trip-gus/plan",
           "metadata": {
-            "tripId": "trip-gus",
-            "creatorId": "c3000000-0000-4000-a000-000000000003"
+            "tripId": "trip-gus"
           },
           "createdAt": "2026-01-01T00:00:00Z",
           "startsAt": null
@@ -6825,8 +6813,7 @@
           },
           "destinationRoute": "/trip/trip-alice/plan",
           "metadata": {
-            "tripId": "trip-alice",
-            "creatorId": "c1000000-0000-4000-a000-000000000001"
+            "tripId": "trip-alice"
           },
           "createdAt": "2026-01-01T00:00:00Z",
           "startsAt": null
@@ -7083,8 +7070,7 @@
           },
           "destinationRoute": "/trip/trip-gus/plan",
           "metadata": {
-            "tripId": "trip-gus",
-            "creatorId": "c3000000-0000-4000-a000-000000000003"
+            "tripId": "trip-gus"
           },
           "createdAt": "2026-01-01T00:00:00Z",
           "startsAt": null
@@ -9843,8 +9829,7 @@
               },
               "destinationRoute": "/trip/trip-alice/plan",
               "metadata": {
-                "tripId": "trip-alice",
-                "creatorId": "c1000000-0000-4000-a000-000000000001"
+                "tripId": "trip-alice"
               },
               "createdAt": "2026-01-01T00:00:00Z",
               "startsAt": null
@@ -9866,8 +9851,7 @@
               },
               "destinationRoute": "/trip/trip-gus/plan",
               "metadata": {
-                "tripId": "trip-gus",
-                "creatorId": "c3000000-0000-4000-a000-000000000003"
+                "tripId": "trip-gus"
               },
               "createdAt": "2026-01-01T00:00:00Z",
               "startsAt": null
@@ -10711,8 +10695,7 @@
               },
               "destinationRoute": "/trip/trip-alice/plan",
               "metadata": {
-                "tripId": "trip-alice",
-                "creatorId": "c1000000-0000-4000-a000-000000000001"
+                "tripId": "trip-alice"
               },
               "createdAt": "2026-01-01T00:00:00Z",
               "startsAt": null
@@ -10734,8 +10717,7 @@
               },
               "destinationRoute": "/trip/trip-gus/plan",
               "metadata": {
-                "tripId": "trip-gus",
-                "creatorId": "c3000000-0000-4000-a000-000000000003"
+                "tripId": "trip-gus"
               },
               "createdAt": "2026-01-01T00:00:00Z",
               "startsAt": null

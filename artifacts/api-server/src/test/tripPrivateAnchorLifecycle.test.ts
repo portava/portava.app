@@ -264,12 +264,12 @@ describe("Accepted membership response integrity", () => {
         if (table === "trip_private_anchor_shares") return Response.json([{ plan_item_id: HOTEL, owner_id: grantOwner }]); if (table === "trip_plan_items" && url.searchParams.get("select") === "id,source_id,source_type,creator_id") return Response.json([]); /* of this plan no item is a gem */ if (table === "blocks") return Response.json([]); // and nobody here blocked anybody
         if (table === "trips") {
           assert.equal(url.searchParams.get("id"), `eq.${TRIP}`);
-          assert.equal(url.searchParams.get("select"), "owner_id");
+          assert.equal(url.searchParams.get("select"), "owner_id,status,end_date,timezone");
           return Response.json(trip);
         }
         assert.equal(table, "trip_members");
         assert.equal(url.searchParams.get("trip_id"), `eq.${TRIP}`);
-        assert.equal(url.searchParams.get("select"), "user_id,status,role");
+        assert.equal(url.searchParams.get("select"), "user_id,status,role,permissions");
         return Response.json(members);
       } },
     });

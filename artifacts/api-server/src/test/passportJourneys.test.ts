@@ -285,7 +285,9 @@ describe("buildJourneys — §14 people context", () => {
         return base.from(t);
       },
     };
-    const r = await buildJourneys(broken, OWNER, { isSelf: false, canSeeTrips: true, canSeeRestricted: true, viewerId: VIEWER });
+    const other = await buildJourneys(broken, OWNER, { isSelf: false, canSeeTrips: true, canSeeRestricted: true, viewerId: VIEWER });
+    assert.equal(other.totalJourneys, 0, "somebody else is told no trip: the person may have chosen not to show past ones");
+    const r = await buildJourneys(broken, OWNER, { isSelf: true, canSeeTrips: true, canSeeRestricted: true, viewerId: OWNER });
     const people = peopleOfTVN(r);
     assert.ok(people.length >= 2, "the people strip still renders");
     for (const p of people) assert.equal(p.name, null, `unknown visibility must hide ${p.handle}'s name, not show it`);
