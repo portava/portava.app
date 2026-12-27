@@ -162,8 +162,15 @@ export async function requireSafeReturnRecipient(
 
   const s = share as any;
 
+  // Strict recipient-only check — the sharer accesses their own share data
+  // through the session endpoints, not this recipient-view endpoint.
+  if (s.recipient_user_id !== auth.user.id) {
+    sendError(res, "forbidden", "You are not an authorized recipient of this share");
+    return;
+  }
+
   // Hard expiry check. An open share without an end time is over as well: every location share has one (owner, 27 December 2026).
-  if (s.expires_at ? new Date(s.expires_at) < new Date() : s.status === "active") {
+  if (s.expires_at ? new Date(s.expires_at) <= new Date() : s.status === "active") {
     // The gate RAN and refused: zero coordinates left for an expired share.
     recordTelegraphMetric("expired_precise_location_leakage", "ok");
     await refuseEndedShare(res, db, s, auth.user.id, "Live share has expired");
@@ -178,15 +185,8 @@ export async function requireSafeReturnRecipient(
     return;
   }
 
-  // Strict recipient-only check — the sharer accesses their own share data
-  // through the session endpoints, not this recipient-view endpoint.
-  if (s.recipient_user_id !== auth.user.id) {
-    sendError(res, "forbidden", "You are not an authorized recipient of this share");
-    return;
-  }
-
   // The gate is about to ADMIT a live location view, and the expiry test above
-  // bounded it: the share has an end time, and that has not passed.
+  // bounded it: the share has an end time, and that is still in the future.
   //
   // `safe_return_live_shares.expires_at` is NULLABLE
   // (`baseline/20260819_baseline_structure.sql:9747#expires_at timestamp with time zone,`),

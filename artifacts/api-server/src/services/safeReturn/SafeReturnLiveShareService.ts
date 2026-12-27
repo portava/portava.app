@@ -258,7 +258,7 @@ export async function expireShareSettled(
       .update({ status: "expired" })
       .eq("id", shareId)
       .eq("status", "active")
-      .lt("expires_at", new Date().toISOString())
+      .lte("expires_at", new Date().toISOString())
       .select("*")
       .single();
 
@@ -320,9 +320,9 @@ const GRANT_SELECT =
  *
  * Authorization rules (ALL must pass):
  *   1. Share exists
- *   2. expires_at is set and has NOT passed (hard cutoff, enforced in code before any status)
- *   3. status = 'active'
- *   4. Caller is the recipient_user_id (or the sharer themselves for preview)
+ *   2. Caller is the recipient_user_id (or the sharer themselves for preview)
+ *   3. expires_at is set and strictly in the future
+ *   4. status = 'active'
  *   5. The session is the sharer's, is still open, and still allows live sharing
  *   6. The contact the share was made to still exists, on that session, for that
  *      recipient, with can_receive_live_location = true
@@ -366,11 +366,16 @@ export async function readCurrentGrant(
   const row = data as any;
   const share = mapShare(row);
 
+  // Only the recipient and the traveler previewing their share may learn how it ended.
+  if (share.recipientUserId !== callerUserId && share.userId !== callerUserId) {
+    return { error: "forbidden" };
+  }
+
   // Hard expiry check (code-level, before DB status)
   if (row.expires_at !== null && (typeof row.expires_at !== "string" || !Number.isFinite(Date.parse(row.expires_at)))) {
     return { error: "unavailable" };
   }
-  if (share.expiresAt && new Date(share.expiresAt) < new Date(nowMs)) {
+  if (share.expiresAt && Date.parse(share.expiresAt) <= nowMs) {
     // Opportunistically expire in DB (fire-and-forget)
     expireShare(db, shareId).catch(() => {});
     return { error: "expired" };
@@ -378,12 +383,8 @@ export async function readCurrentGrant(
 
   if (share.status === "stopped") return { error: "stopped" };
   if (share.status === "expired") return { error: "expired" };
-  if (share.status !== "active" || share.id !== shareId) return { error: "unavailable" }; if (!share.expiresAt) return { error: "expired" }; // nobody agreed to a share without an end
-
-  // Authorization: caller must be the recipient_user_id
-  if (share.recipientUserId !== callerUserId && share.userId !== callerUserId) {
-    return { error: "forbidden" };
-  }
+  if (share.status !== "active" || share.id !== shareId) return { error: "unavailable" };
+  if (!share.expiresAt) return { error: "expired" }; // nobody agreed to a share without an end
 
   // PostgREST always returns the key of an embed a select names, `null` when no
   // row matched. A missing key is an answer it cannot give, so it is unreadable.
@@ -529,7 +530,7 @@ export async function listSenderShares(db: SupabaseClient, sessionId: string, us
       .eq("user_id", userId)
       .eq("session_id", sessionId)
       .eq("status", "active")
-      .gte("expires_at", new Date().toISOString()) // and so no share without an end time: nobody can open one
+      .gt("expires_at", new Date().toISOString()) // and so no share without an end time: nobody can open one
       .order("id", { ascending: true })
       .limit(pageSize + 1);
     if (after) query = query.gt("id", after);

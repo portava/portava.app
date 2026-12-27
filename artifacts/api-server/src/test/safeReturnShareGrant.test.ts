@@ -237,22 +237,42 @@ describe("unavailable, denied and unrecorded stay three answers", () => {
 describe("the expiry instant", () => {
   const EXPIRES = T0 + 30 * MINUTE;
 
-  it("one millisecond before and exactly at expiry the share is open; one after, it is not", async () => {
+  it("the share is open a millisecond before expiry and closed at the exact cutoff", async () => {
     clock.set(EXPIRES - 1);
     const before = await app.view();
     assert.equal(before.status, 200);
     assert.equal(before.body.share.secondsRemaining, 0);
 
-    // "access is denied AFTER this timestamp" — the gate, the service and the sweep all compare strictly.
     clock.set(EXPIRES);
-    assert.equal((await app.view()).status, 200);
-    assert.deepEqual(await processExpiredLiveShares(store as any), { swept: true, ok: 0, noMatch: 0, unavailable: 0 });
+    const ended = await app.view();
+    assert.equal(ended.status, 404);
+    assertWithheld(ended);
+    assert.deepEqual(await processExpiredLiveShares(store as any), { swept: true, ok: 1, noMatch: 0, unavailable: 0 });
 
     clock.set(EXPIRES + 1);
     const after = await app.view();
     assert.equal(after.status, 404);
     assert.equal(after.body.message, "Live share has expired");
     assertWithheld(after);
+  });
+
+  it("checks the caller before disclosing an ended share or attempting cleanup", async () => {
+    const initial = await app.view(STRANGER);
+    assert.equal(initial.status, 403);
+    for (const status of ["stopped", "expired", "active"]) {
+      theShare().status = status;
+      if (status === "active") clock.set(EXPIRES + 1);
+      const response = await app.view(STRANGER);
+      assert.deepEqual([response.status, response.body], [initial.status, initial.body]);
+      assertWithheld(response);
+      assert.deepEqual(await getRecipientView(store as any, SHARE, STRANGER), { error: "forbidden" });
+      assert.equal(theShare().status, status);
+    }
+  });
+
+  it("closes the service preview at the exact cutoff, before the next sweep", async () => {
+    clock.set(EXPIRES);
+    assert.deepEqual(await getRecipientView(store as any, SHARE, SHARER), { error: "expired" });
   });
 
   it("a late sweep changes the row and not the answer", async () => {
@@ -936,7 +956,7 @@ describe("D42-8: an old link while a newer share is open", () => {
       assertWithheld(r);
       for (const who of [STRANGER, SHARER, OTHER_CONTACT_USER]) {
         const other = await app.view(who);
-        assert.deepEqual([other.status, other.body], [404, { error: "not_found", message: "Live share is no longer active" }]);
+        assert.deepEqual([other.status, other.body], [403, { error: "forbidden", message: "You are not an authorized recipient of this share" }]);
       }
       store.heal();
       assert.deepEqual([(await app.view()).status, (await app.view()).body.newerShareId], [404, exists ? OTHER_SHARE : undefined]);
@@ -972,7 +992,7 @@ describe("D42-8: an old link while a newer share is open", () => {
     newer();
     for (const who of [STRANGER, SHARER, OTHER_CONTACT_USER]) {
       const r = await app.view(who);
-      assert.deepEqual([r.body.message, r.body.newerShareId], ["Live share is no longer active", undefined]);
+      assert.deepEqual([r.body.message, r.body.newerShareId], ["You are not an authorized recipient of this share", undefined]);
     }
   });
 });
@@ -1268,7 +1288,10 @@ describe("the sender can recover stop controls on a different device", () => {
   });
   it("matches the existing hard cutoff, and does not list a share without an end time as active", async () => {
     theShare().expires_at=iso(T0);
+    clock.set(T0-1);
     assert.equal((await list()).body.shares.length,1);
+    clock.set(T0);
+    assert.deepEqual((await list()).body.shares,[]);
     clock.set(T0+1);
     assert.deepEqual((await list()).body.shares,[]);
     theShare().expires_at=iso(T0+MINUTE);

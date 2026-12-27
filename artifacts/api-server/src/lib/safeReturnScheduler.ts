@@ -3,7 +3,7 @@
  *
  * Background job that runs periodically to:
  *  1. Detect active Safe Return sessions whose timer has expired and escalate them.
- *  2. Expire stale live-shares (status='active', expires_at < now).
+ *  2. Expire stale live-shares (status='active', expires_at <= now).
  *
  * Uses the service-role client — never fires user-auth requests — so it is safe
  * to run as a true internal cron path independent of any HTTP request lifecycle.
@@ -173,7 +173,7 @@ export async function processExpiredLiveShares(
       .select("id")
       .eq("status", "active")
       .not("expires_at", "is", null)
-      .lt("expires_at", now)
+      .lte("expires_at", now)
       .limit(50);
 
     // An unreadable table is not "nothing to expire". These rows are live

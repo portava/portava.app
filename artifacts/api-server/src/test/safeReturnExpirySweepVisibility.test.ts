@@ -45,10 +45,8 @@ function clientWith(staleIds: string[], updateFate: "ok" | "fail"): any {
       if (table !== "safe_return_live_shares") throw new Error(`unexpected table ${table}`);
       const updateChain: any = {
         eq: () => updateChain,
-        // `.lt("expires_at", …)` is in the real chain and was missing from the
-        // first version of this fake. Its absence made the clean-sweep case
-        // report `unavailable: 1` — the fake's shape, not the code's behaviour.
-        lt: () => updateChain,
+        // Both the sweep and the conditional update include the expiry instant.
+        lte: () => updateChain,
         select: () => updateChain,
         single: async () =>
           updateFate === "ok"
@@ -63,7 +61,7 @@ function clientWith(staleIds: string[], updateFate: "ok" | "fail"): any {
         select: () => readChain,
         eq: () => readChain,
         not: () => readChain,
-        lt: () => readChain,
+        lte: () => readChain,
         limit: async () => ({ data: staleIds.map((id) => ({ id })), error: null }),
         update: () => updateChain,
       };
