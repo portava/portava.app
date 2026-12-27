@@ -1040,7 +1040,7 @@ router.get("/circle/contexts/:type/:id/my-presence", async (req, res) => {
 
   const presence = presenceData as any;
   const isExpired =
-    presence?.expires_at && new Date(presence.expires_at) < new Date();
+    presence?.expires_at && new Date(presence.expires_at) <= new Date();
   const effectivePresence = !presence || isExpired ? null : presence;
   const isStale = Boolean(effectivePresence?.is_stale);
 
@@ -2240,7 +2240,7 @@ router.post("/circle/internal/cleanup-presence", async (req, res) => {
     .not("expires_at", "is", null);
 
   const expired = ((expiredRows ?? []) as any[])
-    .filter((r) => r.expires_at && new Date(r.expires_at as string) < now);
+    .filter((r) => r.expires_at && new Date(r.expires_at as string) <= now);
   const expiredIds = expired.map((r) => r.id as string);
 
   let deleted = 0;

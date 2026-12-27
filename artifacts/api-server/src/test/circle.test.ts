@@ -10,7 +10,7 @@
  * Run: node --import tsx/esm --test src/test/circle.test.ts
  */
 
-import { describe, it, before, after, beforeEach } from "node:test";
+import { describe, it, before, after, beforeEach, mock } from "node:test"; import { canBeSeenByViewersBatch, canViewCirclePresence, canViewCirclePresenceBatch } from "../lib/circleAccessGuard.js";
 import assert from "node:assert/strict";
 import http from "node:http";
 import express from "express";
@@ -799,6 +799,27 @@ describe("GET /circle/contexts/:type/:id/members — access guard", () => {
     assert.equal(r.status, 200);
     const member = r.body.members.find((m: any) => m.userId === TARGET_ID);
     assert.equal(member, undefined, "expired presence should not appear");
+  });
+
+  it("the moment of the end counts as ended: in the circle, for each guard, and in the own view", async () => {
+    const END = Date.now() + 60_000, sc = makeClient(VIEWER_ID);
+    state.circlePresence = state.circlePresence.map((p) => p.user_id === TARGET_ID ? { ...p, expires_at: new Date(END).toISOString() } : p);
+    const allowed = async () => [
+      (await canViewCirclePresence(sc as any, VIEWER_ID, TARGET_ID, "trip", TRIP_ID)).allowed,
+      (await canViewCirclePresenceBatch(sc as any, VIEWER_ID, [TARGET_ID], "trip", TRIP_ID)).get(TARGET_ID)?.allowed,
+      (await canBeSeenByViewersBatch(sc as any, TARGET_ID, [VIEWER_ID], "trip", TRIP_ID)).get(VIEWER_ID)?.allowed,
+      (await req("GET", `/circle/contexts/trip/${TRIP_ID}/members`)).body.members.some((m: any) => m.userId === TARGET_ID),
+    ];
+    try {
+      mock.timers.enable({ apis: ["Date"], now: END - 1 });
+      assert.deepEqual(await allowed(), [true, true, true, true]);
+      mock.timers.setTime(END);
+      assert.deepEqual(await allowed(), [false, false, false, false]);
+      const tc = makeClient(TARGET_ID); _setTestClient(tc as any, true); _setTestServiceClient(tc as any);
+      const own = (await req("GET", `/circle/contexts/trip/${TRIP_ID}/my-presence`, undefined, TARGET_TOKEN)).body;
+      state.circlePresence = state.circlePresence.filter((p) => p.user_id !== TARGET_ID);
+      assert.deepEqual(own, (await req("GET", `/circle/contexts/trip/${TRIP_ID}/my-presence`, undefined, TARGET_TOKEN)).body, "as if there were none");
+    } finally { mock.timers.reset(); }
   });
 
   it("stale presence is labeled stale but still visible", async () => {

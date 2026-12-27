@@ -335,7 +335,7 @@ export async function canViewCirclePresence(
     };
 
     // Hard expiry
-    if (row.expires_at && new Date(row.expires_at) < new Date()) {
+    if (row.expires_at && new Date(row.expires_at) <= new Date()) {
       return { allowed: false, reason: "presence_expired" };
     }
 
@@ -646,7 +646,7 @@ export async function canBeSeenByViewersBatch(
       last_seen_at: string;
       stale_after_secs: number;
     };
-    if (row.expires_at && new Date(row.expires_at) < new Date()) {
+    if (row.expires_at && new Date(row.expires_at) <= new Date()) {
       presenceExpired = true;
     } else {
       const staleThreshold = new Date(
@@ -935,7 +935,7 @@ export async function canViewCirclePresenceBatch(
         last_seen_at: string;
         stale_after_secs: number;
       };
-      if (row.expires_at && new Date(row.expires_at) < new Date()) {
+      if (row.expires_at && new Date(row.expires_at) <= new Date()) {
         out.set(targetUserId, { allowed: false, reason: "presence_expired" });
         continue;
       }
