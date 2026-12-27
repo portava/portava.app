@@ -9,7 +9,7 @@
 import { createClient, processLock } from '@supabase/supabase-js';
 import type { Database } from '@db-types';
 import { SecureStoreAdapter } from './secureStore.ts';
-import { sessionStorageFor } from './signInPersistence.ts';
+import { sessionStorageFor } from './signInPersistence.ts'; import { READ_ANSWER_MS } from './answerWithin.ts'; import { timeoutSignal } from './timeoutSignal.ts';
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
 const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
@@ -38,15 +38,15 @@ const running = new Map<AbortController, string>(); // the requests for a login 
 let ended: unknown[] = []; // both tokens of the login that was signed out last
 
 /**
- * The client's own requests for a login (token refresh, reading or changing the account, sign-out) have no limit, hold
- * its lock, and save or remove the login of this phone when they are answered late. So they end together with their
- * login, see endRequestsOf. The client then gets a refusal: it would repeat a refresh that merely failed.
+ * The client's own requests for a login hold its lock, and save or remove the login of this phone when they are answered
+ * late. So they end with their login, see endRequestsOf, by a refusal: the client would repeat a refresh that merely
+ * failed. A refresh ends after a while too, as one that failed: the start of the app and every request wait for it.
  */
 async function loginFetch(input: Parameters<typeof fetch>[0], init?: RequestInit): Promise<Response> {
   const token = /"refresh_token":"([^"]+)"/.exec(String(init?.body))?.[1]
     ?? new Headers(init?.headers).get('Authorization')?.replace('Bearer ', '') ?? '';
   const stop = new AbortController();
-  running.set(stop, token);
+  running.set(stop, token); if (String(input).includes('grant_type=refresh_token')) timeoutSignal(READ_ANSWER_MS).addEventListener('abort', () => stop.abort());
   try {
     if (!ended.includes(token)) return await fetch(input, { ...init, signal: stop.signal });
   } catch (error) {

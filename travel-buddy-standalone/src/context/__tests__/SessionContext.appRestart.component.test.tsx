@@ -255,6 +255,26 @@ describe('a remembered login', () => {
     expect([removals, dropped(), registration().current.deviceId]).toEqual([[], [], 'phone-row']);
   });
 
+  it('does not keep the app waiting for a renewal that is never answered, and comes back with the server', async () => {
+    jest.setSystemTime(Date.now() + 2 * 3600_000); // it has run out meanwhile
+    const reached = global.fetch;
+    let captive = true;
+    global.fetch = async (url, init) => {
+      if (!String(url).includes('grant_type=refresh_token')) return reached(url, init);
+      if (!captive) return answer(200, session('first'));
+      return new Promise<Response>((_, end) => init?.signal?.addEventListener('abort', () => end(new Error('Aborted'))));
+    };
+    await start();
+    expect(screen.getByText('loading')).toBeTruthy();
+    await settle(45_000);
+    expect(screen.getByText('signed-out')).toBeTruthy();
+    expect(mockKeys.has(LOGIN)).toBe(true);
+    captive = false;
+    await settle(90_000);
+    expect(screen.getByText('first')).toBeTruthy();
+    expect(await left('first')).toEqual(['pending', '["stop-1"]']);
+  });
+
   it('comes back when the phone can be read again', async () => {
     mockPhone = 'locked';
     await start();

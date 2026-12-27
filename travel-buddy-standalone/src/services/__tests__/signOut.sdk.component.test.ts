@@ -160,13 +160,20 @@ it('asks nothing more for a login that had run out and was signed out offline', 
   expect(server.asked.filter(request => request.includes('refresh_token'))).toEqual([]);
 });
 
-it('sets no limit to the token refresh of a login that stays', async () => {
+// It had no limit once: the start of the app and every request waited for it as long as the phone kept the connection.
+it('asks again when the token refresh of a login that stays gets no answer, and the login goes on', async () => {
   const app = await boot();
   await within(100, app.enter('first'));
   anHourLater();
-  server.held = { path: 'grant_type=refresh_token' };
+  app.heard.length = 0;
+  const unanswered = server.held = { path: 'grant_type=refresh_token' } as NonNullable<typeof server.held>;
   const reading = app.getSessionUserId();
-  expect(await within(120_000, reading)).toBe('waits');
-  server.held.release?.();
-  expect(await within(100, reading)).toBe('first');
+  expect(await within(14_900, reading)).toBe('waits');
+  expect(await within(1_000, reading)).toBe('first');
+  unanswered.release?.();
+  await tick(120_000);
+  expect(await app.who()).toBe('first');
+  expect(app.heard).toEqual(['TOKEN_REFRESHED first']);
+  expect(server.asked.filter(request => request.includes('refresh_token'))).toHaveLength(2);
+  expect(await (await boot()).who()).toBe('first');
 });
