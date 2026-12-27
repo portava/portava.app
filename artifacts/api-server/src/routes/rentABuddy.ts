@@ -2452,9 +2452,9 @@ router.post("/rent-a-buddy/bookings", async (req, res) => {
       total_usd: totalUsd, deposit_usd: depositUsd, cash_balance_usd: cashBalanceUsd,
       is_test_booking: !!(req.body?.is_test_booking),
       expires_at: new Date(nowMs + 48 * 3600 * 1000).toISOString(),
-      status: "requested", safety_status: "normal",
-      route_plan: [],
-      updated_at: new Date(nowMs).toISOString(),
+      status: "requested",
+      safety_status: "normal",
+      route_plan: [], updated_at: new Date(nowMs).toISOString(),
     };
   const create = async () => layoverContext
     ? await createLayoverBuddyBooking(serviceClient, layoverContext, bookingPayload)
