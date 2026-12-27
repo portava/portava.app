@@ -60,6 +60,8 @@ function stage(opts: {
   flagOffAfterWrite?: boolean;
   /** Deactivate the place right after the command is proposed. */
   deactivateAfterPropose?: boolean;
+  /** The submitter-standing read fails while the caller's own account gate still answers. */
+  standingUnreadable?: boolean;
 }) {
   tables = {
     feature_flags: opts.flag ? [{ flag: TELEGRAPH_DISCOVERY_ACTIONS_FLAG, enabled: true }] : [],
@@ -77,6 +79,13 @@ function stage(opts: {
     if (t === "wishlist_places") {
       const up = q.upsert.bind(q);
       q.upsert = (...a: unknown[]) => { wrote = true; return up(...a); };
+    }
+    // The shared double ignores `not`; the standing read depends on it, so it filters here.
+    if (t === "profiles") {
+      q.not = (col: string, op: string, v: unknown) => {
+        assert.equal(op, "eq");
+        return opts.standingUnreadable ? Promise.resolve({ data: null, error: { message: "offline" } }) : q.neq(col, v);
+      };
     }
     return q;
   };
@@ -256,4 +265,75 @@ describe("T7 — cross-user", () => {
     assert.equal(c.status, 403);
     assert.equal(tables.wishlist_places?.length, 0);
   });
+});
+
+describe("T8 — a save follows the place's current visibility in Discovery", () => {
+  const canonical = { id: PLACE, name: "Night Market", status: "active", moderation_status: "visible", merged_into_place_id: null };
+
+  it("a canonical-only card is offered and saved under the identifier the client shows", async () => {
+    stage({ flag: true, place: null });
+    tables.places = [{ ...canonical }];
+    const card = { ...CARD, placeId: `db/${PLACE}` };
+    const p = await propose(ALICE, card);
+    assert.equal(p.status, 201, JSON.stringify(p.body));
+    assert.equal(tables.wishlist_places!.length, 0);
+    const c = await confirm(ALICE, p.body.commandId, p.body.proposedActions[0].id);
+    assert.equal(c.status, 200, JSON.stringify(c.body));
+    assert.equal(tables.wishlist_places![0]?.place_id, card.placeId);
+  });
+
+  for (const placeId of [PLACE, `db/${PLACE}`, "node/4242"]) {
+    it(`moderation withholding ${placeId} after the tap refuses the confirmation`, async () => {
+      stage({ flag: true });
+      tables.places = [{ ...canonical }];
+      tables.external_place_references = [{ provider: "osm", provider_place_id: "node/4242", place_id: PLACE }];
+      const p = await propose(ALICE, { ...CARD, placeId });
+      assert.equal(p.status, 201, JSON.stringify(p.body));
+      tables.places[0]!.moderation_status = "withheld";
+      const c = await confirm(ALICE, p.body.commandId, p.body.proposedActions[0].id);
+      assert.equal(c.status, 403, JSON.stringify(c.body));
+      assert.equal(tables.wishlist_places!.length, 0);
+    });
+  }
+
+  it("muting the submitter after the tap refuses the confirmation", async () => {
+    stage({ flag: true });
+    const p = await propose();
+    assert.equal(p.status, 201);
+    tables.user_mutes = [{ muter_id: ALICE, muted_id: SUBMITTER }];
+    const c = await confirm(ALICE, p.body.commandId, p.body.proposedActions[0].id);
+    assert.equal(c.status, 403, JSON.stringify(c.body));
+    assert.equal(tables.wishlist_places!.length, 0);
+  });
+
+  it("a submitter whose account closed after the tap refuses the confirmation", async () => {
+    stage({ flag: true });
+    tables.profiles = [{ id: SUBMITTER, account_status: "active" }];
+    const p = await propose();
+    assert.equal(p.status, 201);
+    tables.profiles[0]!.account_status = "pending_deletion";
+    const c = await confirm(ALICE, p.body.commandId, p.body.proposedActions[0].id);
+    assert.equal(c.status, 403, JSON.stringify(c.body));
+    assert.equal(tables.wishlist_places!.length, 0);
+  });
+
+  it("the submitter may still save their own place", async () => {
+    stage({ flag: true, place: { submitted_by: ALICE } });
+    const p = await propose();
+    assert.equal(p.status, 201, JSON.stringify(p.body));
+  });
+
+  const offline = (table: string) => ({ failures: { [`${table}:select`]: { message: "offline" } } });
+  for (const [name, card, failing] of [
+    ["the map place's moderation references", { ...CARD, placeId: "node/4242" }, offline("external_place_references")],
+    ["the mute list", CARD, offline("user_mutes")],
+    ["the submitter's account standing", CARD, { standingUnreadable: true }],
+  ] as const) {
+    it(`refuses when ${name} cannot be read`, async () => {
+      stage({ flag: true, ...failing });
+      const r = await propose(ALICE, card);
+      assert.equal(r.status, 403, JSON.stringify(r.body));
+      assert.equal(tables.wishlist_places!.length, 0);
+    });
+  }
 });
