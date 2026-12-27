@@ -34,6 +34,7 @@ import {
 } from "../lib/circleStanding.js";
 import { resolveInteractionPermissions } from "../services/interactionPermissions.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../lib/publicIdentity";
+import { syncTripChatMembers } from "../lib/chatSync.js";
 import {
   isTripKernelEnabled,
   readCommandEnvelope,
@@ -586,6 +587,8 @@ router.post("/me/requests/trip_invite/:tripId/accept", async (req, res) => {
     const result = await respondLegacyInvitation(sc, res, "accept", tripId, user.id, user.id, review);
     if (!result) return;
   }
+  // As acceptance from Trips does. Opening the chat repeats this, so a failure here loses nothing.
+  syncTripChatMembers(tripId, sc).catch((e) => req.log.error({ err: e }, "syncTripChatMembers failed"));
   void notifyTripInviteAccepted(getServiceClient(), { actorId: user.id, hostId: host, tripId });
   res.status(200).json(answer);
 });

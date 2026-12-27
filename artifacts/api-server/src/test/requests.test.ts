@@ -44,6 +44,7 @@ interface State {
   trust_restrictions: Array<{user_id:string; restriction_type:string}>;
   user_interaction_cooldowns: Array<{user_id:string; target_user_id:string; cooldown_type:string; expires_at:string}>;
   failRead?: string;
+  onThreadRead?: (tripId: string) => void;
   beforeWrite?: () => void;
   failDelete?: boolean;
   transferAfterListing?: string;
@@ -98,7 +99,10 @@ function makeFakeClient(state: State) {
         return Promise.resolve({ data: null, error: null });
       },
 
-      eq(col: string, val: any) { filters.push((r: any) => r[col] === val); return b; },
+      eq(col: string, val: any) {
+        if (table === "message_threads" && col === "trip_id") state.onThreadRead?.(val);
+        filters.push((r: any) => r[col] === val); return b;
+      },
       neq(col: string, val: any) { filters.push((r: any) => r[col] !== val); return b; },
       in(col: string, vals: any[]) { filters.push((r: any) => vals.includes(r[col])); return b; },
       gt(col: string, val: any) { filters.push((r: any) => r[col] > val); return b; },
@@ -632,6 +636,21 @@ describe("POST /me/requests/trip_invite/:tripId/accept", () => {
       assert.equal(r.body.status, "member");
       const tm = state.trip_members.find((m) => m.trip_id === TRIP_ID && m.user_id === ALICE_ID);
       assert.equal(tm?.role, "member", "role updated in state");
+    } finally { await srv.close(); }
+  });
+
+  it("acceptance seats the new member in the existing trip chat, as acceptance from Trips does", async () => {
+    const state = baseState();
+    state.trips.push({ id: TRIP_ID, owner_id: BOB_ID, title: "Bali" });
+    state.trip_members.push({ trip_id: TRIP_ID, user_id: ALICE_ID, role: "invited", created_at: T1 });
+    state.trip_members.push({ trip_id: TRIP_ID, user_id: BOB_ID,   role: "owner",   created_at: T1 });
+    const synced: string[] = [];
+    state.onThreadRead = (tripId) => { synced.push(tripId); };
+    const srv = await startServer(state);
+    try {
+      assert.equal((await post(srv.port, `/api/me/requests/trip_invite/${TRIP_ID}/accept`, "alice-tok")).status, 200);
+      for (let n = 0; n < 50 && !synced.length; n++) await new Promise((r) => setTimeout(r, 10));
+      assert.deepEqual(synced, [TRIP_ID]);
     } finally { await srv.close(); }
   });
 
