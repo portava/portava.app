@@ -1,6 +1,7 @@
 /**
  * 4336 and the schema cache of the API gateway. PostgREST runs before 4336 is installed, as it does on a target, and the
- * seven service calls are asked before the reload and after it. It decides whether the rollout step needs NOTIFY pgrst.
+ * seven event list functions are asked before the reload and after it: five that the server calls, and two that only the
+ * database functions call (check_event_menu_binding, event_menu_current_sources). It decides whether NOTIFY pgrst is needed.
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -16,7 +17,7 @@ import { onOwnCopy } from "./tripInviteCopy.ts";
 type Answer = { status: number; body: any };
 const binary = process.env["TRIPS_LOCAL_POSTGREST"];
 
-it("the calls the server makes answer right after 4336; only its new helper needs the schema reload", { skip: !LOCAL_DB_URL }, () => onOwnCopy("event_menu_reload", async (database) => {
+it("the five calls the server makes answer right after 4336; only event_menu_current_sources needs the schema reload", { skip: !LOCAL_DB_URL }, () => onOwnCopy("event_menu_reload", async (database) => {
   assert.ok(binary, "Set TRIPS_LOCAL_POSTGREST to the installed local PostgREST executable");
   // The database as it was before 4336. Its own check accepts nothing but these three bodies of 4263.
   for (const fn of ["event_menu_legacy_list", "event_menu_legacy_action", "check_event_menu_binding"]) {
