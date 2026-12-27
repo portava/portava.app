@@ -1246,14 +1246,14 @@ router.get("/users/suggestions", async (req, res) => {
       const { data: callerTripRows } = await sc
         .from("trip_members")
         .select("trip_id")
-        .eq("user_id", user.id).eq("status", "accepted");
+        .eq("user_id", user.id).eq("status", "accepted").neq("role", "invited");
       const callerTripIds = (callerTripRows ?? []).map((r: any) => r.trip_id as string);
       if (callerTripIds.length > 0) {
         // Fetch shared trip members including trip_id for recency lookup.
         const { data: sharedRows } = await sc
           .from("trip_members")
           .select("user_id, trip_id")
-          .in("trip_id", callerTripIds).eq("status", "accepted")
+          .in("trip_id", callerTripIds).eq("status", "accepted").neq("role", "invited")
           .in("user_id", allMutualIds);
 
         // Fetch trip dates to anchor the recency computation.

@@ -10,7 +10,7 @@ import { Router } from 'express';
 import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
 import { BROWSE_STATES, visibleMentionEvents } from './events.js';
 import { z } from 'zod';
-import { requireUser, sendError } from '../lib/http.js';
+import { requireUser, sendError, tripIdsThatStand } from '../lib/http.js'; import { tripHasEnded } from '../domain/trips/invariants/tripStatus.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { nameVisibilitySet, resolveHandle } from '../lib/publicIdentity.js';
 import { isUuid } from '../lib/followDecisions.js';
@@ -296,12 +296,12 @@ router.get('/tags/suggestions', async (req, res) => {
     // Crew = people who share a trip with the viewer
     try {
       const { data: myTripRows } = await sc
-        .from('trip_members').select('trip_id').eq('user_id', user.id).eq('status', 'accepted');
-      const myTripIds = (myTripRows ?? []).map((r: any) => r.trip_id as string);
+        .from('trip_members').select('trip_id, permissions').eq('user_id', user.id).eq('status', 'accepted').neq('role', 'invited');
+      const myTripIds = await tripIdsThatStand(sc, (myTripRows ?? []) as any[]);
       if (myTripIds.length > 0) {
         const { data: crewRows } = await sc
           .from('trip_members').select('user_id')
-          .in('trip_id', myTripIds).eq('status', 'accepted')
+          .in('trip_id', myTripIds).eq('status', 'accepted').neq('role', 'invited')
           .in('user_id', visibleIds)
           .neq('user_id', user.id);
         for (const r of (crewRows ?? []) as any[]) inCrew.add(r.user_id);
@@ -362,11 +362,11 @@ router.get('/tags/suggestions', async (req, res) => {
     try {
       const { data: memberRows } = await sc
         .from('trip_members')
-        .select('trip_id, trips(id, name:title, destination:destination_city, status)')
-        .eq('user_id', user.id).eq('status', 'accepted')
+        .select('trip_id, permissions, trips(id, name:title, destination:destination_city, status, end_date, timezone)')
+        .eq('user_id', user.id).eq('status', 'accepted').neq('role', 'invited')
         .limit(100);
       for (const r of (memberRows ?? []) as any[]) {
-        const t = r.trips;
+        const t = r.permissions?.access !== 'retained_record_only' || tripHasEnded(r.trips ?? {}) ? r.trips : null; // the record of a trip stands while it is over
         if (t && (t.name ?? '').toLowerCase().includes(q)) {
           entitySuggestions.push({
             id: t.id, type: 'trip',

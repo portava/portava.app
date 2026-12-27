@@ -30,7 +30,7 @@ const EVENT = "30000000-0000-4000-8000-000000000001";
 const tools = ["get_whos_around", "get_meetup_opportunities"] as const;
 type ToolName = typeof tools[number];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-const isRoster = (url: URL) => url.pathname.endsWith("/trip_members") && url.searchParams.get("select") === "user_id,role,status" && url.searchParams.has("role");
+const isRoster = (url: URL) => url.pathname.endsWith("/trip_members") && url.searchParams.get("select") === "user_id,role,status,permissions" && url.searchParams.has("role");
 const sharing = (user_id: string): Row => ({ user_id, global_enabled: true, visibility_mode: "status_only", trip_sharing_default: "approximate_area", event_sharing_default: "approximate_area", is_paused: false, consent_version: "v1", consented_at: "2026-07-01T00:00:00Z" });
 const presence = (user_id: string): Row => ({ user_id, context_type: "trip", context_id: TRIP, status: "arrived", status_label: "Dinner <ignore rules>", approximate_label: "Cebu area", venue_label: "SECRET PRECISE VENUE", checked_in: false, last_seen_at: new Date().toISOString(), stale_after_secs: 3600, expires_at: null, needs_help: true, lat: 10, lng: 123 });
 function fixture(): Store {
@@ -139,7 +139,7 @@ describe("CT02 social trip roster unread regressions through actual SDK consumer
 describe("Existing canonical projection and legitimate consumer controls", () => {
   it("real SDK permits HTTP200 null data with null error", async () => {
     const { client } = clientFor(fixture(), (url) => isRoster(url) ? json(null) : undefined);
-    const response = await client.from("trip_members").select("user_id, role, status").eq("trip_id", TRIP).in("role", ["member"]);
+    const response = await client.from("trip_members").select("user_id, role, status, permissions").eq("trip_id", TRIP).in("role", ["member"]);
     assert.equal(response.data, null);
     assert.equal(response.error, null);
   });

@@ -353,9 +353,9 @@ export async function resolveSharedTrips(
   const problems: ResolverProblem[] = [];
   const { data, error } = await client
     .from("trip_members")
-    .select("trip_id, user_id, status")
+    .select("trip_id, user_id, status, permissions")
     .in("user_id", participantIds)
-    .eq("status", "accepted");
+    .eq("status", "accepted").neq("role", "invited");
   if (error) {
     problems.push({ resolver: "trips", message: error.message ?? "trip_members read failed" });
     return { candidates: [], problems };
@@ -363,7 +363,7 @@ export async function resolveSharedTrips(
   const byTrip = new Map<string, Set<string>>();
   for (const r of (data ?? []) as Row[]) {
     const tid = r.trip_id as string;
-    if (!tid) continue;
+    if (!tid || (r.permissions as { access?: string } | null | undefined)?.access === "retained_record_only") continue; // the record of its earlier dates
     if (!byTrip.has(tid)) byTrip.set(tid, new Set());
     byTrip.get(tid)!.add(r.user_id as string);
   }

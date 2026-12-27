@@ -25,7 +25,7 @@ import { resolveMediaForPosts } from "../lib/postMediaResolve.js"; import { post
 import { Router } from 'express';
 import { z } from 'zod';
 import { isUuid } from '../lib/followDecisions.js';
-import { requireUser, sendError } from '../lib/http.js';
+import { requireUser, sendError, tripIdsThatStand } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { nameVisibilitySet } from '../lib/publicIdentity.js';
 
@@ -675,8 +675,8 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
     try {
       // Visibility: only show public trips OR trips the viewer is a member/owner of
       const { data: memberRows } = await sc
-        .from('trip_members').select('trip_id').eq('user_id', user.id).eq('status', 'accepted').in('trip_id', sourceIds);
-      const viewerTripIds = new Set((memberRows ?? []).map((r: any) => r.trip_id as string));
+        .from('trip_members').select('trip_id, permissions').eq('user_id', user.id).eq('status', 'accepted').neq('role', 'invited').in('trip_id', sourceIds);
+      const viewerTripIds = new Set(await tripIdsThatStand(sc, (memberRows ?? []) as any[]));
 
       const { data: trips } = await sc
         .from('trips').select('id, title, destination_city, status, owner_id, visibility').in('id', sourceIds);

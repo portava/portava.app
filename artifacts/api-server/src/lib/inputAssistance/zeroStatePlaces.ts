@@ -304,12 +304,12 @@ interface ViewerTrip {
  */
 async function viewerLiveTrips(db: SupabaseClient, userId: string): Promise<ViewerTrip[] | null> {
   const [members, owned] = await Promise.all([
-    db.from('trip_members').select('trip_id, status').eq('user_id', userId).eq('status', 'accepted'),
+    db.from('trip_members').select('trip_id, status, permissions').eq('user_id', userId).eq('status', 'accepted').neq('role', 'invited'),
     db.from('trips').select('id').eq('owner_id', userId),
   ]);
   if (members.error || owned.error) return null;
   const ids = new Set<string>();
-  for (const m of ((members.data ?? []) as Array<{ trip_id: string | null }>)) if (typeof m.trip_id === 'string') ids.add(m.trip_id);
+  for (const m of ((members.data ?? []) as Array<{ trip_id: string | null; permissions?: { access?: string } | null }>)) if (typeof m.trip_id === 'string' && m.permissions?.access !== 'retained_record_only') ids.add(m.trip_id);
   for (const t of ((owned.data ?? []) as Array<{ id: string | null }>)) if (typeof t.id === 'string') ids.add(t.id);
   if (ids.size === 0) return [];
   const { data, error } = await db

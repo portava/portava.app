@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler } from '../lib/asyncHandler.js';
-import { requireUser,sendError } from '../lib/http.js';
+import { isLiveTripMember,requireUser,sendError } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { refuseIfTrustRestricted } from '../lib/discoveryTrustGate.js';
 import { isBlockedBetween } from '../lib/blockGuard.js';
@@ -20,6 +20,7 @@ tripContinuity.use(asyncHandler(async(req,res,next)=>{
   if(!uuid.safeParse(req.params.tripId).success)return sendError(res,'invalid_payload');
   const sc=getServiceClient();
   if(!sc)return sendError(res,'server_not_configured');
+  if(!await isLiveTripMember(sc,req.params.tripId as string,auth.user.id))return sendError(res,'forbidden'); // the database functions read the status alone, and an unanswered invitation has it too
   res.locals.tripContinuity={actor:auth.user.id,target:req.params.tripId,sc};
   next();
 }));

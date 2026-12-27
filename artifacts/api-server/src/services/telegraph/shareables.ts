@@ -382,14 +382,14 @@ const loadTrip: Loader = async (client, id, viewerId) => {
   if (block !== "clear") return refusedByBlock(block);
   let authorized = r.owner_id === viewerId;
   if (!authorized) {
-    const { data: member, error: mErr } = await client
-      .from("trip_members")
-      .select("user_id, status")
-      .eq("trip_id", id)
-      .eq("user_id", viewerId)
-      .maybeSingle();
-    if (mErr) return { state: UNAVAILABLE("unknown"), projection: null };
-    authorized = Boolean(member) && (member as Row).status === "accepted";
+    // An invitation nobody answered is stored as accepted, with the role
+    // `invited`; the record of an ended trip counts while the trip is over. The
+    // one membership rule knows both. What it cannot read is unknown.
+    const onTrip = await onTripOrUnknown(client, id, viewerId);
+    if (onTrip === null) {
+      return { state: UNAVAILABLE("unknown"), projection: null };
+    }
+    authorized = onTrip;
   }
   if (!authorized && (r.visibility !== "public" || closedToVisitors(r as { status?: string | null }))) return { state: UNAVAILABLE("unauthorized"), projection: null };
   let city: string | null = (r.destination_city as string | null) ?? null;
@@ -997,14 +997,14 @@ const loadRoute: Loader = async (client, id, viewerId) => {
     // has left the trip — resolved here while the route refused it. Both are
     // required now; never wider than either.
     if (!r.trip_id) return { state: UNAVAILABLE("unauthorized"), projection: null };
-    const { data: crew, error: cErr } = await client
-      .from("trip_members")
-      .select("user_id, status")
-      .eq("trip_id", r.trip_id)
-      .eq("user_id", viewerId)
-      .maybeSingle();
-    if (cErr) return { state: UNAVAILABLE("unknown"), projection: null };
-    if (!crew || (crew as Row).status !== "accepted") return { state: UNAVAILABLE("unauthorized"), projection: null };
+    // Who is on the trip is the rule of loadTrip above: neither an invitation
+    // that nobody answered nor the record of a trip that goes on again is a
+    // place on it.
+    const crew = await onTripOrUnknown(client, String(r.trip_id), viewerId);
+    if (crew === null) {
+      return { state: UNAVAILABLE("unknown"), projection: null };
+    }
+    if (!crew) return { state: UNAVAILABLE("unauthorized"), projection: null };
     const { data: member, error: mErr } = await client
       .from("route_plan_members")
       .select("user_id")
@@ -1059,14 +1059,14 @@ const loadReservation: Loader = async (client, id, viewerId) => {
   if (r.user_id !== viewerId) { if (isUnsettledBooking(r)) return { state: UNAVAILABLE("not_found"), projection: null }; // the others were never told of it
     // The grant below is trip crew, and the trip's own ladder refuses a block
     // before it looks at crew (canViewTrip): read first, above. Lane R N1 sweep.
-    const { data: member, error: mErr } = await client
-      .from("trip_members")
-      .select("user_id, status")
-      .eq("trip_id", r.trip_id)
-      .eq("user_id", viewerId)
-      .maybeSingle();
-    if (mErr) return { state: UNAVAILABLE("unknown"), projection: null };
-    if (!member || (member as Row).status !== "accepted") {
+    // Who is on the trip is the rule of loadTrip above: neither an invitation
+    // that nobody answered nor the record of a trip that goes on again is a
+    // place on it.
+    const crew = r.trip_id ? await onTripOrUnknown(client, String(r.trip_id), viewerId) : false;
+    if (crew === null) {
+      return { state: UNAVAILABLE("unknown"), projection: null };
+    }
+    if (!crew) {
       return { state: UNAVAILABLE("unauthorized"), projection: null };
     }
   }
@@ -1667,4 +1667,11 @@ export function parsePortavaObjectRow(row: { body?: unknown; content_ref?: unkno
  */
 export function maySendOn(objectType: TelegraphObjectType, state: TelegraphObjectState): boolean {
   return state.available && !((objectType === "MEETUP" || objectType === "PLAN") && state.status === "cancelled");
+}
+
+import { isAcceptedTripMember } from "../../lib/http.js";
+
+/** Whether the viewer has a place on the trip now. Null: it could not be read. */
+async function onTripOrUnknown(client: SupabaseClient, tripId: string, viewerId: string): Promise<boolean | null> {
+  try { return await isAcceptedTripMember(client, tripId, viewerId); } catch { return null; }
 }

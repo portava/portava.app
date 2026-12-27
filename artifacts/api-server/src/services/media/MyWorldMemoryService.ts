@@ -251,11 +251,11 @@ async function loadCrewTrips(sc: SupabaseClient, ownerId: string): Promise<CrewT
   const myTripIds = await safe(async () => {
     const { data } = await (sc as any)
       .from("trip_members")
-      .select("trip_id, status")
+      .select("trip_id, status, role")
       .eq("user_id", ownerId);
     const ids = new Set<string>();
     for (const r of safeArr(data)) {
-      if (String(r.status ?? "accepted") === "accepted" && r.trip_id != null) ids.add(String(r.trip_id));
+      if (String(r.status ?? "accepted") === "accepted" && r.role !== "invited" && r.trip_id != null) ids.add(String(r.trip_id)); // an unanswered invitation is stored as accepted
     }
     return ids;
   }, new Set<string>());
@@ -266,11 +266,11 @@ async function loadCrewTrips(sc: SupabaseClient, ownerId: string): Promise<CrewT
   const acceptedCount = await safe(async () => {
     const { data } = await (sc as any)
       .from("trip_members")
-      .select("trip_id, status")
+      .select("trip_id, status, role")
       .in("trip_id", Array.from(myTripIds));
     const counts = new Map<string, number>();
     for (const r of safeArr(data)) {
-      if (String(r.status ?? "accepted") !== "accepted" || r.trip_id == null) continue;
+      if (String(r.status ?? "accepted") !== "accepted" || r.role === "invited" || r.trip_id == null) continue;
       const k = String(r.trip_id);
       counts.set(k, (counts.get(k) ?? 0) + 1);
     }

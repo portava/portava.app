@@ -17464,7 +17464,7 @@ suggestions, so no row moves.
 
 **What changed, with no migration.** The embed reads `name:title, destination:destination_city` (the keys the route
 already used) and only for an accepted membership
-(`artifacts/api-server/src/routes/tags.ts:365#.select('trip_id, trips(id, name:title, destination:destination_city, status)')`,
+(`artifacts/api-server/src/routes/tags.ts:365#.select('trip_id, permissions, trips(id, name:title, destination:destination_city, status, end_date, timezone)')`,
 `artifacts/api-server/src/routes/tags.ts:366#.eq('status', 'accepted')`). The status filter is new: `trip_members.status`
 also holds `invited`, `declined`, `removed` and `left`, and once the read works none of those may surface a trip's
 title in the picker.

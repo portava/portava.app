@@ -133,13 +133,13 @@ export async function assessTripEntry(
   try {
     const { data: members } = await sc
       .from("trip_members")
-      .select("user_id, role, status")
+      .select("user_id, role, status, permissions")
       .eq("trip_id", tripId);
     for (const m of (members as any[]) ?? []) {
       const role = (m as any).role;
       const status = (m as any).status;
       const acceptedRole = ["owner", "co_host", "member", "viewer"].includes(role);
-      const acceptedStatus = status == null || status === "accepted";
+      const acceptedStatus = (status == null || status === "accepted") && (m as any).permissions?.access !== "retained_record_only"; // whoever holds only its record does not travel
       if (acceptedRole && acceptedStatus) travelerIds.add((m as any).user_id);
     }
   } catch {

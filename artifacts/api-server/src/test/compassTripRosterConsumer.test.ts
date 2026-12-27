@@ -78,7 +78,7 @@ function clientFor(store: Store, override?: Override) {
 }
 
 function isRoster(url: URL): boolean {
-  return url.pathname.endsWith("/trip_members") && url.searchParams.get("select") === "user_id,role,status";
+  return url.pathname.endsWith("/trip_members") && url.searchParams.get("select") === "user_id,role,status,permissions";
 }
 
 async function dispatch(store = fixture(), override?: Override, args: Row = {}) {

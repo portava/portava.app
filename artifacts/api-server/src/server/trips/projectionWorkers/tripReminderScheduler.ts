@@ -105,7 +105,7 @@ async function sendReminderForTrip(
   // after STALE_CLAIM_MINUTES — which is what the two-phase outbox is for.
   const { data: members, error: membersErr } = await (sc as any)
     .from("trip_members")
-    .select("user_id")
+    .select("user_id, permissions")
     .eq("trip_id", tripId)
     .eq("role", "member").eq("status", "accepted");
   if (membersErr) {
@@ -116,7 +116,7 @@ async function sendReminderForTrip(
 
   const recipientIds = trip.owner_id ? [trip.owner_id] : []; // an organizer who deleted the account is nobody to remind, and a null among the ids would cost the others theirs
   (members ?? []).forEach((m: any) => {
-    if (m.user_id !== trip.owner_id) recipientIds.push(m.user_id);
+    if (m.user_id !== trip.owner_id && m.permissions?.access !== "retained_record_only") recipientIds.push(m.user_id); // the record of its earlier dates is no place on what comes
   });
 
   const { data: profiles, error: profilesErr } = await (sc as any)

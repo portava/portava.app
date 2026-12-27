@@ -157,7 +157,7 @@ async function filterByContentVisibility(
       const { data: memberRows } = await db
         .from('trip_members')
         .select('user_id, permissions')
-        .eq('trip_id', tripId).eq('status', 'accepted')
+        .eq('trip_id', tripId).eq('status', 'accepted').neq('role', 'invited')
         .in('user_id', taggedIds);
       const memberSet = new Set((memberRows ?? []).filter((r) => retainedAccessOf(r) !== 'retained_record_only').map((r: any) => r.user_id as string));
       return taggedIds.filter(id => memberSet.has(id));

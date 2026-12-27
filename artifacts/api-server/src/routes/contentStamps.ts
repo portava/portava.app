@@ -20,7 +20,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { requireUser, sendError, isLiveTripMember } from "../lib/http.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
+import { requireUser, sendError, isAcceptedTripMember, isLiveTripMember } from "../lib/http.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
 import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js"; import { readEventViewAccess } from "../lib/eventViewAccess.js"; import { gemRefusal, GEM_DOOR_COLUMNS } from "../services/hiddenGems/gemDoor.js";
 import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js"; import { acceptedCrewOfTrip } from "../services/memory/memoryReadPolicy.js"; import { isPostPublished } from "../lib/postVisibility.js"; import { readPostAccess, type AskedPost } from "../lib/postReadAccess.js";
 import {
@@ -377,14 +377,9 @@ async function verifyTripStampAccess(
   if (ownerId && ownerId === viewerId) return true;
 
   // Non-public trips require trip membership. Legacy rows have null status which
-  // is treated as accepted (same semantics as requireTripMember / isTripEventMember).
-  const { data: member } = await sc
-    .from("trip_members").select("user_id, status")
-    .eq("trip_id", entityId).eq("user_id", viewerId).maybeSingle();
-  if (member) {
-    const s = (member as { status?: string | null }).status;
-    if (s == null || s === "accepted") return true;
-  }
+  // is treated as accepted (requireTripMember). An invitation nobody answered is
+  // stored as accepted too, with the role `invited`, and is no place on the trip.
+  if (await isAcceptedTripMember(sc, entityId, viewerId)) return true;
 
   sendError(res, "not_found", "Trip not found"); return false;
 }

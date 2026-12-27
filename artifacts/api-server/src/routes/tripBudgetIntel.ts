@@ -92,12 +92,12 @@ async function requireBudgetIntelMember(
 async function countAcceptedMembers(sc: any, tripId: string): Promise<number | null> {
   const { data, error } = await sc
     .from("trip_members")
-    .select("role, status")
+    .select("role, status, permissions")
     .eq("trip_id", tripId);
   if (error || !Array.isArray(data)) return null;
   const n = (data as any[]).filter(
     (m) =>
-      ACCEPTED_ROLES.includes(String(m.role)) &&
+      ACCEPTED_ROLES.includes(String(m.role)) && m.permissions?.access !== "retained_record_only" &&
       (m.status == null || m.status === "accepted"),
   ).length;
   return Math.max(1, n);

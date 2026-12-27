@@ -506,7 +506,7 @@ const MAX_TRIPS = 20;
 /** The viewer's trips that are not over: accepted membership or ownership, status ahead, end date not past. */
 export async function readCurrentTrips(sc: SupabaseClient, viewerId: string, today: string): Promise<TripContext> {
   const [memberships, owned] = await Promise.all([
-    sc.from("trip_members").select("trip_id, role, status").eq("user_id", viewerId),
+    sc.from("trip_members").select("trip_id, role, status, permissions").eq("user_id", viewerId),
     sc.from("trips").select(TRIP_COLUMNS).eq("owner_id", viewerId),
   ]);
   if (memberships.error) {
@@ -518,8 +518,8 @@ export async function readCurrentTrips(sc: SupabaseClient, viewerId: string, tod
     return { state: "unreadable", table: "trips" };
   }
   const memberTripIds = new Set<string>();
-  for (const m of ((memberships.data as Array<{ trip_id: string; role: string | null; status: string | null }> | null) ?? [])) {
-    if (!m.role || !ACCEPTED_ROLES.has(m.role)) continue;
+  for (const m of ((memberships.data as Array<{ trip_id: string; role: string | null; status: string | null; permissions?: { access?: string } | null }> | null) ?? [])) {
+    if (!m.role || !ACCEPTED_ROLES.has(m.role) || m.permissions?.access === "retained_record_only") continue;
     if (m.status != null && m.status !== "accepted") continue;
     memberTripIds.add(String(m.trip_id));
   }

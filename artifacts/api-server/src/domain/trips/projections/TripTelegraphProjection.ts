@@ -39,7 +39,7 @@ import { liveEnvelope, type TripProjectionEnvelope } from "../contracts/TripProj
 import { ok, unread, type Layer } from "./TripMapProjection.js";
 import { readTripAttention } from "../policies/TripAttentionFilter.js";
 import { withholdDecidedPlanItems, PLAN_ITEM_PRIVACY_COLUMNS, ownerOnlyAccess, canSeePlanItemLocation } from "../policies/privateAnchorAccess.js";
-import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { exactly, isUnderWay, type ItemTime } from "../services/PlanItemTime.js"; import { isEndedMembership } from "../invariants/tripMembership.js"; import { layoversAmong, storedSpan } from "../policies/layoverInPlan.js"; import { currentLayover } from "../services/TripOperationalPhase.js";
+import { planItemAccessFor } from "../../../server/trips/privateAnchorShares.js"; import { withPlanTimes } from "../../../server/trips/planItemTimes.js"; import { exactly, isUnderWay, type ItemTime } from "../services/PlanItemTime.js"; import { isEndedMembership } from "../invariants/tripMembership.js"; import { tripHasEnded } from "../invariants/tripStatus.js"; import { layoversAmong, storedSpan } from "../policies/layoverInPlan.js"; import { currentLayover } from "../services/TripOperationalPhase.js";
 
 const log = logger.child({ mod: "tripTelegraphProjection" });
 
@@ -95,7 +95,7 @@ export type TelegraphProjectionResult =
   | { ok: true; projection: TripTelegraphProjection }
   | { ok: false; reason: "TRIP_NOT_FOUND" | "TRIP_AUTH_NOT_CREW" | "TRIP_PROJECTION_UNAVAILABLE"; message: string };
 
-const TRIP_COLUMNS = "id, title, destination_city, destination_country, start_date, end_date, status, version";
+const TRIP_COLUMNS = "id, title, destination_city, destination_country, start_date, end_date, timezone, status, version";
 /*
  * What is running and what is next go by exact times alone (services/PlanItemTime.ts). An hour that nobody can place,
  * or that is only the digits somebody typed on another clock, makes an item neither of the two; an item that somebody
@@ -132,7 +132,7 @@ export async function buildTripTelegraphProjection(
   const version = typeof t.version === "number" ? (t.version as number) : null;
 
   const { data: members, error: mErr } = await sc
-    .from("trip_members").select("user_id, role, status").eq("trip_id", tripId);
+    .from("trip_members").select("user_id, role, status, permissions").eq("trip_id", tripId);
   if (mErr) {
     // The crew decides whether the VIEWER may see anything, so an unreadable
     // crew is a refusal, not a soft read: answering without it would answer
@@ -142,7 +142,7 @@ export async function buildTripTelegraphProjection(
   }
   const rows = ((members ?? []) as any[]);
   const viewer = rows.find((r) => String(r.user_id) === viewerId);
-  const accepted = (r: any) => r.status == null || r.status === "accepted";
+  const accepted = (r: any) => (r.status == null || r.status === "accepted") && r.role !== "invited" && (r.permissions?.access !== "retained_record_only" || tripHasEnded(t, now));
   if (!viewer || !accepted(viewer)) {
     return { ok: false, reason: "TRIP_AUTH_NOT_CREW", message: "You must be an accepted trip member to read this trip's context" };
   }

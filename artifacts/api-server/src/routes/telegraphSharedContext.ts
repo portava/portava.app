@@ -30,7 +30,7 @@
  */
 import { Router } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js"; import { planTimesById } from "../server/trips/planItemTimes.js"; import { nextShown, storedMs, type ItemTime } from "../domain/trips/services/PlanItemTime.js";
-import { isLiveTripMember, requireUser, sendError } from "../lib/http.js"; import { confirmedOnTripNow } from "../services/telegraph/onTripNow.js";
+import { isAcceptedTripMember, isLiveTripMember, requireUser, sendError } from "../lib/http.js"; import { confirmedOnTripNow } from "../services/telegraph/onTripNow.js";
 import { asyncHandler } from "../lib/asyncHandler.js"; import { availabilityWithheldOwners } from "../services/telegraph/availabilityInvisibility.js"; // §4.3: invisible mode withholds the header's availability
 import { logger as rootLogger } from "../lib/logger.js"; import { isExcluded, readBlockExclusions } from "../lib/exclusionSet.js"; import { seatErrorCode, withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
@@ -790,18 +790,18 @@ router.get(
     }
 
     // The second gate — see the header.
-    const { data: membership, error: mErr } = await client
-      .from("trip_members")
-      .select("user_id, status")
-      .eq("trip_id", tripId)
-      .eq("user_id", user.id)
-      .maybeSingle();
-    if (mErr) {
-      log.error({ threadId, tripId, message: mErr.message }, "trip membership read failed");
+    // An invitation that nobody answered is stored as accepted too, with the
+    // role `invited`, and the record of an ended trip counts while it is over.
+    let onTrip: boolean;
+    try {
+      onTrip = await isAcceptedTripMember(client, tripId, user.id);
+    } catch (err) {
+      log.error({ threadId, tripId, err }, "trip membership read failed");
       sendError(res, "db_error", "Could not verify your membership of this trip");
       return;
     }
-    if (!membership || (membership as any).status !== "accepted") {
+
+    if (!onTrip) {
       sendError(res, "forbidden", "You are not an accepted member of this trip");
       return;
     }

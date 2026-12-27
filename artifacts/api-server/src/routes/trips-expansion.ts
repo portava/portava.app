@@ -1473,7 +1473,7 @@ router.get("/trips/:tripId/invite-links", async (req, res) => {
     const { data: members, error: membersErr } = await sc
       .from("trip_members")
       .select("user_id")
-      .eq("trip_id", tripId).eq("status", "accepted")
+      .eq("trip_id", tripId).eq("status", "accepted").neq("role", "invited")
       .in("user_id", allJoinerIds);
     if (membersErr) throw readUnavailable("trip_members", membersErr);
     for (const m of (members ?? []) as any[]) {

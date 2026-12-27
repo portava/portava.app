@@ -12,7 +12,7 @@
  */
 import { Router } from "express";
 import { z } from "zod";
-import { isLiveTripMember, requireUser, sendError } from "../lib/http.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { openTrips } from "../domain/trips/policies/tripView.js";
+import { isLiveTripMember, requireUser, sendError } from "../lib/http.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { openTrips } from "../domain/trips/policies/tripView.js"; import { tripHasEnded } from "../domain/trips/invariants/tripStatus.js";
 import { getServiceClient } from "../lib/supabase.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { nameVisibilitySet } from "../lib/publicIdentity.js";
 import { calculateDistanceMeters } from "../lib/locationVerify.js";
@@ -128,7 +128,7 @@ async function getMemberRole(
   try {
     const { data: trip, error: tripErr } = await db
       .from("trips")
-      .select("owner_id")
+      .select("owner_id, status, end_date, timezone")
       .eq("id", tripId)
       .maybeSingle();
     if (tripErr) {
@@ -139,7 +139,7 @@ async function getMemberRole(
 
     const { data: member, error: memberErr } = await db
       .from("trip_members")
-      .select("user_id, role, status")
+      .select("user_id, role, status, permissions")
       .eq("trip_id", tripId)
       .eq("user_id", userId)
       .maybeSingle();
@@ -147,7 +147,7 @@ async function getMemberRole(
       logger.error({ err: memberErr, tripId, userId }, "geofence: trip_members read failed — membership NOT determined");
       return "unknown";
     }
-    if (!member) return null;
+    if (!member || (retainedAccessOf(member) === "retained_record_only" && !tripHasEnded(trip ?? {}))) return null; // the record of a trip that goes on again
 
     // Mirror circleAccessGuard's acceptance rule: role must be in the accepted
     // set AND (status is null OR exactly "accepted"). A pending invitee — role

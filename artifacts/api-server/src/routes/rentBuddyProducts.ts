@@ -292,11 +292,11 @@ router.get(
     const member = await read(
       db
         .from('trip_members')
-        .select('trips(id,title)')
+        .select('permissions,trips(id,title)')
         .eq('user_id', actor)
-        .eq('status', 'accepted')
+        .eq('status', 'accepted').neq('role', 'invited')
         .limit(100),
-    );
+    ).then((rows) => rows.filter((m: any) => m.permissions?.access !== 'retained_record_only'));
     return [
       ...new Map(
         [...owned, ...member.map((m: any) => m.trips).filter(Boolean)].map((t) => [t.id, t]),

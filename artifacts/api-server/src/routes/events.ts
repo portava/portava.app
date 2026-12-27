@@ -189,7 +189,7 @@ import { sendEventMenu } from "../lib/masterRanking/sendEventMenu.js";
 import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
-import { requireTripMember, requireUser, sendError, type ApiErrorCode } from "../lib/http.js";
+import { requireTripMember, requireUser, sendError, tripIdsThatStand, type ApiErrorCode } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { findVisibleSourcedPlanItem } from "../server/trips/privateAnchorShares.js"; // census-trips §87.3 (D-65)
 import { errorText, logger } from "../lib/logger.js"; import { readEventViewAccess, savedEventIds, whoIsPartOf, whoMayHearOfEvent, EventAccessUnavailableError } from "../lib/eventViewAccess.js"; import { HOURS_WITHOUT_AN_END, pagedEventWindow, afterPlace, byStart, eventWindow, openPlace, sealPlace, SORT_WHAT_IS_FOUND, eastOf } from "../lib/eventListWindow.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { refuseHostWriteUnderModeration, guardHostVisibilityWrite, recordHostVisibilityChange, decideRestoredEventVisibility, type HostVisibilityGuard } from "../lib/eventModerationClaim.js"; // the moderation hold (wave 5)
 import { detectAndStoreLanguage, invalidateContentTranslations } from "../services/contentTranslation.js";
@@ -2407,9 +2407,9 @@ router.get("/events/near-trip/:tripId", async (req, res) => {
   if (!sc) { sendError(res, "server_not_configured", "Service client not ready"); return; }
 
   // Caller must be an accepted trip member
-  const { data: mem, error: memErr } = await sc.from("trip_members").select("role")
+  const { data: mem, error: memErr } = await sc.from("trip_members").select("role, permissions")
     .eq("trip_id", tripId).eq("status", "accepted").eq("user_id", user.id).maybeSingle(); if (memErr) throw new EventAccessUnavailableError("trip_members", memErr); // wave 5 (event reads): was 403
-  if (!mem || !["owner", "member"].includes((mem as any).role)) {
+  if (!mem || (await tripIdsThatStand(sc, [{ trip_id: tripId, permissions: (mem as any).permissions }])).length === 0 || !["owner", "member"].includes((mem as any).role)) {
     sendError(res, "forbidden", "Must be a trip member to see nearby events"); return;
   }
 

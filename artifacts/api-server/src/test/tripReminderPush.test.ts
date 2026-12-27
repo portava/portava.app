@@ -164,6 +164,15 @@ describe("TripReminderScheduler push", () => {
     assert.equal((svc.__inserted["push_retry_queue"] ?? []).length, 0);
   });
 
+  it("does not remind who holds only the record of the trip's earlier dates", async () => {
+    const state = baseState("trip-record");
+    Object.assign(state.tripMembers![0], { permissions: { access: "retained_record_only" } });
+    _setTestServiceClient(makeFakeClient(state));
+    await runOnce();
+
+    assert.deepEqual(pushCalls.flat().map((m: any) => m.to), [OWNER_TOKEN]);
+  });
+
   it("enqueues one retry row per recipient when Expo is temporarily down", async () => {
     _setTestFetch((async () => ({ ok: false, status: 503, json: async () => ({}) })) as any);
     const svc = makeFakeClient(baseState("trip-503"));

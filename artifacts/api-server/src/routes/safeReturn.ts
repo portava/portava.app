@@ -211,11 +211,11 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
   if (tripId) {
     const { data: membership } = await client
       .from("trip_members")
-      .select("user_id")
-      .eq("trip_id", tripId).eq("status", "accepted")
+      .select("user_id, permissions")
+      .eq("trip_id", tripId).eq("status", "accepted").neq("role", "invited")
       .eq("user_id", user.id)
       .maybeSingle();
-    if (!membership) {
+    if (!membership || (membership as any).permissions?.access === "retained_record_only") {
       sendError(res, "forbidden", "You are not a member of this trip");
       return;
     }
@@ -247,7 +247,7 @@ router.get("/me/safe-return/suggest/:planItemId", async (req, res) => {
       const { count } = await client
         .from("trip_members")
         .select("*", { count: "exact", head: true })
-        .eq("trip_id", (item as any).trip_id).eq("status", "accepted");
+        .eq("trip_id", (item as any).trip_id).eq("status", "accepted").neq("role", "invited");
       attendeeCount = count ?? undefined;
     }
   } catch { /* non-fatal */ }

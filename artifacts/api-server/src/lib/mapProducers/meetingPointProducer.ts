@@ -243,7 +243,7 @@ function emptyReport(): MeetingPointReport {
 async function loadParticipantTripIds(sc: any, viewerId: string): Promise<string[] | null> {
   const { data: memberRows, error: memErr } = await sc
     .from("trip_members")
-    .select("trip_id, role, status")
+    .select("trip_id, role, status, permissions")
     .eq("user_id", viewerId)
     .in("role", MEETING_POINT_MEMBER_ROLES as string[]);
   if (memErr) return null;
@@ -257,7 +257,7 @@ async function loadParticipantTripIds(sc: any, viewerId: string): Promise<string
   const ids = new Set<string>();
   for (const r of (memberRows ?? []) as any[]) {
     // Accepted membership where a status is recorded (lib/http.requireTripMember).
-    if (r.status != null && r.status !== "accepted") continue;
+    if ((r.status != null && r.status !== "accepted") || r.permissions?.access === "retained_record_only") continue; // the record of an ended trip has no meeting ahead
     if (typeof r.trip_id === "string" && r.trip_id !== "") ids.add(r.trip_id);
   }
   for (const r of (ownedRows ?? []) as any[]) {

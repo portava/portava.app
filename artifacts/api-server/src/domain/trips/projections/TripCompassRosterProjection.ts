@@ -34,12 +34,13 @@ export async function buildTripCompassRosterProjection(
   try {
     const version = await readTripVersion(sc, tripId).catch(() => null);
     const { data, error } = await sc.from("trip_members")
-      .select("user_id, role, status")
+      .select("user_id, role, status, permissions")
       .eq("trip_id", tripId)
       .in("role", [...ROSTER_ROLES]);
     if (error || !Array.isArray(data) || !data.every(isRosterRow)) return unavailable;
     const memberIds = new Set([viewerId]);
     for (const row of data) {
+      if ((row as { permissions?: { access?: string } | null }).permissions?.access === "retained_record_only") continue; // the record of its earlier dates
       if (row.status === null || row.status === "accepted") memberIds.add(row.user_id);
     }
     return { ok: true, projection: {

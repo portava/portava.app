@@ -40,7 +40,7 @@ import {
 import { checkRateLimit } from "../lib/rateLimit.js"; import { needHelpDeadline, needHelpLeft, needHelpReach, needHelpWithin } from "../lib/needHelpReach.js";
 import { NotificationService, rowToDto } from "../services/notifications/NotificationService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
-import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; import { refuseRetainedTripWrite } from "../lib/tripRetainedRecordGuard.js";
+import { nameVisibilitySet, nameVisibleFor } from "../lib/publicIdentity.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js"; import { refuseRetainedTripWrite, retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; const isLiveSeat = (row: { permissions?: unknown }): boolean => retainedAccessOf(row) !== "retained_record_only";
 
 const router = Router();
 
@@ -609,7 +609,7 @@ router.patch("/circle/settings", async (req, res) => {
         // Discover caller's contexts using canonical membership tables — no circle_members.
         // Events require BOTH going RSVP AND event_attendees row (same gate as getAcceptedMemberIds).
         const [tripMemberRes, eventRsvpRes, eventAttendeeRes, actorName] = await Promise.all([
-          sc.from("trip_members").select("trip_id").eq("user_id", user.id).eq("status", "accepted"),
+          sc.from("trip_members").select("trip_id, permissions").eq("user_id", user.id).eq("status", "accepted").neq("role", "invited"),
           sc.from("event_rsvps").select("event_id").eq("user_id", user.id).eq("status", "going"),
           sc.from("event_attendees").select("event_id").eq("user_id", user.id),
           resolveActorName(sc, user.id),
@@ -619,7 +619,7 @@ router.patch("/circle/settings", async (req, res) => {
         const attendeeEids = new Set(((eventAttendeeRes.data  ?? []) as any[]).map((r) => r.event_id as string));
         const eligibleEids = [...rsvpEids].filter((eid) => attendeeEids.has(eid));
         const contexts: { context_type: ContextType; context_id: string }[] = [
-          ...((tripMemberRes.data  ?? []) as any[]).map((r) => ({ context_type: "trip"  as ContextType, context_id: r.trip_id  as string })),
+          ...((tripMemberRes.data  ?? []) as any[]).filter(isLiveSeat).map((r) => ({ context_type: "trip"  as ContextType, context_id: r.trip_id  as string })),
           ...eligibleEids.map((eid) => ({ context_type: "event" as ContextType, context_id: eid })),
         ];
         await Promise.all(
@@ -683,7 +683,7 @@ router.post("/circle/pause-all", async (req, res) => {
   void (async () => {
     try {
       const [tripMemberRes, eventRsvpRes, eventAttendeeRes, actorName] = await Promise.all([
-        sc.from("trip_members").select("trip_id").eq("user_id", user.id).eq("status", "accepted"),
+        sc.from("trip_members").select("trip_id, permissions").eq("user_id", user.id).eq("status", "accepted").neq("role", "invited"),
         sc.from("event_rsvps").select("event_id").eq("user_id", user.id).eq("status", "going"),
         sc.from("event_attendees").select("event_id").eq("user_id", user.id),
         resolveActorName(sc, user.id),
@@ -692,7 +692,7 @@ router.post("/circle/pause-all", async (req, res) => {
       const attendeeEids = new Set(((eventAttendeeRes.data  ?? []) as any[]).map((r) => r.event_id as string));
       const eligibleEids = [...rsvpEids].filter((eid) => attendeeEids.has(eid));
       const contexts: { context_type: ContextType; context_id: string }[] = [
-        ...((tripMemberRes.data ?? []) as any[]).map((r) => ({ context_type: "trip"  as ContextType, context_id: r.trip_id  as string })),
+        ...((tripMemberRes.data ?? []) as any[]).filter(isLiveSeat).map((r) => ({ context_type: "trip"  as ContextType, context_id: r.trip_id  as string })),
         ...eligibleEids.map((eid) => ({ context_type: "event" as ContextType, context_id: eid })),
       ];
       await Promise.all(
@@ -1855,7 +1855,7 @@ router.get("/circle/compass-suggestions", async (req, res) => {
   // circle_members has no migration — trip_members / event_rsvps + event_attendees are the source of truth.
   // Events require BOTH an accepted RSVP (going) AND an event_attendees row — same gate as isAcceptedMember.
   const [tripMemberRes, eventRsvpRes, eventAttendeeRes] = await Promise.all([
-    sc.from("trip_members").select("trip_id").eq("user_id", user.id).eq("status", "accepted").limit(20),
+    sc.from("trip_members").select("trip_id, permissions").eq("user_id", user.id).eq("status", "accepted").neq("role", "invited").limit(20),
     sc.from("event_rsvps").select("event_id").eq("user_id", user.id).eq("status", "going").limit(20),
     sc.from("event_attendees").select("event_id").eq("user_id", user.id).limit(20),
   ]);
@@ -1865,7 +1865,7 @@ router.get("/circle/compass-suggestions", async (req, res) => {
   const eligibleEventIds = [...rsvpEventIds].filter((id) => attendeeEventIds.has(id));
 
   const myContexts: { context_type: string; context_id: string }[] = [
-    ...((tripMemberRes.data  ?? []) as any[]).map((r) => ({ context_type: "trip",  context_id: r.trip_id  as string })),
+    ...((tripMemberRes.data  ?? []) as any[]).filter(isLiveSeat).map((r) => ({ context_type: "trip",  context_id: r.trip_id  as string })),
     ...eligibleEventIds.map((eid) => ({ context_type: "event", context_id: eid })),
   ];
 

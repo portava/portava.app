@@ -441,7 +441,7 @@ export async function fetchViewerTripWindows(
   try {
     for (let offset = 0; ; offset += pageSize) {
       let query = sc.from('trip_members')
-        .select('trip_id, trips!inner(id,title,start_date,end_date,status)')
+        .select('trip_id, permissions, trips!inner(id,title,start_date,end_date,status)')
         .eq('user_id', userId).neq('role', 'invited')
         .or('status.is.null,status.eq.accepted')
         .in('trips.status', ['active', 'upcoming', 'planning'])
@@ -453,7 +453,7 @@ export async function fetchViewerTripWindows(
       }
       for (const row of data) {
         const trip = Array.isArray(row.trips) ? row.trips[0] : row.trips;
-        if (!trip || typeof trip.id !== 'string') return windowsUnreadable('trips');
+        if (!trip || typeof trip.id !== 'string') return windowsUnreadable('trips'); if (row.permissions?.access === 'retained_record_only') continue; // only the record of its earlier dates
         windows.push({ id: trip.id, title: trip.title, startDate: trip.start_date, endDate: trip.end_date });
       }
       if (data.length < pageSize) return { ok: true, windows };

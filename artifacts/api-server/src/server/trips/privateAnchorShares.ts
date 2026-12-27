@@ -58,8 +58,8 @@ export async function anchorSharingOn(sc: SupabaseClient): Promise<boolean> {
 export async function readAcceptedTripMembers(sc: SupabaseClient, tripId: string): Promise<Set<string> | null> {
   try {
     const [{ data: members, error: mErr }, { data: trip, error: tErr }] = await Promise.all([
-      sc.from("trip_members").select("user_id, status, role").eq("trip_id", tripId),
-      sc.from("trips").select("owner_id").eq("id", tripId).maybeSingle(),
+      sc.from("trip_members").select("user_id, status, role, permissions").eq("trip_id", tripId),
+      sc.from("trips").select("owner_id, status, end_date, timezone").eq("id", tripId).maybeSingle(),
     ]);
     if (mErr || tErr || !Array.isArray(members)) return null;
     if (trip !== null && (typeof trip !== "object" || Array.isArray(trip) // an owner_id of null is an organizer who deleted the account: the others are still on the trip
@@ -73,8 +73,8 @@ export async function readAcceptedTripMembers(sc: SupabaseClient, tripId: string
         || (member.status != null && (typeof member.status !== "string" || !MEMBER_STATUSES.has(member.status)))) return null;
       if (withRow.has(member.user_id)) return null;
       withRow.add(member.user_id);
-      // requireTripMember's rule exactly (lib/http.ts): one of the four accepted roles, status accepted or unset.
-      if (ACCEPTED_ROLES.has(member.role) && (member.status == null || member.status === "accepted")) out.add(member.user_id);
+      // requireTripMember's rule exactly (lib/http.ts): one of the four accepted roles, status accepted or unset, and the record of an ended trip only while it is over.
+      if (ACCEPTED_ROLES.has(member.role) && (member.status == null || member.status === "accepted") && (member.permissions?.access !== "retained_record_only" || tripHasEnded(trip ?? {}))) out.add(member.user_id);
     }
     const owner = trip?.owner_id;
     if (typeof owner === "string" && !withRow.has(owner)) out.add(owner);
@@ -444,5 +444,5 @@ export function columnsAskedBy(patch: Record<string, unknown>): string[] {
   return asked.includes("privacyScope") || asked.includes("selectedMemberIds") ? ["privacy_scope"] : ["status"];
 }
 import type { Response } from "express";
-import { isSomebodyElsesPrivatePlan } from "../../domain/trips/policies/privateAnchorAccess.js"; import { isLiveTripMember, requireTripMember, sendError } from "../../lib/http.js"; import { logger } from "../../lib/logger.js";
+import { isSomebodyElsesPrivatePlan } from "../../domain/trips/policies/privateAnchorAccess.js"; import { isLiveTripMember, requireTripMember, sendError } from "../../lib/http.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js"; import { logger } from "../../lib/logger.js";
 const log = logger.child({ mod: "privateAnchorShares" });
