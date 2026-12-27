@@ -46,7 +46,7 @@ export function controlProblems(results) {
   return problems;
 }
 
-// One object of each file that follows both histories is taken away and put back. A rename does
+// One object or receipt of each file that follows both histories is taken away and put back. A rename does
 // that without losing anything. 4407 removes a function, so its control brings one back.
 const bare = (name) => /^[a-z0-9_]+/.exec(name)[0];
 const gone = (type, name) => [`ALTER ${type} public.${name} RENAME TO crosswalk_gone`, `ALTER ${type} public.crosswalk_gone${name.slice(bare(name).length)} RENAME TO ${bare(name)}`];
@@ -55,6 +55,13 @@ const tableGone = (name) => ['object missing | table public.' + name, ...gone('T
 const indexGone = (name) => ['object missing | index public.' + name, ...gone('INDEX', name)];
 const triggerGone = (table, name) => [`trigger missing | ${name} on public.${table}`, `ALTER TRIGGER ${name} ON public.${table} RENAME TO crosswalk_gone`, `ALTER TRIGGER crosswalk_gone ON public.${table} RENAME TO ${name}`];
 const constraintGone = (table, name) => [`object missing | constraint public.${table}.${name}`, `ALTER TABLE public.${table} RENAME CONSTRAINT ${name} TO crosswalk_gone`, `ALTER TABLE public.${table} RENAME CONSTRAINT crosswalk_gone TO ${name}`];
+// 4428 and 4432 change rows only. A later transaction can legitimately change
+// those same rows. Check the individual receipt without assuming a current row
+// count proves the historical operation. This substitution is its own inverse.
+const changedReceipt = (filename) => {
+  const change = `UPDATE public.schema_migration_ledger SET checksum = translate(checksum, '0123456789abcdef', 'fedcba9876543210') WHERE filename = '${filename}'`;
+  return ['receipt drifted | ' + filename, change, change];
+};
 export const followupControls = new Map([
   ['4407', ['function present, but the receipts say it should not be | public.record_verified_booking_commission(jsonb)', "CREATE FUNCTION public.record_verified_booking_commission(jsonb) RETURNS jsonb LANGUAGE sql AS 'SELECT $1'", 'DROP FUNCTION public.record_verified_booking_commission(jsonb)']],
   ['4408', ['object missing | view public.discovery_qualified_referral_sources', ...gone('VIEW', 'discovery_qualified_referral_sources')]],
@@ -76,6 +83,28 @@ export const followupControls = new Map([
   ['4425', fnGone('can_see_postcard(uuid)')],
   ['4426', fnGone('system_promote_admissible_intel_claims(timestamp with time zone)')],
   ['4427', triggerGone('trip_members', 'trip_members_max_members_guard_update')],
+  ['4428', changedReceipt('4428_roam_retirement_reconciliation.sql')],
+  ['4429', fnGone('trail_mixed_register(uuid, uuid, uuid, jsonb)')],
+  ['4430', tableGone('roam_approval_restarts')],
+  ['4431', fnGone('trail_dispatch_digest(public.trail_mixed_recoveries, text, jsonb, jsonb)')],
+  ['4432', changedReceipt('4432_roam_fresh_handover.sql')],
+  ['4433', triggerGone('rab_source_contracts', 'rab_retire_coordinator_holds')],
+  ['4434', triggerGone('roam_core_jobs', 'roam_close_expired_review')],
+  ['4440', fnGone('trip_apply_departure(uuid, uuid, timestamp with time zone)')],
+  ['4441', tableGone('trip_departure_notices')],
+  ['4442', triggerGone('feature_flags', 'resume_trip_chats_after_protection')],
+  ['4443', triggerGone('trip_members', 'resume_trip_chat_after_removal')],
+  ['4450', constraintGone('safe_return_live_shares', 'safe_return_live_shares_active_has_end')],
+  ['4451', triggerGone('safe_return_live_shares', 'start_safe_return_share')],
+  ['4452', indexGone('sre_live_share_start_request')],
+  ['4453', triggerGone('trip_plan_items', 'check_telegraph_plan_suggestion')],
+  ['4454', triggerGone('messages', 'check_telegraph_poll_suggestion')],
+  ['4455', triggerGone('user_deletion_requests', 'mark_unknown_deletion_counts')],
+  ['4460', fnGone('trail_departure_facts(uuid, uuid, uuid, uuid)')],
+  ['4461', tableGone('event_menu_community_assignments')],
+  ['4462', ['object missing | column public.notification_devices.layover_return_reminders_capable',
+    'ALTER TABLE public.notification_devices RENAME layover_return_reminders_capable TO crosswalk_gone',
+    'ALTER TABLE public.notification_devices RENAME crosswalk_gone TO layover_return_reminders_capable']],
 ]);
 
 /** What the check missed, for the results of the controls above, by the number of the file. */

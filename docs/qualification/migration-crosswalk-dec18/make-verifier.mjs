@@ -56,7 +56,13 @@ triggers.splice(0, triggers.length, ...triggers.filter((r) => touched.has(`${r[1
 // Everything else that the follow-up files add, change or remove, by the last file that did so.
 // catalog.sql defines each fact for the replay and for the target alike. PostgreSQL 17 adds
 // MAINTAIN to every grant of ALL, so that privilege is left out on both sides.
-const CATALOG = /^WITH ([\s\S]*?\n\))\nSELECT kind, key,/m.exec(readFileSync(join(import.meta.dirname, 'catalog.sql'), 'utf8'))[1];
+const catalogSource = /^WITH ([\s\S]*?\n\))\nSELECT kind, key,/m.exec(readFileSync(join(import.meta.dirname, 'catalog.sql'), 'utf8'))[1];
+// The target joins hundreds of expected objects to the same catalog. Inlining
+// facts can repeat catalog lookups per object until the read-only check times out.
+// Keep the replay's standalone catalog query unchanged.
+const facts = 'facts(kind, key, def) AS (';
+if (!catalogSource.includes(facts)) throw new Error('Missing catalog facts CTE');
+const CATALOG = catalogSource.replace(facts, 'facts(kind, key, def) AS MATERIALIZED (');
 const CLIENTS = ['PUBLIC', 'anon', 'authenticated', 'service_role'];
 const factHash = (k) => (latest.has(k) ? createHash('md5').update(k.startsWith('grant-') ? latest.get(k).replace(/,?MAINTAIN\*?/, '') : latest.get(k)).digest('hex') : '');
 const lastFile = new Map();

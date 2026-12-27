@@ -58,3 +58,17 @@ test('every file that follows both histories has a control, and only its own sto
   // A complaint about one of these objects on a genuine replay is a false alarm, like the others.
   assert.deepEqual(unexpectedStops('STOP | object missing | table public.story_publication_receipts'), ['STOP | object missing | table public.story_publication_receipts']);
 });
+
+test('a data-only repair must detect its own changed receipt even when both receipts are under review', () => {
+  for (const [file, other] of [['4428', '4432'], ['4432', '4428']]) {
+    const [expected, change, undo] = followupControls.get(file);
+    const filename = listMigrationFiles().find(f => f.startsWith(file + '_'));
+    assert.equal(expected, 'receipt drifted | ' + filename);
+    assert.ok(change.endsWith("WHERE filename = '" + filename + "'"));
+    assert.equal(change, undo);
+    const result = { [file]: { noticed: ['STOP | ' + followupControls.get(other)[0]] } };
+    assert.ok(followupProblems(result).some(problem => problem.endsWith(file)));
+    result[file].noticed.push('STOP | ' + expected);
+    assert.ok(!followupProblems(result).some(problem => problem.endsWith(file)));
+  }
+});

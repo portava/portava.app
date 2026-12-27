@@ -140,3 +140,8 @@ test('the target check pins every migration of this tree since the histories div
   assert.deepEqual(entries.map(([, file]) => file).sort(), listMigrationFiles().filter((f) => f >= '4044').sort());
   for (const [, file, sha256] of entries) assert.equal(sha256, checksumOf(readFileSync(join(MIGRATIONS_DIR, file), 'utf8')), file);
 });
+
+test('the read-only target check builds the catalog once for all expected objects', () => {
+  const sql = readFileSync(join(HERE, 'verify-target.sql'), 'utf8');
+  assert.match(sql, /facts\(kind, key, def\) AS MATERIALIZED \(/);
+});
