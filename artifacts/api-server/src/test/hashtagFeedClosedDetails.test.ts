@@ -148,15 +148,25 @@ describe("the hashtags of a town", () => {
       if (told) assert.notDeepEqual(here, nowhere);
       else assert.deepEqual(here, nowhere);
     });
+    it(`${told ? "count" : "do not count"} ${name}, by the order in which they are suggested to the ${who}`, async () => {
+      town(kind, over);
+      const [here, nowhere] = [await answer(who, `suggestions?q=harvest&city=${HERE}`), await answer(who, `suggestions?q=harvest&city=${NOWHERE}`)];
+      assert.deepEqual([slugs(here.suggestions), slugs(nowhere.suggestions)], [told ? ["harvest", "harvesting"] : ["harvesting", "harvest"], ["harvesting", "harvest"]]);
+    });
   }
 
-  const DOORS = [`trending?scope=city&city_id=${HERE}`, `trending?scope=global&city_id=${HERE}`];
+  const DOORS = [`trending?scope=city&city_id=${HERE}`, `trending?scope=global&city_id=${HERE}`, `suggestions?q=harvest&city=${HERE}`];
   for (const [kind, table] of [["trip", "trips"], ["trip", "trip_members"], ["post", "posts"]] as const) it(`are not called none when ${table} cannot be read`, async () => {
     town(kind, {}).readErrors[table] = { code: "57014", message: "canceled" };
     for (const path of DOORS) {
       const r = await doors.ask("stranger", `/hashtags/${path}`);
       assert.equal(r.status, 503, `${path}: ${r.text}`);
     }
+  });
+  it("are not suggested as if none were used there when the uses cannot be read", async () => {
+    town("trip", {}).readErrors.hashtag_usage = { code: "57014", message: "canceled" };
+    assert.equal((await doors.ask("stranger", `/hashtags/suggestions?q=harvest&city=${HERE}`)).status, 503);
+    assert.deepEqual(slugs((await answer("stranger", "suggestions?q=harvest")).suggestions), ["harvesting", "harvest"], "without a town they are not asked for");
   });
 
   it("are counted from many uses with few reads, and those left out do not hide the others", async () => {

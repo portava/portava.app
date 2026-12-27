@@ -104,15 +104,15 @@ router.get('/hashtags/suggestions', async (req, res) => {
   let cityTrendSet = new Set<string>();
 
   if (city) {
-    const { data: cityUsage } = await sc
+    const { data: cityUsage, error: cityErr } = await sc
       .from('hashtag_usage')
-      .select('hashtag_id')
-      .in('hashtag_id', candidateIds)
+      .select('hashtag_id, source_type, source_id').in('hashtag_id', candidateIds)
       .eq('city', city)
-      .gte('created_at', since);
-
+      .gte('created_at', since).order('created_at', { ascending: false }).limit(ROWS_PER_READ);
+    const { named, unread } = await usagesThatNameTheirTown(sc, (cityUsage ?? []) as any[], user.id); // the order tells the town as well
+    if (cityErr || unread) { sendError(res, 'degraded_unavailable', 'Could not check what is in this city. Please try again.'); return; }
     const cityCountMap: Record<string, number> = {};
-    for (const row of (cityUsage ?? []) as any[]) {
+    for (const row of named) {
       cityCountMap[row.hashtag_id] = (cityCountMap[row.hashtag_id] ?? 0) + 1;
     }
     // Mark those with at least 1 city usage as city-trending
