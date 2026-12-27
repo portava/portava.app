@@ -331,7 +331,7 @@ function SignedInOnboarding() {
               <View>
                 <Text style={styles.label}>Date of birth *</Text>
                 <DatePickerField
-                  value={dateOfBirth}
+                  value={dateOfBirth} label="Date of birth"
                   onChange={(v) => { setDateOfBirth(v); setDobError(null); }}
                   placeholder="Select your date of birth"
                 />

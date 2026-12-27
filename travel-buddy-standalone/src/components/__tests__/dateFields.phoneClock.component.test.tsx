@@ -47,7 +47,7 @@ describe.each(['ios', 'android'] as const)('on %s', (system) => {
     beforeEach(() => { stored.mockReset(); });
     function Day({ first }: { first: string }) {
       const [day, setDay] = React.useState(first);
-      return <DatePickerField value={day} onChange={(d) => { setDay(d); stored(d); }} placeholder="Choose a day" />;
+      return <DatePickerField label="Date of birth" value={day} onChange={(d) => { setDay(d); stored(d); }} placeholder="Choose a day" />;
     }
 
     it.each([
@@ -91,7 +91,7 @@ describe.each(['ios', 'android'] as const)('on %s', (system) => {
       const [time, setTime] = React.useState(first);
       return (
         <DateTimeField
-          mode="time"
+          mode="time" label="Time"
           value={time ? new Date(`${on}T${time}:00`) : null}
           onChange={(d) => { const read = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; setTime(read); chosen(read); }}
           placeholder="Choose an hour"
@@ -138,7 +138,7 @@ describe.each(['ios', 'android'] as const)('on %s', (system) => {
   it('a day of the date and time field is still the one on the phone\'s own clock', async () => {
     phoneIn('Asia/Ho_Chi_Minh', '2026-06-10T17:30:00Z');
     const onChange = jest.fn(), today = new Date();
-    await render(<DateTimeField value={null} onChange={onChange} minimumDate={today} placeholder="Pick a date" />);
+    await render(<DateTimeField label="Date" value={null} onChange={onChange} minimumDate={today} placeholder="Pick a date" />);
     await press('Pick a date');
     expect([shows().slice(0, 10), mockWheel!.timeZoneName]).toEqual(['2026-06-11', undefined]);
     await turn('2026-06-12');
@@ -153,7 +153,7 @@ describe('on an iPhone "Done" takes what the wheel shows, also when nobody turne
 
   it('the hour it was when the wheel opened', async () => {
     phoneIn('Asia/Ho_Chi_Minh', '2026-06-10T17:30:00Z');
-    await render(<DateTimeField mode="time" value={null} onChange={onChange} placeholder="Pick a time" />);
+    await render(<DateTimeField label="Time" mode="time" value={null} onChange={onChange} placeholder="Pick a time" />);
     phoneIn('Asia/Ho_Chi_Minh', '2026-06-10T18:41:00Z');
     await press('Pick a time');
     expect(shows().slice(11)).toBe('01:41');
@@ -166,21 +166,42 @@ describe('on an iPhone "Done" takes what the wheel shows, also when nobody turne
 
   it('today, or the first day that is allowed', async () => {
     phoneIn('Asia/Ho_Chi_Minh', '2026-06-10T17:30:00Z');
-    const view = await render(<DateTimeField value={null} onChange={onChange} placeholder="Pick a date" />);
+    const view = await render(<DateTimeField label="Date" value={null} onChange={onChange} placeholder="Pick a date" />);
     await press('Pick a date'); await press('Done');
     expect(taken().slice(0, 3)).toEqual([2026, 6, 11]);
-    await view.rerender(<DateTimeField value={null} onChange={onChange} minimumDate={new Date(2026, 6, 1)} placeholder="Pick a date" />);
+    await view.rerender(<DateTimeField label="Date" value={null} onChange={onChange} minimumDate={new Date(2026, 6, 1)} placeholder="Pick a date" />);
     await press('Pick a date'); await press('Done');
     expect(taken().slice(0, 3)).toEqual([2026, 7, 1]);
   });
 
   it('nothing new when there is a value, and nothing when the field closes the wheel again', async () => {
-    const view = await render(<DateTimeField mode="time" value={new Date(2000, 0, 1, 9, 15)} onChange={onChange} placeholder="Pick a time" />);
+    const view = await render(<DateTimeField label="Time" mode="time" value={new Date(2000, 0, 1, 9, 15)} onChange={onChange} placeholder="Pick a time" />);
     await press('09:15 AM'); await press('Done');
-    await view.rerender(<DateTimeField mode="time" value={null} onChange={onChange} placeholder="Pick a time" />);
+    await view.rerender(<DateTimeField label="Time" mode="time" value={null} onChange={onChange} placeholder="Pick a time" />);
     await press('Pick a time'); await press('Pick a time');
     expect(screen.queryByText('Done')).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('a screen reader hears what a field is for, before a choice and after it', () => {
+  const nothing = () => {};
+  it.each([
+    ['a day', <DatePickerField key="d" label="Expiry date" value="" onChange={nothing} placeholder="Select a day" />, <DatePickerField key="d" label="Expiry date" value="2031-05-02" onChange={nothing} />, 'Expiry date: Select a day', 'Expiry date: Fri, May 2, 2031'],
+    ['a date', <DateTimeField key="d" label="Slot 2 date" value={null} onChange={nothing} onClear={nothing} />, <DateTimeField key="d" label="Slot 2 date" value={new Date(2031, 4, 2)} onChange={nothing} onClear={nothing} />, 'Slot 2 date: Pick a date', 'Slot 2 date: Fri, May 2, 2031'],
+    ['an hour', <DateTimeField key="d" label="Start time" mode="time" value={null} onChange={nothing} onClear={nothing} placeholder="Pick a time" />, <DateTimeField key="d" label="Start time" mode="time" value={new Date(2000, 0, 1, 9, 15)} onChange={nothing} onClear={nothing} />, 'Start time: Pick a time', 'Start time: 09:15 AM'],
+  ])('%s', async (_what, empty, chosen, before, after) => {
+    const view = await render(empty);
+    expect(screen.getByRole('button', { name: before })).toBeTruthy();
+    expect(screen.queryByLabelText(/^Clear /)).toBeNull();
+    await view.rerender(chosen);
+    expect(screen.getByRole('button', { name: after })).toBeTruthy();
+    expect(screen.getByRole('button', { name: `Clear ${after.split(':')[0]}` })).toBeTruthy(); // and not one "Clear" after another
+  });
+
+  it('a name that already is the whole invitation is said once', async () => {
+    await render(<DatePickerField label="From date" value="" onChange={nothing} placeholder="From date" />);
+    expect(screen.getByLabelText('From date')).toBeTruthy();
   });
 });
 
@@ -189,10 +210,10 @@ describe('an iPhone uses the wheel of one field again for the next', () => {
   const today = new Date(2026, 5, 11), nothing = () => {};
 
   it('a birth date stands there as itself after a day that could not be before today', async () => {
-    const first = await render(<DateTimeField value={null} onChange={nothing} minimumDate={today} placeholder="Pick a date" />);
+    const first = await render(<DateTimeField label="Date" value={null} onChange={nothing} minimumDate={today} placeholder="Pick a date" />);
     await press('Pick a date'); await press('Done');
     await first.unmount();
-    await render(<DatePickerField value="1955-03-20" onChange={nothing} />);
+    await render(<DatePickerField label="Date of birth" value="1955-03-20" onChange={nothing} />);
     await press('Sun, Mar 20, 1955');
     expect(new Date(mockUsed.shows).toISOString().slice(0, 10)).toBe('1955-03-20');
   });
@@ -201,7 +222,7 @@ describe('an iPhone uses the wheel of one field again for the next', () => {
     const chosen = jest.fn();
     function Day() {
       const [day, setDay] = React.useState<Date | null>(null);
-      return <DateTimeField value={day} onChange={(d) => { setDay(d); chosen(d); }} minimumDate={today} placeholder="Pick a date" />;
+      return <DateTimeField label="Date" value={day} onChange={(d) => { setDay(d); chosen(d); }} minimumDate={today} placeholder="Pick a date" />;
     }
     await render(<Day />);
     await press('Pick a date');
@@ -220,7 +241,7 @@ describe('an iPhone uses the wheel of one field again for the next', () => {
 
   it('Android opens a new dialog each time, and that one gets the earliest day', async () => {
     Platform.OS = 'android';
-    await render(<DateTimeField value={null} onChange={nothing} minimumDate={today} placeholder="Pick a date" />);
+    await render(<DateTimeField label="Date" value={null} onChange={nothing} minimumDate={today} placeholder="Pick a date" />);
     await press('Pick a date');
     expect((mockWheel as WheelProps & { minimumDate?: Date }).minimumDate).toBe(today);
   });

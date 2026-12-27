@@ -415,7 +415,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
                 Date <Text style={s.fieldOpt}>(optional)</Text>
               </Text>
               <DatePickerField
-                value={dayDate}
+                value={dayDate} label="Date"
                 onChange={setDayDate}
                 onClear={() => { setDayDate(null); setStartsAt(null); }}
                 placeholder="Select a date (optional)"
@@ -426,7 +426,7 @@ export function PlanPickerControllerProvider({ children }: { children: React.Rea
               </Text>
               <DatePickerField
                 mode="time"
-                value={startsAt}
+                value={startsAt} label="Time"
                 onChange={setStartsAt}
                 onClear={() => setStartsAt(null)}
                 placeholder="Pick a time"

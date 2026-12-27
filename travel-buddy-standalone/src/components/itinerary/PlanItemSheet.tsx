@@ -201,7 +201,7 @@ function EditForm({
 
       <Text style={ef.label}>Date</Text>
       <DatePickerField
-        value={dayDate}
+        value={dayDate} label="Date"
         onChange={setDayDate}
         onClear={() => { setDayDate(null); setStartsAt(null); }}
         placeholder="Select a date (optional)"
@@ -210,7 +210,7 @@ function EditForm({
       <Text style={ef.label}>Time <Text style={ef.opt}>(optional)</Text></Text>
       <DatePickerField
         mode="time"
-        value={startsAt}
+        value={startsAt} label="Time"
         onChange={setStartsAt}
         onClear={() => setStartsAt(null)}
         placeholder="Pick a time"

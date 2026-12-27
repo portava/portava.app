@@ -24,7 +24,7 @@ import { color, space, radius, type as t } from '../theme/tokens.ts';
 import { BringInSight } from '../hooks/useFieldInSight.ts'; import { useKeyboardAway } from '../hooks/useKeyboardAway.ts';
 
 interface Props {
-  value: Date | null;
+  value: Date | null; /** What the date or the hour is for, as the form writes it above the field. */ label: string;
   onChange: (date: Date) => void;
   /** When provided, a × button appears next to the field to reset the value to null. */
   onClear?: () => void;
@@ -59,7 +59,7 @@ function formatTime(d: Date): string {
 }
 
 export function DatePickerField({
-  value, onChange, onClear, minimumDate, placeholder = 'Pick a date', mode = 'date',
+  value, label, onChange, onClear, minimumDate, placeholder = 'Pick a date', mode = 'date',
 }: Props) {
   'use no memo'; const bringInSight = useContext(BringInSight), wheel = useRef<View>(null); const [show, setShow] = useState(false); useKeyboardAway(show); const [turnedBack, setTurnedBack] = useState(0);
   /** Where a wheel without a value starts. "Done" takes it when nobody turned the wheel: it is what the wheel shows. */
@@ -87,8 +87,8 @@ export function DatePickerField({
           onPress={() => { setOpened(new Date()); setShow((v) => !v); }}
           accessibilityRole="button"
           accessibilityLabel={value
-            ? (mode === 'time' ? `Time: ${formatTime(value)}` : `Date: ${formatDate(value)}`)
-            : placeholder}
+            ? `${label}: ${mode === 'time' ? formatTime(value) : formatDate(value)}`
+            : `${label}: ${placeholder}`}
         >
           <CalendarClock size={14} color={value ? color.signal : color.faint} />
           <Text style={[s.fieldText, !value && s.placeholder]}>
@@ -101,7 +101,7 @@ export function DatePickerField({
             hitSlop={8}
             onPress={() => { setShow(false); onClear(); }}
             accessibilityRole="button"
-            accessibilityLabel="Clear"
+            accessibilityLabel={`Clear ${label}`}
             style={s.clearBtn}
           >
             <X size={15} color={color.mute} />

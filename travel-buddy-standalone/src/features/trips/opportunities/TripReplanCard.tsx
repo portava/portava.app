@@ -110,7 +110,7 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
 
       <View style={[s.headRow, { marginTop: space.sm }]}><Shuffle size={16} color={color.deep} /><Text style={s.title}>Replan today</Text></View>
       <Text style={s.meta}>A suggestion only — nothing in your plan changes unless the crew accepts a proposal.</Text>
-      <DatePickerField value={day} disabled={busy} placeholder="Another day (today if left empty)" onChange={(v) => { setDay(v); setPlan(null); setChecks({}); setSent(null); }} />
+      <DatePickerField label="Day to replan" value={day} disabled={busy} placeholder="Another day (today if left empty)" onChange={(v) => { setDay(v); setPlan(null); setChecks({}); setSent(null); }} />
       <Pressable accessibilityRole="button" style={s.goBtn} disabled={busy} onPress={() => void replan()} testID="trip-replan"><Text style={s.goText}>{day?'Review this day':'Replan today'}</Text></Pressable>
       {busy && !plan ? <ActivityIndicator size="small" color={color.signal} /> : null}
       {plan && !plan.ok ? <Text style={s.error} testID="trip-replan-failed">{writeLine(plan)}</Text> : null}
@@ -118,7 +118,7 @@ export function TripReplanCard({ tripId }: { tripId: string }) {
         <View testID="trip-replan-diff">
           <Text style={s.detail} testID="trip-replan-summary">{replanWords(plan.value)}</Text>
           {tripZoneNote(plan.value.timezone) ? <Text style={s.meta} testID="trip-replan-zone">{tripZoneNote(plan.value.timezone)}</Text> : null}
-          {plan.value.entries.some((e) => e.planId) ? <DatePickerField value={alternateDay} disabled={busy} placeholder="Compare with another day" onChange={setAlternateDay} /> : null}
+          {plan.value.entries.some((e) => e.planId) ? <DatePickerField label="Compare with another day" value={alternateDay} disabled={busy} placeholder="Compare with another day" onChange={setAlternateDay} /> : null}
           {!!alternateDay && plan.value.entries.filter(e=>e.planId).map(e=><Pressable key={e.planId} accessibilityRole="button" disabled={busy} onPress={()=>void compareDate(e.planId!)}><Text style={s.action}>Try {e.title ?? 'this plan'} on {formatISODay(alternateDay, undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</Text></Pressable>)}
           {alternate && plan.value.entries.filter(e=>e.planId===alternate.planId && e.op==='keep').map(e=><Text key={e.planId} style={s.meta}>{entryWords(e) || 'No other time was found on that day'}.</Text>)}
           {plan.value.unread.length > 0 ? <Text style={s.error} testID="trip-replan-unread">{unreadWords(plan.value.unread).join(' ')}</Text> : null}

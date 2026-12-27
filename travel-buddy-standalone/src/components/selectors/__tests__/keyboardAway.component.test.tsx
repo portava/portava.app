@@ -65,8 +65,8 @@ test('Android draws the sheet once, right away: a second time would open its clo
 });
 
 test('the fields that open a wheel put it away too', async () => {
-  await render(<><WheelField value={null} onChange={nothing} placeholder="Pick an hour" mode="time" /><DatePickerField value="2026-12-27" onChange={nothing} /></>);
-  await fireEvent.press(screen.getByLabelText('Pick an hour'));
+  await render(<><WheelField label="Time" value={null} onChange={nothing} placeholder="Pick an hour" mode="time" /><DatePickerField label="Date" value="2026-12-27" onChange={nothing} /></>);
+  await fireEvent.press(screen.getByLabelText('Time: Pick an hour'));
   expect(away).toHaveBeenCalledTimes(1);
   await fireEvent.press(screen.getByText(/Dec 27/));
   expect(away).toHaveBeenCalledTimes(2);

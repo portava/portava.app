@@ -185,13 +185,13 @@ export default function AdminBookingsScreen() {
           returnKeyType="search"
         />
         <DatePickerField
-          value={dateFrom}
+          value={dateFrom} label="From date"
           onChange={setDateFrom}
           placeholder="From date"
           style={{ flex: 1 }}
         />
         <DatePickerField
-          value={dateTo}
+          value={dateTo} label="To date"
           onChange={setDateTo}
           placeholder="To date"
           style={{ flex: 1 }}

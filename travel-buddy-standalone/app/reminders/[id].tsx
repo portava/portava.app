@@ -281,9 +281,9 @@ function OpenedScreen({ current }: { current: () => boolean }) {
               placeholderTextColor={color.faint}
             />
             <Text style={styles.label}>Date</Text>
-            <DatePickerField value={date} onChange={setDate} minimumDate={new Date()} placeholder="Pick a date" mode="date" />
+            <DatePickerField label="Date" value={date} onChange={setDate} minimumDate={new Date()} placeholder="Pick a date" mode="date" />
             <Text style={styles.label}>Time</Text>
-            <DatePickerField value={time} onChange={setTime} placeholder="Pick a time" mode="time" />
+            <DatePickerField label="Time" value={time} onChange={setTime} placeholder="Pick a time" mode="time" />
             <View style={styles.editActions}>
               <Pressable accessibilityRole="button" style={styles.secondaryBtn} onPress={() => setEditing(false)} disabled={busy}>
                 <Text style={styles.secondaryBtnText}>Cancel</Text>

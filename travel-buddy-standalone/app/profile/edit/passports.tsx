@@ -381,7 +381,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
               <FieldLabel>Expiry Date <Text style={fm.optional}>(optional)</Text></FieldLabel>
               <DatePickerField
                 disabled={saving}
-                value={form.expiryDate}
+                value={form.expiryDate} label="Expiry date"
                 onChange={(v) => setForm((s) => ({ ...s, expiryDate: v }))}
                 placeholder="Select expiry date"
               />

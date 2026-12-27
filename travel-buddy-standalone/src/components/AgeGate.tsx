@@ -279,7 +279,7 @@ function AgeGateScreen({ onVerified }: { onVerified: () => void }) {
         <View style={st.fieldWrap}>
           <Text style={st.fieldLabel}>Date of birth</Text>
           <DatePickerField
-            value={dob}
+            value={dob} label="Date of birth"
             onChange={(v) => { setDob(v); setDobError(null); }}
             placeholder="Select your date of birth"
           />

@@ -190,7 +190,7 @@ export default function BuddyOffer() {
             <DatePickerField
               value={date}
               onChange={(v) => { setDate(v); setErrors((e) => ({ ...e, date: '' })); }}
-              placeholder="Select date"
+              label="Proposed date" placeholder="Select date"
               style={errors.date ? fi.inputError : undefined}
             />
           </View>
@@ -201,7 +201,7 @@ export default function BuddyOffer() {
               value={time ? new Date(`1970-01-01T${time.length === 5 ? time : time.slice(0, 5)}:00`) : null}
               onChange={(d) => setTime(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`)}
               onClear={() => setTime('')}
-              placeholder="Select time"
+              label="Start time" placeholder="Select time"
             />
           </View>
         </View>

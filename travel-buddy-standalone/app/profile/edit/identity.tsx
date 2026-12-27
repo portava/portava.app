@@ -408,7 +408,7 @@ export default function IdentityScreen() {
         <View style={st.field}>
           <FieldLabel>Date of Birth</FieldLabel>
           <DatePickerField
-            value={form.dateOfBirth ?? ''}
+            value={form.dateOfBirth ?? ''} label="Date of birth"
             onChange={(dateStr) => {
               setDobError(null);
               setForm((f) => ({ ...f, dateOfBirth: dateStr || null }));

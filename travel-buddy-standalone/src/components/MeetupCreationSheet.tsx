@@ -152,7 +152,7 @@ function TimeSlotRow({
         )}
       </View>
       <DatePickerField
-        value={slot.date}
+        value={slot.date} label={`Slot ${index + 1} date`}
         onChange={(d) => onChange({ ...slot, date: d })}
         minimumDate={TODAY_START}
         placeholder="Pick a date"
@@ -161,7 +161,7 @@ function TimeSlotRow({
         <View style={{ flex: 1 }}>
           <DatePickerField
             mode="time"
-            value={slot.proposedTime}
+            value={slot.proposedTime} label={`Slot ${index + 1} time`}
             onChange={(t) => onChange({ ...slot, proposedTime: t, block: null })}
             onClear={() => onChange({ ...slot, proposedTime: null })}
             placeholder="Pick a time (optional)"
@@ -738,7 +738,7 @@ export function MeetupCreationSheet({
                   <Text style={s.label}>Approximate date</Text>
                 </View>
                 <DatePickerField
-                  value={approximateDate}
+                  value={approximateDate} label="Approximate date"
                   onChange={setApproximateDate}
                   minimumDate={TODAY_START}
                   placeholder="Pick a date (optional)"
@@ -752,7 +752,7 @@ export function MeetupCreationSheet({
                 </View>
                 <DatePickerField
                   mode="time"
-                  value={exactTime}
+                  value={exactTime} label="Exact time"
                   onChange={(t) => { setExactTime(t); setTimeBlock(null); }}
                   onClear={() => setExactTime(null)}
                   placeholder="Pick a time"

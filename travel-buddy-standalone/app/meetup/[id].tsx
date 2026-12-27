@@ -631,7 +631,7 @@ export default function MeetupScreen() {
                 )}
               </View>
               <DatePickerField
-                value={editDate}
+                value={editDate} label="Date"
                 onChange={setEditDate}
                 minimumDate={TODAY_START}
                 placeholder="Pick a date"
@@ -639,7 +639,7 @@ export default function MeetupScreen() {
               <Text style={s.editLabel}>Exact time (optional)</Text>
               <DatePickerField
                 mode="time"
-                value={editExactTime}
+                value={editExactTime} label="Exact time"
                 onChange={setEditExactTime}
                 onClear={() => setEditExactTime(null)}
                 placeholder="Pick a time"

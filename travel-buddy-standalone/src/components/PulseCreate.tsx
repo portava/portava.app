@@ -1003,7 +1003,7 @@ function PostDraft({
                             with every letter typed into the text. */}
                         <DatePickerField
                           mode="time"
-                          value={scheduledTime}
+                          value={scheduledTime} label="Time"
                           placeholder="Choose the hour"
                           onChange={(hour) => setScheduledTime(nextTimeAt(hour))}
                         />

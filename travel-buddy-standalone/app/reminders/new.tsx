@@ -366,10 +366,10 @@ function OpenedScreen({ current }: { current: () => boolean }) {
 
         {/* Date + time */}
         <Text style={styles.label}>Date</Text>
-        <DatePickerField value={date} onChange={setDate} minimumDate={new Date()} placeholder="Pick a date" mode="date" />
+        <DatePickerField label="Date" value={date} onChange={setDate} minimumDate={new Date()} placeholder="Pick a date" mode="date" />
 
         <Text style={styles.label}>Time</Text>
-        <DatePickerField value={time} onChange={setTime} placeholder="Pick a time" mode="time" />
+        <DatePickerField label="Time" value={time} onChange={setTime} placeholder="Pick a time" mode="time" />
 
         <Text style={styles.disclaimer}>
           This reminder lives on this device only. Alerts hide your title and notes. Reinstalling the app removes your reminders.

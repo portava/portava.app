@@ -187,7 +187,7 @@ function SuggestSheet({
                 mode="time"
                 value={time ? new Date(`1970-01-01T${time.length === 5 ? time : time.slice(0,5)}:00`) : null}
                 onChange={(d) => setTime(`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`)}
-                placeholder="Select start time"
+                label="Start time" placeholder="Select start time"
               />
             </View>
             <View style={{ flex: 1 }}>

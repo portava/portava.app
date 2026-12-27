@@ -8,7 +8,7 @@ import { formatISODay, toISODate } from '../lib/dateTime/formatters.ts'; import 
 import { color, space, radius, type as t } from '../theme/tokens.ts';
 
 export interface DatePickerFieldProps {
-  value: string;
+  value: string; /** What the date is for, as the form writes it above the field. */ label: string;
   onChange: (dateStr: string) => void;
   placeholder?: string;
   style?: object;
@@ -33,7 +33,7 @@ function toYMD(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
-export function DatePickerField({ value, onChange, placeholder = 'Select date', style, disabled }: DatePickerFieldProps) {
+export function DatePickerField({ value, label, onChange, placeholder = 'Select date', style, disabled }: DatePickerFieldProps) {
   const [showPicker, setShowPicker] = useState(false); const shown = useKeyboardAway(showPicker);
   const [tempDate, setTempDate] = useState<Date>(toDate(value));
 
@@ -69,7 +69,7 @@ export function DatePickerField({ value, onChange, placeholder = 'Select date', 
           disabled={disabled}
           onPress={handleOpen}
           accessibilityRole="button"
-          accessibilityLabel={value ? fmtDate(value) : placeholder}
+          accessibilityLabel={!value && placeholder === label ? label : `${label}: ${value ? fmtDate(value) : placeholder}`}
         >
           <Calendar size={15} color={value ? color.ink : color.faint} />
           <Text style={[dp.fieldText, !value && dp.placeholder]} numberOfLines={1}>
@@ -77,7 +77,7 @@ export function DatePickerField({ value, onChange, placeholder = 'Select date', 
           </Text>
         </Pressable>
         {value ? (
-          <Pressable accessibilityRole="button" hitSlop={8} disabled={disabled} onPress={() => onChange('')} accessibilityLabel="Clear date">
+          <Pressable accessibilityRole="button" hitSlop={8} disabled={disabled} onPress={() => onChange('')} accessibilityLabel={`Clear ${label}`}>
             <X size={14} color={color.mute} />
           </Pressable>
         ) : null}
