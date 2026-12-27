@@ -51,7 +51,7 @@ Each had an independent review. No review found a page-content or privacy defect
 - PERF-005: a lone cold page was to issue identical reads. It issues 3 fewer, all true duplicates. Review also found that its 250 ms wait applies per flag read, so a request that asks for several flags in turn slows by up to that much for each while the database is failing or very slow. Eight cold pages together go from 160 flag reads to 24.
 - PERF-002 A: at most 8 reads in flight per page. Review measured 13 to 14. With both, the page takes 0.88 [0.84, 0.93] of the integrated time on loopback and 0.81 [0.79, 0.86] with the 10 ms delay.
 
-Changed harness assertions: `rankEventsSurfaceContract.test.ts` read each analytics row from its own insert and now reads rows from batched inserts, with the same checks on every row. Benchmark ratchets were only lowered. Both still fail when the batching, the saturation skip or the parallel checks are undone (mutants are listed in each evidence folder).
+Changed harness assertions: `rankEventsSurfaceContract.test.ts` accepted one row per insert and now accepts many, refusing the whole statement if the database's check would refuse any row of it. Benchmark ratchets were only lowered. Both still fail when the batching, the saturation skip or the parallel checks are undone (mutants are listed in each evidence folder).
 
 ## Remaining limits
 
@@ -77,7 +77,10 @@ The kit's `compare_runs.py` was not used for a verdict; the estimator is in [ana
 
 ## Checks at the integrated commit
 
-@@SUITE@@
+- Full API suite: 53,420 tests, 53,418 passed, **2 failed**. Both were caused by this program and neither is in product code:
+  - `guardReachability`: a check saw the working tree change under it, because the scorecard and a README were being edited while the suite ran. It passes on a still tree.
+  - `testTimerLoggerReady`: `wallRankAnalyticsBatch.test.ts` (PERF-004) mocked timers without waiting for the logger, which this repository requires. Fixed. This was missed when PERF-004 was accepted on related suites alone.
+  - Both files and the fixed one were rerun: 64 of 64. The full suite has not been rerun as a whole since the fix.
 - Type check, and the doc-citation, citation-target, citation-symbol, test-registration, runner-flag and census checks: exit 0.
 - Structural benchmark: 9 of 9, twice, ledgers identical to the reviewed PERF-004 ledger.
 
