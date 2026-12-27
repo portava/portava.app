@@ -12,7 +12,7 @@ import Trips from '../trips.tsx';
 
 const mockReload = jest.fn(async () => {});
 const mockInvite = { tripId: 'trip-1', tripTitle: 'Harbour weekend', destinationCity: 'Da Nang', destinationCountry: null, startDate: null, endDate: null,
-  coverUrl: null, invitedAt: '2026-12-01T00:00:00Z', invitationRevision: 'r1', visibility: null, memberCount: null, inviter: null };
+  coverUrl: null, invitedAt: '2026-12-01T00:00:00Z', invitationRevision: 'r1', visibility: null, memberCount: null, inviter: null as null | { id: string; name: string | null; handle: string | null; avatarUrl: null } };
 
 jest.mock('expo-router', () => ({ ...jest.requireActual('expo-router'), router: { push: jest.fn(), back: jest.fn() }, useFocusEffect: () => {}, useLocalSearchParams: () => ({}) }));
 jest.mock('react-native-safe-area-context', () => ({ ...jest.requireActual('react-native-safe-area-context'), useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }) }));
@@ -52,6 +52,19 @@ async function press(which: 'accept' | 'decline', { leave, refuse }: { leave: bo
 let told: jest.SpyInstance;
 beforeEach(() => { push.mockClear(); mockReload.mockClear(); told = jest.spyOn(Alert, 'alert').mockImplementation(() => {}); });
 afterEach(() => { told.mockRestore(); });
+
+it.each([
+  [{ name: null, handle: 'lab_ana' }, '@lab_ana invited you'],
+  [{ name: 'Maya', handle: 'lab_ana' }, 'Maya invited you'],
+  [{ name: null, handle: null }, 'Someone invited you'],
+])('an invitation from %j says "%s", with a picture that agrees', async (who, line) => {
+  mockInvite.inviter = { id: 'ana', avatarUrl: null, ...who };
+  try {
+    await render(<Trips />);
+    expect(screen.getByText(line)).toBeTruthy();
+    if (who.handle) expect(screen.getByText(who.name ? 'MA' : 'LA', { includeHiddenElements: true })).toBeTruthy();
+  } finally { mockInvite.inviter = null; }
+});
 
 it('an accepted invitation opens the trip for somebody who waited', async () => {
   await press('accept', { leave: false });

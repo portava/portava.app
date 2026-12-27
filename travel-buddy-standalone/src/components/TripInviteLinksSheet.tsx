@@ -8,7 +8,7 @@
  *   • Avatars of everyone who joined via that link
  *   • Revoke button for active links (with confirmation)
  */
-import React, { useEffect, useState, useCallback } from 'react'; import { showAlert } from '../lib/showAlert.ts';
+import React, { useEffect, useState, useCallback } from 'react'; import { showAlert } from '../lib/showAlert.ts'; import { knownIdentityText } from '../lib/identityLine.ts';
 import {
   View, Text, Pressable, StyleSheet, ActivityIndicator,
   Image, Modal, Alert, ScrollView,
@@ -150,7 +150,7 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
                   disabled={!j.handle}
                 >
                   <Text style={[s.joinersLabel, j.handle ? s.joinersLabelTappable : null, j.removed ? s.joinersLabelRemoved : null]}>
-                    {j.name ?? j.handle ?? 'Someone'}
+                    {knownIdentityText(j) ?? 'Someone'}
                   </Text>
                 </Pressable>
                 {j.removed && (

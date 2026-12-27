@@ -24,7 +24,7 @@ import { UserIdentityLink } from '../../../components/interaction/UserIdentityLi
 import {
   Shield, MapPin, Navigation, Eye, EyeOff, Clock, CheckCircle2,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, dot} from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, dot} from '../../../theme/tokens.ts'; import { knownIdentityText } from '../../../lib/identityLine.ts';
 import type { CrewMemberCard as CrewMemberCardType, CrewStatusLabel } from './tripCrewLocation.ts';
 import { UserOverflowMenu } from '../../../components/interaction/UserOverflowMenu.tsx';
 import { presenceAccessibleLabel, presenceIsCurrent, presenceLine, saysNoPlace } from './presence.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
@@ -100,7 +100,7 @@ export function CrewMemberCard({ member, isBlockedByViewer = false, afterJoining
 
   const positionIsCurrent = !isBlockedByViewer && presenceIsCurrent(member);
   const status = { ...getStatusConfig(effectiveStatusLabel, isBlockedByViewer ? null : member.liveShareExpiresAt, positionIsCurrent), ...(afterJoining && !isBlockedByViewer && member.statusLabel === 'location_hidden' ? { label: 'After you join' } : {}) };
-  const displayName = member.name ?? member.handle ?? 'Unknown';
+  const displayName = knownIdentityText(member) ?? 'Unknown';
   // Shown only while the member shares something and the server judged the
   // position; a hidden or blocked member has no position line to speak of.
   const showPresence = !isBlockedByViewer && effectiveStatusLabel !== 'location_hidden' && effectiveStatusLabel !== 'not_shared' && !saysNoPlace(member);
@@ -124,7 +124,7 @@ export function CrewMemberCard({ member, isBlockedByViewer = false, afterJoining
         testID={`crew-member-identity-${member.userId ?? 'unknown'}`}
       >
       <View style={s.avatarWrap}>
-        <Avatar uri={member.avatarUrl} name={member.name ?? member.handle} size={40} />
+        <Avatar uri={member.avatarUrl} name={knownIdentityText(member)} size={40} />
         {effectiveLiveShare && positionIsCurrent && <View style={s.liveDot} testID="crew-member-live-dot" />}
         {member.ghostMode && !isBlockedByViewer && <View style={s.ghostDot} />}
       </View>
@@ -171,7 +171,7 @@ export function CrewMemberCard({ member, isBlockedByViewer = false, afterJoining
       {member.userId && !isBlockedByViewer && (
         <UserOverflowMenu
           userId={member.userId}
-          displayName={member.name ?? member.handle ?? 'Crew member'}
+          displayName={knownIdentityText(member) ?? 'Crew member'}
           onBlockSuccess={(uid) => { setHidden(true); onBlockSuccess?.(uid); }}
         />
       )}

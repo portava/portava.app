@@ -7,10 +7,11 @@ import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 const mockFetchPlan = jest.fn();
+let mockMembers: { userId: string; displayName: string; isOwner: boolean }[] = [];
 // NOTE: exhaustive by design — the network boundary of the screen and of the real hook.
 jest.mock('../../src/services/routePlan', () => ({
   fetchRoutePlan: () => mockFetchPlan(),
-  fetchRoutePlanMembers: async () => ({ members: [], totalStops: 0, arrivedCount: 0 }),
+  fetchRoutePlanMembers: async () => ({ members: mockMembers, totalStops: 0, arrivedCount: 0 }),
   patchRoutePlanStop: jest.fn(),
   requestRoundTripFare: jest.fn(),
   acceptRoutePlan: async (id: string) => ({ id, status: 'active' }),
@@ -103,6 +104,19 @@ it('one failed poll: the route, Safe Return, End and the open setup stay, and it
   await poll();
   expect(screen.queryByText(STALE)).toBeNull();
   expect(screen.getByText('End')).toBeTruthy();
+});
+
+it('the circle of a member who shows no name has the first letter of the handle, not "@"', async () => {
+  mockMembers = [{ userId: 'u1', displayName: '@lab_ana', isOwner: true }];
+  mockFetchPlan.mockResolvedValue({ ...route, plan: { ...route.plan, tripId: 'trip-1' } });
+  try {
+    await render(<RouteScreen />);
+    await act(async () => {});
+    await fireEvent.press(screen.getByText('1 trip member'));
+    expect(screen.getByText('@lab_ana')).toBeTruthy();
+    expect(screen.getByText('L')).toBeTruthy();
+    expect(screen.queryByText('@')).toBeNull();
+  } finally { mockMembers = []; }
 });
 
 it('a route that is gone, or no longer theirs to see, is taken away', async () => {

@@ -73,6 +73,14 @@ describe('ArrivalBoard', () => {
     expect(mockFetch).toHaveBeenCalledWith(TRIP_ID);
   });
 
+  it('calls a crew member who shows no name by their handle', async () => {
+    mockFetch.mockResolvedValue(BOARD_WITH_ARRIVALS);
+    const crew = [{ userId: 'u-1', name: null, handle: 'lab_ana', avatarUrl: null }] as unknown as React.ComponentProps<typeof ArrivalBoard>['members'];
+    const { findByText, getByText } = await render(<ArrivalBoard tripId={TRIP_ID} members={crew} />);
+    expect(await findByText('@lab_ana')).toBeTruthy();
+    expect(getByText('Bob')).toBeTruthy();
+  });
+
   it('shows the service note when rows have no arrival data', async () => {
     mockFetch.mockResolvedValue(BOARD_NO_ARRIVAL_DATA);
 

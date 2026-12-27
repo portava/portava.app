@@ -220,7 +220,7 @@ function AnchorSharePicker({
               value={on}
               disabled={busy !== null || allowed === 'unavailable'}
               onValueChange={() => { void toggle(m.id); }}
-              accessibilityLabel={on ? `Stop showing this place to ${m.name || m.handle || 'Traveler'}` : `Show this place to ${m.name || m.handle || 'Traveler'}`}
+              accessibilityLabel={on ? `Stop showing this place to ${primaryIdentityText(m)}` : `Show this place to ${primaryIdentityText(m)}`}
               testID={`anchor-share-toggle-${m.id}`}
             />
           </View>

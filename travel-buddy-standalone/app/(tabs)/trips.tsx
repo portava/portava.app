@@ -40,7 +40,7 @@ import { AvatarImage } from '../../src/components/ui/DisplayMediaImage';
 import { useBlockedIds } from '../../src/context/BlockedIdsContext';
 import { TripCard } from '../../src/components/cards/TripCard';
 import { TripCardSkeleton } from '../../src/components/loading/TripCardSkeleton';
-import { EmptyState } from '../../src/components/ui/EmptyState'; import { errorCopy } from '../../src/lib/errorCopy.ts';
+import { EmptyState } from '../../src/components/ui/EmptyState'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { knownIdentityText } from '../../src/lib/identityLine.ts';
 import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
 
 function MeetupsShortcut({ count }: { count: number }) {
@@ -145,12 +145,12 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
         >
           <AvatarImage
             uri={invite.inviter?.avatarUrl}
-            user={{ displayName: invite.inviter?.name }}
+            user={{ displayName: invite.inviter?.name, handle: invite.inviter?.handle }}
             size={20}
             style={styles.inviterAvatar}
           />
           <Text style={styles.inviterLabel} numberOfLines={1}>
-            <Text style={styles.inviterName}>{invite.inviter?.name ?? 'Someone'}</Text>
+            <Text style={styles.inviterName}>{knownIdentityText(invite.inviter) ?? 'Someone'}</Text>
             {' invited you'}
           </Text>
         </Pressable>

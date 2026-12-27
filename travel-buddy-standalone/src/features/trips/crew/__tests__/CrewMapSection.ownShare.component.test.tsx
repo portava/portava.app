@@ -96,6 +96,16 @@ it('starts sharing, retains the stop control on refusal and removes it after con
   expect(screen.queryByText('Stop sharing')).toBeNull();
 });
 
+it('the people who see a share are called by their handle when they show no name', async () => {
+  active = true;
+  const [ana] = mockCrew, name = ana!.name;
+  ana!.name = null as unknown as string;
+  try {
+    await render(<CrewMapSection tripId="trip" />);
+    expect(await screen.findByText('Audience · @a')).toBeTruthy();
+  } finally { ana!.name = name; }
+});
+
 it('loads a running share and keeps saved preferences when a change fails', async () => {
   active = true;
   await render(<CrewMapSection tripId="trip" />);

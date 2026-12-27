@@ -12,7 +12,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
 import { Avatar } from '../../../components/ui/Avatar.tsx';
 import { Clock, CalendarClock } from 'lucide-react-native';
-import { color, space, radius, type as t, dot} from '../../../theme/tokens.ts';
+import { color, space, radius, type as t, dot} from '../../../theme/tokens.ts'; import { knownIdentityText } from '../../../lib/identityLine.ts';
 import { showClock } from '../../../lib/meetupTime.ts';
 import { fetchArrivalBoard } from '../../../services/tripIntel.ts';
 import { UserIdentityLink } from '../../../components/interaction/UserIdentityLink.tsx';
@@ -91,7 +91,7 @@ function StatusDot() {
 
 function MemberAvatar({ member }: { member: CrewMemberCard }) {
   return (
-    <Avatar uri={member.avatarUrl} name={member.name ?? member.handle} size={28} />
+    <Avatar uri={member.avatarUrl} name={knownIdentityText(member)} size={28} />
   );
 }
 
@@ -101,7 +101,7 @@ function ArrivalRow({ row, member }: { row: ArrivalRow; member?: CrewMemberCard 
   'use no memo'; if (!row.arrival) return null;
 
   const timeLabel = humaniseArrival(row.arrival.time);
-  const memberLabel = member?.name ?? member?.handle ?? row.arrival.label ?? 'Member';
+  const memberLabel = knownIdentityText(member) ?? row.arrival.label ?? 'Member';
 
   return (
     <View style={s.row}>

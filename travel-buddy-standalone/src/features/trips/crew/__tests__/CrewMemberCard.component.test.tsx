@@ -57,6 +57,15 @@ it('somebody who is only invited reads why they see nothing, not that this perso
   expect(screen.getByText('City only')).toBeTruthy(); // an older server still answers with areas
 });
 
+it('a member who shows no name is "@handle", seen and spoken; one the server names in no way is not', async () => {
+  const nameless = card({ name: null, handle: 'lab_ana', statusLabel: 'not_shared', liveShareActive: false, areaLabel: null });
+  const view = await render(<CrewMemberCard member={nameless} />);
+  expect(screen.getByText('@lab_ana')).toBeTruthy();
+  expect(screen.getByLabelText('@lab_ana, Not sharing')).toBeTruthy();
+  await view.rerender(<CrewMemberCard member={{ ...nameless, handle: null }} />);
+  expect(screen.getByText('Unknown')).toBeTruthy();
+});
+
 describe('CrewMemberCard says what the server said about the position', () => {
   it('a live share over a LIVE position: "Live sharing", the live dot, and the presence line with its age', async () => {
     await render(<CrewMemberCard member={card({ freshnessClass: 'LIVE', observedAt: ago(2 * 60_000) })} />);

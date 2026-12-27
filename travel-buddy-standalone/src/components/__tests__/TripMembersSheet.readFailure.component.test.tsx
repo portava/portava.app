@@ -151,6 +151,16 @@ describe('TripMembersSheet — failed reads', () => {
     expect(screen.getByText('No friends left to invite.')).toBeTruthy();
   });
 
+  it('the invite row of a friend who shows no name is spoken as it is written', async () => {
+    mockGetTripMembers.mockResolvedValue({ ok: true, data: { members: [CARL], invited: [] } });
+    mockGetInvitable.mockResolvedValue({ ok: true, data: { groupMembers: [], otherFollowers: [{ ...DORA, name: null, handle: 'lab_ana' }] } });
+    await open();
+    await act(async () => { fireEvent.press(screen.getByText('Invite a friend')); });
+    await act(async () => {});
+    expect(screen.getByText('@lab_ana')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Invite @lab_ana' })).toBeTruthy();
+  });
+
   it('after a failed candidates read, Try again re-reads and lists the friend', async () => {
     mockGetTripMembers.mockResolvedValue({ ok: true, data: { members: [CARL], invited: [] } });
     mockGetInvitable.mockResolvedValueOnce(FAILED).mockResolvedValueOnce({ ok: true, data: { groupMembers: [], otherFollowers: [DORA] } });

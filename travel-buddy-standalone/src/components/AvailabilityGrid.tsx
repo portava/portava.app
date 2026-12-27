@@ -18,7 +18,7 @@ import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { localTodayKey } from '../utils/localDate.ts';
 import { CalendarPlus, X } from 'lucide-react-native';
 import { type MemberAvailability, type Weekday } from '../services/availability.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts'; import { spokenValue } from '../lib/spokenValue.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { spokenValue } from '../lib/spokenValue.ts'; import { primaryIdentityText } from '../lib/displayIdentity.ts'; import { knownIdentityText } from '../lib/identityLine.ts';
 
 // ── Layout constants ──────────────────────────────────────────────────────────
 
@@ -134,11 +134,11 @@ function DaySummaryModal({ date, members, mode, onClose, onPlanMeetup }: Summary
                 key={m.userId}
                 style={ds.memberRow}
                 accessibilityRole={m.handle ? 'button' : undefined}
-                accessibilityLabel={m.handle ? `View profile, ${m.name || m.handle}` : undefined} accessibilityValue={spokenValue(m.handle && m.quickStatus?.status === 'free_now' && 'Free now')}
+                accessibilityLabel={m.handle ? `View profile, ${primaryIdentityText(m)}` : undefined} accessibilityValue={spokenValue(m.handle && m.quickStatus?.status === 'free_now' && 'Free now')}
                 onPress={m.handle ? () => closeThenNavigate(onClose, `/u/${m.handle}`) : undefined}
               >
                 <MemberAvatar m={m} size={28} />
-                <Text style={ds.memberName}>{m.name ?? m.handle ?? 'Traveler'}</Text>
+                <Text style={ds.memberName}>{primaryIdentityText(m)}</Text>
                 {m.quickStatus?.status === 'free_now' && (
                   <View style={ds.nowChip}><Text style={ds.nowChipText}>Now</Text></View>
                 )}
@@ -153,7 +153,7 @@ function DaySummaryModal({ date, members, mode, onClose, onPlanMeetup }: Summary
               {notFreeMembers.map((m) => (
                 <View key={m.userId} style={[ds.memberRow, { opacity: 0.4 }]}>
                   <MemberAvatar m={m} size={28} />
-                  <Text style={ds.memberName}>{m.name ?? m.handle ?? 'Traveler'}</Text>
+                  <Text style={ds.memberName}>{primaryIdentityText(m)}</Text>
                 </View>
               ))}
             </>
@@ -245,7 +245,7 @@ export function AvailabilityGrid({
                   style={[g.nameTxt, isMe && g.nameTxtMe]}
                   numberOfLines={1}
                 >
-                  {isMe ? 'You ✏️' : (m.name ?? m.handle ?? '…')}
+                  {isMe ? 'You ✏️' : (knownIdentityText(m) ?? '…')}
                 </Text>
               </Pressable>
             );

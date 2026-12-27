@@ -29,6 +29,15 @@ it('shows the viewer\'s own and shared places, and nothing for an unscoped point
   expect(screen.queryByTestId('shared-place-h3')).toBeNull();
 });
 
+it('the switch speaks of a member without a shown name as the row does', async () => {
+  const people = jest.fn().mockResolvedValue({ ok: true, data: { members: [{ id: 'ana', handle: 'lab_ana', name: null, avatarUrl: null }] } });
+  const loadShares = jest.fn().mockResolvedValue({ state: 'ok', data: { sharingEnabled: true, memberIds: [] } });
+  await render(<PrivatePlacesCard tripId="t1" currentUserId="me" load={proj(layer([anchor('h1', 'own')]))} loadMembers={people} loadShares={loadShares} />);
+  await fireEvent.press(await screen.findByTestId('private-place-h1'));
+  expect(await screen.findByText('@lab_ana')).toBeTruthy();
+  expect(screen.getByLabelText('Show this place to @lab_ana')).toBeTruthy();
+});
+
 it('a grant shows as made only from the server\'s read-back; a refusal is said and changes nothing', async () => {
   const loadShares = jest.fn().mockResolvedValue({ state: 'ok', data: { sharingEnabled: true, memberIds: [] } });
   const grant = jest.fn()
