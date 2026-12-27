@@ -1,4 +1,4 @@
-import { SHARED_AUTHOR_SELECT } from '../sharedPostSource.js'; import { wrapperOf } from '../../lib/supabase.js';
+import { SHARED_AUTHOR_SELECT } from '../sharedPostSource.js'; import { ACCOUNT_STATE_GATE_SELECT } from '../../lib/accountStateGate.js'; import { wrapperOf } from '../../lib/supabase.js';
 /**
  * Read coalescing for a batch of §5 share resolutions — census-telegraph T448 /
  * T359 / T445 (lane w-tg-cardtruth, 2026-10-14): "batch the re-resolution, no
@@ -31,7 +31,7 @@ import { SHARED_AUTHOR_SELECT } from '../sharedPostSource.js'; import { wrapperO
  * EVERY caller in it with that error (so each loader takes its own
  * fail-closed `unknown` branch); `.maybeSingle()` over more than one matching
  * row answers an error, as PostgREST does; a column the batch had to add to
- * match rows back is stripped from what the caller receives. Simple column lists and the exact shared-author restriction projection are coalesced. Other embedded resources and `*` are replayed.
+ * match rows back is stripped from what the caller receives. Simple column lists and the three exact reads of an account with its restrictions (`accountColumns`) are coalesced, the one for a list of owners included. Other embedded resources and `*` are replayed.
  */
 
 type Call = readonly [method: string, args: readonly unknown[]];
@@ -56,15 +56,13 @@ const ID_CHUNK = 100;
 const PAIR_PRODUCT_MAX = 900;
 
 function columnsOf(cols: string): string[] {
-  if (cols === SHARED_AUTHOR_SELECT) return ['id','handle','is_private','account_status','user_account_states'];
-  return cols.split(",").map((c) => c.trim()).filter((c) => c.length > 0);
+  return accountColumns(cols) ?? cols.split(",").map((c) => c.trim()).filter((c) => c.length > 0);
 }
 
 function withColumns(cols: string, extra: string[]): string {
-  if (cols === SHARED_AUTHOR_SELECT) return cols;
   const have = columnsOf(cols);
   const add = extra.filter((c) => !have.includes(c));
-  return [...have, ...add].join(", ");
+  return accountColumns(cols) ? [...add, cols].join(", ") : [...have, ...add].join(", ");
 }
 
 function projectRow(row: unknown, cols: string[]): unknown {
@@ -84,9 +82,11 @@ export function coalescableShape(
   calls: readonly Call[],
 ):
   | { kind: "id"; cols: string; id: unknown }
-  | { kind: "checked_ids"; cols: string; ids: string[] }
+  | { kind: "checked_ids" | "account_ids"; cols: string; ids: string[] }
   | { kind: "pair"; cols: string; a: string; x: unknown; b: string; y: unknown; terminal: "maybeSingle" | "limit1" }
   | null {
+  // Whether the accounts of some owners close what they published (lib/contentOwnerAccounts.ts): each card asks for its own.
+  if (calls.length === 2) return accountIds(calls[0], calls[1]);
   if (calls.length < 3) return null;
   const [first, ...rest] = calls;
   // Canonical moderation readers require an exact count to detect truncation.
@@ -103,7 +103,7 @@ export function coalescableShape(
   }
   if (first[0] !== "select" || first[1].length !== 1 || typeof first[1][0] !== "string") return null;
   const cols = first[1][0] as string;
-  if (!SIMPLE_COLUMNS.test(cols) && cols !== SHARED_AUTHOR_SELECT) return null;
+  if (!SIMPLE_COLUMNS.test(cols) && !accountColumns(cols)) return null;
   const last = rest[rest.length - 1];
   const terminal =
     last[0] === "maybeSingle" && last[1].length === 0 ? "maybeSingle"
@@ -171,6 +171,7 @@ export function coalescingClient<C extends object>(real: C, stats: CoalescingSta
       } catch (err) {
         answer = { data: null, error: err ?? { message: "coalesced read threw" } };
       }
+      if (!answer.error && !Array.isArray(answer.data)) answer = { data: null, error: { message: "coalesced read answered something other than a row list" } }; // as in flushPairGroup: it is not "no such row", which for an account is "nothing against it"
       const rows = Array.isArray(answer.data) ? (answer.data as Array<Record<string, unknown>>) : [];
       for (const id of part) {
         const waiters = g.byId.get(id) ?? [];
@@ -301,6 +302,19 @@ export function coalescingClient<C extends object>(real: C, stats: CoalescingSta
     }
   }
 
+  /** One row by its id, out of the read that this turn's askers share. */
+  function rowById(table: string, cols: string, id: string): Promise<Answer> {
+    return new Promise<Answer>((resolve) => {
+      const gk = `${table}\u0000${cols}`;
+      let g = idGroups.get(gk);
+      if (!g) { g = { table, cols, byId: new Map() }; idGroups.set(gk, g); }
+      const list = g.byId.get(id) ?? [];
+      list.push({ resolve });
+      g.byId.set(id, list);
+      schedule();
+    });
+  }
+
   function recordingBuilder(table: string): any {
     const calls: Call[] = [];
     let settled: Promise<Answer> | null = null;
@@ -330,16 +344,11 @@ export function coalescingClient<C extends object>(real: C, stats: CoalescingSta
         });
         return settled;
       }
-      if (shape?.kind === "id") {
-        settled = new Promise<Answer>((resolve) => {
-          const gk = `${table}\u0000${shape.cols}`;
-          let g = idGroups.get(gk);
-          if (!g) { g = { table, cols: shape.cols, byId: new Map() }; idGroups.set(gk, g); }
-          const id = key(shape.id);
-          const list = g.byId.get(id) ?? [];
-          list.push({ resolve });
-          g.byId.set(id, list);
-          schedule();
+      if (shape?.kind === "id") return settled = rowById(table, shape.cols, key(shape.id));
+      if (shape?.kind === "account_ids") {
+        settled = Promise.all(shape.ids.map((id) => rowById(table, shape.cols, id))).then((rows) => {
+          const failed = rows.find((r) => r.error);
+          return failed ?? { data: rows.flatMap((r) => r.data ?? []), error: null, count: null };
         });
         return settled;
       }
@@ -392,4 +401,19 @@ export function coalescingClient<C extends object>(real: C, stats: CoalescingSta
       return typeof v === "function" ? v.bind(t) : v;
     },
   }) as C, real); // the rules behind it still know the real database: there, "no profile" is no answer
+}
+
+/** What a row holds of the three reads that embed the restrictions of an account: the author of a post, the account gate, and the owners of a page. */
+function accountColumns(cols: string): string[] | null {
+  if (cols === SHARED_AUTHOR_SELECT) return ['id','handle','is_private','account_status','user_account_states'];
+  if (cols === ACCOUNT_STATE_GATE_SELECT) return ['account_status','user_account_states'];
+  return cols === `id, ${ACCOUNT_STATE_GATE_SELECT}` ? ['id','account_status','user_account_states'] : null;
+}
+
+/** `.select(<one of those>).in("id", ids)`, or null. */
+function accountIds([select, picked]: Call, [filter, by]: Call): { kind: "account_ids"; cols: string; ids: string[] } | null {
+  const cols = picked[0], ids = by[1];
+  if (select !== "select" || picked.length !== 1 || typeof cols !== "string" || !accountColumns(cols)) return null;
+  if (filter !== "in" || by.length !== 2 || by[0] !== "id" || !Array.isArray(ids) || !ids.length || !ids.every((id) => typeof id === "string")) return null;
+  return { kind: "account_ids", cols, ids: [...new Set(ids as string[])] };
 }

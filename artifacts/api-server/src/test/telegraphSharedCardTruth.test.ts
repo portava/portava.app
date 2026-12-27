@@ -48,7 +48,7 @@ import {
   type SharedCardKind,
   type SharedCardTruth,
 } from "../services/telegraph/sharedCardTruth.js";
-import { coalescableShape, coalescingClient, type CoalescingStats } from "../services/telegraph/coalescedReads.js"; import { resolveShareProjections } from "../services/telegraph/shareables.js"; import { _markPostgrestBackedForTest, isPostgrestBackedClient } from "../lib/supabase.js"; import { auditedLayoverClient, withLayoverSystemAudit } from "../lib/layoverServiceAudit.js";
+import { coalescableShape, coalescingClient, type CoalescingStats } from "../services/telegraph/coalescedReads.js"; import { resolveShareProjections } from "../services/telegraph/shareables.js"; import { _markPostgrestBackedForTest, isPostgrestBackedClient } from "../lib/supabase.js"; import { auditedLayoverClient, withLayoverSystemAudit } from "../lib/layoverServiceAudit.js"; import { ACCOUNT_STATE_GATE_SELECT } from "../lib/accountStateGate.js";
 
 const VIEWER = "aaaaaaaa-0000-4000-8000-000000000001";
 const SENDER = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -143,7 +143,7 @@ function makeClient(opts: FakeOpts = {}) {
       neq(c: string, v: unknown) { preds.push((r) => String(r[c]) !== String(v)); return b; },
       in(c: string, vs: unknown[]) { const set = new Set(vs.map(String)); preds.push((r) => set.has(String(r[c]))); return b; },
       is(c: string, v: unknown) { preds.push((r) => (v === null ? r[c] == null : r[c] === v)); return b; },
-      order() { return b; },
+      order() { return b; }, or(any: string) { const ways = any.match(/and\([^)]*\)|[^,]+/g)!.map((way) => way.replace(/^and\(|\)$/g, "").split(",").map((t) => t.split(".eq."))); preds.push((r) => ways.some((all) => all.every(([c, v]) => String(r[c!]) === v))); return b; }, // `a.eq.x,and(b.eq.y,c.eq.z)`
       limit(n: number) { lim = n; return b; },
       maybeSingle() { single = true; return b; },
       then(res: (v: any) => unknown, rej?: (e: unknown) => unknown) { return Promise.resolve(run()).then(res, rej); },
@@ -790,5 +790,72 @@ describe("the page's client is as much the real database as the client it wraps"
     for (const c of [client, coalescingClient(client)]) assert.deepEqual(await seen(c), [true, null, "The alley"]);
     db.profiles = db.profiles.filter((p) => p.id !== SENDER);
     for (const c of [client, coalescingClient(client)]) assert.deepEqual(await seen(c), [false, "unknown", null]);
+  });
+});
+
+describe("a page of cards asks for the accounts of their owners together", () => {
+  const nth = (kind: string, i: number) => `${kind}${String(i).padStart(6, "0")}-0000-4000-8000-000000000000`;
+  const person = (i: number) => nth("e0", i), open = { is_revoked: false, visibility: "public", updated_at: null };
+  /** Per kind: the tables of `n` cards of `n` people. */
+  const FAMILIES: Record<string, (i: number) => Record<string, object>> = {
+    MEDIA: (i) => ({ media_assets: photo({ id: nth("c0", i), owner_user_id: person(i) }) }),
+    TRIP: (i) => ({ trips: { ...open, id: nth("c0", i), owner_id: person(i), title: "Hue", destination_city: "Hue", status: "active" } }),
+    HIDDEN_GEM: (i) => ({ hidden_gems: { ...open, id: nth("c0", i), submitted_by: person(i), name: "Tea", city: "Hue", neighborhood: null, category: "tea", status: "active", sensitivity_level: "public", merged_into: null } }),
+    STAMP: (i) => ({ user_stamps: { ...open, id: nth("c0", i), user_id: person(i), stamp_definition_id: "d", title_override: "First steps", display_on_passport: true, stamp_definitions: { slug: "first_steps" } } }),
+    PROFILE: (i) => ({ profiles: { id: nth("c0", i), handle: `p${i}`, account_status: "active", user_account_states: [] } }),
+    HIGHLIGHT: (i) => ({ highlights: { ...open, id: nth("c0", i), owner_id: person(i), caption: "Roof", expires_at: null, deleted_at: null, archived_at: null } }),
+    BUDDY_SERVICE: (i) => ({ buddy_services: { id: nth("c0", i), buddy_id: nth("c1", i), title: "Crawl", category: "food", is_active: true, approved: true }, rent_buddy_profiles: { id: nth("c1", i), user_id: person(i), status: "active", admin_status: "active", risk_hold: false } }),
+  };
+  /** Resolves `n` cards of one kind as a page does, and gives the answers and the reads of `profiles`. */
+  const page = async (type: string, n: number, more: { failTables?: string[]; edit?: (db: Record<string, any[]>) => void } = {}) => {
+    const { client, db, reads } = makeClient({ failTables: more.failTables });
+    _markPostgrestBackedForTest(client);
+    for (let i = 0; i < n; i++) {
+      db.profiles.push({ id: person(i), handle: `h${i}`, account_status: "active", user_account_states: [] });
+      for (const [table, r] of Object.entries(FAMILIES[type]!(i))) (db[table] ??= []).push(r);
+    }
+    more.edit?.(db);
+    const one = coalescingClient(client);
+    const cards = await Promise.all(Array.from({ length: n }, (_, i) => resolveShareProjections(one, VIEWER, THREAD, [{ objectType: type as any, objectId: nth("c0", i) }])));
+    return { cards: cards.map(([r]) => r!.available ? "shown" : r!.reason), accounts: reads.profiles ?? 0 };
+  };
+
+  for (const type of Object.keys(FAMILIES)) it(`${type}: fifty cards of fifty people read the accounts as often as one card does`, async () => {
+    const one = await page(type, 1), fifty = await page(type, 50);
+    assert.deepEqual([one.cards, new Set(fifty.cards)], [["shown"], new Set(["shown"])]);
+    assert.ok(one.accounts > 0);
+    assert.equal(fifty.accounts, one.accounts);
+  });
+
+  it("a closed account closes its own card alone, a missing one is 'unknown', and an unread one closes them all", async () => {
+    const edit = (db: Record<string, any[]>) => {
+      db.profiles.find((p) => p.id === person(1)).user_account_states = [{ state: "banned", expires_at: null }];
+      db.profiles.find((p) => p.id === person(2)).account_status = "deactivated";
+      db.profiles = db.profiles.filter((p) => p.id !== person(3));
+      delete db.profiles.find((p) => p.id === person(4)).user_account_states;
+    };
+    assert.deepEqual((await page("MEDIA", 6, { edit })).cards, ["shown", "not_found", "not_found", "unknown", "unknown", "shown"]);
+    assert.deepEqual((await page("MEDIA", 3, { failTables: ["profiles"] })).cards, ["unknown", "unknown", "unknown"]);
+  });
+
+  it("only a read of accounts by a list of ids is folded, each asker gets its own people, and an answer that is no list is an error", async () => {
+    const OWNERS = `id, ${ACCOUNT_STATE_GATE_SELECT}`;
+    assert.deepEqual(coalescableShape([["select", [OWNERS]], ["in", ["id", ["x", "y", "x"]]]]), { kind: "account_ids", cols: OWNERS, ids: ["x", "y"] });
+    for (const calls of [
+      [["select", [OWNERS]], ["in", ["id", []]]], [["select", [OWNERS]], ["in", ["handle", ["x"]]]], [["select", [OWNERS]], ["in", ["id", ["x"]]], ["limit", [1]]],
+      [["select", ["id, name"]], ["in", ["id", ["x"]]]], [["select", [OWNERS, { count: "exact" }]], ["in", ["id", ["x"]]]],
+    ] as any[]) assert.equal(coalescableShape(calls), null, JSON.stringify(calls));
+
+    const { client, db, reads } = makeClient();
+    for (const p of db.profiles) p.user_account_states = [];
+    const c = coalescingClient(client), of = (ids: string[]) => c.from("profiles").select(OWNERS).in("id", ids);
+    const [both, one, none] = await Promise.all([of([SENDER, BLOCKER]), of([BLOCKER, "nobody"]), of(["nobody"])]);
+    assert.deepEqual([both, one, none].map((r) => r.data.map((p: any) => p.id)), [[SENDER, BLOCKER], [BLOCKER], []]);
+    assert.deepEqual(one.data[0], { id: BLOCKER, account_status: "active", user_account_states: [] });
+    assert.equal(reads.profiles, 1);
+
+    const broken = coalescingClient({ from: () => ({ select: () => ({ in: async () => ({ data: null, error: null }) }) }) } as any) as any;
+    const [list, single] = await Promise.all([broken.from("profiles").select(OWNERS).in("id", [SENDER]), broken.from("profiles").select(ACCOUNT_STATE_GATE_SELECT).eq("id", SENDER).maybeSingle()]);
+    assert.ok(list.error && single.error);
   });
 });
