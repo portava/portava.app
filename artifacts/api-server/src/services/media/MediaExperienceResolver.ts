@@ -15,7 +15,7 @@
 
 import { openTrips } from "../../domain/trips/policies/tripView.js"; import { tripsWithoutDates } from "../../lib/privacy/absenceDisclosure.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { checkEventEligibility } from "../../routes/events.js";
+import { checkEventEligibility } from "../../routes/events.js"; import { readEventViewAccess } from "../../lib/eventViewAccess.js";
 import {
   type MediaCandidateRow,
   type MediaProjection,
@@ -215,7 +215,7 @@ async function resolveEvent(
       mayView = false;
     }
   }
-  if (!mayView) return null;
+  if (!mayView || (await readEventViewAccess(sc, ev, viewer.viewerId)) !== "allowed") return null; // and as the event's own page: not a draft, a cancelled or an archived one, nor an event of a circle or trip the viewer has left
 
   // Age / trust / verified / block / ban gate (shared with the event routes).
   const elig = await checkEventEligibility(sc, ev, viewer.viewerId).catch(() => ({ ok: false }) as any);
