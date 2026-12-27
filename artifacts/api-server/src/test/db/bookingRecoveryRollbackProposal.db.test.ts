@@ -26,6 +26,10 @@ it("the rollback of 4434 requires the exact installed co-host review body, and b
   assert.equal(guardOf(migration(4434)), md5(bodyOf(rollback(4434), "roam_core_claim")));
   assert.equal(md5(body), expected);
   assert.notEqual(md5(body + " "), expected);
+  // The handover: each file asks for the body the other one leaves.
+  for (const [asks, leaves] of [[migration(4434), rollback(4434)], [rollback(4434), migration(4434)]] as const)
+    assert.ok(asks.includes(`md5(prosrc)='${md5(bodyOf(leaves, "roam_core_enqueue"))}'`));
+  assert.equal(bodyOf(rollback(4434), "roam_core_enqueue"), bodyOf(migration(4244), "roam_core_enqueue"));
 });
 
 const LEASED = /A worker still holds an unsent request/, UNRECORDED = /A sent request is not recorded on its job yet/;
@@ -66,8 +70,9 @@ describe("4433 and 4434: booking recovery installed, rolled back and installed a
       'roam_refuse_late_submission','roam_end_removed_permission','rab_expire_standalone_hold','rab_retire_cancelled_holds','rab_retire_coordinator_holds')),
     'reason', EXISTS(SELECT FROM information_schema.columns WHERE table_schema='public' AND table_name='roam_core_jobs' AND column_name='unsent_reason'),
     'column', EXISTS(SELECT FROM information_schema.columns WHERE table_schema='public' AND table_name='roam_core_jobs' AND column_name='enqueued_at'))`);
-  const claim = () => w.root.one<Json>(`SELECT jsonb_build_object('text',prosrc,'grants',proacl::text,'definer',prosecdef,'settings',proconfig::text)
-    FROM pg_proc WHERE oid='public.roam_core_claim(uuid,uuid)'::regprocedure`);
+  /** The functions 4434 replaces, with their grants. */
+  const claim = () => w.root.one<Json>(`SELECT jsonb_object_agg(proname,jsonb_build_object('text',prosrc,'grants',proacl::text,'definer',prosecdef,'settings',proconfig::text))
+    FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN ('roam_core_claim','roam_core_enqueue')`);
   /** A Buddy reservation the coordinator holds, whose attestation lapsed this many seconds ago. */
   async function heldAndLapsed(seconds: number) {
     const a = await b.appointment(), op = randomUUID();

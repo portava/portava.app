@@ -28,6 +28,10 @@ BEGIN
      IS DISTINCT FROM 'b19820a69f4f5d52dec41e9ae263b2fc' THEN
     RAISE EXCEPTION 'roam_review_changed_hosts is not the 4434 body';
   END IF;
+  -- Nor the handover, which goes back to its earlier text below.
+  IF NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.roam_core_enqueue(uuid,uuid,jsonb)') AND md5(prosrc)='dfceb6764838dc79edc0b9d3372f4823') THEN
+    RAISE EXCEPTION 'roam_core_enqueue is not the 4434 body';
+  END IF;
   IF EXISTS (SELECT FROM public.roam_core_jobs WHERE state='queued' AND lease IS NOT NULL AND due>clock_timestamp()) THEN
     RAISE EXCEPTION 'A worker still holds an unsent request. Stop the Roam workers and wait 30 seconds';
   END IF;
@@ -72,6 +76,18 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.roam_core_claim(uuid,uuid) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.roam_core_claim(uuid,uuid) TO service_role;
+-- The handover as 4244_roam_core_jobs.sql defines it. Its grants stay.
+CREATE OR REPLACE FUNCTION public.roam_core_enqueue(actor uuid,link_key uuid,terms jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
+DECLARE grant_result jsonb; j public.roam_core_jobs;
+BEGIN
+ grant_result:=public.roam_coordinate(actor,link_key,'delegate',terms);
+ IF grant_result?'error' THEN RETURN grant_result; END IF;
+ INSERT INTO public.roam_core_jobs(link,principal,review) SELECT link,principal,review FROM public.roam_delegations WHERE link=link_key
+ ON CONFLICT(link,principal,review) DO NOTHING;
+ SELECT * INTO STRICT j FROM public.roam_core_jobs WHERE link=link_key AND review=grant_result->>'review';
+ RETURN jsonb_build_object('operation',j.operation,'state',j.state);
+END $$;
 DROP FUNCTION public.roam_end_unsubmitted(uuid,text);
 ALTER TABLE public.roam_core_jobs DROP COLUMN enqueued_at, DROP COLUMN unsent_reason;
 DELETE FROM public.schema_migration_ledger WHERE filename='4434_roam_unsent_expiry.sql';

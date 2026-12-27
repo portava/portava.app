@@ -4,6 +4,7 @@
 -- What changes, for reviews whose request was not sent:
 --   * A queued job runs out 15 minutes after it was first queued. Retries and leases do not move that time. The job is
 --     closed (needs_review) and the booker's handover ends. The members' approvals stay: the booker hands over again.
+--     That gives a new handover, also when no worker has closed the old one yet.
 --   * A coordinator who is replaced, or whose permission is removed or shortened, ends the handover and every member's
 --     approval, also when the permission comes back unchanged. Renewing the same person ends neither.
 --   * A co-host who is added or removed ends the approvals and the handover. A party that is admitted already keeps its
@@ -28,6 +29,9 @@ BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.roam_core_claim(uuid,uuid)'))
      IS DISTINCT FROM 'a304c43d17c569466d98c381fda75f42' THEN
     RAISE EXCEPTION 'roam_core_claim is not the 4283 body';
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.roam_core_enqueue(uuid,uuid,jsonb)') AND md5(prosrc)='4005e19e36caad7870f41eeca5a463d4') THEN
+    RAISE EXCEPTION 'roam_core_enqueue is not the 4244 body';
   END IF;
   IF to_regprocedure('public.roam_apply_block_endings(public.roam_trip_links)') IS NULL THEN
     RAISE EXCEPTION 'Install 4391 before the expiry of unsent requests';
@@ -105,6 +109,31 @@ BEGIN
  UPDATE public.roam_core_jobs SET lease=claim,due=clock_timestamp()+interval '30 seconds' WHERE operation=j.operation;
  RETURN jsonb_build_object('operation',j.operation,'review',j.review,'link',j.link);
 END $claim$;
+
+-- 4244 with one step before it. The same party, coordinator and meeting give the same review, so without that step a
+-- booker who hands over again gets the handover back that ran out, and it is closed instead of sent. The old one ends
+-- here, and the booker's new one is a new operation with its own 15 minutes. Its scope moves with the ended grant, so
+-- what the booker reviewed is compared before that.
+CREATE OR REPLACE FUNCTION public.roam_core_enqueue(actor uuid,link_key uuid,terms jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $enqueue$
+DECLARE grant_result jsonb; j public.roam_core_jobs; spent uuid;
+BEGIN
+ SELECT c.operation INTO spent FROM public.roam_core_jobs c JOIN public.roam_trip_links l ON l.id=c.link
+  JOIN public.roam_delegations d ON d.link=c.link AND d.principal=c.principal AND d.review=c.review
+ WHERE c.link=link_key AND l.booker=actor AND c.state='queued' AND c.enqueued_at+interval '15 minutes'<=clock_timestamp()
+ AND NOT EXISTS(SELECT FROM public.trail_mixed_recoveries m WHERE m.roam=c.operation);
+ IF FOUND AND public.roam_coordinate(actor,link_key,'proposal','{}')->>'scope'=terms->>'scope' THEN
+  IF public.roam_end_unsubmitted(spent,'expired') THEN
+   terms:=terms||jsonb_build_object('scope',public.roam_coordinate(actor,link_key,'proposal','{}')->'scope');
+  END IF;
+ END IF;
+ grant_result:=public.roam_coordinate(actor,link_key,'delegate',terms);
+ IF grant_result?'error' THEN RETURN grant_result; END IF;
+ INSERT INTO public.roam_core_jobs(link,principal,review) SELECT link,principal,review FROM public.roam_delegations WHERE link=link_key
+ ON CONFLICT(link,principal,review) DO NOTHING;
+ SELECT * INTO STRICT j FROM public.roam_core_jobs WHERE link=link_key AND review=grant_result->>'review';
+ RETURN jsonb_build_object('operation',j.operation,'state',j.state);
+END $enqueue$;
 
 -- Members approved the coordinator they had. Replacing that person, or taking
 -- the permission away before it ran out, ends every unsent approval of the trip,
@@ -217,12 +246,13 @@ CREATE TRIGGER roam_review_changed_hosts BEFORE UPDATE OF cohosts ON public.roam
 DO $post$
 DECLARE f text; t text;
 BEGIN
-  IF NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.roam_core_claim(uuid,uuid)') AND prosecdef AND md5(prosrc)='aaccac320fc047c485e2b1efc2e3ea1c')
-     OR NOT has_function_privilege('service_role','public.roam_core_claim(uuid,uuid)','EXECUTE')
-     OR has_function_privilege('anon','public.roam_core_claim(uuid,uuid)','EXECUTE')
-     OR has_function_privilege('authenticated','public.roam_core_claim(uuid,uuid)','EXECUTE') THEN
-    RAISE EXCEPTION 'POSTCONDITION FAILED (4434): roam_core_claim was not changed as reviewed, or a client may call it';
-  END IF;
+  FOR f,t IN VALUES ('public.roam_core_claim(uuid,uuid)','aaccac320fc047c485e2b1efc2e3ea1c'),
+      ('public.roam_core_enqueue(uuid,uuid,jsonb)','dfceb6764838dc79edc0b9d3372f4823') LOOP
+    IF NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure(f) AND prosecdef AND md5(prosrc)=t)
+       OR NOT has_function_privilege('service_role',f,'EXECUTE') OR has_function_privilege('anon',f,'EXECUTE') OR has_function_privilege('authenticated',f,'EXECUTE') THEN
+      RAISE EXCEPTION 'POSTCONDITION FAILED (4434): % was not changed as reviewed, or a client may call it',f;
+    END IF;
+  END LOOP;
   IF (SELECT count(*) FROM pg_attribute WHERE attrelid='public.roam_core_jobs'::regclass AND attname IN ('enqueued_at','unsent_reason') AND NOT attisdropped)<>2
      OR NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.roam_core_jobs'::regclass AND attname='enqueued_at' AND atthasdef) THEN
     RAISE EXCEPTION 'POSTCONDITION FAILED (4434): a queued job would have no time of its own';

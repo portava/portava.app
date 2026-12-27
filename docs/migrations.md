@@ -7512,7 +7512,7 @@ review, which no API role can read.
 - **4433** ends a Buddy coordinator's reservation that cannot be completed any more. Its only row change is on reservations
   whose coordinator has no permission now. It needs no pause.
 - **4434** lets a queued handover run out after 15 minutes and ends it when the coordinator or the hosts change. It adds
-  `enqueued_at` and `unsent_reason` to `roam_core_jobs` and closes the jobs that are queued when it is installed.
+  `enqueued_at` and `unsent_reason` to `roam_core_jobs` and closes the jobs that are queued when it is installed. Handing over again after the 15 minutes is a new handover, also before a worker closed the old one.
 
 **Needs** 4343, 4363, 4369 and 4391, and this order: 4430 and 4432 refuse without 4429 where a paired stop is affected,
 4432 refuses without 4430, and 4434 without 4391 and 4429. The window, the 30 seconds the workers need, the manual ledger rows and what each refusal

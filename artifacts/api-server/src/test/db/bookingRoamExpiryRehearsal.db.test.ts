@@ -178,6 +178,43 @@ describe("4434: unsent Roam requests run out, in an isolated clone", { skip: !HA
     await older(s, 6 * MINUTE);
     await expired(s, await dispatch(s));
   });
+
+  const states = async (s: Stop) => w.root.all<Json>("SELECT operation,state,unsent_reason reason FROM public.roam_core_jobs WHERE link=$1 ORDER BY enqueued_at DESC,operation", [s.link]);
+  it("decision 4: handing over again after the 15 minutes is a new handover, also before any worker closed the old one", async () => {
+    const s = await r.stop(), young = await r.stop();
+    await older(s, 16 * MINUTE);
+    await older(young, 14 * MINUTE);
+    const again = await s.enqueue();
+    assert.equal(again.state, "queued");
+    assert.notEqual(again.operation, s.operation, "DECISION 4: the booker handed over again and got the handover back that had run out");
+    const d = await s.durable();
+    assert.deepEqual([[...d.consented].sort(), d.delegations], [[...s.people].sort(), 1], "the members' approvals are not what ran out");
+    const jobs = await states(s);
+    assert.deepEqual(jobs.find((j) => j.operation === s.operation), { operation: s.operation, state: "needs_review", reason: "expired" });
+    assert.equal((await s.enqueue()).operation, again.operation, "asking twice gives the one new handover");
+    assert.equal(await dispatch(s), "submitted");
+    assert.equal(await dispatch(s), "idle");
+    assert.equal((await s.durable()).requests.filter((q) => q.action === "request").length, 1);
+    // Inside the 15 minutes it is still the same handover, on its original time.
+    assert.equal((await young.enqueue()).operation, young.operation);
+    assert.deepEqual(await states(young), [{ operation: young.operation, state: "queued", reason: null }]);
+  });
+
+  it("decision 4: nobody but the booker, and only on the current review, replaces a handover that ran out", async () => {
+    const s = await r.stop();
+    await older(s, 16 * MINUTE);
+    const before = await s.durable();
+    const scope = await r.service.one<Json>("SELECT public.roam_coordinate($1,$2,'proposal','{}') v", [s.booker, s.link]);
+    const ask = (who: string, over: Json = {}) => r.service.one<Json>("SELECT public.roam_core_enqueue($1,$2,$3) v",
+      [who, s.link, JSON.stringify({ checkpoint: scope.checkpoint, scope: scope.scope, ...over })]);
+    assert.deepEqual(await ask(s.guest), { error: "forbidden" });
+    assert.deepEqual(await ask(s.booker, { scope: "0".repeat(64) }), { error: "party_review_required" });
+    assert.deepEqual(await s.durable(), before);
+    // A member who takes the approval back stops it as before.
+    assert.equal((await s.action(s.guest, "revoke")).myConsent, false);
+    assert.deepEqual(await s.enqueue(), { error: "party_review_required" });
+  });
+
   it("the install expires an existing queued job without guessing its age", async () => {
     assert.deepEqual((await queued.durable()).jobs.map(j => j.state), ["needs_review"]);
     await expired(queued, await dispatch(queued));
