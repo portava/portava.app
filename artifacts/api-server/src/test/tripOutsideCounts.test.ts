@@ -63,6 +63,14 @@ describe("a night out with the trip's crew", () => {
     assert.equal(await nights(world("crew", "invited"), "crew"), 1);
     assert.equal(await nights(world("crew", "invited"), "invited"), 0);
   });
+  it("counts the record of a trip while that trip is over, and not once it goes on again", async () => {
+    const over = (at: World) => { Object.assign(at.trip, { status: "completed", start_date: day(-9), end_date: day(-3) }); return at; };
+    assert.equal(await nights(over(world("record")), "host"), 1, "they were on that trip together");
+    assert.equal(await nights(over(world("record")), "record"), 1);
+    assert.equal(await nights(world("record"), "host"), 0, "the trip got new dates and the host is alone on it");
+    assert.equal(await nights(world("crew", "record"), "record"), 0, "whoever has only the record is not on it");
+    assert.equal(await nights(world("crew", "record"), "host"), 1);
+  });
 });
 
 describe("somebody named in a post for the trip only", () => {

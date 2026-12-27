@@ -32,7 +32,7 @@
  * Pre-launch there is no data; every read degrades to an empty, well-formed
  * grouping rather than throwing. A single failing read never sinks the surface.
  */
-import type { SupabaseClient } from "@supabase/supabase-js"; import { gemVisibleFilter, gemVisibleTo } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { NOT_WITHDRAWN_FILTER } from "../hiddenGems/gemWithdrawal.js"; import { itemIdForms } from "../../compass/CompassOutcomeEngine.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { tripIdsThatStand } from "../../lib/http.js"; import { gemVisibleFilter, gemVisibleTo } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { NOT_WITHDRAWN_FILTER } from "../hiddenGems/gemWithdrawal.js"; import { itemIdForms } from "../../compass/CompassOutcomeEngine.js";
 import {
   buildDerivedMemory,
   loadSuppressions,
@@ -251,13 +251,13 @@ async function loadCrewTrips(sc: SupabaseClient, ownerId: string): Promise<CrewT
   const myTripIds = await safe(async () => {
     const { data } = await (sc as any)
       .from("trip_members")
-      .select("trip_id, status, role")
+      .select("trip_id, status, role, permissions")
       .eq("user_id", ownerId);
-    const ids = new Set<string>();
-    for (const r of safeArr(data)) {
-      if (String(r.status ?? "accepted") === "accepted" && r.role !== "invited" && r.trip_id != null) ids.add(String(r.trip_id)); // an unanswered invitation is stored as accepted
-    }
-    return ids;
+    // The record of a trip that ended counts while that trip is over: they were
+    // on it together. A trip that got new dates is not the one the record is
+    // about, and its holder is not on it (lib/http.ts tripIdsThatStand).
+    const standing = await tripIdsThatStand(sc, acceptedPlaces(data));
+    return new Set(standing);
   }, new Set<string>());
 
   if (myTripIds.size === 0) return { crewTripCities, crewCities };
@@ -266,12 +266,12 @@ async function loadCrewTrips(sc: SupabaseClient, ownerId: string): Promise<CrewT
   const acceptedCount = await safe(async () => {
     const { data } = await (sc as any)
       .from("trip_members")
-      .select("trip_id, status, role")
+      .select("trip_id, status, role, permissions")
       .in("trip_id", Array.from(myTripIds));
     const counts = new Map<string, number>();
-    for (const r of safeArr(data)) {
-      if (String(r.status ?? "accepted") !== "accepted" || r.role === "invited" || r.trip_id == null) continue;
-      const k = String(r.trip_id);
+    // One id for every person whose place counts, by the same rule as above.
+    const standing = await tripIdsThatStand(sc, acceptedPlaces(data));
+    for (const k of standing) {
       counts.set(k, (counts.get(k) ?? 0) + 1);
     }
     return counts;
@@ -748,4 +748,9 @@ interface MatchedExperiences {
   entries: MyWorldMemoryEntry[];
   /** By entry id: every recommendation of that experience. An earlier Forget may name one of them. */
   receipts: Map<string, string[]>;
+}
+
+/** The rows of whoever accepted. An unanswered invitation is stored as accepted too, with the role `invited`. */
+function acceptedPlaces(rows: unknown): Array<{ trip_id: string; permissions?: unknown }> {
+  return safeArr(rows).filter((r) => String(r.status ?? "accepted") === "accepted" && r.role !== "invited" && r.trip_id != null) as Array<{ trip_id: string }>;
 }
