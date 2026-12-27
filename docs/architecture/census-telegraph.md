@@ -5559,16 +5559,16 @@ running with knowledge".
 | `unknown` | the share row could not be READ, so expiry was never evaluated — the rate at which this privacy gate is failing closed |
 | `violation` | the gate ADMITTED a live-location share it cannot bound in time |
 
-**The violation arm is reachable, and that is a second finding.**
+**The violation arm was reachable, and that was a second finding.**
 `safe_return_live_shares.expires_at` is NULLABLE
 (`artifacts/api-server/baseline/20260819_baseline_structure.sql:9747#expires_at timestamp with time zone,`)
-and the gate's test is `if (s.expires_at && …)`, so an active share with no
-`expires_at` is admitted every time, forever. §30A.20 and T356 require a location
-share to carry an expiry; this table does not enforce one, and until this emitter
-nothing anywhere said so. The counter does not change that behaviour — silently
-revoking live shares production may be relying on is not a measurement lane's
-call, and making the column `NOT NULL` is a migration no lane has written. It
-makes the state visible, which is what T349 asks for.
+and the gate's test was `if (s.expires_at && …)`, so an active share with no
+`expires_at` was admitted every time, forever. §30A.20 and T356 require a location
+share to carry an expiry. Since the owner's decision of 27 December 2026 the gate
+refuses a share without one as ended, and migration 4450, applied nowhere yet,
+stops the stored ones and keeps new ones out with a CHECK. The refusal does not
+wait for the migration. No arm records a `violation` any more; the count stays,
+and so does its target of zero.
 
 A non-recipient refusal is deliberately NOT counted: recipient identity is
 authorization, not expiry, and folding it in would inflate a privacy metric with
@@ -5578,9 +5578,9 @@ healthiest on the traffic that never reached the expiry test at all.
 | piece | where |
 | --- | --- |
 | The emitter's unreadable arm | `artifacts/api-server/src/services/safeReturn/SafeReturnPrivacyGuard.ts:153#recordTelegraphMetric("expired_precise_location_leakage", "unknown");` |
-| The unbounded-share violation | `artifacts/api-server/src/services/safeReturn/SafeReturnPrivacyGuard.ts:207#recordTelegraphMetric("expired_precise_location_leakage", "violation");` |
+| The refusal of an unbounded share | `artifacts/api-server/src/services/safeReturn/SafeReturnPrivacyGuard.ts:166#s.status === "active"` |
 | SLO-04, now `measured`, naming its emitter | `artifacts/api-server/src/domain/telegraph/services/telegraphObservability.ts:114#status: "measured",` |
-| The suite, driven through the real middleware | `artifacts/api-server/src/test/telegraphExpiredLocationMeasured.test.ts:124#describe("T349 — the expiry gate is counted, not merely enforced", () => {` |
+| The suite, driven through the real middleware | `artifacts/api-server/src/test/telegraphExpiredLocationMeasured.test.ts:119#describe("T349 — the expiry gate is counted, not merely enforced", () => {` |
 | The shrink-only ratchet, lowered in the same commit | `artifacts/api-server/src/scripts/TELEGRAPH_OBSERVABILITY_BASELINE.json:8#unmeasuredSlos` |
 
 `check:telegraph-slos` refused the improvement until the baseline moved —

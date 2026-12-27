@@ -1339,7 +1339,7 @@ router.get("/me/safe-return/sessions/:id/live-shares", async (req, res) => {
     sendError(res,"not_found","No open Safe Return session"); return;
   }
   const now = Date.now();
-  const shares = page.shares.filter(row => row.expiresAt === null || Date.parse(row.expiresAt) >= now);
+  const shares = page.shares.filter(row => Date.parse(row.expiresAt) >= now);
   res.json({sessionId, shares, next:page.next});
 });
 

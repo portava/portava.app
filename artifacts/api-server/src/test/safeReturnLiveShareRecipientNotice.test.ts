@@ -164,7 +164,7 @@ describe("live share start tells the recipient", () => {
     assert.equal(notes[0].action_url, `/safe-return/${r.body.share.id}`);
     assert.equal(notes[0].source_id, r.body.share.id);
     // Push preview is the guard's generic line: no area, no coordinates.
-    assert.equal(notes[0].body, "Live location active — open the app to view.");
+    assert.equal(notes[0].body, "Live location shared with you — open the app to view.");
   });
 
   it("a contact with no Rumazi account is not notified, and the response says so", async () => {

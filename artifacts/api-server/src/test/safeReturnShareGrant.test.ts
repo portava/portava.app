@@ -346,6 +346,26 @@ describe("a grant that ends while the view is being read", () => {
     assert.equal(r.status, 503);
   });
 
+  it("a share without an end time opens nothing, however new it is", async () => {
+    theShare().expires_at = null;
+    const r = await app.view();
+    assert.equal(r.status, 404, r.text);
+    assertWithheld(r);
+    assert.deepEqual(await getRecipientView(store as any, SHARE, RECIPIENT), { error: "expired" });
+    assert.deepEqual(await getRecipientView(store as any, SHARE, SHARER), { error: "expired" });
+    assert.equal(theShare().status, "active", "a read ends nothing by itself and invents no time");
+    assert.equal(theShare().expires_at, null);
+  });
+
+  it("an end time taken away while the area is being read drops the area", async () => {
+    const paused = store.pause(lastGrantRead());
+    const answer = app.view();
+    await paused.reached;
+    theShare().expires_at = null;
+    paused.release();
+    assertWithheld(await answer);
+  });
+
   it("refuses an invalid state returned by the last grant read", async () => {
     const paused = store.pause(lastGrantRead());
     const pending = app.view();
@@ -1107,6 +1127,61 @@ describe("a notice that was already queued", () => {
   });
 });
 
+describe("what a stored notice says about the share", () => {
+  const ENDED = "This location share has ended.", NEUTRAL = "Live location shared with you — open the app to view.";
+  const OLD_TEXT = "Live location active — open the app to view.";
+  const body = async () => {
+    const r = await app.notices();
+    assert.equal(r.status, 200, r.text);
+    return r.body.notifications[0].body as string;
+  };
+  /** A started share with its notice. `text` puts back what an earlier server stored. */
+  async function told(text?: string): Promise<string> {
+    store.rows("safe_return_live_shares").length = 0;
+    const started = await app.startShare();
+    assert.equal(started.body.recipientNotified, true, started.text);
+    if (text) store.rows("notifications")[0]!.body = text;
+    return started.body.share.id as string;
+  }
+
+  it("the stored and pushed text is true before and after the end: it does not say that sharing is on", async () => {
+    await told();
+    assert.equal(store.rows("notifications")[0]!.body, NEUTRAL);
+    assert.equal(await body(), NEUTRAL);
+  });
+
+  it("CONTROL: while the share is open, a notice of an earlier server keeps its text", async () => {
+    await told(OLD_TEXT);
+    assert.equal(await body(), OLD_TEXT);
+  });
+
+  for (const [name, end] of [
+    ["stopped", (id: string) => app.stopShare(id)],
+    ["ended by closing the session", () => app.confirm()],
+    ["cancelled with the session", () => app.cancel()],
+    ["withdrawn from the contact", async () => { theContact().can_receive_live_location = false; }],
+    ["left without an end time", async (id: string) => { store.row("safe_return_live_shares", id).expires_at = null; }],
+    ["deleted", async () => { store.rows("safe_return_live_shares").length = 0; }],
+  ] as Array<[string, (id: string) => Promise<unknown>]>) it(`a share that was ${name}: its notice says that it ended, and still opens the same screen`, async () => {
+    for (const text of [undefined, OLD_TEXT]) {
+      await use(seed());
+      const id = await told(text);
+      await end(id);
+      const r = await app.notices();
+      assert.equal(r.body.notifications.length, 1, "the notice keeps its place in the list");
+      assert.equal(r.body.notifications[0].body, ENDED);
+      assert.equal(r.body.notifications[0].actionUrl, `/safe-return/${id}`);
+      assert.ok(!/\bactive\b/i.test(r.body.notifications[0].title + r.body.notifications[0].body));
+    }
+  });
+
+  it("whether it ended cannot be read: the notice says neither, and the list is still served", async () => {
+    await told(OLD_TEXT);
+    store.fail((s) => s.table === "safe_return_live_shares" && s.kind === "select");
+    assert.equal(await body(), NEUTRAL);
+  });
+});
+
 describe("the sender can recover stop controls on a different device", () => {
   const list = (as = SHARER, id = SESSION, query = "") =>
     app.request("GET", `/me/safe-return/sessions/${id}/live-shares${query}`, as);
@@ -1171,14 +1246,15 @@ describe("the sender can recover stop controls on a different device", () => {
     assert.equal((await list(SHARER,SESSION,"?after=not-an-id")).status,400);
     assert.equal((await list(SHARER,SESSION,"?after=a&after=b")).status,400);
   });
-  it("matches the existing hard cutoff and keeps an indefinite row reachable", async () => {
+  it("matches the existing hard cutoff, and does not list a share without an end time as active", async () => {
     theShare().expires_at=iso(T0);
     assert.equal((await list()).body.shares.length,1);
     clock.set(T0+1);
     assert.deepEqual((await list()).body.shares,[]);
-    theShare().expires_at=null;
+    theShare().expires_at=iso(T0+MINUTE);
     assert.equal((await list()).body.shares[0].id,SHARE);
-    theShare().status="expired";
+    // Nobody can open it any more, so it is no active share (owner, 27 December 2026).
+    theShare().expires_at=null;
     assert.deepEqual((await list()).body.shares,[]);
   });
   it("a stop remains reachable after the start flag closes or a contact is deleted", async () => {

@@ -131,3 +131,28 @@ async function storeNotice(
   logger.error({ shareId: notice.sourceId }, "live-share notice: NOT stored, the contact was not told");
   return "notice_failed";
 }
+
+import { LIVE_SHARE_TEXT } from "../notifications/NotificationPrivacyGuard.js";
+import { readCurrentGrant } from "./SafeReturnLiveShareService.js";
+
+/**
+ * What the stored notices of live shares say in the person's own list. A notice stops saying that sharing is on once the
+ * share is over for them (owner, 27 December 2026): stopped, replaced, past its end, closed with its session, or taken
+ * from the contact. The view decides it, so the notice and the screen behind it never disagree. An earlier server
+ * stored "Live location active"; that text is left only while it is true. When it cannot be read, the notice says
+ * neither. It keeps its place, its title and its link, because the screen may lead to a newer share.
+ */
+export async function withEndedLiveShares<T extends { eventType: string; sourceType: string | null; sourceId: string | null; body: string }>(
+  db: SupabaseClient, viewerId: string, notices: T[],
+): Promise<T[]> {
+  const shareOf = (n: T) => (n.eventType === LIVE_SHARE_NOTICE_EVENT_TYPE && n.sourceType === LIVE_SHARE_NOTICE_SOURCE_TYPE ? n.sourceId : null);
+  const ids = [...new Set(notices.map(shareOf).filter((id): id is string => !!id))];
+  if (ids.length === 0) return notices;
+  const grants = new Map(await Promise.all(ids.map(async (id) =>
+    [id, await readCurrentGrant(db, id, viewerId).catch(() => ({ error: "unavailable" as const }))] as const)));
+  return notices.map((n) => {
+    const grant = grants.get(shareOf(n) ?? "");
+    if (!grant || !("error" in grant)) return n;
+    return { ...n, body: grant.error === "unavailable" ? LIVE_SHARE_TEXT : "This location share has ended." };
+  });
+}

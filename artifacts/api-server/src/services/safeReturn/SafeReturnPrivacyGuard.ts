@@ -162,8 +162,8 @@ export async function requireSafeReturnRecipient(
 
   const s = share as any;
 
-  // Hard expiry check
-  if (s.expires_at && new Date(s.expires_at) < new Date()) {
+  // Hard expiry check. An open share without an end time is over as well: every location share has one (owner, 27 December 2026).
+  if (s.expires_at ? new Date(s.expires_at) < new Date() : s.status === "active") {
     // The gate RAN and refused: zero coordinates left for an expired share.
     recordTelegraphMetric("expired_precise_location_leakage", "ok");
     await refuseEndedShare(res, db, s, auth.user.id, "Live share has expired");
@@ -185,29 +185,29 @@ export async function requireSafeReturnRecipient(
     return;
   }
 
-  // The gate is about to ADMIT a live precise-location view. Whether that is a
-  // measurement of "expired precise-location leakage = 0" depends on one thing:
-  // whether this share has a time bound at all.
+  // The gate is about to ADMIT a live location view, and the expiry test above
+  // bounded it: the share has an end time, and that has not passed.
   //
   // `safe_return_live_shares.expires_at` is NULLABLE
-  // (`baseline/20260819_baseline_structure.sql:9747#expires_at timestamp with time zone,`)
-  // and the expiry test above is `if (s.expires_at && …)`, so an active share
-  // with no `expires_at` is admitted every time, forever. §30A.20 and census
-  // T356 require a location share to carry an expiry; this table does not
-  // enforce one, and nothing anywhere noticed. Counting it as a VIOLATION is
-  // the whole of what T349 asks for — it does not change behaviour, and
-  // changing behaviour here would silently revoke live shares that production
-  // may be relying on. Making the column NOT NULL is a migration, and this lane
-  // applies none.
-  if (!s.expires_at) {
-    (req as any).log?.warn?.(
-      { shareId },
-      "safe-return live-share gate: admitted a live location share with NO expiry",
-    );
-    recordTelegraphMetric("expired_precise_location_leakage", "violation");
-  } else {
-    recordTelegraphMetric("expired_precise_location_leakage", "ok");
-  }
+  // (`baseline/20260819_baseline_structure.sql:9747#expires_at timestamp with time zone,`),
+  // and until 27 December 2026 the test asked `if (s.expires_at && …)`. So an
+  // active share with no `expires_at` was admitted every time, forever, and all
+  // this gate did was count it as a violation (census T349). §30A.20 and T356
+  // require a location share to carry an expiry, and the owner decided the same:
+  // one without an end time is refused as ended, for its contact as for anybody
+  // else.
+  //
+  // Migration 4450 stops the shares that were stored without one and keeps new
+  // ones out with a CHECK. The refusal here does not wait for it, and stays
+  // after it: a database without 4450, or one it was taken off again, serves no
+  // share for longer than somebody agreed to.
+  //
+  // So no arm of this gate records a `violation` any more. The SLO keeps its
+  // target of zero, and a change that admits an unbounded share again fails
+  // `test/telegraphExpiredLocationMeasured.test.ts`, which asks for the refusal
+  // and for the count together.
+  //
+  recordTelegraphMetric("expired_precise_location_leakage", "ok");
 
   // Attach to request for route handler
   (req as any).safeReturnRecipient = {

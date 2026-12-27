@@ -254,7 +254,7 @@ describe("privacy guard — live-share push previews", () => {
     });
     assert.ok(row, "the notification must still be created");
     assert.equal(
-      row!.body, "Live location active — open the app to view.",
+      row!.body, "Live location shared with you — open the app to view.",
       "an untemplated live-share notification is pushed, so its body must be redacted",
     );
   });
@@ -273,7 +273,7 @@ describe("privacy guard — live-share push previews", () => {
       isLiveShare: true,
     });
     assert.ok(row);
-    assert.equal(row!.body, "Live location active — open the app to view.");
+    assert.equal(row!.body, "Live location shared with you — open the app to view.");
   });
 
   it("leaves the body alone when the event genuinely cannot be pushed", async () => {

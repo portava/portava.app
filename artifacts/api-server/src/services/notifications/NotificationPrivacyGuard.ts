@@ -77,7 +77,7 @@ export class NotificationPrivacyGuard {
 
     // 2. Suppress live-share exact coordinates in push previews
     if (ctx.isLiveShare && ctx.isPushPreview) {
-      safeBody = 'Live location active — open the app to view.';
+      safeBody = LIVE_SHARE_TEXT; // it stays true when the share is over: nobody can take a pushed text back
     }
 
     // 3. Trust notifications: hide reporter identity (apply to both title and body)
@@ -190,3 +190,6 @@ export class NotificationPrivacyGuard {
     }
   }
 }
+
+/** What a push and a stored notice say about a live share. It names no area, and does not say that sharing is on. */
+export const LIVE_SHARE_TEXT = 'Live location shared with you — open the app to view.';

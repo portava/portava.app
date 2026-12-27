@@ -10,7 +10,7 @@
  *     (lib/locationPurposes.ts `safety_return`). Ending the session ends the view at
  *     the next read; no second write has to land for that to be true.
  *   - expires_at is a hard cutoff — access is denied after this timestamp even if
- *     status is still 'active' in the DB.
+ *     status is still 'active' in the DB. A share without one is over (owner, 27 December 2026).
  *   - The recipient view never returns raw lat/lng; only approximate area is returned.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -59,7 +59,7 @@ export interface RecipientLiveShareView {
   approximateArea: string;
   areaStatus: AreaStatus; areaObservedAt: string | null; areaFreshness: PresenceFreshnessClass; // Trips §10.2: an old area is labelled. A hand-picked city was never observed: null, OFFLINE
   expiresAt: string | null;
-  /** Seconds remaining until expiry, null if no expiry. */
+  /** Seconds remaining until expiry. A share that is served always has one. */
   secondsRemaining: number | null;
 }
 
@@ -320,7 +320,7 @@ const GRANT_SELECT =
  *
  * Authorization rules (ALL must pass):
  *   1. Share exists
- *   2. expires_at has NOT passed (hard cutoff, enforced in code before any status)
+ *   2. expires_at is set and has NOT passed (hard cutoff, enforced in code before any status)
  *   3. status = 'active'
  *   4. Caller is the recipient_user_id (or the sharer themselves for preview)
  *   5. The session is the sharer's, is still open, and still allows live sharing
@@ -378,7 +378,7 @@ export async function readCurrentGrant(
 
   if (share.status === "stopped") return { error: "stopped" };
   if (share.status === "expired") return { error: "expired" };
-  if (share.status !== "active" || share.id !== shareId) return { error: "unavailable" };
+  if (share.status !== "active" || share.id !== shareId) return { error: "unavailable" }; if (!share.expiresAt) return { error: "expired" }; // nobody agreed to a share without an end
 
   // Authorization: caller must be the recipient_user_id
   if (share.recipientUserId !== callerUserId && share.userId !== callerUserId) {
@@ -529,7 +529,7 @@ export async function listSenderShares(db: SupabaseClient, sessionId: string, us
       .eq("user_id", userId)
       .eq("session_id", sessionId)
       .eq("status", "active")
-      .or(`expires_at.is.null,expires_at.gte.${new Date().toISOString()}`)
+      .gte("expires_at", new Date().toISOString()) // and so no share without an end time: nobody can open one
       .order("id", { ascending: true })
       .limit(pageSize + 1);
     if (after) query = query.gt("id", after);
@@ -539,7 +539,7 @@ export async function listSenderShares(db: SupabaseClient, sessionId: string, us
     const shares = [];
     for (const row of rows) {
       if (!row.id || !Number.isFinite(Date.parse(row.started_at)) ||
-          (row.expires_at !== null && !Number.isFinite(Date.parse(row.expires_at)))) return null;
+          !Number.isFinite(Date.parse(row.expires_at))) return null;
       // Keep a detached share stoppable without disclosing a different contact.
       const contact: unknown = row.contact;
       if (contact !== null && (typeof contact !== "object" ||
