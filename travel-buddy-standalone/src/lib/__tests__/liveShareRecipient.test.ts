@@ -94,7 +94,7 @@ describe('liveShareNoticeCopy — what the sharer is told', () => {
 describe('areaAgeCopy', () => {
   const now = Date.parse('2026-10-01T18:00:00Z');
   const aged = (minutes: number | null, areaFreshness?: 'LIVE' | 'RECENT' | 'LAST_KNOWN' | 'OFFLINE') => areaAgeCopy({
-    ...share, status: 'active', areaStatus: 'known', areaFreshness,
+    areaStatus: 'known', areaFreshness,
     areaObservedAt: minutes === null ? null : new Date(now - minutes * 60_000).toISOString(),
   }, now);
   it('a current area carries no label; an older one says how old, and when it is no longer live', () => {

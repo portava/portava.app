@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 import { DiscoveryEventPostCard } from '../DiscoveryEventPostCard.tsx';
-import type { DiscoveryEventPost } from '../../../services/discovery.ts';
+import type { DiscoveryEventPost } from '../../../types/discovery.ts';
 
 const post = (ageMs: number): DiscoveryEventPost => ({
   id: 'p', authorId: 'a', content: 'Setting up', mediaUrls: [], venueName: null, locationCity: 'Lisbon', publicLat: null, publicLng: null,
