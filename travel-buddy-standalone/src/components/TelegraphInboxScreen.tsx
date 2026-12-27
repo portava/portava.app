@@ -330,8 +330,15 @@ const FILTER_EMPTY: Record<FilterKey, string> = {
   unread:   "You're all caught up.",
   requests: 'No pending requests.',
 };
-function EmptyState({ filter }: { filter: FilterKey }) {
+function EmptyState({ filter, search }: { filter: FilterKey; search: string }) {
   const { palette, styles: s } = useTelegraphTheme(makeStyles);
+  // Nothing matches the words in the search field: that is not an inbox without conversations.
+  if (search && filter !== 'requests') return (
+    <View style={s.emptyWrap}>
+      <Text style={s.emptyTitle}>{`No conversation matches “${search}”.`}</Text>
+      <Text style={s.emptyBody}>This looks at names and the last message of each conversation.{search.length >= 2 ? ' Tap Search messages above to look through all messages.' : ''}</Text>
+    </View>
+  );
   return (
     <View style={s.emptyWrap}>
       <View style={s.emptyIcon}>
@@ -427,8 +434,8 @@ export function TelegraphInboxScreen({ topInset }: Props) {
     if (filter === 'circles' && th.threadType !== 'circle') return false;
     if (filter === 'unread' && !(th.unreadCount && th.unreadCount > 0)) return false;
     if (filter === 'requests') return false;
-    if (search) {
-      const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
+    if (q) {
       const name = th.threadType !== 'direct' && th.threadType !== 'rent_buddy_booking'
         ? (th.title ?? '').toLowerCase()
         : (th.otherMembers[0]
@@ -647,7 +654,7 @@ export function TelegraphInboxScreen({ topInset }: Props) {
               {[0, 1, 2, 3, 4, 5].map((i) => <SkeletonRow key={i} />)}
             </View>
           ) : incomplete ? null : (
-            <EmptyState filter={filter} />
+            <EmptyState filter={filter} search={search.trim()} />
           )
         }
         contentContainerStyle={{ paddingBottom: bottomInset }}

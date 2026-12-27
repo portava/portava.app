@@ -348,3 +348,33 @@ describe('conversations the server could not check are missing in the list', () 
     expect(cut.queryByText('Find people')).toBeNull();
   });
 });
+
+describe('words in the search field that match no conversation', () => {
+  beforeEach(() => {
+    mockThreads.current = [{
+      id: 't1', threadType: 'direct', tripId: null, circleOwnerId: null, title: null, status: 'active',
+      lastMessageAt: '2026-10-01T10:00:00.000Z', createdAt: '2026-09-01T00:00:00.000Z', mutedAt: null, archivedAt: null,
+      otherMembers: [{ id: 'u2', handle: 'mira', name: null, avatarUrl: null }], lastMessagePreview: null, unreadCount: 0,
+    }];
+  });
+  afterEach(() => { mockThreads.current = []; });
+  const type = async (words: string) => {
+    const r = await render(<TelegraphInboxScreen />);
+    await act(async () => { fireEvent.changeText(r.getByPlaceholderText(/^Search/), words); });
+    return r;
+  };
+
+  it('are named, and the inbox does not claim to be without conversations', async () => {
+    const r = await type('tram ');
+    expect(r.getByText('No conversation matches “tram”.')).toBeTruthy();
+    expect(r.queryByText('Your Telegraph is quiet.')).toBeNull();
+    expect(r.queryByText('Start Telegraph')).toBeNull();
+  });
+  it('a space typed after a name, or alone, still finds the conversation', async () => {
+    for (const words of ['mira ', ' ']) {
+      const r = await type(words);
+      expect(r.getByText('mira')).toBeTruthy();
+      await r.unmount();
+    }
+  });
+});
