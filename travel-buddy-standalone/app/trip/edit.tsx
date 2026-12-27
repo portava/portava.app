@@ -458,7 +458,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
               onPress={pickCover}
               disabled={uploading}
               accessibilityRole="button"
-              accessibilityLabel="Add cover photo or video"
+              accessibilityLabel="Add cover photo or video" accessibilityState={{ busy: uploading }}
             >
               {uploading ? (
                 <ActivityIndicator size="small" color={color.signal} />

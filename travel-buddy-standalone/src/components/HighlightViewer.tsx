@@ -783,7 +783,7 @@ export function HighlightViewer({
                 hitSlop={HIT_SLOP}
                 testID="highlight-archive"
                 accessibilityRole="button"
-                accessibilityState={{ disabled: archiving }}
+                accessibilityState={{ disabled: archiving, busy: archiving }}
                 accessibilityLabel="Archive this highlight"
               >
                 {archiving

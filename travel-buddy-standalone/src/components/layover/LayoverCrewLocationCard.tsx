@@ -273,7 +273,7 @@ function CrewLocationCard({ sessionId, timezone, refreshKey = 0, onRead, only, a
             <Pressable
               testID="layover-crew-location-send"
               accessibilityRole="button"
-              accessibilityLabel="Share with my crew"
+              accessibilityLabel="Share with my crew" accessibilityState={{ busy: busy === 'share' }}
               disabled={busy !== null}
               onPress={send}
               style={styles.primaryBtn}
@@ -536,7 +536,7 @@ function StopSharing({ busy, onStop }: { busy: boolean; onStop: () => void }) {
     <Pressable
       testID="layover-crew-location-stop"
       accessibilityRole="button"
-      accessibilityLabel="Stop sharing my location with the crew"
+      accessibilityLabel="Stop sharing my location with the crew" accessibilityState={{ busy }}
       disabled={busy}
       onPress={onStop}
       style={styles.secondaryBtn}

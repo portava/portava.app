@@ -505,7 +505,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
               onPress={loadRetention}
               disabled={retentionLoading}
               accessibilityRole="button"
-              accessibilityLabel="Retry loading retention policy"
+              accessibilityLabel="Retry loading retention policy" accessibilityState={{ busy: retentionLoading }}
               hitSlop={8}
               style={s.retentionRetry}
             >

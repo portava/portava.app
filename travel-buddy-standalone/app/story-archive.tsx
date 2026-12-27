@@ -209,7 +209,7 @@ export default function StoryArchiveScreen() {
               disabled={policyLoading}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="Retry loading retention policy"
+              accessibilityLabel="Retry loading retention policy" accessibilityState={{ busy: policyLoading }}
             >
               {policyLoading
                 ? <ActivityIndicator size="small" color={color.signal} />
@@ -302,7 +302,7 @@ export default function StoryArchiveScreen() {
                       onPress={() => handleRepost(item)}
                       disabled={working}
                       accessibilityRole="button"
-                      accessibilityLabel="Post this story again for 24 hours"
+                      accessibilityLabel="Post this story again for 24 hours" accessibilityState={{ busy: working }}
                     >
                       {working
                         ? <ActivityIndicator size="small" color={color.onInk} />
@@ -315,7 +315,7 @@ export default function StoryArchiveScreen() {
                     onPress={() => handleRecover(item)}
                     disabled={working}
                     accessibilityRole="button"
-                    accessibilityLabel="Restore this story to your archive"
+                    accessibilityLabel="Restore this story to your archive" accessibilityState={{ busy: working }}
                   >
                     {working
                       ? <ActivityIndicator size="small" color={color.onInk} />

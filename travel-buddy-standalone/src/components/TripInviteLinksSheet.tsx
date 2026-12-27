@@ -100,7 +100,7 @@ function LinkRow({ link, onRevoke, onPressJoiner, revoking }: LinkRowProps) {
           </Text>
         </View>
         {status === 'active' && (
-          <Pressable accessibilityRole="button" accessibilityLabel="Revoke invite link"
+          <Pressable accessibilityRole="button" accessibilityLabel="Revoke invite link" accessibilityState={{ busy: revoking }}
             style={s.revokeBtn}
             hitSlop={8}
             disabled={revoking}

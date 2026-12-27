@@ -101,7 +101,7 @@ export default function SavedPeopleScreen() {
                   onPress={() => { void unsave(item); }}
                   disabled={removing !== null}
                   accessibilityRole="button"
-                  accessibilityLabel={`Remove ${label} from saved people`}
+                  accessibilityLabel={`Remove ${label} from saved people`} accessibilityState={{ busy: removing === item.id }}
                   testID={`saved-person-remove-${item.id}`}
                 >
                   {removing === item.id

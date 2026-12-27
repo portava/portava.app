@@ -89,7 +89,7 @@ export function PostSaveDestinationPanel({ postId, destination, active, showTitl
     </View>}
     {destination === 'highlight' && <Text style={s.description}>This Highlight lasts 24 hours. You can pin, archive, or delete it from its viewer.</Text>}
     {error && <Text accessibilityRole="alert" style={s.error}>{error}</Text>}
-    <Pressable accessibilityRole="button" accessibilityLabel={destination === 'memory' ? 'Save post to Memory' : destination === 'profile' ? 'Publish repost' : 'Publish Highlight'} disabled={busy || !ownerRef.current?.isCurrent()} style={[s.save, busy && { opacity: .6 }]} onPress={() => void save()}>
+    <Pressable accessibilityRole="button" accessibilityLabel={destination === 'memory' ? 'Save post to Memory' : destination === 'profile' ? 'Publish repost' : 'Publish Highlight'} accessibilityState={{ busy }} disabled={busy || !ownerRef.current?.isCurrent()} style={[s.save, busy && { opacity: .6 }]} onPress={() => void save()}>
       {busy ? <ActivityIndicator color="white" /> : <Text style={s.saveText}>{destination === 'memory' ? 'Save to Memory' : destination === 'profile' ? 'Publish repost' : 'Publish Highlight'}</Text>}
     </Pressable>
     <Pressable accessibilityRole="button" disabled={busy} onPress={onCancel} style={s.option}><Text style={s.label}>Back</Text></Pressable>

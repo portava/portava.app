@@ -265,7 +265,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
               ListHeaderComponent={
                 <View style={styles.sectionHeaderRow}>
                   <Text style={styles.sectionHeader}>People you may know</Text>
-                  <Pressable accessibilityRole="button" accessibilityLabel="Refresh suggestions"
+                  <Pressable accessibilityRole="button" accessibilityLabel="Refresh suggestions" accessibilityState={{ busy: refreshingSuggestions }}
                     onPress={handleRefreshSuggestions}
                     hitSlop={8}
                     disabled={refreshingSuggestions || loadingSuggestions}

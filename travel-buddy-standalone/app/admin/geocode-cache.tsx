@@ -195,7 +195,7 @@ export default function AdminGeocodeCacheScreen() {
         >
           <Pencil size={16} color={color.mute} strokeWidth={2} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${item.city_key}`}
+        <Pressable accessibilityRole="button" accessibilityLabel={`Delete ${item.city_key}`} accessibilityState={{ busy: deleting }}
           style={[s.deleteBtn, deleting && s.deleteBtnBusy]}
           onPress={() => confirmDelete(item)}
           disabled={deleting}

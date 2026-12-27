@@ -374,7 +374,7 @@ export default function NewMemoryScreen() {
           disabled={busy}
           style={[s.submit, busy && s.submitBusy]}
           accessibilityRole="button"
-          accessibilityLabel={submitLabel}
+          accessibilityLabel={submitLabel} accessibilityState={{ busy }}
           testID="memory-create-submit"
         >
           {busy ? <ActivityIndicator size="small" color={color.onInk} /> : null}

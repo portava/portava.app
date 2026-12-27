@@ -79,7 +79,7 @@ export function EventCancelControl({ eventId, onCancelled, onUnconfirmed }: Prop
           onPress={confirm}
           disabled={busy}
           accessibilityRole="button"
-          accessibilityLabel="Confirm cancel event"
+          accessibilityLabel="Confirm cancel event" accessibilityState={{ busy }}
           testID="event-cancel-submit"
         >
           {busy ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={[s.btnText, { color: color.onInk }]}>Cancel event</Text>}

@@ -198,7 +198,7 @@ export function MemoryActionBar({ memoryId, autoAction = null, access, claimActi
                 disabled={busy !== null}
                 testID={`memory-action-${d.action}`}
                 accessibilityRole="button"
-                accessibilityLabel={LABEL[d.action]}
+                accessibilityLabel={LABEL[d.action]} accessibilityState={{ busy: busy === d.action }}
               >
                 {busy === d.action ? <ActivityIndicator size="small" color={color.deep} /> : Icon ? <Icon size={15} color={color.deep} /> : null}
                 <Text style={s.chipText}>{LABEL[d.action]}</Text>

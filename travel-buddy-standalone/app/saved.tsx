@@ -122,7 +122,7 @@ function CollectionCard({ col, onPress, onDelete, onRename, deleting }: Collecti
             onPress={() => { onDelete(); }} accessibilityRole="button"
             style={s.actionBtn}
             disabled={deleting}
-            accessibilityLabel={`Delete ${col.name}`}
+            accessibilityLabel={`Delete ${col.name}`} accessibilityState={{ busy: deleting }}
           >
             {deleting ? <ActivityIndicator size="small" color={color.mute} /> : <Trash2 size={14} color={color.mute} />}
           </Pressable>

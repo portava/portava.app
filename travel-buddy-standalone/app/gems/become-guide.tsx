@@ -170,7 +170,7 @@ export default function BecomeGuideScreen() {
           disabled={!canSend}
           accessibilityRole="button"
           accessibilityLabel="Send application"
-          accessibilityState={{ disabled: !canSend }}
+          accessibilityState={{ disabled: !canSend, busy: sending }}
         >
           {sending ? <ActivityIndicator color="#fff" /> : <Text style={styles.primaryBtnText}>Send application</Text>}
         </TouchableOpacity>

@@ -278,7 +278,7 @@ export function VoiceMessagePlayer({
           disabled={signing}
           accessibilityRole="button"
           accessibilityLabel={playing ? 'Pause voice message' : 'Play voice message'}
-          accessibilityState={{ disabled: signing, selected: playing }}
+          accessibilityState={{ disabled: signing, busy: signing, selected: playing }}
           hitSlop={8}
           style={styles.playButton}
           testID="telegraph-voice-toggle"

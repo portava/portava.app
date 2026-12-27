@@ -139,7 +139,7 @@ export function SavedMessagesScreen() {
                 disabled={removing === item.messageId}
                 hitSlop={8}
                 accessibilityRole="button"
-                accessibilityLabel="Remove from saved"
+                accessibilityLabel="Remove from saved" accessibilityState={{ busy: removing === item.messageId }}
                 testID={`saved-message-remove-${item.messageId}`}
               >
                 {removing === item.messageId

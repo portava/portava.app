@@ -120,7 +120,7 @@ export function GemsFilterBar({
               onPress={() => handleAreaPress(key)}
               accessibilityRole="button"
               accessibilityLabel={label}
-              accessibilityState={{ selected: active }}
+              accessibilityState={{ selected: active, busy: showSpinner }}
             >
               {showSpinner ? (
                 <ActivityIndicator size="small" color={color.onInk} style={styles.chipSpinner} />

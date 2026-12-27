@@ -128,7 +128,7 @@ export function MemoryParticipantsSection({
             <Text style={s.caption}>{statusLabel(p.status)}</Text>
           </Pressable>
           {isOwner ? (
-            <Pressable testID={`memory-participant-remove-${p.userId}`} onPress={() => confirmOwnerRemove(p)} disabled={busy !== null} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Remove ${displayName(p)}`}>
+            <Pressable testID={`memory-participant-remove-${p.userId}`} onPress={() => confirmOwnerRemove(p)} disabled={busy !== null} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Remove ${displayName(p)}`} accessibilityState={{ busy: busy === `${p.userId}:remove` }}>
               {busy === `${p.userId}:remove` ? <ActivityIndicator size="small" color={color.mute} /> : <Text style={s.remove}>Remove</Text>}
             </Pressable>
           ) : null}

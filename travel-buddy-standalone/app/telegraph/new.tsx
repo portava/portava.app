@@ -198,7 +198,7 @@ function RecipientRowView({
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={`Message ${recipient.name}`}
+      accessibilityLabel={`Message ${recipient.name}`} accessibilityState={{ busy: opening }}
     >
       <View style={styles.avatarWrap}>
         {avatarImageUri(recipient.avatarUrl) ? (

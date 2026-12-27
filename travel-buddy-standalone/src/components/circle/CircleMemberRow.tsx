@@ -176,7 +176,7 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
       {!isViewerRow && (
         <View style={s.actions}>
           {member.canMessage && (
-            <Pressable style={s.actionBtn} accessibilityRole="button" accessibilityLabel={`Message ${member.displayName || member.username}`} onPress={handleMessage} disabled={messaging} hitSlop={8}>
+            <Pressable style={s.actionBtn} accessibilityRole="button" accessibilityLabel={`Message ${member.displayName || member.username}`} accessibilityState={{ busy: messaging }} onPress={handleMessage} disabled={messaging} hitSlop={8}>
               {messaging
                 ? <ActivityIndicator size="small" color={color.signal} />
                 : <MessageCircle size={18} color={color.signal} />}

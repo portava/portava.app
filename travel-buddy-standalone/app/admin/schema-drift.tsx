@@ -171,7 +171,7 @@ export default function SchemaDriftScreen() {
             onPress={onReprobe}
             disabled={reprobing || refreshing}
             accessibilityRole="button"
-            accessibilityLabel="Re-check the live schema now"
+            accessibilityLabel="Re-check the live schema now" accessibilityState={{ busy: reprobing }}
           >
             {reprobing
               ? <ActivityIndicator size="small" color={color.ink} />

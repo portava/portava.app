@@ -209,7 +209,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
             onPress={handleSave}
             disabled={saving}
             accessibilityRole="button"
-            accessibilityLabel="Save tab order"
+            accessibilityLabel="Save tab order" accessibilityState={{ busy: saving }}
           >
             {saving
               ? <ActivityIndicator size="small" color={PP.paper} />

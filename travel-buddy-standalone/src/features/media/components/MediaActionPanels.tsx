@@ -233,7 +233,7 @@ function TripChoiceForPlan({
             onPress={() => void choose(trip.id)}
             disabled={busyTrip !== null || attemptedTrips.current.has(trip.id)}
             accessibilityRole="button"
-            accessibilityLabel={`Add to ${trip.title}`}
+            accessibilityLabel={`Add to ${trip.title}`} accessibilityState={{ busy: busyTrip === trip.id }}
           >
             <Text style={s.rowLabel} numberOfLines={1}>{trip.title}</Text>
             {busyTrip === trip.id ? <ActivityIndicator size="small" color={color.mute} /> : null}
@@ -474,7 +474,7 @@ export function EventLinkPanel({
           onPress={() => void link(ev.eventId)}
           disabled={busy !== null}
           accessibilityRole="button"
-          accessibilityLabel={`Link to ${ev.title ?? 'this event'}`}
+          accessibilityLabel={`Link to ${ev.title ?? 'this event'}`} accessibilityState={{ busy: busy === ev.eventId }}
         >
           <Text style={s.rowLabel} numberOfLines={1}>{ev.title ?? 'Untitled event'}</Text>
           {busy === ev.eventId ? <ActivityIndicator size="small" color={color.mute} /> : null}

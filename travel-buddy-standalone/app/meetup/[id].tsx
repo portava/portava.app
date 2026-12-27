@@ -847,7 +847,7 @@ export default function MeetupScreen() {
                 return (
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityState={{ selected: Boolean(isSelected) }}
+                    accessibilityState={{ selected: Boolean(isSelected), busy: isLoading }}
                     accessibilityLabel={opt.label}
                     key={opt.key}
                     style={[s.rsvpBtn, isSelected && s.rsvpBtnActive]}

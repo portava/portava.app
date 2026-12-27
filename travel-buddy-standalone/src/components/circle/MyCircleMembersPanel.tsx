@@ -173,7 +173,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
                 onPress={() => confirmRemove(m)}
                 disabled={removingId !== null}
                 accessibilityRole="button"
-                accessibilityLabel={`Remove ${primaryIdentityText({ name: m.name, handle: m.handle })} from your circle`}
+                accessibilityLabel={`Remove ${primaryIdentityText({ name: m.name, handle: m.handle })} from your circle`} accessibilityState={{ busy: removingId === m.id }}
                 testID={`circle-remove-${m.id}`}
               >
                 {removingId === m.id
@@ -217,7 +217,7 @@ export function MyCircleMembersPanel({ ownerId }: { ownerId: string }) {
                     onPress={() => { void invite(f); }}
                     disabled={invitingId !== null}
                     accessibilityRole="button"
-                    accessibilityLabel={`Invite ${primaryIdentityText({ name: f.name, handle: f.handle })} to your circle`}
+                    accessibilityLabel={`Invite ${primaryIdentityText({ name: f.name, handle: f.handle })} to your circle`} accessibilityState={{ busy: invitingId === f.id }}
                     testID={`circle-invite-${f.id}`}
                   >
                     {invitingId === f.id

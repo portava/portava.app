@@ -153,7 +153,7 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
               onPress={send}
               disabled={selected.size === 0 || sending}
               accessibilityRole="button"
-              accessibilityLabel="Send invites"
+              accessibilityLabel="Send invites" accessibilityState={{ busy: sending }}
               testID="meetup-invite-send"
             >
               {sending ? <ActivityIndicator size="small" color={color.onInk} />

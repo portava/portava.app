@@ -108,7 +108,7 @@ export function LayoverMutualDiscoveryCard({ sessionId, refreshKey = 0 }: Props)
               }}
               disabled={busy !== null}
               accessibilityRole="button"
-              accessibilityLabel="Ask to see each other"
+              accessibilityLabel="Ask to see each other" accessibilityState={{ busy: busy === 'ask' }}
               style={styles.primaryBtn}
             >
               {busy === 'ask' ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={styles.primaryBtnText}>Ask</Text>}

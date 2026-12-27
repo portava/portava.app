@@ -95,7 +95,7 @@ export function GemContributeSection({ gemId, isAuthed, onContributed, originMed
                   onPress={() => handlePress(action.type)}
                   disabled={submit.kind === 'submitting'}
                   accessibilityRole="button"
-                  accessibilityLabel={action.description}
+                  accessibilityLabel={action.description} accessibilityState={{ busy: isThis }}
                 >
                   {isThis ? (
                     <ActivityIndicator size="small" color={fg} />

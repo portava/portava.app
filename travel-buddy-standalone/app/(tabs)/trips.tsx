@@ -188,7 +188,7 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
               style={[styles.inviteBtn, styles.inviteBtnDecline]}
               onPress={() => { void handle('decline'); }}
               disabled={busy !== null}
-              accessibilityLabel="Decline trip invite"
+              accessibilityLabel="Decline trip invite" accessibilityState={{ busy: busy === 'decline' }}
               accessibilityRole="button"
             >
               {busy === 'decline'
@@ -200,7 +200,7 @@ function InviteCard({ invite, onDone, isCurrent }: { invite: TripInvite; onDone:
               style={[styles.inviteBtn, styles.inviteBtnAccept]}
               onPress={() => { void handle('accept'); }}
               disabled={busy !== null}
-              accessibilityLabel="Accept trip invite"
+              accessibilityLabel="Accept trip invite" accessibilityState={{ busy: busy === 'accept' }}
               accessibilityRole="button"
             >
               {busy === 'accept'

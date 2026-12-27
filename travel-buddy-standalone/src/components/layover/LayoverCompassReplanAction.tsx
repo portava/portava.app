@@ -25,7 +25,7 @@ export function LayoverCompassReplanAction({ sessionId, action: value, onRecheck
   };
   return <View style={{ gap: space.sm }} testID="compass-replan-action">
     <Text style={{ ...t.small, color: color.mute }}>Refresh recommendations using your saved flight details and current verified conditions. Report changed flight details before rechecking.</Text>
-    <Pressable accessibilityRole="button" accessibilityLabel="Recheck plan with saved details" testID="compass-replan-apply" disabled={busy || finished || expired} onPress={apply}>
+    <Pressable accessibilityRole="button" accessibilityLabel="Recheck plan with saved details" accessibilityState={{ busy }} testID="compass-replan-apply" disabled={busy || finished || expired} onPress={apply}>
       {busy ? <ActivityIndicator /> : <Text style={{ ...t.bodyStrong, color: color.deep }}>Recheck plan with saved details</Text>}
     </Pressable>
     {message || expired ? <Text accessibilityRole="alert" testID="compass-replan-result" style={{ ...t.small, color: color.mute }}>{message ?? 'This recheck offer expired. Ask Compass again.'}</Text> : null}

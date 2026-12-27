@@ -158,7 +158,7 @@ export function CandidateInbox({ access }: { access: MemoryDetailAccess }) {
             </View>
           ) : null}
           <View style={s.row}>
-            <Pressable style={s.primary} onPress={() => { void keep(c); }} disabled={busy !== null} testID={`candidate-keep-${c.id}`} accessibilityRole="button" accessibilityLabel="Keep as a Memory">
+            <Pressable style={s.primary} onPress={() => { void keep(c); }} disabled={busy !== null} testID={`candidate-keep-${c.id}`} accessibilityRole="button" accessibilityLabel="Keep as a Memory" accessibilityState={{ busy: busy === c.id }}>
               {busy === c.id ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={s.primaryText}>Keep</Text>}
             </Pressable>
             <Pressable style={s.secondary} onPress={() => { void dismiss(c); }} disabled={busy !== null} testID={`candidate-dismiss-${c.id}`} accessibilityRole="button" accessibilityLabel="Dismiss this suggestion">

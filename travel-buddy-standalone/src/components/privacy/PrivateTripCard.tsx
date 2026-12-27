@@ -154,7 +154,7 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
               onPress={handleCancel}
               disabled={busy}
               accessibilityRole="button"
-              accessibilityLabel="Withdraw your request to join"
+              accessibilityLabel="Withdraw your request to join" accessibilityState={{ busy }}
               testID="private-trip-cancel-request"
             >
               {busy ? <ActivityIndicator size="small" color={color.mute} /> : <Text style={s.cancelLinkText}>Withdraw request</Text>}
@@ -166,7 +166,7 @@ export function PrivateTripCard({ trip, onRequestSent }: Props) {
             onPress={handleRequest}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel={open ? 'Ask to join this trip' : 'Request access to this trip'}
+            accessibilityLabel={open ? 'Ask to join this trip' : 'Request access to this trip'} accessibilityState={{ busy }}
           >
             {busy
               ? <ActivityIndicator size="small" color="#fff" style={{ marginRight: 4 }} />

@@ -55,7 +55,7 @@ export function EventMemoryCard({ event }: Props) {
             onPress={save}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel="Save as memory"
+            accessibilityLabel="Save as memory" accessibilityState={{ busy }}
             testID="event-memory-save"
           >
             {busy ? <ActivityIndicator size="small" color={color.onInk} /> : <Text style={s.btnText}>Save</Text>}

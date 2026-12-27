@@ -314,7 +314,7 @@ export function StampShowcaseCurationSheet({
             onPress={handleSave}
             disabled={saving}
             accessibilityRole="button"
-            accessibilityLabel="Save showcase"
+            accessibilityLabel="Save showcase" accessibilityState={{ busy: saving }}
           >
             {saving
               ? <ActivityIndicator size="small" color="#fff" />

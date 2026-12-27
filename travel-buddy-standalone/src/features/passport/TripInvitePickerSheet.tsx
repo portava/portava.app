@@ -207,7 +207,7 @@ function InviteForTraveler({
                   onPress={() => void handleInvite(tr)}
                   disabled={state === 'sending' || done}
                   accessibilityRole="button"
-                  accessibilityLabel={done ? label : state === 'check' ? 'Check guest list' : `Invite to ${tr.title}`}
+                  accessibilityLabel={done ? label : state === 'check' ? 'Check guest list' : `Invite to ${tr.title}`} accessibilityState={{ busy: state === 'sending' }}
                   testID={`trip-invite-btn-${tr.id}`}
                 >
                   {state === 'sending' ? (

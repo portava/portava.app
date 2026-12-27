@@ -105,7 +105,7 @@ export function HighlightActionChips({ highlightId, onClose }: { highlightId: st
             disabled={isSave && (saved === 'saving' || saved === 'saved')}
             testID={`highlight-action-${a}`}
             accessibilityRole="button"
-            accessibilityLabel={LABEL[a]}
+            accessibilityLabel={LABEL[a]} accessibilityState={{ busy: isSave && saved === 'saving' }}
           >
             {isSave && saved === 'saving' ? <ActivityIndicator size="small" color="#fff" /> : <Icon size={14} color="#fff" />}
             <Text style={s.chipText}>{isSave && saved === 'saved' ? 'Saved' : LABEL[a]}</Text>

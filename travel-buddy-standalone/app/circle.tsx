@@ -77,7 +77,7 @@ function CircleUserRow({
               style={[styles.inviteBtn, !!guests.sending && styles.inviteBtnDone]}
               onPress={handleInvite}
               accessibilityRole="button"
-              accessibilityLabel={`Invite ${displayName}`}
+              accessibilityLabel={`Invite ${displayName}`} accessibilityState={{ busy: guests.sending === u.id }}
               disabled={!!guests.sending}
               hitSlop={8}
             >

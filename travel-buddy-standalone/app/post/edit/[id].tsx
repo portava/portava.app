@@ -89,7 +89,7 @@ export default function EditPostScreen() {
           disabled={!isOwner || !dirty || saving}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Save changes"
+          accessibilityLabel="Save changes" accessibilityState={{ busy: saving }}
         >
           {saving
             ? <ActivityIndicator size="small" color={color.signal} />

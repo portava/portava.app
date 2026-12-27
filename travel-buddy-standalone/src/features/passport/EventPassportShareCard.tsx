@@ -159,7 +159,7 @@ export function EventPassportShareCard({
             onPress={onRevoke}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel="Stop sharing my event Passport"
+            accessibilityLabel="Stop sharing my event Passport" accessibilityState={{ busy }}
           >
             {busy ? <ActivityIndicator color={color.ink} /> : <Ban size={icon.s16} color={color.ink} />}
             <Text style={s.secondaryText}>Stop sharing</Text>
@@ -176,7 +176,7 @@ export function EventPassportShareCard({
             onPress={onShare}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel="Share my Passport at this event"
+            accessibilityLabel="Share my Passport at this event" accessibilityState={{ busy }}
           >
             {busy ? <ActivityIndicator color={color.onInk} /> : <QrIcon size={icon.s16} color={color.onInk} />}
             <Text style={s.primaryText}>Share my Passport here</Text>

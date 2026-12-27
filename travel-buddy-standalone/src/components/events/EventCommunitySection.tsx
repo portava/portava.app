@@ -189,7 +189,7 @@ export function EventCommunitySection({ event }: Props) {
             onPress={addPhoto}
             disabled={sending}
             accessibilityRole="button"
-            accessibilityLabel="Add a photo"
+            accessibilityLabel="Add a photo" accessibilityState={{ busy: sending }}
             testID="event-community-add-photo"
           >
             {sending ? <ActivityIndicator size="small" color={color.ink} /> : <ImagePlus size={16} color={color.ink} />}
@@ -212,7 +212,7 @@ export function EventCommunitySection({ event }: Props) {
               onPress={send}
               disabled={!draft.trim() || sending}
               accessibilityRole="button"
-              accessibilityLabel={tab === 'posts' ? 'Post' : 'Send comment'}
+              accessibilityLabel={tab === 'posts' ? 'Post' : 'Send comment'} accessibilityState={{ busy: sending }}
               testID="event-community-send"
             >
               {sending ? <ActivityIndicator size="small" color={color.onInk} /> : <Send size={16} color={color.onInk} />}

@@ -125,7 +125,7 @@ export function PrivateEventCard({ event, onRequestSent }: Props) {
             onPress={handleRequest}
             disabled={busy}
             accessibilityRole="button"
-            accessibilityLabel="Request to join this event"
+            accessibilityLabel="Request to join this event" accessibilityState={{ busy }}
           >
             {busy
               ? <ActivityIndicator size="small" color="#fff" style={{ marginRight: 4 }} />

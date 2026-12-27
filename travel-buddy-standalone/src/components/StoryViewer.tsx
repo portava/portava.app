@@ -632,7 +632,7 @@ function StorySession({ feedUser, onClose, onStoryViewed, saves, savedHighlightI
                 maxLength={1000}
                 accessibilityLabel="Reply to this story"
               />
-              <Pressable testID="story-reply-send" onPress={sendReply} disabled={replying || !replyText.trim()} style={[s.sendBtn, (replying || !replyText.trim()) && s.dim]} accessibilityRole="button" accessibilityLabel="Send reply">
+              <Pressable testID="story-reply-send" onPress={sendReply} disabled={replying || !replyText.trim()} style={[s.sendBtn, (replying || !replyText.trim()) && s.dim]} accessibilityRole="button" accessibilityLabel="Send reply" accessibilityState={{ busy: replying }}>
                 {replying ? <ActivityIndicator size="small" color="#fff" /> : <Send size={16} color="#fff" />}
               </Pressable>
             </View>

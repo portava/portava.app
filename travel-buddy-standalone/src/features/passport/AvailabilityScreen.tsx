@@ -504,7 +504,7 @@ export function AvailabilityView({ editor }: AvailabilityViewProps) {
             onPress={onSave}
             disabled={saving}
             accessibilityRole="button"
-            accessibilityLabel="Set Availability"
+            accessibilityLabel="Set Availability" accessibilityState={{ busy: saving }}
           >
             {saving ? (
               <ActivityIndicator color={color.paper} />

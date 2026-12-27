@@ -249,7 +249,7 @@ export function SaveToCollectionSheet({
               <Text style={s.errorText}>Your collections loaded, but we could not check where this item is saved. Tap to try again.</Text>
             </Pressable> : null}
             {!savedAnywhere && !loadFailed && !statusFailed ? (
-              <Pressable style={s.row} onPress={() => handlePick(null)} disabled={pending} accessibilityRole="button" accessibilityLabel="Save for later">
+              <Pressable style={s.row} onPress={() => handlePick(null)} disabled={pending} accessibilityRole="button" accessibilityLabel="Save for later" accessibilityState={{ busy: saving === 'unfiled' }}>
                 <View style={s.rowIcon}><Bookmark size={16} color={color.signal} /></View>
                 <View style={s.rowBody}>
                   <Text style={s.rowName}>Save for later</Text>
@@ -266,7 +266,7 @@ export function SaveToCollectionSheet({
                 disabled={pending || loadFailed || statusFailed || savedCollectionIds.includes(col.id)}
                 accessibilityRole="button"
                 accessibilityLabel={`${savedCollectionIds.includes(col.id) ? 'Saved to' : 'Save to'} ${col.name}`}
-                accessibilityState={{ selected: savedCollectionIds.includes(col.id), disabled: pending || loadFailed || statusFailed || savedCollectionIds.includes(col.id) }}
+                accessibilityState={{ busy: saving === col.id, selected: savedCollectionIds.includes(col.id), disabled: pending || loadFailed || statusFailed || savedCollectionIds.includes(col.id) }}
               >
                 <View style={s.rowIcon}>
                   <Bookmark size={16} color={color.signal} />
@@ -318,7 +318,7 @@ export function SaveToCollectionSheet({
                     onPress={() => { void handleCreate(); }}
                     disabled={!newName.trim() || pending}
                     accessibilityRole="button"
-                    accessibilityLabel="Create and save"
+                    accessibilityLabel="Create and save" accessibilityState={{ busy: createLoading }}
                   >
                     {createLoading
                       ? <ActivityIndicator size="small" color={color.onInk} />
@@ -340,7 +340,7 @@ export function SaveToCollectionSheet({
               </Pressable>
             )}
             {savedAnywhere && onUnsaved ? (
-              <Pressable style={s.newRow} onPress={handleRemove} disabled={pending} accessibilityRole="button" accessibilityLabel="Remove from saved and all collections">
+              <Pressable style={s.newRow} onPress={handleRemove} disabled={pending} accessibilityRole="button" accessibilityLabel="Remove from saved and all collections" accessibilityState={{ busy: removing }}>
                 {removing ? <ActivityIndicator color={color.signal} /> : <Text style={s.newText}>Remove from saved and all collections</Text>}
               </Pressable>
             ) : null}

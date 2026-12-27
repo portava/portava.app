@@ -374,7 +374,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
               <Text style={[styles.reasonText, { color: color.signal }]}>
                 We couldn&apos;t check whether you already have a Safe Return timer.
               </Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Check again" disabled={rechecking || saving} onPress={checkAgain} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Check again" accessibilityState={{ busy: rechecking }} disabled={rechecking || saving} onPress={checkAgain} hitSlop={8}>
                 {rechecking ? <ActivityIndicator color={color.deep} /> : <Text style={styles.whyLabel}>Check again</Text>}
               </Pressable>
             </View>
