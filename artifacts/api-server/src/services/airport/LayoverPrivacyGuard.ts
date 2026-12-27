@@ -198,13 +198,13 @@ export function sanitizeNearbyTraveler(traveler: {
   };
 }
 
-/** Check if GPS sharing context is safe to include (ghost mode / location off). */
+export type SeenBy = "strangers" | "chosen"; /** Check if GPS sharing context is safe to include (ghost mode / location off). */
 export function isSharingAllowed(opts: {
   locationMode: string;
   sharingPaused: boolean;
-  ghostMode?: boolean;
+  ghostMode?: boolean; /** Who sees it: everybody (as when nothing is said), or people this person joined or chose. */ seenBy?: SeenBy;
 }): boolean {
-  if (opts.sharingPaused) return false;
+  if (opts.sharingPaused || (opts.locationMode === "trusted_circle_live" && opts.seenBy !== "chosen")) return false;
   if (opts.ghostMode) return false;
   if (opts.locationMode === "off") return false;
   return true;
@@ -259,7 +259,7 @@ export function presenceLevelAtMost(level: PresenceLevel, ceiling: PresenceLevel
  */
 export type SharingDenialReason =
   | "sharing_paused"
-  | "location_mode_off"
+  | "location_mode_off" | "trusted_circle_only"
   | "ghost_mode"
   | "preferences_unreadable"
   | "ghost_mode_unreadable";
@@ -326,7 +326,7 @@ export async function readTripGhostMode(
  */
 export async function evaluateSharingGate(
   db: SupabaseClient,
-  ctx: { userId: string; tripId?: string | null },
+  ctx: { userId: string; tripId?: string | null; seenBy?: SeenBy },
 ): Promise<LayoverRead<Omit<SharingGateResult, "degraded">>> {
   try { const [prefs, ghost] = await Promise.all([
     loadPreferences(db, ctx.userId),
@@ -336,12 +336,12 @@ export async function evaluateSharingGate(
   const allowed = isSharingAllowed({
     locationMode: prefs.locationMode,
     sharingPaused: prefs.sharingPaused,
-    ghostMode,
+    ghostMode, seenBy: ctx.seenBy,
   });
 
   const reasons: SharingDenialReason[] = [];
   if (prefs.sharingPaused) reasons.push("sharing_paused");
-  if (prefs.locationMode === "off") reasons.push("location_mode_off");
+  if (prefs.locationMode === "off") reasons.push("location_mode_off"); else if (prefs.locationMode === "trusted_circle_live" && ctx.seenBy !== "chosen") reasons.push("trusted_circle_only");
   if (ghostMode) reasons.push("ghost_mode");
   if (prefs.degraded) reasons.push("preferences_unreadable");
   if (ghost.kind === "degraded") reasons.push("ghost_mode_unreadable");
@@ -382,7 +382,7 @@ export async function evaluateSharingGate(
  */
 export async function publishableUserIds(
   db: SupabaseClient,
-  userIds: string[],
+  userIds: string[], seenBy: SeenBy = "strangers",
 ): Promise<LayoverRead<{ allowed: string[]; denied: string[] }>> {
   if (userIds.length === 0) return readValue({ allowed: [], denied: [] });
   const { data, error } = await withPrivateCopy(db, userIds, db
@@ -409,7 +409,7 @@ export async function publishableUserIds(
     // real answer, not a degradation (LocationPermissionService, DEFAULT_PREFS).
     const ok = isSharingAllowed({
       locationMode: row?.location_mode ?? "city_only",
-      sharingPaused: Boolean(row?.sharing_paused),
+      sharingPaused: Boolean(row?.sharing_paused), seenBy,
     });
     (ok ? allowed : denied).push(id);
   }
@@ -569,8 +569,8 @@ export function discloseSharingGate(read: LayoverRead<Omit<SharingGateResult, "d
  * deleted, banned, suspended, or no profile row: withheld. An unreadable standing withholds the whole set (degraded),
  * exactly as an unreadable `location_preferences` does: a failed read is not good standing.
  */
-export async function publishableInGoodStanding(db: SupabaseClient, userIds: string[]): Promise<LayoverRead<{ allowed: string[]; denied: string[] }>> {
-  const consent = await publishableUserIds(db, userIds);
+export async function publishableInGoodStanding(db: SupabaseClient, userIds: string[], seenBy: SeenBy = "strangers"): Promise<LayoverRead<{ allowed: string[]; denied: string[] }>> {
+  const consent = await publishableUserIds(db, userIds, seenBy);
   if (consent.kind === "degraded") return consent;
   return withAccountStanding(db, consent.value.allowed, consent.value.denied);
 }

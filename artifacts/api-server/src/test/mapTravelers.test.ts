@@ -46,14 +46,12 @@ test("explicit no_location override → hidden", () => {
 test("mode defaults map to expected precision", () => {
   assert.equal(effectiveDiscoveryVisibility({ location_mode: "city_only" }), "city_only");
   assert.equal(effectiveDiscoveryVisibility({ location_mode: "nearby" }), "neighborhood");
-  assert.equal(
-    effectiveDiscoveryVisibility({ location_mode: "live_during_activity" }),
-    "neighborhood",
-  );
-  assert.equal(
-    effectiveDiscoveryVisibility({ location_mode: "trusted_circle_live" }),
-    "venue_tagged",
-  );
+  // This test used to expect "neighborhood" and "venue_tagged" here for everybody. The settings page promises less:
+  // "shared while plans or meetups are active" and "shared with your trusted circle". The map follows the page.
+  assert.equal(effectiveDiscoveryVisibility({ location_mode: "live_during_activity" }), "city_only");
+  assert.equal(effectiveDiscoveryVisibility({ location_mode: "live_during_activity" }, { activityNow: true }), "neighborhood");
+  assert.equal(effectiveDiscoveryVisibility({ location_mode: "trusted_circle_live" }), null);
+  assert.equal(effectiveDiscoveryVisibility({ location_mode: "trusted_circle_live" }, { byTrustedCircle: true }), "venue_tagged");
 });
 
 test("explicit discovery_visibility override wins over mode default", () => {

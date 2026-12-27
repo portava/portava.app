@@ -759,7 +759,7 @@ router.get('/me/message-requests', async (req, res) => {
     if (locationsErr) {
       req.log.warn({ err: locationsErr }, 'me/message-requests: sender cities unreadable — omitted');
     }
-    const shown = await whoLetsOthersSee(sc, senderIds), atOwnPlace = await insideOwnProtectedPlaces(sc, (locations ?? []) as any[]), accounts = await askOwners(sc, user.id, senderIds, req.log, 'the city beside a message request'); for (const l of locations ?? []) if (accounts.isOpen((l as any).user_id) && atOwnPlace && shown?.has((l as any).user_id) && !atOwnPlace.has((l as any).user_id)) locationMap[(l as any).user_id] = (l as any).city ?? null; // a pause in Settings, being inside a place they protected, or an account that is closed hides the city here too; what cannot be read is not sent
+    const shown = await whoLetsOthersSee(sc, senderIds, "strangers"), atOwnPlace = await insideOwnProtectedPlaces(sc, (locations ?? []) as any[]), accounts = await askOwners(sc, user.id, senderIds, req.log, 'the city beside a message request'); for (const l of locations ?? []) if (accounts.isOpen((l as any).user_id) && atOwnPlace && shown?.has((l as any).user_id) && !atOwnPlace.has((l as any).user_id)) locationMap[(l as any).user_id] = (l as any).city ?? null; // a pause in Settings, being inside a place they protected, or an account that is closed hides the city here too; what cannot be read is not sent
   }
 
   // Block changes may have landed while we were reading profiles and locations.

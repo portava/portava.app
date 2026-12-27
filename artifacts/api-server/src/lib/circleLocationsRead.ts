@@ -29,7 +29,7 @@
  *      A MISSING prefs row is NOT consent (the settings UI defaults it false).
  *   5. Master switch — user_privacy_settings.allow_location_sharing === false
  *      removes the member entirely, matching lib/mapTravelers.
- *   6. Sharing state — effectiveDiscoveryVisibility() === null (paused, mode
+ *   6. Sharing state — effectiveDiscoveryVisibility(byTrustedCircle) === null (paused, mode
  *      'off', or 'no_location') emits NOTHING for that member: not even a
  *      coarsened row, because city/country/updatedAt is itself a location.
  *   7. Account standing — active, and neither banned nor suspended. A member
@@ -62,7 +62,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isKillSwitchEngaged } from "./featureFlags.js";
-import { fetchBlockedSet } from "./blocks.js"; import { withPrivateCopy } from "./locationPrivateCopy.js";
+import { fetchBlockedSet } from "./blocks.js"; import { withPrivateCopy } from "./locationPrivateCopy.js"; import { activityOf } from "./locationActivity.js";
 import {
   coarsenPosition,
   effectiveDiscoveryVisibility,
@@ -176,7 +176,7 @@ export async function readCircleLocations(
   const consentedToCircleShare = new Set<string>();
   const prefsByMemberId = new Map<
     string,
-    { location_mode?: string | null; sharing_paused?: boolean | null; discovery_visibility?: string | null }
+    { user_id?: string; location_mode?: string | null; sharing_paused?: boolean | null; discovery_visibility?: string | null }
   >();
   for (const r of prefsRes.data ?? []) {
     const row = r as any;
@@ -232,13 +232,13 @@ export async function readCircleLocations(
   // opposite sides of "the same" cutoff.
   const nowMs = Date.now();
 
-  const locations: CircleLocationEntry[] = [];
+  const locations: CircleLocationEntry[] = [], inActivity = await activityOf(sc, visibleIds.map((id) => prefsByMemberId.get(id)));
   for (const raw of locationRes.data ?? []) {
     const row = raw as any;
     const uid = row.user_id as string;
 
     const prefs = prefsByMemberId.get(uid) ?? null;
-    const vis = effectiveDiscoveryVisibility(prefs);
+    const vis = effectiveDiscoveryVisibility(prefs, { byTrustedCircle: true, activityNow: inActivity.has(uid) });
     if (vis === null || atOwnPlace.has(uid)) continue; // the city and the time are a location too
 
     const profile = profileMap.get(uid);

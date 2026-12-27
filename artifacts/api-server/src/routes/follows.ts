@@ -8,7 +8,7 @@ import { normalizedFriendshipPair } from "../lib/friendDecisions";
 import { resolveInteractionPermissions } from "../services/interactionPermissions";
 import { getSeenIds, markAsSeen, clearSeen, dailySeed, seededShuffle } from "../lib/suggestionSeenCache"; import { isExcluded, readBlockExclusions, readPairDirections, readPairExclusion, sendExclusionsUnavailable } from "../lib/exclusionSet"; import { onlySuggestable } from "../lib/chosenVisibility";
 import { isKillSwitchEngaged } from "../lib/featureFlags"; import { discoveryRefusal, sendDiscoveryRefusal } from "../lib/discoveryRefusal"; // census-discovery §106 (tm-people): the people search's stop refuses rather than posing as a miss
-import { safeOrIlikeValue } from "../lib/postgrestFilter"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; import { comingTripsTold } from "../domain/trips/policies/comingTripsTold"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard"; // lead ruling P-T1a
+import { safeOrIlikeValue } from "../lib/postgrestFilter"; import { readWhoIsShown } from "../lib/mapTravelers"; import { ownerAvailabilityWithheld } from "../services/telegraph/availabilityInvisibility"; import { comingTripsTold } from "../domain/trips/policies/comingTripsTold"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard"; // lead ruling P-T1a
 
 const router = Router();
 
@@ -784,8 +784,8 @@ router.get("/users/search", async (req, res) => {
     return;
   }
 
-  // Follower counts, isFollowing state, and pending friend-request state in parallel.
-  const [followerEdgesRes, myFollowsRes, pendingRequestsRes] = await Promise.all([
+  if (filterCity || filterCountry) { const shown = await readWhoIsShown(sc, ids); if (!shown) { sendError(res, "degraded_unavailable", "We could not check who can be found by place. Please try again."); return; } rows.splice(0, rows.length, ...rows.filter((p: any) => shown.has(p.id as string))); } // a search by place finds only whom the traveler map may show
+  const [followerEdgesRes, myFollowsRes, pendingRequestsRes] = await Promise.all([ // follower counts, isFollowing and pending friend-request state, in parallel
     sc.from("user_follows").select("following_id").in("following_id", ids),
     sc.from("user_follows").select("following_id").eq("follower_id", user.id).in("following_id", ids),
     sc.from("friend_requests").select("recipient_id").eq("requester_id", user.id).eq("status", "pending").in("recipient_id", ids),

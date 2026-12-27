@@ -144,7 +144,7 @@ async function crewLocationBody(sc: SupabaseClient, viewerId: string, session: L
   }
   const others = grants.value.map((g) => g.userId).filter((id) => id !== viewerId);
   const blocks = await readBlockExclusions(sc, viewerId, { among: others });
-  const publish = await publishableInGoodStanding(sc, others); // census-layover §85 (A5): a location share locates a person
+  const publish = await publishableInGoodStanding(sc, others, "chosen"); // census-layover §85 (A5): a location share locates a person
   const atOwnPlace = await insideOwnProtectedPlaces(sc, grants.value.filter((g) => g.userId !== viewerId).map((g) => ({ user_id: g.userId, lat: g.lat, lng: g.lng }))); // a share can be older than the protection; unreadable places withhold like unreadable choices
   const projected = projectCrewLocations({
     viewerId,
@@ -236,7 +236,7 @@ router.post("/airport/sessions/:id/crew/location", asyncHandler(async (req, res)
 
   // A sharer who paused sharing (or switched location off) is not published
   // by any read, so a share they make now would be one nobody may see.
-  const self = await publishableUserIds(sc, [userId]);
+  const self = await publishableUserIds(sc, [userId], "chosen");
   if (self.kind === "degraded") { sendError(res, "degraded_unavailable", "Your sharing settings could not be checked. Please try again."); return; }
   if (!self.value.allowed.includes(userId)) {
     sendError(res, "conflict", "Your location sharing is paused in Settings, so nothing can be shared.", { reason: "sharing_paused" }); return;

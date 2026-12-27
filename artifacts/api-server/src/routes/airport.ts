@@ -3190,7 +3190,7 @@ async function crewMemberCards(
     // behind a card answers `[]`, so the solver never names that crewmate.
     const notBlocked = otherIds.filter((id) => !blocked.ids.has(id));
 
-    const publishable = await publishableInGoodStanding(sc, notBlocked); // census-layover §85 (A5): a crew card names a person, so the account must be in good standing
+    const publishable = await publishableInGoodStanding(sc, notBlocked, "chosen"); // census-layover §85 (A5): a crew card names a person, so the account must be in good standing
     if (publishable.kind === "degraded") reasons.push(...publishable.reasons);
     const visible = publishable.kind === "read" ? publishable.value.allowed : [];
     if (visible.length === 0) return settle({ cards: [], visibleIds: [], blockedRelation });
@@ -4668,7 +4668,7 @@ async function presenceIntentsPreconditions(sc: any, res: any, session: LayoverS
   }
   const gate = discloseSharingGate(await evaluateSharingGate(sc, { userId, tripId: session.tripId }));
   if (!gate.allowed) {
-    sendError(res, "conflict", "Your location sharing is paused or off, so nothing about you is shown.", { exposeDetail: true, reason: gate.degraded ? "sharing_settings_unreadable" : "sharing_gate_closed" });
+    sendError(res, "conflict", "Your location settings keep you hidden here, so nothing about you is shown.", { exposeDetail: true, reason: gate.degraded ? "sharing_settings_unreadable" : "sharing_gate_closed" });
     return false;
   }
   return true;

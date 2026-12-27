@@ -24,7 +24,7 @@ interface Props { sessionId: string; refreshKey?: number }
 
 const SHARING_REASON_TEXT: Record<string, string> = {
   sharing_off: 'Share your city on this layover to use mutual discovery — you can only see travellers who can see you.',
-  sharing_gate_closed: 'Your location sharing is paused or off, so nobody sees you and you see nobody.',
+  sharing_gate_closed: 'Your location settings keep you hidden here, so nobody sees you and you see nobody.',
   sharing_settings_unreadable: 'Your sharing settings could not be read, so nothing is shown.',
   session_ended: 'This layover has ended.',
 };

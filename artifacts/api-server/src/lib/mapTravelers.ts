@@ -5,7 +5,7 @@ import { loadPersonalProtectedZones, personalPointSuppressed } from './mapPerson
  *
  * Privacy contract (mirrors discoverySearch + LocationPermissionService):
  *   - Only users whose location sharing is on: location_mode != 'off',
- *     not sharing_paused, effective discovery visibility != 'no_location'.
+ *     not sharing_paused, effective discovery visibility != 'no_location'. Mode "Trusted circle" → excluded; "Live during activity" → by city, closer only while one runs.
  *     Missing prefs row = product default (city_only mode → city precision). "Show me in Nearby Travelers" off → excluded.
  *   - profiles: account_status='active', is_private=false only; nobody banned or suspended.
  *   - profile_privacy_settings.allow_profile_discovery=false → excluded.
@@ -27,7 +27,7 @@ import { loadPersonalProtectedZones, personalPointSuppressed } from './mapPerson
  * (self + blocks, and who still wants to be shown) happens per request, AFTER the shared cache.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "./database.types"; import { withPrivateCopy } from "./locationPrivateCopy.js"; import { readManyCompassChoices } from "./compassChoices.js"; import { askOwners } from "./contentOwnerAccounts.js";
+import type { Database } from "./database.types"; import { withPrivateCopy } from "./locationPrivateCopy.js"; import { readManyCompassChoices } from "./compassChoices.js"; import { askOwners } from "./contentOwnerAccounts.js"; import { activityOf } from "./locationActivity.js";
 import { normalizeLocationName } from "./canonicalLocations";
 // Spec §21/§35: the map does not rebuild identity — it REQUESTS the Passport's
 // map-presence projection. That projection is batch-only by construction (the
@@ -158,13 +158,13 @@ const PUBLISHABLE_DISCOVERY_VIS: ReadonlySet<string> = new Set([
  * affirmative, unrestricted grant returns null. See PUBLISHABLE_DISCOVERY_VIS.
  */
 export function effectiveDiscoveryVisibility(
-  prefs: LocationPrefsRow | null | undefined,
+  prefs: LocationPrefsRow | null | undefined, seen: { /** a trip, event or meetup of theirs runs now (lib/locationActivity.ts) */ activityNow?: boolean; /** asked for their trusted circle, not for everybody */ byTrustedCircle?: boolean } = {},
 ): string | null {
   const mode = locationModeInUse(prefs?.location_mode ?? "city_only");
-  if (prefs?.sharing_paused || mode === "off") return null;
+  if (prefs?.sharing_paused || mode === "off" || (mode === "trusted_circle_live" && !seen.byTrustedCircle)) return null; // "Trusted circle" is for the circle alone, whatever the row Discovery says
   if (mode === "city_only" && prefs?.discovery_visibility === "everyone") return "city_only"; // 'everyone' says who may look, not how exactly
   const vis = prefs?.discovery_visibility ?? MODE_DEFAULT_VIS[mode] ?? "city_only";
-  return PUBLISHABLE_DISCOVERY_VIS.has(vis) ? vis : null;
+  return !PUBLISHABLE_DISCOVERY_VIS.has(vis) ? null : mode === "live_during_activity" && !seen.activityNow ? "city_only" : vis; // "Live during activity" outside of one: the city
 }
 
 /** FNV-1a hash → [0, 1). Deterministic per seed — stable marker positions. */
@@ -445,7 +445,7 @@ export async function listMapTravelers(
  * Of these people, those who let others see them nearby, with the precision
  * they allow. Null when that could not be read: then nobody may be shown.
  */
-async function readWhoIsShown(db: SupabaseClient, ids: string[]): Promise<Map<string, string> | null> {
+export async function readWhoIsShown(db: SupabaseClient, ids: string[]): Promise<Map<string, string> | null> {
   const chosen = readManyCompassChoices(db, ids);
   const { data, error } = await withPrivateCopy(db, ids, db.from("location_preferences")
     .select("user_id, location_mode, sharing_paused, discovery_visibility")
@@ -453,9 +453,9 @@ async function readWhoIsShown(db: SupabaseClient, ids: string[]): Promise<Map<st
   const choices = await chosen;
   if (error || !choices) return null;
   const prefs = new Map<string, LocationPrefsRow>((data ?? []).map((p: any) => [p.user_id as string, p as LocationPrefsRow]));
-  const shown = new Map<string, string>();
+  const shown = new Map<string, string>(), inActivity = await activityOf(db, prefs.values());
   for (const id of ids) {
-    const vis = choices.get(id)?.visibility.show_in_nearby ? effectiveDiscoveryVisibility(prefs.get(id)) : null;
+    const vis = choices.get(id)?.visibility.show_in_nearby ? effectiveDiscoveryVisibility(prefs.get(id), { activityNow: inActivity.has(id) }) : null;
     if (vis) shown.set(id, vis);
   }
   return shown;

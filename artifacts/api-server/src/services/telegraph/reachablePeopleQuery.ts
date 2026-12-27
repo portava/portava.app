@@ -43,7 +43,7 @@
  * subject to physically cross a bucket edge.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { fetchBlockedSet } from "../../lib/blocks.js"; import { withPrivateCopy } from "../../lib/locationPrivateCopy.js"; import { readManyCompassChoices } from "../../lib/compassChoices.js";
+import { fetchBlockedSet } from "../../lib/blocks.js"; import { withPrivateCopy } from "../../lib/locationPrivateCopy.js"; import { activityOf } from "../../lib/locationActivity.js"; import { readManyCompassChoices } from "../../lib/compassChoices.js";
 import { isKillSwitchEngaged } from "../../lib/featureFlags.js"; import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js";
 import {
   canMessage,
@@ -322,7 +322,7 @@ export async function loadReachablePeople(
   });
   const viewerVisibility = viewerPrefsQ.error
     ? null
-    : effectiveDiscoveryVisibility((viewerPrefsQ.data ?? null) as LocationPrefsRow | null);
+    : effectiveDiscoveryVisibility((viewerPrefsQ.data ?? null) as LocationPrefsRow | null, { activityNow: (await activityOf(db, [viewerPrefsQ.data])).has(viewerId) });
 
   // 3. Candidates: circle members + accepted trip crew. No viewport.
   const circlesQ = await db
@@ -451,7 +451,7 @@ export async function loadReachablePeople(
   const personal = await loadPersonalProtectedZones(db, [viewerId, ...candidateIds]); if (personal === null) return { ok: false, stage: "protected_zones", message: "personal protected places could not be read" }; const zonesFor = (id: string): readonly ProtectedZone[] => [...zones, ...(personal.get(id) ?? [])]; // the places somebody protected themself (home, work, school) count for that person alone, by the same rule
   const prefsById = new Map<string, LocationPrefsRow>(
     (prefsQ.data ?? []).map((r: any) => [r.user_id as string, r as LocationPrefsRow]),
-  );
+  ); const inActivity = await activityOf(db, prefsById.values());
   const locationSharingOff = new Set<string>(
     (upsQ.data ?? [])
       .filter((r: any) => r.allow_location_sharing === false)
@@ -536,7 +536,7 @@ export async function loadReachablePeople(
     // mapTravelers already treats as consent; a row we could not READ is not,
     // and step 4 has already refused that case for the whole request.
     const personInvisible = resolveInvisibleMode({ prefs, prefsError: null });
-    const visibility = effectiveDiscoveryVisibility(prefs);
+    const visibility = effectiveDiscoveryVisibility(prefs, { activityNow: inActivity.has(personId) });
     // An ABSENT row is the product default (city precision), the same reading
     // mapTravelers already gives it; a row that could not be READ is a refusal
     // and step 4 has already returned one for the whole request, so there is no

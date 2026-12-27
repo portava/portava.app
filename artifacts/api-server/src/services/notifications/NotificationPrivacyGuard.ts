@@ -13,7 +13,7 @@
  *   7. Block delivery of private plan location to pending (invited) users.
  */
 import type { SupabaseClient } from "@supabase/supabase-js"; import { isEndedMembership } from "../../domain/trips/invariants/tripMembership.js";
-import { logger as rootLogger } from "../../lib/logger.js"; import { withPrivateCopy } from "../../lib/locationPrivateCopy.js";
+import { logger as rootLogger } from "../../lib/logger.js"; import { withPrivateCopy } from "../../lib/locationPrivateCopy.js"; import { effectiveDiscoveryVisibility } from "../../lib/mapTravelers.js";
 
 import { resolveInvisibleMode, type InvisibleModeInputs } from "../../lib/invisibleMode.js";
 
@@ -158,7 +158,7 @@ export class NotificationPrivacyGuard {
       // is the sender's own act towards a chosen person: it is not held back, as it was not before N34. Whether a
       // location sent in a chat by a hidden sender should be held is with the owner (N51).
       if (!PRESENCE_EVENT_TYPES.has(eventType)) return 'visible';
-      return resolveInvisibleMode({ prefs: data as InvisibleModeInputs['prefs'], prefsError: null }).invisible ? 'hidden' : 'visible';
+      return resolveInvisibleMode({ prefs: data as InvisibleModeInputs['prefs'], prefsError: null }).invisible || effectiveDiscoveryVisibility(data as InvisibleModeInputs['prefs']) === null ? 'hidden' : 'visible'; // the second: also the mode "Trusted circle"
     } catch (err) {
       logger.error('PrivacyGuard: ghost-mode read threw; treating as GHOST and suppressing');
       return 'unreadable';

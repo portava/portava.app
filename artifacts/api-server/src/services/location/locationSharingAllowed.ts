@@ -7,16 +7,20 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { logger as rootLogger } from "../../lib/logger.js";
-import { publishableUserIds } from "../airport/LayoverPrivacyGuard.js";
+import { publishableUserIds, type SeenBy } from "../airport/LayoverPrivacyGuard.js";
 
 const logger = rootLogger.child({ service: "locationSharingAllowed" });
 
-/** Of `userIds`, those who let others see where they are. Null when that could not be read: then nobody may be shown. */
-export async function whoLetsOthersSee(db: SupabaseClient, userIds: string[]): Promise<Set<string> | null> {
+/**
+ * Of `userIds`, those who let others see where they are. Null when that could not be read: then nobody may be shown.
+ * `chosen`: the people of a trip they joined, for which they decide apart. For anybody else ask as `strangers`: they do
+ * not see whoever is in the location mode "Trusted circle".
+ */
+export async function whoLetsOthersSee(db: SupabaseClient, userIds: string[], seenBy: SeenBy = "chosen"): Promise<Set<string> | null> {
   const ids = [...new Set(userIds)];
   if (ids.length === 0) return new Set();
   const [consent, settings] = await Promise.all([
-    publishableUserIds(db, ids),
+    publishableUserIds(db, ids, seenBy),
     db.from("user_privacy_settings").select("user_id, allow_location_sharing").in("user_id", ids),
   ]);
   // An empty 404 gives neither an error nor data. An empty list is an answer, no list is none.

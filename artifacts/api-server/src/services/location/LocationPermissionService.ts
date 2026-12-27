@@ -194,10 +194,10 @@ export const LOCATION_MODE_DESCRIPTIONS: Record<LocationMode, { label: string; d
   },
   live_during_activity: {
     label: "Live during activity",
-    description: "Shares approximate location while plans or meetups are active. Stops after activity ends.",
+    description: "Your approximate location is shown only while a trip, event or meetup you joined is running. Otherwise only your city.",
   },
   trusted_circle_live: {
     label: "Trusted circle live share",
-    description: "Shares your approximate location with your trusted circle. You control who sees it.",
+    description: "Only your trusted circle can see your approximate location, and only while sharing with them is on. Other travelers don't see you on the map.",
   },
 };

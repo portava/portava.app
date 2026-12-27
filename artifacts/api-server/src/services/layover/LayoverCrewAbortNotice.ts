@@ -187,7 +187,7 @@ async function travellerRefusal(
   userId: string,
   tripId: string | null | undefined,
 ): Promise<"sharing_not_allowed" | "sharing_preferences_unreadable" | null> {
-  const gate = discloseSharingGate(await evaluateSharingGate(db, { userId, tripId: tripId ?? null }));
+  const gate = discloseSharingGate(await evaluateSharingGate(db, { userId, tripId: tripId ?? null, seenBy: "chosen" }));
   if (gate.degraded) return "sharing_preferences_unreadable";
   if (!gate.allowed) return "sharing_not_allowed";
   return null;
@@ -306,7 +306,7 @@ export async function tellCrewOfAbort(
     // Every crewmate's sharing is read, blocked or not, so the two gates below
     // are independent: each one alone keeps a crewmate off the list. (The
     // traveller's own gate ran first, above, and includes Ghost Mode.)
-    const sharing = await publishableUserIds(db, otherIds);
+    const sharing = await publishableUserIds(db, otherIds, "chosen");
     if (sharing.kind === "degraded") return untold("sharing_preferences_unreadable");
     const allowed = new Set(sharing.value.allowed);
     const recipients = own.others.filter((m) => !blocked.ids.has(m.userId) && allowed.has(m.userId));
@@ -546,12 +546,12 @@ export async function tellCrewOfAbortAuthorized(
   let publishable = new Set<string>();
   let gateReason: CrewAbortNoticeReason | null = null;
   if (userBasis) {
-    const gate = discloseSharingGate(await evaluateSharingGate(db, { userId, tripId: input.tripId ?? null }));
+    const gate = discloseSharingGate(await evaluateSharingGate(db, { userId, tripId: input.tripId ?? null, seenBy: "chosen" }));
     if (gate.degraded) gateReason = "sharing_preferences_unreadable";
     else if (!gate.allowed) gateReason = "sharing_not_allowed";
     else travellerAllowed = true;
     if (travellerAllowed) {
-      const sharing = await publishableUserIds(db, otherIds);
+      const sharing = await publishableUserIds(db, otherIds, "chosen");
       if (sharing.kind === "degraded") { gateReason = "sharing_preferences_unreadable"; travellerAllowed = false; }
       else publishable = new Set(sharing.value.allowed);
     }

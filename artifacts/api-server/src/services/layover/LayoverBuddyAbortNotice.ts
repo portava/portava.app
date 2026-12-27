@@ -25,7 +25,7 @@ async function recipients(db:SupabaseClient,userId:string,sessionId:string,nowMs
  const fail=(reason:BuddyAbortNoticeReason):Recipients=>({ok:false,reason});
  const session=await db.from('layover_sessions').select('id,user_id,status,trip_id,departure_time').eq('id',sessionId).eq('user_id',userId).maybeSingle();
  if(session.error||!session.data||!['active','returning'].includes(session.data.status)||!(Date.parse(session.data.departure_time)>nowMs))return fail('booking_unavailable');
- const sharing=discloseSharingGate(await evaluateSharingGate(db,{userId,tripId:session.data.trip_id??null}));
+ const sharing=discloseSharingGate(await evaluateSharingGate(db,{userId,tripId:session.data.trip_id??null,seenBy:"chosen"}));
  if(sharing.degraded)return fail('sharing_preferences_unreadable');if(!sharing.allowed)return fail('sharing_not_allowed');
  const links=await db.from('layover_buddy_booking_links').select('booking_id,user_id,timezone,certified_end_by').eq('layover_session_id',sessionId).eq('user_id',userId).limit(11);
  if(links.error||!Array.isArray(links.data)||links.data.length>10)return fail('booking_unavailable');
@@ -38,7 +38,7 @@ async function recipients(db:SupabaseClient,userId:string,sessionId:string,nowMs
  const candidates=current.flatMap(b=>{const buddy=buddies.data.find(p=>p.id===b.buddy_id);return buddy&&buddy.user_id!==userId?[{bookingId:b.id,userId:buddy.user_id}]:[];});
  const ids=[...new Set(candidates.map(c=>c.userId))];if(!ids.length)return {ok:true,value:[]};
  const blocks=await readBlockExclusions(db,userId,{among:ids});if(!blocks.ok)return fail('blocks_unreadable');
- const published=await publishableUserIds(db,ids);if(published.kind==='degraded')return fail('sharing_preferences_unreadable');
+ const published=await publishableUserIds(db,ids,'chosen');if(published.kind==='degraded')return fail('sharing_preferences_unreadable');
  return {ok:true,value:candidates.filter(c=>!blocks.ids.has(c.userId)&&published.value.allowed.includes(c.userId))};
 }
 export async function buddyAbortNoticeCapability(db:SupabaseClient,userId:string,sessionId:string,nowMs:number):Promise<{available:boolean;reason:BuddyAbortNoticeReason|null}>{
