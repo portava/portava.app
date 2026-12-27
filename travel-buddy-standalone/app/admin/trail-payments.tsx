@@ -47,7 +47,7 @@ export default function AdminTrailPaymentsScreen() {
   'use no memo'; const pending = useRequireAdmin();
   const { isAuthed, role, userId } = useSession();
   const scope = usePrivateSurfaceKey();
-  if (pending) return <ActivityIndicator accessibilityLabel="Checking admin access" />;
+  if (pending) return <ActivityIndicator accessible accessibilityLabel="Checking admin access" />;
   if (!isAuthed || role !== 'admin') return null;
   const operator = captureMessagingOwnerRequest();
   if (!operator || operator.ownerId !== userId) return <AdminHeader title="Reopen the Trail payments" />;

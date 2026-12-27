@@ -451,7 +451,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
                 ? 'Couldn’t read story progress. Unlock your device or reopen after signing in.'
                 : posting ? 'Checking story progress…' : notice || 'Your story may already be shared. Check without sharing again.'}
             </Text>
-            {restore === 'reading' || posting ? <ActivityIndicator accessibilityLabel="Checking story progress" /> :
+            {restore === 'reading' || posting ? <ActivityIndicator accessible accessibilityLabel="Checking story progress" /> :
               <Pressable accessibilityRole="button" style={s.postBtn} onPress={() => restore === 'failed' ? readProgress() : recover()}>
                 <Text style={s.postBtnText}>{restore === 'failed' ? 'Retry saved check' : retryStamp ? 'Retry stamp' : 'Check status'}</Text>
               </Pressable>}
@@ -608,7 +608,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
               <Text style={s.sheetTitle}>{trips ? 'Choose a trip crew' : 'Who can see this story?'}</Text>
               {trips ? (
                 <>
-                  {trips === 'loading' ? <ActivityIndicator accessibilityLabel="Loading your trips" /> :
+                  {trips === 'loading' ? <ActivityIndicator accessible accessibilityLabel="Loading your trips" /> :
                     trips === 'failed' ? <Pressable accessibilityRole="button" onPress={chooseCrew} style={s.visOption}>
                       <Text style={s.visOptionLabel}>Could not load trips. Try again</Text>
                     </Pressable> : trips.length === 0 ? <Text style={s.visOptionSub}>No available trips found.</Text> : (

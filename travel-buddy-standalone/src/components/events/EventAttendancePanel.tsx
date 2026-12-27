@@ -135,7 +135,7 @@ function AttendanceRoster({ event }: Props) {
               </View>
               {rowError?.userId === r.userId && <Text style={s.error}>{rowError.message}</Text>}
             </View>
-            {open && (busy ? <ActivityIndicator accessibilityLabel={`Saving attendance of ${r.handle ?? 'attendee'}`} size="small" color={color.signal} /> : (
+            {open && (busy ? <ActivityIndicator accessible accessibilityLabel={`Saving attendance of ${r.handle ?? 'attendee'}`} size="small" color={color.signal} /> : (
               <View style={s.actions}>
                 <Pressable
                   accessibilityState={{ selected: Boolean(m === 'confirmed') }}

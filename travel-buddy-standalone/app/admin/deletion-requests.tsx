@@ -38,7 +38,7 @@ export default function AdminDeletionRequestsScreen() {
   'use no memo'; const pending = useRequireAdmin();
   const { isAuthed, role, userId } = useSession();
   const scope = usePrivateSurfaceKey();
-  if (pending) return <ActivityIndicator accessibilityLabel="Checking admin access" />;
+  if (pending) return <ActivityIndicator accessible accessibilityLabel="Checking admin access" />;
   if (!isAuthed || role !== 'admin') return null;
   const operator = captureMessagingOwnerRequest();
   if (!operator || operator.ownerId !== userId) return <AdminHeader title="Reopen the deletion queue" />;
@@ -242,7 +242,7 @@ function DeletionQueue({ operator }: { operator: MessagingOwnerRequest }) {
                   ? 'Retry evidence' : 'Close evidence'} disabled={busyId !== null}
                   testID={`deletion-report-${r.id}`} onPress={() => void inspect(r)} />
               )}
-              {selected?.state === 'loading' && <ActivityIndicator accessibilityLabel="Reading deletion evidence" />}
+              {selected?.state === 'loading' && <ActivityIndicator accessible accessibilityLabel="Reading deletion evidence" />}
               {selected?.state === 'unavailable' && <Text style={a.formError} accessibilityRole="alert">Deletion evidence unavailable. Try again.</Text>}
               {selected?.state === 'ready' && (
                 <View accessibilityLiveRegion="polite">

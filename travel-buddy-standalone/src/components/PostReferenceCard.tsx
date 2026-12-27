@@ -91,7 +91,7 @@ function CheckedPreview({ target, userId, active = true, cover = false, autoplay
     {state.error ? <>
       <Text style={s.body} accessibilityRole="alert">{state.error}</Text>
       <Pressable accessibilityRole="button" onPress={() => retry(value => value + 1)}><Text style={s.link}>Retry</Text></Pressable>
-    </> : !state.data ? <ActivityIndicator accessibilityLabel="Checking shared post" />
+    </> : !state.data ? <ActivityIndicator accessible accessibilityLabel="Checking shared post" />
       : source ? <>
         <Text style={s.label}>{source.author}</Text>
         {source.text ? <Text style={s.body} numberOfLines={8}>{source.text}</Text> : null}

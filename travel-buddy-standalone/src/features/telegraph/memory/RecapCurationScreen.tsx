@@ -66,7 +66,7 @@ function OwnedSelection({ threadId, planId, mode }: Props) {
         ? 'These people responded to the plan. Choose a profile to follow someone you met; an RSVP does not confirm attendance.'
         : mode === 'photos' ? 'Choose one photo, video, or album, then choose a conversation. Nothing is shared automatically.'
           : 'Choose one item to start a private Memory draft. You can review and edit it before publishing.'}</Text>
-      {loading && <ActivityIndicator accessibilityLabel="Loading recap choices" color={p.operational} />}
+      {loading && <ActivityIndicator accessible accessibilityLabel="Loading recap choices" color={p.operational} />}
       {error && <View accessibilityLiveRegion="polite"><Text style={{ color: p.recvText }}>{error}</Text><Button label="Retry" onPress={() => retry(n => n + 1)} disabled={busy} /></View>}
       {choices && !loading && (mode === 'people' ? choices.people.length === 0 : choices.items.length === 0) && <Text style={{ color: p.mute }}>No available items for this plan.</Text>}
       {mode === 'people' ? choices?.people.map(person => <View key={person.userId} style={[s.item, { borderColor: p.hairline }]}>

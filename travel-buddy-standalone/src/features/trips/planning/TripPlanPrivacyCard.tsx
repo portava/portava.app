@@ -261,7 +261,7 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, foundInSear
             </Text>
           ) : null}
           {read === undefined ? (
-            <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="plan-privacy-reading" accessibilityLabel="Reading your plans" />
+            <ActivityIndicator accessible size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="plan-privacy-reading" accessibilityLabel="Reading your plans" />
           ) : read.state !== 'ok' ? (
             <View testID="plan-privacy-read-failed">
               <Text style={[s.detail, { color: color.signalStrong }]}>
@@ -306,7 +306,7 @@ function ViewerPlanPrivacy({ view, tripId, currentUserId, loadPlans, foundInSear
                     );
                   })}
                 </View>
-                {pending ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID={`plan-privacy-saving-${item.id}`} accessibilityLabel="Saving" /> : null}
+                {pending ? <ActivityIndicator accessible size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID={`plan-privacy-saving-${item.id}`} accessibilityLabel="Saving" /> : null}
                 {kept ? (
                   <Text style={[s.detail, { color: color.success }]} testID={`plan-privacy-saved-${item.id}`}>Saved</Text>
                 ) : res?.state === 'saved' && known ? (

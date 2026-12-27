@@ -251,7 +251,7 @@ export default function FeatureFlagsScreen() {
   const adminLoading = useRequireAdmin();
   const scope = usePrivateSurfaceKey();
   const gate = resolveAdminGate({ adminLoading, isAuthed, role });
-  if (gate === 'pending') return <ActivityIndicator accessibilityLabel="Checking admin access" />;
+  if (gate === 'pending') return <ActivityIndicator accessible accessibilityLabel="Checking admin access" />;
   if (gate !== 'allow') return null;
   const owner = captureMessagingOwnerRequest();
   if (!owner || owner.ownerId !== userId) return <><AppHeader variant="detail" title="Feature flags" onBack={() => router.replace('/admin/console' as never)} /><Text accessibilityRole="alert" style={{ padding: space.lg }}>Reopen feature flags to verify your sign-in.</Text></>;

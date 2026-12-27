@@ -489,7 +489,7 @@ function ModerationQueue({ operator }: ReportQueueProps) {
               {NEXT[r.status]?.length ? (
                 <View style={s.actions}>
                   {actioningId === r.id ? (
-                    <ActivityIndicator accessibilityLabel="Saving the decision" size="small" color="#3B82F6" />
+                    <ActivityIndicator accessible accessibilityLabel="Saving the decision" size="small" color="#3B82F6" />
                   ) : (
                     NEXT[r.status].map((d) => (
                       <Pressable

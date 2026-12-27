@@ -396,7 +396,7 @@ export default function ActivityCenter() {
       <View style={[styles.header, { paddingTop: insets.top + space.md }]}>
         <Text style={styles.headerTitle}>Activity Center</Text>
         <View style={{ flex: 1 }} />
-        {!!pending && <ActivityIndicator accessibilityLabel="Updating notifications" />}
+        {!!pending && <ActivityIndicator accessible accessibilityLabel="Updating notifications" />}
         {activeTab !== 'requests' && unreadCount > 0 && (
           <Pressable accessibilityRole="button"
             disabled={!!pending}

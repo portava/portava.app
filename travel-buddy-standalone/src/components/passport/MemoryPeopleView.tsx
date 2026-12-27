@@ -42,7 +42,7 @@ function OwnerPeople({ownerId}:{ownerId:string}) {
   }
   return <View style={s.wrap} testID="memories-view-people-list">
     <Text style={s.description}>People from albums you choose to link. Each person’s current sharing settings apply.</Text>
-    {loading&&<ActivityIndicator accessibilityLabel="Loading people"/>}
+    {loading&&<ActivityIndicator accessible accessibilityLabel="Loading people"/>}
     {error&&<Text accessibilityRole="alert">{error}</Text>}
     <Pressable accessibilityRole="button" onPress={()=>void refresh()}><Text style={s.link}>Refresh people</Text></Pressable>
     {[...groups].map(([id,group])=><View key={id} style={s.section}>
@@ -84,10 +84,10 @@ function SourcePicker({row,owner,onClose,onChanged}:{row:PeopleMemory;owner:Mess
     <ScrollView contentContainerStyle={s.wrap}>
       <Text style={s.heading}>Link an album</Text><Text>This changes your private People view. It does not add people or change either memory’s audience.</Text>
       {albums.map(album=><Pressable key={album.id} accessibilityRole="button" disabled={loading||saving||busy.current} onPress={()=>void save(album.id)} style={s.section}><Text>{album.title||'Untitled album'}</Text></Pressable>)}
-      {loading&&<ActivityIndicator accessibilityLabel="Loading albums"/>}
+      {loading&&<ActivityIndicator accessible accessibilityLabel="Loading albums"/>}
       {cursor&&!loading&&<Pressable accessibilityRole="button" onPress={()=>void load(cursor)}><Text style={s.link}>Load more albums</Text></Pressable>}
       {row.people.state!=='unlinked'&&<Pressable accessibilityRole="button" disabled={loading||saving||busy.current} onPress={()=>void save(null)}><Text style={s.link}>Unlink album</Text></Pressable>}
-      {saving&&<ActivityIndicator accessibilityLabel="Saving link"/>}
+      {saving&&<ActivityIndicator accessible accessibilityLabel="Saving link"/>}
       {error&&<Text accessibilityRole="alert">{error}</Text>}
       <Pressable accessibilityRole="button" onPress={onClose}><Text style={s.link}>Close</Text></Pressable>
     </ScrollView>

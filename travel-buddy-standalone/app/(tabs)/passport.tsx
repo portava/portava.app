@@ -632,7 +632,7 @@ function PassportContent({
           || tab === 'memories' && sectionLoading?.memories
           || tab === 'stamps' && sectionLoading?.stamps
           || tab === 'destinations' && (sectionLoading?.postcards || sectionLoading?.memories || sectionLoading?.stamps)) ? (
-          <ActivityIndicator color={PP.ink} accessibilityLabel="Loading passport section" />
+          <ActivityIndicator accessible color={PP.ink} accessibilityLabel="Loading passport section" />
         ) : <>
         {tab === 'postcards' && (
           <PostcardsTab

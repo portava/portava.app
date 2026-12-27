@@ -51,7 +51,7 @@ export function PendingTagInbox({ tags, onAnswered }: Props) {
         <View key={t.id} style={styles.row} testID={`pending-tag-${t.id}`}>
           <Text style={styles.line} numberOfLines={2}>{pendingTagLine(t)}</Text>
           {busy === t.id ? (
-            <ActivityIndicator accessibilityLabel="Sending your answer" size="small" />
+            <ActivityIndicator accessible accessibilityLabel="Sending your answer" size="small" />
           ) : (
             <View style={styles.actions}>
               <Pressable

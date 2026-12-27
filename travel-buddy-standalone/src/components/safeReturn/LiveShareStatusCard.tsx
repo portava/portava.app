@@ -85,7 +85,7 @@ export function SessionShares({ sessionId, after, offset = 0 }: { sessionId: str
             setPage(current => current && {...current, shares:current.shares.filter(s => s.id !== row.id)});
           }} />
       ))}
-      {reading && <ActivityIndicator accessibilityLabel="Checking location shares" color={color.deep} />}
+      {reading && <ActivityIndicator accessible accessibilityLabel="Checking location shares" color={color.deep} />}
       {!reading && !page && (
         <View>
           <Text accessibilityRole="alert" style={styles.sub}>Could not check who can see your area. Sharing may still be active.</Text>

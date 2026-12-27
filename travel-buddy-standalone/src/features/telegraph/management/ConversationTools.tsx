@@ -125,7 +125,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
   return <View style={[s.screen, { backgroundColor: p.surface, paddingTop: insets.top }]}>
     <View style={[s.header, { borderBottomColor: p.hairline }]}><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => returnToPreviousScreen('/(tabs)/messages')} style={s.back}><Text style={text}>Back</Text></Pressable><Text accessibilityRole="header" style={[s.heading, text]}>{TITLES[mode]}</Text></View>
     <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[s.content, { paddingBottom: insets.bottom + 24 }]}>
-      {loading ? <ActivityIndicator accessibilityLabel="Loading conversation" color={p.operational} /> : null}
+      {loading ? <ActivityIndicator accessible accessibilityLabel="Loading conversation" color={p.operational} /> : null}
       {error ? <View accessibilityRole="alert"><Text style={[s.body, text]}>{error}</Text>{button('Reload', () => void load())}</View> : null}
       {!loading && someMissing && (mode === 'forward' || (mode !== 'permission' && !currentThread)) ? <View><Text accessibilityRole="alert" style={[s.body, text]}>Some conversations could not be loaded.</Text>{!error && button('Reload', () => void load())}</View> : null}
       {notice ? <Text accessibilityLiveRegion="polite" style={[s.body, text]}>{notice}</Text> : null}
@@ -134,7 +134,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
         <TextInput accessibilityLabel="Group name" value={title} onChangeText={setTitle} maxLength={80} placeholder="Group name (optional)" placeholderTextColor={p.mute} style={[s.input, text, { borderColor: p.hairline }]} />
         <TextInput accessibilityLabel="Search people" value={query} onChangeText={setQuery} autoCapitalize="none" placeholder="Search by name or username" placeholderTextColor={p.mute} style={[s.input, text, { borderColor: p.hairline }]} />
         {selected.map((person) => button(`Remove ${person.displayName ?? person.username ?? 'traveler'}`, () => setSelected((items) => items.filter((item) => item.id !== person.id)), false, person.id))}
-        {searching && <ActivityIndicator accessibilityLabel="Searching people" color={p.operational} />}
+        {searching && <ActivityIndicator accessible accessibilityLabel="Searching people" color={p.operational} />}
         {searchError && <Text accessibilityRole="alert" style={text}>{searchError}</Text>}
         {!searching && query.trim().length >= 2 && !people.length && !searchError && <Text style={secondary}>No matching people.</Text>}
         {people.filter((person) => !selected.some((item) => item.id === person.id)).map((person) => button(`Add ${person.displayName ?? person.username ?? 'traveler'}`, () => {
@@ -165,7 +165,7 @@ export function ConversationTools({ threadId, messageId, mode }: ConversationToo
         {currentThread?.otherMembers.map((member) => <View key={member.id} style={[s.member, { borderColor: p.hairline }]}><Text style={[s.body, text]}>{member.name || member.handle}</Text>{controls.isHost && <>{button('Mute for 1 hour', () => moderate(member.id, 'mute'), false, 'mute')}{button('Unmute member', () => moderate(member.id, 'unmute'), false, 'unmute')}{currentThread.threadType === 'group' && button('Remove member', () => moderate(member.id, 'remove'), false, 'remove')}</>}</View>)}
         {currentThread?.threadType !== 'group' && controls.isHost && <Text style={[s.body, secondary]}>Manage trip or circle membership from its own page.</Text>}
       </>}
-      {busy && <ActivityIndicator accessibilityLabel="Saving" color={p.operational} />}
+      {busy && <ActivityIndicator accessible accessibilityLabel="Saving" color={p.operational} />}
     </FormScrollView>
   </View>;
 }

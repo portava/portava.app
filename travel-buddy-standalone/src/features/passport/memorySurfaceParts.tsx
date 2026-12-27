@@ -28,7 +28,7 @@ export function MemoryHeader({ title, Icon, onBack = () => returnToPreviousScree
 
 export function MemoryLoading({ label }: { label: string }) {
   return (
-    <View style={ms.center} accessibilityLabel={label}>
+    <View style={ms.center} accessible accessibilityLabel={label}>
       <ActivityIndicator color={color.signal} />
     </View>
   );

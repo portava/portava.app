@@ -342,7 +342,7 @@ function SharedVideoSession({
       {/* Tap anywhere to play/pause */}
       <Pressable style={StyleSheet.absoluteFill} onPress={togglePlay} disabled={waitingForWebResume} accessibilityState={{ disabled: waitingForWebResume }} accessibilityRole="button" accessibilityLabel={isPlaying ? 'Pause video' : 'Play video'} />
 
-      {/* Play overlay when paused; while the source is still being signed, a loading state over the poster */}{sourceState.state === 'resolving' ? (<View style={s.playOverlay} pointerEvents="none"><ActivityIndicator testID="video-resolving" accessibilityLabel="Loading video" color="#fff" /></View>) : null}
+      {/* Play overlay when paused; while the source is still being signed, a loading state over the poster */}{sourceState.state === 'resolving' ? (<View style={s.playOverlay} pointerEvents="none"><ActivityIndicator accessible testID="video-resolving" accessibilityLabel="Loading video" color="#fff" /></View>) : null}
       {!isPlaying && sourceState.state === 'ready' && (
         <View style={s.playOverlay} pointerEvents="none">
           <View style={s.playBtn}>

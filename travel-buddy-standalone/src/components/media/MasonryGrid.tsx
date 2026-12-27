@@ -389,7 +389,7 @@ export function MasonryGridSkeleton() {
     <View
       style={[st.skeleton, { paddingHorizontal: GUTTER }]}
       onLayout={onLayout}
-      accessibilityLabel="Loading posts"
+      accessible accessibilityLabel="Loading posts"
       testID="masonry-grid-skeleton"
     >
       <View style={st.row}>

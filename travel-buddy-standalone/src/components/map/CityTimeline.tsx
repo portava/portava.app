@@ -169,7 +169,7 @@ function Band({
           borderStyle: forecast ? 'dashed' : 'solid',
         },
       ]}
-      accessibilityLabel={`${band.label}, ${formatClock(new Date(Date.parse(band.startsAt)), tz)} to ${formatClock(
+      accessible accessibilityLabel={`${band.label}, ${formatClock(new Date(Date.parse(band.startsAt)), tz)} to ${formatClock(
         new Date(Date.parse(band.endsAt)),
         tz,
       )}${forecast ? ', forecast, not observed' : ', observed'}`}

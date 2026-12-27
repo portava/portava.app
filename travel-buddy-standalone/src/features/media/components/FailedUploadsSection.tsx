@@ -117,7 +117,7 @@ function OwnerUploads() {
         <View key={item.id} style={styles.row} testID={`failed-upload-${item.id}`}>
           <Text style={styles.rowText}>{item.mediaType === 'video' ? 'Video' : 'Photo'}{when(item.createdAt) ? ` · ${when(item.createdAt)}` : ''}</Text>
           {load.retryAvailable ? (
-            busy === item.id ? <ActivityIndicator color={color.onInk} accessibilityLabel="Requesting upload retry" accessibilityState={{ busy: true }} /> : (
+            busy === item.id ? <ActivityIndicator accessible color={color.onInk} accessibilityLabel="Requesting upload retry" accessibilityState={{ busy: true }} /> : (
               <Pressable disabled={busy !== null} accessibilityState={{ disabled: busy !== null }} onPress={() => void retry(item)} accessibilityRole="button" accessibilityLabel="Retry this upload" testID={`failed-upload-retry-${item.id}`}>
                 <Text style={styles.action}>Retry</Text>
               </Pressable>

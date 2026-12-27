@@ -839,7 +839,7 @@ function AddToPlanSheet({
 
         <Text style={sheetStyles.sectionLabel}>Choose your trip</Text>
         {failure ? <Text accessibilityRole="alert" style={sheetStyles.hint}>{failure}</Text>
-          : !choices ? <ActivityIndicator accessibilityLabel="Loading your trips" />
+          : !choices ? <ActivityIndicator accessible accessibilityLabel="Loading your trips" />
           : !choices.length ? <Text style={sheetStyles.hint}>No trips you own are available.</Text>
           : <FlatList data={choices} style={{maxHeight:240}} keyExtractor={item => item.id}
               renderItem={({item}) => (

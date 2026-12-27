@@ -145,7 +145,7 @@ function CompassSettingsContent({ isVisible }: { isVisible: () => boolean }) {
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.headerTitle}>Compass Settings</Text>
-        {saving && <ActivityIndicator accessibilityLabel="Saving changes" size="small" color={color.signal} style={s.spinner} />}
+        {saving && <ActivityIndicator accessible accessibilityLabel="Saving changes" size="small" color={color.signal} style={s.spinner} />}
       </View>
 
       <ScrollView

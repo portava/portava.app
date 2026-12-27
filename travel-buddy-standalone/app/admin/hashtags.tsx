@@ -183,7 +183,7 @@ export default function AdminHashtagsScreen() {
         </View>
         <View style={s.rowActions}>
           {busy ? (
-            <ActivityIndicator accessibilityLabel={`Saving #${ht.slug}`} size="small" color={color.signal} />
+            <ActivityIndicator accessible accessibilityLabel={`Saving #${ht.slug}`} size="small" color={color.signal} />
           ) : (
             <>
               <Pressable accessibilityRole="button" accessibilityLabel="Rename"

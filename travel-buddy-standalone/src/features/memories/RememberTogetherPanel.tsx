@@ -68,7 +68,7 @@ export function RememberTogetherPanel({ memoryId, viewerId, access }: { memoryId
   return (
     <View style={s.box} testID="remember-together">
       <Text style={s.title}>Remember this together</Text>
-      {pending ? <ActivityIndicator accessibilityLabel="Saving decision" testID="remember-together-pending" /> : null}
+      {pending ? <ActivityIndicator accessible accessibilityLabel="Saving decision" testID="remember-together-pending" /> : null}
       {v.viewerRole === 'host' ? (
         <Text style={s.body}>Invite people tagged here. Each of you keeps your own Memory, and nothing is shared until someone accepts.</Text>
       ) : null}

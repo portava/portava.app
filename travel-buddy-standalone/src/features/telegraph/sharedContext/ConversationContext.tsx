@@ -98,7 +98,7 @@ export function ConversationContext({ threadId, expanded, onExpanded, actions, o
   return <View style={{ paddingHorizontal: 16, backgroundColor: p.surfaceRaised }}>
     {button(expanded ? 'Hide shared plans & suggestions' : 'Shared plans & suggestions', () => onExpanded(!expanded))}
     {expanded && <View style={{ gap: 8, paddingBottom: 12 }}>
-      {loading && <ActivityIndicator accessibilityLabel="Loading shared plans" />}
+      {loading && <ActivityIndicator accessible accessibilityLabel="Loading shared plans" />}
       {error && <><Text style={text}>{error}</Text>{button('Retry shared plans', () => setRefresh(n => n + 1))}</>}
       {live?.degraded && <Text style={text}>Some conversation information could not be updated.</Text>}
       {live && !projection && <Text style={text}>Shared plans are not available right now.</Text>}

@@ -372,7 +372,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
             </Pressable>
             {ageSettingsOpen && ageRead !== 'read' && (
               <View style={styles.ageBody}>
-                {ageRead === 'reading' ? <ActivityIndicator size="small" color={color.signal} accessibilityLabel="Loading your age limit" /> : (
+                {ageRead === 'reading' ? <ActivityIndicator accessible size="small" color={color.signal} accessibilityLabel="Loading your age limit" /> : (
                   <>
                     <Text style={styles.ageHint} accessibilityRole="alert">Your age limit could not be loaded. Nothing you saved was changed.</Text>
                     <Pressable style={styles.ageSaveBtn} onPress={() => { void readAgeSettings(); }} accessibilityRole="button">

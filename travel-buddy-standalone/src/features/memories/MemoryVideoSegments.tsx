@@ -498,7 +498,7 @@ function OwnerVideoSegments({ ownerId, memoryId, itemId, uri, style }: MemoryVid
             <Pressable accessibilityRole="button" accessibilityLabel={playing ? 'Pause fullscreen video' : 'Play fullscreen video'}
               disabled={busy} style={[styles.button, busy && styles.disabled]} onPress={playing ? stop : resumeCurrent}>
               <Text style={styles.buttonText}>{playing ? 'Pause' : 'Play'}</Text></Pressable>
-            {busy && <ActivityIndicator accessibilityLabel="Preparing fullscreen video" color={color.paper} />}
+            {busy && <ActivityIndicator accessible accessibilityLabel="Preparing fullscreen video" color={color.paper} />}
             {!!message && <Text accessibilityLiveRegion="polite" style={styles.fullscreenHint}>{message}</Text>}
           </View>
         </SafeAreaView>
@@ -511,7 +511,7 @@ function OwnerVideoSegments({ ownerId, memoryId, itemId, uri, style }: MemoryVid
             style={[styles.button, (busy || !available) && styles.disabled]} onPress={() => { void switchDisplay(true); }}><Text style={styles.buttonText}>Fullscreen</Text></Pressable>
           {playing && <Pressable accessibilityRole="button" accessibilityLabel="Pause video" disabled={busy} style={styles.button} onPress={stop}><Text style={styles.buttonText}>Pause</Text></Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel="Refresh video segments" style={styles.button} onPress={refresh}><Text style={styles.buttonText}>Refresh</Text></Pressable>
-          {busy && <ActivityIndicator accessibilityLabel="Loading video segments" color={color.deep} />}
+          {busy && <ActivityIndicator accessible accessibilityLabel="Loading video segments" color={color.deep} />}
         </View>
         {!!message && <Text accessibilityLiveRegion="polite" style={styles.hint}>{message}</Text>}
         {snapshot && <>

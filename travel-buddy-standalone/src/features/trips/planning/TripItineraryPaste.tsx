@@ -412,7 +412,7 @@ function StopRow({ stop, send, ticked, busy, onTick, onFix }: {
       ) : null}
 
       {send?.result === 'pending' ? (
-        <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start' }} testID={`itinerary-stop-sending-${i}`} accessibilityLabel="Adding" />
+        <ActivityIndicator accessible size="small" color={color.signal} style={{ alignSelf: 'flex-start' }} testID={`itinerary-stop-sending-${i}`} accessibilityLabel="Adding" />
       ) : send?.result.state === 'recorded' ? (
         <View style={s.inline} testID={`itinerary-stop-added-${i}`}>
           <CheckCircle2 size={12} color={color.success} />

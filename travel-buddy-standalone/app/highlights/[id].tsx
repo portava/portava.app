@@ -67,7 +67,7 @@ function HighlightDetail({ id }: { id: string }) {
   return <View style={[s.screen, { paddingTop: insets.top + space.md, paddingBottom: insets.bottom + space.md }]}>
     <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Go back" style={s.back}><Text style={s.link}>Back</Text></Pressable>
     {highlight ? <HighlightViewer visible highlights={shown} currentUserId={owner?.ownerId} onClose={close} onDeleted={close} />
-      : state.loading ? <ActivityIndicator accessibilityLabel="Loading highlight" testID="highlight-detail-loading" color={color.signal} />
+      : state.loading ? <ActivityIndicator accessible accessibilityLabel="Loading highlight" testID="highlight-detail-loading" color={color.signal} />
       : <View style={s.notice} testID={missing ? 'highlight-detail-unavailable' : 'highlight-detail-error'}>
         <Text style={s.title}>{missing ? 'Highlight unavailable' : signIn ? 'Sign in to view this highlight' : 'Couldn’t load this highlight'}</Text>
         <Text style={s.body}>{missing ? 'It may have expired, been archived, or no longer be shared with you.'

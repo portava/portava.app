@@ -101,7 +101,7 @@ function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, lo
   }, [tripId, answer, rereadAttendance]);
 
   if (plans === undefined || structure === undefined) {
-    return <View style={s.wrap} testID="plan-attendance-loading"><ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} accessibilityLabel="Reading who's going" /></View>;
+    return <View style={s.wrap} testID="plan-attendance-loading"><ActivityIndicator accessible size="small" color={color.signal} style={{ margin: space.lg }} accessibilityLabel="Reading who's going" /></View>;
   }
   if (structure.state === 'off') return null;
   if (plans.state !== 'ok' || structure.state !== 'ok') {
@@ -163,7 +163,7 @@ function ViewerAttendance({ tripId, currentUserId, loadPlans = fetchTripPlan, lo
                   </Pressable>
                 ) : null}
               </View>
-              {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID={`plan-attendance-busy-${plan.id}`} accessibilityLabel="Saving your answer" /> : null}
+              {busy ? <ActivityIndicator accessible size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID={`plan-attendance-busy-${plan.id}`} accessibilityLabel="Saving your answer" /> : null}
               {res?.state === 'recorded' ? (
                 <View style={s.inline} testID={`plan-attendance-recorded-${plan.id}`}>
                   <CheckCircle2 size={12} color={color.success} />

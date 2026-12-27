@@ -62,7 +62,7 @@ export function LifeChaptersScreen() {
       </View>
       <Text style={styles.note}>Private to you. Chapters connect existing memories across trips and visits; they do not make copies.</Text>
       {!ownerId ? <Text style={styles.note}>Sign in to see your Life Chapters.</Text>
-        : !result ? <ActivityIndicator accessibilityLabel="Loading Life Chapters" color={color.signal} />
+        : !result ? <ActivityIndicator accessible accessibilityLabel="Loading Life Chapters" color={color.signal} />
           : !result.ok ? <View style={styles.message}>
             <Text style={styles.note}>{result.message}</Text>
             <Pressable onPress={() => setReload((previous) => previous + 1)} accessibilityRole="button" testID="chapters-retry"><Text style={styles.link}>Try again</Text></Pressable>

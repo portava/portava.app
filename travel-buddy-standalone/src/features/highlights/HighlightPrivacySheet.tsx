@@ -431,7 +431,7 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
                       </Text>
                     </View>
                     {busy ? (
-                      <ActivityIndicator accessibilityLabel={`Saving your answer: ${label}`} size="small" color={color.signal} />
+                      <ActivityIndicator accessible accessibilityLabel={`Saving your answer: ${label}`} size="small" color={color.signal} />
                     ) : (
                       <View style={s.consentChoices}>
                         {/* Pressing the choice already stored CLEARS it — the

@@ -194,7 +194,7 @@ export function CompactPlaybackHost() {
             onEnd={() => stopPlayback('ended', sessionKey)}
           />
         ) : (
-          <ActivityIndicator
+          <ActivityIndicator accessible
             key={`pending-${sessionKey}`}
             testID="compact-playback-authorizing"
             color="#fff"

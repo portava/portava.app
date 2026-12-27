@@ -54,7 +54,7 @@ export function PassportQrCode({
   }, [value, ecc]);
 
   return (
-    <View style={[styles.wrap, { width: size, height: size }]} accessibilityRole="image" accessibilityLabel="Passport QR code">
+    <View style={[styles.wrap, { width: size, height: size }]} accessible accessibilityRole="image" accessibilityLabel="Passport QR code">
       <Svg width={size} height={size} viewBox={`0 0 ${total} ${total}`}>
         <Rect x={0} y={0} width={total} height={total} fill={background} />
         <Path d={path} fill={color} />

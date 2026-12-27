@@ -47,7 +47,7 @@ export function MemoryMediaBindingsPanel() {
   <Text style={styles.title}>Memory originals</Text>
   <Text>Review older photo links before recovery. Linking an original preserves the Memory’s privacy and does not publish or restore the photo.</Text>
   <Pressable accessibilityRole="button" accessibilityLabel="Refresh Memory references" disabled={busy} onPress={()=>void load()} style={styles.button}><Text>Refresh review</Text></Pressable>
-  {busy&&<ActivityIndicator accessibilityLabel="Loading Memory references"/>}
+  {busy&&<ActivityIndicator accessible accessibilityLabel="Loading Memory references"/>}
   {error&&<Text accessibilityRole="alert" testID="memory-bindings-error">{error}</Text>}
   {message&&<Text accessibilityRole="alert">{message}</Text>}
   {loaded&&!error&&!items.length&&<Text testID="memory-bindings-empty">No unlinked references on this page.</Text>}

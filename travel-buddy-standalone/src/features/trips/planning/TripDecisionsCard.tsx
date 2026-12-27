@@ -101,7 +101,7 @@ export function TripDecisionsCard({ tripId, load = fetchTripDecisions }: Props) 
   if (read === undefined) {
     return (
       <View style={s.wrap} testID="trip-decisions-loading">
-        <ActivityIndicator accessibilityLabel="Checking trip decisions" size="small" color={color.signal} style={{ margin: space.lg }} />
+        <ActivityIndicator accessible accessibilityLabel="Checking trip decisions" size="small" color={color.signal} style={{ margin: space.lg }} />
       </View>
     );
   }

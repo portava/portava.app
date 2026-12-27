@@ -122,7 +122,7 @@ type SectionState = 'read' | 'loading' | 'unread';
 
 function EmptySection({ label, state, onRetry }: { label: string; state: SectionState; onRetry: () => void }) {
   if (state === 'loading') {
-    return <View style={s.emptySection}><ActivityIndicator color={color.mute} accessibilityLabel={`Loading ${label.toLowerCase()}`} /></View>;
+    return <View style={s.emptySection}><ActivityIndicator accessible color={color.mute} accessibilityLabel={`Loading ${label.toLowerCase()}`} /></View>;
   }
   return (
     <View style={s.emptySection}>

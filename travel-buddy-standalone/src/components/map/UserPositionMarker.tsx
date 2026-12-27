@@ -171,7 +171,7 @@ export function UserPositionMarker({
       <Marker key="user-position" lngLat={at}>
         <View
           testID={USER_POSITION_TEST_ID}
-          accessibilityLabel={USER_POSITION_LABEL}
+          accessible accessibilityLabel={USER_POSITION_LABEL}
           style={s.halo}
           pointerEvents="none"
         >

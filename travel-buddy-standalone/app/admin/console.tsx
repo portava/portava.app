@@ -48,7 +48,7 @@ export default function AdminConsoleScreen() {
   const insets = useSafeAreaInsets();
   const { isAuthed, role } = useSession();
   const pending = useRequireAdmin();
-  if (pending) return <ActivityIndicator accessibilityLabel="Checking admin access" />;
+  if (pending) return <ActivityIndicator accessible accessibilityLabel="Checking admin access" />;
   if (!isAuthed || role !== 'admin') return null;
 
   return (

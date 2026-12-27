@@ -45,7 +45,7 @@ export default function Onboarding() {
     if (!loading && !userId) router.replace('/(auth)/sign-in');
   }, [loading, userId]);
   if (loading || !userId) {
-    return <View style={styles.center}><ActivityIndicator accessibilityLabel="Checking sign-in" color={color.signal} /></View>;
+    return <View style={styles.center}><ActivityIndicator accessible accessibilityLabel="Checking sign-in" color={color.signal} /></View>;
   }
   return <SignedInOnboarding key={userId} />;
 }

@@ -233,7 +233,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
       {/* Ghost mode + share controls */}
       <View style={s.controlsCard}>
         {stopControls}
-        {notMember ? null : !prefs ? (sharing.loading ? <ActivityIndicator accessibilityLabel="Loading location settings" /> :
+        {notMember ? null : !prefs ? (sharing.loading ? <ActivityIndicator accessible accessibilityLabel="Loading location settings" /> :
           <Pressable accessibilityRole="button" onPress={sharing.reload}>
             <Text style={s.controlLabel}>Could not load location settings. Try again.</Text>
           </Pressable>) : <>
@@ -293,7 +293,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
         <MenuFocusList order={members.map(m => m.userId)} fallback={listTitle}>
           {(loading || error) && members.length === 0 ? (
             <View style={s.center}>
-              {error ? <Text style={s.errorText}>{error}</Text> : null}{loading ? <ActivityIndicator accessibilityLabel="Loading crew" color={color.signal} /> : null}
+              {error ? <Text style={s.errorText}>{error}</Text> : null}{loading ? <ActivityIndicator accessible accessibilityLabel="Loading crew" color={color.signal} /> : null}
             </View>
           ) : members.length === 0 ? (
             <View style={s.emptyWrap}>

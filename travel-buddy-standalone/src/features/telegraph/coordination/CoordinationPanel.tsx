@@ -348,7 +348,7 @@ function PlanCoordination({
 
   if (loading && !data) {
     return (
-      <View style={styles.loading} accessibilityLabel="Loading coordination">
+      <View style={styles.loading} accessible accessibilityLabel="Loading coordination">
         <ActivityIndicator size="small" color={palette.operational} />
       </View>
     );

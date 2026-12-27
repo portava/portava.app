@@ -91,7 +91,7 @@ export default function AvailabilityScreen() {
     <View style={{ flex: 1, backgroundColor: color.paper }}>
       <AppHeader variant="detail" title="Availability" onBack={() => returnToPreviousScreen('/(tabs)/passport')} />
       {loading ? (
-        <ActivityIndicator style={s.waiting} color={color.signal} accessibilityLabel="Loading your availability" />
+        <ActivityIndicator accessible style={s.waiting} color={color.signal} accessibilityLabel="Loading your availability" />
       ) : loadFailed ? (
         <ErrorState message="Your availability could not be loaded. Nothing you saved was changed." onRetry={() => { void refresh(); }} />
       ) : (

@@ -127,7 +127,7 @@ export default function MeetupInvitesScreen() {
                 )}
                 {rowError?.id === inv.inviteId ? <Text style={styles.rowError}>{rowError.message}</Text> : null}
                 <View style={styles.actions}>
-                  {isBusy ? <ActivityIndicator accessibilityLabel="Sending your answer" color={color.signal} /> : (
+                  {isBusy ? <ActivityIndicator accessible accessibilityLabel="Sending your answer" color={color.signal} /> : (
                     <>
                       <Pressable style={styles.goingBtn} onPress={() => answer(inv, 'going')} accessibilityRole="button" accessibilityLabel="Going">
                         <Text style={styles.goingText}>Going</Text>

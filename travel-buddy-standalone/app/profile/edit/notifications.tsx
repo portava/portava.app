@@ -275,7 +275,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
   return (
     <SettingsScreen
       title="Notifications"
-      right={saving ? <ActivityIndicator accessibilityLabel="Saving notification settings" size="small" color={PP.inkLight} /> : undefined}
+      right={saving ? <ActivityIndicator accessible accessibilityLabel="Saving notification settings" size="small" color={PP.inkLight} /> : undefined}
     >
       {feedback}
       <PhoneNotificationsNotice />

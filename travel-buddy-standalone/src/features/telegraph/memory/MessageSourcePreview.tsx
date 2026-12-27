@@ -51,7 +51,7 @@ function OwnedPreview(props: Props) {
   if (!activity.active) return null;
   const photos = source?.media.filter(item => item.mediaType === 'image').map(item => messageTreeMediaOrNull(item.url)).filter((uri): uri is string => !!uri);
   return <View style={{ padding: 16, gap: 12 }}>
-    {phase === 'loading' && <ActivityIndicator accessibilityLabel="Loading saved source" color={p.operational} />}
+    {phase === 'loading' && <ActivityIndicator accessible accessibilityLabel="Loading saved source" color={p.operational} />}
     {phase === 'error' && <><Text style={{ color: p.recvText }}>Could not load the saved source.</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry source" onPress={() => retry(n => n + 1)} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: p.operational }}>Retry</Text></Pressable></>}
     {phase === 'ready' && !source && <Text style={{ color: p.mute }}>This source is no longer available.</Text>}
     {source && <><Text style={{ color: p.recvText, fontWeight: '600' }}>{source.label}</Text>

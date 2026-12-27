@@ -109,7 +109,7 @@ function OwnedRecapSheet({
           </View>
 
           {loading ? (
-            <View style={styles.center} accessibilityLabel="Loading recap">
+            <View style={styles.center} accessible accessibilityLabel="Loading recap">
               <ActivityIndicator size="small" color={palette.operational} />
             </View>
           ) : null}

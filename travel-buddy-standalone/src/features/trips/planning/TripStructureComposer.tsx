@@ -244,7 +244,7 @@ export function TripStructureComposer({
           <TripItineraryPaste tripId={tripId} tripTimezone={tripTimezone} stages={stages} deviceTimezone={deviceTimezone} onAdded={() => onAdded?.('commitment')} />
           {mode && mode !== 'goal' ? (
             structure === undefined ? (
-              <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="structure-compose-reading" accessibilityLabel="Reading this trip's stages" />
+              <ActivityIndicator accessible size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="structure-compose-reading" accessibilityLabel="Reading this trip's stages" />
             ) : structure.state !== 'ok' ? (
               <View testID="structure-compose-read-failed">
                 <Text style={[s.detail, { color: color.signalStrong }]}>
@@ -347,7 +347,7 @@ export function TripStructureComposer({
           {mode === 'goal' ? (
             <View testID="structure-compose-goal-form">
               {decisions === undefined ? (
-                <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="goal-list-reading" accessibilityLabel="Reading this trip's goals" />
+                <ActivityIndicator accessible size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="goal-list-reading" accessibilityLabel="Reading this trip's goals" />
               ) : decisions.state === 'ok' ? (
                 <View testID="goal-list">
                   {decisions.board.goals.length === 0 ? (
@@ -395,7 +395,7 @@ export function TripStructureComposer({
             </Pressable>
           ) : null}
 
-          {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="structure-compose-busy" accessibilityLabel="Adding" /> : null}
+          {busy ? <ActivityIndicator accessible size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="structure-compose-busy" accessibilityLabel="Adding" /> : null}
           {attempt?.note ? <Text style={[s.detail, { color: color.signalStrong }]} testID="structure-compose-hours" accessibilityRole="alert">{attempt.note}</Text> : null}
           {res?.state === 'recorded' ? (
             <View style={s.inline} testID="structure-compose-recorded">

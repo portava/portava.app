@@ -103,7 +103,7 @@ function InvitationsList({ access }: { access: MemoryDetailAccess }) {
 
   return (
     <View style={s.box} testID="shared-invitations">
-      {pending ? <ActivityIndicator accessibilityLabel="Saving decision" testID="shared-invitations-pending" /> : null}
+      {pending ? <ActivityIndicator accessible accessibilityLabel="Saving decision" testID="shared-invitations-pending" /> : null}
       <Text style={s.title}>Remember together</Text>
       {state.invitations.map((inv) => (
         <View key={inv.invitationId} style={s.item} testID={`shared-invitation-${inv.invitationId}`}>
@@ -161,7 +161,7 @@ function SharedExitsList({ exits, decision, access }: {
 
   return (
     <View style={s.box} testID="shared-exits">
-      {pending ? <ActivityIndicator accessibilityLabel="Saving decision" testID="shared-exits-pending" /> : null}
+      {pending ? <ActivityIndicator accessible accessibilityLabel="Saving decision" testID="shared-exits-pending" /> : null}
       <Text style={s.title}>Remember together</Text>
       <Text style={s.body}>Remembering together is switched off right now. You can still step out of anything you are part of.</Text>
       {exits.invitations.map((i) => (

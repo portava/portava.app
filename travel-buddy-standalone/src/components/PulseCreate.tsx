@@ -678,7 +678,7 @@ function PostDraft({
         <ScrollView contentContainerStyle={[uc.scroll, { paddingTop: insets.top + space.lg, paddingBottom: insets.bottom + space.lg }]}>
           <Text accessibilityRole="header" style={uc.headTitle}>Recording stamp</Text>
           {busy ? (
-            <ActivityIndicator accessibilityLabel="Confirming recording stamp" color={color.signal} />
+            <ActivityIndicator accessible accessibilityLabel="Confirming recording stamp" color={color.signal} />
           ) : (
             <>
               <Text accessibilityRole="alert" style={uc.fieldLabel}>{stamp.stampError}</Text>

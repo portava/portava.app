@@ -231,7 +231,7 @@ export function TripFlightsList({
       {open && above ? <Text style={s.problem} accessibilityRole="alert" testID="trip-flights-notice">{above}</Text> : null}
       {open && oldAlerts ? <Text style={s.problem} accessibilityRole="alert" testID="trip-flights-old-alerts">Open your layover once, so that your return alerts get the new time.</Text> : null}
       {!open ? null : read === undefined ? (
-        <ActivityIndicator size="small" color={color.signal} style={s.waiting} testID="trip-flights-loading" accessibilityLabel="Reading this trip's flights" />
+        <ActivityIndicator accessible size="small" color={color.signal} style={s.waiting} testID="trip-flights-loading" accessibilityLabel="Reading this trip's flights" />
       ) : read.state === 'off' ? (
         <Text style={s.detail} testID="trip-flights-off">The list of flights is not available right now.</Text>
       ) : read.state === 'unavailable' ? (

@@ -111,7 +111,7 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
   }, [tripId, setBounds, move, loadPlan, onChanged, reread]);
 
   if (read === undefined) {
-    return <View style={s.wrap} testID="stage-controls-loading"><ActivityIndicator size="small" color={color.signal} style={{ margin: space.lg }} accessibilityLabel="Reading this trip's stages" /></View>;
+    return <View style={s.wrap} testID="stage-controls-loading"><ActivityIndicator accessible size="small" color={color.signal} style={{ margin: space.lg }} accessibilityLabel="Reading this trip's stages" /></View>;
   }
   if (read.state === 'off') return null;
   if (read.state === 'unavailable') {
@@ -201,7 +201,7 @@ export function TripStageControls({ tripId, refreshKey = 0, onChanged, load = fe
                 </View>
               ) : null}
 
-              {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID={`stage-control-busy-${st.id}`} accessibilityLabel="Saving" /> : null}
+              {busy ? <ActivityIndicator accessible size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID={`stage-control-busy-${st.id}`} accessibilityLabel="Saving" /> : null}
               {a?.note ? <Text style={[s.detail, { color: color.signalStrong }]} testID={`stage-control-hours-${st.id}`} accessibilityRole="alert">{a.note}</Text> : null}
               {res?.state === 'recorded' ? (
                 <View style={s.inline} testID={`stage-control-recorded-${st.id}`}>

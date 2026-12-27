@@ -124,7 +124,7 @@ function AppealQueue({ operator }: ReportQueueProps) {
                 {closedWords(appeal) ? <Text style={a.formError}>{closedWords(appeal)}</Text> : null}
                 {!appeal.closed && appeal.status === 'under_review' && appeal.moderatorId && appeal.moderatorId !== operator.ownerId
                   ? <Text style={a.meta}>Another administrator has taken it.</Text> : null}
-                {actioningId === appeal.id ? <ActivityIndicator style={s.busy} accessibilityLabel="Waiting for the server" testID={`appeal-busy-${appeal.id}`} /> : (
+                {actioningId === appeal.id ? <ActivityIndicator accessible style={s.busy} accessibilityLabel="Waiting for the server" testID={`appeal-busy-${appeal.id}`} /> : (
                   <View style={a.row}>
                     {nextOf(appeal).map((decision) => (
                       <AdminButton key={decision} label={LABEL[decision]} tone={decision === 'denied' ? 'danger' : 'primary'} disabled={actioningId !== null}

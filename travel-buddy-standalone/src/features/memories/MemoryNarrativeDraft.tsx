@@ -50,7 +50,7 @@ export function MemoryNarrativeDraft({ request, disabled, onUse }: {
           <Text style={styles.actionText}>Preview draft</Text>
         </Pressable>
       )}
-      {loading && <ActivityIndicator color={color.signal} accessibilityLabel="Loading draft" />}
+      {loading && <ActivityIndicator accessible color={color.signal} accessibilityLabel="Loading draft" />}
       {failed && <Text style={styles.help} accessibilityRole="alert">Could not load a draft. Your caption has not changed.</Text>}
       {summary !== null && <Text style={styles.preview}>{summary}</Text>}
       {summary !== null && summary.length > 2000 && (

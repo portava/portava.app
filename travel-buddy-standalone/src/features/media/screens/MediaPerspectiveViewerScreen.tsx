@@ -443,7 +443,7 @@ function PerspectiveFrame({ media }: { media: MediaProjection }) {
           </View>
           <View
             style={styles.videoProgressTrack}
-            accessibilityRole="progressbar"
+            accessible accessibilityRole="progressbar"
             accessibilityLabel="Video progress"
             accessibilityValue={{ min: 0, max: 1, now: progress }}
           >

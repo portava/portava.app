@@ -38,7 +38,7 @@ function TripNearbyInner({tripId,hidden}:{tripId:string;hidden:boolean}){
  return <View style={s.card} testID="trip-nearby-card">
   <Text style={s.title}>Nearby trip members</Text>
   <Text style={s.body}>For five minutes, exchange rotating Bluetooth checkpoints with trip members who also opt in. Nearby members can see your handle. This uses the phone’s Bluetooth and nearby/location permission; it does not collect coordinates. Results expire within a minute. It stops when you leave this screen or the app.</Text>
-  {available===null&&!message?<ActivityIndicator accessibilityLabel="Checking nearby availability"/>:null}
+  {available===null&&!message?<ActivityIndicator accessible accessibilityLabel="Checking nearby availability"/>:null}
   {available===false?<Text style={s.body}>{hidden?'Nearby sharing is off while Ghost Mode is on.':'Nearby Bluetooth is not available for this trip or app build.'}</Text>:null}
   {message?<Text accessibilityRole="alert" style={s.body}>{message}</Text>:null}
   {available===null&&message?<Pressable accessibilityRole="button" onPress={()=>setRetry(v=>v+1)}><Text style={s.action}>Retry</Text></Pressable>:null}

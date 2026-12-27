@@ -572,7 +572,7 @@ export default function RentABuddyActive() {
                 </Text>
               </View>
               {circleShareLoading ? (
-                <ActivityIndicator accessibilityLabel="Preparing location sharing" color={color.success} size="small" />
+                <ActivityIndicator accessible accessibilityLabel="Preparing location sharing" color={color.success} size="small" />
               ) : (
                 <Pressable accessibilityRole="button" accessibilityLabel="Choose trusted contact"
                   onPress={chooseRecipient} style={{ padding: space.md }}>

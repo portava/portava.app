@@ -106,7 +106,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
           <Avatar uri={c.avatarUrl ?? ''} user={c} size={36} />
           <Crown size={14} color="#D97706" />
           <Text style={s.name} numberOfLines={1}>{label(c)}</Text>
-          {isHost && (busyId === c.user_id ? <ActivityIndicator accessibilityLabel={`Removing ${label(c)}`} size="small" color={color.signal} /> : (
+          {isHost && (busyId === c.user_id ? <ActivityIndicator accessible accessibilityLabel={`Removing ${label(c)}`} size="small" color={color.signal} /> : (
             <Pressable
               style={s.iconBtn}
               onPress={() => remove(c.user_id)}
@@ -129,7 +129,7 @@ export function EventCohostsPanel({ event, onChanged }: Props) {
             <View key={a.id} style={s.row}>
               <Avatar uri={a.avatarUrl ?? ''} user={a} size={36} />
               <Text style={s.name} numberOfLines={1}>{label(a)}</Text>
-              {busyId === a.id ? <ActivityIndicator accessibilityLabel={`Adding ${label(a)}`} size="small" color={color.signal} /> : (
+              {busyId === a.id ? <ActivityIndicator accessible accessibilityLabel={`Adding ${label(a)}`} size="small" color={color.signal} /> : (
                 <Pressable
                   style={s.addBtn}
                   onPress={() => add(a.id)}

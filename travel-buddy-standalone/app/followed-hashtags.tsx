@@ -51,7 +51,7 @@ function FollowedHashtags() {
       {tags === null && failed ? (
         <ErrorState message="We couldn't load the hashtags you follow." onRetry={() => { void read(); }} />
       ) : tags === null ? (
-        <View style={s.center}><ActivityIndicator color={color.signal} accessibilityLabel="Loading" /></View>
+        <View style={s.center}><ActivityIndicator accessible color={color.signal} accessibilityLabel="Loading" /></View>
       ) : tags.length === 0 ? (
         <EmptyState icon={Hash} title="No hashtags yet" description="Open a hashtag in a post and tap Follow to keep it here." />
       ) : (

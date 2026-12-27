@@ -116,7 +116,7 @@ export function TripProposalComposer({ tripId, onProposed, propose = createPropo
           </View>
         </View>
       )}
-      {busy ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="proposal-compose-busy" accessibilityLabel="Proposing" /> : null}
+      {busy ? <ActivityIndicator accessible size="small" color={color.signal} style={{ alignSelf: 'flex-start', marginTop: space.xs }} testID="proposal-compose-busy" accessibilityLabel="Proposing" /> : null}
       {res?.state === 'recorded' ? (
         <View style={s.inline} testID="proposal-compose-recorded">
           <CheckCircle2 size={12} color={color.success} />

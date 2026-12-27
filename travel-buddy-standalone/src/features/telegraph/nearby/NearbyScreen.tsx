@@ -56,7 +56,7 @@ function Section({ children }: { children: React.ReactNode }) {
   return <View style={[styles.section, { backgroundColor: p.surfaceRaised, borderColor: p.hairline }]}>{children}</View>;
 }
 function ReadState({ state }: { state: { loading: boolean; error?: string; unavailable?: boolean; reload: () => void } }) {
-  return state.loading ? <ActivityIndicator accessibilityLabel="Loading Nearby" /> : state.error ? <><Copy>{state.error}</Copy>{!state.unavailable && <Button label="Retry" onPress={state.reload} />}</> : null;
+  return state.loading ? <ActivityIndicator accessible accessibilityLabel="Loading Nearby" /> : state.error ? <><Copy>{state.error}</Copy>{!state.unavailable && <Button label="Retry" onPress={state.reload} />}</> : null;
 }
 function Choices<T extends string | null>({ label, values, selected, onSelect, disabled }: { label: string; values: Array<[T, string]>; selected: T; onSelect: (value: T) => void; disabled: boolean }) {
   const p = useTelegraphPalette();

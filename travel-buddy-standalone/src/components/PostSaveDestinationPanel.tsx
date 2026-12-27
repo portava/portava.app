@@ -77,7 +77,7 @@ export function PostSaveDestinationPanel({ postId, destination, active, showTitl
       {!selected && <TextInput accessibilityLabel="Memory name" placeholder="Name your Memory" value={title} onChangeText={setTitle} maxLength={120} editable={!busy} style={s.input} />}
       {memories.map(m => <Pressable key={m.id} accessibilityRole="radio" accessibilityState={{ checked: selected === m.id }} disabled={busy}
         onPress={() => setSelected(m.id)} style={[s.option, selected === m.id && s.selected]}><Text style={s.label}>{m.title || 'Untitled Memory'}</Text><Text style={s.description}>{m.visibility.replaceAll('_', ' ')}</Text></Pressable>)}
-      {loading && <ActivityIndicator accessibilityLabel="Loading Memories" />}
+      {loading && <ActivityIndicator accessible accessibilityLabel="Loading Memories" />}
       {listError && <><Text accessibilityRole="alert" style={s.error}>{listError}</Text><Pressable accessibilityRole="button" onPress={() => { const owner=ownerRef.current; if(owner?.isCurrent()) void load(owner); }}><Text style={s.link}>Retry Memories</Text></Pressable></>}
       {cursor && !loading && <Pressable accessibilityRole="button" onPress={() => { const owner=ownerRef.current; if(owner?.isCurrent()) void load(owner,cursor); }}><Text style={s.link}>Load more Memories</Text></Pressable>}
     </>}
