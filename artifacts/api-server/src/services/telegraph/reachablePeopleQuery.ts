@@ -340,7 +340,7 @@ export async function loadReachablePeople(
     .from("trip_members")
     .select("trip_id, permissions")
     .eq("user_id", viewerId)
-    .eq("status", "accepted")
+    .eq("status", "accepted").neq("role", "invited") // an invitation nobody has answered is stored as accepted too
     .limit(TRIP_SCAN_CAP);
   if (tripsQ.error) {
     return { ok: false, stage: "trips", message: tripsQ.error.message };
@@ -355,7 +355,7 @@ export async function loadReachablePeople(
       .from("trip_members")
       .select("user_id, trip_id, permissions")
       .in("trip_id", tripIds)
-      .eq("status", "accepted");
+      .eq("status", "accepted").neq("role", "invited");
     if (peersQ.error) {
       return { ok: false, stage: "trip_peers", message: peersQ.error.message };
     }
