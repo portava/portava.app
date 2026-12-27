@@ -395,6 +395,7 @@ describe("D. Itinerary intent at confidence 0.9 takes the itinerary branch", () 
   it("injects the itinerary directive and returns the itinerary payload", async () => {
     const client = makeClient({ discoveryPlaces: ["Gothic Quarter", "Barceloneta", "Park Güell", "Gràcia"].map((name, i) => ({
       id: `aaaa0000-0000-4000-8000-00000000000${i}`, name, city: "Barcelona", category: "culture", verified: true,
+      status: "active", submitted_by: null,
     })) });
     _setTestClient(client, true);
 
