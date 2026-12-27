@@ -467,7 +467,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
                       {trustedContacts.map((c) => (
                         <Pressable
                           key={c.userId}
-                          accessibilityRole="checkbox" accessibilityLabel={c.displayName ?? c.handle ?? 'Traveler'}
+                          accessibilityRole="checkbox" accessibilityLabel={c.displayName ?? c.handle ?? 'Traveler'} accessibilityValue={{ text: c.displayName && c.handle ? `@${c.handle}` : undefined }}
                           accessibilityState={{checked:selectedContacts.has(c.userId), disabled:saving}} disabled={saving}
                           style={[styles.contactRow, selectedContacts.has(c.userId) && styles.contactRowActive]}
                           onPress={() => toggleContact(c.userId)}

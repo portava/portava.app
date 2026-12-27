@@ -237,7 +237,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
             style={styles.hostRow}
             onPress={onHostPress ? (e) => { e.stopPropagation?.(); onHostPress(event.hostId); } : onPress}
             accessibilityRole="button"
-            accessibilityLabel={onHostPress ? `View ${event.hostName ?? 'host'}'s profile` : `Open ${event.title}`}
+            accessibilityLabel={onHostPress ? `View ${primaryIdentityText({ name: event.hostName, handle: event.hostHandle }) || 'host'}'s profile` : `Open ${event.title}`} accessibilityValue={{ text: onHostPress ? undefined : primaryIdentityText({ name: event.hostName, handle: event.hostHandle }) || undefined }}
           >
             <Avatar uri={event.hostAvatarUrl ?? ''} user={{ name: event.hostName, handle: event.hostHandle }} size={16} />
             <Text style={styles.hostName} numberOfLines={1}>

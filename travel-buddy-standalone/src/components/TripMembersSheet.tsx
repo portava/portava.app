@@ -276,7 +276,7 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
                       key={c.id}
                       style={s.candidateRow}
                       onPress={() => void guests.invite(c, () => ticket === generation.current)}
-                      accessibilityRole="button" accessibilityLabel={`Invite ${c.name || c.handle}`} accessibilityState={{ busy: invitingId === c.id }}
+                      accessibilityRole="button" accessibilityLabel={`Invite ${c.name || c.handle}`} accessibilityValue={{ text: secondaryIdentityText({ name: c.name, handle: c.handle }) || undefined }} accessibilityState={{ busy: invitingId === c.id }}
                       disabled={!!invitingId}
                     >
                       <PersonAvatar user={c} size={32} />

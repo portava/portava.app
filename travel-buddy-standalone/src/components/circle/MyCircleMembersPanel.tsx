@@ -40,7 +40,7 @@ function Row({
         style={s.who}
         onPress={() => router.push(`/u/${encodeURIComponent(user.handle || user.id)}` as never)}
         accessibilityRole="button"
-        accessibilityLabel={`Open ${label}'s profile`}
+        accessibilityLabel={`Open ${label}'s profile`} accessibilityValue={{ text: user.handle && label !== `@${user.handle}` ? `@${user.handle}` : undefined }}
       >
         <Avatar uri={user.avatarUrl} name={label.replace(/^@/, '')} size={36} />
         <View style={{ flex: 1 }}>

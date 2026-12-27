@@ -86,7 +86,7 @@ export default function SavedPeopleScreen() {
                   style={s.who}
                   onPress={() => router.push(`/u/${encodeURIComponent(item.handle || item.id)}` as never)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Open ${label}'s profile`}
+                  accessibilityLabel={`Open ${label}'s profile`} accessibilityValue={{ text: item.handle && label !== `@${item.handle}` ? `@${item.handle}` : undefined }}
                 >
                   <Avatar uri={item.avatarUrl} name={label.replace(/^@/, '')} size={44} />
                   <View style={{ flex: 1 }}>
