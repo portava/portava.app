@@ -509,7 +509,7 @@ async function confirmRowAbsent(sc: SupabaseClient, storyId: string): Promise<{ 
 export async function processPurgeQueue(
   sc: SupabaseClient,
   nowMs: number,
-  limit: number,
+  limit: number, cfg: StoryRetentionConfig = resolveStoryRetentionConfig(process.env),
 ): Promise<{
   completed: number;
   objectsDeleted: number;
@@ -599,8 +599,28 @@ export async function processPurgeQueue(
      */
     let objectsKept = 0;
 
+    // ── Step 0: is the story still due? ──────────────────────────────────────
+    // An entry can wait here for days, and meanwhile its owner posts the story
+    // again or brings it back from the deleted ones. So it is read now, right
+    // before anything is removed, and an entry that is out of date is dropped.
+    if (!objectDeletedAt) {
+      const { data: story, error: storyErr } = await sc
+        .from("stories")
+        .select("state, expires_at, deleted_at, saved_to_highlight_id")
+        .eq("id", storyId)
+        .maybeSingle();
+      if (storyErr) {
+        failure = `could not read whether the story is still due: ${(storyErr as any)?.message ?? "unknown"}`;
+      } else if (story && !isDue(story, cfg, nowMs)) {
+        const { error: dropErr } = await sc.from("story_purge_queue").delete().eq("story_id", storyId);
+        if (dropErr) failures.push(`could not drop an entry that is out of date: ${(dropErr as any)?.message ?? "unknown"}`);
+        else logger.info({ storyId }, "storyRetention: the story is not due any more; it stays");
+        continue;
+      }
+    }
+
     // ── Step 1: the bytes ────────────────────────────────────────────────────
-    if (!objectDeletedAt && !objectRetainedReason) {
+    if (!failure && !objectDeletedAt && !objectRetainedReason) {
       if (!entry.storage_path || !entry.storage_bucket) {
         // media_url never resolved to one of this app's buckets. There is no
         // object of ours to delete, and saying so is not the same as claiming
@@ -906,7 +926,7 @@ export async function runStoryRetention(
   const failures: string[] = cfg.divergences.map(describeDivergence);
 
   const enq = await enqueueDueStories(sc, cfg, nowMs, limit);
-  const worked = await processPurgeQueue(sc, nowMs, limit);
+  const worked = await processPurgeQueue(sc, nowMs, limit, cfg);
   failures.push(...worked.failures);
 
   const engagement = await purgeExpiredEngagement(sc, cfg, nowMs, limit);
@@ -930,6 +950,18 @@ export async function runStoryRetention(
     backlog: backlog ?? -1,
     failures,
   };
+}
+
+/** The two questions of enqueueDueStories, asked about one row. */
+function isDue(
+  story: { state?: string; expires_at?: string | null; deleted_at?: string | null; saved_to_highlight_id?: string | null },
+  cfg: StoryRetentionConfig,
+  nowMs: number,
+): boolean {
+  const over = (at: string | null | undefined, days: number) => !!at && Date.parse(at) < Date.parse(daysAgoIso(nowMs, days));
+  const archiveOver = over(story.expires_at, cfg.archiveRetentionDays);
+  if (story.state === "deleted") return !!story.deleted_at && (archiveOver || over(story.deleted_at, cfg.deletedRecoveryDays));
+  return (story.state === "active" || story.state === "expired") && !story.saved_to_highlight_id && archiveOver;
 }
 
 /** How often one pass asks each table for more: enough for a large archive, and no pass without an end. */

@@ -416,7 +416,7 @@ router.post("/stories/:id/repost", asyncHandler(async (req, res) => {
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
   const { data: updated, error } = await sc
     .from("stories")
-    .update({ state: "active", expires_at: expiresAt })
+    .update({ state: "active", expires_at: expiresAt, saved_to_highlight_id: null }) // the sweep and the clean-up pass over a story that leads to a Highlight
     .eq("id", id)
     .eq("owner_id", user.id)
     .in("state", ["expired", "saved"])

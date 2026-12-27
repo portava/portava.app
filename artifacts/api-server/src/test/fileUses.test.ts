@@ -369,9 +369,16 @@ describe("two stories of one upload", () => {
 
   it("the other story, or which ones are due, cannot be read: nothing is destroyed", async () => {
     await enqueueDueStories(w.client, resolveStoryRetentionConfig({}), Date.now(), 200);
-    w.readErrors.stories = DOWN;
+    // Only the question which stories have this file: whether this one is still due is asked of its own row.
+    const ask = w.client.from.bind(w.client);
+    w.readErrors.unread = DOWN;
+    (w.client as any).from = (table: string) => {
+      const query: any = ask(table), select = query.select.bind(query);
+      if (table === "stories") query.select = (columns: string) => (columns === "id, media_url" ? ask("unread").select(columns) : select(columns));
+      return query;
+    };
     const pass = await processPurgeQueue(w.client, Date.now() + 1000, 200);
-    delete w.readErrors.stories;
+    (w.client as any).from = ask;
     assert.ok(pass.failures.some((f) => f.includes("stories.media_url unreadable (57014)")), pass.failures.join("; "));
     isPutOff("stories");
 

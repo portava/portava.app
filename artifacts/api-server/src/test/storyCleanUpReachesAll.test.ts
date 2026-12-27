@@ -95,6 +95,46 @@ describe("a story that is due", () => {
       });
     }
   }
+  describe("whose entry waited, and that is not due any more", () => {
+    const ID = idOf("d000", 1);
+    const again: Record<string, object> = {
+      "it was posted again": { state: "active", expires_at: daysAgo(-1) },
+      "it was posted again and ran out": { state: "expired", expires_at: daysAgo(3) },
+      "its owner brought it back": { state: "expired", expires_at: daysAgo(50), deleted_at: null },
+      "it was saved": { state: "saved", saved_to_highlight_id: idOf("b000", 1) },
+      "a moderator took it down": { state: "removed" },
+      "it was deleted anew": { state: "deleted", expires_at: daysAgo(50), deleted_at: daysAgo(2) },
+    };
+    for (const [what, over] of Object.entries(again)) {
+      it(`${what}: the story and its file stay, and the entry goes`, async () => {
+        const w = world([story(ID, 400)]);
+        waiting(w);
+        w.files.add(w.tables.stories![0]!.media_url);
+        w.tables.story_purge_queue![0]!.next_attempt_at = daysAgo(1);
+        Object.assign(w.tables.stories![0]!, over);
+        const report = await run(w);
+        assert.deepEqual([w.files.size, w.tables.stories!.length, w.tables.story_purge_queue!.length], [1, 1, 0]);
+        assert.deepEqual([report.completed, report.objectsDeleted, report.failures], [0, 0, []]);
+      });
+    }
+    it("cannot be read: nothing is removed, and the entry waits for the next try", async () => {
+      const w = world([story(ID, 400)]);
+      waiting(w);
+      w.files.add(w.tables.stories![0]!.media_url);
+      w.tables.story_purge_queue![0]!.next_attempt_at = daysAgo(1);
+      w.readErrors[`stories ${ID}`] = { code: "57014", message: "canceling statement due to statement timeout" };
+      const report = await run(w);
+      assert.deepEqual([w.files.size, w.tables.stories!.length, w.tables.story_purge_queue![0]!.attempts], [1, 1, 6]);
+      assert.equal(report.failures.length, 1);
+    });
+    it("its file was removed already: the rest of it goes", async () => {
+      const w = world([story(ID, 400, again["it was posted again"])]);
+      waiting(w);
+      Object.assign(w.tables.story_purge_queue![0]!, { next_attempt_at: daysAgo(1), object_deleted_at: daysAgo(1) });
+      await run(w);
+      assert.deepEqual([w.tables.stories!.length, w.tables.story_purge_queue!.length], [0, 0]);
+    });
+  });
   it("puts no more than one portion on the list at once", async () => {
     const w = world(Array.from({ length: 450 }, (_, n) => story(idOf("a000", n), 400)));
     assert.equal((await run(w)).enqueuedArchive, 200);
