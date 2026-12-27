@@ -146,7 +146,7 @@ export async function notifyCommentReplied(
   const comment = socialPreview(a.body);
   const params: Record<string, string> = { postId: a.postId, ...(comment ? { comment } : {}) };
   const sent = new Set<string>();
-  if (parentAuthorId) {
+  if (parentAuthorId && await mayOpenPost(sc, parentAuthorId, a.postId)) { // the notice carries the words: only to who may still read them under the post
     sent.add(parentAuthorId);
     await deliverSocialNotification(sc, {
       recipientId: parentAuthorId,
@@ -169,6 +169,12 @@ export async function notifyCommentReplied(
     });
   }
 }
+
+/** May this person open the post now? What cannot be read is no yes. */
+async function mayOpenPost(sc: SupabaseClient, personId: string, postId: string): Promise<boolean> {
+  return typeof (await decidePostLikersAccess(sc, personId, postId).catch(() => "unreadable" as const)) === "boolean"; // whether the likers are listed or not, the post is open
+}
+import { decidePostLikersAccess } from "../../lib/postLikersGate.js";
 
 /** Someone started following a public profile: tell the person followed. */
 export function notifyFollowed(

@@ -49,6 +49,7 @@ function db(extra: Record<string, any[]> = {}) {
     blocks: [],
     notifications: [],
     posts_comments: [{ id: COMMENT, post_id: POST, user_id: CARA }],
+    posts: [{ id: POST, author_id: BOB, visibility: "public", status: "active", post_status: "published", deleted_at: null, trip_id: null }],
     ...extra,
   });
 }

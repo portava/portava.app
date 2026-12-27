@@ -2416,7 +2416,7 @@ router.get("/memories/:id/tags", async (req, res) => {
 
   const { data: memory, error: memoryErr } = await sc
     .from("memories")
-    .select("id, owner_id, visibility, trip_id, state")
+    .select("id, owner_id, visibility, allowed_user_ids, hidden_user_ids, trip_id, state")
     .eq("id", id)
     .neq("state", "deleted")
     .maybeSingle();
@@ -2437,9 +2437,9 @@ router.get("/memories/:id/tags", async (req, res) => {
     .maybeSingle()
   ).data != null;
 
-  if (!isOwner && !isTagged) {
-    const ok = await canReadMemory(sc, memory, user.id, "single");
-    if (!ok) { sendError(res, "not_found", "Memory not found"); return; }
+  const opens = isOwner || (!(await isBlocked(sc, user.id, memory.owner_id)) && await canReadMemory(sc, memory, user.id, "single"));
+  if (!opens && !isTagged) {
+    sendError(res, "not_found", "Memory not found"); return;
   }
 
   const { data, error } = await sc
@@ -2451,7 +2451,7 @@ router.get("/memories/:id/tags", async (req, res) => {
 
   // The same ladder as the single read, from the same function. Two
   // transcriptions of a privacy rule drift, and the drift is silent.
-  const tagRows = (data ?? []) as any[];
+  const tagRows = ((data ?? []) as any[]).filter((t) => opens || t.tagged_user_id === user.id); // somebody tagged on a memory that is closed to them sees their own tag, to answer or remove it, and nobody else
   const participantIds = [...new Set(tagRows.map((t: any) => String(t.tagged_user_id ?? "")).filter(Boolean))];
   const participantCtx = await loadParticipantVisibility(sc, memory, user.id, participantIds);
   const participantProfiles = new Map<string, { name?: string | null; handle?: string | null }>();

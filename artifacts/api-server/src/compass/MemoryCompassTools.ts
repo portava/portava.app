@@ -512,7 +512,7 @@ async function toolMemoryGetShared(sc: SupabaseClient, viewerId: string, args: R
     personId = String((data as any).id);
     personHandle = String((data as any).handle ?? handleArg);
   }
-  if (personId === viewerId) return refuse("That is the user themself.");
+  if (personId === viewerId) return refuse("That is the user themself."); const parted = await readPairExclusion(sc, viewerId, personId); if (!parted.ok) return opaque;
 
   const history = await loadOwnHistory(sc, viewerId);
   if (!history.ok) return refuse(history.reason);
@@ -534,18 +534,18 @@ async function toolMemoryGetShared(sc: SupabaseClient, viewerId: string, args: R
   // confirmed it, and it is reported separately, under a key that says so.
   const approved = new Set<string>();
   const unconfirmed = new Set<string>();
-  for (const t of ((tags.data as any[]) ?? [])) {
+  for (const t of (isExcluded(parted, personId) ? [] : (tags.data as any[]) ?? [])) { // across a block: the answer of two people who share nothing
     if (t.status === "approved") approved.add(String(t.memory_id));
     else if (t.status === "pending") unconfirmed.add(String(t.memory_id));
   }
 
   const nowMs = Date.now();
   const shared = history.rows
-    .filter((r) => approved.has(String(r.id)) || r.owner_id === personId)
+    .filter((r) => approved.has(String(r.id)) || (r.owner_id === personId && !isExcluded(parted, personId)))
     .slice(0, MAX_RESULTS)
     .map((r) => toMemoryFact(r, viewerId, nowMs));
   const pending = history.rows
-    .filter((r) => unconfirmed.has(String(r.id)))
+    .filter((r) => unconfirmed.has(String(r.id)) && r.owner_id === viewerId) // the person has not said yes: only the one who tagged them knows
     .slice(0, MAX_RESULTS)
     .map((r) => toMemoryFact(r, viewerId, nowMs));
 
@@ -1112,4 +1112,4 @@ export async function executeMemoryCompassTool(
   }
 }
 
-import { askOwners } from "../lib/contentOwnerAccounts.js";
+import { askOwners } from "../lib/contentOwnerAccounts.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";

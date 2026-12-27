@@ -64,7 +64,7 @@ import {
   visibleFromOf,
   withinWindow,
 } from "../services/groupChatHistoryBound.js";
-import { projectPublicWindows, windowRelationshipFromEdges, type ViewerRelationship } from "../services/passport/OpenToPlansService.js"; import { canMessage } from "../lib/messagingPermissions.js"; import { openMeetupsInPages } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js"; import { confirmedOnTripNow } from "../services/telegraph/onTripNow.js";
+import { projectPublicWindows, windowRelationshipFromEdges, type ViewerRelationship } from "../services/passport/OpenToPlansService.js"; import { canMessage } from "../lib/messagingPermissions.js"; import { openMeetupsInPages } from "../lib/meetupTripAccess.js"; import { coalescingClient } from "../services/telegraph/coalescedReads.js"; import { withoutBlockedSeats } from "../lib/circleSeat.js"; import { isExcluded, readBlockExclusions } from "../lib/exclusionSet.js"; import { confirmedOnTripNow } from "../services/telegraph/onTripNow.js";
 
 const log = rootLogger.child({ mod: "telegraphCompassTools" });
 
@@ -343,7 +343,7 @@ export async function telegraphGetParticipantAvailability(
   // asking.
   const viewerOnTrip = gate.verdict.canUseTripContext && await confirmedOnTripNow(sc, gate.verdict.tripId, userId);
 
-  const others = gate.memberIds.filter((id) => id !== userId).slice(0, 25);
+  const blocks = await readBlockExclusions(sc, userId, { among: gate.memberIds.filter((id) => id !== userId) }); if (!blocks.ok) return refuse("participants_unavailable", true); const others = gate.memberIds.filter((id) => id !== userId && !isExcluded(blocks, id)).slice(0, 25); // across a block nobody hears when the other one is free, nor that they were asked
   const out: Array<{ userId: string; windows: Array<Record<string, unknown>> }> = [];
   let unreadable = 0;
   for (const other of others) {

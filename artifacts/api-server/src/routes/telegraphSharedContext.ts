@@ -32,7 +32,7 @@ import { Router } from "express";
 import type { SupabaseClient } from "@supabase/supabase-js"; import { planTimesById } from "../server/trips/planItemTimes.js"; import { nextShown, storedMs, type ItemTime } from "../domain/trips/services/PlanItemTime.js";
 import { isLiveTripMember, requireUser, sendError } from "../lib/http.js"; import { confirmedOnTripNow } from "../services/telegraph/onTripNow.js";
 import { asyncHandler } from "../lib/asyncHandler.js"; import { availabilityWithheldOwners } from "../services/telegraph/availabilityInvisibility.js"; // §4.3: invisible mode withholds the header's availability
-import { logger as rootLogger } from "../lib/logger.js"; import { readBlockExclusions } from "../lib/exclusionSet.js"; import { seatErrorCode, withoutBlockedSeats } from "../lib/circleSeat.js";
+import { logger as rootLogger } from "../lib/logger.js"; import { isExcluded, readBlockExclusions } from "../lib/exclusionSet.js"; import { seatErrorCode, withoutBlockedSeats } from "../lib/circleSeat.js";
 import {
   buildSharedContextProjection,
   railModeFor,
@@ -570,8 +570,8 @@ router.get(
           // the trip roster, and the difference is somebody who has left.
           if (await isLiveTripMember(client, ctx.tripId, other)) crew.push(other);
         }
-        availabilityEntitled = true;
-        const subjects = [user.id, ...crew];
+        const [blocks, hidden] = await Promise.all([readBlockExclusions(client, user.id, { among: crew }), availabilityWithheldOwners(crew)]); if (!blocks.ok || hidden === null) throw new Error("blocks or paused sharing could not be read"); availabilityEntitled = true; // nobody across a block and nobody who paused sharing is named as free
+        const subjects = [user.id, ...crew.filter((id) => !isExcluded(blocks, id) && !hidden.has(id))];
         const { data: quick, error: qErr } = await client
           .from("quick_availability_status")
           .select("user_id, status, expires_at")
