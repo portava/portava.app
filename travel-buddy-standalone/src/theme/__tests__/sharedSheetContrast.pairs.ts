@@ -461,7 +461,7 @@ add({ id: 'tagPreview.report.spinner', fg: color.mute, was: atOpacity(color.fain
 add({ id: 'tagPreview.user.name', fg: color.ink, on: 'sheetPaperRaised', kind: 'text', at: [TP_SHEET, [TP, "userName: { ...t.bodyStrong, color: color.ink, fontWeight: '700' },"]] });
 add({ id: 'tagPreview.user.handle', fg: color.mute, on: 'sheetPaperRaised', kind: 'text', at: [TP_SHEET, [TP, 'userHandle: { ...t.small, color: color.mute },']] });
 add({ id: 'tagPreview.user.bio', fg: color.mute, on: 'sheetPaperRaised', kind: 'text', at: [TP_SHEET, [TP, 'userBio: { ...t.body, color: color.mute,']] });
-add({ id: 'tagPreview.user.avatarInitials', fg: color.ink, on: 'sheetHaze', kind: 'text', at: [[TP, '<Avatar uri={data.avatarUrl} name={data.name ?? data.handle} size={56} />'], ...AVATAR_FALLBACK] });
+add({ id: 'tagPreview.user.avatarInitials', fg: color.ink, on: 'sheetHaze', kind: 'text', at: [[TP, '<Avatar uri={data.avatarUrl} name={primaryIdentityText(data)} size={56} />'], ...AVATAR_FALLBACK] });
 add({ id: 'tagPreview.cta', fg: color.onInk, on: 'sheetInk', kind: 'text', at: [[TP, /viewBtnFull: \{[^}]*backgroundColor: color\.ink,/], [TP, "viewBtnFullText: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },"]] });
 add({ id: 'tagPreview.minimal.title', fg: color.ink, on: 'sheetPaperRaised', kind: 'text', at: [TP_SHEET, [TP, "entityTitle: { ...t.bodyStrong, color: color.ink, textAlign: 'center', fontWeight: '700' },"]] });
 add({ id: 'tagPreview.minimal.close', fg: color.muteStrong, was: color.mute, on: 'sheetHaze', kind: 'text', at: [[TP, /dimBtnFull: \{[^}]*backgroundColor: color\.haze,/], [TP, "dimBtnText: { ...t.bodyStrong, color: color.muteStrong, fontWeight: '600' },"]] });
