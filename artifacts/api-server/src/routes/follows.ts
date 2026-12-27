@@ -714,7 +714,7 @@ router.get("/users/search", async (req, res) => {
     .in("account_status", ["active"])
     .limit(limit);
 
-  if (filterCity)     profileQuery = profileQuery.ilike("home_city", `%${filterCity}%`);
+  if (filterCity || filterCountry || filterLanguage || filterInterest) profileQuery = profileQuery.eq("is_private", false).eq("passport_visibility", "public"); /* a match would tell what the profile hides */ if (filterCity) profileQuery = profileQuery.ilike("home_city", `%${filterCity}%`);
   if (filterCountry)  profileQuery = profileQuery.ilike("home_country", `%${filterCountry}%`);
   if (filterInterest) profileQuery = profileQuery.contains("interests", [filterInterest]);
   if (filterLanguage) profileQuery = profileQuery.contains("spoken_languages", [filterLanguage]);
@@ -777,7 +777,7 @@ router.get("/users/search", async (req, res) => {
     if (noDiscovery && (noDiscovery as any[]).length > 0) {
       const noDiscoverySet = new Set((noDiscovery as any[]).map((r) => r.user_id as string));
       rows.splice(0, rows.length, ...rows.filter((p: any) => !noDiscoverySet.has(p.id as string)));
-    }
+    } if ((filterCity || filterCountry || filterLanguage || filterInterest) && !(await dropHiddenMatches(sc, rows, Boolean(filterCity || filterCountry)))) { sendError(res, "db_error", "privacy choices could not be read; nothing was searched"); return; }
   } catch (e) {
     req.log.error({ err: e }, "search: privacy settings threw; answering db_error (fail-closed)");
     sendError(res, "db_error", "discovery opt-outs could not be read; nothing was searched");
@@ -2067,3 +2067,16 @@ function passportBlockSlots(sc: any, callerId: string | null, target: string, ne
 
 /** A place on a trip as it counts now: not the mere record of one that is over. */
 const isOnTrip = (row: { permissions?: unknown }): boolean => retainedAccessOf(row) !== "retained_record_only";
+
+/**
+ * Takes out of the matches of a search filter who hides what was asked for: a match would tell it. The home town goes
+ * with the home country, as in the Passport (PassportProjectionService). False: the choices could not be read.
+ */
+async function dropHiddenMatches(sc: any, rows: any[], byHome: boolean): Promise<boolean> {
+  if (rows.length === 0) return true;
+  const { data, error } = await sc.from("profile_privacy_settings").select("user_id, profile_visibility, show_home_country").in("user_id", rows.map((p) => p.id));
+  if (error || !Array.isArray(data)) return false;
+  const hidden = new Set(data.filter((r) => (r.profile_visibility ?? "public") !== "public" || (byHome && r.show_home_country === false)).map((r) => r.user_id));
+  rows.splice(0, rows.length, ...rows.filter((p) => !hidden.has(p.id)));
+  return true;
+}

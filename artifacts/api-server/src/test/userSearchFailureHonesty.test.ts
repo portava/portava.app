@@ -109,8 +109,8 @@ function makeClient(state: State, fail: Failures = {}) {
         limit: () => b,
         order: () => b,
         gte: () => b,
-        ilike: () => b,
-        contains: () => b,
+        ilike(col: string, val: string) { filters.push((r) => String(r[col] ?? "").toLowerCase().includes(val.replace(/^%|%$/g, "").toLowerCase())); return b; },
+        contains(col: string, vals: unknown[]) { filters.push((r) => vals.every((v) => (r[col] ?? []).includes(v))); return b; },
         eq(col: string, val: unknown) { if (!firstEq) firstEq = col; filters.push((r) => r[col] === val); return b; },
         neq(col: string, val: unknown) { filters.push((r) => r[col] !== val); return b; },
         in(col: string, vals: unknown[]) { filters.push((r) => vals.includes(r[col])); return b; },
@@ -156,8 +156,8 @@ function use(state: State, fail: Failures = {}) {
   _setTestServiceClient(c);
 }
 
-async function search(q: string): Promise<{ status: number; text: string; body: any }> {
-  const r = await fetch(`${base}/users/search?q=${encodeURIComponent(q)}`, { headers: { Authorization: `Bearer ${TOK}` } });
+async function search(q: string, filter = ""): Promise<{ status: number; text: string; body: any }> {
+  const r = await fetch(`${base}/users/search?q=${encodeURIComponent(q)}${filter}`, { headers: { Authorization: `Bearer ${TOK}` } });
   const text = await r.text();
   return { status: r.status, text, body: JSON.parse(text) };
 }
@@ -246,6 +246,46 @@ describe("GET /users/search — a failed read is said, not answered as empty", (
   it("F7. the pending-request read fails → db_error, not every request marked unsent", async () => {
     use(healthyState(), { error: new Set(["friend_requests"]) });
     assertFailedRead(await search("a"), "friend_requests error");
+  });
+});
+
+describe("GET /users/search — a filter tells nothing that the profile hides", () => {
+  const FILTERS = { "&city=Testhaven": "city", "&country=Portugal": "country", "&language=pt": "language", "&interest=surfing": "interest" };
+  /** Everybody has the same home, languages and interests. */
+  function world(over: Record<string, unknown> = {}, choices: Record<string, unknown> = {}): State {
+    const s = healthyState();
+    s.profiles = s.profiles.filter((p) => p.id === ALICE || p.id === CARA).map((p) => ({
+      ...p, passport_visibility: "public", home_city: "Testhaven", home_country: "Portugal", spoken_languages: ["pt"], interests: ["surfing"], ...(p.id === ALICE ? over : {}) }));
+    Object.assign(s.profile_privacy_settings[0]!, choices);
+    return s;
+  }
+  const found = async (filter: string) => {
+    const res = await search("a", filter);
+    assert.equal(res.status, 200, res.text);
+    return res.body.users.map((u: any) => u.username);
+  };
+
+  it("F1. it finds who shows it, and never a private account", async () => {
+    for (const filter of Object.keys(FILTERS)) {
+      use(world());
+      assert.deepEqual(await found(filter), ["alice"], filter);
+      for (const [over, choices] of [[{ is_private: true }, {}], [{ passport_visibility: "private" }, {}], [{ passport_visibility: "followers_only" }, {}], [{}, { profile_visibility: "private" }]]) {
+        use(world(over, choices));
+        assert.deepEqual(await found(filter), [], `${filter} ${JSON.stringify([over, choices])}`);
+      }
+    }
+  });
+
+  it("F2. a home that is hidden cannot be tested by town or country, and the search without a filter still finds the person", async () => {
+    for (const [filter, users] of [["&city=Testhaven", []], ["&country=Portugal", []], ["&language=pt", ["alice"]], ["", ["alice", "cara"]]] as const) {
+      use(world({}, { show_home_country: false }));
+      assert.deepEqual(await found(filter), users, filter);
+    }
+  });
+
+  it("F3. when these choices cannot be read, the filter answers with an error", async () => {
+    use(world(), { error: new Set(["profile_privacy_settings"]) });
+    assertFailedRead(await search("a", "&city=Testhaven"), "the choices behind a filter");
   });
 });
 
