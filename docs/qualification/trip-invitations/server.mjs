@@ -1,6 +1,6 @@
 // One API process of any version, for rehearse.mjs. It loads the routes of the source folder it is given, talks to a
-// loopback PostgREST only, and takes the bearer token as the id of the person who asks. SIGTERM drains it: no new
-// request, the running ones finish, then it exits with 0.
+// loopback PostgREST only, and takes the bearer token as the id of the person who asks. Like src/index.ts it has no
+// handler for SIGTERM: the signal ends it at once, with the requests it is working on.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
@@ -25,6 +25,7 @@ const app = express();
 app.use(express.json());
 app.use((req, _res, next) => { Object.assign(req, { log: { warn() {}, error: (o, m) => console.error(m, o?.err?.message ?? ""), debug() {}, info() {} } }); next(); });
 for (const route of ["trips", "messaging", "requests", "groupChat", "trips-expansion"]) app.use("/api", (await load(`routes/${route}.ts`)).default);
+// As src/index.ts does. It works only with TRIP_DEPARTURE_NOTICE_WORKER=1; the older versions do not have it.
+if (existsSync(join(src, "routes/tripLeave.ts"))) (await load("routes/tripLeave.ts")).startDepartureNotices?.();
 const server = app.listen(0, "127.0.0.1", () => process.send({ port: server.address().port }));
 process.once("disconnect", () => process.exit(1));
-process.once("SIGTERM", () => { server.close(() => process.exit(0)); server.closeIdleConnections(); });

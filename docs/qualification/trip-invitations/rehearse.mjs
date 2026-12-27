@@ -33,7 +33,7 @@ function install(n) {
   assert.notEqual(step.kind, "refuse", filename);
   exec(buildApplyStatement({ filename, body: step.body, checksum: checksumOf(sql), appliedBy: "ci", notes: "rehearsal" }));
 }
-const back = (n) => exec(n === 4441 ? noticesOff() : rollback(n));
+const back = (n) => exec(rollback(n));
 
 await onOwnCopy("trip_two_servers", async (database) => {
   const probe = createServer().listen(0, "127.0.0.1");
@@ -46,7 +46,8 @@ await onOwnCopy("trip_two_servers", async (database) => {
   const service = `${signed}.${createHmac("sha256", secret).update(signed).digest("base64url")}`;
 
   // The database as it was before 4325. The other migrations stay: none of them touches an invitation.
-  for (const n of [...FILES].reverse()) back(n);
+  // Other suites can have left departure notices in it. Only this preparation deletes them; the way back below drains.
+  for (const n of [...FILES].reverse()) n === 4441 ? exec(noticesOff()) : back(n);
   for (const [file, sum] of migrationContracts) if (!FILES.includes(Number(file.slice(0, 4)))) {
     exec(`INSERT INTO schema_migration_ledger(filename,checksum,applied_by) VALUES('${file}','${sum}','ci') ON CONFLICT (filename) DO UPDATE SET checksum=excluded.checksum`);
   }
@@ -57,10 +58,10 @@ await onOwnCopy("trip_two_servers", async (database) => {
     PGRST_SERVER_HOST: "127.0.0.1", PGRST_SERVER_PORT: String(port), PGRST_JWT_SECRET: secret } });
   const gone = once(gateway, "exit");
   const children = new Set();
-  /** Start a server of one version. `drain` ends it the way a deployment does. */
-  async function start(label, src) {
+  /** Start a server of one version. */
+  async function start(label, src, settings = {}) {
     const child = fork(new URL("server.mjs", import.meta.url), [], { execArgv: ["--import", "tsx/esm"], cwd: fileURLToPath(new URL("..", api)),
-      env: { PATH: process.env.PATH, NODE_ENV: "test", SUPABASE_URL: "http://127.0.0.1:9", SUPABASE_SERVICE_ROLE_KEY: "dummy", API_SRC: src, REST: rest, SERVICE: service },
+      env: { PATH: process.env.PATH, NODE_ENV: "test", SUPABASE_URL: "http://127.0.0.1:9", SUPABASE_SERVICE_ROLE_KEY: "dummy", API_SRC: src, REST: rest, SERVICE: service, ...settings },
       stdio: ["ignore", "ignore", process.env.VERBOSE ? "inherit" : "ignore", "ipc"] });
     children.add(child);
     const exit = once(child, "exit");
@@ -70,8 +71,23 @@ await onOwnCopy("trip_two_servers", async (database) => {
       const text = await r.text();
       return { status: r.status, body: text.startsWith("{") ? JSON.parse(text) : text };
     };
-    const stop = () => { child.kill("SIGTERM"); return exit.then(([code]) => { children.delete(child); return code; }); };
-    return { label, ask, stop };
+    /** SIGTERM, as a deployment sends it. No version has a handler, so the signal itself ends the process. */
+    const kill = async () => { child.kill("SIGTERM"); const [, signal] = await exit; children.delete(child); assert.equal(signal, "SIGTERM", label); };
+    return { label, ask, kill };
+  }
+  /** The query of README.md: every other session that is active, waiting or in an open transaction. */
+  const BUSY = `SELECT pid, application_name, state, wait_event_type, left(query, 80) FROM pg_stat_activity
+    WHERE datname = current_database() AND backend_type = 'client backend' AND pid <> pg_backend_pid() AND state IS DISTINCT FROM 'idle'`;
+  const busy = (which = "true") => Number(scalar(`SELECT count(*) FROM (${BUSY}) s WHERE ${which}`));
+  /** Until the database has been quiet twice in a row. */
+  async function quiet() {
+    for (let i = 0, still = 0; still < 2; i++) { assert.ok(i < 100, "the database becomes quiet"); still = busy() ? 0 : still + 1; await wait(200); }
+  }
+  /** Steps 1 to 4: the caller sends nothing more, the running requests end, the servers are stopped, the database is quiet. */
+  async function stopAll(...servers) {
+    await quiet();
+    for (const server of servers) await server.kill();
+    await quiet();
   }
   try {
     for (let i = 0; ; i++) {
@@ -89,7 +105,7 @@ await onOwnCopy("trip_two_servers", async (database) => {
       const made = kernel(command({ trip_id: trip[on], actor_user_id: host, type: "CREATE_TRIP", payload: { title: "Porto", destination_city: "Porto", visibility: "private" } }));
       assert.equal(made.ok, true, JSON.stringify(made));
       flag("trip_kernel_enabled", on === "kernel");
-      for (const turn of ["before", "drained", "after", "declined", "middle", "back", "backDeclined"]) {
+      for (const turn of ["before", "cut", "drained", "after", "declined", "middle", "back", "backDeclined"]) {
         const guest = guests[`${on}.${turn}`] = seedUser("guest");
         const r = await old.ask(host, "POST", `/trips/${trip[on]}/invite`, { userId: guest });
         assert.equal(r.status, 201, JSON.stringify(r));
@@ -143,35 +159,55 @@ await onOwnCopy("trip_two_servers", async (database) => {
       await release();
       return [await leaving, await syncing];
     }
-    const early = guests["direct.before"], kernelEarly = guests["kernel.before"];
-    for (const on of ["kernel", "direct"]) assert.equal((await sync(old, on)).status, 200);
-    assert.ok(isOpen(early, "direct") && isOpen(kernelEarly, "kernel"));
-    assert.equal((await old.ask(early, "POST", `/threads/${threadOf("direct")}/leave`)).status, 200);
-    assert.equal(isOpen(early, "direct"), false);
-    await sync(old, "direct");
-    assert.equal(isOpen(early, "direct"), true, "CONTROL: a chat its member closed is open again after the next sync");
-    const [, controlled] = await lateSync(old, "kernel", kernelEarly, () => new Promise((done, fail) => {
-      const p = spawn("psql", ["-X", "-q", "-v", "ON_ERROR_STOP=1", currentDatabaseUrl(), "-c", `UPDATE trip_members SET status='left' WHERE trip_id='${trip.kernel}' AND user_id='${kernelEarly}'`], { stdio: "inherit" });
-      p.on("exit", (code) => code === 0 ? done() : fail(new Error(`psql ${code}`)));
-    }));
-    assert.deepEqual([controlled.status, place(kernelEarly, "kernel"), isOpen(kernelEarly, "kernel")], [200, "member/left", true], "CONTROL: a late sync opens the chat of somebody who left the trip");
-    say("1 control without 4329: the older server opens the chat again for somebody who closed it, and for somebody who left the trip while a sync was running");
+    for (const on of ["kernel", "direct"]) {
+      flag("trip_kernel_enabled", on === "kernel");
+      const early = guests[`${on}.before`];
+      assert.equal((await sync(old, on)).status, 200);
+      assert.equal(isOpen(early, on), true);
+      assert.equal((await old.ask(early, "POST", `/threads/${threadOf(on)}/leave`)).status, 200);
+      assert.equal(isOpen(early, on), false);
+      await sync(old, on);
+      assert.equal(isOpen(early, on), true, "CONTROL: a chat its member closed is open again after the next sync");
+      const [, controlled] = await lateSync(old, on, early, () => new Promise((done, fail) => {
+        const p = spawn("psql", ["-X", "-q", "-v", "ON_ERROR_STOP=1", currentDatabaseUrl(), "-c", `UPDATE trip_members SET status='left' WHERE trip_id='${trip[on]}' AND user_id='${early}'`], { stdio: "inherit" });
+        p.on("exit", (code) => code === 0 ? done() : fail(new Error(`psql ${code}`)));
+      }));
+      assert.deepEqual([controlled.status, place(early, on), isOpen(early, on)], [200, "member/left", true], "CONTROL: a late sync opens the chat of somebody who left the trip");
+      say(`1 ${on}, control without 4329: the older server opens the chat again for somebody who closed it, and for somebody who left the trip while a sync was running`);
+    }
 
-    // 2. Pause and drain. One answer is still running when the older server is told to stop.
-    flag("trip_kernel_enabled", false);
-    const late = guests["direct.drained"];
-    const release = await hold(`SELECT 1 FROM trip_members WHERE trip_id='${trip.direct}' AND user_id='${late}' FOR UPDATE`);
-    const running = answer(old, "direct", "drained", "accept");
-    await until(1, "the older answer waits for the row");
-    const stopped = old.stop();
-    await wait(300);
-    await assert.rejects(old.ask(host, "GET", "/me/requests"), /fetch failed/, "a stopped server takes no new request");
-    assert.equal(waiters(), 1, "the older answer still runs: it is not drained yet");
-    await release();
-    await running; joined("direct", "drained");
-    assert.equal(await stopped, 0);
-    assert.equal(await today.stop(), 0);
-    say("2 the older server took no new request, finished the running answer and ended; then nothing writes");
+    // 2. Drain. First the control: a server that is stopped while an answer runs. Then the steps of README.md.
+    const waiting = () => scalar("SELECT query FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'");
+    let older = old;
+    /** An answer of the older server that waits in the database for its guest's row. */
+    async function running(on, turn) {
+      flag("trip_kernel_enabled", on === "kernel");
+      const release = await hold(`SELECT 1 FROM trip_members WHERE trip_id='${trip[on]}' AND user_id='${guests[`${on}.${turn}`]}' FOR UPDATE`);
+      const answered = answer(older, on, turn, "accept").then(() => "answered", (error) => error.message);
+      await until(1, "the older answer waits for the row");
+      assert.equal(waiting().includes("trip_kernel_execute"), on === "kernel", `written the ${on} way: ${waiting()}`);
+      return { release, answered };
+    }
+    for (const on of ["kernel", "direct"]) {
+      const cut = await running(on, "cut");
+      await older.kill();
+      assert.equal(await cut.answered, "fetch failed", "CONTROL: the person gets no answer");
+      assert.equal(busy("wait_event_type='Lock'"), 1, "CONTROL: the process has ended and its statement still waits");
+      assert.match(place(guests[`${on}.cut`], on), /^invited\//);
+      await cut.release();
+      await quiet(); joined(on, "cut");
+      say(`2 ${on}, control: a server stopped too early ends at once, the person gets no answer, and the answer is written after the process has ended`);
+
+      older = await start("the older server", BEFORE_4325);
+      const last = await running(on, "drained");
+      // From here nothing new is sent.
+      await wait(300);
+      assert.equal(busy("wait_event_type='Lock'"), 1, "the query still shows the running answer");
+      await last.release();
+      assert.equal(await last.answered, "answered"); joined(on, "drained");
+      if (on === "kernel") { await stopAll(older); older = await start("the older server", BEFORE_4325); } else await stopAll(older, today);
+      say(`2 ${on}: without new requests the running answer is finished, then the older server is stopped and the database stays quiet`);
+    }
 
     // 3. Install with nobody writing, then start today's server.
     const began = performance.now();
@@ -189,14 +225,13 @@ await onOwnCopy("trip_two_servers", async (database) => {
     const stray = await start("a forgotten older server", BEFORE_4325);
     for (const on of ["kernel", "direct"]) {
       flag("trip_kernel_enabled", on === "kernel");
-      const leaver = guests[`${on}.after`], quiet = guests[`${on}.drained`];
-      exec(`UPDATE trip_members SET role='member',status='accepted' WHERE trip_id='${trip[on]}' AND user_id='${quiet}'`);
+      const leaver = guests[`${on}.after`], closer = guests[`${on}.drained`];
       assert.equal((await sync(next, on)).status, 200);
-      assert.ok(isOpen(leaver, on) && isOpen(quiet, on));
-      assert.equal((await next.ask(quiet, "POST", `/threads/${threadOf(on)}/leave`)).status, 200);
-      const closed = chatRow(quiet, on);
+      assert.ok(isOpen(leaver, on) && isOpen(closer, on));
+      assert.equal((await next.ask(closer, "POST", `/threads/${threadOf(on)}/leave`)).status, 200);
+      const closed = chatRow(closer, on);
       const tried = await sync(stray, on);
-      assert.deepEqual([tried.status >= 500, chatRow(quiet, on)], [true, closed], "a chat its member closed stays closed");
+      assert.deepEqual([tried.status >= 500, chatRow(closer, on)], [true, closed], "a chat its member closed stays closed");
       const [left, behind] = await lateSync(stray, on, leaver, () => next.ask(leaver, "POST", `/trips/${trip[on]}/leave`));
       assert.deepEqual([left.status, place(leaver, on), isOpen(leaver, on), behind.status >= 500], [200, "member/left", false, true], JSON.stringify([left.body, behind.body]));
       const gone = chatRow(leaver, on);
@@ -206,17 +241,40 @@ await onOwnCopy("trip_two_servers", async (database) => {
       assert.equal((await sync(next, on)).status, 200, "today's server still opens the chat for the others");
       say(`4 ${on}: with 4329 and 4440 the older server's sync is refused (${tried.status}, and ${behind.status} while somebody leaves). Both chats stay closed. It answers ${own.status} to the person who left, and 403 to their request for messages`);
     }
-    assert.equal(await stray.stop(), 0);
+    await stopAll(stray);
 
-    // 5. The way back, with nobody writing, newest first.
-    assert.equal(await next.stop(), 0);
+    // 5. The way back. First the notices of the departures, while today's server runs, then everything stops, newest first.
+    const notices = () => Number(scalar("SELECT count(*) FROM trip_departure_notices"));
+    const told = (who, on) => Number(scalar(`SELECT count(*) FROM notifications WHERE user_id='${host}' AND event_type='trip.member_left' AND source_id LIKE '${trip[on]}:${who}:%'`));
+    const reach = async (check, what) => { for (let i = 0; !check(); i++) { assert.ok(i < 200, what); await wait(100); } };
+    for (const on of ["kernel", "direct"]) {
+      await reach(() => told(guests[`${on}.after`], on) === 1, "the request itself told the organizer");
+      // Somebody whose server ended between the departure and the notice.
+      const { ok } = JSON.parse(scalar(`SELECT trip_apply_departure(trip_id,user_id,created_at) FROM trip_members WHERE trip_id='${trip[on]}' AND user_id='${guests[`${on}.cut`]}'`));
+      assert.deepEqual([ok, place(guests[`${on}.cut`], on), told(guests[`${on}.cut`], on)], [true, "member/left", 0]);
+    }
+    assert.equal(notices(), 4, "with the worker off each departure leaves a row");
+    assert.throws(() => back(4441), /Drain departure notices before rollback/, "CONTROL: the real file refuses before the drain");
+    assert.equal(notices(), 4);
+    await stopAll(next);
+    const worker = await start("today's server with its notice worker", TODAY, { TRIP_DEPARTURE_NOTICE_WORKER: "1" });
+    await reach(() => notices() === 0, "the worker takes every row");
+    for (const on of ["kernel", "direct"]) {
+      flag("trip_kernel_enabled", on === "kernel");
+      assert.equal((await worker.ask(guests[`${on}.drained`], "POST", `/trips/${trip[on]}/leave`)).status, 200);
+      await reach(() => notices() === 0, "a departure beside the worker leaves no row behind");
+      for (const turn of ["after", "cut", "drained"]) assert.equal(told(guests[`${on}.${turn}`], on), 1, `${on} ${turn}: told once`);
+    }
+    await stopAll(worker);
+    assert.equal(notices(), 0);
+    say("5 the real 4441 rollback refuses four waiting notices; today's worker takes them, and the organizer has heard of each departure once, with the kernel on and off");
     for (const n of [4443, 4442, 4441, 4440]) back(n);
     exec(script("2026-12-27-4440-return-to-previous-server"));
     for (const n of [4427, 4329, 4328, 4327, 4326]) back(n);
     exec(RELOAD);
     const middle = await start("the server from before 4326", BEFORE_4326);
     for (const on of ["kernel", "direct"]) { await answer(middle, on, "middle", "accept"); joined(on, "middle"); }
-    assert.equal(await middle.stop(), 0);
+    await stopAll(middle);
     say("5 4443 to 4326 are off; the server from before 4326 still accepts a pending invitation, with the kernel on and off");
     back(4325);
     exec(RELOAD);
@@ -231,7 +289,7 @@ await onOwnCopy("trip_two_servers", async (database) => {
       assert.equal((await again.ask(leaver, "GET", `/threads/${threadOf(on)}/messages`)).status, 403);
       say(`5 ${on}: 4325 is off; the older server accepts and declines invitations from before the rollout, and the person who left stays out`);
     }
-    assert.equal(await again.stop(), 0);
+    await stopAll(again);
   } finally {
     for (const child of children) child.kill("SIGKILL");
     gateway.kill(); await gone;
