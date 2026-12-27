@@ -40,7 +40,7 @@
  *
  * Pure and offline.
  */
-import { describe, it, beforeEach, afterEach } from "node:test";
+import { describe, it, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { rankItems } from "../services/ranking/DiscoveryRankingService.js";
 import type { RankingInput, RankingViewerContext } from "../services/ranking/DiscoveryRankingService.js";
@@ -130,6 +130,11 @@ async function quiet(db: ReturnType<typeof fakeDb>): Promise<void> {
 /** A row without the one field that is a clock reading. */
 const identity = (r: Row) => JSON.stringify([r.event_type, r.item_id, r.content_type, r.surface, r.user_id, r.session_id, r.outcome]);
 const multiset = (rows: Row[]) => rows.map(identity).sort();
+/** The rows a pool of Wall objects must leave behind, whole, whatever route they took. */
+const rowsFor = (pool: any[], session = SESSION) => multiset(pool.map((p) => ({
+  event_type: RankingEvent.ITEM_SCORED, item_id: p.canonicalObjectId, content_type: p.objectType,
+  surface: "wall", user_id: VIEWER_ID, session_id: session, outcome: "analytics",
+})));
 const COLUMNS = ["content_type", "event_type", "item_id", "outcome", "served_at", "session_id", "surface", "user_id"];
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
@@ -238,7 +243,7 @@ describe("ranker — batching the scored rows changes how they travel, not what 
 // ── 2. The Wall asks for it, and never waits for it ──────────────────────────
 
 describe("rankForYou — every For You ranking batches its scored rows", () => {
-  for (const n of [1, 20, 128, 129, 150]) {
+  for (const n of [1, 2, 20, 21, 128, 129, 150, 300]) {
     it(`${n} candidates: one row per distinct candidate on the wall surface, in ${Math.ceil(n / BATCH)} statement(s)`, async () => {
       const db = fakeDb();
       const pool = projections(n);
@@ -257,6 +262,23 @@ describe("rankForYou — every For You ranking batches its scored rows", () => {
       );
       assert.equal(db.scored().length, Math.ceil(n / BATCH), `${n} candidates took ${db.scored().length} statements`);
       assert.equal(rejections().length + throws().length, 0);
+    });
+  }
+
+  // The two shapes the route really sends: a first page has signals and no cursor
+  // (so the ranker makes the session), and the Roam catalog asks for the whole slate.
+  for (const [what, fullSlate, n] of [["a fresh first page", false, 150], ["the Roam catalog", true, 150], ["the Roam catalog, past two batches", true, 300]] as const) {
+    it(`${what}: signals, no cursor, limit 50, ${n} candidates — batched, in the session the page carries`, async () => {
+      const db = fakeDb();
+      const pool = projections(n);
+      const signals = new Map(pool.map((p) => [p.canonicalObjectId, {}])) as any;
+      const result = await rankForYou(db.sc, pool, wallViewer(), { limit: 50, signals, fullSlate, rankOverrides: overrides() });
+      await quiet(db);
+      assert.equal(result.items.length, fullSlate ? n : 50);
+      assert.equal(db.scored().length, Math.ceil(n / BATCH));
+      assert.ok(result.session, "the page has no session");
+      assert.deepStrictEqual(multiset(db.landedEvents()), rowsFor(pool, result.session));
+      assert.deepEqual([...new Set(result.items.map((p) => p.ranking?.session))], [result.session]);
     });
   }
 
@@ -285,10 +307,15 @@ describe("rankForYou — every For You ranking batches its scored rows", () => {
 
     // A database that never answers an insert: awaiting the write would hang here.
     const silent = fakeDb({ transport: () => "never" });
-    const hung = await Promise.race([
-      rankForYou(silent.sc, pool, wallViewer(), opts()).then(page),
-      new Promise<string>((resolve) => setTimeout(() => resolve("WAITED"), 2_000)),
-    ]);
+    // Timers are stopped, so a wait bounded by a timer hangs too and is seen.
+    mock.timers.enable({ apis: ["setTimeout"] });
+    let hung: string;
+    try {
+      hung = await Promise.race([
+        rankForYou(silent.sc, pool, wallViewer(), opts()).then(page),
+        (async () => { for (let i = 0; i < 5_000; i++) await new Promise<void>((r) => setImmediate(r)); return "WAITED"; })(),
+      ]);
+    } finally { mock.timers.reset(); }
     assert.equal(hung, none, "the ranking waited for an analytics write that never answered");
     assert.equal(silent.scored().length, 2, "the writes were not even issued");
 
@@ -309,6 +336,9 @@ describe("rankForYou — a refused row costs only itself; a lost request is logg
     await quiet(db);
     return pool.map((p) => p.canonicalObjectId as string);
   };
+  /** Every row but these landed exactly once, and landed WHOLE: same viewer, session, surface and kind. */
+  const assertAllButLanded = (db: ReturnType<typeof fakeDb>, n: number, lost: Set<string>) =>
+    assert.deepStrictEqual(multiset(db.landedEvents()), rowsFor(projections(n).filter((p) => !lost.has(p.canonicalObjectId))));
   const landedIds = (db: ReturnType<typeof fakeDb>) => db.landedEvents().map((r) => r.item_id as string).sort();
 
   for (const [what, sqlstate] of [["a check constraint (23514)", "23514"], ["an invalid value (22P02)", "22P02"]] as const) {
@@ -317,11 +347,49 @@ describe("rankForYou — a refused row costs only itself; a lost request is logg
       const db = fakeDb({ refuse: (r) => (r.item_id === bad ? sqlstate : null) });
       const ids = await rank(db);
       assert.deepStrictEqual(landedIds(db), ids.filter((id) => id !== bad).sort(), "an acceptable row was lost with the refused one, or landed twice");
+      assertAllButLanded(db, 150, new Set([bad]));
       assert.equal(rejections().length, 1, "the refused row must be reported once");
       // 1 whole batch + two halves at each of seven levels, plus the untouched second batch.
       assert.ok(db.scored().length <= 16, `isolating one refused row took ${db.scored().length} statements`);
     });
   }
+
+  it("rows sent again after a split keep the time they were first sent with", async () => {
+    // Every answer moves the clock on, so a re-send that read it afresh would show.
+    mock.timers.enable({ apis: ["Date"], now: NOW_MS });
+    try {
+      const db = fakeDb({ refuse: (r) => { mock.timers.setTime(Date.now() + 1_000); return r.item_id === "obj-0077" ? "23514" : null; } });
+      await rank(db, BATCH);
+      assert.ok(db.scored().length > 2, "the batch was never split, so nothing was sent again");
+      const times = new Set(db.scored().flatMap((x) => x.rows.map((r) => r.served_at)));
+      assert.deepEqual([...times], [SNAPSHOT], "a re-sent row carries a later served_at than its siblings");
+    } finally { mock.timers.reset(); }
+  });
+
+  it("small batches: whichever row is refused, every other row lands once and whole", async () => {
+    for (let n = 1; n <= 9; n++) for (let at = 0; at < n; at++) {
+      const bad = projections(n)[at].canonicalObjectId as string;
+      const db = fakeDb({ refuse: (r) => (r.item_id === bad ? "23514" : null) });
+      await rank(db, n);
+      assertAllButLanded(db, n, new Set([bad]));
+    }
+  });
+
+  it("a refused row, then a lost request in one half: the other half still goes out", async () => {
+    // Statement 0 is the whole batch (refused); statement 1 is its first half, which times out.
+    const db = fakeDb({ refuse: (r) => (r.item_id === "obj-0077" ? "23514" : null), transport: (n) => (n === 1 ? "timeout" : null) });
+    await rank(db, BATCH);
+    const lost = new Set([...projections(64).map((p) => p.canonicalObjectId as string), "obj-0077"]);
+    assertAllButLanded(db, BATCH, lost);
+  });
+
+  it("only a data rejection splits a batch: class 21, 25 and 28 do not", async () => {
+    for (const code of ["21000", "25006", "28000"]) {
+      const db = fakeDb({ refuse: () => code });
+      await rank(db, BATCH);
+      assert.equal(db.scored().length, 1, `${code} was treated as evidence about a row`);
+    }
+  });
 
   it("refused rows in both batches, three in all: every other row lands exactly once", async () => {
     const bad = new Set(["obj-0000", "obj-0127", "obj-0149"]);

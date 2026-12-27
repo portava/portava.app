@@ -59,26 +59,32 @@ resolved only when the whole interval is below 1.
 Read plainly:
 
 - **PERF-001** (skip gathering for a saturated window): 48 fewer requests a
-  page; p50 about a fifth lower. Resolved, with an interval that reaches
-  0.98.
+  page; p50 about a fifth lower. Resolved under the stated rule but borderline:
+  the interval reaches 0.98, and dropping any one of 7 of the 12 rounds makes
+  it span 1.
 - **PERF-003** (issue the viewer's opening reads together): the same number of
   requests, four fewer serial steps. **No latency change is demonstrated
   here.** The interval spans 1. On loopback a round trip is well under a
   millisecond of network, so removing four of them is below this harness's
   noise. Its case rests on the structural depth count, not on this table.
 - **PERF-004** (batch the scored-candidate rows): 148 fewer requests a page,
-  the same 150 rows landed; p50 and p95 about half of PERF-003's in every one
-  of six rounds.
+  the same number of rows landed (150; that they are the same rows is shown
+  only by the structural test). In rounds 7-12 the pooled p50 was 0.48 of
+  PERF-003's [0.44, 0.56]. **Two later reviewer rounds, on a slower host with a
+  database sampler running, gave 0.85 and 1.02.** Over all eight the ratio is
+  0.47 [0.44, 0.83]. A reduction is supported on this stack; its size is not
+  stable.
 
 ## What this does not show
 
 1. **Network.** Everything is on loopback. A real round trip costs
    milliseconds to tens of milliseconds, which would make serial depth
    (PERF-003) matter more and CPU matter less than here.
-2. **The size of PERF-004's effect.** 150 concurrent inserts share PostgREST's
-   connection pool with the reads the response is still waiting for. Here the
-   pool is 30 (`stack/postgrest.conf`). Production's pooling is different and
-   was not measured, so the direction should carry over and the factor may not.
+2. **The size of PERF-004's effect.** A likely contributor is contention:
+   unbatched inserts briefly fill most of the 30-connection pool while reads
+   remain (a reviewer's sampler saw 29-30 in use without batching, 7-9 with).
+   Queueing itself was not measured, and per-request CPU was not separated.
+   Neither the direction nor the size was tested in production.
 3. **A production-sized catalogue.** The fixture fills the 150-candidate
    window. Production holds 15 posts today
    (`../PERF-004/production-rank-events.md`), where PERF-001 and PERF-004 save
@@ -108,6 +114,8 @@ with three added lines and deletes the copy afterwards:
 - it prints the 20 raw samples;
 - it counts `rank_events` rows for the viewer before and after one page
   (exact count), to show the rows landed are unchanged.
+
+It also waits 1.5 s before that count, so earlier pages' writes have landed.
 
 Nothing else differs from the committed file, and the same variant ran for
 every version.

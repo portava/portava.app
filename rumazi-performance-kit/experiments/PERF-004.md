@@ -1,6 +1,6 @@
 # PERF-004 — write the Wall's scored-candidate analytics in batches
 
-Status: **CANDIDATE — measured, awaiting independent review.** Everything down to "Rollback" was committed in `7f6a3d8f34`, before any product code for it changed, and has not been edited since except this line. The results follow it.
+Status: **KEPT (2026-12-26).** Everything down to "Rollback" was committed in `7f6a3d8f34`, before any product code for it changed, and has not been edited since except this line. The results follow it.
 
 ## Why now: what the traces show
 
@@ -111,7 +111,8 @@ The candidate's p50 was lower in 6 of 6 rounds. The card's condition for a laten
 
 What that claim is and is not:
 
-- It is the latency of the API's work against a real database with no network in between and a PostgREST connection pool of 30. The mechanism is contention: 150 concurrent inserts take pool connections the page's remaining reads then queue for. Production's pooling was not measured, so the direction should carry over and the factor may not.
+- It is the latency of the API's work against a real database with no network in between and a PostgREST connection pool of 30. A likely contributor is contention: unbatched inserts briefly fill most of the pool while reads remain. Queueing was not measured and per-request CPU was not separated. Neither the direction nor the size was tested in production.
+- **Its size is not stable.** Two later reviewer rounds, on a slower host with a sampler running, gave p50 ratios of 0.85 and 1.02. Over all eight rounds: 0.47 [0.44, 0.83], faster in 7 of 8.
 - It is for a full 150-candidate window. The saving is `pool − ceil(pool / 128)` statements a page.
 - **In production today it is close to nothing.** Production's `rank_events` holds 21 Wall scored rows in all, and the catalogue is 15 posts (`evidence/PERF-004/production-rank-events.md`).
 - Device, staging and production latency: **NOT_RUN**.
@@ -145,10 +146,27 @@ No line of `WallRankingService.ts` moved (405 before and after).
 
 ## Independent review
 
-Pending.
+Four reviewers with separate briefs (behaviour; downstream readers; tests; measurement), the last three restarted after the first attempt ran out of quota. No second checker re-verified their findings. A separate Codex review of `9fa2917c53` reproduced the structural result and also recommended keeping it. **No blocker.**
+
+| Finding | Severity | Outcome |
+|---|---|---|
+| The "half the latency" size did not reproduce; the pool explanation was stated as fact | major (wording) | corrected above and in the LOCAL-DB README |
+| Wrong versions passed the new test: batching only some pool sizes or only later pages, un-batching Roam, a split that loses a row at size 7 or drops the session, splitting on any class-2x code, a timer-bounded wait | minor | cases added; those mutants now fail |
+| Nothing pinned `served_at` on re-sent rows | minor | case added; its mutant fails |
+| A page or rows naming the wrong session left an identical ledger | minor | the benchmark now asserts one session across cursor, items and rows |
+| The write ratchet (4) admitted smaller batches | minor | lowered to the recorded 2 |
+| Every consumer of `rank_events` in the repository, including tie and cursor handling on `served_at` | — | none affected |
+
+Differences the card did not state, for the owner:
+
+- A refusal costs more log lines than stated: each refused statement, halves included, also logs an error-level audit line (298 against 150 when all 150 rows are refused), and the halves go out in sequence.
+- If scoring throws part-way, the rows not yet flushed are not written; before, those already scored were. The page is the same.
+- A candidate's scored row is now stamped after its own fatigue row, not before. Nothing reads that order.
+- A statement of 128 rows is about 33 to 40 kB, not 25. The number of distinct `served_at` values without batching depends on load (up to 14 seen).
+- The batching option did have ranker-level tests; what it lacked was one on the Wall.
 
 ## Decision
 
-Pending the review. On the frozen rule the result qualifies: protocol items 1–5 pass and write statements fell 98.7% against a threshold of 90%, with rows, page and read depth unchanged.
+**KEPT.** On the frozen rule the result qualifies: protocol items 1–5 pass and write statements fell 98.7% against a threshold of 90%, with rows, page and read depth unchanged.
 
 For the owner, whatever the decision (difference 2 on the card): one lost request now loses up to 128 of a page's analytics rows where it lost one. The rows have no retry either way.
