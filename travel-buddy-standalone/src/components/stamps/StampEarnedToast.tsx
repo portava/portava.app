@@ -226,7 +226,7 @@ export function StampEarnedToastProvider({ children }: { children: React.ReactNo
               </Text>
             </View>
 
-            <Pressable onPress={handleView} hitSlop={8} style={styles.viewBtn}>
+            <Pressable accessibilityRole="button" onPress={handleView} hitSlop={8} style={styles.viewBtn}>
               <Text style={styles.viewBtnText}>View Passport</Text>
             </Pressable>
 

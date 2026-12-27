@@ -192,7 +192,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
 
   if (verdict === 'allowed') {
     return (
-      <Pressable
+      <Pressable accessibilityRole="button" accessibilityState={{ busy: opening }}
         style={[st.actionBtn, st.msgBtnStyle, opening && { opacity: 0.65 }]}
         disabled={opening}
         onPress={async () => {
@@ -229,7 +229,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
 
     return (
       <>
-        <Pressable style={[st.actionBtn, st.msgBtnStyle]} onPress={() => setShowComposer(true)}>
+        <Pressable accessibilityRole="button" style={[st.actionBtn, st.msgBtnStyle]} onPress={() => setShowComposer(true)}>
           <MessageCircle size={15} color={color.ink} />
           <Text style={[st.btnText, { color: color.ink }]}>Message</Text>
         </Pressable>
@@ -253,7 +253,7 @@ function MessageButton({ userId, isOwn }: { userId: string; isOwn: boolean }) {
                 multiline
                 numberOfLines={3}
               />
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={[st.actionBtn, st.addFriendBtnStyle, { marginTop: space.sm }]}
                 disabled={busy}
                 onPress={async () => {
@@ -495,13 +495,13 @@ function BuddySection({ userId, refreshKey }: { userId: string; refreshKey?: num
         {buddy.tagline ?? 'Available as your travel buddy'}
       </Text>
       <View style={{ flexDirection: 'row', gap: space.sm, marginTop: 4 }}>
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={({ pressed }) => [buddyCardStyles.btn, { flex: 1 }, pressed && { opacity: 0.75 }]}
           onPress={() => router.push(`/(rent-a-buddy)/buddy/${buddy.id}` as any)}
         >
           <Text style={buddyCardStyles.btnText}>View profile</Text>
         </Pressable>
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={({ pressed }) => [buddyCardStyles.btn, buddyCardStyles.bookBtn, { flex: 1 }, pressed && { opacity: 0.75 }]}
           onPress={() => router.push({ pathname: '/(rent-a-buddy)/checkout' as any, params: { buddyId: buddy.id } })}
         >
@@ -873,7 +873,7 @@ function PublicPassportScreenNative() {
             <Text style={styles.stateTitle}>This user is unavailable</Text>
             <Text style={styles.stateSub}>You can't view this profile.</Text>
             {iBlockedThem && (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={{ marginTop: space.md, paddingHorizontal: space.xl, paddingVertical: 10, borderRadius: 20, borderWidth: 1, borderColor: color.haze }}
                 onPress={handleUnblock}
               >
@@ -1010,7 +1010,7 @@ function PublicPassportScreenNative() {
 
         {/* Muted badge — tappable, shown when the viewer has muted this profile */}
         {!isOwn && isMutedByMe && (
-          <Pressable style={styles.mutedBadge} onPress={handleUnmuteFromBadge}>
+          <Pressable accessibilityRole="button" style={styles.mutedBadge} onPress={handleUnmuteFromBadge}>
             <BellOff size={12} color={color.mute} />
             <Text style={styles.mutedBadgeText}>Muted · tap to unmute</Text>
           </Pressable>
@@ -1082,7 +1082,7 @@ function PublicPassportScreenNative() {
             <Text style={styles.trophyText}>
               Featured by Rumazi · {(profile as any).featuredCount} {(profile as any).featuredCount === 1 ? 'time' : 'times'}
             </Text>
-            <Pressable
+            <Pressable accessibilityRole="button"
               onPress={() => router.push('/featured' as any)}
               hitSlop={6}
             >

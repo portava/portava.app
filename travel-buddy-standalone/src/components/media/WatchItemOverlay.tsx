@@ -271,7 +271,7 @@ export function WatchItemOverlay({
           {showRecordingStamp && item.videoUrl && <RecordingStampBadge targetType="post" targetId={item.id} />}
           {/* Creator row */}
           <View style={s.creatorRow} pointerEvents="box-none">
-            <Pressable onPress={goProfile} style={s.avatarWrap} hitSlop={6}>
+            <Pressable accessibilityRole={item.creator.username ? 'button' : undefined} onPress={goProfile} style={s.avatarWrap} hitSlop={6}>
               <Avatar
                 uri={item.creator.avatarUrl}
                 name={creatorDisplayName}
@@ -281,14 +281,14 @@ export function WatchItemOverlay({
             </Pressable>
 
             <View style={s.creatorInfo} pointerEvents="box-none">
-              <Pressable onPress={goProfile} hitSlop={4} style={s.creatorNameRow}>
+              <Pressable accessibilityRole={item.creator.username ? 'button' : undefined} onPress={goProfile} hitSlop={4} style={s.creatorNameRow}>
                 <Text style={s.displayName} numberOfLines={1}>
                   {creatorDisplayName}
                 </Text>
                 {item.creator.verified ? <VerifiedStamp size="sm" dark /> : null}
               </Pressable>
               {creatorUsername ? (
-                <Pressable onPress={goProfile} hitSlop={4}>
+                <Pressable accessibilityRole={item.creator.username ? 'button' : undefined} onPress={goProfile} hitSlop={4}>
                   <Text style={s.username} numberOfLines={1}>
                     @{creatorUsername}
                   </Text>
@@ -306,7 +306,7 @@ export function WatchItemOverlay({
 
           {/* Caption */}
           {item.caption ? (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: captionExpanded }}
               onPress={() => setCaptionExpanded((e) => !e)}
               style={s.captionWrap}
               hitSlop={4}
@@ -375,7 +375,7 @@ export function WatchItemOverlay({
 
           {/* Linked entity chip */}
           {item.linkedEntity ? (
-            <Pressable onPress={goEntity} style={s.chip} hitSlop={4}>
+            <Pressable accessibilityRole="button" onPress={goEntity} style={s.chip} hitSlop={4}>
               {entityIcon(item.linkedEntity.kind)}
               <Text style={s.chipText} numberOfLines={1}>
                 {item.linkedEntity.label}

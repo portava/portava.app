@@ -149,7 +149,7 @@ function OptionRow({ option, onPress }: { option: StampOverlayOption; onPress: (
   const [artFailed, setArtFailed] = useState(false);
   const place = [option.city, option.country].filter(Boolean).join(', ');
   return (
-    <Pressable style={sp.row} onPress={onPress}>
+    <Pressable accessibilityRole="button" style={sp.row} onPress={onPress}>
       <View style={sp.art}>
         {artFailed ? (
           <ProceduralStamp size={40} label={option.name} ink={color.deep} />

@@ -211,7 +211,7 @@ export function PassportHero({
             </View>
           </HighlightRing>
           {isOwner && onNewHighlightPress && (
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={styles.cameraOverlay}
               onPress={onNewHighlightPress}
               accessibilityLabel="Edit profile photo or highlight"

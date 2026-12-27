@@ -180,7 +180,7 @@ export default function EditMemoryScreen() {
   if (!userId) return (
     <View style={s.centered}>
       <Text style={s.errorText}>Sign in to edit this Memory.</Text>
-      <Pressable onPress={() => router.back()} style={s.backLink}><Text style={s.backLinkText}>Go back</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backLink}><Text style={s.backLinkText}>Go back</Text></Pressable>
     </View>
   );
   return <OwnerMemoryEditor key={`${userId}:${id}`} id={id} ownerId={userId} isTargetCurrent={isTargetCurrent} />;
@@ -346,7 +346,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
       <View style={[s.centered, { paddingTop: insets.top }]}>
         <Text style={s.errorText}>{loadError}</Text>
         <TryAgain onPress={() => setAttempt((n) => n + 1)} />
-        <Pressable onPress={() => router.back()} style={s.backLink}>
+        <Pressable accessibilityRole="button" onPress={() => router.back()} style={s.backLink}>
           <Text style={s.backLinkText}>Go back</Text>
         </Pressable>
       </View>
@@ -357,7 +357,7 @@ function OwnerMemoryEditor({ id, ownerId, isTargetCurrent }: {
     <KeyboardSafeScrollView style={{ backgroundColor: color.paper }}>
       {/* Header */}
       <View style={[s.header, { paddingTop: insets.top + space.sm }]}>
-        <Pressable onPress={close} hitSlop={8} style={s.headerClose} accessibilityLabel="Close editor">
+        <Pressable accessibilityRole="button" onPress={close} hitSlop={8} style={s.headerClose} accessibilityLabel="Close editor">
           <X size={22} color={color.ink} />
         </Pressable>
         <Text style={s.headerTitle}>Edit Memory</Text>

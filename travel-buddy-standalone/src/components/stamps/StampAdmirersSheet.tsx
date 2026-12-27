@@ -46,7 +46,7 @@ function AdmirerRow({ item, onClose }: RowProps) {
   }
 
   return (
-    <Pressable style={s.row} onPress={handlePress} android_ripple={{ color: color.haze }}>
+    <Pressable accessibilityRole="button" style={s.row} onPress={handlePress} android_ripple={{ color: color.haze }}>
       <Avatar uri={item.avatarUrl} name={primary.replace(/^@/, '')} size={AVATAR_SIZE} />
 
       <View style={s.info}>

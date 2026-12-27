@@ -334,7 +334,7 @@ export function MediaMoreMenu({
         {/* Header */}
         <View style={s.sheetHeader}>
           <Text style={s.sheetTitle}>Options</Text>
-          <Pressable onPress={onClose} style={s.closeBtn} hitSlop={8} accessibilityLabel="Close">
+          <Pressable accessibilityRole="button" onPress={onClose} style={s.closeBtn} hitSlop={8} accessibilityLabel="Close">
             <X size={20} color={color.mute} strokeWidth={1.8} />
           </Pressable>
         </View>

@@ -61,7 +61,7 @@ export function WhyThisSheet({ visible, explanation, onClose, footnote }: WhyThi
             <Compass size={20} color={color.deep} strokeWidth={1.8} />
             <Text style={s.title}>Why am I seeing this?</Text>
           </View>
-          <Pressable onPress={onClose} style={s.closeBtn} hitSlop={8} accessibilityLabel="Close">
+          <Pressable accessibilityRole="button" onPress={onClose} style={s.closeBtn} hitSlop={8} accessibilityLabel="Close">
             <X size={20} color={color.mute} strokeWidth={1.8} />
           </Pressable>
         </View>

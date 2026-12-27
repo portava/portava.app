@@ -345,7 +345,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
         onUnsaved={() => { if (current()) onSavedChange?.(mediaId, false); }}
         onClose={close}
       /> : <>
-      <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}><Pressable style={s.backdrop} onPress={close} accessibilityLabel="Close actions" />
+      <KeyboardSafeScrollView style={{ justifyContent: 'flex-end' }}><Pressable style={s.backdrop} onPress={close} accessible={false} />
 
       <View style={[s.sheet, { position: 'relative', flexShrink: 1, paddingBottom: insets.bottom + space.lg }]}>
         <View style={s.handle} />
@@ -355,7 +355,7 @@ function ActiveMediaActionRail({ mediaId, visible, onClose, onSavedChange }: Med
             <Compass size={iconToken.s20} color={color.deep} strokeWidth={1.8} />
             <Text style={s.title}>Actions</Text>
           </View>
-          <Pressable onPress={close} style={s.closeBtn} hitSlop={8} accessibilityLabel="Close">
+          <Pressable accessibilityRole="button" onPress={close} style={s.closeBtn} hitSlop={8} accessibilityLabel="Close">
             <X size={iconToken.s20} color={color.mute} strokeWidth={1.8} />
           </Pressable>
         </View>

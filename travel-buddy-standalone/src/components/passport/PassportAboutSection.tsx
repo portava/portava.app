@@ -96,7 +96,7 @@ export function PassportAboutSection({ profile, isOwner, onEdit }: Props) {
           <View style={s.headingRule} />
         </View>
         {isOwner && onEdit ? (
-          <Pressable onPress={onEdit} hitSlop={8}>
+          <Pressable accessibilityRole="button" onPress={onEdit} hitSlop={8}>
             <Text style={s.editLink}>Edit</Text>
           </Pressable>
         ) : null}

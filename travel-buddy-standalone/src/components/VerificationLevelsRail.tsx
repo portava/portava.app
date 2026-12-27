@@ -48,7 +48,7 @@ export function VerificationLevelsRail({ levels, onLearnMore }: Props) {
       <View style={s.header}>
         <Text style={s.sectionTitle}>Verification Levels</Text>
         {onLearnMore ? (
-          <Pressable onPress={onLearnMore} hitSlop={8}>
+          <Pressable accessibilityRole="button" onPress={onLearnMore} hitSlop={8}>
             <Text style={s.learnMore}>Learn more</Text>
           </Pressable>
         ) : null}

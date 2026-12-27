@@ -294,7 +294,7 @@ export function HighlightPrivacySheet({ visible, highlightId, onClose, onChanged
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={s.backdrop} onPress={onClose} accessibilityLabel="Close privacy controls" />
+      <Pressable style={s.backdrop} onPress={onClose} accessible={false} />
       <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         <View style={s.grab} />
         <View style={s.head}>

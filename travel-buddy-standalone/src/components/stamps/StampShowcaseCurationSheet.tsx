@@ -306,7 +306,7 @@ export function StampShowcaseCurationSheet({
         {/* ── Footer ────────────────────────────────────────────────────── */}
         {saveFailed && <Text accessibilityRole="alert">Could not save your showcase. Please try again.</Text>}
         <View style={cs.footer}>
-          <Pressable style={cs.cancelBtn} onPress={onClose} disabled={saving}>
+          <Pressable accessibilityRole="button" style={cs.cancelBtn} onPress={onClose} disabled={saving}>
             <Text style={cs.cancelText}>Cancel</Text>
           </Pressable>
           <Pressable

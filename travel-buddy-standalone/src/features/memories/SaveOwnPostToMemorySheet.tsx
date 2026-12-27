@@ -116,7 +116,7 @@ export function SaveOwnPostToMemorySheet({
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={s.overlay}>
-        <Pressable style={{ flex: 1 }} onPress={busy ? undefined : onClose} accessibilityLabel="Close" />
+        <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy }} style={{ flex: 1 }} onPress={busy ? undefined : onClose} accessibilityLabel="Close" />
         <View style={s.sheet} testID="save-to-memory-sheet">
           <View style={s.handle} />
           <Text style={s.title}>Save to a Memory</Text>

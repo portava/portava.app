@@ -99,7 +99,7 @@ function StampChit({ stamp, onPress }: { stamp: PassportStamp; onPress?: () => v
     onPress?.();
   };
   return (
-    <Pressable
+    <Pressable accessibilityRole="button"
       style={({ pressed }) => [ch.card, pressed && { opacity: 0.8 }]}
       onPress={handlePress}
       accessibilityLabel={`${stamp.label} stamp, ${VERIFICATION_META[verification].label}`}
@@ -159,7 +159,7 @@ const vm = StyleSheet.create({
 
 function EmptyChit({ onViewAll }: { onViewAll?: () => void }) {
   return (
-    <Pressable style={em.card} onPress={onViewAll}>
+    <Pressable accessibilityRole="button" style={em.card} onPress={onViewAll}>
       <Compass size={22} color={PP.inkMuted} strokeWidth={1.5} />
       <Text style={em.title}>Collect stamps</Text>
       <Text style={em.sub}>Visit places to earn your first stamp</Text>
@@ -185,7 +185,7 @@ export function PassportStampCollection({ stamps, isOwner, onViewAll, onStampPre
           ) : null}
         </View>
         {onViewAll ? (
-          <Pressable onPress={onViewAll} hitSlop={8}>
+          <Pressable accessibilityRole="button" onPress={onViewAll} hitSlop={8}>
             <Text style={s.viewAll}>View All →</Text>
           </Pressable>
         ) : null}
@@ -232,7 +232,7 @@ export function PassportStampCollection({ stamps, isOwner, onViewAll, onStampPre
             ))}
             {/* Remaining teaser */}
             {totalUnlocked > 8 ? (
-              <Pressable style={more.card} onPress={onViewAll}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`${totalUnlocked - 8} more stamps`} style={more.card} onPress={onViewAll}>
                 <Text style={more.count}>+{totalUnlocked - 8}</Text>
                 <Text style={more.label}>more</Text>
               </Pressable>

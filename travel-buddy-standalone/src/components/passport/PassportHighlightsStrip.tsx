@@ -54,7 +54,7 @@ function HighlightBubble({
 }) {
   const src = highlight.thumbnailUrl ?? highlight.mediaUrl ?? null;
   return (
-    <ImagePressable
+    <ImagePressable accessibilityRole="button"
       style={({ pressed }) => [b.outer, pressed && { opacity: 0.8 }]}
       onPress={onPress}
       accessibilityLabel="View highlight"
@@ -81,7 +81,7 @@ function HighlightBubble({
 
 function AddBubble({ onPress }: { onPress?: () => void }) {
   return (
-    <Pressable style={b.addOuter} onPress={onPress} accessibilityLabel="Add highlight">
+    <Pressable accessibilityRole="button" style={b.addOuter} onPress={onPress} accessibilityLabel="Add highlight">
       <View style={b.addBubble}>
         <Plus size={22} color={PP.inkMuted} strokeWidth={1.8} />
       </View>

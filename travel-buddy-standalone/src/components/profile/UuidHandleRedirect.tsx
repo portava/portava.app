@@ -57,7 +57,7 @@ export function UuidHandleRedirect({ userId, pathPrefix }: {
   return (
     <View style={[st.container, { paddingTop: insets.top }]}>
       <View style={st.header}>
-        <Pressable
+        <Pressable accessibilityRole="button"
           onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/' as any))}
           style={st.backBtn}
           hitSlop={8}

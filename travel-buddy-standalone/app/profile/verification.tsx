@@ -140,7 +140,7 @@ export default function VerificationScreen() {
           <ArrowLeft size={22} color={PP.ink} />
         </Pressable>
         <Text style={v.headerTitle}>Verification</Text>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityState={{ busy: refreshing }}
           style={v.refreshBtn}
           onPress={() => loadStatus()}
           disabled={refreshing || loading}
@@ -163,7 +163,7 @@ export default function VerificationScreen() {
         <View style={v.center}>
           <ShieldAlert size={40} color={PP.seal} />
           <Text style={v.errorText}>{fetchError}</Text>
-          <Pressable style={v.retryBtn} onPress={() => loadStatus()}>
+          <Pressable accessibilityRole="button" style={v.retryBtn} onPress={() => loadStatus()}>
             <Text style={v.retryBtnText}>Retry</Text>
           </Pressable>
         </View>

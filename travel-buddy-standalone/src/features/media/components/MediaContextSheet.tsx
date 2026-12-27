@@ -66,7 +66,7 @@ export function MediaContextSheet({ visible, media, entry = null, onClose, onNav
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Close context" />
+      <Pressable style={styles.backdrop} onPress={onClose} accessible={false} />
       <View style={[styles.sheet, { paddingBottom: insets.bottom + space.lg }]} testID="media-context-sheet">
         <View style={styles.header}>
           <Text style={styles.title}>What this is part of</Text>

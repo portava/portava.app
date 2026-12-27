@@ -68,7 +68,7 @@ export function StampBadge({
       ) : null}
     </View>
   );
-  return onPress ? <Pressable onPress={onPress} hitSlop={4}>{inner}</Pressable> : inner;
+  return onPress ? <Pressable accessibilityRole="button" onPress={onPress} hitSlop={4}>{inner}</Pressable> : inner;
 }
 
 /** Small horizontal hero strip for the profile. 4–6 featured, taps to /stamps. */
@@ -77,7 +77,7 @@ export function StampStrip({ stamps }: { stamps: PassportStamp[] }) {
   const featured = (earned.length ? earned : stamps).slice(0, 6);
   return (
     <View style={styles.stripWrap}>
-      <Pressable style={styles.stripHead} onPress={() => router.push('/stamps')}>
+      <Pressable accessibilityRole="button" style={styles.stripHead} onPress={() => router.push('/stamps')}>
         <Text style={styles.stripTitle}>Passport Stamps</Text>
         <Text style={styles.stripCount}>{earned.length} earned</Text>
         <View style={{ flex: 1 }} />
@@ -132,7 +132,7 @@ export function FeaturedStamps({ stamps }: { stamps: PassportStamp[] }) {
   const featured = (earned.length ? earned : stamps).slice(0, 5);
   return (
     <View style={fs.wrap}>
-      <Pressable style={fs.head} onPress={() => router.push('/stamps')}>
+      <Pressable accessibilityRole="button" style={fs.head} onPress={() => router.push('/stamps')}>
         <Sparkles size={15} color={color.signal} />
         <Text style={fs.title}>FEATURED STAMPS</Text>
         <View style={{ flex: 1 }} />
@@ -147,7 +147,7 @@ export function FeaturedStamps({ stamps }: { stamps: PassportStamp[] }) {
             const slug = citySlugOf(s);
             const isExp = !slug; // non-city -> experience-style stamp
             return (
-              <Pressable key={s.id} onPress={() => router.push('/stamps')}>
+              <Pressable accessibilityRole="button" key={s.id} onPress={() => router.push('/stamps')}>
                 <IllustratedStamp
                   slug={slug ?? 'generic'}
                   size={92}
@@ -158,7 +158,7 @@ export function FeaturedStamps({ stamps }: { stamps: PassportStamp[] }) {
             );
           })}
           {/* "More stamps" locked tile */}
-          <Pressable style={fs.more} onPress={() => router.push('/stamps')}>
+          <Pressable accessibilityRole="button" style={fs.more} onPress={() => router.push('/stamps')}>
             <Lock size={20} color={color.faint} />
             <Text style={fs.moreText}>More{'\n'}Stamps</Text>
           </Pressable>

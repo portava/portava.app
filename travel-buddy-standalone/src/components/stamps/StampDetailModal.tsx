@@ -282,7 +282,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
             </Pressable>}
             {!locked && stamp.visibility === 'public' && !stamp.isRevoked && (
               <View style={styles.shareRow}>
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ busy: sharing }}
                   style={[styles.shareBtn, sharing && styles.shareBtnDisabled, { flex: 1 }]}
                   onPress={share}
                   disabled={sharing}
@@ -297,7 +297,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
                   </Text>
                 </Pressable>
 
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={[styles.shareBtn, copied && styles.shareBtnCopied, { flex: 1 }]}
                   onPress={copyLink}
                 >

@@ -378,7 +378,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
           <Text style={styles.centeredBody}>
             Media uploads are currently unavailable. Check back later.
           </Text>
-          <Pressable style={styles.closeTextBtn} onPress={onClose}>
+          <Pressable accessibilityRole="button" style={styles.closeTextBtn} onPress={onClose}>
             <Text style={styles.closeTextBtnLabel}>Close</Text>
           </Pressable>
         </View>
@@ -440,7 +440,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
               )}
             </View>
           ) : (
-            <Pressable style={styles.mediaPickerBtn} onPress={handlePickGemMedia}>
+            <Pressable accessibilityRole="button" style={styles.mediaPickerBtn} onPress={handlePickGemMedia}>
               <View style={styles.mediaPickerBtnIcons}>
                 <Camera size={20} color={color.mute} />
                 <ImageIcon size={20} color={color.mute} />
@@ -463,7 +463,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
         </ScrollView>
 
         <View style={styles.footer}>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={[styles.primaryBtn, composer.items.length === 0 && styles.btnDisabled]}
             onPress={handleNextFromMedia}
             disabled={composer.items.length === 0}
@@ -495,7 +495,7 @@ export function AddGemForm({ onSuccess, onClose }: AddGemFormProps) {
             <Text style={styles.centeredBody}>
               Your gem is now pending review. Once approved, it will appear in the Gems feed.
             </Text>
-            <Pressable style={styles.primaryBtn} onPress={onClose}>
+            <Pressable accessibilityRole="button" style={styles.primaryBtn} onPress={onClose}>
               <Text style={styles.primaryBtnText}>Done</Text>
             </Pressable>
           </>
@@ -892,7 +892,7 @@ function StepHeader({ title, subtitle, onClose, onBack }: StepHeaderProps) {
     <View style={styles.stepHeader}>
       <View style={styles.stepHeaderLeft}>
         {onBack && (
-          <Pressable onPress={onBack} style={styles.backBtn} hitSlop={8}>
+          <Pressable accessibilityRole="button" onPress={onBack} style={styles.backBtn} hitSlop={8}>
             <Text style={styles.backBtnText}>← Back</Text>
           </Pressable>
         )}

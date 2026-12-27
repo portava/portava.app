@@ -140,7 +140,7 @@ function usePlacePicker(
  */
 function PickPlaceRow({ onPress, testID, disabled }: { onPress: () => void; testID: string; disabled: boolean }) {
   return (
-    <Pressable testID={testID} style={cm.pickPlaceBtn} onPress={onPress} disabled={disabled}>
+    <Pressable accessibilityRole="button" testID={testID} style={cm.pickPlaceBtn} onPress={onPress} disabled={disabled}>
       <MapPin size={13} color={color.signal} />
       <Text style={cm.pickPlaceText}>Search for a place</Text>
     </Pressable>
@@ -349,19 +349,19 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
                   <X size={14} color="#fff" />
                 </Pressable>
               )}
-              <Pressable style={cm.photoChangeBtn} onPress={() => setPhotoSheetOpen(true)} disabled={isBusy}>
+              <Pressable accessibilityRole="button" style={cm.photoChangeBtn} onPress={() => setPhotoSheetOpen(true)} disabled={isBusy}>
                 <Text style={cm.photoChangeBtnText}>Change</Text>
               </Pressable>
             </View>
           ) : removePhoto ? (
             <View style={ep.removedState}>
               <Text style={ep.removedText}>Photo will be removed</Text>
-              <Pressable onPress={handleUndoRemovePhoto} hitSlop={8}>
+              <Pressable accessibilityRole="button" onPress={handleUndoRemovePhoto} hitSlop={8}>
                 <Text style={ep.undoText}>Undo</Text>
               </Pressable>
             </View>
           ) : (
-            <Pressable style={cm.photoPickerBtn} onPress={() => setPhotoSheetOpen(true)} disabled={isBusy}>
+            <Pressable accessibilityRole="button" style={cm.photoPickerBtn} onPress={() => setPhotoSheetOpen(true)} disabled={isBusy}>
               <Camera size={18} color={color.signal} />
               <Text style={cm.photoPickerText}>Add photo</Text>
             </Pressable>
@@ -378,7 +378,7 @@ function EditMemoryModal({ visible, memory, onClose, onSaved }: EditMemoryModalP
           {uploadError ? (
             <View style={cm.uploadErrorBox}>
               <Text style={cm.uploadErrorText}>{uploadError}</Text>
-              <Pressable onPress={() => setUploadError('')} hitSlop={8}>
+              <Pressable accessibilityRole="button" onPress={() => setUploadError('')} hitSlop={8}>
                 <Text style={cm.uploadErrorDismiss}>Dismiss</Text>
               </Pressable>
             </View>
@@ -479,7 +479,7 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
           <FullscreenPhoto uri={memory.photoUrl} style={{ position: 'absolute', top: 0, left: 0, width: 64, height: 64 }}>{null}</FullscreenPhoto>
         </View>
       ) : (
-        <Pressable style={mc.addPhotoBanner} onPress={() => onEdit(memory)}>
+        <Pressable accessibilityRole="button" style={mc.addPhotoBanner} onPress={() => onEdit(memory)}>
           <Camera size={14} color={color.signal} />
           <Text style={mc.addPhotoText}>Add photo</Text>
         </Pressable>
@@ -753,12 +753,12 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
                   <X size={14} color="#fff" />
                 </Pressable>
               )}
-              <Pressable style={cm.photoChangeBtn} onPress={() => setMediaSheetOpen(true)} disabled={isBusy}>
+              <Pressable accessibilityRole="button" style={cm.photoChangeBtn} onPress={() => setMediaSheetOpen(true)} disabled={isBusy}>
                 <Text style={cm.photoChangeBtnText}>Change</Text>
               </Pressable>
             </View>
           ) : (
-            <Pressable style={cm.photoPickerBtn} onPress={() => setMediaSheetOpen(true)} disabled={isBusy}>
+            <Pressable accessibilityRole="button" style={cm.photoPickerBtn} onPress={() => setMediaSheetOpen(true)} disabled={isBusy}>
               <Camera size={18} color={color.signal} />
               <Text style={cm.photoPickerText}>Add photo or video</Text>
             </Pressable>
@@ -776,7 +776,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
           {uploadError ? (
             <View style={cm.uploadErrorBox}>
               <Text style={cm.uploadErrorText}>{uploadError}</Text>
-              <Pressable onPress={() => setUploadError('')} hitSlop={8}>
+              <Pressable accessibilityRole="button" onPress={() => setUploadError('')} hitSlop={8}>
                 <Text style={cm.uploadErrorDismiss}>Dismiss</Text>
               </Pressable>
             </View>
@@ -942,7 +942,7 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
   if (collapsed) {
     return (
       <View style={mt.collapsedWrap}>
-        <Pressable style={mt.collapsedHeader} onPress={() => setExpanded((v) => !v)}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Memories${localMemories.length > 0 ? ` (${localMemories.length})` : ''}`} accessibilityState={{ expanded }} style={mt.collapsedHeader} onPress={() => setExpanded((v) => !v)}>
           <Text style={mt.collapsedTitle}>Memories{localMemories.length > 0 ? ` (${localMemories.length})` : ''}</Text>
           <Text style={mt.collapsedChevron}>{expanded ? '▲' : '▼'}</Text>
         </Pressable>
@@ -953,14 +953,14 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
               // §28.11 — same rule as the expanded branch below.
               <View style={mt.collapsedEmpty} testID="memories-unreadable-collapsed">
                 <Text style={mt.emptySub}>We could not load your memories. This is a read problem, not an empty passport.</Text>
-                <Pressable style={mt.addBtn} onPress={onReload} testID="memories-unreadable-collapsed-retry">
+                <Pressable accessibilityRole="button" style={mt.addBtn} onPress={onReload} testID="memories-unreadable-collapsed-retry">
                   <Text style={mt.addBtnText}>Try again</Text>
                 </Pressable>
               </View>
             ) : localMemories.length === 0 ? (
               <View style={mt.collapsedEmpty}>
                 <Text style={mt.emptySub}>No travel memories yet. Memories are added when you check in or complete a Safe Return.</Text>
-                <Pressable style={mt.addBtn} onPress={() => setCreateOpen(true)}>
+                <Pressable accessibilityRole="button" style={mt.addBtn} onPress={() => setCreateOpen(true)}>
                   <Plus size={14} color="#fff" />
                   <Text style={mt.addBtnText}>Add memory</Text>
                 </Pressable>
@@ -975,7 +975,7 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
                     <Text style={mt.addBtnLargeText}>+{localMemories.length - 5} more memories</Text>
                   </Pressable>
                 )}
-                <Pressable style={mt.addBtn} onPress={() => setCreateOpen(true)}>
+                <Pressable accessibilityRole="button" style={mt.addBtn} onPress={() => setCreateOpen(true)}>
                   <Plus size={14} color="#fff" />
                   <Text style={mt.addBtnText}>Add memory</Text>
                 </Pressable>
@@ -1018,7 +1018,7 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
       <OwnMemoryAlbums />
       <View style={mt.headerRow}>
         <Text style={mt.heading}>Travel memories</Text>
-        <Pressable style={mt.addBtn} onPress={() => setCreateOpen(true)}>
+        <Pressable accessibilityRole="button" style={mt.addBtn} onPress={() => setCreateOpen(true)}>
           <Plus size={16} color="#fff" />
           <Text style={mt.addBtnText}>Add</Text>
         </Pressable>
@@ -1033,7 +1033,7 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
           <Text style={mt.emptySub}>
             This is a problem reading them, not an empty passport. Nothing has been lost.
           </Text>
-          <Pressable style={mt.addBtnLarge} onPress={onReload} testID="memories-unreadable-retry">
+          <Pressable accessibilityRole="button" style={mt.addBtnLarge} onPress={onReload} testID="memories-unreadable-retry">
             <Text style={mt.addBtnLargeText}>Try again</Text>
           </Pressable>
         </View>
@@ -1045,7 +1045,7 @@ function MemoryList({ memories, loading, onReload, collapsed, trips, unreadable 
             Memories are created when you check in, complete a Safe Return, or visit a new city.
             You can also add them manually.
           </Text>
-          <Pressable style={mt.addBtnLarge} onPress={() => setCreateOpen(true)}>
+          <Pressable accessibilityRole="button" style={mt.addBtnLarge} onPress={() => setCreateOpen(true)}>
             <Text style={mt.addBtnLargeText}>Add first memory</Text>
           </Pressable>
         </View>

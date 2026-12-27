@@ -138,7 +138,7 @@ function DestinationCard({ group }: CardProps) {
   };
 
   return (
-    <Pressable style={s.card} onPress={handlePress}>
+    <Pressable accessibilityRole="button" style={s.card} onPress={handlePress}>
       {/* Hero image */}
       {group.heroImageUrl ? (
         <CachedImage source={{ uri: group.heroImageUrl }} style={s.hero} resizeMode="cover" />
@@ -242,7 +242,7 @@ function DestinationCallout({ group, activeFilter, onClose, onOpen }: CalloutPro
         ) : null}
         <Text style={s.calloutMeta}>{metaStr}</Text>
       </View>
-      <Pressable onPress={onOpen} style={s.calloutOpen}>
+      <Pressable accessibilityRole="button" onPress={onOpen} style={s.calloutOpen}>
         <Text style={s.calloutOpenText}>View</Text>
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Close destination details" onPress={onClose} hitSlop={8} style={s.calloutClose}>

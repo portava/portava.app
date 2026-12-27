@@ -94,7 +94,7 @@ export function PassportSafetySection({
           <View style={s.headingRule} />
         </View>
         {isOwner && onPrivacySettings ? (
-          <Pressable onPress={onPrivacySettings} hitSlop={8}>
+          <Pressable accessibilityRole="button" onPress={onPrivacySettings} hitSlop={8}>
             <Text style={s.settingsLink}>Privacy Settings</Text>
           </Pressable>
         ) : null}

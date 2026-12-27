@@ -75,7 +75,7 @@ export function StampArtwork({ stamp, size = 88, rotate = 0, onPress }: StampArt
 
   if (onPress) {
     return (
-      <Pressable onPress={onPress} hitSlop={4}>
+      <Pressable accessibilityRole="button" accessibilityLabel={stamp.universalArtworkUrl && !artFailed ? stamp.label : undefined} onPress={onPress} hitSlop={4}>
         {child}
       </Pressable>
     );

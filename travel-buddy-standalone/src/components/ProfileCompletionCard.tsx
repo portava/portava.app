@@ -69,7 +69,7 @@ export function ProfileCompletionCard({
           <Text key={item.label} style={cc.item}>· {item.label}</Text>
         ))}
       </View>
-      <Pressable style={cc.btn} onPress={onOpenSettings}>
+      <Pressable accessibilityRole="button" style={cc.btn} onPress={onOpenSettings}>
         <Text style={cc.btnText}>Finish setup</Text>
       </Pressable>
     </View>

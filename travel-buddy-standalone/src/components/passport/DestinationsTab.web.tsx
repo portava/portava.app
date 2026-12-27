@@ -71,7 +71,7 @@ function FilterBar({ active, onChange, counts }: FilterBarProps) {
         // Hide chips with 0 items (except "All")
         if (value !== 'all' && count === 0) return null;
         return (
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: isActive }}
             key={value}
             style={[f.chip, isActive && f.chipActive]}
             onPress={() => onChange(value)}
@@ -123,7 +123,7 @@ function DestinationCard({ group }: CardProps) {
   };
 
   return (
-    <Pressable style={s.card} onPress={handlePress}>
+    <Pressable accessibilityRole="button" style={s.card} onPress={handlePress}>
       {/* Hero image */}
       {group.heroImageUrl ? (
         <CachedImage source={{ uri: group.heroImageUrl }} style={s.hero} resizeMode="cover" />
@@ -171,7 +171,7 @@ interface PinBadgeProps {
 
 function DestinationPinBadge({ label, selected, onPress }: PinBadgeProps) {
   return (
-    <Pressable onPress={onPress} hitSlop={12}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected }} onPress={onPress} hitSlop={12}>
       <View style={[pin.wrap, selected && pin.selected]}>
         <MapPin size={selected ? 14 : 12} color="#fff" />
         <Text style={[pin.label, selected && pin.labelSelected]} numberOfLines={1}>
@@ -224,7 +224,7 @@ function DestinationCallout({ group, activeFilter, onClose, onOpen }: CalloutPro
         ) : null}
         <Text style={s.calloutMeta}>{metaStr}</Text>
       </View>
-      <Pressable onPress={onOpen} style={s.calloutOpen}>
+      <Pressable accessibilityRole="button" onPress={onOpen} style={s.calloutOpen}>
         <Text style={s.calloutOpenText}>View</Text>
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={8} style={s.calloutClose}>
@@ -319,7 +319,7 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
         {filteredGroups.length === 1 ? 'destination' : 'destinations'}
       </Text>
       <View style={s.toggleBtns}>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityState={{ selected: viewMode === 'list' }}
           style={[s.toggleBtn, viewMode === 'list' && s.toggleBtnActive]}
           onPress={() => setViewMode('list')}
           hitSlop={6}
@@ -329,7 +329,7 @@ export function DestinationsTab({ memories, stamps, postcards, trips }: Props) {
             List
           </Text>
         </Pressable>
-        <Pressable
+        <Pressable accessibilityRole="button" accessibilityState={{ selected: viewMode === 'map' }}
           style={[s.toggleBtn, viewMode === 'map' && s.toggleBtnActive]}
           onPress={() => setViewMode('map')}
           hitSlop={6}

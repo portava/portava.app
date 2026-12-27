@@ -221,7 +221,7 @@ export function StatTicket({ n, label, onPress, iconOnly, loading }: StatItem & 
   const cfg = STAT_CFG[label] ?? STAT_FALLBACK;
   const { Icon, color, bg } = cfg;
   return (
-    <Pressable style={st.statTicket} onPress={onPress} disabled={!onPress} hitSlop={6}>
+    <Pressable accessibilityRole={onPress ? 'button' : undefined} accessibilityLabel={loading ? label : `${n} ${countWord(n, label)}`} style={st.statTicket} onPress={onPress} disabled={!onPress} hitSlop={6}>
       {iconOnly ? (
         <View style={[st.statIconBg, { backgroundColor: bg }]}>
           <Icon size={18} color={color} strokeWidth={1.8} />
@@ -420,7 +420,7 @@ export function PassportIdentityCard({
 
                 {/* Camera button — owner only */}
                 {isOwner && onChangeCover ? (
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityState={{ busy: !!coverUploading }}
                     style={s.cameraBtn}
                     onPress={onChangeCover}
                     hitSlop={12}
@@ -537,7 +537,7 @@ export function PassportIdentityCard({
                     </Pressable>
                   ) : null}
                   {onMessagePress ? (
-                    <Pressable
+                    <Pressable accessibilityRole="button"
                       style={s.messagePill}
                       onPress={onMessagePress}
                       hitSlop={8}
@@ -575,7 +575,7 @@ export function PassportIdentityCard({
               {bio ? (
                 <Text style={s.bioText} numberOfLines={3}>{bio}</Text>
               ) : isOwner ? (
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={s.addBioBtn}
                   onPress={onEditBio}
                   disabled={!onEditBio}

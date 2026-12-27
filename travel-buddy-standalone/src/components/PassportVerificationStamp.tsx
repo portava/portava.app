@@ -107,7 +107,7 @@ export function PassportVerificationStamp({
           <Text style={s.actionTitle}>Verification needs attention</Text>
           <Text style={s.actionBody}>Review your details to complete Passport verification.</Text>
           {onReviewDetails ? (
-            <Pressable style={s.actionBtn} onPress={onReviewDetails}>
+            <Pressable accessibilityRole="button" style={s.actionBtn} onPress={onReviewDetails}>
               <Text style={s.actionBtnText}>Review Details</Text>
             </Pressable>
           ) : null}
@@ -126,7 +126,7 @@ export function PassportVerificationStamp({
             Unlock verified traveler trust across events, trips, Telegraph, and Rent a Buddy.
           </Text>
           {onStartVerification ? (
-            <Pressable style={s.startBtn} onPress={onStartVerification}>
+            <Pressable accessibilityRole="button" style={s.startBtn} onPress={onStartVerification}>
               <Text style={s.startBtnText}>Start Verification</Text>
             </Pressable>
           ) : null}

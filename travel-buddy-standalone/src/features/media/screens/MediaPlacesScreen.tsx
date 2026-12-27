@@ -209,7 +209,7 @@ function PlaceDetail({
   return (
     <View style={styles.detail}>
       <View style={styles.detailHeader}>
-        <Pressable onPress={onBack} hitSlop={10} accessibilityLabel="Back to places">
+        <Pressable accessibilityRole="button" onPress={onBack} hitSlop={10} accessibilityLabel="Back to places">
           <ChevronLeft size={24} color={color.onInk} strokeWidth={2} />
         </Pressable>
         <Text style={styles.detailTitle} numberOfLines={1}>
@@ -228,7 +228,7 @@ function PlaceDetail({
           </Pressable>
         ) : null}
         {onAskCompass || onCompassHandoff ? (
-          <Pressable
+          <Pressable accessibilityRole="button"
             onPress={askCompass}
             hitSlop={10}
             accessibilityLabel="Ask Compass about this place"

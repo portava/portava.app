@@ -72,7 +72,7 @@ export function StampGrid({
       <View style={styles.center}>
         <AlertCircle size={28} color={color.mute} />
         <Text style={styles.errorText}>{error}</Text>
-        <Pressable style={styles.retryBtn} onPress={onRetry}>
+        <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={onRetry}>
           <Text style={styles.retryText}>Try again</Text>
         </Pressable>
       </View>

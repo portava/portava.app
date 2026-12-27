@@ -133,7 +133,7 @@ export function StampCard({ stamp, size = 88, rotate = 0, onPress }: StampCardPr
   );
 
   return onPress ? (
-    <Pressable onPress={onPress} hitSlop={4}>
+    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={4}>
       {inner}
     </Pressable>
   ) : inner;

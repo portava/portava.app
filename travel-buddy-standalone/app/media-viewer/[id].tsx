@@ -233,7 +233,7 @@ function ViewerOverlay({
             <>
               {/* Author row */}
               {post.authorHandle ? (
-                <Pressable
+                <Pressable accessibilityRole={post.authorHandle ? 'button' : undefined}
                   style={ov.authorRow}
                   onPress={() => {
                     if (post.authorHandle) {

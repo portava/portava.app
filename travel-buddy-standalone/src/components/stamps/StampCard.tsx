@@ -95,7 +95,7 @@ export function StampCard({ stamp, isOwner, onPress }: Props) {
   );
 
   return onPress ? (
-    <Pressable onPress={onPress} hitSlop={4} style={styles.pressable}>
+    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={4} style={styles.pressable}>
       {inner}
     </Pressable>
   ) : inner;

@@ -167,7 +167,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
                 <Text style={rs.rowLabel}>{TAB_LABELS[key]}</Text>
 
                 {/* Accessible move buttons */}
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={rs.arrowBtn}
                   onPress={() => moveTab(key, -1)}
                   disabled={index === 0}
@@ -176,7 +176,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
                 >
                   <ChevronLeft size={16} color={index === 0 ? PP.borderLight : PP.inkMuted} />
                 </Pressable>
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={rs.arrowBtn}
                   onPress={() => moveTab(key, 1)}
                   disabled={index === order.length - 1}
@@ -200,7 +200,7 @@ export function PassportTabReorderSheet({ visible, initialOrder, onClose, onSave
         </View>
 
         <View style={rs.footer}>
-          <Pressable style={rs.resetBtn} onPress={handleReset} disabled={saving}>
+          <Pressable accessibilityRole="button" style={rs.resetBtn} onPress={handleReset} disabled={saving}>
             <RotateCcw size={14} color={PP.inkMuted} />
             <Text style={rs.resetText}>Reset</Text>
           </Pressable>

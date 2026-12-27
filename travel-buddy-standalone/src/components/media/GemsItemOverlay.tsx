@@ -180,13 +180,13 @@ export function GemsItemOverlay({
       {/* ── More menu (inline sheet) ──────────────────────────────────────── */}
       {moreMenuOpen && (
         <View style={styles.moreMenu}>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={({ pressed }) => [styles.moreMenuItem, pressed && styles.moreMenuItemPressed]}
             onPress={handleWrongPlace}
           >
             <Text style={styles.moreMenuItemText}>⚠ Wrong place</Text>
           </Pressable>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={({ pressed }) => [styles.moreMenuItem, pressed && styles.moreMenuItemPressed]}
             onPress={() => setMoreMenuOpen(false)}
           >
@@ -232,7 +232,7 @@ export function GemsItemOverlay({
             {/* Action chips */}
             <View style={styles.chipRow}>
               {loc.canonicalPlaceId && (
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={({ pressed }) => [styles.chip, pressed && styles.chipPressed]}
                   onPress={() => onViewPlace?.(item)}
                   accessibilityLabel="View place"
@@ -299,7 +299,7 @@ export function GemsItemOverlay({
 
         {/* Caption */}
         {item.caption ? (
-          <Pressable onPress={() => setCaptionExpanded((v) => !v)}>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: captionExpanded }} onPress={() => setCaptionExpanded((v) => !v)}>
             <Text
               style={styles.caption}
               numberOfLines={captionExpanded ? undefined : 2}
@@ -325,7 +325,7 @@ interface ActionButtonProps {
 
 function ActionButton({ label, icon, sublabel, active, onPress, accessibilityLabel }: ActionButtonProps) {
   return (
-    <Pressable
+    <Pressable accessibilityRole="button"
       style={({ pressed }) => [styles.actionBtn, pressed && styles.chipPressed]}
       onPress={onPress}
       accessibilityLabel={accessibilityLabel}

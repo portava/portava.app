@@ -109,7 +109,7 @@ export function StampAdmireBlock({ userStampId, isOwner }: Props) {
     if (count === 0) return null;
     return (
       <View style={styles.wrap}>
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={styles.countOnlyBtn}
           onPress={() => setSheetOpen(true)}
           accessibilityLabel={`${count} admirer${count === 1 ? '' : 's'}`}
@@ -132,7 +132,7 @@ export function StampAdmireBlock({ userStampId, isOwner }: Props) {
       <View style={styles.row}>
         {/* Admire button */}
         <Animated.View style={{ transform: [{ scale }] }}>
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: admiredByMe, busy: toggling }}
             style={[styles.admireBtn, admiredByMe && styles.admireBtnActive]}
             onPress={handleToggle}
             disabled={toggling}
@@ -154,7 +154,7 @@ export function StampAdmireBlock({ userStampId, isOwner }: Props) {
 
         {/* Count — pressable to open admirers sheet when > 0 */}
         {count > 0 && (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.countBtn}
             onPress={() => setSheetOpen(true)}
             accessibilityLabel={`${count} admirer${count === 1 ? '' : 's'}`}

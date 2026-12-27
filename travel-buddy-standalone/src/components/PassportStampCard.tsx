@@ -53,7 +53,7 @@ export function PassportStampCard({ stamp, rotate = 0, onPress }: { stamp: Passp
   const v = toView(stamp);
   const tint = v.locked ? color.faint : color.deep;
   return (
-    <Pressable onPress={onPress} hitSlop={4} style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}>
+    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={4} style={({ pressed }) => [{ opacity: pressed ? 0.85 : 1 }]}>
       <View style={[sc.card, { borderColor: tint, transform: [{ rotate: `${rotate}deg` }] }, v.locked && sc.locked]}>
         {/* inner distressed ring */}
         <View style={[sc.innerRing, { borderColor: tint }]} />
@@ -78,7 +78,7 @@ export function PassportStampStrip({ stamps }: { stamps: PassportStamp[] }) {
   const featured = (earned.length ? [...earned, ...stamps.filter((s) => s.locked)] : stamps).slice(0, 6);
   return (
     <View style={sc.stripWrap}>
-      <Pressable style={sc.head} onPress={() => router.push('/stamps')}>
+      <Pressable accessibilityRole="button" style={sc.head} onPress={() => router.push('/stamps')}>
         <Plane size={14} color={color.deep} />
         <Text style={sc.headTitle}>PASSPORT STAMPS</Text>
         <Text style={sc.headCount}>{earned.length} earned</Text>
