@@ -1,6 +1,6 @@
 /**
  * roamRoutesWorld: the mounted Roam, Watch, Grid and Home routes over a throwaway database.
- * Used by roamPublicReplay.http.db.test.ts. Not a test file.
+ * Used by roamPublicReplay.http.db.test.ts and roamOldAppRequests.http.db.test.ts. Not a test file.
  *
  * Real: the routes, the server's own client, PostgREST and the installed SQL. Synthetic: a bearer token is a person's id,
  * every person and post, and the hours a test moves when it says so.
@@ -80,6 +80,6 @@ export async function roamRoutesWorld(w: World) {
   /** The city panel a person opens: the Live Plans they may ask to join, each with the card that asks. */
   const panel = async (who: string, city: string, party = 2) => (await call(who, "/roam/live-plans", { opened: true, city, party })).cards as Json[];
 
-  return { client, base, person, place, call, cmd, act, block, unblock, livePlan, panel,
+  return { client, base, people, person, place, call, cmd, act, block, unblock, livePlan, panel,
     async close() { server.closeAllConnections(); await new Promise((r) => server.close(r)); _clearTestClient(); await gateway.stop(); } };
 }
