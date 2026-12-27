@@ -18,9 +18,11 @@ Use a test project without real people. The suites create and delete accounts, p
 
 The project needs the baseline and then every migration in apply order up to at least `4399_client_database_access.sql`. The files these cases depend on directly are 2149 to 2152, 2160, 2332 and 4399, but they do not stand alone. [BOOTSTRAP.md](../ci/BOOTSTRAP.md) explains the baseline.
 
-An empty project is built by the [beta workflow](../supabase-beta-runbook.md), which writes to that one project only. Do not point `db:apply-migrations` at an empty project: without a ledger it starts from the first file, without the baseline. To build a different project, the owner has to decide how first. Applying migrations is a separate approval, and this page does not give it.
+**No migration can be applied from this tree while the release hold is on.** The hold is in `scripts/src/apply-migrations.ts`. It stops every run with a pending file as long as the tree or the ledger holds one of PR 827's files, and this tree does. Beta and a new project are stopped as well. So 4399 cannot be reached by this route until the owner lifts the hold. That is a decision of its own, and it comes before this run; steps 7 and 11 under [Rollback](migration-crosswalk-dec18/README.md#rollback) say how it is done.
 
-With a baseline and a ledger in place, this lists what is still missing and writes nothing. It reads `SUPABASE_URL`, the two project refs below and `SUPABASE_PROJECT_TOKEN` from the environment, not from a file:
+An empty project gets its baseline from the [beta workflow](../supabase-beta-runbook.md), which writes to that one project only. Its dry run and its apply step call the same script, so with the hold on both stop with exit 1. Do not point `db:apply-migrations` at an empty project: without a ledger it first applies `2254_schema_migration_ledger.sql`, which records 382 older file names as done without applying them, so neither the baseline nor those files would ever arrive. To build a different project, the owner has to decide how first. Applying migrations is a separate approval, and this page does not give it.
+
+With a baseline and a ledger in place, this lists what is still missing and writes nothing. While the hold is on it prints the list and then ends with `RELEASE HOLD` and exit 1. It reads `SUPABASE_URL`, the two project refs below and `SUPABASE_PROJECT_TOKEN` from the environment, not from a file:
 
 ```sh
 pnpm --filter @workspace/scripts run db:apply-migrations:dry-run
