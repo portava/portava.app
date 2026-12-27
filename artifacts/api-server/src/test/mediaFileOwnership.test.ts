@@ -1474,7 +1474,7 @@ describe("reading: the photos of a review", () => {
       id: REVIEW, reviewer_id: OTHER, entity_type: "trip", entity_id: TRIP, rating: 5, body: "Lovely", tags: [], photos: [PHOTO, SECOND],
       visibility: "public", state: "published", created_at: "2026-12-24T00:00:00Z", ...row,
     }];
-    w.tables.trips = [{ id: TRIP, owner_id: ME }];
+    w.tables.trips = [{ id: TRIP, owner_id: ME, visibility: "public", status: "planning" }]; // its page is open to the reader, and so are its reviews
     w.tables.places = [{ id: PLACE, moderation_status: "visible", merged_into_place_id: null }];
   }
   const LISTS = { trip: `/trips/${TRIP}/reviews`, place: `/places/${PLACE}/reviews`, profile: `/users/${ME}/reviews` };
