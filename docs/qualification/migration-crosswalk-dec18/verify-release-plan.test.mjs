@@ -6,7 +6,8 @@ import { recordedPlan, verifyReleasePlan } from './verify-release-plan.mjs';
 
 function fixture(server = '17.0') {
   const pending = recordedPlan.trim().split('\n').slice(1).map(line => line.split(',')[1]);
-  const path = new URL('evidence/' + evidenceFile('rollback.csv', server), import.meta.url);
+  // The plan of December 21 is held to the rehearsal of its own day. rollback.csv now ends later.
+  const path = new URL('evidence/' + evidenceFile('rollback.csv', server).replace('rollback.csv', 'rollback-through-4406.csv'), import.meta.url);
   const steps = readFileSync(path, 'utf8').trimEnd().split('\n').slice(1).map(line => {
     const [, file, rollback, outcome, left, retained, drops] = line.split(',');
     return { file, rollback, outcome, left: Number(left), receiptKept: retained === 'yes', drops };
