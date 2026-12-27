@@ -846,7 +846,7 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
   // between two of the writes below. Only what is stored can tell them apart;
   // readAcceptProgress (end of this file) reads it.
   const progress = req_.status === 'accepted' ? await readAcceptProgress(sc, req.log, req_) : null;
-  if (progress?.state === 'answered') { sendError(res, 'invalid_payload', 'Request is already accepted'); return; }
+  if (progress?.state === 'answered') { sendError(res, 'invalid_payload', 'Request is already accepted', progress.met ? ALREADY_ACCEPTED : undefined); return; }
   if (progress?.state === 'wait') { sendError(res, 'degraded_unavailable', ACCEPT_UNFINISHED_MESSAGE); return; }
   if (progress?.state === 'finished') { await finishAccept(sc, req, res, { ...req_, responded_at: progress.decidedAt }, progress.threadId, 'again'); return; }
 
@@ -884,7 +884,7 @@ router.post('/message-requests/:requestId/accept', async (req, res) => {
     // THE 4xx CONTRACT IS DELIBERATELY KEPT for the case it was written for: the status WAS read, so it is named, and that stays a 400. An unreadable status is a different case and gets `degraded_unavailable` — the one code lib/http.ts marks retryable — because the true sentence is "this was already answered and we cannot tell you how", and a retry re-runs the guard at the top of this handler, which names the real status the moment the table is back. A 500 would be wrong for the same reason: it is not retryable and the caller would give up. A row that has VANISHED is absent rather than accepted, and gets the same 404 the pre-read above gives.
     if (currentErr) { req.log.error({ err: currentErr, requestId }, 'message-request accept: lost the swap and the status is unreadable — refusing to name a status'); sendError(res, 'degraded_unavailable', 'This request has already been answered, but we could not read how. Please open it again in a moment.'); return; }
     if (!current) { sendError(res, 'not_found', 'Message request not found'); return; }
-    sendError(res, 'invalid_payload', `Request is already ${(current as any).status}`);
+    sendError(res, 'invalid_payload', `Request is already ${(current as any).status}`, await acceptedForGood(sc, req.log, req_) ? ALREADY_ACCEPTED : undefined);
     return;
   }
 
@@ -997,7 +997,7 @@ async function finishAccept(
   if (translate === 'blocked') { sendError(res, 'forbidden', 'Cannot accept this message request'); return; }
   if (translate === 'changed') { sendError(res, 'invalid_payload', 'Request is already accepted'); return; }
   if (translate === 'unconfirmed') { sendError(res, 'degraded_unavailable', ACCEPT_UNFINISHED_MESSAGE); return; }
-  res.status(200).json({ status: 'accepted', threadId, requestId });
+  res.status(200).json({ status: 'accepted', threadId, requestId, ...(step === 'again' ? { alreadyAccepted: true } : {}) });
 
   if (step === 'accepted') {
     // Feed connection event into Trust Engine for both parties (fire-and-forget; flag-gated)
@@ -1026,9 +1026,9 @@ async function finishAccept(
       dedupWindowHours: 72,
     });
 
-    // Realtime: notify the original sender that their request was accepted and a
-    // thread now exists. Members of the (possibly new) thread get a thread.updated.
-    void publishToUsers([req_.sender_id], {
+    // Realtime: tell the original sender that their request was accepted, and the recipient's
+    // other devices, which still offer it. Members of the (possibly new) thread get a thread.updated.
+    void publishToUsers([req_.sender_id, recipientId], {
       type: 'request.accepted',
       threadId,
       payload: { requestId, threadId, byUserId: recipientId },
@@ -1121,7 +1121,7 @@ router.post('/message-requests/:requestId/decline', async (req, res) => {
     // the write. Nothing was changed, so nothing may be reported as changed —
     // and in particular the realtime `request.declined` below must not fire.
     req.log.warn({ requestId }, 'message_requests decline lost a race — no longer pending');
-    sendError(res, 'invalid_payload', 'Request is no longer pending');
+    if (await acceptedForGood(sc, req.log, req_)) sendError(res, 'invalid_payload', 'Request is already accepted', ALREADY_ACCEPTED); else sendError(res, 'invalid_payload', 'Request is no longer pending');
     return;
   }
 
@@ -1174,7 +1174,7 @@ router.post('/message-requests/:requestId/cancel', async (req, res) => {
   if (!mr) { sendError(res, 'not_found', 'Message request not found'); return; }
   const req_ = mr as any;
   if (req_.sender_id !== user.id) { sendError(res, 'forbidden', 'Only the sender can cancel this request'); return; }
-  if (req_.status !== 'pending') { sendError(res, 'invalid_payload', `Request is already ${req_.status}`); return; }
+  if (req_.status !== 'pending') { sendError(res, 'invalid_payload', `Request is already ${req_.status}`, await acceptedForGood(sc, req.log, req_) ? ALREADY_ACCEPTED : undefined); return; }
 
   // Same blind write as decline had: no `{ error }`. A failed UPDATE was
   // reported to the sender as HTTP 200 `{ status: 'cancelled' }` while the
@@ -1200,7 +1200,7 @@ router.post('/message-requests/:requestId/cancel', async (req, res) => {
 
   if (!Array.isArray(cancelled) || cancelled.length === 0) {
     req.log.warn({ requestId }, 'message_requests cancel lost a race — no longer pending');
-    sendError(res, 'invalid_payload', 'Request is no longer pending');
+    if (await acceptedForGood(sc, req.log, req_)) sendError(res, 'invalid_payload', 'Request is already accepted', ALREADY_ACCEPTED); else sendError(res, 'invalid_payload', 'Request is no longer pending');
     return;
   }
 
@@ -4468,12 +4468,12 @@ function introductionId(requestId: string): string {
  *
  *   finished   both people are in their conversation
  *   answered   a newer decision stands: someone left the conversation since, or
- *              another request between the two was declined or withdrawn since
+ *              another request between the two was declined or withdrawn since; `met` when both were in the conversation
  *   wait       unfinished, and its process may still be running; or it cannot be told, `unread` when a read failed
  *   abandoned  unfinished for longer than any running accept takes (`leaseMs`)
  */
 async function readAcceptProgress(sc: any, log: DedupeLogger, req_: any, leaseMs = ACCEPT_LEASE_MS): Promise<
-  { state: 'finished'; threadId: string; decidedAt: string | null } | { state: 'abandoned'; decidedAt: string; leaseAt: string } | { state: 'answered' } | { state: 'wait'; unread?: boolean }
+  { state: 'finished'; threadId: string; decidedAt: string | null } | { state: 'abandoned'; decidedAt: string; leaseAt: string } | { state: 'answered'; met: boolean } | { state: 'wait'; unread?: boolean }
 > {
   const { data: request, error: requestErr } = await sc.from('message_requests').select('status, responded_at, updated_at').eq('id', req_.id).maybeSingle();
   if (requestErr || request?.status !== 'accepted') {
@@ -4492,9 +4492,9 @@ async function readAcceptProgress(sc: any, log: DedupeLogger, req_: any, leaseMs
       log.error({ err: error, threadId: lookup.threadId }, 'message-request accept: cannot read who is in the conversation');
       return { state: 'wait', unread: Boolean(error) };
     }
-    const left = (data as any[]).filter((m) => m.left_at != null);
+    const left = (data as any[]).filter((m) => m.left_at != null), since = left.filter((m) => !(Date.parse(m.left_at) < decided));
     if (left.length === 0) finishedId = lookup.threadId;
-    if (left.some((m) => !(Date.parse(m.left_at) < decided))) return { state: 'answered' };
+    if (since.length > 0) return { state: 'answered', met: since.length === left.length };
   }
   if (!finishedId && Date.now() - Math.max(decided, Date.parse(leaseAt)) < leaseMs) return { state: 'wait' };
   const pair = [req_.sender_id, req_.recipient_id];
@@ -4507,7 +4507,7 @@ async function readAcceptProgress(sc: any, log: DedupeLogger, req_: any, leaseMs
   }
   // A withdrawal stores no time of its own, so only its request's can date it.
   const newer = ((others ?? []) as any[]).some((o) => !(Date.parse(o.responded_at ?? o.created_at) < decided));
-  if (newer) return { state: 'answered' };
+  if (newer) return { state: 'answered', met: !!finishedId };
   if (finishedId) return { state: 'finished', threadId: finishedId, decidedAt };
   return { state: 'abandoned', decidedAt, leaseAt };
 }
@@ -4770,7 +4770,7 @@ async function unfinishedAccepts(sc: any, log: DedupeLogger, recipientId: string
 async function declineUnfinishedAccept(sc: any, req: Request, res: Response, req_: any): Promise<void> {
   const requestId = req_.id as string, now = new Date().toISOString();
   const progress = await readAcceptProgress(sc, req.log, req_);
-  if (progress.state === 'finished' || progress.state === 'answered') { sendError(res, 'invalid_payload', 'Request is already accepted'); return; }
+  if (progress.state === 'finished' || progress.state === 'answered') { sendError(res, 'invalid_payload', 'Request is already accepted', progress.state === 'finished' || progress.met ? ALREADY_ACCEPTED : undefined); return; }
   if (progress.state === 'wait') { sendError(res, 'degraded_unavailable', ACCEPT_UNFINISHED_MESSAGE); return; }
   const { data: declined, error } = await sc.from('message_requests').update({ status: 'declined', responded_at: now, updated_at: now })
     .eq('id', requestId).eq('recipient_id', req_.recipient_id).eq('status', 'accepted').eq('responded_at', progress.decidedAt).eq('updated_at', progress.leaseAt).select('id');
@@ -4805,4 +4805,19 @@ export async function endUnfinishedAccepts(sc: any, log: DedupeLogger, first: st
     if (ended.error || ended.data?.length !== 1) return { error: ended.error ?? 'an unfinished accept changed meanwhile' };
   }
   return { error: null };
+}
+
+/**
+ * What a second phone of the same person, or the sender who withdraws too late, is told: the accept is finished, so the
+ * app may say "Already accepted". The status alone does not say that much. It is written first, and an accept that has
+ * not led to a conversation yet may still be taken back.
+ */
+const ALREADY_ACCEPTED = { reason: 'already_accepted' };
+
+/** Both people have been in the conversation since this request was accepted. False when it is not accepted, or cannot be read. */
+async function acceptedForGood(sc: any, log: DedupeLogger, req_: { id: string }): Promise<boolean> {
+  const { data: request } = await sc.from('message_requests').select('id, sender_id, recipient_id').eq('id', req_.id).eq('status', 'accepted').maybeSingle();
+  if (!request) return false;
+  const progress = await readAcceptProgress(sc, log, request);
+  return progress.state === 'finished' || (progress.state === 'answered' && progress.met);
 }

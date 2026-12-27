@@ -94,6 +94,70 @@ describe("one request, two decisions", () => {
   }
 });
 
+describe("what a second phone hears after the first one accepted", () => {
+  const say = (api: Awaited<ReturnType<World["api"]>>, who: string, what: string) => api.call(who, "POST", `/message-requests/${REQUEST}/${what}`);
+  const answers = [["accept", BEN], ["decline", BEN], ["cancel", ANA]] as const;
+  const held = { accept: "request:accept", decline: "request:declined", cancel: "request:cancelled" };
+
+  it("both people are told once, and only a later accept hears that it had been accepted already", async () => {
+    const api = await w.api();
+    const first = await api.accept();
+    await w.settle();
+    const told = () => w.journal().filter((e) => e.type === "request.accepted").map((e) => [e.to, e.payload]);
+    assert.deepEqual(told(), [[[ANA, BEN], { requestId: REQUEST, threadId: first.body.threadId, byUserId: BEN }]]);
+    assert.deepEqual(first.body, { status: "accepted", threadId: first.body.threadId, requestId: REQUEST });
+    const second = await (await w.api()).accept();
+    await w.settle();
+    assert.deepEqual([second.status, second.body], [200, { ...first.body, alreadyAccepted: true }]);
+    assert.equal(told().length, 1);
+  });
+
+  for (const [what, who] of answers) {
+    it(`${what}, sent before and stored after the accept was finished: refused, and named`, async () => {
+      const [a, b] = await Promise.all([w.api(), w.api()]);
+      const late = await during(held[what], () => say(b, who, what), async () => { assert.equal((await a.accept()).status, 200); });
+      assert.deepEqual([late.status, late.body.message, late.body.reason], [400, "Request is already accepted", "already_accepted"]);
+    });
+
+    it(`${what}, stored after an accept that is not finished: refused, and not called accepted for good`, async () => {
+      const [a, b] = await Promise.all([w.api(), w.api()]);
+      const late = await during(held[what], () => say(b, who, what), async () => {
+        killAfter(w, a, nth("request:accept"));
+        assert.equal((await a.accept()).lost, true, "fixture check: the process died before replying");
+        w.gw.after = null;
+      });
+      assert.deepEqual([late.status, late.body.message, late.body.reason], [400, what === "accept" ? "Request is already accepted" : "Request is no longer pending", undefined]);
+    });
+
+    it(`${what}, long after: named while the accept had finished, also when someone has left since`, async () => {
+      const api = await w.api();
+      const { threadId } = (await api.accept()).body;
+      if (what !== "accept") assert.deepEqual(((r) => [r.status, r.body.reason])(await say(api, who, what)), [400, "already_accepted"]);
+      assert.equal((await api.call(ANA, "POST", `/threads/${threadId}/leave`)).status, 200);
+      assert.deepEqual(((r) => [r.status, r.body.reason])(await say(await w.api({ clockOffsetMs: PAST_LEASE_MS }), who, what)), [400, "already_accepted"]);
+    });
+
+    it(`${what}, after an accept that never finished and a newer refusal: not called accepted for good`, async () => {
+      await cutShort("request:accept");
+      const at = new Date(Date.now() + 1000).toISOString();
+      await w.gw.insert("message_requests", { id: REVERSED, sender_id: BEN, recipient_id: ANA, status: "declined", created_at: at, responded_at: at });
+      const reply = await say(await w.api({ clockOffsetMs: PAST_LEASE_MS }), who, what);
+      assert.deepEqual([reply.status, reply.body.reason], [400, undefined]);
+    });
+  }
+
+  for (const [what, who] of answers.slice(1)) {
+    it(`${what}, stored after the accept, when nobody can read how far that got: the general answer`, async () => {
+      const [a, b] = await Promise.all([w.api(), w.api()]);
+      const late = await during(held[what], () => say(b, who, what), async () => {
+        assert.equal((await a.accept()).status, 200);
+        w.gw.before = async (op) => op.label.startsWith("read:") ? { error: { status: 503, code: "57014", message: "unavailable" } } : undefined;
+      });
+      assert.deepEqual([late.status, late.body.message, late.body.reason], [400, "Request is no longer pending", undefined]);
+    });
+  }
+});
+
 describe("an interrupted accept, and more than one attempt to finish it", () => {
   it("while the first attempt may still be running, a retry says so and starts nothing", async () => {
     await cutShort("request:accept");
