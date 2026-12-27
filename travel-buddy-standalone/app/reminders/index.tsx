@@ -43,7 +43,7 @@ function ReminderRow({ reminder, current }: { reminder: Reminder; current: () =>
       <View style={styles.rowBody}>
         <Text style={styles.rowTitle} numberOfLines={1}>{reminder.title}</Text>
         <Text style={[styles.rowMeta, overdue && styles.rowMetaOverdue]}>
-          {formatWhen(reminder.remindAt)}
+          {overdue ? 'Overdue · ' : ''}{formatWhen(reminder.remindAt)}
           {reminder.targetLabel ? ` · ${reminder.targetLabel}` : ''}
         </Text>
       </View>

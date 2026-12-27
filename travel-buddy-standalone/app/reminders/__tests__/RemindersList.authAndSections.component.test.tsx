@@ -131,6 +131,17 @@ describe('RemindersScreen — Upcoming / Completed sections', () => {
     for (const name of [/^Upcoming: pack bags/, /^Completed: buy tickets/, 'New reminder']) expect(screen.getByRole('button', { name })).toBeTruthy();
   });
 
+  it('says in words that an upcoming reminder is overdue, and says it of no other', async () => {
+    const late = { ...mockReminders[0], id: 'r-late', title: 'Renew visa', remindAt: new Date(NOW - 60 * 60_000).toISOString() };
+    mockLoadReminders.mockResolvedValueOnce([...mockReminders, late]);
+    await act(async () => { render(<RemindersScreen />); });
+    await act(async () => {});
+
+    // Seen and spoken: the row has no label of its own, so its texts are what a screen reader says.
+    expect(screen.getAllByRole('button', { name: /Overdue/ })).toEqual([screen.getByRole('button', { name: /^Renew visa,? ?Overdue · / })]);
+    expect(screen.getAllByText(/^Overdue · /)).toHaveLength(1);
+  });
+
   it('renders a saved_place reminder in the Upcoming section with its target label, distinct from the trip reminder', async () => {
     await act(async () => { render(<RemindersScreen />); });
     await act(async () => {});
