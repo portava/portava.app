@@ -13041,6 +13041,24 @@
       "kind": "write",
       "method": "insert",
       "table": "geo_zones",
+      "name": "safety_rating"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 4246,
+      "via": null,
+      "kind": "write",
+      "method": "insert",
+      "table": "geo_zones",
+      "name": "metadata"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 4246,
+      "via": null,
+      "kind": "write",
+      "method": "insert",
+      "table": "geo_zones",
       "name": "center_lat"
     },
     {
@@ -13096,15 +13114,6 @@
       "method": "insert",
       "table": "geo_zones",
       "name": "is_system"
-    },
-    {
-      "file": "src/routes/airport.ts",
-      "line": 4246,
-      "via": null,
-      "kind": "write",
-      "method": "insert",
-      "table": "geo_zones",
-      "name": "metadata"
     },
     {
       "file": "src/routes/airport.ts",
