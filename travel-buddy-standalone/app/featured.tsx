@@ -263,7 +263,7 @@ export default function FeaturedHubScreen() {
         <View style={styles.errorWrap}>
           <RefreshCw size={32} color={color.faint} />
           <Text style={styles.errorText}>{error}</Text>
-          <Pressable style={styles.retryBtn} onPress={() => load()}>
+          <Pressable accessibilityRole="button" style={styles.retryBtn} onPress={() => load()}>
             <Text style={styles.retryBtnText}>Retry</Text>
           </Pressable>
         </View>

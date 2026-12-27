@@ -191,7 +191,7 @@ export default function StoryArchiveScreen() {
   return (
     <View style={[s.root, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       <View style={s.headerRow}>
-        <Pressable style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityLabel="Go back">
+        <Pressable accessibilityRole="button" style={s.backBtn} onPress={() => router.back()} hitSlop={8} accessibilityLabel="Go back">
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={s.headerTitle}>Story Archive</Text>

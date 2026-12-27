@@ -260,7 +260,7 @@ function CollectionItemsView({ collection, onBack, onOrganize, revision }: Colle
 
   const subHeader = (
     <View style={s.subHeader}>
-      <Pressable onPress={onBack} style={s.backBtn} hitSlop={8} accessibilityLabel="Back to collections">
+      <Pressable accessibilityRole="button" onPress={onBack} style={s.backBtn} hitSlop={8} accessibilityLabel="Back to collections">
         <ChevronLeft size={22} color={color.ink} />
       </Pressable>
       <Text style={s.subHeaderTitle} numberOfLines={1}>{collection.name}</Text>
@@ -362,7 +362,7 @@ function CreateCollectionModal({
       <View style={s.modalBox}>
         <View style={s.modalHeader}>
           <Text style={s.modalTitle}>New collection</Text>
-          <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close new collection">
+          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8} accessibilityLabel="Close new collection">
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
@@ -381,7 +381,7 @@ function CreateCollectionModal({
         {suggestions.length > 0 && (
           <View style={s.suggestRow}>
             {suggestions.map((sug) => (
-              <Pressable key={sug} style={chips.chip} onPress={() => setName(sug)} disabled={loading}>
+              <Pressable accessibilityRole="button" key={sug} style={chips.chip} onPress={() => setName(sug)} disabled={loading}>
                 <Text style={chips.chipLabel}>{sug}</Text>
               </Pressable>
             ))}
@@ -452,7 +452,7 @@ function RenameCollectionModal({ collection, onClose, onRenamed }: RenameCollect
       <View style={s.modalBox}>
         <View style={s.modalHeader}>
           <Text style={s.modalTitle}>Rename collection</Text>
-          <Pressable onPress={onClose} hitSlop={8} accessibilityLabel="Close rename collection">
+          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={8} accessibilityLabel="Close rename collection">
             <X size={20} color={color.ink} />
           </Pressable>
         </View>
@@ -654,7 +654,7 @@ function SavedForViewer() {
               <Text style={s.suggestLabel}>Starter ideas</Text>
               <View style={s.suggestRow}>
                 {STARTER_SUGGESTIONS.map((name) => (
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     key={name}
                     style={chips.chip}
                     onPress={() => { setCreateName(name); setCreateOpen(true); }}
@@ -675,7 +675,7 @@ function SavedForViewer() {
               ListHeaderComponent={
                 <>
               <SavedEntries onPosts={() => setSavedPostsOpen(true)} onGems={() => setSavedGemsOpen(true)} />
-                  <Pressable style={s.newCollectionRow} onPress={() => { setCreateName(''); setCreateOpen(true); }}>
+                  <Pressable accessibilityRole="button" style={s.newCollectionRow} onPress={() => { setCreateName(''); setCreateOpen(true); }}>
                     <FolderPlus size={18} color={color.deep} />
                     <Text style={s.newCollectionText}>New collection</Text>
                   </Pressable>

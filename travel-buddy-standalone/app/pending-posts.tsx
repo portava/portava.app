@@ -132,18 +132,18 @@ function PendingPostCard({ post, needed, onReleaseNow, onCancel, onMakePrivate, 
           <Pencil size={14} color={color.deep} />
           <Text style={s.actionBtnText}>Edit</Text>
         </Pressable></>}
-        {!underReview && !canceled && <><Pressable style={s.actionBtn} onPress={(e) => { e.stopPropagation?.(); onReleaseNow(); }}>
+        {!underReview && !canceled && <><Pressable accessibilityRole="button" style={s.actionBtn} onPress={(e) => { e.stopPropagation?.(); onReleaseNow(); }}>
           <Zap size={14} color={color.deep} />
           <Text style={s.actionBtnText}>Release now</Text>
         </Pressable>
-        <Pressable style={[s.actionBtn, s.privateBtn]} onPress={(e) => { e.stopPropagation?.(); onMakePrivate(); }}>
+        <Pressable accessibilityRole="button" style={[s.actionBtn, s.privateBtn]} onPress={(e) => { e.stopPropagation?.(); onMakePrivate(); }}>
           <XCircle size={14} color={color.mute} />
           <Text style={[s.actionBtnText, { color: color.mute }]}>Make private</Text>
         </Pressable></>}
         {underReview || canceled ? <Pressable style={[s.actionBtn, s.cancelBtn]} accessibilityRole="button" onPress={(e) => { e.stopPropagation?.(); onDelete(); }}>
           <Trash2 size={14} color={color.signal} />
           <Text style={[s.actionBtnText, { color: color.signal }]}>Delete</Text>
-        </Pressable> : <Pressable style={[s.actionBtn, s.cancelBtn]} onPress={(e) => { e.stopPropagation?.(); onCancel(); }}>
+        </Pressable> : <Pressable accessibilityRole="button" style={[s.actionBtn, s.cancelBtn]} onPress={(e) => { e.stopPropagation?.(); onCancel(); }}>
           <XCircle size={14} color={color.signal} />
           <Text style={[s.actionBtnText, { color: color.signal }]}>Cancel</Text>
         </Pressable>}

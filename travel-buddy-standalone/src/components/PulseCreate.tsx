@@ -152,7 +152,7 @@ export function PulseFilterSheet({
           <Text style={fs.title}>Filter Pulse</Text>
           <View style={{ flex: 1 }} />
           {active.length > 0 && (
-            <Pressable onPress={onClear} hitSlop={layout.hitSlop}><Text style={fs.clear}>Clear ({active.length})</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={onClear} hitSlop={layout.hitSlop}><Text style={fs.clear}>Clear ({active.length})</Text></Pressable>
           )}
           <Pressable accessibilityRole="button" accessibilityLabel="Close" testID="filter-sheet-close-btn" onPress={dismiss.onCloseButtonPress} hitSlop={layout.hitSlop} style={fs.x}><X size={18} color={color.ink} /></Pressable>
         </View>
@@ -161,14 +161,14 @@ export function PulseFilterSheet({
             const on = active.includes(f);
             const label = f === 'Hidden Gems' ? 'Gems' : f;
             return (
-              <Pressable key={f} style={[fs.chip, on && fs.chipOn]} onPress={() => onToggle(f)}>
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: on }} key={f} style={[fs.chip, on && fs.chipOn]} onPress={() => onToggle(f)}>
                 {on ? <Check size={14} color={color.onInk} /> : null}
                 <Text style={[fs.chipText, on && fs.chipTextOn]}>{label}</Text>
               </Pressable>
             );
           })}
         </ScrollView>
-        <Pressable testID="filter-sheet-apply" style={fs.apply} onPress={dismiss.onApplyPress}>
+        <Pressable accessibilityRole="button" testID="filter-sheet-apply" style={fs.apply} onPress={dismiss.onApplyPress}>
           <Text style={fs.applyText}>Show results</Text>
         </Pressable>
       </View>

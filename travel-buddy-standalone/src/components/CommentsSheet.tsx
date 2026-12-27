@@ -304,7 +304,7 @@ function ReplyRow({
         <CommentAvatar uri={reply.author.avatarUrl} name={primaryIdentityText({ name: reply.author.name, handle: reply.author.handle })} size={24} />
         <View style={s.commentBody}>
           <View style={s.commentMeta}>
-            <Pressable onPress={() => onAuthorPress(reply.author.handle)} hitSlop={4}>
+            <Pressable accessibilityRole="button" onPress={() => onAuthorPress(reply.author.handle)} hitSlop={4}>
               <Text style={s.commentAuthor}>{primaryIdentityText({ name: reply.author.name, handle: reply.author.handle })}</Text>
             </Pressable>
             <Text style={s.commentTime}>{timeAgo(reply.createdAt)}</Text>
@@ -336,7 +336,7 @@ function ReplyRow({
                     ? <ActivityIndicator size="small" color={color.onInk} />
                     : <Text style={s.inlineEditBtnSaveText}>Save</Text>}
                 </Pressable>
-                <Pressable onPress={() => setIsEditing(false)} style={s.inlineEditBtn}>
+                <Pressable accessibilityRole="button" onPress={() => setIsEditing(false)} style={s.inlineEditBtn}>
                   <Text style={s.inlineEditBtnText}>Cancel</Text>
                 </Pressable>
               </View>
@@ -357,7 +357,7 @@ function ReplyRow({
             <StampIcon size={12} active={likedByMe} color={likedByMe ? color.signal : color.mute} />
           </Pressable>
           {likeCount > 0 && (
-            <Pressable onPress={() => setLikerReplyId(reply.id)} hitSlop={5} style={s.likeCountBtn}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`${likeCount} ${likeCount === 1 ? 'like' : 'likes'}`} onPress={() => setLikerReplyId(reply.id)} hitSlop={5} style={s.likeCountBtn}>
               <Text style={[s.likeCount, likedByMe && s.likeCountActive]}>{likeCount}</Text>
             </Pressable>
           )}
@@ -552,7 +552,7 @@ function CommentItem({
           <CommentAvatar uri={comment.author.avatarUrl} name={primaryIdentityText({ name: comment.author.name, handle: comment.author.handle })} size={32} />
           <View style={s.commentBody}>
             <View style={s.commentMeta}>
-              <Pressable onPress={() => onAuthorPress(comment.author.handle)} hitSlop={4} style={s.commentAuthorRow}>
+              <Pressable accessibilityRole="button" onPress={() => onAuthorPress(comment.author.handle)} hitSlop={4} style={s.commentAuthorRow}>
                 <Text style={s.commentAuthor}>{primaryIdentityText({ name: comment.author.name, handle: comment.author.handle })}</Text>
                 {comment.author.verified ? <VerifiedStamp size="sm" /> : null}
               </Pressable>
@@ -585,7 +585,7 @@ function CommentItem({
                       ? <ActivityIndicator size="small" color={color.onInk} />
                       : <Text style={s.inlineEditBtnSaveText}>Save</Text>}
                   </Pressable>
-                  <Pressable onPress={() => setIsEditing(false)} style={s.inlineEditBtn}>
+                  <Pressable accessibilityRole="button" onPress={() => setIsEditing(false)} style={s.inlineEditBtn}>
                     <Text style={s.inlineEditBtnText}>Cancel</Text>
                   </Pressable>
                 </View>
@@ -601,11 +601,11 @@ function CommentItem({
                 />
                 <TranslationToggle tx={commentTx} />
                 <View style={s.commentInlineButtons}>
-                  <Pressable hitSlop={6} onPress={() => onReply(comment.id, primaryIdentityText({ name: comment.author.name, handle: comment.author.handle }))} style={s.replyBtn}>
+                  <Pressable accessibilityRole="button" hitSlop={6} onPress={() => onReply(comment.id, primaryIdentityText({ name: comment.author.name, handle: comment.author.handle }))} style={s.replyBtn}>
                     <Text style={s.replyBtnText}>Reply</Text>
                   </Pressable>
                   {isOwner && (
-                    <Pressable testID={`comment-edit-btn-${comment.id}`} hitSlop={6} onPress={() => { setEditText(comment.body); setIsEditing(true); }} style={s.replyBtn}>
+                    <Pressable accessibilityRole="button" testID={`comment-edit-btn-${comment.id}`} hitSlop={6} onPress={() => { setEditText(comment.body); setIsEditing(true); }} style={s.replyBtn}>
                       <Text style={s.replyBtnText}>Edit</Text>
                     </Pressable>
                   )}
@@ -619,7 +619,7 @@ function CommentItem({
               <StampIcon size={13} active={likedByMe} color={likedByMe ? color.signal : color.mute} />
             </Pressable>
             {likeCount > 0 && (
-              <Pressable onPress={() => setLikerCommentId(comment.id)} hitSlop={5} style={s.likeCountBtn}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`${likeCount} ${likeCount === 1 ? 'like' : 'likes'}`} onPress={() => setLikerCommentId(comment.id)} hitSlop={5} style={s.likeCountBtn}>
                 <Text style={[s.likeCount, likedByMe && s.likeCountActive]}>{likeCount}</Text>
               </Pressable>
             )}

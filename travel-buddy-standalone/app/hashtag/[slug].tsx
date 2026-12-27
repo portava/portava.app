@@ -120,7 +120,7 @@ function PostRow({ item, position }: { item: FeedPostItem; position: number }) {
 
 function UserRow({ item }: { item: FeedUserItem }) {
   return (
-    <Pressable
+    <Pressable accessibilityRole="button"
       style={fr.row}
       onPress={() => router.push(`/u/${item.handle}` as any)}
     >
@@ -191,7 +191,7 @@ function CircleRow({ item }: { item: FeedCircleItem }) {
 
 function TripRow({ item }: { item: FeedTripItem }) {
   return (
-    <Pressable
+    <Pressable accessibilityRole="button"
       style={fr.row}
       onPress={() => router.push(`/trip/${item.id}` as any)}
     >

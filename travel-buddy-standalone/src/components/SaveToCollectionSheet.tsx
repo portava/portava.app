@@ -299,7 +299,7 @@ export function SaveToCollectionSheet({
                 />
                 <View style={s.suggestRow}>
                   {SUGGESTED_NAMES.filter((n) => !collections.some((c) => c.name === n)).map((n) => (
-                    <Pressable key={n} disabled={pending} style={s.suggestChip} onPress={() => setNewName(n)}>
+                    <Pressable accessibilityRole="button" key={n} disabled={pending} style={s.suggestChip} onPress={() => setNewName(n)}>
                       <Text style={s.suggestLabel}>{n}</Text>
                     </Pressable>
                   ))}

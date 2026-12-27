@@ -136,11 +136,11 @@ function CardMenu({
               autoFocus
             />
             <View style={mn.noteActions}>
-              <Pressable style={mn.noteBtn} onPress={() => setNoteMode(false)}><Text style={mn.noteBtnText}>Cancel</Text></Pressable>
-              <Pressable style={[mn.noteBtn, mn.noteSave]} onPress={doSaveNote}><Text style={[mn.noteBtnText, { color: color.onInk }]}>Save</Text></Pressable>
+              <Pressable accessibilityRole="button" style={mn.noteBtn} onPress={() => setNoteMode(false)}><Text style={mn.noteBtnText}>Cancel</Text></Pressable>
+              <Pressable accessibilityRole="button" style={[mn.noteBtn, mn.noteSave]} onPress={doSaveNote}><Text style={[mn.noteBtnText, { color: color.onInk }]}>Save</Text></Pressable>
             </View>
             {card.note && (
-              <Pressable style={mn.clearNote} onPress={doClearNote}><Text style={mn.clearNoteText}>Clear note</Text></Pressable>
+              <Pressable accessibilityRole="button" style={mn.clearNote} onPress={doClearNote}><Text style={mn.clearNoteText}>Clear note</Text></Pressable>
             )}
           </>
         ) : (
@@ -148,25 +148,25 @@ function CardMenu({
             <View style={mn.handle} />
             <Text style={mn.sheetTitle}>Postcard options</Text>
             {isDeleting && <ActivityIndicator style={{ marginVertical: space.sm }} color={color.signal} />}
-            <Pressable style={mn.item} onPress={() => setNoteMode(true)}>
+            <Pressable accessibilityRole="button" style={mn.item} onPress={() => setNoteMode(true)}>
               <Text style={mn.itemText}>{card.note ? 'Edit note' : 'Add note'}</Text>
             </Pressable>
             {card.note ? (
-              <Pressable style={mn.item} onPress={doClearNote}>
+              <Pressable accessibilityRole="button" style={mn.item} onPress={doClearNote}>
                 <Text style={mn.itemText}>Clear note</Text>
               </Pressable>
             ) : null}
-            <Pressable style={mn.item} onPress={doPin}>
+            <Pressable accessibilityRole="button" style={mn.item} onPress={doPin}>
               <Text style={mn.itemText}>{isPinned ? 'Unpin postcard' : 'Pin to top'}</Text>
             </Pressable>
             <View style={mn.divider} />
-            <Pressable style={mn.item} onPress={doRemove}>
+            <Pressable accessibilityRole="button" style={mn.item} onPress={doRemove}>
               <Text style={[mn.itemText, mn.danger]}>Remove from Passport</Text>
             </Pressable>
-            <Pressable style={mn.item} onPress={doDelete}>
+            <Pressable accessibilityRole="button" style={mn.item} onPress={doDelete}>
               <Text style={[mn.itemText, mn.danger]}>Delete post</Text>
             </Pressable>
-            <Pressable style={[mn.item, mn.cancelItem]} onPress={onClose}>
+            <Pressable accessibilityRole="button" style={[mn.item, mn.cancelItem]} onPress={onClose}>
               <Text style={mn.itemText}>Cancel</Text>
             </Pressable>
           </>
@@ -405,7 +405,7 @@ export function PostcardsTab({
       {/* toolbar: add + sort */}
       <View style={pc.toolbar}>
         {isOwner && onAddPostcard ? (
-          <Pressable style={pc.addBtn} onPress={onAddPostcard}>
+          <Pressable accessibilityRole="button" style={pc.addBtn} onPress={onAddPostcard}>
             <Plus size={16} color={color.onInk} />
             <Text style={pc.addBtnText}>Add Postcard</Text>
           </Pressable>

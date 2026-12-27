@@ -230,11 +230,11 @@ export function ReviewsSection({
       {canReview && (
         alreadyReviewed ? (
           <View style={s.ctaRow}>
-            <TouchableOpacity style={[s.writeBtn, s.writeBtnEditing]} onPress={openComposer}>
+            <TouchableOpacity accessibilityRole="button" style={[s.writeBtn, s.writeBtnEditing]} onPress={openComposer}>
               <Text style={s.writeBtnTextEditing}>✎ Edit your review</Text>
             </TouchableOpacity>
             {myReviewId && (
-              <TouchableOpacity
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Remove" accessibilityState={{ busy: deleting }}
                 style={s.deleteBtn}
                 disabled={deleting}
                 onPress={() => {
@@ -281,7 +281,7 @@ export function ReviewsSection({
             )}
           </View>
         ) : (
-          <TouchableOpacity style={s.writeBtn} onPress={openComposer}>
+          <TouchableOpacity accessibilityRole="button" style={s.writeBtn} onPress={openComposer}>
             <Text style={s.writeBtnText}>★ Write a Review</Text>
           </TouchableOpacity>
         )

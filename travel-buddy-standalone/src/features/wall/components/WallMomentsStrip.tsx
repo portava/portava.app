@@ -88,7 +88,7 @@ export function WallMomentsStrip({ liveItems, load = fetchWallMoments }: Props) 
     return (
       <View style={s.wrap} testID="wall-moments-unavailable">
         <Text style={s.error}>{failureLine(read.call, 'what changed at these places')}</Text>
-        <Pressable onPress={() => void run()} testID="wall-moments-retry"><Text style={s.action}>Try again</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => void run()} testID="wall-moments-retry"><Text style={s.action}>Try again</Text></Pressable>
       </View>
     );
   }
@@ -108,7 +108,7 @@ export function WallMomentsStrip({ liveItems, load = fetchWallMoments }: Props) 
     <View style={s.wrap} testID="wall-moments-strip">
       <Text style={s.label}>WHAT CHANGED NEARBY</Text>
       {shown.map((m) => (
-        <Pressable key={m.id} style={s.row} onPress={() => router.push(`/place/${m.subject.id}` as never)} testID={`wall-moment-${m.id}`}>
+        <Pressable accessibilityRole="button" key={m.id} style={s.row} onPress={() => router.push(`/place/${m.subject.id}` as never)} testID={`wall-moment-${m.id}`}>
           <Activity size={12} color={color.signal} />
           <View style={{ flex: 1 }}>
             <Text style={s.title} numberOfLines={1}>{names.get(m.subject.id) ?? 'A place near you'}</Text>

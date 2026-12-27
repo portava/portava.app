@@ -656,7 +656,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
                     )}
                   </>
                 )}
-                <Pressable style={s.changeBtn} onPress={pickPostcardMedia} hitSlop={8}>
+                <Pressable accessibilityRole="button" style={s.changeBtn} onPress={pickPostcardMedia} hitSlop={8}>
                   <Text style={s.changeBtnText}>Change</Text>
                 </Pressable>
               </View>
@@ -664,11 +664,11 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
               <View style={s.pickerArea}>
                 <Text style={s.pickerHint}>Photo or video (up to 100 MB)</Text>
                 <View style={s.pickerBtns}>
-                  <Pressable style={s.pickerBtn} onPress={pickPostcardMedia}>
+                  <Pressable accessibilityRole="button" style={s.pickerBtn} onPress={pickPostcardMedia}>
                     <Camera size={28} color={color.signal} />
                     <Text style={s.pickerBtnText}>Camera</Text>
                   </Pressable>
-                  <Pressable style={s.pickerBtn} onPress={pickPostcardMedia}>
+                  <Pressable accessibilityRole="button" style={s.pickerBtn} onPress={pickPostcardMedia}>
                     <ImageIcon size={28} color={color.signal} />
                     <Text style={s.pickerBtnText}>Library</Text>
                   </Pressable>
@@ -843,7 +843,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
 
                 {/* Visibility */}
                 <Text style={s.label}>Visibility</Text>
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: showVis }}
                   style={s.visSelector}
                   onPress={() => setShowVis((v) => !v)}
                 >
@@ -885,7 +885,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
             </View>
             {error && <Text accessibilityRole="alert" style={s.errorText}>{error}</Text>}
 
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={s.cancelUploadBtn}
               onPress={() => { void cancelUpload(); }}
             >

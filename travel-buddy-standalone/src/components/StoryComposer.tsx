@@ -571,7 +571,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           <Text style={s.charCount}>{caption.length}/1000</Text>
 
           {/* Visibility selector */}
-          <Pressable disabled={locked} style={s.visRow} onPress={() => setVisibilityOpen(true)}>
+          <Pressable accessibilityRole="button" disabled={locked} style={s.visRow} onPress={() => setVisibilityOpen(true)}>
             <selectedVis.Icon size={16} color={color.deep} />
             <View style={{ flex: 1 }}>
               <Text style={s.visLabel}>{selectedVis.label}</Text>
@@ -581,7 +581,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
           </Pressable>
 
           {/* Hide viewer list toggle */}
-          <Pressable disabled={locked} style={s.toggleRow} onPress={() => setHideViewerList((v) => !v)}>
+          <Pressable accessibilityRole="switch" accessibilityState={{ checked: hideViewerList }} disabled={locked} style={s.toggleRow} onPress={() => setHideViewerList((v) => !v)}>
             <View style={{ flex: 1 }}>
               <Text style={s.toggleLabel}>Hide viewer list</Text>
               <Text style={s.toggleSub}>Only you can see who viewed this story</Text>
@@ -602,7 +602,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
         {/* Visibility picker sheet */}
         {visibilityOpen && (
           <Modal visible={visibilityOpen} transparent animationType="slide" onRequestClose={closeVisibility}>
-            <Pressable accessibilityLabel="Close audience picker" style={s.sheetOverlay} onPress={closeVisibility} />
+            <Pressable accessibilityRole="button" accessibilityLabel="Close audience picker" style={s.sheetOverlay} onPress={closeVisibility} />
             <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
               <View style={s.sheetHandle} />
               <Text style={s.sheetTitle}>{trips ? 'Choose a trip crew' : 'Who can see this story?'}</Text>

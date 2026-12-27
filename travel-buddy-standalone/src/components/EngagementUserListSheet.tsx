@@ -282,7 +282,7 @@ export function EngagementUserListSheet({
         ) : error ? (
           <View style={s.center}>
             <Text style={s.emptyText}>Couldn't load. Tap to retry.</Text>
-            <Pressable style={s.retryBtn} onPress={loadFirst}>
+            <Pressable accessibilityRole="button" style={s.retryBtn} onPress={loadFirst}>
               <Text style={s.retryText}>Retry</Text>
             </Pressable>
           </View>

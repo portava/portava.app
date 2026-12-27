@@ -436,7 +436,7 @@ export default function ReviewComposerScreen() {
 
       {/* Anonymous toggle */}
       <View style={s.section}>
-        <Pressable style={s.toggleRow} onPress={() => setAnonymous((v) => !v)}>
+        <Pressable accessibilityRole="switch" accessibilityState={{ checked: anonymous }} style={s.toggleRow} onPress={() => setAnonymous((v) => !v)}>
           <View style={[s.toggle, anonymous && s.toggleOn]}>
             <View style={[s.toggleThumb, anonymous && s.toggleThumbOn]} />
           </View>
@@ -469,7 +469,7 @@ export default function ReviewComposerScreen() {
         )}
       </TouchableOpacity>
 
-      <TouchableOpacity style={s.cancelBtn} onPress={() => router.back()}>
+      <TouchableOpacity accessibilityRole="button" style={s.cancelBtn} onPress={() => router.back()}>
         <Text style={s.cancelBtnText}>Go back</Text>
       </TouchableOpacity>
 

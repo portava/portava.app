@@ -723,7 +723,7 @@ export function HighlightViewer({
                   />
                 </Pressable>
                 {likeState.count > 0 && (
-                  <Pressable onPress={() => setLikerHighlightId(current.id)} hitSlop={6}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`${likeState.count} ${likeState.count === 1 ? 'like' : 'likes'}`} onPress={() => setLikerHighlightId(current.id)} hitSlop={6}>
                     <Text style={s.actionCount}>{likeState.count}</Text>
                   </Pressable>
                 )}
@@ -737,7 +737,7 @@ export function HighlightViewer({
             )}
 
             {isOwner && (
-              <Pressable onPress={() => setViewersOpen(true)} disabled={leaving} style={s.actionBtn} hitSlop={HIT_SLOP}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`${current.viewCount} ${current.viewCount === 1 ? 'view' : 'views'}`} onPress={() => setViewersOpen(true)} disabled={leaving} style={s.actionBtn} hitSlop={HIT_SLOP}>
                 <Eye size={POST_ACTION_ICON_SIZE} color="#fff" />
                 <Text style={s.actionCount}>{current.viewCount}</Text>
               </Pressable>

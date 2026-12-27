@@ -130,7 +130,7 @@ export function SavedPostsList({ onBack, onOrganize, revision = 0 }: { onBack: (
   const count = list.state === 'ok' ? list.postIds.length : null;
   const header = (
     <View style={s.header}>
-      <Pressable onPress={onBack} style={s.backBtn} hitSlop={8} accessibilityLabel="Back">
+      <Pressable accessibilityRole="button" onPress={onBack} style={s.backBtn} hitSlop={8} accessibilityLabel="Back">
         <ChevronLeft size={22} color={color.ink} />
       </Pressable>
       <Text style={s.headerTitle} numberOfLines={1}>Saved posts</Text>
