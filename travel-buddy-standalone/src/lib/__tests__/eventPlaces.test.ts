@@ -1,5 +1,5 @@
 /** One event on Saturday 26 December, 8 PM in Los Angeles: every page says that hour, that day and that part of the day, on every phone. */
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mapApiEvent } from '../../hooks/cityPulseUtils.ts';
@@ -12,6 +12,8 @@ const START = '2026-12-27T04:00:00+00:00', END = '2026-12-27T07:00:00+00:00', LA
 const PHONES = ['America/Bogota', LA, 'Asia/Saigon', 'Pacific/Kiritimati', 'Pacific/Pago_Pago'];
 
 if (process.env.ZZ_PHONE) {
+  // Noon in Los Angeles on the day of the event. The Compass line says "Ongoing" during an event and "Ended" after it, so on the real clock this file failed from the hour the event began.
+  mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-26T20:00:00Z') });
   const raw = { id: 'e', title: 'Rooftop music night', startsAt: START, timezone: LA, category: 'music' };
   const ev = mapApiEvent(raw, 'Los Angeles', 'los-angeles');
   const weekly = (day: string) => ({ trips: [], weekly: { days: { [day]: ['evening'] } } }) as never;
