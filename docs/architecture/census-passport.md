@@ -2125,7 +2125,7 @@ person could not see a collection, how much of it they had earned, or what stamp
 - **Server, one fail-closed fix.** The collections route read the caller's earned stamps and
   checked only the collections read's error, so an unreadable `user_stamps` became "0 of N
   earned" for every collection. It now answers `db_error` when either read fails:
-  `artifacts/api-server/src/routes/stamps.ts:416#if (collectionsRes.error || !earnedDefIds`.
+  `artifacts/api-server/src/routes/stamps.ts:418#sendError(res, "db_error", "Stamp collections are unavailable.");`.
 - **Client service.**
   `travel-buddy-standalone/src/services/stamps.ts:337#export async function getMyStampCollections(`
   and `travel-buddy-standalone/src/services/stamps.ts:360#export async function getStampCatalog(`.
