@@ -615,14 +615,14 @@ export async function verifiedBearerUser(client: SupabaseClient, token: string, 
   let answer;
   try {
     answer = await withinSignInBudget(deadline, () => client.auth.getUser(token));
-    if (answer === SIGN_IN_TIMEOUT) { noteUnansweredSignIn("timed_out", startedAt); return {data:{user:null}, error:{name:"AuthRetryableFetchError",status:408}}; } if (authServiceDidNotAnswer(answer?.error)) noteUnansweredSignIn("failed", startedAt, answer.error);
+    if (answer === SIGN_IN_TIMEOUT) { noteUnansweredSignIn("timed_out", startedAt); return {data:{user:null}, error:{name:"AuthRetryableFetchError",status:408}}; } if (authServiceDidNotAnswer(answer?.error)) noteUnansweredSignIn("call_failed",startedAt, answer.error);
   } catch (cause) {
     // Optional callers have their own throw policy. Required callers must refuse
     // the operation without telling the app to discard a potentially valid login.
     const status = (cause as {status?: unknown} | null)?.status;
     const refusal = isAuthUserBannedError(cause) ||
       (typeof status === "number" && status >= 400 && status < 500 && !authServiceDidNotAnswer(cause));
-    if (!refusal) noteUnansweredSignIn("failed", startedAt, cause); if (!required) throw cause;
+    if (!refusal) noteUnansweredSignIn("call_failed",startedAt, cause); if (!required) throw cause;
     answer = { data: {user: null}, error: refusal ? cause : {name: "AuthRetryableFetchError", status: 0} };
   }
   if (cacheable && freshness === "current" && (answer?.error || !answer?.data?.user) && !authServiceDidNotAnswer(answer?.error)) {

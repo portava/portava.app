@@ -16,6 +16,8 @@
  */
 import { describe, it, before, beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { _setTestClient, _clearTestClient, optionalUser, requireUser } from "../lib/http.js";
 import { watchAccountRestriction } from "../lib/accountStateGate.js";
 import { REVOKED_DEVICE_MESSAGE, REVOKED_SESSIONS_METADATA_KEY, endRevokedSession } from "../lib/deviceSessionGate.js";
@@ -281,8 +283,23 @@ describe("why a sign-in could not be checked is in the log", () => {
       const request = ask(jwt(ANNA), true);
       mock.timers.tick(250); end(questions[0]!); await request.done;
       assert.deepEqual(reason(request), [[503, "sign_in_unchecked"]]);
-      assert.deepEqual(lines.map(([fields]) => JSON.parse(JSON.stringify(fields))), [{ event: "sign_in_unanswered", cause: "failed", elapsedMs: 250, ...expected, suppressedSinceLast: 0 }]);
+      assert.deepEqual(lines.map(([fields]) => JSON.parse(JSON.stringify(fields))), [{ event: "sign_in_unanswered", cause: "call_failed", elapsedMs: 250, ...expected, suppressedSinceLast: 0 }]);
     }
+  });
+
+  it("the line that is really written names the cause: the log's filter does not take it for an error's text", () => {
+    const child = spawnSync(process.execPath, ["--import", "tsx/esm", "--input-type=module", "-e", `
+      import { noteUnansweredSignIn } from './src/lib/signInCheckLimit.ts';
+      noteUnansweredSignIn('timed_out', Date.now());
+      const token = 'x.' + Buffer.from(JSON.stringify({ sub: '${ANNA}', exp: Date.now() / 1000 + 3600 })).toString('base64url') + '.x';
+      const { optionalUser, _setTestClient } = await import('./src/lib/http.ts');
+      _setTestClient({ auth: { getUser: async () => ({ data: { user: null }, error: { name: 'AuthRetryableFetchError', message: 'fetch failed for ' + token, status: 0 } }) } }, true);
+      await optionalUser({ headers: { authorization: 'Bearer ' + token } }).catch(() => {});
+      process.exit(0);
+    `], { cwd: fileURLToPath(new URL("../..", import.meta.url)), encoding: "utf8",
+      env: { NODE_ENV: "production", PATH: process.env.PATH } });
+    const written = child.stdout.split("\n").filter((line) => line.includes("sign_in_unanswered")).map((line) => JSON.parse(line));
+    assert.deepEqual(written.map((line) => [line.cause, line.errorName]), [["timed_out", undefined], ["call_failed", "AuthRetryableFetchError"]], child.stderr);
   });
 
   it("a connection that is really refused is told apart from a stall", async () => {
@@ -292,7 +309,7 @@ describe("why a sign-in could not be checked is in the log", () => {
       _setTestClient(null, true); // the real client, whose SUPABASE_URL is a port nobody can reach
       const request = ask(jwt(ANNA), true); await request.done;
       assert.deepEqual(reason(request), [[503, "sign_in_unchecked"]]);
-      assert.deepEqual(lines.map(([f]) => [f.cause, f.errorName, f.status]), [["failed", "AuthRetryableFetchError", 0]]);
+      assert.deepEqual(lines.map(([f]) => [f.cause, f.errorName, f.status]), [["call_failed", "AuthRetryableFetchError", 0]]);
     } finally { quiet.mock.restore(); }
   });
 
@@ -315,10 +332,10 @@ describe("why a sign-in could not be checked is in the log", () => {
     assert.equal(lines.length, 1);
     auto = null; const silent = ask(jwt(BEN), true);
     mock.timers.tick(SIGN_IN_CHECK_LIMIT_MS); await silent.done;
-    assert.deepEqual(lines.map(([f]) => f.cause), ["failed", "timed_out"]);
+    assert.deepEqual(lines.map(([f]) => f.cause), ["call_failed", "timed_out"]);
     auto = () => OUTAGE; mock.timers.tick(UNANSWERED_LOG_EVERY_MS - SIGN_IN_CHECK_LIMIT_MS);
     await ask(jwt(ANNA), true).done;
-    assert.deepEqual(lines.slice(2).map(([f]) => [f.cause, f.suppressedSinceLast]), [["failed", 49]]);
+    assert.deepEqual(lines.slice(2).map(([f]) => [f.cause, f.suppressedSinceLast]), [["call_failed", 49]]);
   });
 
   it("an answer is not a failure: a signed-in person and a refused token write nothing", async () => {

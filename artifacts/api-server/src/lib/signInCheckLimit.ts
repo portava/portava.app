@@ -17,11 +17,11 @@ export async function withinSignInLimit<T>(answer: PromiseLike<T>, silence: T, d
 
 /** An outage of the sign-in service fails every request: each cause is written once in this time, and the others are counted. */
 export const UNANSWERED_LOG_EVERY_MS = 10_000;
-type Unanswered = "timed_out" | "failed";
-const lastUnansweredLog: Record<Unanswered, number> = { timed_out: 0, failed: 0 };
-const suppressedUnanswered: Record<Unanswered, number> = { timed_out: 0, failed: 0 };
+type Unanswered = "timed_out" | "call_failed"; // the log withholds a single word under `cause` (lib/logger.ts)
+const lastUnansweredLog: Record<Unanswered, number> = { timed_out: 0, call_failed: 0 };
+const suppressedUnanswered: Record<Unanswered, number> = { timed_out: 0, call_failed: 0 };
 export function _resetUnansweredSignInLogForTest(): void {
-  for (const cause of ["timed_out", "failed"] as const) { lastUnansweredLog[cause] = 0; suppressedUnanswered[cause] = 0; }
+  for (const cause of ["timed_out", "call_failed"] as const) { lastUnansweredLog[cause] = 0; suppressedUnanswered[cause] = 0; }
 }
 
 /** An error's name or code, only when it is a plain word: any other text could repeat something about a person. */
@@ -29,7 +29,7 @@ const word = (value: unknown): string | undefined => typeof value === "string" &
 
 /**
  * Why the sign-in service gave no answer: `timed_out` when the time limit ran
- * out, `failed` when the call ended with an error before that. Never the token,
+ * out, `call_failed` when the call ended with an error before that. Never the token,
  * the person or the error's message.
  */
 export function noteUnansweredSignIn(cause: Unanswered, startedAt: number, error?: unknown): void {
