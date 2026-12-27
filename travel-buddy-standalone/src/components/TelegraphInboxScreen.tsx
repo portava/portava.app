@@ -518,7 +518,7 @@ export function TelegraphInboxScreen({ topInset }: Props) {
             </Pressable>
           )}
 
-          <Modal
+          <Modal keepsText
             visible={messageSearchOpen}
             animationType="slide"
             onRequestClose={() => setMessageSearchOpen(false)}

@@ -1316,7 +1316,7 @@ function CommentsSheetContent({ visible, postId, onClose, onCountChange, onComme
     <CommentMutationCtx.Provider value={beginMutation}>
     <CommentReportCtx.Provider value={{ onReport: (authorId, authorName, commentId) => setReportTarget({ subjectId: commentId, authorId, authorName }) }}>
     <AuthorPressCtx.Provider value={setPreviewHandle}>
-      <Modal
+      <Modal keepsText
         visible={mounted}
         transparent
         animationType="none"

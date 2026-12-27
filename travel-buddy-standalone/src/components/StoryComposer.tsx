@@ -416,7 +416,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
       return;
     }
     if (stamp.pending) { handleReset(); onPosted?.(); onClose(); return; }
-    if (mediaUri) {
+    if (mediaUri || caption.trim()) {
       Alert.alert('Discard story?', 'Your story draft will be lost.', [
         { text: 'Keep editing', style: 'cancel' },
         { text: 'Discard', style: 'destructive', onPress: () => { handleReset(); onClose(); } },
@@ -465,7 +465,7 @@ function StoryDraft({ visible, onClose, onPosted, onCheckLater, defaultTripId }:
   }
 
   return (
-    <Modal visible={visible} animationType="slide" statusBarTranslucent onRequestClose={handleClose}>
+    <Modal keepsText visible={visible} animationType="slide" statusBarTranslucent onRequestClose={handleClose}>
       <View style={[s.root, { paddingTop: insets.top }]}>
         {/* Header */}
         <View style={s.header}>

@@ -149,7 +149,7 @@ export function PulseFilterSheet({
 }) {
   const dismiss = createFilterDismissHandlers(onClose);
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={dismiss.onRequestClose}>
+    <Modal keepsText visible={visible} transparent animationType="slide" onRequestClose={dismiss.onRequestClose}>
       <Pressable accessible={false} testID="filter-sheet-backdrop" style={fs.backdrop} onPress={dismiss.onBackdropPress} />
       <View style={fs.sheet}>
         <View style={fs.grab} />

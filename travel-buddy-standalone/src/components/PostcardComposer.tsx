@@ -553,7 +553,7 @@ function PostcardComposerContent({ visible, onClose, onSuccess, layover = null, 
       : null;
 
   return (
-    <Modal
+    <Modal keepsText
       visible={visible}
       animationType="slide"
       presentationStyle="pageSheet"

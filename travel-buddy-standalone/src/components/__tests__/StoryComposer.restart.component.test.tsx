@@ -461,6 +461,18 @@ describe('the same account in a new login', () => {
 });
 
 describe('captions', () => {
+  it('asks before a caption without a photo is thrown away, and does not ask with nothing typed', async () => {
+    const field = () => ui.screen.getByPlaceholderText(/Add a caption/);
+    await ui.fireEvent.changeText(field(), 'Half a thought');
+    await tap(ui.screen.getByLabelText('Close story'));
+    expect(alertSpy).toHaveBeenCalledWith('Discard story?', expect.any(String), expect.any(Array));
+    expect(events.closed).not.toHaveBeenCalled();
+    await ui.fireEvent.changeText(field(), '  ');
+    await tap(ui.screen.getByLabelText('Close story'));
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    expect(events.closed).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['CJK', '旅'.repeat(1000)], ['emoji', '🧳'.repeat(500)], ['joined emoji', '👩‍👩‍👧‍👦'.repeat(90)],
     ['combining marks', 'e\u0301'.repeat(500)], ['Arabic', 'سفر '.repeat(249) + 'سفر'],

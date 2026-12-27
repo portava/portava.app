@@ -1,11 +1,11 @@
 import React from 'react';
-import { Text } from 'react-native';
+import { Alert, Text, TextInput } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Modal } from '../Modal.tsx';
 import { COVER_GONE_MS, closeCovers } from '../../../lib/covers.ts';
 
 beforeEach(() => { jest.useFakeTimers(); });
-afterEach(() => { jest.useRealTimers(); });
+afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
 const openPage = async () => {
   let answer: Promise<void> | null = null;
   await act(async () => { answer = closeCovers(); });
@@ -66,4 +66,42 @@ it('an inner sheet that asks something first keeps itself and the one below it',
   await openPage();
   expect(log).toEqual(['inner']);
   expect(screen.getByText('inner sheet')).toBeTruthy();
+});
+
+describe('while somebody types in it', () => {
+  const open = async (keepsText = false) => {
+    jest.spyOn(TextInput.State, 'currentlyFocusedInput').mockReturnValue({} as never);
+    const question = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const back = jest.fn();
+    await render(<Modal keepsText={keepsText} visible onRequestClose={back}><TextInput /></Modal>);
+    let done = false;
+    await act(async () => { void closeCovers()!.then(() => { done = true; }); });
+    const answer = async (text: string) => {
+      await act(async () => { question.mock.calls[0]![2]!.find((button) => button.text === text)!.onPress!(); });
+      await act(async () => { await jest.advanceTimersByTimeAsync(COVER_GONE_MS); });
+    };
+    return { question, back, answer, done: () => done };
+  };
+
+  it('asks first, and stays with "Keep writing"', async () => {
+    const { question, back, answer, done } = await open();
+    expect(question).toHaveBeenCalledTimes(1);
+    expect(done()).toBe(false);
+    await answer('Keep writing');
+    expect(back).not.toHaveBeenCalled();
+    expect(done()).toBe(true);
+  });
+
+  it('goes with "Stop"', async () => {
+    const { back, answer, done } = await open();
+    await answer('Stop');
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(done()).toBe(true);
+  });
+
+  it('does not ask for a sheet that keeps the text or asks itself', async () => {
+    const { question, back } = await open(true);
+    expect(question).not.toHaveBeenCalled();
+    expect(back).toHaveBeenCalledTimes(1);
+  });
 });

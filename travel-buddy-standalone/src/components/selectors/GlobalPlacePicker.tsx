@@ -610,7 +610,7 @@ export function GlobalPlacePicker({
   }, [select]);
 
   return (
-    <Modal visible={shown} transparent animationType="slide" onRequestClose={dismiss} statusBarTranslucent>
+    <Modal keepsText visible={shown} transparent animationType="slide" onRequestClose={dismiss} statusBarTranslucent>
       {/* Keyboard handling: the sheet is bottom-anchored, so the KAV must lift
           it above the keyboard or the results FlatList gets covered.
           iOS: 'padding' insets the overlay by the keyboard height.
