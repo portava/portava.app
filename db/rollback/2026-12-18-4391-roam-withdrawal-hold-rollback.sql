@@ -1,11 +1,15 @@
 BEGIN;
--- Rollback of 4391. Pause the Roam owner first. Run it before any rollback of 4389, 4369, 4368, 4363, 4353, 4348, 4343, 4334,
+-- Rollback of 4391. Pause the Roam owner first. Run it after the rollback of 4429 and before any rollback of 4389, 4369, 4368, 4363, 4353, 4348, 4343, 4334,
 -- 4332, 4331 or 4330. Approvals and delegations that ended stay ended, and notices already sent stay sent.
 SET LOCAL lock_timeout='3s';
 LOCK TABLE public.roam_occurrences, public.roam_parties, public.roam_trip_links, public.blocks IN SHARE ROW EXCLUSIVE MODE;
 DO $guard$ BEGIN
  IF NOT EXISTS(SELECT FROM public.feature_flags WHERE flag='shared_moments_enabled' AND enabled IS FALSE FOR SHARE)
   THEN RAISE EXCEPTION 'Pause the Roam owner before rollback'; END IF;
+ -- 4429 changed trail_retire_unsubmitted after 4391.
+ IF EXISTS(SELECT FROM pg_proc WHERE oid=to_regprocedure('public.trail_mixed_register(uuid,uuid,uuid,jsonb)')
+  AND position('UPDATE public.trail_mixed_recoveries SET id=x.id,roam=x.roam' IN prosrc)>0)
+  THEN RAISE EXCEPTION 'Roll back 4429 before 4391'; END IF;
  -- The earlier owner cannot finish a running hold: nobody could confirm it, and a freed guest would be committed again.
  IF EXISTS(SELECT FROM public.roam_parties p JOIN public.roam_occurrences o ON o.id=p.outing_id
   WHERE o.active AND p.state='reconfirm' AND p.deadline>clock_timestamp()

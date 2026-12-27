@@ -784,10 +784,18 @@ const laterOwners: Record<string, readonly (readonly [string, string])[]> = {
   ],
 };
 
+// A successor that replaced one owner of a file with several. The newest one recorded counts, read like the hashes above.
+const laterDefinitions: Record<string, readonly (readonly [file: string, digest: string])[]> = {
+  "public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)": [
+    ["4429_trail_paired_reapproval.sql", "da7408b3bcff92357e7dba6c1aad9973e39c8b359c70f5253a5e558ade786af7"],
+  ],
+};
+
 // Select only a reviewed block from an exact file. Every replacement raises
 // on drift and must pass the same read-only gate as a regular postcondition.
 export function needsOwnerHistory(file: string): boolean {
-  return Object.hasOwn(laterOwners, file) || Object.hasOwn(historicalChecks, file);
+  return Object.hasOwn(laterOwners, file) || Object.hasOwn(historicalChecks, file)
+    || (committedChecks[file]?.owners.some(([signature]) => Object.hasOwn(laterDefinitions, signature)) ?? false);
 }
 
 function committedOwnerCheck(file: string, sql: string, block: PostconditionBlock, applied: ReadonlySet<string>): string | undefined {
@@ -796,7 +804,7 @@ function committedOwnerCheck(file: string, sql: string, block: PostconditionBloc
   if (createHash("sha256").update(sql).digest("hex") !== spec.sha256) return;
   const successor = laterOwners[file]?.find(([name]) => applied.has(name));
   const assertions = spec.owners.map(([signature, hash, access]) => {
-    const expected = successor?.[1] ?? hash;
+    const expected = laterDefinitions[signature]?.find(([name]) => applied.has(name))?.[1] ?? successor?.[1] ?? hash;
     return `IF NOT EXISTS (SELECT FROM pg_proc p WHERE p.oid=to_regprocedure('${signature}')
       AND encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') = '${expected}'
       AND NOT has_function_privilege('anon',p.oid,'EXECUTE')

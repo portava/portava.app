@@ -15,6 +15,10 @@ function only(dir: URL, name: RegExp) {
 }
 export const migration = (n: number) => only(MIGRATIONS, new RegExp(`^${n}_.*\\.sql$`));
 export const rollback = (n: number) => only(ROLLBACKS, new RegExp(`-${n}-.*-rollback\\.sql$`));
+/** Newer numbered files that changed or need what an older one installs, oldest first. */
+export const ABOVE: Readonly<Record<number, readonly number[]>> = { 4369: [4429], 4391: [4429] };
+/** The rollbacks that have to run before the one of `n`, in their order. */
+export const rollbackAbove = (n: number) => [...ABOVE[n]!].reverse().map(rollback);
 
 /** pg_proc.prosrc as this file would store it: the text between the dollar quotes of the one definition of `fn`. */
 export function bodyOf(sql: string, fn: string) {

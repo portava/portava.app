@@ -1,6 +1,7 @@
 /**
- * PROPOSED (D8-2): a paired stop whose guest withdrew before the Roam request was sent can be dispatched again under the
- * same Trail version (fixtures/trailPairedReapprovalProposal.sql, on top of 4283 and 4363), in a throwaway clone.
+ * 4429 (D8-2): a paired stop whose guest withdrew before the Roam request was sent can be dispatched again under the
+ * same Trail version, on top of 4283 and 4363, in a throwaway clone. The clone is taken back to the time before 4429, so
+ * that the controls show the fault.
  */
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
@@ -10,16 +11,16 @@ import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld } from "./bookingOwnerRoamWorld.ts";
 import { pairWorld, pause, type Pair, type PairWorld } from "./trailPairWorld.ts";
-import { bodyOf, fixture, guardOf, headerOf, md5, migration } from "./proposalFixtures.ts";
+import { bodyOf, fixture, guardOf, headerOf, md5, migration, rollback } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
 const FN = "trail_mixed_register";
-const LAYER = fixture("trailPairedReapprovalProposal"), UNDO = fixture("trailPairedReapprovalRollbackProposal");
+const LAYER = migration(4429), UNDO = rollback(4429);
 const CATALOG = `SELECT jsonb_build_array(md5(prosrc),prosecdef,provolatile,proconfig,proacl::text,proowner) v FROM pg_proc
   WHERE oid='public.trail_mixed_register(uuid,uuid,uuid,jsonb)'::regprocedure`;
 const AGAIN = { error: "review_selection_again" }, CONFLICT = { error: "conflict" };
 
-it("the registration proposal only adds to 4283's body, and its rollback is 4283's exact text", () => {
+it("4429 only adds to 4283's body, and its rollback is 4283's exact text", () => {
   const prior = bodyOf(migration(4283), FN), next = bodyOf(LAYER, FN);
   // The two texts of trail_retire_unsubmitted: each file puts in exactly what the other takes out, and names the same two digests.
   const edits = (sql: string) => [...sql.matchAll(/\(\$a\$([\s\S]*?)\$a\$,\s*\$b\$([\s\S]*?)\$b\$\)/g)].map((m) => [m[1]!, m[2]!]);
@@ -44,9 +45,9 @@ it("the registration proposal only adds to 4283's body, and its rollback is 4283
   for (const file of [LAYER, UNDO]) assert.equal(headerOf(file, FN), headerOf(migration(4283), FN));
 });
 
-describe("PROPOSED: a paired stop is dispatched again after a withdrawal and a new approval", { skip: !HAVE_DB }, () => {
+describe("4429: a paired stop is dispatched again after a withdrawal and a new approval", { skip: !HAVE_DB }, () => {
   let w: World, r: RoamWorld, x: PairWorld;
-  before(async () => { w = await bookingOwnerWorld("paired_reapproval"); r = await roamWorld(w); x = await pairWorld(w, r); });
+  before(async () => { w = await bookingOwnerWorld("paired_reapproval"); r = await roamWorld(w); x = await pairWorld(w, r); await w.root.all(UNDO); });
   afterEach(async () => { await w?.sweep(); });
   after(async () => { await w?.close(); });
 

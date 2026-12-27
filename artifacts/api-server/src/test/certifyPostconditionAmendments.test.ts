@@ -38,6 +38,7 @@ import {
   blockSha256,
   isAssertionOnlyDoBlock,
   maskForKeywordScan,
+  needsOwnerHistory,
   planPostconditionAmendments,
   postconditionBlocks,
   type PostconditionAmendment,
@@ -573,6 +574,12 @@ describe("committed owner checks for the release through 4391", () => {
       assert.equal(checks.length, 2);
       for (const b of checks) assert.ok(b.text.includes(expected));
     }
+    // 4429 replaced one of the owners 4391 installed. Only its digest changes, and only once 4429 is recorded.
+    const of4391 = (applied: string[]) => plan(applied).blocks.find(b => b.file.startsWith("4391_"))!.text;
+    const without = of4391(ORDER.filter(f => !f.startsWith("4429_"))), current = of4391(ORDER);
+    assert.ok(without.includes("ec9b6a1b9a1d1cb2") && !without.includes("da7408b3bcff9235"));
+    assert.equal(current, without.replace(/ec9b6a1b9a1d1cb2[0-9a-f]{48}/, "da7408b3bcff92357e7dba6c1aad9973e39c8b359c70f5253a5e558ade786af7"));
+    assert.equal(needsOwnerHistory("4391_roam_withdrawal_hold.sql"), true, "the ledger is read, also when 4391 is alone in scope");
     for (const version of [3, 4]) {
       const result = plan(ORDER.filter(f => version === 4 || !f.startsWith("4378_")));
       assert.ok(result.blocks.some(b => b.text.includes("account_deletion_terminal_ready(" + version + ")")));

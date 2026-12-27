@@ -1,8 +1,8 @@
--- PROPOSAL for review. Restores the 4283 body of trail_mixed_register and the 4391 body of trail_retire_unsubmitted,
--- and nothing else. A replacement that was moved cannot be retired until this is installed again.
+-- Rollback of 4429. Restores the 4283 body of trail_mixed_register and the 4391 body of trail_retire_unsubmitted,
+-- and nothing else. A replacement that was moved cannot be retired until 4429 is installed again.
 -- Pairs that were already moved to a new operation stay valid: the 4283 body reads them as ordinary rows. A stop
--- whose guest withdraws afterwards cannot be dispatched again under the same Trail version until it is reinstalled.
--- Run before the 4391, 4369, 4363, 4348, 4333 and 4283 rollbacks. To return, apply trailPairedReapprovalProposal.sql again.
+-- whose guest withdraws afterwards cannot be dispatched again under the same Trail version until 4429 is back.
+-- Run before the rollbacks of 4391, 4369, 4363, 4348, 4333 and 4283.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $guard$
@@ -78,4 +78,5 @@ BEGIN
   END IF;
 END
 $retire$;
+DELETE FROM public.schema_migration_ledger WHERE filename='4429_trail_paired_reapproval.sql';
 COMMIT;

@@ -18,6 +18,7 @@ import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type Session, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld } from "./bookingOwnerRoamWorld.ts";
 import { releaseWorld } from "./bookingOwnerReleaseWorld.ts";
+import { rollbackAbove } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
 type Caller = Pick<Session, "one">;
@@ -42,6 +43,7 @@ async function worldWith(label: string, change: boolean) {
   try {
     if (await w.root.one("SELECT to_regprocedure('public.roam_my_withdrawals(uuid)') IS NOT NULL") !== change) {
       if (!change) await pause(w);
+      if (!change) for (const sql of rollbackAbove(4391)) await w.script(sql);
       await w.script(change ? INSTALL : ROLLBACK);
     }
     return w;
@@ -1800,6 +1802,7 @@ describe("installing and removing the Roam withdrawal hold", { skip: !HAVE_DB },
     assert.equal(await stored(), null);
 
     await pause(w);
+    for (const sql of rollbackAbove(4391)) await w.script(sql);
     await w.script(ROLLBACK);
     await pause(w, false);
     assert.equal(await w.root.one("SELECT to_regclass('public.roam_block_endings') IS NULL AND to_regclass('public.roam_review_endings') IS NULL"), true);

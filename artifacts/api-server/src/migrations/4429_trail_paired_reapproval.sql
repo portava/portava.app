@@ -1,5 +1,4 @@
--- PROPOSAL for review (D8-2). Not a migration: Codex assigns the number and adds the ledger entry.
--- Loaded only into disposable databases by trailPairedReapproval.db.test.ts.
+-- A paired Trail stop can be sent again after a guest withdrew and everyone approved again (D8-2).
 --
 -- A paired stop keeps one row per Trail version and stop. When a guest withdraws before the Roam request is
 -- sent, 4363 ends that Roam operation. After everyone approves again there is a new operation, and 4283 refuses
@@ -7,11 +6,19 @@
 -- moves that row to the new operation, only on the same link and Buddy operation and only while nothing was ever
 -- sent for the link. Every other difference is still a conflict. The Buddy booking and the money are not touched.
 --
--- The md5 below was computed from the text of 4283, the only file that defines this function.
--- Needs 4348, 4363, 4369 and 4391. Install after them.
+-- It replaces trail_mixed_register (4283) and trail_retire_unsubmitted (4369 with 4391) and changes no row, so it ends
+-- nothing at any time. The md5 below was computed from the text of 4283, the only earlier file that defines the first.
+-- A second install is refused and changes nothing.
+--
+-- Order: 4343, 4363, 4369, 4391, then 4428, 4429, 4430, 4431, 4432, all in one pause of Roam. Pause Roam
+-- (shared_moments_enabled off), stop the Roam workers, wait 30 seconds for their last lease, install all five, then
+-- resume. The steps are in docs/qualification/roam/apply-4428-4432.md. When a lock is not free within three seconds
+-- nothing has changed: run it again.
+-- 4430 and 4432 refuse without this file where they would end the approvals or the handover of a paired stop.
+-- Rollback: db/rollback/2026-12-27-4429-trail-paired-reapproval-rollback.sql, before those of 4391, 4369 and 4363.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-DO $guard$
+DO $pre$
 BEGIN
   IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.trail_mixed_register(uuid,uuid,uuid,jsonb)'))
      IS DISTINCT FROM '45b18e7f1c09b066736eeedb8c0d97ce' THEN
@@ -21,7 +28,7 @@ BEGIN
     RAISE EXCEPTION 'trail_mixed_register needs 4363 and 4369 first';
   END IF;
 END
-$guard$;
+$pre$;
 
 CREATE OR REPLACE FUNCTION public.trail_mixed_register(actor uuid,target uuid,request_id uuid,p jsonb) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $$
@@ -127,4 +134,25 @@ BEGIN
   END IF;
 END
 $retire$;
+
+DO $post$
+DECLARE register pg_proc%ROWTYPE; retire pg_proc%ROWTYPE;
+BEGIN
+  SELECT * INTO register FROM pg_proc WHERE oid=to_regprocedure('public.trail_mixed_register(uuid,uuid,uuid,jsonb)');
+  IF register.oid IS NULL OR md5(register.prosrc)<>'e77fe54b599b5d71e1fd0915f5ecba1e' THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4429): trail_mixed_register was not changed as reviewed';
+  END IF;
+  IF NOT register.prosecdef OR NOT has_function_privilege('service_role',register.oid,'EXECUTE')
+     OR has_function_privilege('anon',register.oid,'EXECUTE') OR has_function_privilege('authenticated',register.oid,'EXECUTE') THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4429): only the server may register a paired stop';
+  END IF;
+  SELECT * INTO retire FROM pg_proc WHERE oid=to_regprocedure('public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)');
+  IF retire.oid IS NULL OR encode(sha256(convert_to(retire.prosrc,'UTF8')),'hex')<>'95319b6e9f29a0c111ca795193b97bed72aebbcea8652e53aeb037c6e1a23b4e' THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4429): trail_retire_unsubmitted was not changed as reviewed';
+  END IF;
+  IF retire.prosecdef OR EXISTS (SELECT FROM unnest(ARRAY['anon','authenticated','service_role']) r WHERE has_function_privilege(r,retire.oid,'EXECUTE')) THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4429): trail_retire_unsubmitted must stay private to its owners';
+  END IF;
+END
+$post$;
 COMMIT;

@@ -14,7 +14,7 @@ import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
 import { pairWorld, pause, type Pair, type PairWorld } from "./trailPairWorld.ts";
-import { bare, bodyOf, fixture, guardOf, md5, migration } from "./proposalFixtures.ts";
+import { bare, bodyOf, fixture, guardOf, md5, migration, rollback } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
 const LAYER = fixture("roamApprovalRestartProposal"), UNDO = fixture("roamApprovalRestartRollbackProposal");
@@ -51,6 +51,7 @@ describe("PROPOSED: approvals start again at the rollout", { skip: !HAVE_DB }, (
   const said: string[] = [];
   before(async () => {
     w = await bookingOwnerWorld("roam_restart"); r = await roamWorld(w); x = await pairWorld(w, r);
+    await w.root.all(rollback(4429));
     w.root.client.on("notice", (n) => { said.push(String(n.message)); });
   });
   afterEach(async () => {
@@ -334,7 +335,7 @@ describe("PROPOSED: approvals start again at the rollout", { skip: !HAVE_DB }, (
     await pause(w);
     await refused(/Install the paired reapproval step first/);
     assert.deepEqual([await whole(p!.s), await paid()], before);
-    await w.root.all(fixture("trailPairedReapprovalProposal"));
+    await w.root.all(migration(4429));
     try {
       assert.deepEqual(await restart(), [1, 2, 1, 2, 1]);
       assert.deepEqual(await paid(), before[1]);
@@ -347,6 +348,6 @@ describe("PROPOSED: approvals start again at the rollout", { skip: !HAVE_DB }, (
       await x.submit(p!);
       assert.equal((await x.approve(p!)).outcome, "approved");
       assert.ok(await p!.s.request());
-    } finally { await w.root.all(fixture("trailPairedReapprovalRollbackProposal")); }
+    } finally { await w.root.all(rollback(4429)); }
   });
 });

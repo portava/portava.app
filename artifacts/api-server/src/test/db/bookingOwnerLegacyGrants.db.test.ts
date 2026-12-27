@@ -17,6 +17,7 @@ import { readFileSync } from "node:fs";
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, gate, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
+import { rollbackAbove } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
 const file = (path: string) => readFileSync(new URL(`../../../../../${path}`, import.meta.url), "utf8");
@@ -58,6 +59,7 @@ describe("Roam grants across the 4363 cutover", { skip: !HAVE_DB }, () => {
     assert.equal(await (await r.worker(s.submitted)).run(), "submitted");
     receipt = (await s.submitted.durable()).jobs[0]!.receipt;
     before4363 = { submitted: await stored(s.submitted), pending: await stored(s.pending) };
+    for (const sql of rollbackAbove(4391)) await paused(sql);
     await paused(HOLD_ROLLBACK);
     await paused(RETIRE_ROLLBACK);
     await paused(ROLLBACK);
@@ -251,6 +253,7 @@ describe("Roam trip access across the 4343 cutover", { skip: !HAVE_DB }, () => {
     await assert.rejects(w.script(down), /Pause the Roam owner/);
     await w.script("ROLLBACK");
     await pause(true);
+    for (const sql of rollbackAbove(4391)) await w.script(sql);
     await w.script(HOLD_ROLLBACK);
     await w.script(RETIRE_ROLLBACK);
     await w.script(ROLLBACK);

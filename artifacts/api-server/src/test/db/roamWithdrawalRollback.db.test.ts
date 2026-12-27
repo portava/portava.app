@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { exec, psql, HAVE_DB, jsonLiteral } from "./localDb.ts";
+import { bare, rollbackAbove } from "./proposalFixtures.ts";
 
 // Run only on a disposable release database. Keep both DDL scripts and all rows
 // inside the same outer transaction, including when a rollback guard fires.
@@ -18,7 +19,8 @@ for (const state of ["pending", "approved", "held", "waitlisted", "checked_in"])
     // A release database already has the migration.
     const install = exec("SELECT to_regprocedure('public.roam_my_withdrawals(uuid)') IS NULL")[0] === "t"
       ? body("../../migrations/4391_roam_withdrawal_hold.sql") : "";
-    const rollback = body("../../../../../db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql");
+    // What was installed on top of 4391 goes first, as its rollback asks for.
+    const rollback = rollbackAbove(4391).map(bare).join("\n") + body("../../../../../db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql");
     const host = randomUUID(), owner = randomUUID(), guest = randomUUID();
     const place = randomUUID(), post = randomUUID(), trip = randomUUID(), stop = randomUUID(), outing = randomUUID();
     const first = randomUUID();

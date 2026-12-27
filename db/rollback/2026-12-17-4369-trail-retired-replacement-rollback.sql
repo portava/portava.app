@@ -3,8 +3,11 @@
 -- Restore 4369 before resuming workers. No payment or seat action is undone.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
--- 4391 changed trail_retire_unsubmitted. Installing 4369 again would put its own text back over that without a word.
+-- 4429 changed the function this file removes, and returns only with its own file. 4391 changed
+-- trail_retire_unsubmitted. Installing 4369 again would put its own text back over that without a word.
 DO $order$ BEGIN
+ IF EXISTS(SELECT FROM pg_proc WHERE oid=to_regprocedure('public.trail_mixed_register(uuid,uuid,uuid,jsonb)')
+  AND position('UPDATE public.trail_mixed_recoveries SET id=x.id,roam=x.roam' IN prosrc)>0) THEN RAISE EXCEPTION 'Roll back 4429 before 4369'; END IF;
  IF to_regprocedure('public.roam_apply_block_endings(public.roam_trip_links)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4391 before 4369'; END IF;
 END $order$;
 
