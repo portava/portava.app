@@ -2,18 +2,18 @@
 import React from 'react';
 import { Platform, View } from 'react-native';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { SavedPlacesMapView } from '../../SavedPlacesMapView.tsx';
-import { RouteMinimapView } from '../../RouteMinimapView.tsx';
-import { RouteFullMapModal } from '../../RouteFullMapModal.tsx';
-import { MapTab } from '../../MapTab.tsx';
-import { GemMapPreview } from '../../discovery/GemMapPreview.tsx';
-import { DiscoveryMapView } from '../../discovery/DiscoveryMapView.tsx';
-import { MemoriesMapView } from '../../passport/MemoriesMapView.tsx';
-import { DestinationsTab } from '../../passport/DestinationsTab.tsx';
-import { LocationCheckMapPicker } from '../../trip/LocationCheckMapPicker.tsx';
-import { CircleMapSection } from '../../circle/CircleMapSection.tsx';
-import { CompassMiniMap } from '../../compass/CompassMiniMap.tsx';
-import { ItineraryMapView } from '../../itinerary/MapView.tsx';
+import { SavedPlacesMapView } from '../../SavedPlacesMapView';
+import { RouteMinimapView } from '../../RouteMinimapView';
+import { RouteFullMapModal } from '../../RouteFullMapModal';
+import { MapTab } from '../../MapTab';
+import { GemMapPreview } from '../../discovery/GemMapPreview';
+import { DiscoveryMapView } from '../../discovery/DiscoveryMapView';
+import { MemoriesMapView } from '../../passport/MemoriesMapView';
+import { DestinationsTab } from '../../passport/DestinationsTab';
+import { LocationCheckMapPicker } from '../../trip/LocationCheckMapPicker';
+import { CircleMapSection } from '../../circle/CircleMapSection';
+import { CompassMiniMap } from '../../compass/CompassMiniMap';
+import { ItineraryMapView } from '../../itinerary/MapView';
 import { MediaMapCanvas } from '../../../features/media/components/MediaMapCanvas.tsx';
 
 // The shared double, with a map that draws what is on it.
