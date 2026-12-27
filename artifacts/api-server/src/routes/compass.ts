@@ -121,7 +121,7 @@ import {
   TRIP_SURFACE_TYPES,
   PASSPORT_SURFACE_TYPES,
   passesTripFilter,
-  passesPassportFilter,
+  passesPassportFilter, unreadOnSurface,
 } from "../compass/CompassSurfaceFilters.js";
 import { readTripAttention, applyAttentionSuppression, attentionOnTheWire, type AttentionReading } from "../domain/trips/policies/TripAttentionFilter.js";
 import { buildUiBlocks, type CompassUiBlock } from "../compass/CompassUiBlocks.js";
@@ -4607,7 +4607,7 @@ router.get("/compass/recommendations", async (req, res) => {
       effectiveProfile as typeof profile,
       context,
       sc, null, {}, unread,
-    ); if (saidNothingUnread(res, { sections: [feedSection] }, unread)) return;
+    );
 
     let candidateItems: any[] = feedSection?.items ?? [];
     // §17.2 (census-trips TR319): the trip surface consults the trip's priority switch.
@@ -4674,7 +4674,7 @@ router.get("/compass/recommendations", async (req, res) => {
       const blockedIds = new Set(privacy.audience.blocks.outgoing);
       candidateItems = candidateItems.filter((fi: any) => passesPassportFilter(fi, blockedIds));
     }
-
+    const missing = unreadOnSurface(surface, unread); if (saidNothingUnread(res, { sections: [{ items: candidateItems }] }, missing)) return; // only now: what was read may be of a kind that this surface does not show
     const topItems = candidateItems.slice(0, limit);
 
     // §14 "Matches current intent" — surfaced only when a live intent shaped
@@ -4794,7 +4794,7 @@ router.get("/compass/recommendations", async (req, res) => {
 
     void logCompassImpression(recommendations, user.id, effectiveSessionId);
     res.json({
-      recommendations, surface, sessionId: effectiveSessionId,
+      recommendations, surface, sessionId: effectiveSessionId, ...unreadSources(missing),
       ...(tripAttention ? { attention: attentionOnTheWire(tripAttention, attentionWithheld) } : {}),
     });
   } catch (err) {

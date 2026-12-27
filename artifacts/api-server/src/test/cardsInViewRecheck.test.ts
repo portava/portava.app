@@ -443,6 +443,73 @@ describe("the Compass list and its cards in view, by whose they are and what a m
   });
 });
 
+/** GET /compass/recommendations: such a page shows only some kinds, and the trip page adds tips of its own. */
+describe("the shorter Compass lists of the trip page and the Passport", () => {
+  const suggestions = async (surface: string) => {
+    const { status, body } = await get(compassRouter, "/compass/recommendations", {}, { surface });
+    return { status, body, kinds: (body.recommendations ?? []).map((one: Row) => one.type) as string[] };
+  };
+  const none = (...gone: string[]) => { for (const table of gone) tables[table] = []; };
+
+  it("are whole when everything was read, and name nothing", async () => {
+    for (const [surface, kinds] of [
+      ["passport", ["event", "place"]], ["trip", ["event", "hidden_gem", "place"]], ["for_you", ["buddy", "event", "hidden_gem", "place", "post"]],
+    ] as const) {
+      const { status, body, kinds: served } = await suggestions(surface);
+      assert.equal(status, 200);
+      assert.deepEqual(served.filter((kind) => !kind.endsWith("_tip")).sort(), kinds, surface);
+      assert.equal(body.unreadSources, undefined, surface);
+    }
+  });
+
+  it("the Passport does not say that there is nothing because a post was read, which it does not show", async () => {
+    faults.add("events"); faults.add("discovery_places");
+    const { status, body } = await suggestions("passport");
+    assert.equal(status, 503);
+    assert.equal(body.recommendations, undefined);
+  });
+
+  it("nor when only the events could not be read and there is no place", async () => {
+    faults.add("events"); none("discovery_places");
+    assert.equal((await suggestions("passport")).status, 503);
+  });
+
+  it("the trip page does not offer its own tips in place of what could not be read", async () => {
+    for (const table of ["events", "discovery_places", "hidden_gems"]) faults.add(table);
+    const { status, body } = await suggestions("trip");
+    assert.equal(status, 503);
+    assert.equal(body.recommendations, undefined);
+  });
+
+  it("say what is missing when only a part could not be read", async () => {
+    faults.add("events");
+    for (const surface of ["passport", "trip", "for_you"]) {
+      const { status, body, kinds } = await suggestions(surface);
+      assert.equal(status, 200);
+      assert.ok(kinds.includes("place"), surface);
+      assert.deepEqual(body.unreadSources, ["events"], surface);
+    }
+  });
+
+  it("an unread kind that the page never shows is neither an error nor missing", async () => {
+    faults.add("posts"); faults.add("rent_buddy_profiles");
+    for (const surface of ["passport", "trip"]) {
+      const { status, body } = await suggestions(surface);
+      assert.equal(status, 200);
+      assert.equal(body.unreadSources, undefined, surface);
+    }
+    assert.deepEqual((await suggestions("for_you")).body.unreadSources, ["buddies", "posts"]);
+    none("events", "discovery_places", "hidden_gems");
+    const passport = await suggestions("passport"), trip = await suggestions("trip");
+    assert.deepEqual([passport.status, passport.body.recommendations], [200, []]);
+    assert.equal(trip.status, 200);
+    assert.ok(trip.kinds.length > 0 && trip.kinds.every((kind) => kind.endsWith("_tip")), "only the tips of the page itself");
+    faults.add("hidden_gems");
+    assert.equal((await suggestions("passport")).status, 200, "gems are not on the Passport either");
+    assert.equal((await suggestions("trip")).status, 503);
+  });
+});
+
 describe("community cards in view on Discovery", () => {
   const other = randomUUID();
 
