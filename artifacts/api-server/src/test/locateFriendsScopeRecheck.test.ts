@@ -315,3 +315,56 @@ for (const status of ['invited', 'declined', 'removed', 'left']) {
     assert.ok(!r.members.some(m => m.memberId === BOB));
   });
 }
+
+// A route keeps the row of somebody who joined it after they are off its trip, so that row alone vouches for nobody.
+describe("a session for a route asks who is on the route's trip as well", () => {
+  const ROUTE = "44444444-4444-4444-8444-444444444444";
+  const onRoute = (over: Record<string, unknown> = {}) => world({
+    sessions: [session({ group_scope_kind: "plan", group_scope_id: ROUTE })],
+    routePlans: [{ id: ROUTE, owner_user_id: ALICE, trip_id: TRIP }],
+    routePlanMembers: [{ route_plan_id: ROUTE, user_id: BOB }, { route_plan_id: ROUTE, user_id: CAROL }],
+    ...over,
+  });
+  const read = (db: any, who: string) => readSessionForViewer(db, SESSION, who, NOW, LOCATE_READ_DEPS);
+
+  it("the people of the trip who joined the route read each other and publish", async () => {
+    const db = onRoute();
+    assert.deepEqual((await read(db, BOB)).members.map((m: any) => m.memberId).sort(), [ALICE, CAROL].sort());
+    assert.equal((await pub(db, BOB)).ok, true);
+  });
+
+  const carol = { trip_id: TRIP, user_id: CAROL, role: "member" };
+  for (const [name, seats] of [
+    ["has no place on the trip any more", []], ["left it", [{ trip_id: TRIP, user_id: BOB, role: "member", status: "left" }]],
+    ["holds only the record of it", [{ trip_id: TRIP, user_id: BOB, role: "member", status: "accepted", permissions: { access: "retained_record_only" } }]],
+  ] as const) {
+    it(`somebody who joined the route and ${name} reads nothing, publishes nothing and is not shown`, async () => {
+      const db = onRoute({ tripMembers: [carol, ...seats] });
+      const r = await read(db, BOB);
+      assert.equal(r.status, "not_member");
+      assert.deepEqual(r.members, []);
+      assert.equal((await pub(db, BOB)).ok, false);
+      assert.deepEqual((await read(db, CAROL)).members.map((m: any) => m.memberId), [ALICE]);
+    });
+  }
+
+  it("whoever made the route and is off the trip reads nothing either", async () => {
+    const db = onRoute({ routePlans: [{ id: ROUTE, owner_user_id: BOB, trip_id: TRIP }], tripMembers: [carol] });
+    assert.equal((await read(db, BOB)).status, "not_member");
+  });
+
+  it("somebody on the trip who did not join the route is not in its session", async () => {
+    assert.equal((await read(onRoute({ routePlanMembers: [] }), BOB)).status, "not_member");
+  });
+
+  it("a trip that cannot be read vouches for nobody", async () => {
+    assert.equal((await read(onRoute({ failReads: ["trip_members"] }), BOB)).status, "not_member");
+  });
+
+  it("a route of a circle asks for the place in the circle", async () => {
+    const CIRCLE = "55555555-5555-4555-8555-555555555555";
+    const inCircle = (circleMemberships: unknown[]) => onRoute({ routePlans: [{ id: ROUTE, owner_user_id: ALICE, trip_id: null, circle_id: CIRCLE }], circles: [{ id: CIRCLE, owner_id: ALICE }], circleMemberships });
+    assert.equal((await read(inCircle([{ user_id: ALICE, other_id: BOB }]), BOB)).status, "ok");
+    assert.equal((await read(inCircle([]), BOB)).status, "not_member");
+  });
+});

@@ -208,17 +208,17 @@ export const SCOPE_MEMBERSHIP_VERIFIERS: Partial<Record<GroupScopeKind, ScopeVer
    *
    * Participation is a `route_plan_members` row `(route_plan_id, user_id)`. That
    * table has no status column — a member either joined (a row exists) or did
-   * not — so, as with circle, existence is the whole signal.
+   * not. It outlives a place on the route's trip or circle, so that is asked too, of its owner as well.
    */
   plan: async (sc, planId, userId) => {
     const { data: plan, error: planError } = await sc
       .from("route_plans")
-      .select("owner_user_id")
+      .select("owner_user_id, trip_id, circle_id")
       .eq("id", planId)
       .maybeSingle();
     if (planError) return false;
     const ownerId = (plan as any)?.owner_user_id;
-    if (typeof ownerId !== "string" || ownerId === "") return false;
+    if (typeof ownerId !== "string" || ownerId === "") return false; for (const [group, id] of [["trip", plan.trip_id], ["circle", plan.circle_id]] as const) if (id && !(await verifyScopeMembership(sc, group, id, userId))) return false;
     if (ownerId === userId) return true;
     const { data, error } = await sc
       .from("route_plan_members")
