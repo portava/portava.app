@@ -6,7 +6,7 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-import { clearTelegraphOutboxForOwner } from '../features/telegraph/outbox/runtime.ts';
+import { clearTelegraphOutboxForOwner } from '../features/telegraph/outbox/runtime.ts'; import { forgetUnsentCity } from '../hooks/activeLocation.unsent.ts';
 import { forgetShareStarts } from '../services/safeReturnShareReceipt.ts';
 import { dropAlertsOfEndedLogin } from './endedLoginAlerts.ts';
 
@@ -51,7 +51,7 @@ async function clear(id: string, signedIn: () => string | null, unnamed: boolean
   if (running.has(id)) return;
   running.add(id);
   try {
-    const done = await Promise.all([forgetShareStarts(id), dropAlertsOfEndedLogin(id, unnamed), clearTelegraphOutboxForOwner(id)]); // the last: its unsent messages and offline conversations
+    const done = await Promise.all([forgetShareStarts(id), dropAlertsOfEndedLogin(id, unnamed), clearTelegraphOutboxForOwner(id), forgetUnsentCity(id)]); // the last two: its unsent messages and offline conversations, and a city that the server did not hear
     // Only what is cleared leaves the list, and never an account that is back meanwhile.
     if (!done.includes(false)) await inOrder(async () => { if (signedIn() !== id) await write((await listed()).filter(other => other !== id)); });
   } catch { /* it stays listed: the next start or return to the front tries again */ } finally { running.delete(id); }

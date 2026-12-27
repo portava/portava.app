@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LOGINS_KEY, beginLogin, clearEndedLogins, clearForNobody } from '../endedLogins.ts';
 import { dropAlertsOfEndedLogin } from '../endedLoginAlerts.ts';
 import { clearTelegraphOutboxForOwner } from '../../features/telegraph/outbox/runtime.ts';
+import { keepUnsent, readUnsent, unsentCity } from '../../hooks/activeLocation.unsent.ts';
 import { forgetShareStarts } from '../../services/safeReturnShareReceipt.ts';
 
 // NOTE: intentionally exhaustive — what is cleared has its own tests; here it matters for whom and whether it worked.
@@ -66,6 +67,21 @@ describe('with the real clearing of the conversations', () => {
     jest.mocked(AsyncStorage.multiRemove).mockRejectedValueOnce(new Error('storage unavailable'));
     await expect(clearTelegraphOutboxForOwner('a')).resolves.toBe(false);
   });
+});
+
+it('a city that the server did not hear goes with its login, a withdrawn position waits for its account', async () => {
+  const city = unsentCity({ source: 'manual_city', manualCity: 'Porto', manualCountry: 'Portugal' });
+  await keepUnsent('a', { withdrawnAt: 5, ...city });
+  await keepUnsent('b', city);
+  await beginLogin('a', null, true, unnamed);
+  jest.mocked(AsyncStorage.setItem).mockRejectedValueOnce(new Error('storage unavailable'));
+  await clearForNobody(signedIn, null, unnamed);
+  expect(await readUnsent('a')).toEqual({ withdrawnAt: 5, ...city });
+  expect(await listed()).toEqual(['a']);
+  await clearForNobody(signedIn, null, unnamed);
+  expect(await readUnsent('a')).toEqual({ withdrawnAt: 5 });
+  expect(await readUnsent('b')).toEqual(city);
+  expect(await listed()).toEqual([]);
 });
 
 it('what names no account is cleared for whoever comes after somebody else, and kept for the same person', async () => {

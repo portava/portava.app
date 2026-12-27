@@ -1,11 +1,13 @@
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { AppState, type AppStateStatus } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useActiveLocation } from '../useActiveLocation.ts';
 import { EMPTY_PLACE } from '../activeLocation.state.ts';
 import { permissionNow, positionGoneFor } from '../positionHeld.ts';
 import { getCurrentGps, checkLocationPermission, reverseGeocodeToPlace } from '../../services/location.ts';
 import { setDiscoveryViewerFromSession } from '../../services/discoveryViewerScope.ts';
 import { freshToken } from '../../services/apiToken.ts';
+import { telegraphRealtime, type RealtimeStatus } from '../../services/telegraphRealtimeService.ts';
 import {
   seedObservedOwnerSession, disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerSession,
 } from '../../services/__tests__/observedOwnerSessionFixture.ts';
@@ -40,8 +42,20 @@ const writes: Record<string, unknown>[] = [];
 let stored: object | null;
 let stateChange: ((state: AppStateStatus) => void) | undefined;
 const base = process.env.EXPO_PUBLIC_API_BASE_URL;
+let offline = false;
+let serverDate: string | undefined;
+let connection: ((status: RealtimeStatus) => void) | undefined;
 
-beforeEach(() => {
+beforeEach(async () => {
+  await AsyncStorage.clear();
+  offline = false;
+  serverDate = undefined;
+  connection = undefined;
+  jest.spyOn(telegraphRealtime, 'onStatus').mockImplementation(listener => {
+    connection = listener;
+    listener('idle');
+    return () => { connection = undefined; };
+  });
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://location.invalid';
   stateChange = undefined;
   jest.spyOn(AppState, 'addEventListener').mockImplementation((event, callback) => {
@@ -57,8 +71,10 @@ beforeEach(() => {
   writes.length = 0;
   stored = null;
   jest.spyOn(global, 'fetch').mockImplementation(async (url, options) => {
+    if (offline) throw new TypeError('Network request failed');
     if (options?.method === 'POST') writes.push(JSON.parse(String(options.body)));
-    return response(String(url).endsWith('/location-state') ? { ok: true, locationState: stored } : {});
+    const answer = response(String(url).endsWith('/location-state') ? { ok: true, locationState: stored } : {});
+    return serverDate ? { ...answer, headers: { get: () => serverDate } as unknown as Headers } : answer;
   });
 });
 
@@ -223,4 +239,232 @@ it('preserves the actual observation time on a cached reading and on restore aft
   const at = new Date(measured).toISOString();
   expect(hook.result.current.locationState).toMatchObject({ lastUpdatedAt: at, source: 'gps_cached' });
   expect(writes[0]).toMatchObject({ coords: { observedAt: at } });
+});
+
+describe('what the server did not hear', () => {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const kept = async () => (await Promise.all((await AsyncStorage.getAllKeys()).map(key => AsyncStorage.getItem(key)))).join();
+  const goAway = () => act(async () => { stateChange?.('background'); });
+  const comeBack = () => act(async () => { stateChange?.('active'); });
+  const connected = () => act(async () => { connection?.('open'); });
+  const signIn = (viewer: string, session: string) => act(async () => {
+    setDiscoveryViewerFromSession(viewer);
+    const next = observedOwnerSession(viewer, session);
+    token.mockResolvedValue(next.access_token);
+    emitObservedAuthEvent('SIGNED_IN', next);
+  });
+  const withdrawn = expect.objectContaining({ coords: null, permissionStatus: 'denied' });
+  const porto = {
+    ...EMPTY_PLACE, id: 'p', name: 'Porto', city: 'Porto', country: 'Portugal', countryCode: 'PT', address: 'Rua Test 1', lat: 41.1, lng: -8.6,
+  };
+
+  /** The position is on the server, then the permission goes while the server cannot be reached. */
+  async function withdrawOffline() {
+    stored = { coords: fix, coordsPrecision: 'approximate', place: city, lastKnownAt: ago(10), updatedAt: ago(10) };
+    const hook = await mount();
+    offline = true;
+    perm.mockResolvedValue('denied');
+    await goAway();
+    await comeBack();
+    expect(hook.result.current.locationState).toMatchObject({ coords: null, permissionStatus: 'denied' });
+    expect(writes).toEqual([]);
+    return hook;
+  }
+  async function chooseOffline() {
+    const hook = await mount();
+    offline = true;
+    await act(async () => { await hook.result.current.setManualCity(porto); });
+    expect(writes).toEqual([]);
+    return hook;
+  }
+
+  it('sends a withdrawal again when the app comes back to the front, once', async () => {
+    await withdrawOffline();
+    offline = false;
+    await goAway();
+    await comeBack();
+    await waitFor(() => expect(writes).toEqual([withdrawn]));
+    await goAway();
+    await comeBack();
+    expect(writes).toHaveLength(1);
+    expect(await kept()).toBe('');
+  });
+
+  it('sends a withdrawal again when the connection is back', async () => {
+    await withdrawOffline();
+    offline = false;
+    await connected();
+    await waitFor(() => expect(writes).toEqual([withdrawn]));
+  });
+
+  it('sends a withdrawal again at the next start, and keeps no position for it', async () => {
+    const hook = await withdrawOffline();
+    expect(await kept()).toMatch(/^\{"withdrawnAt":\d+\}$/);
+    await hook.unmount();
+    offline = false;
+    const next = await mount();
+    await waitFor(() => expect(writes).toEqual([withdrawn]));
+    expect(next.result.current.locationState.coords).toBeNull();
+  });
+
+  it('keeps a withdrawal that the server refused', async () => {
+    await withdrawOffline();
+    offline = false;
+    const answer = jest.mocked(fetch).getMockImplementation()!;
+    jest.mocked(fetch).mockImplementation(async (url, options) => (options?.method === 'POST'
+      ? { ok: false, status: 503, json: async () => ({}) } as Response : answer(url, options)));
+    await goAway();
+    await comeBack();
+    expect(await kept()).toContain('withdrawnAt');
+    jest.mocked(fetch).mockImplementation(answer);
+    await connected();
+    await waitFor(() => expect(writes).toEqual([withdrawn]));
+  });
+
+  it('withdraws the position of this phone at a start that finds the permission gone', async () => {
+    stored = { coords: fix, coordsPrecision: 'precise', place: city, lastKnownAt: ago(10) };
+    perm.mockResolvedValue('denied');
+    await mount();
+    await waitFor(() => expect(writes).toEqual([withdrawn]));
+  });
+
+  it('leaves the position of another phone alone at a start without permission', async () => {
+    stored = { coords: fix, coordsPrecision: 'approximate', place: city, lastKnownAt: ago(10) };
+    perm.mockResolvedValue('denied');
+    await mount();
+    await connected();
+    expect(writes).toEqual([]);
+  });
+
+  it('lets a newer position of the same account win over an old withdrawal', async () => {
+    await withdrawOffline();
+    offline = false;
+    stored = { coords: fix, coordsPrecision: 'approximate', lastKnownAt: ago(-1), updatedAt: ago(-1) };
+    await connected();
+    await waitFor(async () => expect(await kept()).toBe(''));
+    expect(writes).toEqual([]);
+  });
+
+  it('compares by the clock of the server when that of the phone is wrong', async () => {
+    await withdrawOffline();
+    offline = false;
+    // The server is an hour ahead: its position from ten minutes before the withdrawal looks newer than it.
+    stored = { coords: fix, coordsPrecision: 'approximate', lastKnownAt: ago(-50), updatedAt: ago(-50) };
+    serverDate = new Date(Date.now() + 3_600_000).toUTCString();
+    await connected();
+    await waitFor(() => expect(writes).toEqual([withdrawn]));
+  });
+
+  it('forgets a withdrawal once a new position of this phone was saved', async () => {
+    const hook = await withdrawOffline();
+    offline = false;
+    perm.mockResolvedValue('granted');
+    await act(async () => { await hook.result.current.requestLocation(); });
+    expect(writes).toEqual([expect.objectContaining({ source: 'gps_fresh' })]);
+    await connected();
+    expect(writes).toHaveLength(1);
+  });
+
+  it('never sends the withdrawal of one account for another, and sends it when the first is back', async () => {
+    await withdrawOffline();
+    offline = false;
+    await signIn('next', 'two');
+    await goAway();
+    await comeBack();
+    await connected();
+    expect(writes).toEqual([]);
+    await signIn('first', 'three');
+    await waitFor(() => expect(writes).toEqual([withdrawn]));
+    const post = jest.mocked(fetch).mock.calls.filter(([, options]) => options?.method === 'POST').at(-1);
+    expect(post?.[1]?.headers).toMatchObject({ Authorization: `Bearer ${observedOwnerSession('first', 'three').access_token}` });
+  });
+
+  it('keeps a withdrawal while a failed token refresh makes the login anonymous', async () => {
+    stored = { coords: fix, coordsPrecision: 'approximate', place: city, lastKnownAt: ago(10) };
+    await mount();
+    setDiscoveryViewerFromSession(null);
+    perm.mockResolvedValue('denied');
+    await goAway();
+    await comeBack();
+    expect(writes).toEqual([]);
+    setDiscoveryViewerFromSession('first');
+    await connected();
+    await waitFor(() => expect(writes).toEqual([withdrawn]));
+  });
+
+  it('shows a city chosen offline at the next start, and sends it when the connection is back', async () => {
+    stored = { manualCity: 'Kyoto', manualCountry: 'Japan', manualSelectedAt: ago(60), updatedAt: ago(60) };
+    const hook = await chooseOffline();
+    expect(await kept()).not.toMatch(/41\.1|8\.6|Rua/);
+    await hook.unmount();
+    const next = await mount();
+    expect(next.result.current.locationState).toMatchObject({ ok: true, source: 'manual_city', place: { city: 'Porto', country: 'Portugal' } });
+    offline = false;
+    await connected();
+    await waitFor(() => expect(writes).toEqual([expect.objectContaining({ source: 'manual_city', manualCity: 'Porto', manualCountry: 'Portugal' })]));
+    expect(writes[0]).not.toHaveProperty('coords');
+    expect(await kept()).toBe('');
+  });
+
+  it('prefers the kept city to the older state of the server at a start with a connection', async () => {
+    stored = { manualCity: 'Kyoto', manualCountry: 'Japan', manualSelectedAt: ago(60), updatedAt: ago(60) };
+    const hook = await chooseOffline();
+    await hook.unmount();
+    offline = false;
+    const next = await mount();
+    expect(next.result.current.locationState.place.city).toBe('Porto');
+    await waitFor(() => expect(writes).toEqual([expect.objectContaining({ manualCity: 'Porto' })]));
+  });
+
+  it.each([
+    ['another city', () => ({ manualCity: 'Lima', manualSelectedAt: ago(-1), updatedAt: ago(-1) }), 'Lima'],
+    ['no city any more', () => ({ manualCity: null, manualSelectedAt: ago(60), updatedAt: ago(-1) }), null],
+  ])('does not overwrite a later choice on the server: %s', async (_what, later, shown) => {
+    const hook = await chooseOffline();
+    offline = false;
+    stored = later();
+    await connected();
+    await waitFor(() => expect(hook.result.current.locationState.place.city).toBe(shown));
+    expect(writes).toEqual([]);
+    expect(await kept()).toBe('');
+    await hook.unmount();
+    const next = await mount();
+    expect(next.result.current.locationState.place.city).toBe(shown);
+    expect(writes).toEqual([]);
+  });
+
+  it('does not bring a city back that was cleared offline', async () => {
+    stored = { manualCity: 'Kyoto', manualSelectedAt: ago(60), updatedAt: ago(60) };
+    const hook = await mount();
+    offline = true;
+    await act(async () => { await hook.result.current.clearManualCity(); });
+    await hook.unmount();
+    offline = false;
+    const next = await mount();
+    expect(next.result.current.locationState.source).toBe('none');
+    await waitFor(() => expect(writes).toEqual([{ manualCity: null, manualCountry: null }]));
+  });
+
+  it('sends a city chosen after an unsent withdrawal together with it, so that neither undoes the other', async () => {
+    const hook = await withdrawOffline();
+    offline = false;
+    await act(async () => { await hook.result.current.setManualCity(porto); });
+    expect(writes).toEqual([expect.objectContaining({ source: 'manual_city', manualCity: 'Porto', coords: null, permissionStatus: 'denied' })]);
+    expect(await kept()).toBe('');
+  });
+
+  it('withdraws a position without touching a city that was chosen elsewhere', async () => {
+    await withdrawOffline();
+    offline = false;
+    stored = { coords: fix, manualCity: 'Lima', manualSelectedAt: ago(-1), lastKnownAt: ago(10), updatedAt: ago(-1) };
+    await connected();
+    await waitFor(() => expect(writes).toEqual([{ coords: null, permissionStatus: 'denied' }]));
+  });
+
+  it('forgets a kept city once the phone was located, also when that could not be saved', async () => {
+    const hook = await chooseOffline();
+    expect(await kept()).toContain('Porto');
+    await act(async () => { await hook.result.current.requestLocation(); });
+    expect(await kept()).toBe('');
+  });
 });
