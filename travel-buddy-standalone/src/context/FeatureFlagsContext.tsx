@@ -17,7 +17,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AppState, type AppStateStatus } from 'react-native'; import { READ_ANSWER_MS, answerWithin } from '../lib/answerWithin.ts';
+import { AppState, type AppStateStatus } from 'react-native'; import { askUntilRead } from '../lib/askUntilRead.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -47,39 +47,27 @@ export function FeatureFlagsProvider({ children }: { children: React.ReactNode }
   const [loading, setLoading] = useState(true);
   // Foreground requests can overtake startup or an earlier JSON read.
   const latestRequest = useRef(0);
-  // An app that was started without a server would hide every switched feature until its next return to the front.
-  const failures = useRef(0); const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const fetchFlags = useCallback(async () => {
-    const request = ++latestRequest.current; clearTimeout(retry.current); let read = false;
-    const base = API_BASE();
-    try {
-      // Without an answer in time, or with an error from the server, the previous flags stay.
-      const body: { flags?: Record<string, boolean> } | null = await answerWithin(READ_ANSWER_MS, (signal) =>
-        fetch(`${base}/api/feature-flags`, { signal }).then(res => (res.ok ? res.json() : null)), null);
-      if (request !== latestRequest.current) return;
-      const fresh = body?.flags;
-      if (fresh && typeof fresh === 'object' && !Array.isArray(fresh)) { setFlags(fresh); read = true; }
-    } catch {
-      // Network error — keep previous flags (fail-soft).
-    } finally {
-      if (request === latestRequest.current) {
-        setLoading(false); failures.current = read ? 0 : failures.current + 1;
-        if (!read && AppState.currentState !== 'background') retry.current = setTimeout(() => { void fetchFlags(); }, Math.min(30_000, 1000 * 2 ** failures.current));
-      }
-    }
+  /** Whether the flags were read. Without an answer in time, or with an error from the server, the previous ones stay. */
+  const fetchFlags = useCallback(async (signal: AbortSignal): Promise<boolean> => {
+    const request = ++latestRequest.current;
+    signal.addEventListener('abort', () => { if (request === latestRequest.current) setLoading(false); }); // a request may never answer
+    const body: { flags?: Record<string, boolean> } | null = await fetch(`${API_BASE()}/api/feature-flags`, { signal })
+      .then(res => (res.ok ? res.json() : null)).catch(() => null);
+    if (request !== latestRequest.current) return true; // a newer request has taken over
+    const fresh = body?.flags, read = !signal.aborted && !!fresh && typeof fresh === 'object' && !Array.isArray(fresh);
+    if (read) setFlags(fresh);
+    setLoading(false);
+    return read;
   }, []);
 
   useEffect(() => {
-    void fetchFlags();
+    // An app that was started without a server would hide every switched feature until its next return to the front.
+    let stop = askUntilRead(fetchFlags);
     const sub = AppState.addEventListener('change', (state: AppStateStatus) => {
-      if (state === 'active') { failures.current = 0; void fetchFlags(); }
-      else if (state === 'background') clearTimeout(retry.current); // the return to the front asks again
+      if (state === 'active') { stop(); stop = askUntilRead(fetchFlags); }
     });
-    return () => {
-      ++latestRequest.current; clearTimeout(retry.current);
-      sub.remove();
-    };
+    return () => { ++latestRequest.current; stop(); sub.remove(); };
   }, [fetchFlags]);
 
   const isEnabled = useCallback((key: string): boolean => {
