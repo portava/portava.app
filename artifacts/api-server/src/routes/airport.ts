@@ -387,13 +387,13 @@ export async function mirrorSessionToTrip(
       await writeMirrorRow(sc, (existing as any).id, record, { sessionId: session.id, tripId: session.tripId });
     } else {
       // trip-kernel:legacy-path — flag-off twin of ADD_PLAN above, stating the same location_is_private (the table's own default).
-      const { error } = await sc.from("trip_plan_items").insert({ ...record, location_is_private: true, ...asItWas }); if (error) logger.warn({ err: error, sessionId: session.id, tripId: session.tripId }, "layover trip mirror: the timeline row was not added");
+      const { error } = await sc.from("trip_plan_items").insert({ ...record, location_is_private: true,
+        ...("privacy_scope" in asItWas ? { privacy_scope: asItWas.privacy_scope, visibility: asItWas.visibility } : {}),
+        ...("notes" in asItWas ? { notes: asItWas.notes, lock_type: asItWas.lock_type, sort_order: asItWas.sort_order } : {}),
+      });
+      if (error) logger.warn({ err: error, sessionId: session.id, tripId: session.tripId }, "layover trip mirror: the timeline row was not added");
     }
   } catch (err) {
-    // L294/C2: best-effort is not silent. The trip timeline mirror failing is
-    // survivable — the session itself is committed — but a swallowed write that
-    // nobody can see is how "the layover never appeared in my trip" becomes
-    // unexplainable.
     logger.warn({ err, sessionId: session.id, tripId: session.tripId }, "layover trip mirror write threw — the timeline row was not written");
   }
 }

@@ -2758,7 +2758,7 @@ router.post("/highlights/:id/reply", async (req, res) => {
     sender_id: user.id,
     body: JSON.stringify({ type: "highlight_reply", highlightId: id }), // census-telegraph T409 (wave 5): the reference rides in the body, as every joined card's does; every reader serves the fixed sentence (services/telegraph/sharedCardTruth.ts highlightReplyCard)
     msg_type: "highlight_reply",
-    subtype: null, ...earlier.contextKey, // T409 (wave 5): the Highlight's id no longer sits in the discriminator column (the §29 finding); rows written before are still read from it
+    subtype: null, ...(earlier.contextKey.idempotency_key !== undefined ? { idempotency_key: earlier.contextKey.idempotency_key } : {}), // T409 (wave 5): the Highlight's id no longer sits in the discriminator column (the §29 finding); rows written before are still read from it
   });
   if (ctxErr && !(earlier.contextKey.idempotency_key && isIdempotencyConflict(ctxErr))) { // a conflict: the first request wrote this line already
     req.log.warn({ err: ctxErr, threadId }, "highlight reply: context message insert failed");
@@ -2770,7 +2770,7 @@ router.post("/highlights/:id/reply", async (req, res) => {
     thread_id: threadId,
     sender_id: user.id,
     body: message,
-    msg_type: "text", ...earlier.textKey,
+    msg_type: "text", ...(earlier.textKey.idempotency_key !== undefined ? { idempotency_key: earlier.textKey.idempotency_key } : {}),
   });
   if (msgErr) { if (earlier.textKey.idempotency_key && isIdempotencyConflict(msgErr)) { const won = await lookUpReply(); if (won.kind === "found") { res.status(200).json(repeatedReply(threadId, won.removed)); return; } } // two at once: the index lets one win, and the other is answered with it
     req.log.error({ err: msgErr, threadId }, "highlight reply: message insert failed");

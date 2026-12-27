@@ -304,129 +304,19 @@ const UNRESOLVED_ALLOWLIST = new Map<string, number>([
   //     list would not be — the cost of a reader that takes its projection.
   ["src/services/telegraph/contextKernel.ts|select|select list not statically resolvable", 1],
   ["src/services/telegraph/conversationSnapshots.ts|select|select list not statically resolvable", 1],
-  // ── Creator ledger: the row MAPPERS (07 §2 / 09 §7.2) ────────────────────
-  // `services/creators/CreatorAttributionService.ts` hands supabase a NAME at
-  // two sites, because both payloads come from mappers in
-  // `lib/creatorLedgerRows.ts`:
-  //
-  //     const row  = { ...toCreatorAttributionRow(model.attribution), idempotency_key, recommendation_id };
-  //     const rows = built.entries.map((e) => toCreatorEarningEntryRow(e, id));
-  //     (census-discovery §52 moved the third, the hold's `{ ...toCreatorAttributionRow(held), supersedes_id }`,
-  //     into 3387's audited creator_ledger_append; its "not statically resolvable" insert entry was trimmed.)
-  //
-  // Inlining the literal at each site duplicates an eighteen-column schema
-  // three times instead of naming it once, and the third site would have to
-  // restate all eighteen to add one key. The mapper stays.
-  //
-  // WHAT THIS COSTS, and what covers it — unlike the entries above, this blind
-  // spot is not merely stated, it is COVERED, and the cover shipped in the same
-  // change: `src/test/creatorLedgerRowSchemaDrift.test.ts` reads both mappers'
-  // returned keys statically and requires each to be a column 2920 / 2921
-  // declares, plus `supersedes_id`, which the mapper does not produce and no
-  // mapper-reading check would ever see. Three mutations (a phantom key in
-  // either mapper, and 2920 renaming supersedes_id) all go red.
-  //
-  // That test is a MIGRATION check, not a live-schema one — strictly weaker
-  // than what this script does. `check:missing-live-columns` reads the live
-  // schema from the other direction and is what closes the remaining half.
-  ["src/services/creators/CreatorAttributionService.ts|insert|payload partially resolvable", 1],
+  // The attribution insert's imported spread is now checked. The earnings
+  // batch still maps rows through an imported callback. Its keys are checked
+  // against migration 2921 in creatorLedgerRowSchemaDrift.test.ts.
   ["src/services/creators/CreatorAttributionService.ts|upsert|payload not statically resolvable", 1],
   // ── Dynamic table names (adminGeocode — runtime table dispatch) ───────────
   ["src/routes/adminGeocode.ts|select|dynamic table name", 2],
   ["src/routes/adminGeocode.ts|update|dynamic table name", 2],
   ["src/routes/adminGeocode.ts|upsert|dynamic table name", 2],
 
-  // ── select(BUDDY_PUBLIC_COLUMNS) — one constant, verified at its definition ─
-  //
-  // These sites pass the imported BUDDY_PUBLIC_COLUMNS constant rather than a
-  // literal, and resolveSelectString follows an identifier only to a SAME-FILE
-  // initializer, so it cannot see through the import.
-  //
-  // They are a weaker blind spot than most entries here. The risk this check
-  // exists to catch is a select list naming a column that does not exist —
-  // PostgREST then fails the WHOLE read with PGRST100 (exactly the
-  // places.country bug). That risk is already covered for this string:
-  // lib/buddyMapRead.ts defines BUDDY_PUBLIC_COLUMNS and calls
-  // .select(BUDDY_PUBLIC_COLUMNS) in the same file, so it IS statically
-  // resolved and column-checked there, on every run. These seven sites pass
-  // the identical constant.
-  //
-  // The alternative was inlining the literal at each site, which would put
-  // seven copies of the public-column allow-list back in the tree — the exact
-  // drift that consolidating onto one constant removed, and a privacy drift
-  // rather than a schema one. A verified-elsewhere blind spot beats that.
-  //
-  // THE EXCEPTION IS ONLY VALID WHILE THAT VERIFICATION EXISTS, and that is a
-  // load-bearing, invisible condition: move the constant to a shared module, or
-  // refactor buddyMapRead so it no longer selects through it in the same file,
-  // and the live column check silently stops covering this string — leaving
-  // these entries sitting here looking considered while the sites go genuinely
-  // blind. So the condition is pinned executably in
-  // src/test/buddyColumnsAllowlistJustification.test.ts, which fails if the
-  // definition moves, if the initializer stops being a literal, if the
-  // same-file select disappears, if these entries are removed, or if
-  // resolveSelectString learns to follow imports (in which case these sites
-  // resolve on their own and the entries should be DROPPED, not kept).
-  //
-  // If these ever stop passing that constant, the counts change and this
-  // fails, which is the intended tripwire.
-  ["src/routes/rentABuddy.ts|select|select list not statically resolvable", 4],
-  ["src/routes/rentABuddyMarketplace.ts|select|select list not statically resolvable", 3],
-
-  // ── select(LEGACY_REPORT_CLOSE_READ) — one constant, verified at a twin ─────
-  //
-  // #764 (2026-10-20), owner-approved. The four legacy report closes in
-  // admin.ts (resolve, dismiss, the trip and event moderation closes) and the
-  // one in adminMedia.ts read the row through the imported
-  // lib/legacyReportClose.ts LEGACY_REPORT_CLOSE_READ, because the claim guard
-  // and the undo in moveLegacyReport need exactly that row; one name, not five
-  // copies of it. The import is why the extractor cannot see them, as with
-  // BUDDY_PUBLIC_COLUMNS above.
-  //
-  // The risk is the same one — a phantom column failing the whole read — and
-  // it is covered the same way, by a different arrangement: every one of the
-  // constant's seven columns is also selected as a LITERAL on reports in
-  // adminMedia.ts's two report-list reads, so each is checked live on every
-  // run. Unlike buddyMapRead, legacyReportClose.ts does not select through its
-  // own constant, so that cover is a coincidence of two lists, and it is
-  // pinned in src/test/legacyReportClaimThenAudit.test.ts: a column added to
-  // the constant and to no literal list turns it red.
-  ["src/routes/admin.ts|select|select list not statically resolvable", 4],
-  ["src/routes/adminMedia.ts|select|select list not statically resolvable", 1],
-
-  // ── Insert/upsert payloads built at runtime ───────────────────────────────
-  // FIVE sites, and the count moved from 2 to 5 without one new blind spot
-  // being opened. Before this branch these five were split across TWO keys:
-  //
-  //   compass.ts|upsert|payload not statically resolvable   3   (728/1833/1904)
-  //   compass.ts|upsert|payload partially resolvable        2   (2313/3132)
-  //
-  // The same-file row-builder case added to `resolvePayload` (see the
-  // 2026-09-15 note above and the builder comment in
-  // src/scripts/lib/schemaReferenceExtract.ts) taught the extractor to follow
-  // `dedupeByRecommendationId(...)` and
-  // `enrichUiBlocksWithRecommendationTokens(...)`, so the first three sites
-  // stopped being fully unreadable and became PARTIALLY readable — they moved
-  // into the second key. The 3-entry was deleted; this one was not bumped to
-  // match, which is the whole of the failure this restores. Five sites before,
-  // five sites now, and each is now at least partly visible where three of them
-  // used to be invisible, so the table itself is checked where it was not.
-  //
-  // What is still blind, precisely: all five bottom out in rows accumulated by
-  // `rows.push({...})` and returned through `rows.filter(cb)`
-  // (dedupeByRecommendationId), or in a `{ ...parsed.data }` spread of a zod
-  // output. The extractor models neither, so the COLUMNS of
-  // compass_served_recommendations / compass_user_preferences / compass_settings
-  // are unverified from these sites. Resolving `.filter(cb)` would not help —
-  // it returns the shape of the array it filters, and that array is built by
-  // pushes, which is the part nothing here reads.
-  //
-  //   739  feed-section registration      — dedupeByRecommendationId(...)
-  //   1942 /compass/ask stream uiBlocks   — enrichUiBlocks...(...) -> dedupe...
-  //   2013 /compass/ask uiBlocks          — enrichUiBlocks...(...) -> dedupe...
-  //   2422 PATCH /compass/me/preferences  — { ...parsed.data, user_id }
-  //   3241 PATCH /compass/settings        — upsertData built above the call
-  ["src/routes/compass.ts|upsert|payload partially resolvable", 5],
+  // Two /compass/ask branches upsert served recommendations built by
+  // accumulating and filtering rows. The settings upsert spreads parsed
+  // preferences. The feed registration and user preferences now resolve.
+  ["src/routes/compass.ts|upsert|payload partially resolvable", 3],
   // ── DC-19's batch POST /rank-events (routes/rankEvents.ts) ────────────────
   //
   // This entry USED to read "the only one of that file's five that could not be
@@ -486,11 +376,6 @@ const UNRESOLVED_ALLOWLIST = new Map<string, number>([
   ["src/services/media/MediaProjectionService.ts|select|dynamic table name", 1],
   ["src/services/media/MyWorldMemoryService.ts|select|dynamic table name", 1],
 
-  // ── Dynamic insert table name ─────────────────────────────────────────────
-  // post_event_links is a new join table (migration 20260731_post_event_links.sql);
-  // the insert uses `as any` cast to avoid database.types.ts drift until types regenerated.
-  ["src/routes/postcards.ts|insert|dynamic table name", 2],
-
   // ── Partially-resolvable select lists (static prefix + dynamic suffix) ────
   //
   // These sites have at least one statically-known column set (now audited
@@ -502,7 +387,7 @@ const UNRESOLVED_ALLOWLIST = new Map<string, number>([
   // 5 sites: POST_MEDIA_FEED_COLUMNS + await stampOverlayCol (×4) and
   // "id, media_type, …" + await stampOverlayCol (×1).  The stamp_overlay
   // column is additive — its presence in the DB is verified separately.
-  // 2 additional sites use OWNER_POSTCARD_COLUMNS (partially resolved).
+  // The pending and share reads resolve their full literal projections.
   //
   // The 4th POST_MEDIA_FEED_COLUMNS site is withPostMedia() (#3585), which
   // attaches post_media to the mutation and pending responses. It is the same
@@ -517,7 +402,7 @@ const UNRESOLVED_ALLOWLIST = new Map<string, number>([
   // its stamp overlay until the next refetch, which is a worse bug than the one
   // being fixed. This is the "cannot be made resolvable without losing
   // behaviour" case the list exists for, not an unexamined addition.
-  ["src/routes/posts.ts|select|payload partially resolvable", 7],
+  ["src/routes/posts.ts|select|payload partially resolvable", 5],
   ["src/routes/pulse.ts|select|payload partially resolvable", 1],
   // rentABuddy: select lists that mix static columns with awaited sub-selects.
   // stamps: OWNER_STAMP_COLS / PUBLIC_STAMP_COLS prefix is now audited; the
@@ -526,9 +411,9 @@ const UNRESOLVED_ALLOWLIST = new Map<string, number>([
   ["src/services/hiddenGems/HiddenGemService.ts|select|payload partially resolvable", 1],
 
   // ── Truly unresolvable select lists (dynamic variable / runtime value) ────
-  // HiddenGemService: 5 sites use select lists composed at runtime (dynamic
-  // field arrays keyed by gem tier). Columns verified by the surrounding service logic.
-  ["src/services/hiddenGems/HiddenGemService.ts|select|select list not statically resolvable", 5],
+  // submitGem, getGem, the list query and the guide edit use GEM_SELECT_COLS,
+  // built with .trim(). The extractor does not evaluate method calls.
+  ["src/services/hiddenGems/HiddenGemService.ts|select|select list not statically resolvable", 4],
   // ReliabilityCounters: one select list built at runtime from a scoring formula.
   ["src/services/rentBuddy/ReliabilityCounters.ts|select|select list not statically resolvable", 1],
 

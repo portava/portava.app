@@ -338,7 +338,7 @@ router.post('/me/devices', async (req, res) => {
       push_token:   parsed.data.pushToken,
       platform:     parsed.data.platform,
       label:        parsed.data.label ?? null,
-      last_used_at: registeredAt, ...session,
+      last_used_at: registeredAt, ...('auth_session_id' in session ? { auth_session_id: session.auth_session_id, auth_session_at: session.auth_session_at } : {}),
     }, { onConflict: 'user_id,push_token' })
     .select('id')
     .single(); const { data, error } = await registerWithSession(registration, bearerToken(req.headers.authorization), registeredAt);
