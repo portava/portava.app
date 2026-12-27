@@ -111,7 +111,8 @@ Paths are under `travel-buddy-standalone/`. The numbers are the checker's own, f
 |---|---|
 | A place, event, trip or post shared in a trip or circle chat did not open. It does now, for messages and for cards | `src/components/__tests__/GroupChatScreen.sharedObjects.component.test.tsx` |
 | `app/plan/[id].tsx` and `app/profile/[handle].tsx` stayed empty when their link named nothing | `app/__tests__/coldStart.waysBack.component.test.tsx` |
+| The Back of every other page, about 45 more, needed a page below it. Each now opens the page that it belongs to. A guard finds a new one | `src/components/ui/__tests__/waysBack.test.ts` |
 | The checker calls `MapEntityActionRow.tsx:648` broken. It is right: "Book" is offered only for a buddy, never for the place whose id the checker follows into it | Read at both ends |
 | The checker calls `stampShareUtils.ts:66` broken. It is right: `/passport/@name?stamp=…` opens the stamp | `src/services/__tests__/stampShare.test.ts` |
 
-Still open: the device checks of line 313. About 45 further pages, none of them the start of a site above, still have a Back that needs a page below, so a link that opens one of them first leaves the person there. A Compass card in a chat shows an event but has no button to open it.
+Still open: the device checks of line 313. A Compass card in a chat shows an event but has no button to open it.
