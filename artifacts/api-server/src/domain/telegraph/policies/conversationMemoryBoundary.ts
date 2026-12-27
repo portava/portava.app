@@ -939,6 +939,7 @@ export const CLIENT_SHARED_STORE_RE =
   /\bcreateContext\s*[<(]|\buseSyncExternalStore\s*[<(]|from\s+["'](?:zustand|jotai|valtio|mobx|redux|@reduxjs\/toolkit|react-redux|recoil)/;
 
 export const REVIEWED_CLIENT_SHARED_STORES: readonly { readonly file: string; readonly carries: string }[] = [
+  { file: "src/components/ui/ImagePressable.tsx", carries: "Each card provides a local retry registration callback. Its failed thumbnail registers the fixed Retry image label and a one-use callback that can reference the image source. Unmounting or recycling retires the action. The context never distributes the card children or caption and does not write to storage or Memory." },
   { file: "src/components/interaction/MenuFocusScope.tsx", carries: "Menu focus management tracks row IDs, their order, focus callbacks and a fallback ref. The scope moves keyboard or accessibility focus when a row disappears. It stores no conversation text or media." },
   { file: "src/features/eventMenu/EventMenuScrollView.tsx", carries: "The viewport context holds parent scroll host references to measure visible cards, with no message payload or history." },
   { file: "src/hooks/useFieldInSight.ts", carries: "Two contexts hold callbacks of the enclosing scroll view: one names the focused text field, the other a view that asks to be scrolled into sight. They pass native view references and pixel sizes, never what is typed or shown." },
