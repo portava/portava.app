@@ -25,6 +25,8 @@ import { ownedFilesWorld, type OwnedFilesWorld } from "./helpers/ownedFilesWorld
 import mediaFeedRouter from "../routes/mediaFeed.js";
 import mediaWorldRouter from "../routes/mediaWorld.js";
 import hiddenGemsRouter from "../routes/hiddenGems.js";
+import mapSearchRouter from "../routes/mapSearch.js";
+import mapProjectionRouter from "../routes/mapProjection.js";
 
 type Row = Record<string, any>;
 const id = (kind: string, n: number) => `ab100000-0000-4000-${kind}-00000000000${n}`;
@@ -85,7 +87,7 @@ before(async () => {
   const app = express();
   app.use(express.json());
   app.use((req: any, _res, next) => { req.log = { trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} }; next(); });
-  app.use(mediaWorldRouter); app.use(mediaFeedRouter); app.use(hiddenGemsRouter);
+  app.use(mediaWorldRouter); app.use(mediaFeedRouter); app.use(hiddenGemsRouter); app.use(mapSearchRouter); app.use(mapProjectionRouter);
   await new Promise<void>((ready) => { server = app.listen(0, "127.0.0.1", () => ready()); });
   base = `http://127.0.0.1:${(server.address() as any).port}`;
 });
@@ -284,6 +286,67 @@ describe("the lists of gems", () => {
     w.tables.hidden_gems!.find((g) => g.id === NOBODYS_GEM)!.submitted_by = VIEWER;
     assert.deepEqual((await gemsOf(`/hidden-gems?submittedBy=${VIEWER}`)).ids, [NOBODYS_GEM]);
   });
+});
+
+/** What the lists leave out does not open by its id, and does not stand on the map either. */
+describe("a gem by its id, and the gems on the map", () => {
+  const STAY = [...SHOWN.map(post), NOBODYS_GEM];
+  const gemWorld = () => {
+    world(["hidden_gems_enabled", "map_search_enabled", "map_projection_enabled"]);
+    const t = w.tables as Record<string, Row[]>;
+    t.profiles!.push({ id: id("a000", 8), username: "admin", name: "admin", account_status: "active", role: "admin", is_admin: true, is_private: false, user_account_states: [] });
+    w.tokens.admin = id("a000", 8);
+    for (const gem of t.hidden_gems!) Object.assign(gem, { verification_level: "community", save_count: 0, visit_count: 0, report_count: 0 });
+    for (const table of ["blocks", "user_mutes", "circle_memberships", "gem_reviews", "hidden_gem_contributions", "hidden_gem_saves", "layover_sessions", "recommendation_hides", "trip_plan_items"]) t[table] ??= [];
+  };
+  const page = async (gem: string, who: string | null = "viewer") => {
+    const r = await fetch(`${base}/hidden-gems/${gem}`, { headers: who ? { authorization: `Bearer ${who}` } : {} });
+    return { status: r.status, body: await r.json() as any };
+  };
+  const all = () => [...NAMES.map(post), NOBODYS_GEM];
+  const opened = async (who: string | null) => { const out: string[] = []; for (const gem of all()) { const { status, body } = await page(gem, who); if (status === 200) out.push(gem); else assert.equal(status, 404, JSON.stringify(body)); } return out; };
+
+  it("the page: not there when the account is suspended, banned or deactivated, signed in or not; an administrator still reads it", async () => {
+    gemWorld();
+    assert.deepEqual(await opened("viewer"), STAY);
+    assert.deepEqual(await opened(null), STAY);
+    assert.deepEqual(await opened("admin"), all());
+  });
+  it("what one does from the page is closed with it", async () => {
+    gemWorld();
+    const save = async (who: string) => (await fetch(`${base}/hidden-gems/${post(who)}/save`, { method: "POST", headers: { authorization: "Bearer viewer", "content-type": "application/json" }, body: "{}" })).status;
+    assert.equal(await save("banned"), 404);
+    assert.equal(await save("open"), 200);
+  });
+  it("one's own opens, as everywhere", async () => {
+    gemWorld();
+    w.tables.hidden_gems!.find((g) => g.id === NOBODYS_GEM)!.submitted_by = VIEWER;
+    assert.equal((await page(NOBODYS_GEM)).status, 200);
+  });
+  it("asks to try again when the account cannot be read; a gem nobody is named on opens", async () => {
+    gemWorld(); accountsUnreadable();
+    const { status, body } = await page(post("open"));
+    assert.deepEqual([status, body.error], [503, "degraded_unavailable"], JSON.stringify(body));
+    assert.match(body.message, /who shared this gem/);
+    assert.equal((await page(NOBODYS_GEM)).status, 200);
+  });
+
+  const MAPS: Record<string, { path: string; ids: (body: any) => string[]; refused: (body: any) => unknown; says: unknown; fine: unknown }> = {
+    "the search on the map": { path: "/map/search?lat=38.7&lng=-9.1&types=gem", ids: (b) => b.results.map((r: Row) => r.id), refused: (b) => b.sources.gem.refusal, says: "accounts_unreadable", fine: null },
+    "the map": { path: "/map/projection?bbox=-9.3,38.5,-8.9,38.9&kinds=hidden_gem", ids: (b) => b.objects.map((o: Row) => String(o.id).replace("gem:", "")), refused: (b) => b.sources.includes("gems"), says: false, fine: true },
+  };
+  for (const [what, at] of Object.entries(MAPS)) {
+    it(`${what}: nothing of an account that is suspended, banned or deactivated; one that nobody is named on stays`, async () => {
+      gemWorld();
+      const body = JSON.parse(await ask(at.path));
+      assert.deepEqual([at.ids(body).sort(), at.refused(body)], [STAY, at.fine], JSON.stringify(body));
+    });
+    it(`${what}: names no gem, and does not claim that there is none, when the accounts cannot be read`, async () => {
+      gemWorld(); accountsUnreadable();
+      const body = JSON.parse(await ask(at.path));
+      assert.deepEqual([at.ids(body), at.refused(body)], [[], at.says], JSON.stringify(body));
+    });
+  }
 });
 
 describe("the gate behind the lists", () => {

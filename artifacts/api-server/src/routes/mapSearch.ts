@@ -18,7 +18,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
-import { fetchBlockedSet } from "../lib/blocks.js";
+import { fetchBlockedSet } from "../lib/blocks.js"; import { gemsOfOpenSubmitters } from "../services/hiddenGems/gemDoor.js";
 import { listMapTravelers } from "../lib/mapTravelers.js";
 import { findNearbyGems } from "../services/hiddenGems/HiddenGemDiscoveryService.js";
 import { applyGemPrivacyBatch } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { gemViewerFor } from "../services/hiddenGems/gemViewer.js";
@@ -235,7 +235,7 @@ router.get("/map/search", asyncHandler(async (req, res) => {
     // Same gap as travelers: findNearbyGems returns a bare array.
     const viewer = await gemViewerFor(sc, user.id); if (!viewer) { sources.gem = { refusal: "circles_unreadable", collected: 0 }; return; } const near = await findNearbyGems(sc, lat, lng, radiusKm, { limit: only?.narrows ? 180 : 60, viewer, blockedIds: blockedSet }).catch(() => null); const ranked = near && (only ? await only.gems(near) : near).slice(0, 60);
     if (ranked === null) { sources.gem = { refusal: "gems_threw", collected: 0 }; return; }
-    const notBlocked = ranked.filter((r: any) => !r.gem?.submitted_by || !blockedSet.has(r.gem.submitted_by));
+    const notBlocked = await gemsOfOpenSubmitters(sc, user.id, ranked.filter((r: any) => !r.gem?.submitted_by || !blockedSet.has(r.gem.submitted_by)), "map search"); if (!notBlocked) { sources.gem = { refusal: "accounts_unreadable", collected: 0 }; return; }
     const safe = await applyGemPrivacyBatch(notBlocked.map((r: any) => r.gem), sc, viewer).catch(() => null);
     // The privacy batch failing is NOT "no gems". Reporting it separately keeps
     // a privacy-filter outage from reading as a quiet neighbourhood.

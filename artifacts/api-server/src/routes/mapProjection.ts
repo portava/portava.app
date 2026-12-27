@@ -113,7 +113,7 @@ import { requireUser, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { checkRateLimit } from "../lib/rateLimit.js";
-import { fetchBlockedSet } from "../lib/blocks.js";
+import { fetchBlockedSet } from "../lib/blocks.js"; import { gemsOfOpenSubmitters } from "../services/hiddenGems/gemDoor.js";
 import { listMapTravelers } from "../lib/mapTravelers.js";
 import { readCircleLocations } from "../lib/circleLocationsRead.js";
 import { readBuddyMapPins } from "../lib/buddyMapRead.js";
@@ -625,9 +625,9 @@ router.get(
           // here — and the client then did not fall back.
           const viewer = await gemViewerFor(sc, user.id); if (!viewer) return; const only = await suggestions(); const near = await findNearbyGems(sc, lat, lng, radiusKm, { limit: only.narrows ? 300 : 100, viewer, blockedIds: blockedSet }).catch(() => null); const ranked = near && (await only.gems(near)).slice(0, 100); // the viewer's circles, read for this answer: unreadable leaves the layer unclaimed too
           if (ranked === null) return;
-          const notBlocked = ranked.filter(
+          const notBlocked = await gemsOfOpenSubmitters(sc, user.id, ranked.filter(
             (r: any) => !r.gem?.submitted_by || !blockedSet.has(r.gem.submitted_by),
-          );
+          ), "map"); if (!notBlocked) return; // accounts unreadable: unclaimed as well
           const safe = await applyGemPrivacyBatch(
             notBlocked.map((r: any) => r.gem),
             sc,

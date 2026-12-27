@@ -2,18 +2,18 @@
  * The one rule for every door that takes a gem's id: the gem routes, its reviews,
  * its votes and its stamps.
  */
-import { isExcluded, readPairExclusion } from "../../lib/exclusionSet.js";
+import { isExcluded, readPairExclusion } from "../../lib/exclusionSet.js"; import { askOwners, refusedOwners } from "../../lib/contentOwnerAccounts.js";
 import { mayOpenGem } from "./HiddenGemPrivacyGuard.js"; import { gemReaderId, gemViewerAmong, type GemReader } from "./gemViewer.js";
 
 /** What the rule reads of a gem. A row without one of them is refused. */
 export const GEM_DOOR_COLUMNS = "id, submitted_by, status, visibility, moderation_status";
-export type GemRefusal = "absent" | "blocks_unreadable" | "circle_unreadable";
+export type GemRefusal = "absent" | "blocks_unreadable" | "circle_unreadable" | "account_unreadable";
 
 /**
  * Why this caller may not have this gem, or null. A gem that is not active
  * (pending, taken out by moderation or merged) or not public is its submitter's
- * alone, one its submitter removed is nobody's, and a block closes it both ways. "absent" is answered as if the gem did
- * not exist, the two others as try again.
+ * alone, one its submitter removed is nobody's, a block closes it both ways, and so does an account that is suspended,
+ * banned or closed, as in the lists. "absent" is answered as if the gem did not exist, the others as try again.
  *
  * With a plain id a "My circle" gem is refused to everybody but its submitter. That is
  * the answer at the doors whose result other people see: reviews, votes and stamps, and
@@ -23,9 +23,9 @@ export type GemRefusal = "absent" | "blocks_unreadable" | "circle_unreadable";
 export async function gemRefusal(sc: any, gem: any, caller: GemReader): Promise<GemRefusal | null> {
   const owner: string | null = gem?.submitted_by ?? null, callerId = gemReaderId(caller);
   if (!mayOpenGem(gem, caller)) return "absent";
-  if (!callerId || !owner || owner === callerId) return null;
-  const pair = await readPairExclusion(sc, callerId, owner);
-  return !pair.ok ? "blocks_unreadable" : isExcluded(pair, owner) ? "absent" : null;
+  if (!owner || owner === callerId) return null; const account = (await refusedOwners(sc, callerId, [owner], undefined, "gem")).get(owner);
+  if (account === "owner_inactive") return "absent"; const pair = callerId ? await readPairExclusion(sc, callerId, owner) : null;
+  return pair && !pair.ok ? "blocks_unreadable" : pair && isExcluded(pair, owner) ? "absent" : account ? "account_unreadable" : null;
 }
 
 /**
@@ -49,4 +49,14 @@ export async function gemPageDoor(sc: any, gem: any, callerId: string | null): P
 export function gemIdAsStored(id: string): string {
   const hex = id.replace(/^\{(.*)\}$/, "$1").replace(/-/g, "").toLowerCase();
   return /^[0-9a-f]{32}$/.test(hex) ? hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5") : id;
+}
+
+/**
+ * The gems of a map whose submitter's account does not close them: one's own and those
+ * nobody is named on stay, as in the lists. Null: the accounts could not be read, and the
+ * map must not say that there is nothing.
+ */
+export async function gemsOfOpenSubmitters<T extends { gem?: any }>(sc: any, viewerId: string, rows: T[], where: string): Promise<T[] | null> {
+  const accounts = await askOwners(sc, viewerId, rows.flatMap((row) => row.gem?.submitted_by ?? []), undefined, where);
+  return accounts.unreadable ? null : rows.filter((row) => !row.gem?.submitted_by || accounts.isOpen(row.gem.submitted_by));
 }

@@ -1774,7 +1774,7 @@ async function listReader(res: any, sc: any, callerId: string | null, ownerIds?:
 /** 404 and not 403, so the answer does not confirm that the gem exists. The rule is gemRefusal (services/hiddenGems/gemDoor.ts). */
 function sendGemRefusal(res: any, refusal: GemRefusal): void {
   if (refusal === "absent") sendError(res, "not_found", "Gem not found");
-  else sendError(res, "degraded_unavailable", refusal === "circle_unreadable" ? CIRCLE_UNREADABLE : BLOCKS_UNREADABLE);
+  else sendError(res, "degraded_unavailable", refusal === "circle_unreadable" ? CIRCLE_UNREADABLE : refusal === "account_unreadable" ? "We could not check who shared this gem right now. Please try again shortly." : BLOCKS_UNREADABLE);
 }
 
 /**
