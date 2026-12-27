@@ -84,7 +84,7 @@ export async function processTagging(ctx: TaggingContext): Promise<string[]> {
       mentionHandles.length > 0
         ? processMentions(db, authorId, sourceType, sourceId, mentionHandles, logger, ctx.resume === true)
         : Promise.resolve<string[]>([]),
-      hashtagSlugs.length > 0
+      hashtagSlugs.length > 0 && await everybodyReads(db, authorId, sourceType, sourceId, logger)
         ? processHashtags(db, authorId, sourceType, sourceId, hashtagSlugs, city ?? null, country ?? null, logger)
         : Promise.resolve(),
     ]);
@@ -128,7 +128,7 @@ async function filterByContentVisibility(
         .eq('id', sourceId)
         .maybeSingle();
       if (!comment) return []; // Comment not found — suppress all
-      postId = (comment as any).post_id;
+      postId = (comment as any).post_id; const open = await Promise.all(taggedIds.map((id) => decidePostLikersAccess(db, id, postId))); return taggedIds.filter((_, i) => typeof open[i] === 'boolean'); // who may open the post they are named under: the choice, blocks and account of its author count, not those of whoever wrote the comment
     }
 
     const { data: post } = await db
@@ -455,3 +455,32 @@ async function processHashtags(
     }
   }
 }
+
+/**
+ * A hashtag, its use and its town are told to everybody: they are counted, suggested while typing and shown in
+ * "trending near". So only words that everybody may read are recorded: those of a published post for everybody whose
+ * author has an open account, and of a comment on such a post. Never those of a message. A post or an author that
+ * cannot be read is not known to be open, so nothing is recorded.
+ */
+async function everybodyReads(db: SupabaseClient, authorId: string, sourceType: TaggingContext['sourceType'], sourceId: string, logger?: Logger): Promise<boolean> {
+  if (sourceType === 'message') return false;
+  try {
+    let postId: string | null = sourceId;
+    if (sourceType === 'comment') {
+      const { data, error } = await db.from('posts_comments').select('post_id').eq('id', sourceId).maybeSingle();
+      if (error) throw error;
+      postId = (data as { post_id?: string } | null)?.post_id ?? null;
+    }
+    if (!postId) return false;
+    const { data, error } = await db.from('posts').select('author_id, visibility, status, post_status').eq('id', postId).maybeSingle();
+    if (error) throw error;
+    const post = data as { author_id: string; visibility?: string | null; status?: string | null; post_status?: string | null } | null;
+    if (!post || (post.visibility ?? 'public') !== 'public' || (post.status ?? 'active') !== 'active' || !isPostPublished(post)) return false;
+    const people = [...new Set([post.author_id, authorId])].map((author_id) => ({ author_id }));
+    return (await filterCurrentPostAuthors(db, ANYBODY, people, { throwOnUnavailable: true })).length === people.length;
+  } catch (err) {
+    logger?.warn({ err, sourceType, sourceId }, 'hashtags not recorded: who may read the words is not known');
+    return false;
+  }
+}
+import { ANYBODY, filterCurrentPostAuthors } from '../../lib/postAuthorAudience.js'; import { isPostPublished } from '../../lib/postVisibility.js'; import { decidePostLikersAccess } from '../../lib/postLikersGate.js';
