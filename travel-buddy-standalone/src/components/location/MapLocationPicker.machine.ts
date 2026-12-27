@@ -68,7 +68,7 @@ export async function resolveMapPickerResult(opts: {
 
   // Stage 1: backend reverse-geocode API.
   try {
-    const res = await fetchFn(`${apiBase}/api/places/reverse?lat=${lat}&lng=${lng}`);
+    const res = await fetchFn(`${apiBase}/api/places/reverse?lat=${Math.round(lat * 100) / 100}&lng=${Math.round(lng * 100) / 100}`); // only the town is asked: about 1 km is enough
     if (res.ok) {
       const body = await res.json() as any;
       const p = body?.place;

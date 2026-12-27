@@ -117,7 +117,7 @@ export async function runGpsCapture(opts: {
   let resolvedLabel: string | null = null;
 
   try {
-    const res = await fetchFn(`${apiBase}/api/places/reverse?lat=${lat}&lng=${lng}`);
+    const res = await fetchFn(`${apiBase}/api/places/reverse?lat=${Math.round(lat * 100) / 100}&lng=${Math.round(lng * 100) / 100}`); // only the town is asked: about 1 km is enough
     if (res.ok) {
       const body = await res.json() as any;
       const p = body?.place;

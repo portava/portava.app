@@ -308,6 +308,14 @@ describe('runGpsCapture() — GpsLocationCapture state machine', () => {
     expect(outcome.result.label).toContain('API Country');
   });
 
+  it('asks the API with the position to about 1 km, and keeps the exact point', async () => {
+    const fetchFn = okFetch({ city: 'Paris', country: 'France' });
+    const outcome = await runGpsCapture({ getCurrentGps: okGps(), reverseGeocodeDetailed: okGeocode(), apiBase: 'https://api.test', fetchFn });
+
+    expect(fetchFn.mock.calls).toEqual([['https://api.test/api/places/reverse?lat=48.86&lng=2.29']]);
+    expect(outcome).toMatchObject({ nextState: 'success', result: PARIS_COORDS });
+  });
+
   it('falls back to expo reverseGeocodeDetailed when API fetch fails', async () => {
     const outcome = await runGpsCapture({
       getCurrentGps: okGps(),
