@@ -71,7 +71,7 @@ export default function RestrictedUsersScreen() {
                   <Text style={s.name} numberOfLines={1}>{item.name ?? item.handle ?? 'Unknown'}</Text>
                   {item.handle ? <Text style={s.handle}>@{item.handle}</Text> : null}
                 </View>
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityLabel="Unrestrict" accessibilityState={{ busy: unrestricting === item.id }}
                   style={[s.actionBtn, unrestricting === item.id && { opacity: 0.5 }]}
                   onPress={() => handleUnrestrict(item.id)}
                   disabled={unrestricting === item.id}

@@ -87,7 +87,7 @@ export function CircleMapSection({ members, meetingPoint, meetingPointLabel }: P
   return (
     <View style={s.mapSurface}>
       {/* Full-screen map button */}
-      <Pressable
+      <Pressable accessibilityRole="button"
         style={s.fullMapBtn}
         onPress={() => router.push('/map?entityTypes=friends&mode=circle&entry=circle' as any)}
         hitSlop={4}

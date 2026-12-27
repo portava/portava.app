@@ -235,7 +235,7 @@ function AppealHistory({ linked }: { linked: Target | null }) {
             )}
           </TouchableOpacity>
 
-          <TouchableOpacity style={s.cancelFormBtn} disabled={submitting} onPress={() => changeTarget(null)}>
+          <TouchableOpacity accessibilityRole="button" style={s.cancelFormBtn} disabled={submitting} onPress={() => changeTarget(null)}>
             <Text style={s.cancelFormText}>Cancel</Text>
           </TouchableOpacity>
         </View>
@@ -281,7 +281,7 @@ function AppealHistory({ linked }: { linked: Target | null }) {
         ) : appealsFailed ? (
           <View style={s.emptyState}>
             <Text style={s.emptyBody}>We couldn't load your appeals right now.</Text>
-            <TouchableOpacity style={s.newAppealBtn} onPress={loadAppeals} accessibilityLabel="Retry appeal history">
+            <TouchableOpacity accessibilityRole="button" style={s.newAppealBtn} onPress={loadAppeals} accessibilityLabel="Retry appeal history">
               <Text style={s.newAppealBtnText}>Try again</Text>
             </TouchableOpacity>
           </View>

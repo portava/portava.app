@@ -398,7 +398,7 @@ export default function ActivityCenter() {
         <View style={{ flex: 1 }} />
         {!!pending && <ActivityIndicator accessibilityLabel="Updating notifications" />}
         {activeTab !== 'requests' && unreadCount > 0 && (
-          <Pressable
+          <Pressable accessibilityRole="button"
             disabled={!!pending}
             style={styles.markAllBtn}
             onPress={() => markAllRead(activeTabDef.category)}

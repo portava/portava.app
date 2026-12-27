@@ -137,7 +137,7 @@ export function CircleMemberRow({ member, isViewerRow = false }: Props) {
 
   return (
     <View style={[s.row, isViewerRow && s.viewerRow]}>
-      <Pressable onPress={handleProfile}>
+      <Pressable accessibilityRole={member.canViewProfile || isViewerRow ? 'button' : undefined} onPress={handleProfile}>
         <View style={s.avatarWrap}>
           <Avatar uri={member.avatarUrl} name={member.displayName || member.username} size={44} />
           {member.isStale && <View style={s.staleDot} />}

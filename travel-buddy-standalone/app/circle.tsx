@@ -321,12 +321,12 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
         ) : null}
 
         <View style={styles.tabBar}>
-          <Pressable ref={tab === 'circle' ? selectedTab : undefined} testID="circle-tab-circle" style={[styles.tab, tab === 'circle' && styles.tabActive]} onPress={() => setTab('circle')}>
+          <Pressable accessibilityRole="tab" accessibilityState={{ selected: tab === 'circle' }} ref={tab === 'circle' ? selectedTab : undefined} testID="circle-tab-circle" style={[styles.tab, tab === 'circle' && styles.tabActive]} onPress={() => setTab('circle')}>
             <Text style={[styles.tabText, tab === 'circle' && styles.tabTextActive]}>
               Following{following.length > 0 ? ` ${following.length}` : ''}
             </Text>
           </Pressable>
-          <Pressable ref={tab === 'followers' ? selectedTab : undefined} testID="circle-tab-followers" style={[styles.tab, tab === 'followers' && styles.tabActive]} onPress={() => setTab('followers')}>
+          <Pressable accessibilityRole="tab" accessibilityState={{ selected: tab === 'followers' }} ref={tab === 'followers' ? selectedTab : undefined} testID="circle-tab-followers" style={[styles.tab, tab === 'followers' && styles.tabActive]} onPress={() => setTab('followers')}>
             <Text style={[styles.tabText, tab === 'followers' && styles.tabTextActive]}>
               Followers{followers.length > 0 ? ` ${followers.length}` : ''}
             </Text>
@@ -358,7 +358,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
         {/* Circle age settings — only shown in circle tab for the logged-in owner */}
         {tab === 'circle' && live && (
           <View style={styles.ageSection}>
-            <Pressable style={styles.ageHead} onPress={() => setAgeSettingsOpen((v) => !v)}>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded: ageSettingsOpen }} style={styles.ageHead} onPress={() => setAgeSettingsOpen((v) => !v)}>
               <Text style={styles.ageTitle}>Circle Age Limit</Text>
               {ageSettings?.ageLimitEnabled && ageSettings.label && (
                 <View style={styles.ageBadge}>
@@ -428,7 +428,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
                     People outside this range will be blocked from accepting circle invites. Leave a field blank for no bound.
                   </Text>
                 )}
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityLabel="Save" accessibilityState={{ busy: ageSaving }}
                   style={[styles.ageSaveBtn, ageSaving && { opacity: 0.6 }]}
                   onPress={handleSaveAgeSettings}
                   disabled={ageSaving}
@@ -464,7 +464,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
             {/* ── Availability grid — shown when circle data is loaded ── */}
             {live && avMembers.length > 0 && (
               <View style={styles.avSection}>
-                <Pressable style={styles.avHead} onPress={() => setAvExpanded((v) => !v)}>
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: avExpanded }} style={styles.avHead} onPress={() => setAvExpanded((v) => !v)}>
                   <CalendarClock size={14} color={color.deep} />
                   <Text style={styles.avTitle}>Circle Availability</Text>
                   {freeCount > 0 && (
@@ -497,7 +497,7 @@ function CircleContent({ scope, tripId, tab, setTab }: CircleProps & { tab: Circ
                       selectedDay={selectedDay}
                       onSelectedDayChange={setSelectedDay}
                     />
-                    <Pressable style={styles.avEditBtn} onPress={() => router.push('/availability')}>
+                    <Pressable accessibilityRole="button" style={styles.avEditBtn} onPress={() => router.push('/availability')}>
                       <Text style={styles.avEditBtnText}>Update my availability →</Text>
                     </Pressable>
                   </View>

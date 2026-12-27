@@ -100,14 +100,14 @@ export function FindYourCircleConsentSheet({ visible, consentVersion, onAccept, 
         </ScrollView>
 
         <View style={s.actions}>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={({ pressed }) => [s.btnPrimary, pressed && { opacity: 0.85 }]}
             onPress={() => onAccept(consentVersion)}
           >
             <Text style={s.btnPrimaryText}>Enable Find Your Circle</Text>
           </Pressable>
 
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={({ pressed }) => [s.btnSecondary, pressed && { opacity: 0.7 }]}
             onPress={onDismiss}
           >

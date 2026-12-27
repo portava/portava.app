@@ -388,7 +388,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           ) : null}
 
           {/* Why Safe Return */}
-          <Pressable style={styles.whyRow} onPress={() => setShowWhyExpanded((v) => !v)}>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: showWhyExpanded }} style={styles.whyRow} onPress={() => setShowWhyExpanded((v) => !v)}>
             <Text style={styles.whyLabel}>Why Safe Return?</Text>
             {showWhyExpanded ? <ChevronUp size={16} color={color.mute} /> : <ChevronDown size={16} color={color.mute} />}
           </Pressable>

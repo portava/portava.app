@@ -508,7 +508,7 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
               </>
             )}
           </Pressable>
-          {!deadlineLocked ? <Pressable style={styles.secondaryBtn} onPress={handleExtend} disabled={loading}>
+          {!deadlineLocked ? <Pressable accessibilityRole="button" style={styles.secondaryBtn} onPress={handleExtend} disabled={loading}>
             <Text style={styles.secondaryBtnText}>+15 min</Text>
           </Pressable> : null}
           <Pressable style={styles.emergencyBtn} onPress={() => setShowEmergency(true)} accessibilityRole="button" accessibilityLabel="Emergency help" testID="safe-return-emergency">
@@ -530,14 +530,14 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
                 </>
             }
           </Pressable>
-          <Pressable style={styles.quickBtn} onPress={handleMessageCircle}>
+          <Pressable accessibilityRole="button" style={styles.quickBtn} onPress={handleMessageCircle}>
             <MessageCircle size={13} color={color.deep} />
             <Text style={styles.quickBtnText}>Message Circle</Text>
           </Pressable>
         </View>
 
         {shareControls}
-        {canCancel(session) ? <Pressable style={styles.cancelLink} onPress={handleCancel} disabled={loading}>
+        {canCancel(session) ? <Pressable accessibilityRole="button" style={styles.cancelLink} onPress={handleCancel} disabled={loading}>
           <Text style={styles.cancelLinkText}>Cancel Safe Return</Text>
         </Pressable> : null}
       </View>
@@ -609,7 +609,7 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
               </>
             )}
           </Pressable>
-          {!deadlineLocked ? <Pressable style={styles.modalSecondaryBtn} onPress={onExtend} disabled={loading}>
+          {!deadlineLocked ? <Pressable accessibilityRole="button" style={styles.modalSecondaryBtn} onPress={onExtend} disabled={loading}>
             <Text style={styles.modalSecondaryBtnText}>Extend 15 minutes</Text>
           </Pressable> : null}
           {layoverNote}
@@ -624,15 +624,15 @@ function SafeReturnModal({ session, countdown, statusLabel, statusColor, loading
                 </>
             }
           </Pressable>
-          <Pressable style={[styles.modalSecondaryBtn, styles.modalActionBtn]} onPress={onMessageCircle}>
+          <Pressable accessibilityRole="button" style={[styles.modalSecondaryBtn, styles.modalActionBtn]} onPress={onMessageCircle}>
             <MessageCircle size={16} color={color.deep} />
             <Text style={[styles.modalSecondaryBtnText, { color: color.deep }]}>Message Trusted Circle</Text>
           </Pressable>
-          <Pressable style={styles.modalSecondaryBtn} onPress={onEmergency}>
+          <Pressable accessibilityRole="button" style={styles.modalSecondaryBtn} onPress={onEmergency}>
             <Text style={[styles.modalSecondaryBtnText, { color: color.signal }]}>Emergency Help</Text>
           </Pressable>
           {shareControls}
-          {canCancel(session) ? <Pressable style={styles.modalCancelLink} onPress={onCancel} disabled={loading}>
+          {canCancel(session) ? <Pressable accessibilityRole="button" style={styles.modalCancelLink} onPress={onCancel} disabled={loading}>
             <Text style={styles.cancelLinkText}>Cancel Safe Return</Text>
           </Pressable> : null}
         </ScrollView>

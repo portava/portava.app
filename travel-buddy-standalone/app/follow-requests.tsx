@@ -76,7 +76,7 @@ export default function FollowRequestsScreen() {
             const isResponding = responding === item.requestId;
             return (
               <View style={s.row}>
-                <Pressable
+                <Pressable accessibilityRole={item.handle ? 'button' : undefined}
                   style={s.userInfo}
                   onPress={() => {
                     if (item.handle) router.push(`/u/${item.handle}` as any);
@@ -98,7 +98,7 @@ export default function FollowRequestsScreen() {
                   </View>
                 </Pressable>
                 <View style={s.actions}>
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityState={{ busy: isResponding }}
                     style={[s.btn, s.acceptBtn, isResponding && s.btnDisabled]}
                     onPress={() => handleRespond(item, 'accept')}
                     disabled={isResponding}
@@ -110,7 +110,7 @@ export default function FollowRequestsScreen() {
                       <Text style={s.acceptText}>Accept</Text>
                     )}
                   </Pressable>
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     style={[s.btn, s.declineBtn, isResponding && s.btnDisabled]}
                     onPress={() => handleRespond(item, 'decline')}
                     disabled={isResponding}

@@ -199,7 +199,7 @@ export function CheckInActions({ contextType, contextId, disabled, helpOnly = fa
       {helpOnly ? null : <Text style={s.label}>Check in</Text>}
       {helpOnly ? null : <View style={s.row}>
         {ACTIONS.map((action) => (
-          <Pressable
+          <Pressable accessibilityRole="button" accessibilityState={{ busy: loading === action.type }}
             key={action.type}
             style={[
               s.btn,

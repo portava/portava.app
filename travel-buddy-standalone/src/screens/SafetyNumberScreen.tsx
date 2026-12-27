@@ -99,7 +99,7 @@ export function SafetyNumberScreen({ peerName, threadId, onDismiss, belowClock =
     <View style={[styles.container, { paddingBottom: insets.bottom + 16 }]}>
       {/* Header */}
       <View style={[styles.header, !belowClock && { paddingTop: insets.top + 16 }]}>
-        <TouchableOpacity onPress={onDismiss} accessibilityLabel="Close safety number screen">
+        <TouchableOpacity accessibilityRole="button" onPress={onDismiss} accessibilityLabel="Close safety number screen">
           <Text style={styles.closeBtn}>✕</Text>
         </TouchableOpacity>
         <Text style={styles.title}>Safety Number</Text>
@@ -139,7 +139,7 @@ export function SafetyNumberScreen({ peerName, threadId, onDismiss, belowClock =
         )}
 
         {!loading && !error && safetyNumber && (
-          <TouchableOpacity
+          <TouchableOpacity accessibilityRole="button"
             style={styles.shareBtn}
             onPress={handleShare}
             accessibilityLabel="Share safety number"

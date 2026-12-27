@@ -189,7 +189,7 @@ export default function CircleContextSettingsScreen() {
               {live ? 'Failed to load settings.' : 'Sign in to manage Circle settings.'}
             </Text>
             {live && loadError && (
-              <Pressable style={s.retryBtn} onPress={load}>
+              <Pressable accessibilityRole="button" style={s.retryBtn} onPress={load}>
                 <Text style={s.retryText}>Try again</Text>
               </Pressable>
             )}
@@ -242,7 +242,7 @@ export default function CircleContextSettingsScreen() {
             ))}
 
             {current !== 'default' && (
-              <Pressable style={s.resetLink} onPress={handleResetToDefault} disabled={saving}>
+              <Pressable accessibilityRole="button" style={s.resetLink} onPress={handleResetToDefault} disabled={saving}>
                 <Text style={s.resetLinkText}>Reset to global default</Text>
               </Pressable>
             )}

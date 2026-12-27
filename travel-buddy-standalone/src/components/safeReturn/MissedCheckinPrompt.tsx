@@ -174,7 +174,7 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
 
             {/* Level 1+: Alert Trusted Circle */}
             {session.escalationLevel >= 1 && session.trustedCircleEnabled && onAlertContacts && ( // no handler = no button: an alert that goes nowhere is worse than none
-              <Pressable style={[styles.btn, styles.btnSecondary]} onPress={() => { onAlertContacts(); onDismiss(); }}>
+              <Pressable accessibilityRole="button" style={[styles.btn, styles.btnSecondary]} onPress={() => { onAlertContacts(); onDismiss(); }}>
                 <Shield size={15} color={color.ink} />
                 <Text style={styles.btnSecondaryText}>Alert my Trusted Circle</Text>
               </Pressable>
@@ -182,20 +182,20 @@ function MissedTimer({ visible, session, onDismiss, onSafe, onExtended, onShareL
 
             {/* Level 2+: Share location */}
             {session.escalationLevel >= 2 && session.liveShareEnabled && onShareLocation && (
-              <Pressable style={[styles.btn, styles.btnSecondary]} onPress={() => { onShareLocation(); onDismiss(); }}>
+              <Pressable accessibilityRole="button" style={[styles.btn, styles.btnSecondary]} onPress={() => { onShareLocation(); onDismiss(); }}>
                 <Text style={styles.btnSecondaryText}>Share my approximate location</Text>
               </Pressable>
             )}
 
             {/* Level 3+: Emergency help */}
             {session.escalationLevel >= 3 && (
-              <Pressable style={[styles.btn, styles.btnEmergency]} onPress={() => setShowEmergency(true)}>
+              <Pressable accessibilityRole="button" style={[styles.btn, styles.btnEmergency]} onPress={() => setShowEmergency(true)}>
                 <Text style={styles.btnEmergencyText}>Emergency Help</Text>
               </Pressable>
             )}
 
             {/* Dismiss */}
-            <Pressable style={styles.dismissLink} onPress={onDismiss}>
+            <Pressable accessibilityRole="button" style={styles.dismissLink} onPress={onDismiss}>
               <Text style={styles.dismissText}>Dismiss for now</Text>
             </Pressable>
           </View>

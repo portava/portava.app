@@ -201,7 +201,7 @@ export function EmergencyHelp({ onClose, tripId, countryCode, onMessageTrustedCi
           })}
         </ScrollView>
 
-        <Pressable style={styles.closeBtn} onPress={onClose}>
+        <Pressable accessibilityRole="button" style={styles.closeBtn} onPress={onClose}>
           <Text style={styles.closeBtnText}>I'm okay — close</Text>
         </Pressable>
       </View>

@@ -107,7 +107,7 @@ function SessionRow({ session }: { session: SafeReturnSession }) {
   const duration = formatDuration(session);
 
   return (
-    <Pressable style={styles.row} onPress={() => setExpanded((v) => !v)}>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded }} style={styles.row} onPress={() => setExpanded((v) => !v)}>
       <View style={styles.rowHeader}>
         <View style={[styles.iconWrap, { backgroundColor: iconColor + '18' }]}>
           <Icon size={16} color={iconColor} />
@@ -299,7 +299,7 @@ function PrivateHistory({ userId, answers, onTimerCheck, setupRequested, onSetup
             Safe Return lets you set a check-in timer when heading out on a solo activity during a trip. When you
             use it, your sessions will appear here — privately, only visible to you.
           </Text>
-          <Pressable style={styles.startBtn} onPress={() => setSetupVisible(true)}>
+          <Pressable accessibilityRole="button" style={styles.startBtn} onPress={() => setSetupVisible(true)}>
             <Text style={styles.startBtnText}>Start Safe Return</Text>
           </Pressable>
         </View>

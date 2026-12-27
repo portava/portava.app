@@ -271,7 +271,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
           <AlertCircle size={40} color={color.faint} />
           <Text style={g.stateTitle}>Couldn't load Circle.</Text>
           <Text style={g.stateBody}>Check your connection and try again.</Text>
-          <Pressable style={g.actionBtn} onPress={() => load()}>
+          <Pressable accessibilityRole="button" style={g.actionBtn} onPress={() => load()}>
             <Text style={g.actionText}>Try again</Text>
           </Pressable>
         </View>
@@ -340,7 +340,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
           <Text style={g.stateBody}>
             Turn on Circle sharing in settings to see who's around.
           </Text>
-          <Pressable style={g.actionBtn} onPress={goToSettings}>
+          <Pressable accessibilityRole="button" style={g.actionBtn} onPress={goToSettings}>
             <Text style={g.actionText}>Open settings</Text>
           </Pressable>{/* the server takes a call for help whatever the sharing is set to, and sends no place with it */}<CheckInActions helpOnly contextType={contextType} contextId={contextId} onNeedHelp={onNeedHelp} isHost={isHostParam} onHostAlerted={() => { void load(true); }} hostAlert={hostAlert} />
         </View>
@@ -404,7 +404,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
           <Text style={g.pauseText}>
             Sharing paused. Others can't see your status.
           </Text>
-          <Pressable onPress={goToSettings}>
+          <Pressable accessibilityRole="button" onPress={goToSettings}>
             <Text style={g.pauseLink}>Resume</Text>
           </Pressable>
         </View>
@@ -415,7 +415,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
           <Text style={g.pauseText}>
             Sharing paused for this {contextType}.
           </Text>
-          <Pressable onPress={goToSettings}>
+          <Pressable accessibilityRole="button" onPress={goToSettings}>
             <Text style={g.pauseLink}>Resume</Text>
           </Pressable>
         </View>
@@ -462,7 +462,7 @@ function CirclePresence({ onNeedHelp, hostAlert }: { onNeedHelp: () => void; hos
           <View style={g.notSharingRow}>
             <Radio size={16} color={color.mute} />
             <Text style={g.notSharingText}>You aren't sharing yet.</Text>
-            <Pressable onPress={goToSettings}>
+            <Pressable accessibilityRole="button" onPress={goToSettings}>
               <Text style={g.pauseLink}>Settings</Text>
             </Pressable>
           </View>
