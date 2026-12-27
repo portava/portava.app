@@ -26,6 +26,7 @@ import assert from 'node:assert/strict';
 import {
   _setTestAuthToken,
   getMyRecentStamps,
+  getMyProgress,
 } from '../stamps.ts';
 import {
   _setTestAuthToken as setPassportToken,
@@ -43,6 +44,35 @@ function mockFetch(status: number, body: unknown): typeof fetch {
       json: async () => body,
     }) as unknown as Response;
 }
+
+it('a normal targetless repeatable counter cannot hide another goal or announce a rounded completion', async () => {
+  const saved = globalThis.fetch;
+  _setTestAuthToken(FAKE_TOKEN);
+  try {
+    const progress = [
+      { progress_count: 1, progress_target: null, stamp_definitions: { name: 'Contributor' } },
+      { progress_count: 1, stamp_definitions: { name: 'No target' } },
+      { progress_count: 6, progress_target: 6, stamp_definitions: { name: 'Complete' } },
+      { progress_count: 3, progress_target: 5, stamp_definitions: { slug: 'road_warrior', name: 'Road Warrior', description: 'Check in on five trips.' } },
+    ];
+    globalThis.fetch = mockFetch(200, { progress });
+    expect(await getMyProgress()).toEqual({ ok: true, data: { nextStamp: {
+      name: 'Road Warrior', slug: 'road_warrior', description: 'Check in on five trips.', count: 3, target: 5, progressPct: 60,
+    } } });
+    globalThis.fetch = mockFetch(200, { progress: [{ ...progress[3], progress_count: 999, progress_target: 1000 }] });
+    expect(await getMyProgress()).toMatchObject({ data: { nextStamp: { progressPct: 99 } } });
+    globalThis.fetch = mockFetch(200, { progress: [
+      { progress_count: 0, progress_target: 10, stamp_definitions: { slug: 'frequent_flyer', name: 'Frequent Flyer' } },
+      { ...progress[3], progress_count: 0 },
+    ] });
+    expect(await getMyProgress()).toMatchObject({ data: { nextStamp: { slug: 'road_warrior' } } });
+    globalThis.fetch = mockFetch(200, { progress: progress.slice(0, 3) });
+    expect(await getMyProgress()).toEqual({ ok: true, data: { nextStamp: null } });
+  } finally {
+    _setTestAuthToken(null);
+    globalThis.fetch = saved;
+  }
+});
 
 // ── Suite 1: StampEarnedToast — getMyRecentStamps graceful degradation ─────────
 

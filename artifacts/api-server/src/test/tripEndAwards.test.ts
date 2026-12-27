@@ -19,6 +19,8 @@ import { _setTestClient } from "../lib/http.js";
 import { _setTestServiceClient } from "../lib/supabase.js";
 import { _setTestFetch } from "../lib/push.js";
 import { _resetTripPushBudget } from "../domain/trips/policies/tripPush.js";
+import { checkEligibility, awardStamp } from "../services/passport/StampAwardEngine.js";
+import { tripStampProgress } from "../services/passport/tripStampProgress.js";
 import { countEvidencedCompletedTrips } from "../services/passport/tripCompletionPresence.js";
 import { runTripEndAwards, _forgetSettledTrips, TRIP_END_LOOK_BACK_MS, TRIP_END_MAX_PER_RUN } from "../services/passport/tripEndAwards.js";
 import { pollOnce, _setTestNow } from "../server/trips/projectionWorkers/tripReminderScheduler.js";
@@ -42,7 +44,7 @@ function store(over: Record<string, Row[]> = {}): Store {
     plan_checkins: [checkin(TRIP, ANA), checkin(TRIP, BEN)],
     feature_flags: ["stamp_system_v2_enabled", "passport_contribution_events_enabled", "push_notifications_enabled"].map((flag) => ({ flag, enabled: true })),
     stamp_definitions: SLUGS.map((slug, i) => ({ id: id(900 + i), slug, name: slug, stamp_type: "trip", is_active: true, is_repeatable: !/first|road|frequent/.test(slug), max_awards_per_user: null, visibility_default: "public", criteria: null })),
-    profiles: [ANA, BEN, CAM].map((p) => ({ id: p, account_status: "active", expo_push_token: `ExponentPushToken[${p}]` })),
+    profiles: [ANA, BEN, CAM].map((p) => ({ id: p, home_country: "US", account_status: "active", expo_push_token: `ExponentPushToken[${p}]` })),
     ...over,
   };
   const s: Store = { db, client: null, fails: new Set(), empty: new Set(), writes: [] };
@@ -139,6 +141,52 @@ async function patch(s: Store, body: object): Promise<void> {
   assert.equal(res.status, 200, await res.text());
   await new Promise((ok) => setTimeout(ok, 400)); // what the route starts and does not wait for
 }
+
+it("trip progress counts only checked-in trips and removes already awarded one-shot goals", async () => {
+  const s = store({ trips: [trip(TRIP), trip(id(101))] });
+  const goals = await tripStampProgress(s.client, ANA);
+  assert.deepEqual(goals.map(g => [g.progress_count, g.progress_target]), [[1, 5], [1, 10]]);
+  s.db.user_stamps = [{ user_id: ANA, stamp_definition_id: goals[0]!.stamp_definition_id, is_revoked: true }];
+  assert.deepEqual((await tripStampProgress(s.client, ANA)).map(g => g.progress_target), [10]);
+  s.fails.add("plan_checkins");
+  assert.deepEqual(await tripStampProgress(s.client, ANA), []);
+});
+
+it("the international preview and direct award require the same trip, arrival and known countries", async () => {
+  const s = store({ plan_checkins: [], trips: [trip(TRIP, { status: "completed" })] });
+  const input = { userId: ANA, definitionSlug: "international_voyager", sourceType: "trips", sourceId: TRIP };
+  const preview = () => checkEligibility(s.client, ANA, input.definitionSlug, "trips", TRIP);
+  assert.equal((await preview()).reason, "trip_checkin_required");
+  assert.equal((await awardStamp(s.client, input)).reason, "trip_checkin_required");
+  s.db.plan_checkins!.push(checkin(TRIP, ANA));
+  s.fails.add("profiles");
+  assert.equal((await preview()).reason, "home_country_unreadable");
+  s.fails.clear();
+  assert.equal((await preview()).eligible, true);
+  assert.equal((await awardStamp(s.client, { ...input, country: "Canada" })).awarded, false);
+  assert.deepEqual(stamps(s, ANA), []);
+});
+
+it("International Voyager is personal to each checked-in member and compares country aliases", async () => {
+  const s = store();
+  s.db.profiles![0]!.home_country = " fr ";
+  await run(s);
+  assert.deepEqual(stamps(s, ANA), ["first_trip_completed", "good_host"]);
+  assert.deepEqual(stamps(s, BEN), ["first_trip_completed", "international_voyager"]);
+});
+
+it("an unknown home or destination never earns International Voyager or prevents the other awards", async () => {
+  const s = store();
+  s.db.profiles![0]!.home_country = null;
+  s.db.profiles![1]!.home_country = "Atlantis";
+  await run(s);
+  assert.deepEqual(stamps(s, ANA), ["first_trip_completed", "good_host"]);
+  assert.deepEqual(stamps(s, BEN), ["first_trip_completed"]);
+  _forgetSettledTrips();
+  const missing = store({ trips: [trip(TRIP, { destination_country: "XX" })] });
+  await run(missing);
+  assert.deepEqual(stamps(missing, ANA), ["first_trip_completed", "good_host"]);
+});
 
 it("the last day is over: everybody accepted is credited and asked, who checked in gets the stamps", async () => {
   const s = store();

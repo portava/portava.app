@@ -98,6 +98,20 @@ describe("UnifiedStampService", () => {
     assert.equal(r.stamps[0].artworkUrl, "https://x/tokyo.png");
   });
 
+  it("keeps different achievements on one artwork, even when a GPS row and a repeat also match", async () => {
+    const sc = makeSc({
+      v2: [
+        v2Row({ id: "first", stamp_definition_id: "first_trip_completed", catalog_id: "toronto" }),
+        v2Row({ id: "international", stamp_definition_id: "international_voyager", catalog_id: "toronto" }),
+        v2Row({ id: "older", stamp_definition_id: "international_voyager", catalog_id: "toronto", earned_at: "2026-06-01T00:00:00Z" }),
+      ],
+      v1: [v1Row({ catalog_id: "toronto" })],
+    });
+    const r = await buildUnifiedStamps(sc, U);
+    assert.deepEqual(r.stamps.map(s => s.userStampId).sort(), ["first", "international"]);
+    assert.equal(r.breakdown.deduped, 1);
+  });
+
   it("dedups by place tuple when catalog_id absent", async () => {
     const sc = makeSc({ postcards: [{ user_id: U, post_id: "post-cebu", stamp_eligible: true, stamp_revoked: false }], // H4: the v2 row is an evidenced GPS-postcard stamp, so its place is a place to dedupe on
       v2: [v2Row({ catalog_id: null, city: "Cebu", country: "Philippines", user_id: U, source_type: "posts", source_id: "post-cebu", stamp_definitions: { name: "Cebu", rarity: "common", stamp_type: "city", slug: "city_explorer" } })],

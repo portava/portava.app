@@ -29,6 +29,7 @@ jest.mock('../../../hooks/useStampShare.ts', () => ({
   useStampShare: () => ({ cardRef: { current: null }, share: jest.fn(), sharing: false, error: null, onArtworkSettled: jest.fn() }),
 }));
 
+import { mapStamp, toLegacyStamp } from '../../../services/passportStampMappers.ts';
 import { StampDetailModal } from '../StampDetailModal.tsx';
 import type { PassportStampNew } from '../../../services/passportStamps.ts';
 
@@ -46,6 +47,19 @@ function stamp(over: Partial<PassportStampNew> = {}): PassportStampNew {
 
 beforeEach(() => mockPush.mockClear());
 afterEach(() => cleanup());
+
+it('opens the checked-in trip from the paged API shape and agrees with the strip about verification', async () => {
+  const row = mapStamp({
+    id: 's1', sourceType: 'trips', verificationLevel: 'verified', tripId: 'trip-7', visibility: 'private',
+    definition: { name: 'First Journey Complete', slug: 'first_trip_completed', stamp_type: 'trip' },
+  });
+  expect(toLegacyStamp(row).verification).toBe('verified');
+  await render(<StampDetailModal stamp={row} isOwner visible onClose={jest.fn()} />);
+  expect(screen.getByText('Completed a trip')).toBeTruthy();
+  expect(screen.getByTestId('stamp-verification-verified')).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('stamp-open-journey'));
+  await waitFor(() => expect(mockPush).toHaveBeenCalledWith('/passport/journeys?tripId=trip-7'));
+});
 
 it('viewer: View Journey carries the owner handle; My World is not offered', async () => {
   await render(<StampDetailModal stamp={stamp()} isOwner={false} visible onClose={jest.fn()} username="mai" />);

@@ -24,6 +24,8 @@
  */
 
 import { Router } from "express";
+import { buildStampCollections, withUnlockInstructions } from "../services/passport/stampCollections.js";
+import { TRIP_STAMP_TARGETS, tripStampProgress } from "../services/passport/tripStampProgress.js";
 import { z } from "zod";
 import { requireUser, sendError, safeSecretEquals, optionalUserFromToken } from "../lib/http.js"; import { isAdmin } from "../lib/requireAdmin.js";
 import { getServiceClient } from "../lib/supabase.js";
@@ -37,7 +39,7 @@ import {
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { NotificationRouter as NotifRouter } from "../services/notifications/NotificationRouter.js";
 import { readStampsHiddenOwners } from "../services/passport/PassportPrivacyGuard.js";
-import { isBlockedBetween } from "../lib/blockGuard.js"; import { readBlockExclusions } from "../lib/exclusionSet.js"; import { decidePresenceAward, presenceEvidenceSchema, refusePresenceAward } from "../services/passport/presenceAwardEvidence.js"; import { readStampPresenceView, withPresencePlaces } from "../services/passport/stampPresenceView.js";
+import { isBlockedBetween } from "../lib/blockGuard.js"; import { readBlockExclusions } from "../lib/exclusionSet.js"; import { decidePresenceAward, presenceEvidenceSchema, refusePresenceAward } from "../services/passport/presenceAwardEvidence.js"; import { achievementVerification, readStampPresenceView, withPresencePlaces } from "../services/passport/stampPresenceView.js";
 
 const router = Router();
 
@@ -203,7 +205,7 @@ function requireInternalSecret(req: any, res: any): boolean {
 let _hasArtworkCol: boolean | null = null;
 let _artProbeAt = 0;
 
-async function artCol(sc: any): Promise<string> {
+async function artCol(sc: any): Promise<"" | ", universal_artwork_url"> {
   const now = Date.now();
   if (_hasArtworkCol === null || (_hasArtworkCol === false && now - _artProbeAt > 60_000)) {
     const { error } = await sc.from("stamp_definitions").select("universal_artwork_url").limit(1);
@@ -222,22 +224,24 @@ router.get("/stamps/definitions", async (req, res) => {
   const category = req.query.category as string | undefined;
   const stampType = req.query.type as string | undefined;
 
-  let query = sc
-    .from("stamp_definitions")
-    .select(
-      "id, slug, name, description, stamp_type, category, icon_url" + (await artCol(sc)) + ", rarity, " +
-      "is_repeatable, max_awards_per_user, visibility_default, city, country, starts_at, ends_at",
-    )
+  // Keep both selects statically typed, including on databases without
+  // the optional artwork column.
+  const catalog = sc.from("stamp_definitions");
+  const columns = "id, slug, name, description, stamp_type, category, icon_url, rarity, is_repeatable, max_awards_per_user, visibility_default, city, country, starts_at, ends_at";
+  const selected = await artCol(sc)
+    ? catalog.select(`${columns}, universal_artwork_url` as const)
+    : catalog.select(columns);
+  let query = selected
     .eq("is_active", true)
     .order("category")
     .order("rarity");
 
-  if (category) query = (query as any).eq("category", category);
-  if (stampType) query = (query as any).eq("stamp_type", stampType);
+  if (category) query = query.eq("category", category);
+  if (stampType) query = query.eq("stamp_type", stampType);
 
   const { data, error } = await query;
   if (error) { sendError(res, "db_error", error.message); return; }
-  res.json({ definitions: data ?? [] });
+  res.json({ definitions: (data ?? []).map(withUnlockInstructions) });
 });
 
 // ── GET /stamps/me ────────────────────────────────────────────────────────────
@@ -279,7 +283,7 @@ router.get("/stamps/me", async (req, res) => {
   // Owner sees all stamps including revoked and hidden — use full column set with metadata
   let query = sc
     .from("user_stamps")
-    .select(OWNER_STAMP_COLS + ", stamp_definitions(slug, name, icon_url" + (await artCol(sc)) + ", rarity, stamp_type, category)")
+    .select(OWNER_STAMP_COLS + ", stamp_definitions(slug, name, description, icon_url" + (await artCol(sc)) + ", rarity, stamp_type, category)")
     .eq("user_id", user.id)
     .order("earned_at", { ascending: false })
     .range(offsetVal, offsetVal + limitVal - 1);
@@ -307,7 +311,11 @@ router.get("/stamps/me", async (req, res) => {
     total = offsetVal + rows.length + (rows.length === limitVal ? 1 : 0);
   }
 
-  const placeKeyed = !!(city || country); const shown = await formatStamps(sc, rows, { placeKeyed }); if (placeKeyed) total = offsetVal + shown.length + (rows.length === limitVal ? 1 : 0); res.json({ stamps: shown, total }); // H4: a ?city=/?country= read lists only stamps whose place may be shown
+  // H4: a city/country filter may list only stamps whose place may be shown.
+  const placeKeyed = !!(city || country);
+  const shown = await formatStamps(sc, rows, { placeKeyed, ownerId: user.id });
+  if (placeKeyed) total = offsetVal + shown.length + (rows.length === limitVal ? 1 : 0);
+  res.json({ stamps: shown, total });
 });
 
 // ── GET /stamps/me/unified ────────────────────────────────────────────────────
@@ -344,14 +352,48 @@ router.get("/stamps/me/progress", async (req, res) => {
 
   const { data, error } = await sc
     .from("stamp_progress")
-    .select("stamp_definition_id, progress_count, progress_target, updated_at, stamp_definitions(slug, name, icon_url" + (await artCol(sc)) + ")")
+    .select(`stamp_definition_id, progress_count, progress_target, updated_at, stamp_definitions(slug, name, description, is_active, icon_url${await artCol(sc)})` as const)
     .eq("user_id", user.id);
 
   if (error) { sendError(res, "db_error", error.message); return; }
-  res.json({ progress: data ?? [] });
+  if (!Array.isArray(data)) { sendError(res, "db_error", "Stamp progress is unavailable."); return; }
+  // Ignore stale counters for one-shot trip goals, even if the stamp is
+  // already held, revoked, or the current evidence could not be read.
+  const progress = data.filter(row => {
+    const embedded = row.stamp_definitions;
+    const def = Array.isArray(embedded) ? embedded[0] : embedded;
+    return !def || !Object.hasOwn(TRIP_STAMP_TARGETS, def.slug);
+  });
+  // The repeatable counter has no target by default. The two trip goals are
+  // non-repeatable, so measure the same completed trips as the award writer.
+  const goals = await tripStampProgress(sc, user.id);
+  res.json({ progress: [...progress, ...goals] });
 });
 
 // ── GET /stamps/me/collections ────────────────────────────────────────────────
+
+// Repeated awards can fill a page before we reach a new definition.
+// Read by the immutable primary key and never publish a partial count.
+async function readEarnedDefinitionIds(sc: NonNullable<ReturnType<typeof getServiceClient>>, userId: string) {
+  const ids = new Set<string>();
+  const pageSize = 500;
+  let after: string | undefined;
+  for (;;) {
+    let query = sc.from("user_stamps")
+      .select("id, stamp_definition_id")
+      .eq("user_id", userId)
+      .eq("is_revoked", false)
+      .order("id").limit(pageSize);
+    if (after) query = query.gt("id", after);
+    const { data, error } = await query;
+    if (error || !Array.isArray(data)) return null;
+    for (const row of data) ids.add(row.stamp_definition_id);
+    if (data.length < pageSize) return ids;
+    const last = data[data.length - 1]?.id;
+    if (!last || (after && last <= after)) return null;
+    after = last;
+  }
+}
 
 router.get("/stamps/me/collections", async (req, res) => {
   const auth = await requireUser(req, res);
@@ -361,38 +403,22 @@ router.get("/stamps/me/collections", async (req, res) => {
   const sc = getServiceClient();
   if (!sc) { sendError(res, "server_not_configured"); return; }
 
-  const [collectionsRes, earnedRes] = await Promise.all([
+  const [collectionsRes, earnedDefIds, definitionsRes] = await Promise.all([
     sc.from("stamp_collections")
-      .select("id, slug, name, description, icon_url, stamp_collection_items(stamp_definition_id)")
+      .select("id, slug, name, description, icon_url, stamp_collection_items(stamp_definition_id, sort_order)")
       .eq("is_active", true),
-    sc.from("user_stamps")
-      .select("stamp_definition_id")
-      .eq("user_id", user.id)
-      .eq("is_revoked", false),
+    readEarnedDefinitionIds(sc, user.id),
+    sc.from("stamp_definitions")
+      .select("id, slug, name, description, category, rarity, country, starts_at, ends_at")
+      .eq("is_active", true).order("name"),
   ]);
 
-  if (collectionsRes.error || earnedRes.error) { sendError(res, "db_error", (collectionsRes.error ?? earnedRes.error)!.message); return; } // TM-social (PASS-F09): an unreadable user_stamps is not "0 earned"
-
-  const earnedDefIds = new Set(
-    ((earnedRes.data ?? []) as any[]).map((s: any) => s.stamp_definition_id),
-  );
-
-  const collections = ((collectionsRes.data ?? []) as any[]).map((col: any) => {
-    const items: any[] = col.stamp_collection_items ?? [];
-    const total = items.length;
-    const earned = items.filter((i: any) => earnedDefIds.has(i.stamp_definition_id)).length;
-    return {
-      id:          col.id,
-      slug:        col.slug,
-      name:        col.name,
-      description: col.description,
-      iconUrl:     col.icon_url,
-      total,
-      earned,
-      complete:    total > 0 && earned === total,
-    };
-  });
-
+  if (collectionsRes.error || !earnedDefIds || definitionsRes.error ||
+      !Array.isArray(collectionsRes.data) || !Array.isArray(definitionsRes.data)) {
+    sendError(res, "db_error", "Stamp collections are unavailable.");
+    return;
+  }
+  const collections = buildStampCollections(collectionsRes.data, definitionsRes.data, earnedDefIds);
   res.json({ collections });
 });
 
@@ -433,12 +459,12 @@ router.get("/stamps/user/:userId", async (req, res) => {
     // Owner path: sees all stamps including revoked and hidden, with metadata
     const { data, error } = await sc
       .from("user_stamps")
-      .select(OWNER_STAMP_COLS + ", stamp_definitions(slug, name, icon_url" + (await artCol(sc)) + ", rarity, stamp_type, category)")
+      .select(OWNER_STAMP_COLS + ", stamp_definitions(slug, name, description, icon_url" + (await artCol(sc)) + ", rarity, stamp_type, category)")
       .eq("user_id", userId)
       .order("earned_at", { ascending: false })
       .limit(200);
     if (error) { sendError(res, "db_error", error.message); return; }
-    res.json({ stamps: await formatStamps(sc, data ?? []) });
+    res.json({ stamps: await formatStamps(sc, data ?? [], { ownerId: userId }) });
     return;
   }
 
@@ -447,7 +473,7 @@ router.get("/stamps/user/:userId", async (req, res) => {
 
   let query = sc
     .from("user_stamps")
-    .select(PUBLIC_STAMP_COLS + ", stamp_definitions(slug, name, icon_url" + (await artCol(sc)) + ", rarity, stamp_type, category)")
+    .select(PUBLIC_STAMP_COLS + ", stamp_definitions(slug, name, description, icon_url" + (await artCol(sc)) + ", rarity, stamp_type, category)")
     .eq("user_id", userId)
     .eq("is_revoked", false)
     .eq("display_on_passport", true)
@@ -534,7 +560,7 @@ router.get("/stamps/profile/:username", async (req, res) => {
 
   let stampQuery = sc
     .from("user_stamps")
-    .select(colSet + ", stamp_definitions(slug, name, icon_url" + (await artCol(sc)) + ", rarity, stamp_type, category)")
+    .select(colSet + ", stamp_definitions(slug, name, description, icon_url" + (await artCol(sc)) + ", rarity, stamp_type, category)")
     .eq("user_id", targetUserId)
     .order("earned_at", { ascending: false })
     .limit(100);
@@ -553,7 +579,7 @@ router.get("/stamps/profile/:username", async (req, res) => {
     callerCtx,
   ) as any[];
 
-  const stamps = await formatStamps(sc, filtered, { thirdParty: callerCtx !== "owner" }); // H4: another person's stamps never include an unevidenced presence claim
+  const stamps = await formatStamps(sc, filtered, { thirdParty: callerCtx !== "owner", ownerId: callerId }); // H4: another person's stamps never include an unevidenced presence claim
   res.json({ stamps });
 });
 
@@ -569,7 +595,7 @@ router.get("/stamps/recent", async (req, res) => {
 
   const { data, error } = await sc
     .from("user_stamps")
-    .select(PUBLIC_STAMP_COLS + ", stamp_definitions(slug, name, icon_url" + (await artCol(sc)) + ", rarity, stamp_type)")
+    .select(PUBLIC_STAMP_COLS + ", stamp_definitions(slug, name, description, icon_url" + (await artCol(sc)) + ", rarity, stamp_type)")
     .eq("is_revoked", false)
     .eq("visibility", "public")
     .eq("display_on_passport", true)
@@ -593,7 +619,7 @@ router.get("/stamps/city/:city", async (req, res) => {
 
   const { data, error } = await sc
     .from("user_stamps")
-    .select(PUBLIC_STAMP_COLS + ", stamp_definitions(slug, name, icon_url" + (await artCol(sc)) + ", rarity, stamp_type)")
+    .select(PUBLIC_STAMP_COLS + ", stamp_definitions(slug, name, description, icon_url" + (await artCol(sc)) + ", rarity, stamp_type)")
     .eq("city", req.params.city)
     .eq("is_revoked", false)
     .eq("visibility", "public")
@@ -617,7 +643,7 @@ router.get("/stamps/country/:country", async (req, res) => {
 
   const { data, error } = await sc
     .from("user_stamps")
-    .select(PUBLIC_STAMP_COLS + ", stamp_definitions(slug, name, icon_url" + (await artCol(sc)) + ", rarity, stamp_type)")
+    .select(PUBLIC_STAMP_COLS + ", stamp_definitions(slug, name, description, icon_url" + (await artCol(sc)) + ", rarity, stamp_type)")
     .eq("country", req.params.country)
     .eq("is_revoked", false)
     .eq("visibility", "public")
@@ -658,7 +684,7 @@ router.get("/stamps/:stampId", async (req, res) => {
 
   if (isOwner) {
     // Owner gets full metadata-included response
-    const [formatted] = await formatStamps(sc, [stamp]);
+    const [formatted] = await formatStamps(sc, [stamp], { ownerId: callerId });
     res.json({ stamp: formatted });
     return;
   }
@@ -1038,7 +1064,7 @@ function formatStamp(row: any, artworkMap?: Map<string, CatalogArtwork>) {
     id:                row.id,
     userId:            row.user_id,
     stampDefinitionId: row.stamp_definition_id,
-    definition:        row.stamp_definitions ?? undefined,
+    definition:        row.stamp_definitions ? withUnlockInstructions(row.stamp_definitions) : undefined,
     sourceType:        row.source_type,
     earnedAt:          row.earned_at,
     city:              row.city,
@@ -1078,7 +1104,7 @@ function formatStamp(row: any, artworkMap?: Map<string, CatalogArtwork>) {
 async function formatStamps(
   sc: ReturnType<typeof getServiceClient>,
   rows: any[],
-  opts: { placeKeyed?: boolean; thirdParty?: boolean } = {},
+  opts: { placeKeyed?: boolean; thirdParty?: boolean; ownerId?: string | null } = {},
 ): Promise<ReturnType<typeof formatStamp>[]> {
   const view = await readStampPresenceView(sc as any, rows);
   const kept = rows.filter((r) => (opts.placeKeyed ? view.mayShowPlace(r) : true) && (opts.thirdParty ? view.presenceClaimHolds(r) : true));
@@ -1087,7 +1113,14 @@ async function formatStamps(
   const shown = placed.map((r) =>
     !view.mayShowPlace(r) && typeof r.catalog_id === "string" && artworkMap.get(r.catalog_id)?.placeScoped ? { ...r, catalog_id: null } : r,
   );
-  return shown.map((r) => formatStamp(r, artworkMap));
+  return shown.map((r) => ({
+    ...formatStamp(r, artworkMap),
+    verificationLevel: achievementVerification(r, view),
+    // A public stamp is not permission to disclose a private trip identifier.
+    ...(opts.ownerId && opts.ownerId === r.user_id && !r.is_revoked &&
+        r.source_type === "trips" && isUuid(r.source_id) && view.mayShowPlace(r)
+      ? { tripId: r.source_id } : {}),
+  }));
 }
 
 export default router;

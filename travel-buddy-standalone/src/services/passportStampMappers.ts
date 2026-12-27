@@ -23,10 +23,11 @@ const CANONICAL_VERIFIED_SOURCES = new Set([
 ]);
 
 /** Sources that are a traveler's own claim — reported, never verified (§12). */
-const SELF_REPORTED_SOURCES = new Set(['self_reported', 'self', 'profile', 'user']);
+const SELF_REPORTED_SOURCES = new Set(['self_reported', 'self', 'profile', 'user', 'manual', 'manual_memory']);
 
-/** Verification levels that do NOT amount to a real verification. */
-const UNVERIFIED_LEVELS = new Set(['', 'unverified', 'none', 'self', 'self_reported', 'pending']);
+const VERIFIED_LEVELS = new Set([
+  'verified', 'gps', 'checkin', 'crew', 'safe_return', 'admin', 'community', 'host_verified', 'partner_verified',
+]);
 
 /**
  * Derive the §12 verification treatment from a stamp's provenance. Verified
@@ -40,10 +41,32 @@ export function deriveStampVerification(
 ): StampVerification {
   const src = (sourceType ?? '').trim().toLowerCase();
   const lvl = (verificationLevel ?? '').trim().toLowerCase();
-  if (lvl && !UNVERIFIED_LEVELS.has(lvl)) return 'verified';
-  if (CANONICAL_VERIFIED_SOURCES.has(src)) return 'verified';
+  if (lvl === 'decorative' || src === 'decorative') return 'decorative';
+  if (lvl === 'reported' || lvl === 'self_reported' || lvl === 'self') return 'reported';
+  if (VERIFIED_LEVELS.has(lvl)) return 'verified';
   if (SELF_REPORTED_SOURCES.has(src)) return 'reported';
+  if (lvl && lvl !== 'unverified') return 'decorative';
+  if (CANONICAL_VERIFIED_SOURCES.has(src)) return 'verified';
   return 'decorative';
+}
+
+const SOURCE_LABELS: Readonly<Record<string, string>> = {
+  trip: 'Completed a trip', trips: 'Trip activity', trip_derived: 'Trip activity',
+  plan: 'Joined a travel plan', host: 'Hosted an experience',
+  safe_return: 'Safe Return', hidden_gem: 'Shared a hidden gem', hidden_gems: 'Shared a hidden gem',
+  check_in: 'GPS check-in', checkin: 'GPS check-in', gps: 'GPS check-in',
+  manual: 'Added manually', self_reported: 'Added manually',
+  event: 'Event activity', events: 'Event activity', rent_buddy: 'Rent a Buddy activity',
+  posts: 'Shared a post', place: 'Contributed to a place', follows: 'Community activity',
+};
+
+export function stampEarnedLabel(stamp: PassportStampNew): string {
+  const slug = stamp.definition?.slug;
+  if (slug === 'first_trip_created' || slug === 'trip_planner') return 'Planned a trip';
+  if (slug === 'first_postcard') return 'Shared a postcard';
+  if (stamp.sourceType === 'trips' && stamp.verificationLevel === 'verified') return 'Completed a trip';
+  if (stamp.sourceType === 'posts' && stamp.city && stamp.verificationLevel === 'verified') return 'Shared a verified postcard';
+  return SOURCE_LABELS[stamp.sourceType] ?? 'Awarded by Rumazi';
 }
 
 /**
@@ -113,8 +136,8 @@ export function mapStamp(r: any): PassportStampNew {
     placeId:            r.place_id ?? r.placeId ?? null,
     planId:             r.plan_id ?? r.planId ?? null,
     tripId:             r.trip_id ?? r.tripId ?? null,
-    sourceType:         r.source_type ?? r.sourceType ?? 'system',
-    verificationLevel:  r.verification_level ?? r.verificationLevel ?? 'unverified',
+    sourceType:         r.source_type ?? r.sourceType ?? '',
+    verificationLevel:  (r.is_revoked ?? r.isRevoked) ? 'decorative' : r.verification_level ?? r.verificationLevel ?? 'unverified',
     visibility:         r.visibility ?? 'public',
     displayOnPassport:  r.display_on_passport ?? r.displayOnPassport ?? true,
     isRevoked:          r.is_revoked ?? r.isRevoked ?? false,

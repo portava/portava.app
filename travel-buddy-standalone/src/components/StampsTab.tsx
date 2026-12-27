@@ -9,12 +9,12 @@ import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-nati
 import { useRouter } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
 import type { PassportStamp } from '../types/models.ts';
-import type { PassportStampNew } from '../services/passportStamps.ts';
-import { getMyPassportStamps, getUserStampsByUsername } from '../services/passportStamps.ts';
+import {
+  getMyPassportStamps, getUserStampsByUsername, getPassportStats,
+  type PassportStampNew, type PassportStats,
+} from '../services/passportStamps.ts';
 import { getMyProgress } from '../services/stamps.ts';
 import type { StampProgress } from '../services/stamps.ts';
-import { getPassportStats } from '../services/passportStamps.ts';
-import type { PassportMilestone } from '../services/passportStamps.ts';
 import { useBlockedIds } from '../context/BlockedIdsContext.tsx';
 import { StampCategoryFilter } from './stamps/StampCategoryFilter.tsx';
 import type { StampCategory } from './stamps/StampCategoryFilter.tsx';
@@ -93,13 +93,12 @@ function matchesCategory(stamp: PassportStampNew, cat: StampCategory): boolean {
       definitionCat === 'safety' || definitionCat === 'trust'
     );
   }
+  if (cat === 'special') return definitionCat === 'special' || sType === 'special';
   if (cat === 'rent_buddy') {
     // stamp_type: 'rent_buddy' (v2) or legacy 'host'
-    // 'special' stamps (early_adopter, founding_member) have no dedicated pill;
-    // group them under rent_buddy as a catch-all
     return (
       sType === 'rent_buddy' || sType === 'host' ||
-      definitionCat === 'rent_buddy' || definitionCat === 'special'
+      definitionCat === 'rent_buddy'
     );
   }
   return true;
@@ -163,7 +162,15 @@ function StampCollection({
   const [category, setCategory]       = useState<StampCategory>('');
   const [selectedId, setSelectedId]   = useState<string | null>(null);
   const [progress, setProgress]       = useState<StampProgress | null>(null);
-  const [milestones, setMilestones]   = useState<PassportMilestone[]>([]);
+  const [stats, setStats] = useState<PassportStats | null | undefined>(undefined);
+  const milestones = Array.isArray(stats?.milestones) ? stats.milestones : [];
+  const earned = !stats?.stampsEarnedUnavailable && typeof stats?.stampsEarned === 'number' &&
+    Number.isSafeInteger(stats.stampsEarned) && stats.stampsEarned >= 0 ? stats.stampsEarned : null;
+  const breakdown = earned !== null && typeof stats?.passportAwards === 'number' &&
+    Number.isSafeInteger(stats.passportAwards) && stats.passportAwards >= 0 &&
+    typeof stats.postStampsReceived === 'number' && Number.isSafeInteger(stats.postStampsReceived) &&
+    stats.postStampsReceived >= 0 && stats.passportAwards + stats.postStampsReceived === earned
+    ? { passport: stats.passportAwards, posts: stats.postStampsReceived } : null;
   // Showcase: null = feature flag off (no UI change), [] = flag on but empty,
   // items = flag on with curated stamps.
   const [showcase, setShowcase]       = useState<ShowcaseStamp[] | null>(null);
@@ -259,19 +266,22 @@ function StampCollection({
     return () => { loadMoreRef.current = null; };
   }, [loadMoreRef, loadMore, external, onLoadMore, viewingUsername, dataError, dataLoading, dataLoadingMore, data, dataTotal]);
 
+  // Pages and profile stats count different things. A refresh retires the
+  // previous requests, while fetching another page doesn't restart them.
+  const refreshing = external ? !!dataLoading : loading;
   useEffect(() => {
-    if (!isOwner || viewingUsername) return;
-    getMyProgress().then((res) => { if (res.ok) setProgress(res.data); }).catch(() => {});
-  }, [isOwner, viewingUsername]);
-
-  useEffect(() => {
-    if (!isOwner || viewingUsername) return;
-    getPassportStats().then((res) => {
-      if (res.ok) {
-        setMilestones(res.data.milestones ?? []);
-      }
+    if (!isOwner || viewingUsername || refreshing) return;
+    let current = true;
+    setProgress(null);
+    setStats(undefined);
+    void getMyProgress().then((res) => {
+      if (current && res.ok) setProgress(res.data);
     }).catch(() => {});
-  }, [isOwner, viewingUsername]);
+    void getPassportStats().then((res) => {
+      if (current) setStats(res.ok ? res.data : null);
+    }).catch(() => { if (current) setStats(null); });
+    return () => { current = false; };
+  }, [isOwner, viewingUsername, refreshing]);
 
   // Fetch showcase on mount for the owner's own passport only.
   // external mode is intentionally NOT excluded — the main passport tab mounts
@@ -301,9 +311,8 @@ function StampCollection({
 
   // Featured: the most recently earned stamp in the current view, shown as a
   // full-width card above the grid (and excluded from the grid below).
-  const featured = displayed.length > 0
-    ? displayed.reduce((best, s) => ((s.earnedAt ?? '') > (best.earnedAt ?? '') ? s : best), displayed[0])
-    : null;
+  const featured = displayed.reduce<PassportStampNew | null>((best, stamp) =>
+    !stamp.isRevoked && (!best || stamp.earnedAt > best.earnedAt) ? stamp : best, null);
   // Only drop the featured stamp from the grid when there's at least one other
   // match to show in its place — otherwise a category with exactly one stamp
   // (which becomes MOST RECENT) would empty the grid entirely and wrongly
@@ -330,21 +339,37 @@ function StampCollection({
     <View style={styles.wrap}>
       {/* Header: stamp count + next-stamp progress (owner only) */}
       <View style={styles.header}>
+        {isOwner && !viewingUsername && !effLoading && (
+          <View style={styles.progressCard}>
+            <View style={styles.earnedRow}>
+              <Text style={styles.progressLabel}>Stamps Earned</Text>
+              <Text testID="stamps-earned-total" style={styles.earnedValue}>{earned?.toLocaleString() ?? '—'}</Text>
+            </View>
+            <Text style={styles.progressSub}>
+              {stats === undefined ? 'Loading your lifetime total…' : breakdown
+                ? `${breakdown.passport.toLocaleString()} in your Passport · ${breakdown.posts.toLocaleString()} received on posts`
+                : earned === null ? 'Your lifetime total is unavailable.' : 'Includes Passport awards and stamps received on posts.'}
+            </Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Explore stamp collections"
+              style={styles.collectionsLink} onPress={() => router.push('/stamp-collections' as never)}>
+              <Text style={styles.progressLabel}>Explore collections</Text>
+              <ChevronRight size={16} color={color.ink} />
+            </Pressable>
+          </View>
+        )}
         {effLoading && effStamps.length === 0 ? (
           <ActivityIndicator size="small" color={color.signal} />
-        ) : (
-          <Text style={styles.count}>
-            {totalCount} {totalCount === 1 ? 'stamp' : 'stamps'}
-          </Text>
-        )}
+        ) : null}
 
         {isOwner && progress?.nextStamp && (
           <View style={styles.progressCard}>
             <View style={styles.progressHeader}>
-              <Text style={styles.progressLabel}>Next: {progress.nextStamp.name}</Text>
+              <Text style={styles.progressLabel}>Next up · {progress.nextStamp.name}</Text>
               <Text style={styles.progressPct}>{Math.round(progress.nextStamp.progressPct)}%</Text>
             </View>
-            <View style={styles.progressTrack}>
+            <View style={styles.progressTrack} accessible accessibilityRole="progressbar"
+              accessibilityLabel={progress.nextStamp.name}
+              accessibilityValue={{ min: 0, max: progress.nextStamp.target, now: progress.nextStamp.count }}>
               <View
                 style={[
                   styles.progressFill,
@@ -352,18 +377,14 @@ function StampCollection({
                 ]}
               />
             </View>
+            <Text style={styles.progressSub}>
+              {progress.nextStamp.count} of {progress.nextStamp.target} · {progress.nextStamp.target - progress.nextStamp.count} to go
+            </Text>
             {progress.nextStamp.description ? (
-              <Text style={styles.progressSub} numberOfLines={1}>
+              <Text style={styles.progressSub}>
                 {progress.nextStamp.description}
               </Text>
             ) : null}
-          </View>
-        )}
-
-        {isOwner && !viewingUsername && !effLoading && (
-          <View style={styles.earnedRow}>
-            <Text style={styles.earnedLabel}>Stamps Earned</Text>
-            <Text style={styles.earnedValue}>{totalCount.toLocaleString()}</Text>
           </View>
         )}
 
@@ -389,7 +410,15 @@ function StampCollection({
         )}
       </View>
 
-      <Text style={styles.progressSub}>Passport collection{viewingUsername ? ' · visible stamps' : ''}. Stamps Earned also includes stamps received on posts.</Text>
+      {(!effLoading || effStamps.length > 0) && !effError && (
+        <View style={styles.earnedRow}>
+          <Text style={styles.progressLabel}>{viewingUsername ? 'Visible Passport stamps' : 'Passport collection'}</Text>
+          <Text style={styles.count}>{totalCount} {totalCount === 1 ? 'stamp' : 'stamps'}</Text>
+        </View>
+      )}
+      {!viewingUsername && effStamps.some(s => s.isRevoked) && (
+        <Text style={styles.progressSub}>Revoked stamps stay in your collection and are excluded from Stamps Earned.</Text>
+      )}
 
       {/* Category filter strip (shown for both views so public profiles can browse) */}
       <StampCategoryFilter selected={category} onCategoryChange={setCategory} />
@@ -595,7 +624,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: space.xs,
   },
-  earnedLabel: { ...t.small, color: color.mute, fontWeight: '600' },
+  collectionsLink: {
+    flexDirection: 'row', alignItems: 'center', minHeight: 44,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze, marginTop: space.xs,
+  },
   earnedValue: { ...t.small, color: color.ink, fontWeight: '700' },
   milestonesCard: {
     backgroundColor: color.paperRaised,

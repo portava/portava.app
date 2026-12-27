@@ -101,6 +101,9 @@ export async function decidePresenceAward(
     return refuse(422, "presence_coordinates_refused",
       "Coordinates cannot be attached to a presence stamp here; name the evidence and its place is used.");
   }
+  if (input.definitionSlug === "international_voyager" && evidence?.kind !== "trip_checkin") {
+    return refuse(422, "presence_evidence_required", "International Voyager requires a trip check-in.");
+  }
   const placeSent = text(input.city) !== "" || text(input.country) !== "";
   if (!evidence) {
     if (placeSent) {

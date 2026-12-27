@@ -27,21 +27,8 @@ import { RARITY_COLORS, normalizeRarity } from '../../lib/stampRarity.ts';
 // Both the DECISION (deriveStampVerification, from sourceType + verificationLevel,
 // fail-closed) and the PRESENTATION are imported — this view derives neither, so
 // it cannot disagree with the stamp strip about what a stamp's provenance is.
-import { deriveStampVerification } from '../../services/passportStampMappers.ts';
+import { deriveStampVerification, stampEarnedLabel } from '../../services/passportStampMappers.ts';
 import { VERIFICATION_META } from '../../features/passport/stampVerificationPresentation.ts';
-
-const SOURCE_LABELS: Record<string, string> = {
-  trip:        'Completed a trip',
-  plan:        'Joined a travel plan',
-  host:        'Hosted an experience',
-  safe_return: 'Completed a verified safe meetup',
-  hidden_gem:  'Discovered a hidden gem',
-  check_in:    'GPS-verified check-in',
-  system:      'Awarded by Rumazi',
-  manual:      'Manually awarded',
-  event:       'Attended an event',
-  rent_buddy:  'Rent a Buddy activity',
-};
 
 const VISIBILITY_OPTIONS: { value: NewStampVisibility; label: string }[] = [
   { value: 'public',       label: 'Public' },
@@ -154,7 +141,7 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
             <View style={styles.row}>
               <Text style={styles.rowKey}>How earned</Text>
               <Text style={styles.rowVal}>
-                {SOURCE_LABELS[stamp.sourceType] ?? stamp.sourceType.replace(/_/g, ' ')}
+                {stampEarnedLabel(stamp)}
               </Text>
             </View>
 
@@ -192,11 +179,11 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
                 style={styles.linkBtn}
                 onPress={openJourney}
                 accessibilityRole="button"
-                accessibilityLabel="View in Journeys"
+                accessibilityLabel={stamp.tripId ? 'View in Journeys' : 'Browse journeys'}
                 testID="stamp-open-journey"
               >
                 <Route size={16} color={color.ink} />
-                <Text style={styles.linkText}>View Journey</Text>
+                <Text style={styles.linkText}>{stamp.tripId ? 'View Journey' : 'Browse journeys'}</Text>
               </Pressable>
               {isOwner ? (
                 <Pressable

@@ -113,6 +113,32 @@ function renderOwnerTab(loadMoreRef: React.MutableRefObject<(() => void) | null>
   );
 }
 
+describe('StampsTab — the lifetime total is not the page size', () => {
+  it('shows the profile total, separate earned and received counts, and the next attainable stamp', async () => {
+    const { getPassportStats } = require('../../services/passportStamps.ts');
+    const { getMyProgress } = require('../../services/stamps.ts');
+    getPassportStats.mockResolvedValueOnce({ ok: true, data: { stampsEarned: 10, passportAwards: 3, postStampsReceived: 7 } });
+    getMyProgress.mockResolvedValueOnce({ ok: true, data: {
+      nextStamp: { name: 'Road Warrior', count: 3, target: 5, progressPct: 60, description: 'Check in on five trips.' },
+    } });
+    await render(<StampsTab isOwner data={PAGE_1 as any} dataTotal={3} />);
+    expect(await screen.findByText('3 in your Passport · 7 received on posts')).toBeTruthy();
+    expect(screen.getByTestId('stamps-earned-total')).toHaveTextContent('10');
+    expect(screen.getByText('3 stamps')).toBeTruthy();
+    expect(screen.getByText('3 of 5 · 2 to go')).toBeTruthy();
+    expect(screen.getByRole('progressbar').props.accessibilityValue).toEqual({ min: 0, max: 5, now: 3 });
+  });
+
+  it('never substitutes the collection size for an unavailable lifetime count', async () => {
+    require('../../services/passportStamps.ts').getPassportStats.mockResolvedValueOnce({
+      ok: true, data: { stampsEarned: 0, stampsEarnedUnavailable: true },
+    });
+    await render(<StampsTab isOwner data={PAGE_1 as any} dataTotal={3} />);
+    expect(await screen.findByText('Your lifetime total is unavailable.')).toBeTruthy();
+    expect(screen.getByTestId('stamps-earned-total')).toHaveTextContent('—');
+  });
+});
+
 describe('StampsTab — current collection and detail', () => {
   const profile = (name: string) => <StampsTab viewingUserId={name} viewingUsername={name} />;
   const open = () => fireEvent.press(screen.getByLabelText('Most recent stamp: Stamp a'));

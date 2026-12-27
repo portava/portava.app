@@ -9,7 +9,9 @@ import { PulseFilterRail } from '../src/components/PulseFilterRail';
 import { StampArtwork } from '../src/components/StampArtwork';
 import { getMyPassportStamps, updateStampVisibility } from '../src/services/passportStamps';
 import type { PassportStampNew, SettableStampVisibility } from '../src/services/passportStamps';
-import type { PassportStamp } from '../src/types/models';
+import { deriveStampVerification, stampEarnedLabel, toLegacyStamp as toLegacy } from '../src/services/passportStampMappers.ts';
+import { VERIFICATION_META } from '../src/features/passport/stampVerificationPresentation.ts';
+import { journeysHref } from '../src/features/passport/passportNav.ts';
 import { color, space, radius, type as t, avatar } from '../src/theme/tokens';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
@@ -25,48 +27,7 @@ const FILTERS: { label: string; kind?: string }[] = [
   { label: 'Crew',         kind: 'trip_crew' },
 ];
 
-const RARITY_COLORS: Record<string, string> = {
-  common:    '#6B7280',
-  uncommon:  '#16A34A',
-  rare:      '#2563EB',
-  epic:      '#7C3AED',
-  legendary: '#D97706',
-};
-
-const SOURCE_LABELS: Record<string, string> = {
-  trip:        'Completed a trip',
-  plan:        'Joined a travel plan',
-  host:        'Hosted an experience',
-  safe_return: 'Completed a verified safe meetup',
-  hidden_gem:  'Discovered a hidden gem',
-  check_in:    'GPS-verified check-in',
-  system:      'Awarded by Rumazi',
-  manual:      'Manually awarded',
-  event:       'Attended an event',
-};
-
-function toLegacy(s: PassportStampNew): PassportStamp {
-  const label = s.titleOverride ?? s.definition?.name ?? s.city ?? s.country ?? s.stampType;
-  const kind = (
-    s.stampType === 'city' ? 'city'
-    : s.stampType === 'plan' ? 'plan'
-    : s.stampType === 'hidden_gem' ? 'gem'
-    : s.stampType === 'safe_return' ? 'safe'
-    : s.stampType === 'host' ? 'host'
-    : 'city'
-  ) as any;
-  const sub: string[] = [];
-  if (s.country && s.city) sub.push(s.country);
-  if (s.earnedAt) sub.push(new Date(s.earnedAt).getFullYear().toString());
-  return {
-    id: s.id, kind, label,
-    sublabel: sub.join(' · ') || undefined,
-    earnedAt: s.earnedAt,
-    locked: s.isRevoked,
-    // Propagate AI-generated artwork so StampArtwork renders the picture stamp
-    universalArtworkUrl: s.definition?.universalArtworkUrl ?? undefined,
-  };
-}
+import { normalizeRarity, RARITY_COLORS } from '../src/lib/stampRarity.ts';
 
 export default function StampsPage() {
   return <StampList key={usePrivateSurfaceKey()} />;
@@ -82,6 +43,7 @@ function StampList() {
   const [selected, setSelected]   = useState<PassportStampNew | null>(null);
   const {pending, error:visError} = selected && writes[selected.id] || {};
   const visUpdating = !!pending;
+  const rarity = normalizeRarity(selected?.definition?.rarity);
   const [refreshing, setRefreshing] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false); // a failed read is not "no stamps"
 
@@ -207,16 +169,16 @@ function StampList() {
               <X size={20} color={color.ink} />
             </Pressable>
             {selected && (
-              <View style={{ gap: space.md }}>
+              <ScrollView contentContainerStyle={{ gap: space.md }}>
                 {/* Name + rarity */}
                 <View style={{ alignItems: 'center', gap: space.xs }}>
                   <Text style={styles.detailName}>
                     {selected.titleOverride ?? selected.definition?.name ?? toLegacy(selected).label}
                   </Text>
                   {selected.definition?.rarity && (
-                    <View style={[styles.rarityBadge, { backgroundColor: (RARITY_COLORS[selected.definition.rarity] ?? '#6B7280') + '25' }]}>
-                      <Text style={[styles.rarityText, { color: RARITY_COLORS[selected.definition.rarity] ?? '#6B7280' }]}>
-                        {selected.definition.rarity.toUpperCase()}
+                    <View style={[styles.rarityBadge, { backgroundColor: RARITY_COLORS[rarity].ring + '25' }]}>
+                      <Text style={[styles.rarityText, { color: RARITY_COLORS[rarity].text }]}>
+                        {rarity.toUpperCase()}
                       </Text>
                     </View>
                   )}
@@ -234,7 +196,7 @@ function StampList() {
                 <View style={styles.row}>
                   <Text style={styles.rowKey}>How earned</Text>
                   <Text style={styles.rowVal}>
-                    {SOURCE_LABELS[selected.sourceType] ?? selected.sourceType.replace(/_/g, ' ')}
+                    {stampEarnedLabel(selected)}
                   </Text>
                 </View>
 
@@ -245,6 +207,19 @@ function StampList() {
                     {new Date(selected.earnedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}
                   </Text>
                 </View>
+
+                <View style={styles.row}>
+                  <Text style={styles.rowKey}>Verification</Text>
+                  <Text style={styles.rowVal}>{VERIFICATION_META[deriveStampVerification(selected.sourceType, selected.verificationLevel)].label}</Text>
+                </View>
+                {!selected.isRevoked && selected.tripId && (
+                  <Pressable accessibilityRole="button" style={styles.row} onPress={() => {
+                    setSelected(null);
+                    router.push(journeysHref(null, selected.tripId) as never);
+                  }}>
+                    <Text style={styles.rowVal}>View Journey</Text>
+                  </Pressable>
+                )}
 
                 {/* Description */}
                 {selected.definition?.description ? (
@@ -285,7 +260,7 @@ function StampList() {
                     {visError ? <Text style={styles.visError} accessibilityRole="alert">{visError}</Text> : null}
                   </>
                 )}
-              </View>
+              </ScrollView>
             )}
           </Pressable>
         </Pressable>
@@ -308,7 +283,7 @@ const styles = StyleSheet.create({
   empty:       { width: '100%', padding: space.xl, alignItems: 'center' },
   emptyText:   { ...t.body, color: color.mute },
   backdrop:    { flex: 1, backgroundColor: 'rgba(17,17,15,0.55)', alignItems: 'center', justifyContent: 'center', padding: space.xl },
-  sheet:       { width: '100%', maxWidth: 360, backgroundColor: color.paperRaised, borderRadius: radius.lg, padding: space.xl },
+  sheet:       { width: '100%', maxWidth: 360, maxHeight: '90%', backgroundColor: color.paperRaised, borderRadius: radius.lg, padding: space.xl },
   close:       { position: 'absolute', right: space.md, top: space.md, zIndex: 2 },
   detailName:  { ...t.title, color: color.ink, fontWeight: '800', textAlign: 'center' },
   rarityBadge: { alignSelf: 'center', paddingHorizontal: 10, paddingVertical: 3, borderRadius: radius.pill },

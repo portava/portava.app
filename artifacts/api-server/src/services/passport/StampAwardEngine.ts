@@ -13,7 +13,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Logger } from "pino"; import { errorText } from "../../lib/logger.js";
 import { resolveOrEnqueue, resolveOrEnqueueForDefinition } from "../../lib/stamps/StampCatalogService.js";
-import { resolveCountry } from "../../lib/stamps/countryLookup.js";
+import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js";
+import { readTripPresenceEvidence } from "./tripCompletionPresence.js";
+import { countryCodeFromName, resolveCountry } from "../../lib/stamps/countryLookup.js";
 import { resolveCountryWithGeocoding } from "../../lib/stamps/countryGeocoder.js";
 import { criteriaGate } from "../../lib/stamps/criteria/index.js";
 import { pushWantedNow, PUSH_USEFUL_FOR_MS } from "../../lib/pushRetryQueue.js";
@@ -22,18 +24,7 @@ import { recordPassportEvent } from "../../lib/passportTelemetry.js";
 import { recordStampVerifiedTrustEvent } from "../trust/TrustEventService.js";
 import { isPresenceStamp } from "./nonPresenceStampAwards.js";
 
-/**
- * §12/TABLE 16 provenance tier for a StampAwardEngine award. Everything the
- * engine awards is server-derived (trip/event/contribution/system/admin/…) and
- * therefore a VERIFIED travel fact — never a client self-reported decorative
- * badge, which flows through a different path. Only an explicitly self-reported
- * source is downgraded to 'reported'. Drives whether a `stamp_verified` §32
- * event fires alongside `stamp_issued`.
- */
-const SELF_REPORTED_SOURCES = new Set(["self_reported", "self", "decorative"]);
-function stampVerificationTier(sourceType: string): "verified" | "reported" {
-  return SELF_REPORTED_SOURCES.has(String(sourceType).trim().toLowerCase()) ? "reported" : "verified";
-}
+import { achievementSourceVerification } from "./stampPresenceView.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -108,15 +99,43 @@ async function validateSource(
   sc: SupabaseClient,
   sourceType: string,
   sourceId: string,
+  definitionSlug: string,
+  userId: string,
+  claimedCountry?: string,
 ): Promise<{ valid: boolean; reason: string }> {
+  const international = definitionSlug === "international_voyager";
+  if (international && (sourceType !== "trips" || !sourceId || sourceId === "none")) {
+    return { valid: false, reason: "trip_required" };
+  }
   if (!sourceId || sourceId === "none") return { valid: true, reason: "no_source_required" };
 
   try {
     if (sourceType === "trips") {
-      const { data } = await sc.from("trips").select("status").eq("id", sourceId).maybeSingle();
+      const { data, error } = await sc.from("trips")
+        .select("status, end_date, timezone, destination_country")
+        .eq("id", sourceId).maybeSingle();
+      if (error) return { valid: false, reason: "source_unreadable" };
       if (!data) return { valid: false, reason: "source_not_found" };
-      if (INVALID_TRIP_STATUSES.has((data as any).status)) {
-        return { valid: false, reason: `source_invalid_status:${(data as any).status}` };
+      if (INVALID_TRIP_STATUSES.has(data.status)) {
+        return { valid: false, reason: `source_invalid_status:${data.status}` };
+      }
+      if (international) {
+        // Check the source itself, including for direct grants and eligibility previews.
+        const trip = data;
+        const destination = countryCodeFromName(trip.destination_country);
+        if (!tripHasEnded(trip) || !destination || (claimedCountry && countryCodeFromName(claimedCountry) !== destination)) {
+          return { valid: false, reason: "international_trip_required" };
+        }
+        const [profile, presence] = await Promise.all([
+          sc.from("profiles").select("home_country").eq("id", userId).maybeSingle(),
+          readTripPresenceEvidence(sc, sourceId, [userId]),
+        ]);
+        if (!presence.present.has(userId)) {
+          return { valid: false, reason: presence.unreadable.length ? "presence_unreadable" : "trip_checkin_required" };
+        }
+        if (profile.error) return { valid: false, reason: "home_country_unreadable" };
+        const home = countryCodeFromName(profile.data?.home_country);
+        if (!home || home === destination) return { valid: false, reason: "international_trip_required" };
       }
     } else if (sourceType === "posts") {
       const { data } = await sc.from("posts").select("status, post_status").eq("id", sourceId).maybeSingle();
@@ -164,6 +183,9 @@ const WARN_REASONS = new Set([
   "definition_not_found",
   "definition_unavailable",
   "source_validation_failed",
+  "source_unreadable",
+  "home_country_unreadable",
+  "presence_unreadable",
 ]);
 
 async function _awardStampCore(
@@ -284,7 +306,7 @@ async function _awardStampCore(
   }
 
   // 2. Validate source-object state (reject revoked/cancelled/draft sources)
-  const sourceCheck = await validateSource(sc, sourceType, sourceId);
+  const sourceCheck = await validateSource(sc, sourceType, sourceId, definitionSlug, userId, rawCountry);
   if (!sourceCheck.valid) {
     return { awarded: false, reason: sourceCheck.reason };
   }
@@ -768,7 +790,9 @@ async function _awardStampCore(
   // OFF, payload allow-listed, and it can never block or fail the award. Emitted
   // only on a genuine fresh award (this return), never on the already-earned /
   // recovery no-op paths above. `void` so the award result is not awaited on it.
-  const tier = stampVerificationTier(sourceType);
+  // Trust accepts two tiers. Unknown and self-declared sources never
+  // earn verified credit, matching the treatment on the Passport.
+  const tier = achievementSourceVerification(sourceType) === "verified" ? "verified" : "reported";
   {
     const evtPayload = {
       source: sourceType,
@@ -1038,7 +1062,7 @@ export async function checkEligibility(
   if (!definition.is_active) return { eligible: false, reason: "definition_inactive", definition };
 
   // Validate source state
-  const sourceCheck = await validateSource(sc, sourceType, sourceId);
+  const sourceCheck = await validateSource(sc, sourceType, sourceId, definitionSlug, userId);
   if (!sourceCheck.valid) return { eligible: false, reason: sourceCheck.reason, definition };
 
   // Criteria engine gate (Wave 3) — additive, flag-gated, no-op when the

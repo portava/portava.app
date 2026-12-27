@@ -409,6 +409,7 @@ describe("a trip without its organizer", () => {
         universal_stamp_catalog: [{ id: "lisbon", canonical_location_key: "trip:pt:lisbon", stamp_type: "trip", status: "approved" }],
         plan_checkins: [BEN, DAN, CAM].map((user_id) => ({ trip_id: TRIP, user_id, status: "arrived", checked_in_at: JOINED })),
       }, { status: "completed", start_date: "2026-11-02", end_date: "2026-11-04" });
+      for (const p of w.tables.profiles!) p.home_country = "CA";
       const sc = strict(w); invalidateFlagsCache();
       const settled = await awardTripCompletionStamps(sc, TRIP, owner_id, w.tables.trips![0]!);
       const got = (who: string | null) => (w.tables.user_stamps ?? []).filter((r) => r.user_id === who).map((r) => r.stamp_definition_id).sort();

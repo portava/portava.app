@@ -32,26 +32,10 @@ import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { clearPostAuthRedirect, setPostAuthRedirect } from '../../src/lib/postAuthRedirect.ts'; import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
 
-const RARITY_COLORS: Record<string, string> = {
-  common:    '#6B7280',
-  uncommon:  '#16A34A',
-  rare:      '#2563EB',
-  epic:      '#7C3AED',
-  legendary: '#D97706',
-};
-
-const SOURCE_LABELS: Record<string, string> = {
-  trip:        'Completed a trip',
-  plan:        'Joined a travel plan',
-  host:        'Hosted an experience',
-  safe_return: 'Completed a verified safe meetup',
-  hidden_gem:  'Discovered a hidden gem',
-  check_in:    'GPS-verified check-in',
-  system:      'Awarded by Rumazi',
-  manual:      'Manually awarded',
-  event:       'Attended an event',
-  rent_buddy:  'Rent a Buddy activity',
-};
+import { normalizeRarity, RARITY_COLORS } from '../../src/lib/stampRarity.ts';
+import { deriveStampVerification, stampEarnedLabel } from '../../src/services/passportStampMappers.ts';
+import { VERIFICATION_META } from '../../src/features/passport/stampVerificationPresentation.ts';
+import { journeysHref } from '../../src/features/passport/passportNav.ts';
 
 const VISIBILITY_OPTIONS: { value: NewStampVisibility; label: string }[] = [
   { value: 'public',       label: 'Public' },
@@ -73,8 +57,9 @@ function StampDetailContent({
   const { isEnabled: isFlagEnabled } = useFeatureFlags();
 
   const legacy = stampToLegacy(stamp);
-  const rarity = stamp.definition?.rarity;
-  const rarityColor = rarity ? (RARITY_COLORS[rarity] ?? RARITY_COLORS.common) : null;
+  const verification = VERIFICATION_META[deriveStampVerification(stamp.sourceType, stamp.verificationLevel)];
+  const rarity = stamp.definition?.rarity ? normalizeRarity(stamp.definition.rarity) : null;
+  const rarityColor = rarity ? RARITY_COLORS[rarity] : null;
 
   const copyLink = useCallback(async () => {
     const { webUrl } = makeStampShareLinks(stamp, null);
@@ -102,8 +87,8 @@ function StampDetailContent({
 
         {/* The drawn stamp names its rarity itself; an artwork picture does not. */}
         {legacy.universalArtworkUrl && rarity && rarityColor && (
-          <View style={[styles.rarityBadge, { backgroundColor: rarityColor + '25' }]}>
-            <Text style={[styles.rarityText, { color: rarityColor }]}>
+          <View style={[styles.rarityBadge, { backgroundColor: rarityColor.ring + '25' }]}>
+            <Text style={[styles.rarityText, { color: rarityColor.text }]}>
               {rarity.toUpperCase()}
             </Text>
           </View>
@@ -127,7 +112,7 @@ function StampDetailContent({
         <View style={styles.row}>
           <Text style={styles.rowKey}>How earned</Text>
           <Text style={styles.rowVal}>
-            {SOURCE_LABELS[stamp.sourceType] ?? stamp.sourceType.replace(/_/g, ' ')}
+            {stampEarnedLabel(stamp)}
           </Text>
         </View>
 
@@ -139,6 +124,17 @@ function StampDetailContent({
             })}
           </Text>
         </View>
+
+        <View style={styles.row}>
+          <Text style={styles.rowKey}>Verification</Text>
+          <verification.Icon size={16} color={verification.color} />
+          <Text style={[styles.rowVal, { color: verification.color }]}>{verification.label}</Text>
+        </View>
+        {isOwner && !stamp.isRevoked && stamp.tripId && (
+          <Pressable accessibilityRole="button" style={styles.row} onPress={() => router.push(journeysHref(null, stamp.tripId) as never)}>
+            <Text style={styles.rowVal}>View Journey</Text>
+          </Pressable>
+        )}
 
         {/* Admire block — hidden when stamp_admire_enabled flag is off */}
         {isFlagEnabled('stamp_admire_enabled') && (

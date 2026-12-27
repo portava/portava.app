@@ -50,6 +50,7 @@ interface FakeState {
   featureFlags?: any[];
   userFriendships?: any[];
   trips?: any[];
+  planCheckins?: any[];
   posts?: any[];
   events?: any[];
   /** H4, wave 5: GPS-postcard evidence for presence stamps (stampPresenceView.ts). */
@@ -76,6 +77,7 @@ function makeClient(state: FakeState = {}) {
     ],
     user_friendships:       state.userFriendships ?? [],
     trips:                  state.trips ?? [],
+    plan_checkins:          state.planCheckins ?? [],
     posts:                  state.posts ?? [],
     events:                 state.events ?? [],
     passport_postcards:     state.passportPostcards ?? [],
@@ -148,7 +150,7 @@ function makeClient(state: FakeState = {}) {
       },
       gte() { return chain; },
       lte() { return chain; },
-      gt() { return chain; },
+      gt(col: string, val: string) { _filters.push((row) => row[col] > val); return chain; },
       ilike() { return chain; },
       order() { return chain; },
       range() { return chain; },
@@ -819,6 +821,7 @@ describe("Stamp system v2 — smoke tests", async () => {
   // inserted they must degrade gracefully — never 500, never throw.
 
   describe("P. Trip completion v2 slugs return definition_not_found gracefully", () => {
+    const completedTrip = "f1f1f1f1-0000-4000-8000-000000000001";
     const completionSlugs = [
       "first_trip_completed",
       "solo_traveler",
@@ -834,6 +837,8 @@ describe("Stamp system v2 — smoke tests", async () => {
       _setTestClient(makeClient({
         currentUserId: ADMIN_ID,
         profiles: [{ id: ADMIN_ID, role: "admin" }],
+        trips: [{ id: completedTrip, status: "completed", destination_country: "FR" }],
+        planCheckins: [{ trip_id: completedTrip, user_id: ALICE_ID, status: "arrived", checked_in_at: "2026-01-02T12:00:00Z" }],
         stampDefinitions: [],  // empty — definitions not yet seeded in DB
         userStamps: [],
         stampAwardEvents: [],
@@ -849,6 +854,7 @@ describe("Stamp system v2 — smoke tests", async () => {
             userId: ALICE_ID,
             definitionSlug: slug,
             sourceType: "trips",
+            evidence: { kind: "trip_checkin", tripId: completedTrip },
             reason: "completion test",
           }),
         });
@@ -952,6 +958,45 @@ describe("Stamp system v2 — smoke tests", async () => {
       assert.equal(body.awarded, 0,  `Expected awarded=0, got ${body.awarded}`);
       assert.equal(body.skipped, 1,  `Expected skipped=1, got ${body.skipped}`);
     });
+  });
+
+  it("counts a distinct stamp earned after more than a thousand repeat awards", async () => {
+    const rows = Array.from({ length: 1001 }, (_, i) => ({
+      id: String(i).padStart(4, "0"), user_id: ALICE_ID, is_revoked: false, stamp_definition_id: i === 1000 ? "last" : "first",
+    }));
+    _setTestClient(makeClient({
+      currentUserId: ALICE_ID, userStamps: rows,
+      stampCollections: [{ id: "many", slug: "custom", is_active: true, name: "Custom",
+        stamp_collection_items: ["first", "last"].map((stamp_definition_id, sort_order) => ({ stamp_definition_id, sort_order })) }],
+    }), true);
+    const res = await fetch(`${base()}/stamps/me/collections`, { headers: authHeaders() });
+    assert.equal(res.status, 200);
+    const [set] = (await res.json() as any).collections;
+    assert.deepEqual([set.total, set.earned, set.complete], [2, 2, true]);
+  });
+
+  it("builds destination, limited and rare sets from active definitions, counts each award once and honors curated sets", async () => {
+    const definition = (id: string, slug: string, country: string, ends_at: string) => ({
+      id, slug, name: slug, country, ends_at, is_active: true, category: "trip", rarity: "rare",
+    });
+    _setTestClient(makeClient({
+      currentUserId: ALICE_ID,
+      stampCollections: [{ id: "c1", slug: "explorer", is_active: true, name: "Explore",
+        stamp_collection_items: [{stamp_definition_id: "a", sort_order: 0}] }],
+      stampDefinitions: [definition("a", "international_voyager", "PT", "2099-12-31"),
+        definition("b", "long_haul", "Portugal", "2099-12-31"),
+        definition("c", "expired", "PT", "2020-12-31")],
+      userStamps: ["a", "a", "b"].map(id => ({ user_id: ALICE_ID, stamp_definition_id: id, is_revoked: id === "b" })),
+    }), true);
+    const res = await fetch(`${base()}/stamps/me/collections`, {headers: authHeaders()});
+    assert.equal(res.status, 200);
+    const sets = (await res.json() as any).collections;
+    assert.equal(sets.find((c: any) => c.slug === "explorer").complete, true);
+    for (const slug of ["country-pt", "journeys", "rare-finds", "limited-editions"]) {
+      const set = sets.find((c: any) => c.slug === slug);
+      assert.deepEqual([set.total, set.earned, set.complete], [2, 1, false]);
+      assert.match(set.items.find((item: any) => item.id === "a").description, /home country/);
+    }
   });
 
   // ── M. GET /stamps/me pagination contract ─────────────────────────────────────

@@ -126,8 +126,14 @@ const REGISTRY: readonly ReadSite[] = [
     why: "GET /stamps/me pagination total; with ?city=/?country= the total is recomputed from the gated page",
   },
   {
-    file: "routes/stamps.ts",
+    file: "services/passport/tripStampProgress.ts",
     select: /^"stamp_definition_id"$/,
+    verdict: "no_place",
+    why: "Exclude awarded and revoked one-shot goals from the owner's progress",
+  },
+  {
+    file: "routes/stamps.ts",
+    select: /^"id, stamp_definition_id"$/,
     verdict: "no_place",
     why: "GET /stamps/me/collections — earned definitions per collection",
   },
@@ -321,6 +327,7 @@ const LITERALS: Readonly<Record<string, number>> = {
   "services/passport/SharedContextService.ts": 1,
   "services/passport/StampAwardEngine.ts": 15,
   "services/passport/UnifiedStampService.ts": 1,
+  "services/passport/tripStampProgress.ts": 1,
   "services/stamps/ContentStampService.ts": 1,
   "services/telegraph/shareables.ts": 1,
 };
@@ -480,7 +487,7 @@ describe("H4 (wave 5): every stamp read site is enumerated and classified", () =
     assert.equal(direct, 2, "formatStamp is called only by its definition and by formatStamps");
     assert.equal((src.match(/await formatStamps\(sc, /g) ?? []).length, 9, "nine serving sites (me, user owner, user public, profile, recent, city, country, stamp owner, stamp public)");
     assert.equal((src.match(/formatStamps\(sc, visible, \{ placeKeyed: true \}\)/g) ?? []).length, 2, "the city and country feeds keep only evidenced stamps");
-    assert.match(src, /formatStamps\(sc, rows, \{ placeKeyed \}\)/, "GET /stamps/me with ?city=/?country=");
+    assert.match(src, /formatStamps\(sc, rows, \{ placeKeyed, ownerId: user\.id \}\)/, "GET /stamps/me with ?city=/?country=");
     assert.match(src, /formatStamps\(sc, visible, \{ thirdParty: true \}\)/, "the public recent feed");
     assert.match(src, /formatStamps\(sc, \[publicStamp\], \{ thirdParty: true \}\)/, "a single stamp for someone else");
   });
@@ -499,6 +506,6 @@ describe("H4 (wave 5): every stamp read site is enumerated and classified", () =
   it("the verdict tally (the report's per-reader table is this registry)", () => {
     const tally: Record<string, number> = {};
     for (const s of REGISTRY) tally[s.verdict] = (tally[s.verdict] ?? 0) + (s.count ?? 1);
-    assert.deepEqual(tally, { gated: 23, writer: 7, count_only: 3, no_place: 7, admin_raw: 3, maintenance: 6 });
+    assert.deepEqual(tally, { gated: 23, writer: 7, count_only: 3, no_place: 8, admin_raw: 3, maintenance: 6 });
   });
 });

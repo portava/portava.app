@@ -152,6 +152,8 @@ export interface PassportStats {
    */
   stampsEarned: number | null;
   stampsEarnedUnavailable?: true;
+  passportAwards?: number | null;
+  postStampsReceived?: number | null;
   /**
    * TRUE when the server's user_stamps read failed: every stamp/country/city
    * number above is a placeholder 0, not a measurement. Show it as unknown.
