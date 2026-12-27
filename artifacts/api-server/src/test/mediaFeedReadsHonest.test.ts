@@ -569,7 +569,7 @@ describe("Gates, more actions, and ranking (census-media §47)", () => {
   });
 
   it("EL2 — the suspended/banned gate unread → an empty page that names profiles", async () => {
-    use(seed({ failReads: { profiles: (q: any) => q.filters.some((f: string) => f.startsWith("account_status=in.")) } }));
+    use(seed({ failReads: { profiles: readsCreators } }));
     const r = await get(WATCH);
     assert.equal(r.status, 200);
     assert.deepEqual(r.body.items, []);
@@ -765,7 +765,7 @@ describe("lib/mediaEligibility names what it could not check (census-media §47)
     assert.equal(blocks.failedSource, "blocks");
     const status = await filterEligibleMediaCandidates(
       candidates(), ctx,
-      makeFeedDb(seed({ failReads: { profiles: (q: any) => q.filters.some((f: string) => f.startsWith("account_status=in.")) } })).client,
+      makeFeedDb(seed({ failReads: { profiles: readsCreators } })).client,
       null,
     );
     assert.equal(status.blockFetchFailed, true);
@@ -779,3 +779,13 @@ describe("lib/mediaEligibility names what it could not check (census-media §47)
     assert.equal(healthy.softFailedSources, undefined, "a healthy result is unchanged");
   });
 });
+
+/**
+ * The media gate's read of the creators' accounts. It asks for the status and, in
+ * the same row, for a suspension or a ban, so it no longer filters on
+ * `account_status`; it is known by that select over a list of ids. The signed-in
+ * account's own check reads one id and the submitters' read has other columns.
+ */
+function readsCreators(q: any): boolean {
+  return q.select.includes("user_account_states") && q.filters.some((f: string) => f.startsWith("id=in."));
+}

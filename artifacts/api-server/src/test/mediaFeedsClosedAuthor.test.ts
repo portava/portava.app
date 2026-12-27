@@ -1,0 +1,147 @@
+/**
+ * No list of Media shows the pictures of somebody who is suspended or banned.
+ *
+ * A suspension or a ban stands in user_account_states and never in
+ * profiles.account_status. The gate that every list of Media goes through
+ * (lib/mediaEligibility) read the second alone, so the pictures stayed in the
+ * lists while the post's own page answered that there is nothing.
+ *
+ * Every list is asked with the pictures of six people the viewer follows. The
+ * one whose suspension is over is the control: they are shown again.
+ *
+ * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
+ *      node --import tsx/esm --test src/test/mediaFeedsClosedAuthor.test.ts
+ */
+import { describe, it, before, after } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import express from "express";
+import { _setTestClient, _clearTestClient } from "../lib/http.js";
+import { _markPostgrestBackedForTest } from "../lib/supabase.js";
+import { _resetRateLimit } from "../lib/rateLimit.js";
+import { filterEligibleMediaCandidates } from "../lib/mediaEligibility.js";
+import { loadVideoMediaCandidates } from "../services/wall/WallCandidateLoaders.js";
+import { ownedFilesWorld, type OwnedFilesWorld } from "./helpers/ownedFilesWorld.js";
+import mediaFeedRouter from "../routes/mediaFeed.js";
+import mediaWorldRouter from "../routes/mediaWorld.js";
+
+type Row = Record<string, any>;
+const id = (kind: string, n: number) => `ab100000-0000-4000-${kind}-00000000000${n}`;
+const VIEWER = id("a000", 9), TRIP = id("c000", 1), EVENT = id("c000", 2);
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+const state = (name: string, expires_at: string | null = null) => ({ user_account_states: [{ state: name, expires_at }] });
+const AUTHORS: Record<string, Row> = {
+  open: {},
+  suspended: state("suspended"),
+  banned: state("banned"),
+  "suspended until tomorrow": state("suspended", ago(-1440)),
+  deactivated: { account_status: "deactivated" },
+  "suspended until yesterday": state("suspended", ago(1440)),
+};
+const NAMES = Object.keys(AUTHORS), SHOWN = ["open", "suspended until yesterday"];
+const author = (who: string) => id("a000", NAMES.indexOf(who)), post = (who: string) => id("b000", NAMES.indexOf(who)), place = (who: string) => id("d000", NAMES.indexOf(who));
+
+let w: OwnedFilesWorld, server: http.Server, base = "";
+const reads: string[] = [];
+
+function world(flags: string[] = []): void {
+  _resetRateLimit();
+  w = ownedFilesWorld();
+  _markPostgrestBackedForTest(w.client);
+  _setTestClient(w.client, true);
+  w.tokens.viewer = VIEWER;
+  const t = w.tables as Record<string, Row[]>;
+  const person = (who: string, key: string, more: Row = {}): Row => ({ id: key, username: who, name: who, account_status: "active", role: "user", is_admin: false, is_private: false, user_account_states: [], ...more });
+  t.feature_flags = ["MEDIA_FOR_YOU_ENABLED", "MEDIA_FOLLOWING_ENABLED", "MEDIA_VIEW_MODE_GRID_ENABLED", ...flags].map((flag) => ({ flag, enabled: true }));
+  t.profiles = [person("viewer", VIEWER), ...NAMES.map((who) => person(who, author(who), AUTHORS[who]))];
+  t.user_follows = NAMES.map((who) => ({ follower_id: VIEWER, following_id: author(who) }));
+  t.post_saves = NAMES.map((who) => ({ user_id: VIEWER, post_id: post(who) }));
+  t.places = NAMES.map((who) => ({ id: place(who), name: `Cafe ${who}`, city: "Lisbon", moderation_status: "visible", merged_into_place_id: null, status: "active" }));
+  t.trips = [{ id: TRIP, owner_id: VIEWER, title: "Trip", status: "upcoming", visibility: "private" }];
+  t.trip_members = [{ trip_id: TRIP, user_id: VIEWER, role: "owner", status: "accepted" }];
+  t.events = [{ id: EVENT, host_id: VIEWER, creator_id: VIEWER, title: "Event", status: "active", state: "published", visibility: "public", starts_at: ago(-60), ends_at: ago(-120) }];
+  t.post_event_links = NAMES.map((who) => ({ post_id: post(who), event_id: EVENT }));
+  t.posts = NAMES.map((who, n) => ({
+    id: post(who), author_id: author(who), content: "harbour", visibility: "public", status: "active", post_status: "published", trip_id: TRIP, canonical_place_id: place(who), location_name: `Cafe ${who}`, location_city: "Lisbon",
+    location_privacy_mode: "none", has_video: true, media_urls: [], media_count: 1, created_at: ago(10 + n), deleted_at: null, tombstoned_at: null, post_reference_id: null, profiles: t.profiles!.find((p) => p.id === author(who)),
+    post_media: [{ id: id("e000", n), post_id: post(who), media_type: "video", public_url: `https://x.test/${n}.mp4`, thumbnail_url: null, processing_status: "ready", moderation_status: "approved", sort_order: 0, deleted_at: null, created_at: ago(10 + n) }],
+  }));
+  // The catalog functions name candidates only; none of them asks about the author's account.
+  const all = NAMES.map(post), answers: Record<string, unknown> = { roam_discovery_ids: all, roam_world_ids: all, roam_media_parents: all, roam_viewer_trips: [TRIP], roam_people_peers: { trips: [], moments: [] }, roam_watch_slate: { id: id("f000", 1), ids: all, key: "k" } };
+  const rpc = w.client.rpc.bind(w.client);
+  (w.client as any).rpc = (name: string, ...rest: any[]) => name in answers ? Promise.resolve({ data: answers[name], error: null }) : (rpc as any)(name, ...rest);
+  const from = w.client.from.bind(w.client);
+  reads.length = 0;
+  (w.client as any).from = (table: string) => { reads.push(table); return from(table); };
+}
+
+before(async () => {
+  const app = express();
+  app.use(express.json());
+  app.use((req: any, _res, next) => { req.log = { trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {} }; next(); });
+  app.use(mediaWorldRouter); app.use(mediaFeedRouter);
+  await new Promise<void>((ready) => { server = app.listen(0, "127.0.0.1", () => ready()); });
+  base = `http://127.0.0.1:${(server.address() as any).port}`;
+});
+after(() => { _clearTestClient(); server.close(); });
+
+const ask = async (path: string): Promise<string> => {
+  const r = await fetch(`${base}${path}`, { headers: { authorization: "Bearer viewer" } }), text = await r.text();
+  assert.equal(r.status, 200, `${path}: ${text}`);
+  return text;
+};
+const named = (text: string, key = post) => NAMES.filter((who) => text.includes(key(who)));
+
+const LISTS: Record<string, () => Promise<string[]>> = {
+  "Watch, for you": async () => named(await ask("/media/feed?mode=fullscreen&feedType=for_you")),
+  "Watch, following": async () => named(await ask("/media/feed?mode=fullscreen&feedType=following")),
+  "the grid": async () => named(await ask("/media/feed?mode=grid&filter=all")),
+  "the grid, following": async () => named(await ask("/media/feed?mode=grid&filter=following")),
+  "the grid, saved": async () => named(await ask("/media/feed?mode=grid&filter=saved")),
+};
+const WORLD: Record<string, () => Promise<string[]>> = {
+  "the World": async () => named(await ask("/media/world"), place),
+  "a place": async () => (await Promise.all(NAMES.map(async (who) => named(await ask(`/media/places/${place(who)}`))))).flat(),
+  "the people": async () => named(await ask("/media/people")),
+  "the timeline": async () => named(await ask("/media/timeline")),
+  "the map": async () => named(await ask("/media/map"), place),
+  "the search": async () => named(await ask("/media/search?q=harbour")),
+  "a trip": async () => named(await ask(`/media/experiences/${TRIP}`)),
+  "an event": async () => named(await ask(`/media/experiences/${EVENT}`)),
+  "the videos of the Wall": async () => named(JSON.stringify(await loadVideoMediaCandidates(w.client, VIEWER))),
+};
+
+for (const [what, flags, lists] of [
+  ["Media", [], { ...LISTS, ...WORLD }],
+  ["Media, from the catalog", ["roam_v2_for_you_enabled"], { ...LISTS, "the World": WORLD["the World"]!, "the people": WORLD["the people"]!, "the timeline": WORLD["the timeline"]! }],
+] as Array<[string, string[], typeof LISTS]>) {
+  describe(what, () => {
+    for (const [list, go] of Object.entries(lists)) {
+      it(`${list}: nothing of an account that is suspended, banned or deactivated`, async () => {
+        world(flags);
+        assert.deepEqual(await go(), SHOWN);
+      });
+    }
+  });
+}
+
+describe("the gate behind the lists", () => {
+  const gate = () => filterEligibleMediaCandidates(w.tables.posts as any, { viewerUserId: VIEWER, feedType: "for_you", followedCreatorIds: new Set() }, w.client, new Set());
+
+  it("reads the accounts of a page once, however many people are on it", async () => {
+    world(["roam_v2_for_you_enabled"]);
+    await gate();
+    assert.equal(reads.filter((table) => table === "profiles").length, 1);
+  });
+  it("shows nothing and names the read when the accounts cannot be read", async () => {
+    world(["roam_v2_for_you_enabled"]);
+    w.readErrors.profiles = { code: "57014", message: "statement timeout" };
+    const { eligible, blockFetchFailed, failedSource } = await gate();
+    assert.deepEqual([eligible.length, blockFetchFailed, failedSource], [0, true, "profiles"]);
+  });
+  it("an account that comes back without its restrictions closes itself and nobody else", async () => {
+    world(["roam_v2_for_you_enabled"]);
+    w.tables.profiles!.find((p) => p.id === author("open"))!.user_account_states = null;
+    assert.deepEqual((await gate()).eligible.map((row) => row.id), [post("suspended until yesterday")]);
+  });
+});

@@ -24,7 +24,7 @@ import { retainedAccessOf } from "./tripRetainedRecordGuard.js"; import { errorT
 import type { SupabaseClient } from "@supabase/supabase-js"; import { readWholeColumn } from "./feedReads.js"; import { readBlockDirection, readMuteExclusions } from "./exclusionSet.js"; // census-media §47: gate lists read whole, by key
 
 import { isFlagEnabled } from "./featureFlags.js";
-import { filterMediaByCurrentPlace } from "./media/mediaPlaceGovernance.js";
+import { filterMediaByCurrentPlace } from "./media/mediaPlaceGovernance.js"; import { askOwners } from "./contentOwnerAccounts.js";
 
 export type FeedType = "for_you" | "following";
 
@@ -88,8 +88,8 @@ export const NON_DISTRIBUTABLE_MEDIA_MODERATION_STATES: ReadonlySet<string> = ne
 ]);
 
 /**
- * Account statuses that are NOT `active` — the creators whose media must not be
- * distributed.
+ * Account statuses that are NOT `active`, for TrailService. The media gate below
+ * asks lib/contentOwnerAccounts.ts, which also sees a suspension and a ban.
  *
  * This read used to say `.in("account_status", ["suspended", "banned"])`.
  * `profiles.account_status` is TEXT with a CHECK permitting exactly
@@ -288,44 +288,44 @@ export async function filterEligibleMediaCandidates(
 
   // ── Step 3: Collect unique creator ids to check account status ────────────
   const creatorIds = [...new Set(candidates.map((c) => c.author_id))];
-  const suspendedCreatorIds = new Set<string>();
-  if (creatorIds.length > 0) {
-    try {
-      const { data: profileRows, error: statusErr } = await sc
-        .from("profiles")
-        .select("id, account_status")
-        .in("id", creatorIds)
-        .in("account_status", NON_ACTIVE_ACCOUNT_STATUSES);
-      // Same shape as the mute read above, with a heavier consequence: an empty
-      // result means "nobody on this page is suspended", and a rejected query
-      // means "we do not know" — indistinguishable here, so a schema/query
-      // error would silently serve suspended and banned creators' media.
-      //
-      // The 2026-08-31 audit made this failure visible but left it best-effort,
-      // and recorded the asymmetry it could not resolve from inside an audit:
-      // step 1 of THIS function treats an unknown block state as fail-closed and
-      // returns an empty feed, while this read served the page anyway. Both are
-      // integrity gates and serving a banned creator's media is the same
-      // category of harm, so the asymmetry was a gap rather than a decision.
-      // It is now closed in the direction step 1 already set.
-      if (statusErr) {
-        console.warn(
-          "filterEligibleMediaCandidates: profiles account_status read failed — suspended/banned gate could not be evaluated, failing closed to an empty feed",
-          { creatorCount: creatorIds.length, error: errorText(statusErr) },
-        );
-        return { eligible: [], blockFetchFailed: true, failedSource: "profiles" };
-      }
-      for (const r of (profileRows as any[]) ?? []) {
-        suspendedCreatorIds.add(r.id as string);
-      }
-    } catch (err) {
-      console.warn(
-        "filterEligibleMediaCandidates: profiles account_status read rejected — suspended/banned gate could not be evaluated, failing closed to an empty feed",
-        { creatorCount: creatorIds.length, err: errorText(err) },
-      );
-      return { eligible: [], blockFetchFailed: true, failedSource: "profiles" };
-    }
+  //
+  // A suspension and a ban stand in `user_account_states` and NOWHERE in
+  // `profiles.account_status`, whose CHECK does not admit them
+  // (lib/accountStateGate.ts). This gate read the status alone, so every list
+  // of Media went on showing the pictures of a suspended or banned creator
+  // while the post's own page answered that there is nothing.
+  //
+  // It now asks lib/contentOwnerAccounts.ts, which holds both against the clock
+  // of NOW: a creator is back by itself when the suspension ends. One read for
+  // the page, one per 150 creators past that, never one per item.
+  //
+  // `null` as the viewer: nobody is left out of the question, so the viewer's
+  // own closed account closes their own items here, as it did before.
+  //
+  // The 2026-08-31 audit made a failure of this read visible but left it
+  // best-effort, and recorded the asymmetry it could not resolve from inside an
+  // audit: step 1 of THIS function treats an unknown block state as fail-closed
+  // and returns an empty feed, while this read served the page anyway. Both are
+  // integrity gates and serving a banned creator's media is the same category
+  // of harm, so the asymmetry was a gap rather than a decision. It is closed in
+  // the direction step 1 already set.
+  //
+  // One account that comes back broken (without its restrictions, or not at
+  // all) closes its own items only; the reader logs both cases.
+  //
+  // The private-account rule is not asked here. It needs the viewer's follows
+  // and is applied by the callers after this gate
+  // (lib/privacyFilter.excludePrivateAuthorPosts), to rows that joined the
+  // profile already.
+  const creators = await askOwners(sc, null, creatorIds, undefined, "media lists");
+  if (creators.unreadable) {
+    console.warn(
+      "filterEligibleMediaCandidates: profiles read failed — suspended/banned gate could not be evaluated, failing closed to an empty feed",
+      { creatorCount: creatorIds.length },
+    );
+    return { eligible: [], blockFetchFailed: true, failedSource: "profiles" };
   }
+  const suspendedCreatorIds = creators.refused; // suspended, banned, deactivated, being deleted, or not readable
 
   // ── Step 3b: Viewer hide list ──────────────────────────────────────────────
   //
