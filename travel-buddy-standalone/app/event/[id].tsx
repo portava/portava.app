@@ -760,7 +760,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             <Text style={[styles.errorText, { color: color.faint, marginTop: space.xs, fontSize: 13 }]}>
               You need an invitation to view the details.
             </Text>
-            <Pressable onPress={() => returnToPreviousScreen('/(tabs)/events')} style={[styles.retryBtn, { marginTop: space.lg }]}>
+            <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/(tabs)/events')} style={[styles.retryBtn, { marginTop: space.lg }]}>
               <Text style={styles.retryText}>Go back</Text>
             </Pressable>
           </View>
@@ -778,7 +778,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
           {(error.includes('404') || error.toLowerCase().includes('not found')) ? (
             <View style={styles.center}>
               <Text style={styles.errorText}>This event is no longer available.</Text>
-              <Pressable onPress={() => returnToPreviousScreen('/(tabs)/events')} style={styles.retryBtn}>
+              <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/(tabs)/events')} style={styles.retryBtn}>
                 <Text style={styles.retryText}>Go back</Text>
               </Pressable>
             </View>
@@ -828,7 +828,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
           </View>
           <View style={styles.center}>
             <Text style={styles.errorText}>This event is no longer available.</Text>
-            <Pressable onPress={() => returnToPreviousScreen('/(tabs)/events')} style={styles.retryBtn}>
+            <Pressable accessibilityRole="button" onPress={() => returnToPreviousScreen('/(tabs)/events')} style={styles.retryBtn}>
               <Text style={styles.retryText}>Go back</Text>
             </Pressable>
           </View>
@@ -972,7 +972,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
 
             {/* Location row — tappable to open map */}
             {event.locationName && (
-              <Pressable
+              <Pressable accessibilityRole="link"
                 style={styles.metaRow}
                 onPress={() => openMap(event.locationName, event.locationLat, event.locationLng, event.city)}
               >
@@ -1149,7 +1149,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
 
             {/* Ticket link */}
             {event.priceType === 'external' && event.priceUrl ? (
-              <Pressable
+              <Pressable accessibilityRole="link"
                 style={styles.ticketBtn}
                 onPress={async () => {
                   // REV-020: only an https link is handed to the OS. A stored link with any
@@ -1179,13 +1179,13 @@ function EventDetail({ params }: { params: EventDetailParams }) {
             {/* Entry points row: Chat · Reminders · Add to trip · Map */}
             <View style={styles.entryRow}>
               {event.chatEnabled && (
-                <Pressable style={styles.entryBtn} onPress={handleJoinChat}>
+                <Pressable accessibilityRole="button" style={styles.entryBtn} onPress={handleJoinChat}>
                   <MessageSquare size={16} color={color.signal} />
                   <Text style={styles.entryBtnText}>Event chat</Text>
                 </Pressable>
               )}
               {/* Reminders */}
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityState={{ busy: reminderBusy }}
                 style={[styles.entryBtn, reminder && { borderColor: '#16A34A' }]}
                 onPress={handleReminderPress}
                 disabled={reminderBusy}
@@ -1199,7 +1199,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
               </Pressable>
               {/* Add to trip / Add to Itinerary */}
               {tripIdParam ? (
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ busy: addingToTrip }}
                   style={[styles.entryBtn, addedToTrip && { borderColor: '#16A34A' }]}
                   onPress={handleAddToItinerary}
                   disabled={addingToTrip || addedToTrip}
@@ -1214,7 +1214,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                   </Text>
                 </Pressable>
               ) : (
-                <Pressable
+                <Pressable accessibilityRole="button"
                   style={styles.entryBtn}
                   onPress={() => router.push({ pathname: '/trips', params: { addEventId: event.id, ...(evidence ? { menuResponse: evidence } : {}) } } as any)}
                 >
@@ -1246,7 +1246,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
               )}
               {/* Map — open native maps */}
               {hasMapLocation && (
-                <Pressable
+                <Pressable accessibilityRole="link"
                   style={styles.entryBtn}
                   onPress={() => openMap(event.locationName, event.locationLat, event.locationLng, event.city)}
                 >
@@ -1292,7 +1292,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                         <BuddyCard key={buddy.id} buddy={buddy} compact />
                       ))}
                       {/* See all — navigates to full search screen */}
-                      <Pressable
+                      <Pressable accessibilityRole="button"
                         testID="see-all-buddies"
                         style={({ pressed }) => [styles.seeAllBuddies, pressed && { opacity: 0.7 }]}
                         onPress={() => {
@@ -1329,7 +1329,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
 
             {/* Report link */}
             {!isHost && (
-              <Pressable style={styles.reportLink} onPress={handleReport}>
+              <Pressable accessibilityRole="button" style={styles.reportLink} onPress={handleReport}>
                 <Flag size={13} color={color.faint} />
                 <Text style={styles.reportLinkText}>Report this event</Text>
               </Pressable>
@@ -1376,7 +1376,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
           ) : isHost ? (
             /* ③b Owner — RSVP is meaningless for the host; open the same
                Host Dashboard the Settings icon opens, instead of showing RSVP. */
-            <Pressable style={styles.rsvpBtn} onPress={() => setShowDashboard(true)}>
+            <Pressable accessibilityRole="button" style={styles.rsvpBtn} onPress={() => setShowDashboard(true)}>
               <Text style={styles.rsvpBtnText}>Manage Event</Text>
             </Pressable>
           ) : event.rsvpClosed && !event.myRsvp ? (

@@ -144,7 +144,7 @@ export default function EventsScreen() {
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle}>Events</Text>
-        <Pressable style={styles.createBtn} onPress={() => setShowCreate(true)}>
+        <Pressable accessibilityRole="button" style={styles.createBtn} onPress={() => setShowCreate(true)}>
           <Plus size={16} color={color.onInk} />
           <Text style={styles.createBtnText}>Create</Text>
         </Pressable>
@@ -224,7 +224,7 @@ export default function EventsScreen() {
       ) : error ? (
         <View style={styles.center}>
           <Text style={styles.errorText}>{error}</Text>
-          <Pressable onPress={load} style={styles.retryBtn}>
+          <Pressable accessibilityRole="button" onPress={load} style={styles.retryBtn}>
             <Text style={styles.retryText}>Retry</Text>
           </Pressable>
         </View>
@@ -235,7 +235,7 @@ export default function EventsScreen() {
           <Text style={styles.emptySub}>
             Try a different city or filter, or create your own event.
           </Text>
-          <Pressable style={styles.emptyBtn} onPress={() => setShowCreate(true)}>
+          <Pressable accessibilityRole="button" style={styles.emptyBtn} onPress={() => setShowCreate(true)}>
             <Plus size={16} color={color.onInk} />
             <Text style={styles.emptyBtnText}>Create an event</Text>
           </Pressable>

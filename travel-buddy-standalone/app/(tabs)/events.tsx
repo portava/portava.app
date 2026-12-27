@@ -588,7 +588,7 @@ function EventsTabScreen() {
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Events</Text>
         <View style={styles.headerActions}>
-          <Pressable
+          <Pressable accessibilityState={{ expanded: showFilters }}
             style={[styles.filterBtn, activeFilters > 0 && styles.filterBtnActive]}
             onPress={() => setShowFilters((v) => !v)}
             accessibilityLabel={activeFilters > 0 ? `Filters (${activeFilters} active)` : 'Filters'}
@@ -711,7 +711,7 @@ function EventsTabScreen() {
               while the server ignored all three (GET /events reads none of them) — removed until it does. */}
           <View style={styles.toggleRow}>
             {activeFilters > 0 && (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={styles.clearFilters}
                 onPress={() => {
                   setCategory('All');
@@ -1052,7 +1052,7 @@ function EventsTabScreen() {
             )
           )}
           {/* Browse all events — always-visible entry point to the full filterable list */}
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={styles.browseAllBtn}
             onPress={() => router.push('/events/list' as any)}
           >

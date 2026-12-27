@@ -458,7 +458,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
                   onSelect={setPrefRender}
                 />
 
-                <Pressable style={s.generateBtn} onPress={handleGenerateNow}>
+                <Pressable accessibilityRole="button" style={s.generateBtn} onPress={handleGenerateNow}>
                   <Sparkles size={15} color={color.onInk} />
                   <Text style={s.generateBtnText}>Generate now</Text>
                 </Pressable>
@@ -492,7 +492,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
                 </Text>
 
                 <View style={s.actions}>
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityState={{ busy: regenerating }}
                     style={[s.regenBtn, (phase === 'accepting' || regenerating) && s.btnDisabled]}
                     onPress={handleRegenerate}
                     disabled={phase === 'accepting' || regenerating}
@@ -506,7 +506,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
                     </Text>
                   </Pressable>
 
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityState={{ busy: phase === 'accepting' }}
                     style={[s.acceptBtn, (phase === 'accepting' || regenerating) && s.btnDisabled]}
                     onPress={handleAccept}
                     disabled={phase === 'accepting' || regenerating}
@@ -528,7 +528,7 @@ export function GenerateHeaderSheet({ visible, entityType, entityId, onDismiss, 
               <View style={s.errorContainer}>
                 <Text style={s.errorTitle}>{failure?.title ?? 'Generation failed'}</Text>
                 <Text style={s.errorMsg}>{failure?.message ?? 'Something went wrong.'}</Text>
-                <Pressable
+                <Pressable accessibilityRole="button" accessibilityState={{ busy: regenerating }}
                   style={[s.regenBtn, s.regenBtnFull, regenerating && s.btnDisabled]}
                   onPress={handleRegenerate}
                   disabled={regenerating}

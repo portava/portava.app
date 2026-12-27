@@ -546,7 +546,7 @@ export default function MeetupScreen() {
         ) : (
           <View style={s.center}>
             <Text style={s.errText}>{error ?? 'Meetup not found'}</Text>
-            <Pressable style={s.retryBtn} onPress={load}>
+            <Pressable accessibilityRole="button" style={s.retryBtn} onPress={load}>
               <Text style={s.retryText}>Retry</Text>
             </Pressable>
           </View>
@@ -581,11 +581,11 @@ export default function MeetupScreen() {
           </Pressable>
         ) : canCancelMeetup(meetup) && !isCancelled ? (
           <View style={{ flexDirection: 'row', gap: space.sm }}>
-            {canManageMeetup(meetup) && <Pressable style={s.editChip} onPress={() => startEdit()}>
+            {canManageMeetup(meetup) && <Pressable accessibilityRole="button" style={s.editChip} onPress={() => startEdit()}>
               <Pencil size={13} color={color.ink} />
               <Text style={s.editChipText}>Edit</Text>
             </Pressable>}
-            <Pressable style={s.cancelChip} onPress={handleCancel} disabled={actioning === 'cancel'}>
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: actioning === 'cancel' }} style={s.cancelChip} onPress={handleCancel} disabled={actioning === 'cancel'}>
               <Text style={s.cancelChipText}>Cancel</Text>
             </Pressable>
           </View>
@@ -625,7 +625,7 @@ export default function MeetupScreen() {
               <View style={s.editLabelRow}>
                 <Text style={s.editLabel}>Date (optional)</Text>
                 {editDate && (
-                  <Pressable onPress={() => { setEditDate(null); setEditExactTime(null); setEditTimeBlock(null); }}>
+                  <Pressable accessibilityRole="button" onPress={() => { setEditDate(null); setEditExactTime(null); setEditTimeBlock(null); }}>
                     <Text style={s.clearTimeText}>Clear</Text>
                   </Pressable>
                 )}
@@ -742,7 +742,7 @@ export default function MeetupScreen() {
 
             {/* Creator row */}
             {meetup.creator ? (
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={s.creatorRow}
                 onPress={() => { if (meetup.creator?.handle) router.push(`/u/${meetup.creator.handle}` as any); }}
                 disabled={!meetup.creator.handle}
@@ -765,7 +765,7 @@ export default function MeetupScreen() {
               <View style={s.noDateRow}>
                 <MapPin size={14} color={color.faint} />
                 <Text style={s.noDateText}>No location set</Text>
-                <Pressable style={s.noDateChip} onPress={() => startEdit('location')}>
+                <Pressable accessibilityRole="button" style={s.noDateChip} onPress={() => startEdit('location')}>
                   <Text style={s.noDateChipText}>Add one?</Text>
                 </Pressable>
               </View>
@@ -794,7 +794,7 @@ export default function MeetupScreen() {
               <View style={s.noDateRow}>
                 <CalendarClock size={14} color={color.faint} />
                 <Text style={s.noDateText}>No date set</Text>
-                <Pressable style={s.noDateChip} onPress={() => startEdit()}>
+                <Pressable accessibilityRole="button" style={s.noDateChip} onPress={() => startEdit()}>
                   <Text style={s.noDateChipText}>Add</Text>
                 </Pressable>
               </View>
@@ -881,7 +881,7 @@ export default function MeetupScreen() {
               <Text style={s.voteHint}>Use the RSVP section above to confirm attendance</Text>
             </View>
             {canManageMeetup(meetup) && (
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityState={{ busy: actioning === `confirm_${meetup.timeOptions[0].id}` }}
                 style={[s.confirmBtn, { alignSelf: 'flex-end', marginTop: 4 }]}
                 onPress={() => handleConfirmTime(meetup.timeOptions[0].id)}
                 disabled={!!actioning}
@@ -937,7 +937,7 @@ export default function MeetupScreen() {
                       );
                     })}
                     {canManageMeetup(meetup) && (
-                      <Pressable
+                      <Pressable accessibilityRole="button" accessibilityState={{ busy: actioning === `confirm_${opt.id}` }}
                         style={s.confirmBtn}
                         onPress={() => handleConfirmTime(opt.id)}
                         disabled={!!actioning}
@@ -955,7 +955,7 @@ export default function MeetupScreen() {
 
         {/* Add to trip plan — only for confirmed meetups */}
         {meetup.status === 'confirmed' && isAuthed && (
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={[s.addPlanBtn, isAdded(meetup.id) && s.addPlanBtnAdded]}
             onPress={isAdded(meetup.id) ? undefined : handleAddToTrip}
             disabled={isAdded(meetup.id)}
@@ -978,7 +978,7 @@ export default function MeetupScreen() {
               <Text style={[s.calBtnText, s.calBtnTextDisabled]}>Not available on web</Text>
             </View>
           ) : (
-            <Pressable
+            <Pressable accessibilityRole="button" accessibilityState={{ busy: calendarActioning }}
               style={[s.calBtn, calendarAdded && s.calBtnAdded]}
               onPress={handleAddToCalendar}
               disabled={calendarAdded || calendarActioning}
@@ -999,7 +999,7 @@ export default function MeetupScreen() {
 
         {/* View trip */}
         {meetup.tripId && (
-          <Pressable style={s.linkBtn} onPress={() => router.push(`/trip/${meetup.tripId}` as any)}>
+          <Pressable accessibilityRole="button" style={s.linkBtn} onPress={() => router.push(`/trip/${meetup.tripId}` as any)}>
             <Text style={s.linkBtnText}>View trip ›</Text>
           </Pressable>
         )}
@@ -1029,13 +1029,13 @@ export default function MeetupScreen() {
             Rumazi needs calendar permission to add this meetup.
             Open your device Settings and enable Calendar access for Rumazi.
           </Text>
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={s.modalSettingsBtn}
             onPress={() => { setShowCalendarDenied(false); Linking.openSettings(); }}
           >
             <Text style={s.modalSettingsBtnText}>Open Settings</Text>
           </Pressable>
-          <Pressable style={s.modalDismissBtn} onPress={() => setShowCalendarDenied(false)}>
+          <Pressable accessibilityRole="button" style={s.modalDismissBtn} onPress={() => setShowCalendarDenied(false)}>
             <Text style={s.modalDismissText}>Not now</Text>
           </Pressable>
         </View>

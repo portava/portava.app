@@ -82,7 +82,7 @@ export default function EventInvitesScreen() {
       ) : error ? (
         <View style={styles.center}>
           <Text style={styles.errorText}>{error}</Text>
-          <Pressable onPress={() => load()} style={styles.retryBtn}>
+          <Pressable accessibilityRole="button" onPress={() => load()} style={styles.retryBtn}>
             <Text style={styles.retryText}>Retry</Text>
           </Pressable>
         </View>
@@ -116,7 +116,7 @@ export default function EventInvitesScreen() {
                   </View>
                 )}
                 {ev && (
-                  <Pressable onPress={() => router.push(`/event/${ev.id}` as any)}>
+                  <Pressable accessibilityRole="button" onPress={() => router.push(`/event/${ev.id}` as any)}>
                     <Text style={styles.eventTitle} numberOfLines={2}>{ev.title}</Text>
                     {ev.startsAt && (
                       <View style={styles.metaRow}>
@@ -147,7 +147,7 @@ export default function EventInvitesScreen() {
                       ? <ActivityIndicator size="small" color={color.onInk} />
                       : <Text style={styles.acceptBtnText}>Accept</Text>}
                   </Pressable>
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityState={{ busy }}
                     style={[styles.declineBtn, busy && { opacity: 0.6 }]}
                     onPress={() => handleDecline(invite)}
                     disabled={busy}

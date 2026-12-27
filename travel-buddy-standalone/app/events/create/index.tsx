@@ -869,7 +869,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                       .filter((s) => !dismissedSuggestions.has(s.category))
                       .map((s) => (
                         <View key={s.category} style={styles.compassChip}>
-                          <Pressable
+                          <Pressable accessibilityRole="button"
                             style={styles.compassChipInner}
                             onPress={() => {
                               setCategory(s.category);
@@ -1071,7 +1071,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
             <>
               {/* QA round 2, bug 5: the server requires this field; the form never said so. */}
               <Text style={styles.label}>Venue or location *</Text>
-              <Pressable
+              <Pressable accessibilityRole="button"
                 style={[styles.input, styles.locationRow]}
                 onPress={() => {
                   locationLifetime.current.generation += 1;
@@ -1636,7 +1636,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
                   : <Text style={styles.publishBtnText}>Publish event</Text>}
               </Pressable>
 
-              <Pressable
+              <Pressable accessibilityRole="button" accessibilityState={{ busy: drafting }}
                 style={[styles.saveDraftBtn, drafting && { opacity: 0.6 }]}
                 onPress={handleSaveDraft}
                 disabled={drafting}
@@ -1652,14 +1652,14 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
         {/* Navigation */}
         <View style={[styles.nav, { paddingBottom: insets.bottom + space.sm }]}>
           {!isFirst ? (
-            <Pressable style={styles.navBack} onPress={prevStep}>
+            <Pressable accessibilityRole="button" style={styles.navBack} onPress={prevStep}>
               <ChevronLeft size={18} color={color.mute} />
               <Text style={styles.navBackText}>Back</Text>
             </Pressable>
           ) : <View style={styles.navBack} />}
           <View style={{ flex: 1 }} />
           {!isLast && (
-            <Pressable style={styles.navNext} onPress={nextStep}>
+            <Pressable accessibilityRole="button" style={styles.navNext} onPress={nextStep}>
               <Text style={styles.navNextText}>{step === 'invite' ? 'Skip to preview' : 'Next'}</Text>
               <ChevronRight size={18} color={color.onInk} />
             </Pressable>

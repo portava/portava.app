@@ -85,7 +85,7 @@ function MeetupRow({ meetup }: { meetup: MeetupListItem }) {
   const myBadge = myBadgeKey ? RSVP_BADGE[myBadgeKey] : null;
 
   return (
-    <Pressable
+    <Pressable accessibilityRole="button"
       style={styles.row}
       onPress={() => router.push(`/meetup/${meetup.id}` as any)}
     >
@@ -226,7 +226,7 @@ function MeetupsScreenInner() {
           <ArrowLeft size={22} color={color.ink} />
         </Pressable>
         <Text style={styles.headerTitle}>Meetups</Text><Pressable style={{ padding: 4, marginRight: space.xs }} onPress={() => router.push('/meetups/invites' as any)} hitSlop={6} accessibilityRole="button" accessibilityLabel="Meetup invites" testID="meetups-invites-link"><Inbox size={20} color={color.ink} /></Pressable>
-        <Pressable
+        <Pressable accessibilityRole="button"
           style={styles.createBtn}
           onPress={() => setShowCreate(true)}
         >
@@ -254,7 +254,7 @@ function MeetupsScreenInner() {
           <Text style={styles.emptySub}>
             Create a meetup to plan a get-together with friends or trip members.
           </Text>
-          <Pressable style={styles.emptyBtn} onPress={() => setShowCreate(true)}>
+          <Pressable accessibilityRole="button" style={styles.emptyBtn} onPress={() => setShowCreate(true)}>
             <Plus size={16} color={color.onInk} />
             <Text style={styles.emptyBtnText}>Create your first meetup</Text>
           </Pressable>

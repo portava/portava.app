@@ -232,7 +232,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
                 const isAdded = addedIds.has(event.id);
                 const isSubmitting = submitting === event.id;
                 return (
-                  <Pressable
+                  <Pressable accessibilityRole="button" accessibilityState={{ selected: isAdded, busy: isSubmitting }}
                     key={event.id}
                     style={({ pressed }) => [
                       s.eventRow,
@@ -268,7 +268,7 @@ export function AddToEventSheet({ visible, place, onClose }: AddToEventSheetProp
           )}
 
           {/* Create new event row */}
-          <Pressable
+          <Pressable accessibilityRole="button"
             style={({ pressed }) => [s.createRow, pressed && { opacity: layout.pressedOpacity }]}
             onPress={handleCreateEvent}
           >
