@@ -143,7 +143,7 @@ function Pulse() {
             <Text style={styles.planLinkText}>Events</Text>
           </Pressable>
         </View>
-        {activeCity && <EventSession scope={{surface:"pulse",city:activeCity}} onPublished={refreshCity}/>}
+        {activeCity && <View style={{ marginHorizontal: space.lg }}><EventSession scope={{surface:"pulse",city:activeCity}} onPublished={refreshCity}/></View>}
         <LivePulseRail pulse={livePulse} />
 
         {activeCity ? (

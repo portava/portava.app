@@ -2772,7 +2772,7 @@ function FullScreenMapScreenInner() {
       {/* ── §3 header: menu · city/area · search · layers ─────────────────── */}
       <MapHeader
         topInset={insets.top}
-        city={chosenCity ?? title}
+        city={chosenCity ?? title ?? (origin && !destinationPoint ? resolvedLocation.place?.city ?? null : null) /* the place the map opened on */}
         onMenuPress={() => returnToPreviousScreen('/(tabs)/discovery')}
         onCityPress={() => setCityOpen(true)}
         onSearchPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'SEARCH' })}

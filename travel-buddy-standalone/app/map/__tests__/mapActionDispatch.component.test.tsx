@@ -261,12 +261,13 @@ jest.mock('../../../src/context/FeatureFlagsContext', () => ({
 }));
 
 let mockNowhere = false; // no city and no position
+let mockPlace: { city: string } | null = null;
 let mockMapError: string | null = null; const mockRefresh = jest.fn();
 // NOTE: intentional stub — not under test here.
 jest.mock('../../../src/context/LocationContext', () => ({
   useLocationContext: () => mockNowhere ? { locationState: { coords: null, place: null, permissionStatus: 'undetermined', source: null }, resolvedLocation: { place: null, coords: null, source: null, freshness: null }, requireLocation: jest.fn() } : ({
     locationState: { coords: { lat: 14.6, lng: 120.98 }, place: null, permissionStatus: 'granted' },
-    resolvedLocation: { place: null, coords: { lat: 14.6, lng: 120.98 }, source: 'home', freshness: 'live' },
+    resolvedLocation: { place: mockPlace, coords: { lat: 14.6, lng: 120.98 }, source: 'home', freshness: 'live' },
     requireLocation: jest.fn(),
   }),
 }));
@@ -1005,7 +1006,7 @@ describe('a traveler without a place, who has not refused their location', () =>
   type Card = { onChooseCity?: () => void; onMapRetry?: () => void };
   const map = () => jest.requireMock('../../../src/components/discovery/DiscoveryMapView').__holder as MapCallbacks;
   const card = () => jest.requireMock('../../../src/components/map/MapCarousel').MapCarousel.shown as Card;
-  afterEach(() => { mockNowhere = false; mockMapError = null; });
+  afterEach(() => { mockNowhere = false; mockMapError = null; mockPlace = null; });
   it('gets the world map, because a city that is chosen needs a map to show it, and the card asks for a city', async () => {
     mockNowhere = true;
     await render(<FullScreenMapScreen />);
@@ -1036,6 +1037,11 @@ describe('a traveler without a place, who has not refused their location', () =>
     mockRefresh.mockClear();
     await act(async () => { card().onMapRetry!(); });
     expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+  it('reads the name of the city the map opened on, when that is known', async () => {
+    mockPlace = { city: 'Manila' };
+    await render(<FullScreenMapScreen />);
+    expect(screen.getByLabelText('Current area: Manila. Change city or area')).toBeTruthy();
   });
   it('gets nothing of this with a place', async () => {
     await render(<FullScreenMapScreen />);
