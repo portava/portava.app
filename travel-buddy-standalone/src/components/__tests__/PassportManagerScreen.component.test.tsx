@@ -196,6 +196,7 @@ describe('PassportManagerScreen', () => {
     await act(async () => {
       fireEvent.changeText(screen.getByTestId('label-input'), 'New');
     });
+    expect(screen.getByLabelText('Label (optional)').props.value).toBe('New'); // named still, with its placeholder gone
 
     // Submit via the form's Save button (testID avoids ambiguity with the empty-state CTA)
     await act(async () => {

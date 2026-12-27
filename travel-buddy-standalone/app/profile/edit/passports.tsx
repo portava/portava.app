@@ -369,7 +369,7 @@ function PassportFormModal({ visible, initial, editingId, onSave, onClose }: Pas
             <View style={fm.field}>
               <FieldLabel>Label <Text style={fm.optional}>(optional)</Text></FieldLabel>
               <TextField
-                placeholder="e.g. Main, Second, Old"
+                placeholder="e.g. Main, Second, Old" accessibilityLabel="Label (optional)"
                 value={form.label}
                 onChangeText={(v) => setForm((s) => ({ ...s, label: v }))}
                 testID="label-input"

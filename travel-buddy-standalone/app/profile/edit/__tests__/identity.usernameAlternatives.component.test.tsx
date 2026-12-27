@@ -207,3 +207,10 @@ describe('IdentityScreen — §23: a taken username is answered with alternative
     expect(screen.queryByLabelText(/^Use the username /)).toBeNull();
   });
 });
+
+it('every text field keeps its name once it is filled: a placeholder is gone by then', async () => {
+  await act(async () => { render(<IdentityScreen />); });
+  await waitFor(() => expect(screen.getByPlaceholderText('username')).toBeTruthy());
+  const filled = (name: string) => screen.getByLabelText(name).props.value;
+  expect([filled('Display Name'), filled('Username'), filled('Bio'), filled('Current City')]).toEqual(['Traveler', 'traveler', '', '']);
+});

@@ -225,7 +225,7 @@ export default function HomeBaseScreen() {
           <TextField
             value={form.currentCity}
             onChangeText={(text) => setForm((f) => ({ ...f, currentCity: text }))}
-            placeholder="Where are you right now?"
+            placeholder="Where are you right now?" accessibilityLabel="Current City"
             maxLength={100}
             autoCapitalize="words"
             returnKeyType="done"

@@ -54,3 +54,11 @@ test('a request that is waiting is not sent once the server may not be asked', a
   expect(urls).toEqual([]);
   expect(changes).toHaveBeenLastCalledWith([], false, null);
 });
+
+test('keeps its name once something is typed: a placeholder is gone by then; an own name wins', async () => {
+  const field = (own?: string) => <MentionInput value="hello" onChangeText={() => {}} placeholder="Add a comment…" {...(own ? { accessibilityLabel: own } : {})} />;
+  const view = await render(field());
+  expect(screen.getByLabelText('Add a comment…').props.value).toBe('hello');
+  await view.rerender(field('Your answer'));
+  expect(screen.getByLabelText('Your answer').props.value).toBe('hello');
+});

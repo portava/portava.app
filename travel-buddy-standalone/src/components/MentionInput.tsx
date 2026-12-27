@@ -293,7 +293,7 @@ export const MentionInput = forwardRef<MentionInputHandle, MentionInputProps>(
           onSelectionChange={(e) => {
             cursorRef.current = e.nativeEvent.selection.end;
           }}
-          {...rest}
+          accessibilityLabel={rest.placeholder} {...rest /* a placeholder stops naming the field once something is typed */}
         />
       </View>
     );

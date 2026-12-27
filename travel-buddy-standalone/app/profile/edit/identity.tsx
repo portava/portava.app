@@ -341,7 +341,7 @@ export default function IdentityScreen() {
           <TextField
             value={form.displayName}
             onChangeText={(text) => setForm((f) => ({ ...f, displayName: text.slice(0, 30) }))}
-            placeholder="Your name"
+            placeholder="Your name" accessibilityLabel="Display Name"
             maxLength={30}
             autoCapitalize="words"
             returnKeyType="next"
@@ -357,7 +357,7 @@ export default function IdentityScreen() {
               style={st.usernameInput}
               value={form.username}
               onChangeText={handleUsernameChange}
-              placeholder="username"
+              placeholder="username" accessibilityLabel="Username"
               maxLength={USERNAME_MAX_LENGTH}
               autoCapitalize="none"
               autoCorrect={false}
@@ -397,7 +397,7 @@ export default function IdentityScreen() {
             style={st.bioInput}
             value={form.bio}
             onChangeText={(text) => setForm((f) => ({ ...f, bio: text.slice(0, BIO_MAX) }))}
-            placeholder="Tell travelers about yourself…"
+            placeholder="Tell travelers about yourself…" accessibilityLabel="Bio"
             multiline
             numberOfLines={4}
             textAlignVertical="top"
@@ -460,7 +460,7 @@ export default function IdentityScreen() {
           <TextField
             value={form.currentCity}
             onChangeText={(text) => setForm((f) => ({ ...f, currentCity: text }))}
-            placeholder="Where are you right now?"
+            placeholder="Where are you right now?" accessibilityLabel="Current City"
             maxLength={100}
             autoCapitalize="words"
             returnKeyType="next"

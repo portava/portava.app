@@ -135,6 +135,12 @@ afterEach(() => {
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
+it('the current city field keeps its name once it is filled: a placeholder is gone by then', async () => {
+  mockGetMyProfile.mockResolvedValue({ ok: true, data: makeProfile() });
+  await render(<HomeBaseScreen />);
+  expect((await screen.findByLabelText('Current City')).props.value).toBe('Paris');
+});
+
 describe('HomeBaseScreen — dirty/save/guard', () => {
   it('save button is disabled before any field is changed', async () => {
     mockGetMyProfile.mockResolvedValue({ ok: true, data: makeProfile() });
