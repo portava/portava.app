@@ -1,0 +1,237 @@
+{
+  "evidenceClass": "structural-fake-client",
+  "uncached": {
+    "status": 200,
+    "page": {
+      "items": 20,
+      "threadCount": 8,
+      "threads": [
+        "0:map:Place 12 · see it on the map",
+        "1:map:Place 12 · see it on the map",
+        "6:map:Place 8 · see it on the map",
+        "7:map:Place 8 · see it on the map",
+        "12:map:Place 19 · see it on the map",
+        "13:map:Place 7 · see it on the map",
+        "18:compass:Ask Compass about Place 1",
+        "19:compass:Ask Compass about Place 21"
+      ],
+      "itemsSha256": "f90166b35c61c0388d069d7bd15f2a8d0c78bf83b13064104eb1d270acd0b85e",
+      "hasCursor": true,
+      "envelope": {
+        "keys": [
+          "generatedAt",
+          "items",
+          "liveForYou",
+          "mode",
+          "nextCursor"
+        ],
+        "cursor": {
+          "version": "wall-foryou-v1",
+          "offset": 20,
+          "hasSession": true,
+          "snapshotAtIsIso": true,
+          "otherKeys": []
+        },
+        "generatedAtIsIso": true,
+        "restSha256": "99eb47772d6cc6e22006e7491341c82026f0df4b46d4dbb7ea441665ba697877"
+      }
+    },
+    "calls": 121,
+    "reads": 119,
+    "writes": 2,
+    "issuedAfterResponse": 0,
+    "callsByTable": {
+      "feature_flags": 45,
+      "posts": 12,
+      "hidden_gems": 11,
+      "trips": 10,
+      "passport_memories": 8,
+      "profiles": 7,
+      "blocks": 5,
+      "places": 4,
+      "user_follows": 3,
+      "rank_events": 3,
+      "trip_members": 2,
+      "events": 2,
+      "compass_user_preferences": 1,
+      "wall_session_intents": 1,
+      "passport_postcards": 1,
+      "identity_verifications": 1,
+      "user_mutes": 1,
+      "post_hides": 1,
+      "post_saves": 1,
+      "creator_activity_scores": 1,
+      "viewer_creator_fatigue": 1
+    },
+    "writesByTable": {
+      "rank_events": 2
+    },
+    "rankEvents": {
+      "statements": 2,
+      "rows": 150,
+      "largestStatement": 128,
+      "byEventType": {
+        "ranking_item_scored": 150
+      },
+      "distinctItems": 150,
+      "distinctSessions": 1,
+      "columns": [
+        "content_type",
+        "event_type",
+        "item_id",
+        "outcome",
+        "served_at",
+        "session_id",
+        "surface",
+        "user_id"
+      ],
+      "rowsSha256": "39edf98a55f217386624b52a852ffd7c7264f5b917d3ed76876d8409f030e335"
+    }
+  },
+  "flagCache": {
+    "cold": {
+      "calls": 93,
+      "reads": 91,
+      "writes": 2,
+      "flagReads": 17
+    },
+    "warm": {
+      "calls": 76,
+      "reads": 74,
+      "writes": 2,
+      "flagReads": 1,
+      "page": {
+        "items": 20,
+        "threadCount": 8,
+        "threads": [
+          "0:map:Place 12 · see it on the map",
+          "1:map:Place 12 · see it on the map",
+          "6:map:Place 8 · see it on the map",
+          "7:map:Place 8 · see it on the map",
+          "12:map:Place 19 · see it on the map",
+          "13:map:Place 7 · see it on the map",
+          "18:compass:Ask Compass about Place 1",
+          "19:compass:Ask Compass about Place 21"
+        ],
+        "itemsSha256": "f90166b35c61c0388d069d7bd15f2a8d0c78bf83b13064104eb1d270acd0b85e",
+        "hasCursor": true,
+        "envelope": {
+          "keys": [
+            "generatedAt",
+            "items",
+            "liveForYou",
+            "mode",
+            "nextCursor"
+          ],
+          "cursor": {
+            "version": "wall-foryou-v1",
+            "offset": 20,
+            "hasSession": true,
+            "snapshotAtIsIso": true,
+            "otherKeys": []
+          },
+          "generatedAtIsIso": true,
+          "restSha256": "99eb47772d6cc6e22006e7491341c82026f0df4b46d4dbb7ea441665ba697877"
+        }
+      },
+      "rankEvents": {
+        "statements": 2,
+        "rows": 150,
+        "largestStatement": 128,
+        "byEventType": {
+          "ranking_item_scored": 150
+        },
+        "distinctItems": 150,
+        "distinctSessions": 1,
+        "columns": [
+          "content_type",
+          "event_type",
+          "item_id",
+          "outcome",
+          "served_at",
+          "session_id",
+          "surface",
+          "user_id"
+        ],
+        "rowsSha256": "39edf98a55f217386624b52a852ffd7c7264f5b917d3ed76876d8409f030e335"
+      }
+    },
+    "concurrentMiss": {
+      "pages": 8,
+      "flagReads": 24,
+      "flagReadsPerPage": 3,
+      "rounds": 39
+    }
+  },
+  "depthWarmFlags": {
+    "threads=on,limit=5": {
+      "rounds": 25,
+      "calls": 50,
+      "items": 5,
+      "threads": 2
+    },
+    "threads=on,limit=20": {
+      "rounds": 31,
+      "calls": 74,
+      "items": 20,
+      "threads": 8
+    },
+    "threads=on,limit=40": {
+      "rounds": 37,
+      "calls": 98,
+      "items": 40,
+      "threads": 14
+    },
+    "threads=off,limit=5": {
+      "rounds": 23,
+      "calls": 42,
+      "items": 5,
+      "threads": 0
+    },
+    "threads=off,limit=20": {
+      "rounds": 23,
+      "calls": 42,
+      "items": 20,
+      "threads": 0
+    },
+    "threads=off,limit=40": {
+      "rounds": 23,
+      "calls": 42,
+      "items": 40,
+      "threads": 0
+    }
+  },
+  "roundTraceWarmFlags": [
+    "user_follows trip_members profiles trips compass_user_preferences",
+    "user_follows",
+    "wall_session_intents",
+    "posts",
+    "posts",
+    "profiles",
+    "places",
+    "hidden_gems",
+    "hidden_gems",
+    "profiles×2 passport_postcards identity_verifications user_follows trip_members trips",
+    "posts",
+    "places",
+    "blocks×2",
+    "user_mutes",
+    "profiles",
+    "post_hides",
+    "post_saves rank_events",
+    "blocks×2 places profiles",
+    "feature_flags",
+    "creator_activity_scores viewer_creator_fatigue",
+    "rank_events×2 hidden_gems posts blocks",
+    "places",
+    "events×2",
+    "trips posts hidden_gems passport_memories",
+    "trips posts hidden_gems passport_memories",
+    "trips posts hidden_gems passport_memories",
+    "trips posts hidden_gems passport_memories",
+    "trips posts hidden_gems passport_memories",
+    "trips posts hidden_gems passport_memories",
+    "trips posts hidden_gems passport_memories",
+    "trips posts hidden_gems passport_memories"
+  ]
+}

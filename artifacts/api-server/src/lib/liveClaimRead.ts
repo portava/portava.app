@@ -249,7 +249,7 @@ export function isPromotedScopeActive(row: PromotedScopeRow, nowMs: number): boo
   return true;
 }
 
-async function loadPromotedScopes(sc: any, now: Date): Promise<Set<string> | null> {  // census-discovery §94 (§79 F2): null = the allowlist could NOT be read, which is not "nothing promoted"
+async function readPromotedScopes(sc: any, now: Date): Promise<Set<string> | null> {  // census-discovery §94 (§79 F2): null = the allowlist could NOT be read, which is not "nothing promoted"
   const t = now.getTime();
   const activeKeys = (rows: PromotedScopeRow[]) =>
     new Set(rows.filter((r) => isPromotedScopeActive(r, t)).map((r) => String(r.scope_key)));
@@ -278,7 +278,7 @@ async function loadPromotedScopes(sc: any, now: Date): Promise<Set<string> | nul
 }
 
 /** Test hook — clears the promoted-scope allowlist cache. */
-export function _clearPromotedScopeCache(): void { _promotedScopeCache = null; }
+export function _clearPromotedScopeCache(): void { _promotedScopeCache = null; scopeMisses = new SharedMisses(); }
 
 /**
  * The GLOBAL Live-label gates: the flag dependency chain, the emergency kill
@@ -667,4 +667,26 @@ function carryLiveClaimReadFailure<T extends object>(from: object, to: T): T {
  */
 export function liveClaimReadFailed(result: readonly unknown[]): boolean {
   return _failedLiveClaimReads.has(result);
+}
+
+// ── The promoted-scope list, when several callers miss together (PERF-005) ────
+// Appended at the foot: lines above are cited by line.
+//
+// readPromotedScopes answers from its 30s memory or reads the table. Callers
+// that found the memory empty at the same moment each read it. Now they wait
+// (bounded, lib/sharedMiss.ts) for the read in flight and then ask
+// readPromotedScopes as before: it answers from memory at THEIR `now`, or, when
+// that read failed and so remembered nothing, reads for them.
+import { SharedMisses } from "./sharedMiss.js";
+
+let scopeMisses = new SharedMisses();
+
+async function loadPromotedScopes(sc: any, now: Date): Promise<Set<string> | null> {
+  if (_promotedScopeCache && now.getTime() - _promotedScopeCache.at < PROMOTED_SCOPE_TTL_MS) return readPromotedScopes(sc, now);
+  const inFlight = scopeMisses.wait("");
+  if (inFlight) {
+    await inFlight;
+    return readPromotedScopes(sc, now);
+  }
+  return scopeMisses.lead("", () => readPromotedScopes(sc, now));
 }

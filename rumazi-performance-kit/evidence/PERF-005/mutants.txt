@@ -1,0 +1,12 @@
+M0-unmutated: ℹ pass 17 ℹ fail 0 ℹ cancelled 0 
+M1-never-wait: ℹ pass 8 ℹ fail 7 ℹ cancelled 2 
+M2-unbounded-wait: ℹ pass 15 ℹ fail 2 ℹ cancelled 0 
+M3-settle-before-storing: ℹ pass 8 ℹ fail 7 ℹ cancelled 2 
+M4-generation-not-in-key: ℹ pass 14 ℹ fail 3 ℹ cancelled 0 
+M5-timeout-keeps-entry (after adding a case for it): ℹ pass 16 ℹ fail 1 
+M6-late-old-read-drops-new: ℹ pass 16 ℹ fail 1 ℹ cancelled 0 
+M7-entry-kept-after-settle: ℹ pass 15 ℹ fail 2 ℹ cancelled 0 
+M8-stale-generation-stored: ℹ pass 15 ℹ fail 2 ℹ cancelled 0 
+M9-waiter-fails-with-leader-flags: ℹ pass 13 ℹ fail 4 ℹ cancelled 0 
+M10-waiter-fails-with-leader-scopes: ℹ pass 14 ℹ fail 3 ℹ cancelled 0 
+M11-columns-ignored: ℹ pass 16 ℹ fail 1 ℹ cancelled 0 

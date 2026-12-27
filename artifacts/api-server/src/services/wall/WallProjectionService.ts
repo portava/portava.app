@@ -555,11 +555,10 @@ export async function attachContextThreads(
   const liveStripSignals = opts.liveStripSignals ?? new Set<string>();
 
   const out: WallProjection[] = [];
-  for (const item of items) {
-    // Count threads already placed in the trailing window.
-    const window = out.slice(Math.max(0, out.length - (windowSize - 1)));
-    const threadsInWindow = window.filter((w) => !!w.contextThread).length;
-    const windowSaturated = threadsInWindow >= maxThreads;
+  for (let i = 0; i < items.length; ) {
+    // How many of the next items are CERTAIN to be gathered (PERF-002), or 0 when
+    // the trailing window is already full.
+    //
     // PERF-001: a saturated window can carry no thread whatever is gathered —
     // selectContextThread folds windowSaturated into every candidate's
     // visualOverload and the §9 gate then refuses all of them — and gathering
@@ -567,8 +566,10 @@ export async function attachContextThreads(
     // are not issued; the item is pushed exactly as the refused gather left it.
     // wallContextThreadSaturation.test.ts holds this loop to an oracle that
     // gathers for every item, and pins the selector invariant it relies on.
-    if (windowSaturated) {
-      out.push(item);
+    const run = contextGatherRun(out.map((w) => !!w.contextThread), items.length - i, maxThreads, windowSize);
+    if (run === 0) {
+      out.push(items[i]!);
+      i += 1;
       continue;
     }
 
@@ -579,7 +580,7 @@ export async function attachContextThreads(
       currentCity: viewer.currentCity ?? null,
       liveStripSubjectIds,
       liveStripSignals,
-      windowSaturated,
+      windowSaturated: false, // every item of a run is gathered with its window open; see contextGatherRun
       rabEnabled: opts.rabEnabled === true,
       // §21: the compass bridge is opt-in per object, gated by the same flag that
       // adds the Ask Compass action (ProjectViewerContext.compassHandoffEnabled).
@@ -587,18 +588,62 @@ export async function attachContextThreads(
       now: opts.now,
     };
 
-    let thread;
-    try {
-      thread = await gatherContextThread(sc, item, ctViewer, policy);
-    } catch (err) {
-      logger.warn({ err }, "wallProjection: context thread build failed — no thread");
-      thread = undefined;
-    }
-    out.push(thread ? ({ ...item, contextThread: thread } as WallProjection) : item);
+    // The run's items are gathered TOGETHER — one round trip of facts, not one
+    // per item — and then pushed in order, so the windows of the items after
+    // them see exactly what the one-at-a-time loop would have left.
+    const batch = items.slice(i, i + run);
+    const threads = await Promise.all(batch.map(async (item) => {
+      try {
+        return await gatherContextThread(sc, item, ctViewer, policy);
+      } catch (err) {
+        logger.warn({ err }, "wallProjection: context thread build failed — no thread");
+        return undefined;
+      }
+    }));
+    batch.forEach((item, k) => {
+      const thread = threads[k];
+      out.push(thread ? ({ ...item, contextThread: thread } as WallProjection) : item);
+    });
+    i += run;
   }
   return out;
 }
 
+/** At most this many items are gathered together, whatever the cap: the stage's reads in flight stay bounded. */
+const CONTEXT_GATHER_RUN_LIMIT = 2;
+
+/**
+ * PERF-002 — how many of the next items attachContextThreads may gather at once.
+ *
+ * Whether an item is gathered depends on how many of the items before it, in
+ * its trailing window, carry a thread — so in general an item has to wait for
+ * its predecessors' outcomes. But not always: suppose every item of the run so
+ * far ends up carrying a thread. If the next item's window is STILL not full,
+ * it is not full under any outcome, because an item that earns nothing only
+ * lowers the count. Such an item will be gathered whatever happens, so its
+ * reads can be issued alongside its predecessors' instead of after them.
+ *
+ * `decided[k]` says whether the k-th item already placed carries a thread.
+ * Returns 0 when the next item's window is already full (it gets no gather at
+ * all), otherwise the length of the run, never more than
+ * CONTEXT_GATHER_RUN_LIMIT. Nothing is gathered that the one-at-a-time loop
+ * would not gather: the saturation test is the same expression, on the same
+ * window, with the undecided items counted at their worst.
+ */
+function contextGatherRun(decided: readonly boolean[], remaining: number, maxThreads: number, windowSize: number): number {
+  const full = (marks: readonly boolean[]) =>
+    marks.slice(Math.max(0, marks.length - (windowSize - 1))).filter(Boolean).length >= maxThreads;
+  if (remaining <= 0 || full(decided)) return 0;
+  const worst = decided.slice();
+  let run = 1;
+  while (run < CONTEXT_GATHER_RUN_LIMIT && run < remaining) {
+    worst.push(true);
+    if (full(worst)) break;
+    run += 1;
+  }
+  return run;
+}
+
 // Test seam — pure helpers exercised directly by the projection privacy tests.
-export const _internal = { mapVisibility, passesEligibility, passesVisibility, buildActions, candidateRichness };
+export const _internal = { mapVisibility, passesEligibility, passesVisibility, buildActions, candidateRichness, contextGatherRun, CONTEXT_GATHER_RUN_LIMIT };
 import type { AskedFor } from "../../lib/recommendationChoices.js";
