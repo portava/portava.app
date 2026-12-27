@@ -1473,7 +1473,7 @@ const cs = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: space.sm,
-    paddingVertical: space.xl,
+    paddingTop: space.xl, paddingBottom: space.xl,
   },
   emptyTitle: {
     ...t.bodyStrong,

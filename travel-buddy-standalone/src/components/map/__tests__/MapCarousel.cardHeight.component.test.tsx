@@ -349,4 +349,12 @@ describe('the card without results', () => {
     expect(scroll.props.horizontal).toBeFalsy();
     expect(within(scroll).getByTestId('map-action-message')).toBeTruthy();
   });
+
+  it('a card with only a message has the same room below its button as above its picture', async () => {
+    await render(<MapStoreProvider><MapCarousel entities={[]} activeIndex={0} onIndexChange={jest.fn()} onMapRetry={jest.fn()} /></MapStoreProvider>);
+    const card = StyleSheet.flatten(screen.getByText("Couldn't load the map").parent!.props.style);
+    const room = (side: 'paddingTop' | 'paddingBottom') => card[side] ?? card.paddingVertical ?? card.padding;
+    expect(room('paddingTop')).toBeGreaterThan(0);
+    expect(room('paddingBottom')).toBe(room('paddingTop'));
+  });
 });
