@@ -9,7 +9,7 @@
  */
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readBuddyMapPins } from "../lib/buddyMapRead.js";
+import { readBuddyMapPins } from "../lib/buddyMapRead.js"; import { appointmentTerms, requestDigest } from "../services/rentBuddy/AppointmentMatcher.js";
 import { at, day, idOf, person, readersWorld, serveRoutes, type ReadersWorld, type Row, type Routes } from "./helpers/readersWorld.js";
 
 const ANNA = person(1), BEN = person(2), GUEST = person(3), STAFF = person(4), REVIEWER = person(5);
@@ -209,6 +209,33 @@ describe("a Buddy's offer that was stopped", () => {
     assert.deepEqual(await colleagues({}), [200, [{ id: OFFER, name: "Anna in Oslo" }]], "an open account is offered (control)");
     for (const [name, account] of Object.entries(CLOSED)) assert.deepEqual(await colleagues(account), [200, []], name);
     assert.deepEqual(await colleagues({}, true), [503, "temporarily_unavailable"]);
+  });
+
+  it("an exact appointment, a later time and a followed alert name no Buddy whose account is closed (roadmap 291)", async () => {
+    const start = Math.floor(Date.now() / 1000) + 86_400, watch = idOf("c", 60);
+    const terms = appointmentTerms.parse({ market: "Oslo", service: "city_guide", place_id: "quay", start, end: start + 3600, party: 1, radius_m: 500, currency: "USD" }), later = { ...terms, start: start + 7200, end: start + 10800 };
+    const digest = requestDigest(terms), candidate = {
+      id: OFFER, provider_version: 1, provider_expires: start, market: "Oslo", services: ["city_guide"], place_label: "The quay", time_zone: "UTC", place_id: "quay", market_open: true, account_ok: true, pair_ok: true,
+      verified: true, covers_place: true, capacity: 2, distance_m: 100, availability_layers: [[[start, start + 10800]]], busy: [], quote_minor: 5000, currency: "USD",
+    };
+    const asked: [string, string, unknown?][] = [
+      ["POST", "/api/rent-a-buddy/match", { appointment: terms }], ["POST", "/api/rent-a-buddy/appointments/later-times", { buddyId: OFFER, original: digest, sourceVersion: 4 }],
+      ["GET", `/api/rent-a-buddy/appointments/slot-alert/${watch}`],
+    ];
+    const answers = async (account: Row, broken = false) => {
+      world();
+      Object.assign(w.profile(ANNA), account);
+      w.add("rab_slot_watches", { id: watch, viewer_id: BEN, buddy_id: OFFER, digest, starts_at: at(24) });
+      for (const item of [terms, later]) w.add("rab_inventory_batches", { viewer_id: BEN, terms_digest: requestDigest(item), terms: item, "terms->>market": "Oslo", "terms->>service": "city_guide", "terms->>place_id": "quay", expires_at: start });
+      w.functions.rab_read_inventory = ({ p_digest }) => ({ data: { terms: p_digest === digest ? terms : later, sourceVersion: 4, issuedAt: 1, expiresAt: start, candidates: [candidate] }, error: null });
+      if (broken) w.readErrors[`profiles in.(${ANNA})`] = { code: "57014", message: "canceling statement due to statement timeout" };
+      const out: [number, boolean][] = [];
+      for (const [method, path, body] of asked) { const { status, body: said } = await routes.call("ben", path, method, body); out.push([status, JSON.stringify(said?.results ?? said?.options ?? said?.match ?? []).includes(OFFER)]); }
+      return out;
+    };
+    assert.deepEqual(await answers({}), [[200, true], [200, true], [200, true]], "an open account (control)");
+    for (const [name, account] of Object.entries(CLOSED)) assert.deepEqual(await answers(account), [[200, false], [200, false], [404, false]], name);
+    assert.deepEqual(await answers({}, true), [[503, false], [503, false], [503, false]], "not read is not \"nobody\"");
   });
 
   it("the search by name leaves out whoever's account is closed, as a Buddy and as a traveler (roadmap 291)", async () => {

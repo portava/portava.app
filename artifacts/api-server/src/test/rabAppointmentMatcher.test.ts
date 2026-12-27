@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { deliverSlotAlerts, exactMatches, appointmentProof, laterBuddyTimes } from "../services/rentBuddy/AppointmentInventory.js";
+import { checkoutOptions, deliverSlotAlerts, exactMatches, appointmentProof, laterBuddyTimes, recoveryOffers } from "../services/rentBuddy/AppointmentInventory.js";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import {
@@ -159,7 +159,7 @@ it("holds page ordering at decision time and refuses a changed eligible pool", a
     rpc: async () => ({
       data: { sourceVersion: 3, issuedAt: 990, expiresAt: 1700, terms, candidates },
       error: null,
-    }),
+    }), from: accountsOf(),
   } as unknown as SupabaseClient;
   const q = { appointment: terms, limit: 1, sourceVersion: 3 };
   const first = await exactMatches(db, linh.id, q);
@@ -268,7 +268,7 @@ it("finds later verified times for the named Buddy without widening the original
     limit: async () => ({ data: rows, error: null }),
   };
   const db = {
-    from: () => query,
+    from: accountsOf({}, () => query),
     rpc: async (_name: string, args: {p_viewer: string; p_digest: string}) => {
       assert.equal(args.p_viewer, minh.id);
       if (args.p_digest === original) return { data: { terms, candidates: [], sourceVersion: active ? 1 : 2, issuedAt: 100, expiresAt: 4000 } };
@@ -302,8 +302,90 @@ it("checks an exact slot against current eligibility before issuing its alert",a
       return {data:{terms,candidates:present?[candidate]:[],sourceVersion:8,issuedAt:100,expiresAt:4000}};
     }
     assert.equal(name,"rab_notify_slot"); notified.push(args); return {data:true};
-  }} as unknown as SupabaseClient;
+  },from:accountsOf()} as unknown as SupabaseClient;
   await deliverSlotAlerts(db);assert.equal(notified.length,0);
   present=true;await deliverSlotAlerts(db);
   assert.deepEqual(notified,[{p_watch:"watch",p_source:8,p_provider:3,p_until:1800}]);
+});
+
+/** The two tables behind an offer: whose it is, and that person's account. A Buddy who is not named here is open. */
+function accountsOf(accounts: Record<string, object | "unreadable"> = {}, others?: (table: string) => unknown, read = { offers: true }) {
+  const personOf = (offer: string) => "person " + offer;
+  return (table: string) => {
+    if (table !== "rent_buddy_profiles" && table !== "profiles") return others?.(table);
+    return { select: () => ({ in: async (_column: string, ids: string[]) => {
+      if (table === "rent_buddy_profiles") return read.offers ? { data: ids.map((id) => ({ id, user_id: personOf(id) })), error: null } : { data: null, error: Error("no answer") };
+      if (ids.some((id) => Object.entries(accounts).some(([offer, account]) => account === "unreadable" && personOf(offer) === id))) return { data: null, error: Error("no answer") };
+      return { data: ids.map((id) => ({ id, account_status: "active", user_account_states: [], ...(Object.entries(accounts).find(([offer]) => personOf(offer) === id)?.[1] as object) })), error: null };
+    } }) };
+  };
+}
+
+const CLOSED: Record<string, object> = {
+  banned: { user_account_states: [{ state: "banned", expires_at: null }] },
+  suspended: { user_account_states: [{ state: "suspended", expires_at: "2099-01-01T00:00:00Z" }] },
+  "deactivated, which is also what a request for deletion does": { account_status: "deactivated" },
+  "being deleted": { account_status: "pending_deletion" },
+};
+const OVER = { user_account_states: [{ state: "suspended", expires_at: "1970-01-01T00:00:01Z" }] };
+/** Linh and Minh are free for the same appointment, now and a little later. Everything but the accounts is as it should be. */
+function pool(accounts: Record<string, object | "unreadable"> = {}, read = { offers: true }) {
+  const usd = { ...terms, currency: "USD" }, later = { ...usd, start: 12000, end: 15600 }, digest = requestDigest(usd);
+  const facts = { provider_version: 3, provider_expires: 1800, currency: "USD", quote_minor: 500000, availability_layers: [[[4600, 8200], [12000, 15600]]] };
+  const candidates = [linh, minh].map((c) => ({ ...c, ...facts })), notified: string[] = [];
+  const batches = { select() { return this; }, eq() { return this; }, gt() { return this; }, order() { return this; },
+    limit: async () => ({ data: [usd, later].map((item) => ({ terms: item, terms_digest: requestDigest(item) })), error: null }) };
+  const inventory = (asked: string) => ({ terms: asked === digest ? usd : later, candidates, sourceVersion: 8, issuedAt: 100, expiresAt: 4000 });
+  const db = { from: accountsOf(accounts, () => batches, read), rpc: async (name: string, args: any) => {
+    if (name === "rab_due_slot_watches") return { data: [linh, minh].map((c) => ({ id: c.id, viewer_id: "traveler", buddy_id: c.id, digest })) };
+    if (name === "rab_recovery_snapshot") return { data: { currentOfferId: "offer", mode: "open", termsDigest: digest, zone: linh.time_zone, meetingLabel: linh.place_label, inventory: inventory(digest) } };
+    if (name === "rab_read_inventory") return { data: inventory(args.p_digest) };
+    assert.equal(name, "rab_notify_slot"); notified.push(args.p_watch); return { data: true };
+  } } as unknown as SupabaseClient;
+  return {
+    match: async (more = {}) => { const { status, body } = await exactMatches(db, "traveler", { appointment: usd, ...more }) as any; return { status, body, found: body.results?.map((m: any) => m.buddyId).sort() }; },
+    later: async (buddyId: string) => (await laterBuddyTimes(db, "traveler", { buddyId, original: digest, sourceVersion: 8 }))?.options.length,
+    alerts: async () => { await deliverSlotAlerts(db); return notified; },
+    checkout: async (buddyId: string) => (await checkoutOptions(db, "traveler", { buddyId, market: "Hanoi", service: "food", meetingPlace: "Market", start: 4600, end: 8200, party: 2, zone: null, totalMinor: 500000 })).length,
+    replacements: async () => ((await recoveryOffers(db, "traveler", "offer")).body as any).options.map((o: any) => o.buddyId).sort(),
+  };
+}
+
+it("a Buddy whose suspension is over is matched, and told of, like any other", async (t) => {
+  t.mock.method(Date, "now", () => 1000_000);
+  const both = [linh.id, minh.id], open = pool({ [linh.id]: OVER });
+  const all = await open.match();
+  assert.deepEqual([all.status, all.found, all.body.total], [200, both, 2]);
+  assert.equal(await open.later(linh.id), 1);
+  assert.equal(await open.checkout(linh.id), 2);
+  assert.deepEqual(await open.alerts(), both);
+  assert.deepEqual(await open.replacements(), both);
+});
+for (const [name, account] of Object.entries(CLOSED)) it(`a Buddy whose account is ${name}: no match, later time, alert, checkout or replacement`, async (t) => {
+  t.mock.method(Date, "now", () => 1000_000);
+  const closed = pool({ [linh.id]: account });
+  const left = await closed.match();
+  assert.deepEqual([left.status, left.found, left.body.total], [200, [minh.id], 1], "nor does the number tell of them");
+  assert.deepEqual([await closed.later(linh.id), await closed.later(minh.id)], [0, 1]);
+  assert.deepEqual([await closed.checkout(linh.id), await closed.checkout(minh.id)], [0, 2]);
+  assert.deepEqual(await closed.alerts(), [minh.id]);
+  assert.deepEqual(await closed.replacements(), [minh.id]);
+});
+it("an account closed between two pages changes the list, so the second page is asked for anew", async (t) => {
+  t.mock.method(Date, "now", () => 1000_000);
+  const accounts: Record<string, object> = {}, changing = pool(accounts), first = await changing.match({ limit: 1 });
+  accounts[minh.id] = CLOSED.banned!;
+  assert.equal((await changing.match({ limit: 1, offset: 1, snapshot: first.body.snapshot })).status, 409);
+});
+for (const [name, unread] of Object.entries({ "whose offer it is": () => pool({}, { offers: false }), "the accounts": () => pool({ [linh.id]: "unreadable" }) })) it(`${name} cannot be read: an error, not "nobody is free" and not a Buddy`, async (t) => {
+  t.mock.method(Date, "now", () => 1000_000);
+  const answer = await unread().match();
+  assert.deepEqual([answer.status, answer.body], [503, { error: "inventory_unavailable" }]);
+  await assert.rejects(unread().later(linh.id), /could not be read/);
+  await assert.rejects(unread().checkout(linh.id), /could not be read/);
+  await assert.rejects(unread().replacements(), /could not be read/);
+});
+it("a Buddy whose account cannot be read is not told of, and holds up nobody else's alert", async (t) => {
+  t.mock.method(Date, "now", () => 1000_000);
+  assert.deepEqual(await pool({ [linh.id]: "unreadable" }).alerts(), [minh.id]);
 });

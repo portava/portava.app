@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { ofOpenAccounts } from "../../lib/buddyOfferAudience.js";
+import { readByIds } from "../../lib/idParts.js";
 import {
   type Candidate,
   appointmentTerms,
@@ -116,14 +118,18 @@ export async function exactMatches(db: SupabaseClient, viewer: string, body: unk
   ) {
     return { status: 409, body: { error: "inventory_refresh_required" } };
   }
+  // Before the ranking, so that the number, the pages and the snapshot are those of the Buddies who are left.
+  const open = await buddiesWithOpenAccounts(db, viewer, source.data.candidates.map((c) => c.id)).catch(() => null);
+  if (!open) return { status: 503, body: { error: "inventory_unavailable" } };
+  const candidates = source.data.candidates.filter((c) => open.has(c.id));
   try {
     const asOf = q.snapshot ? Number(q.snapshot.split(".")[0]) : now;
     if (asOf < source.data.issuedAt || asOf > now)
       return { status: 409, body: { error: "inventory_refresh_required" } };
-    const ranked = rankAppointment(q.appointment, source.data.candidates, asOf, q.sort, q.priorityKey);
+    const ranked = rankAppointment(q.appointment, candidates, asOf, q.sort, q.priorityKey);
     const ids = new Set(ranked.map((match) => match.buddyId));
     let expiresAt = Math.min(source.data.expiresAt, q.appointment.start + 1);
-    for (const c of source.data.candidates) {
+    for (const c of candidates) {
       expiresAt = Math.min(expiresAt, decisionExpiresAt(c, asOf, q.appointment.start, ids.has(c.id)));
     }
     if (now >= expiresAt) return { status: 409, body: { error: "inventory_refresh_required" } };
@@ -219,6 +225,7 @@ export async function laterBuddyTimes(db: SupabaseClient, viewer: string, query:
     if (proof) options.push({ request: { termsDigest: row.terms_digest, sourceVersion: proof.sourceVersion,
       appointment: proof.terms }, match: proof.match, validUntil: proof.validUntil });
   }
+  if (options.length && !(await buddiesWithOpenAccounts(db, viewer, [query.buddyId])).has(query.buddyId)) options.length = 0;
   const head = await currentInventory(db, viewer, query.original, clock());
   if (!head || head.sourceVersion !== query.sourceVersion) return null;
   return { options: options.filter(option => option.validUntil > clock()), next: rows.length > batchSize ? page[batchSize - 1].terms_digest : null };
@@ -232,6 +239,9 @@ export async function deliverSlotAlerts(db: SupabaseClient) {
   for (const watch of data ?? []) {
     const proof = await appointmentProof(db, watch.viewer_id, watch.digest, watch.buddy_id);
     if (!proof) continue;
+    // Closed, or not readable now: no notice, and the watch comes up again. The others are told all the same.
+    const open = await buddiesWithOpenAccounts(db, watch.viewer_id, [watch.buddy_id]).catch(() => null);
+    if (!open?.has(watch.buddy_id)) continue;
     const saved = await db.rpc("rab_notify_slot", {
       p_watch: watch.id,
       p_source: proof.sourceVersion,
@@ -302,7 +312,8 @@ export async function checkoutOptions(
         });
       }
     }
-    if (!data || data.length < perPage) return options;
+    if (!data || data.length < perPage)
+      return options.length && !(await buddiesWithOpenAccounts(db, viewer, [intent.buddyId])).has(intent.buddyId) ? [] : options;
     after = data[data.length - 1].terms_digest;
   }
 }
@@ -325,8 +336,10 @@ export async function recoveryOffers(db: SupabaseClient, viewer: string, offerId
   ) {
     return { status: 409, body: { error: "inventory_refresh_required" } };
   }
+  const open = await buddiesWithOpenAccounts(db, viewer, src.data.candidates.map((c) => c.id));
   const candidates = src.data.candidates.filter(
     (c) =>
+      open.has(c.id) &&
       c.provider_version &&
       c.provider_expires &&
       c.provider_expires > now &&
@@ -378,11 +391,11 @@ export async function lateRescueView(db: SupabaseClient, viewer: string, offer: 
   if (!Number.isFinite(now)) throw new Error("inventory_refresh_required");
   const served = new Set<string>(data.served);
   const options = [];
-  for (const raw of data.pools) {
-    const parsed = envelope.safeParse(raw);
-    if (!parsed.success) throw new Error("inventory_refresh_required");
-    const source = parsed.data,
-      terms = source.terms;
+  const pools = (data.pools as unknown[]).map((raw) => envelope.safeParse(raw).data);
+  const open = await buddiesWithOpenAccounts(db, viewer, pools.flatMap((pool) => pool?.candidates.map((c) => c.id) ?? []));
+  for (const source of pools) {
+    if (!source) throw new Error("inventory_refresh_required");
+    const terms = source.terms;
     if (source.issuedAt > now || source.expiresAt <= now || terms.start <= now || terms.currency !== "USD")
       continue;
     if (data.pilot && (terms.end - terms.start !== Number(data.originalDurationH) * 3600
@@ -390,7 +403,7 @@ export async function lateRescueView(db: SupabaseClient, viewer: string, offer: 
     const prestart = !!data.arrivalBy;
     const candidates = source.candidates.filter(
       (c) =>
-        (!data.pilot || c.quote_minor === data.maxPriceMinor) && !served.has(c.id) && (!prestart || (c.eta_s !== null && c.eta_as_of !== null && c.eta_as_of <= now && now-c.eta_as_of <= 900 && now+c.eta_s <= terms.start)) &&
+        (!data.pilot || c.quote_minor === data.maxPriceMinor) && open.has(c.id) && !served.has(c.id) && (!prestart || (c.eta_s !== null && c.eta_as_of !== null && c.eta_as_of <= now && now-c.eta_as_of <= 900 && now+c.eta_s <= terms.start)) &&
         c.provider_version &&
         c.provider_expires &&
         c.provider_expires > now &&
@@ -455,4 +468,16 @@ export async function lateRescueView(db: SupabaseClient, viewer: string, offer: 
     arrivalBy:data.arrivalBy ?? null,
     options:visible.map(({proof,sourceVersion,providerVersion,...option})=>option),
   };
+}
+
+/**
+ * Which of these offers belong to somebody whose account is open. The inventory checks the offer and the blocks, but a
+ * ban, a suspension or a request for deletion stands on the account alone. It throws when that could not be read.
+ */
+export async function buddiesWithOpenAccounts(db: SupabaseClient, viewer: string, offers: string[]): Promise<Set<string>> {
+  if (!offers.length) return new Set();
+  const { data, error } = await readByIds<{ id: string; user_id: string }>(offers, (part) => db.from("rent_buddy_profiles").select("id, user_id").in("id", part));
+  const open = error || !data ? null : await ofOpenAccounts(db, viewer, data, "Buddies for an appointment");
+  if (!open) throw new Error("The accounts of the Buddies could not be read");
+  return new Set(open.map((offer) => offer.id));
 }

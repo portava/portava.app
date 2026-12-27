@@ -356,7 +356,10 @@ describe(
           assert.equal(name, "rab_read_inventory");
           const raw = await query(`SELECT rab_read_inventory('${p_viewer}','${p_digest}');`);
           return { data: raw ? JSON.parse(raw) : null, error: null };
-        },
+        }, // whose offer it is comes from this database; it holds no bans and no closed accounts, so everybody's is open
+        from: (table: string) => ({ select: () => ({ in: async (_column: string, ids: string[]) => ({ error: null, data: table === "profiles"
+          ? ids.map((id) => ({ id, account_status: "active", user_account_states: [] }))
+          : JSON.parse(await query(`SELECT coalesce(json_agg(o),'[]') FROM (SELECT id,user_id FROM rent_buddy_profiles WHERE id IN ('${ids.join("','")}')) o;`)) }) }) }),
       } as unknown as SupabaseClient;
       await profile(10, 2);
       await publish(1, candidate);

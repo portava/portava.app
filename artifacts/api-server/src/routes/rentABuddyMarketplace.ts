@@ -77,7 +77,7 @@ import { z } from "zod";
 import {checkoutOptions} from "../services/rentBuddy/AppointmentInventory.js";
 import {readMarketOffer} from "../services/rentBuddy/MarketOffer.js";
 import { Router } from "express";
-import { appointmentProof, exactMatches, laterBuddyTimes, laterTimesQuery, providerPublication, inventoryPublication } from "../services/rentBuddy/AppointmentInventory.js";
+import { appointmentProof, buddiesWithOpenAccounts, exactMatches, laterBuddyTimes, laterTimesQuery, providerPublication, inventoryPublication } from "../services/rentBuddy/AppointmentInventory.js";
 import { civilAppointment } from "../services/rentBuddy/AppointmentClock.js";
 import { appointmentTerms, requestDigest } from "../services/rentBuddy/AppointmentMatcher.js";
 import { requireUser, sendError } from "../lib/http.js";
@@ -665,8 +665,8 @@ router.get("/rent-a-buddy/appointments/slot-alert/:id", async (req, res) => {
   if (error) return sendError(res, "degraded_unavailable", "Slot alert could not be read.");
   if (!data) return res.status(404).json({ error: "slot_alert_unavailable" });
   const proof = await appointmentProof(db, auth.user.id, data.digest, data.buddy_id);
-  if (!proof) return res.status(409).json({ error: "inventory_refresh_required" });
-  return res.json({
+  if (!proof) return res.status(409).json({ error: "inventory_refresh_required" }); const open = await buddiesWithOpenAccounts(db, auth.user.id, [data.buddy_id]).catch(() => null);
+  if (!open) return sendError(res, "degraded_unavailable", "Slot alert could not be read."); if (!open.has(data.buddy_id)) return res.status(404).json({ error: "slot_alert_unavailable" }); return res.json({ // the account of the Buddy may have closed since the notice
     request: { termsDigest: data.digest, sourceVersion: proof.sourceVersion, appointment: proof.terms },
     match: proof.match,
     validUntil: proof.validUntil,

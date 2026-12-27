@@ -5509,6 +5509,15 @@ describe("ordinary exact appointment checkout", () => {
     });
     buddyProfiles()[buddyId] = { ...buddyProfiles()[BUDDY_PROF], id: buddyId, verified: true };
     return calls;
+  } /** These offers, all of the Buddy; and a look at what is there while the account of the Buddy is closed. */
+  function offersOf(...ids: string[]) { for (const id of ids) buddyProfiles()[id] = { ...buddyProfiles()[BUDDY_PROF], id }; }
+  async function withClosedAccount(look: (name: string) => Promise<void>) {
+    const buddy = (state.profiles as Record<string, any>)[BUDDY_USER];
+    for (const closed of [{ account_status: "deactivated" }, { user_account_states: [{ state: "banned", expires_at: null }] }]) {
+      (state.profiles as Record<string, any>)[BUDDY_USER] = { ...buddy, ...closed };
+      await look(JSON.stringify(closed));
+    }
+    (state.profiles as Record<string, any>)[BUDDY_USER] = buddy;
   }
   if(process.env.RAB_COMPASS_REPLAY==="1") it("receives the exact checkout command from the running Compass handset test",async()=>{
     setupOffer();
@@ -5545,13 +5554,14 @@ describe("ordinary exact appointment checkout", () => {
       assert.equal(name, "rab_recovery_snapshot");
       assert.equal(args.p_offer, id);
       return { data: args.p_viewer === USER_ID ? current : null, error: null };
-    });
+    }); offersOf(buddyId);
     const path = "/api/rent-a-buddy/bookings/" + id + "/recovery";
     assert.equal((await req("GET", path, undefined, BUDDY_TOKEN)).status, 404);
     const preview = await req("GET", path);
     assert.equal(preview.status, 200, JSON.stringify(preview.body));
     assert.deepEqual(preview.body, { currentOfferId: id, mode: "preview", termsDigest: digest, quoteVersion: 1,
       generation: 1, options: [{ buddyId, name: "Buddy", totalMinor: 5000, scoreBp: preview.body.options[0].scoreBp }] });
+    await withClosedAccount(async (name) => assert.deepEqual((await req("GET", path)).body.options, [], name));
     inventory.expiresAt = 1;
     assert.equal((await req("GET", path)).body.error, "inventory_refresh_required");
     inventory.expiresAt = start;
@@ -5695,7 +5705,7 @@ describe("ordinary exact appointment checkout", () => {
         },
         error: null,
       };
-    });
+    }); offersOf(buddyId, previousBuddy);
     assert.equal((await req("GET", path, undefined, BUDDY_TOKEN)).status, 404);
     const preview = await req("GET", path);
     assert.equal(preview.status, 200, JSON.stringify(preview.body));
@@ -5704,6 +5714,7 @@ describe("ordinary exact appointment checkout", () => {
       [buddyId],
     );
     assert.equal(preview.body.options[0].totalMinor, 5000);
+    await withClosedAccount(async (name) => assert.deepEqual((await req("GET", path)).body.options, [], name));
     assert.equal(preview.body.pools, undefined);
     assert.equal(preview.body.served, undefined);
     assert.equal(
@@ -5740,7 +5751,7 @@ describe("ordinary exact appointment checkout", () => {
       const rows=args.options as {buddyId:string;proof:string}[];
       assert.deepEqual(rows.map(r=>r.buddyId).sort(),eligible.map(c=>c.id).sort());
       return {data:replied?[rows.find(r=>r.buddyId===buddyId)!.proof]:[],error:null};
-    });
+    }); offersOf(...[buddyId,2,3,4,5,6].map(n=>typeof n==="string"?n:id(n)));
     const path="/api/rent-a-buddy/bookings/"+id(7)+"/late-rescue";
     const before=await req("GET",path);assert.equal(before.status,200,JSON.stringify(before.body));
     assert.deepEqual(before.body.options,[]);replied=true;
