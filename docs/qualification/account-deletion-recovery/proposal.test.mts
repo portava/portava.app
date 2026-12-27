@@ -8,10 +8,14 @@ import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { executeAccountDeletion, reconcileAccountDeletion } from '../../../artifacts/api-server/src/services/accountDeletion/AccountDeletionService.js';
 import { interruptionHarness, nth, type Mode, type Row } from '../../../artifacts/api-server/src/test/helpers/accountDeletionInterruption.js';
+// As in accountDeletionRecovery.db.test.ts: the owner's rulings on single tables are not under test here.
+import '../../../artifacts/api-server/src/test/helpers/withoutRulings.js';
+import { enableSyntheticDeletion } from '../../../artifacts/api-server/src/test/helpers/permanentDeletionRollout.js';
 import { openPressedLayoverDb, PRESSED_SKIP_REASON } from '../../../artifacts/api-server/src/test/db/pressedLayoverDb.js';
 const sql = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8');
 
 describe('proposed release of an interrupted deletion', { skip: PRESSED_SKIP_REASON }, () => {
+  enableSyntheticDeletion(); // Permanent deletion is off everywhere else. This opts in for this process only.
   let db: Awaited<ReturnType<typeof openPressedLayoverDb>>, h: ReturnType<typeof interruptionHarness>, admin: string, bystander: string, untouched: Row;
   before(async () => {
     db = await openPressedLayoverDb(); admin = (await db.seedUser('release-operator')).id;

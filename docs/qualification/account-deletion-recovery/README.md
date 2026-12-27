@@ -32,14 +32,14 @@ Late writes that carry no token (storage removal, story rows, profile anonymisat
 
 ## Evidence
 
-`proposal.test.mts`: 4 pass, 0 fail, 0 skip, in 12 minutes. It stops the real executor before and after each of the 87 writes in one deletion (174 runs):
+`proposal.test.mts`: 4 pass, 0 fail, 0 skip, on December 27 in 36 minutes on a busy computer. It stops the real executor before and after each of the 115 writes in one deletion (230 runs):
 
 | State after the stop | Runs | Outcome |
 |---|---|---|
-| Never claimed | 3 | One reviewed attempt completes |
-| Claimed, not dispatched | 164 | Release, then one reviewed attempt completes |
+| Never claimed | 13 | One reviewed attempt completes |
+| Claimed, not dispatched | 208 | Release, then one reviewed attempt completes |
 | of those, media object claimed for removal but not sent | 2 | Completes only after the object is confirmed absent |
-| Dispatched, account absent | 2 | Reconcile completes |
+| Dispatched, account absent | 4 | Reconcile completes |
 | Dispatched, account present | 2 | Release refused; stays held |
 | Already complete | 3 | Reconcile reports it once |
 
@@ -52,4 +52,4 @@ SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
   node --import tsx/esm --test ../../docs/qualification/account-deletion-recovery/proposal.test.mts
 ```
 
-The recorded run used the database substitution described in `../claude-account-deletion-recovery-dec18.md`.
+Permanent deletion is switched off in every environment. The test switches it on for its own process and sets the owner's rulings on single tables aside, as `accountDeletionRecovery.db.test.ts` does. The December 27 run used a PostgreSQL 16.15 clone.
