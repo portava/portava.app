@@ -199,9 +199,9 @@ export async function sendDueReturnReminder(
   }
 }
 
-/** The traveler's newest report counts, as on the overview. When it cannot be read the reminder goes out. */
-async function backAtTheAirport(db: SupabaseClient, layoverId: string, nowMs: number): Promise<boolean> {
-  return (await landsideSuppressionFor(db, layoverId, nowMs)).state === "suppressed";
+/** The traveler's newest report counts, as on the overview. When it cannot be read the reminder, or the warning after a changed flight, goes out. */
+export async function backAtTheAirport(db: SupabaseClient, layoverId: string, nowMs: number): Promise<boolean> {
+  try { return (await landsideSuppressionFor(db, layoverId, nowMs)).state === "suppressed"; } catch { return false; }
 }
 
 /** Asked at the last moment before the push: is the sender still on, does the layover still run, is the return time still this one, is the traveler still out? */

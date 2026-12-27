@@ -231,6 +231,42 @@ describe("a traveler who reported being back at the airport", () => {
     assert.equal(await send(w), "withdrawn");
     assert.deepEqual([pushed, rows.length], [[], 0]);
   });
+
+  /** The warning at once after a changed flight, which is not one of the timed ones. */
+  const changed = (w: World, before: string, after: string, extra: Record<string, unknown> = {}) =>
+    notifyLayoverOpportunity(w.db, USER, LAYOVER, { ...change(before, after), ...extra });
+  const warnings = (w: World) => w.tables.notifications!.filter((n) => n.source_type === "layover_return").map((n) => [n.event_type, n.body]);
+
+  it("is not told to head back by a changed flight either; the change itself is still told", async () => {
+    for (const [before, after] of [["NORMAL", "RETURN_SOON"], ["RETURN_SOON", "RETURN_NOW"]] as const) {
+      const w = await reporting(); report(w, "AIRPORT_REENTRY", START);
+      const said = await changed(w, before, after);
+      assert.deepEqual(warnings(w), []);
+      assert.equal(said.emitted && said.returnWarning, undefined);
+      assert.deepEqual(w.tables.notifications!.map((n) => n.event_type), ["compass.layover.opportunity"]);
+    }
+  });
+  it("nor by a change that leaves the return state as it was", async () => {
+    const w = await reporting(); report(w, "AIRPORT_REENTRY", START);
+    assert.deepEqual(await changed(w, "RETURN_NOW", "RETURN_NOW", { notify: { notify: false, reason: "no material change" } }), { emitted: false, reason: "not_notify_worthy" });
+    assert.deepEqual(w.tables.notifications, []);
+  });
+  it("is told that the connection is at risk, but not to get to the airport", async () => {
+    const atRisk = { notify: { notify: true, priority: "high", reason: "x", returnAction: { from: "leave_now", to: "get_help", fromLevel: 2, toLevel: 3, escalated: true, actionable: true, essential: true } } };
+    const back = await reporting(); report(back, "AIRPORT_REENTRY", START);
+    await changed(back, "RETURN_NOW", "CONNECTION_AT_RISK", atRisk);
+    assert.deepEqual(warnings(back), [["layover.return.get_help", "Your connection is at risk — find help at the airport."]]);
+    const out = await reporting();
+    await changed(out, "RETURN_NOW", "CONNECTION_AT_RISK", atRisk);
+    assert.deepEqual(warnings(out), [["layover.return.get_help", "Your connection is at risk — get to the airport and find help."]]);
+  });
+  it("a changed flight still warns after leaving once more, and when the reports cannot be read", async () => {
+    const again = await reporting(); report(again, "AIRPORT_REENTRY", START - 2 * MIN); report(again, "LANDSIDE_EXIT", START - MIN);
+    await changed(again, "RETURN_SOON", "RETURN_NOW");
+    const unread = await reporting(); report(unread, "AIRPORT_REENTRY", START); unread.failures["layover_checkpoints:select"] = { message: "connection reset" };
+    await changed(unread, "RETURN_SOON", "RETURN_NOW");
+    for (const w of [again, unread]) assert.deepEqual(warnings(w).map(([event]) => event), ["layover.return.leave_now"]);
+  });
 });
 
 describe("which phones", () => {

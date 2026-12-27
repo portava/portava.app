@@ -60,7 +60,7 @@ export async function notifyLayoverOpportunity(
   sessionId: string,
   publication: ReplanPublication,
 ): Promise<LayoverOpportunityOutcome> {
-  const warning = layoverReturnWarningPayload(sessionId, publication) ?? await unsentEssentialWarning(db, userId, sessionId, publication); if (warning) return emitReturnWarning(db, userId, sessionId, publication, warning); /* OD-1012-LAY-1: the actionable warning REPLACES the opportunity notice for this event — one interruption, the one that says what to do */ if (!publication.opportunity) return { emitted: false, reason: "no_opportunity" };
+  const warning = layoverReturnWarningPayload(sessionId, publication) ?? await unsentEssentialWarning(db, userId, sessionId, publication); const back = warning !== null && await backAtTheAirport(db, sessionId, Date.now()); if (warning && (!back || warning.action === "get_help")) return emitReturnWarning(db, userId, sessionId, publication, back ? { ...warning, body: AT_RISK_AT_THE_AIRPORT } : warning); /* back by the traveler's own report: nobody has to head back, so the change itself is told below. OD-1012-LAY-1: the actionable warning REPLACES the opportunity notice for this event — one interruption, the one that says what to do */ if (!publication.opportunity) return { emitted: false, reason: "no_opportunity" };
   const payload = layoverOpportunityPayload(sessionId, publication);
   if (!payload) return { emitted: false, reason: "not_notify_worthy" };
   try {
@@ -356,4 +356,6 @@ async function phonesLeftOutByTimedReminder(
     return "all";
   }
 }
-import { REMINDER_MATERIAL_DRIFT_MIN, TIMED_REMINDER_SOURCE_TYPE } from "./LayoverReturnEscalation.js"; import { certifiedReturn } from "./LayoverReturnReminders.js";
+import { REMINDER_MATERIAL_DRIFT_MIN, TIMED_REMINDER_SOURCE_TYPE } from "./LayoverReturnEscalation.js"; import { backAtTheAirport, certifiedReturn } from "./LayoverReturnReminders.js";
+/** The ladder's words for a connection at risk, without the way to the airport: for a traveler who is there. */
+const AT_RISK_AT_THE_AIRPORT = "Your connection is at risk — find help at the airport.";
