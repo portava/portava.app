@@ -73,7 +73,7 @@ function PortavaShareIconComponent({
       fill="none"
       testID={testID}
       accessibilityRole={accessibilityLabel ? 'image' : undefined}
-      accessibilityLabel={accessibilityLabel}
+      accessible={!!accessibilityLabel} accessibilityLabel={accessibilityLabel}
       {...(Platform.OS !== 'web'
         ? { importantForAccessibility: accessibilityLabel ? 'yes' : 'no-hide-descendants' }
         : null)}

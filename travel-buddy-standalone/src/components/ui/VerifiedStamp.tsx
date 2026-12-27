@@ -9,7 +9,7 @@
  *   size  — 'sm' (14 px) for inline name rows, 'md' (22 px) for profile headers.
  *   dark  — true when the badge sits on a dark/scrim background (Watch overlay etc.)
  */
-import React from 'react';
+import React from 'react'; import { Platform } from 'react-native';
 import Svg, { Circle, Path, Text as SvgText } from 'react-native-svg';
 
 interface VerifiedStampProps {
@@ -33,7 +33,7 @@ export function VerifiedStamp({ size = 'sm', dark = false }: VerifiedStampProps)
       width={px}
       height={px}
       viewBox="0 0 30 30"
-      accessibilityLabel="Verified traveler"
+      accessible={Platform.OS === 'ios'} accessibilityLabel="Verified traveler"
       accessibilityRole="image"
       style={{ marginLeft: 2 }}
     >

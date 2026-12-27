@@ -9,7 +9,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  View,
+  View, Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -68,7 +68,7 @@ export function VideoThumbnail({ posterUri, duration, style, onPress, accessibil
   const Container = onPress ? Pressable : View;
   const containerProps = onPress
     ? { onPress, accessibilityRole: 'button' as const, accessibilityLabel }
-    : { accessibilityLabel };
+    : { accessible: Platform.OS === 'ios', accessibilityLabel }; // iOS passes over a view that is not; on Android it would be a second stop in a card
 
   return (
     <Container

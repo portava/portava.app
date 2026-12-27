@@ -32,7 +32,7 @@ export function LayoverRoutedMapPanel({ data, currentSnapshotId, selectedRecomme
     {budgetActive ? <Text style={styles.note}>The routed area has not been measured for this budget. The stop bands below are the server’s simulation.</Text>
       : state === 'unavailable' ? <Text style={styles.note}>The routed area could not be measured right now.</Text> : null}
     {draw ? <>
-      <Svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} accessibilityLabel="Routed points around the airport; connected outline does not certify its interior">
+      <Svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} accessible accessibilityRole="image" accessibilityLabel="Routed points around the airport; connected outline does not certify its interior">
         {envelope.outerBound ? <Circle cx={SIZE / 2} cy={SIZE / 2} r={envelope.outerBound.radiusMetres / scale} stroke={color.faint} strokeDasharray="2 5" fill="none" testID="layover-routed-outer-bound" /> : null}
         <Line x1={SIZE / 2} y1={6} x2={SIZE / 2} y2={SIZE - 6} stroke={color.haze} />
         <Line x1={6} y1={SIZE / 2} x2={SIZE - 6} y2={SIZE / 2} stroke={color.haze} />

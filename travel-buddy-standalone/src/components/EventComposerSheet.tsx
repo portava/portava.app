@@ -512,7 +512,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                   <View style={s.coverPreviewWrap}>
                     {(pendingCover?.type ?? coverMediaType) === 'video' ? (
                       <VideoThumbnail
-                        posterUri={previewUri}
+                        posterUri={previewUri} accessibilityLabel="Cover video"
                         style={s.coverPreview}
                       />
                     ) : (
@@ -870,7 +870,7 @@ export function EventComposerSheet({ onDismiss, onCreated, initialEvent, onUpdat
                 <View style={s.reviewCard}>
                   {/* Cover preview in review */}
                   {previewUri && coverMediaType === 'video' && (
-                    <VideoThumbnail posterUri={previewUri} style={s.reviewCoverThumb} />
+                    <VideoThumbnail posterUri={previewUri} accessibilityLabel="Cover video" style={s.reviewCoverThumb} />
                   )}
                   {previewUri && coverMediaType === 'image' && (
                     <Image source={{ uri: previewUri }} style={s.reviewCoverThumb} resizeMode="cover" />

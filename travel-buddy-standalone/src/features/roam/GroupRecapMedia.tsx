@@ -119,7 +119,7 @@ export function GroupRecapMedia({
         (media.kind === "image" ? (
           <Image
             source={{ ...media.source, cache: "reload" }}
-            accessibilityLabel="Group contribution"
+            accessible accessibilityLabel="Group contribution"
             resizeMode="contain"
             style={{ height: 250 }}
           />

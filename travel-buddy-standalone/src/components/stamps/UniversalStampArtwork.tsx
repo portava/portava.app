@@ -23,7 +23,7 @@
  * frame and must never be cropped.
  */
 import React, { useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { Platform, View, Text, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import { StampArtwork } from '../StampArtwork.tsx';
 import { resolveArtwork } from '../../lib/stampArtworkResolver.ts';
@@ -87,7 +87,7 @@ export function UniversalStampArtwork({
           contentFit="contain"
           cachePolicy="memory-disk"
           onError={onError}
-          accessibilityLabel={artLabel}
+          accessible={Platform.OS === 'ios'} accessibilityLabel={artLabel}
           accessibilityIgnoresInvertColors
           testID="stamp-artwork-image"
         />

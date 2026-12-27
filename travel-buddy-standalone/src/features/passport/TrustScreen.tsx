@@ -192,7 +192,7 @@ function CredentialRow({ cred }: { cred: CredentialProjection }) {
         ) : null}
       </View>
       {verified ? (
-        <BadgeCheck size={icon.s16} color={color.success} accessibilityLabel="Verified" />
+        <BadgeCheck size={icon.s16} color={color.success} accessible accessibilityLabel="Verified" />
       ) : null}
     </View>
   );

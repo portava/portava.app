@@ -426,7 +426,7 @@ function TripEditor({ id, userId }: { id: string; userId: string | null }) {
           {coverUrl ? (
             <View style={styles.coverPreview}>
               {coverMediaType === 'video' ? (
-                <VideoThumbnail posterUri={coverUrl} style={styles.coverImg} />
+                <VideoThumbnail posterUri={coverUrl} accessibilityLabel="Cover video" style={styles.coverImg} />
               ) : (
                 <Image source={{ uri: coverUrl }} style={styles.coverImg} resizeMode="cover" />
               )}
