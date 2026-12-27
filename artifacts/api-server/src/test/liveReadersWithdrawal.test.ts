@@ -49,6 +49,34 @@ const READERS: Record<string, (db: any) => Promise<boolean | "unread">> = {
 };
 afterEach(() => { _clearTestClient(); _clearMapTravelersCache(); });
 
+/** The list of a map window is kept for 20 seconds. What the person changes meanwhile, or somebody decides about them, counts at the next look. */
+describe("the travelers on the map, from the kept list", () => {
+  const host = (db: any) => db.tables.profiles.find((row: any) => row.id === HOST);
+  const CHANGES: Array<[string, (db: any) => void]> = [
+    ["they are banned", (db) => { host(db).user_account_states = [{ state: "banned", expires_at: null }]; }],
+    ["they ask for deletion", (db) => { host(db).account_status = "deactivated"; }],
+    ["they make their profile private", (db) => { host(db).is_private = true; }],
+    ["they switch location sharing off", (db) => { db.tables.user_privacy_settings = [{ user_id: HOST, allow_location_sharing: false }]; }],
+    ["they do not want to be discovered", (db) => { db.tables.profile_privacy_settings = [{ user_id: HOST, allow_profile_discovery: false }]; }],
+    ["they pause sharing", (db) => { db.tables.location_preferences[0].sharing_paused = true; }],
+  ];
+  for (const [what, change] of CHANGES) it(`${what}: gone at the next look`, async () => {
+    const db = world();
+    assert.equal(await onMap(db), true);
+    change(db);
+    assert.equal(await onMap(db), false);
+  });
+
+  it("whether they still want to be shown cannot be read: refused", async () => {
+    for (const table of ["profiles", "user_privacy_settings", "profile_privacy_settings", "location_preferences"]) {
+      const db = world();
+      assert.equal(await onMap(db), true);
+      db.unreadable.add(table);
+      assert.equal(await onMap(db), "unread", table);
+    }
+  });
+});
+
 const CLOSED: Array<[string, object]> = [
   ["banned", { user_account_states: [{ state: "banned", expires_at: null }] }],
   ["suspended", { user_account_states: [{ state: "suspended", expires_at: iso(HOUR) }] }],

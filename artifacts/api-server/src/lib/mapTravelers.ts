@@ -464,6 +464,18 @@ async function readWhoIsShown(db: SupabaseClient, ids: string[]): Promise<Map<st
 /** Whether a cached list still says no more about anybody than they allow now. Null: unread. */
 async function stillShown(db: SupabaseClient, rows: MapTravelerPayload[]): Promise<boolean | null> {
   if (rows.length === 0) return true;
-  const shown = await readWhoIsShown(db, rows.map((r) => r.id));
-  return shown && rows.every((r) => shown.has(r.id) && (r.precision === "city" || shown.get(r.id) !== "city_only"));
+  const ids = rows.map((r) => r.id);
+  // The same people as in loadCandidates: whoever left it by any of these ways is off the kept list as well.
+  const [shown, accounts, closed, noDiscovery, noSharing] = await Promise.all([
+    readWhoIsShown(db, ids), askOwners(db, null, ids, undefined, "map travelers"),
+    db.from("profiles").select("id").in("id", ids).eq("is_private", true),
+    db.from("profile_privacy_settings").select("user_id").in("user_id", ids).eq("allow_profile_discovery", false),
+    db.from("user_privacy_settings").select("user_id, age_restriction_enabled, allow_location_sharing").in("user_id", ids),
+  ]);
+  if (!shown || accounts.unreadable || closed.error || noDiscovery.error || noSharing.error) return null;
+  const off = new Set<string>([
+    ...(closed.data ?? []).map((r: any) => r.id), ...(noDiscovery.data ?? []).map((r: any) => r.user_id),
+    ...(noSharing.data ?? []).filter((r: any) => r.age_restriction_enabled === true || r.allow_location_sharing === false).map((r: any) => r.user_id),
+  ]);
+  return rows.every((r) => accounts.isOpen(r.id) && !off.has(r.id) && shown.has(r.id) && (r.precision === "city" || shown.get(r.id) !== "city_only"));
 }
