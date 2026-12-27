@@ -22,6 +22,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Alert } from 'react-native';
 import { render, act, fireEvent } from '@testing-library/react-native';
+import * as telegraphSearch from '../../services/telegraphSearch.ts';
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -376,5 +377,18 @@ describe('words in the search field that match no conversation', () => {
       expect(r.getByText('mira')).toBeTruthy();
       await r.unmount();
     }
+  });
+  it('a message found in all chats says whose chat it is from, and opens that chat under its name', async () => {
+    const found = (messageId: string, conversationId: string) => ({ messageId, conversationId, bucket: 'MESSAGES', senderId: 'u2', createdAt: '2026-10-01T10:00:00.000Z',
+      snippet: 'meet at the tram', objectTitle: null, subtype: null, msgType: 'text', hasMedia: false } as const);
+    const search = jest.spyOn(telegraphSearch, 'searchTelegraph').mockResolvedValue({ ok: true, result: { ...telegraphSearch.emptyResult('tram'), hits: [found('m1', 't1'), found('m2', 't9')] } });
+    const r = await type('tram');
+    await act(async () => { fireEvent.press(r.getByLabelText('Search messages for tram')); });
+    expect((await r.findByTestId('telegraph-search-hit-from-m1'))).toHaveTextContent('mira');
+    expect(r.queryByTestId('telegraph-search-hit-from-m2')).toBeNull();
+    mockPush.mockClear();
+    await act(async () => { fireEvent.press(r.getByTestId('telegraph-search-hit-m1')); });
+    expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/messages\/t1\?title=(%40)?mira&threadType=direct/));
+    search.mockRestore();
   });
 });

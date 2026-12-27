@@ -113,6 +113,17 @@ describe('TelegraphSearchScreen — §21 counts first, then results', () => {
   });
 });
 
+describe('TelegraphSearchScreen — a result says which conversation it is from', () => {
+  it('names the conversation as the inbox does, and leaves the line out when the inbox does not know it', async () => {
+    const [hit] = result().hits;
+    mockSearch.mockResolvedValue({ ok: true, result: result({ hits: [hit!, { ...hit!, messageId: 'm2', conversationId: 'c2' }] }) });
+    const v = await render(<TelegraphSearchScreen initialQuery="sky36" conversationName={(id) => (id === 'c1' ? 'Lisbon together' : null)} />);
+    await waitFor(() => expect(v.getByTestId('telegraph-search-hit-from-m1')).toHaveTextContent('Lisbon together'));
+    expect(v.getByTestId('telegraph-search-hit-m2')).toBeTruthy();
+    expect(v.queryByTestId('telegraph-search-hit-from-m2')).toBeNull();
+  });
+});
+
 describe('TelegraphSearchScreen — the three empty states stay distinct', () => {
   it('DEGRADED is not the same as no results', async () => {
     mockSearch.mockResolvedValue({ ok: true, result: result({ hits: [], degraded: true }) });

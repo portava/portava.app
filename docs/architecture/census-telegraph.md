@@ -2848,7 +2848,7 @@ older than this client and is NOT treated as "stranger", because shielding every
 photo in every thread because the server is old would make the control look
 broken rather than absent. Only an explicit `false` shields.
 
-**§21 on screen.** `TelegraphSearchScreen.tsx:57` prints §21's five bucket
+**§21 on screen.** `TelegraphSearchScreen.tsx:59` prints §21's five bucket
 counts before any result, because "there is one PLAN about sky36" is usually the
 answer. It keeps three empty states distinct — "type more", "nothing matched"
 and "we could not search everywhere" — and the third is the one that matters: a
@@ -2881,7 +2881,7 @@ that sheet is where somebody is when they notice media eating their data.
 | T282 | W | **C** | §22 travel scam signals, end to end. All six families detected server-side (`domain/telegraph/policies/travelScamSignals.ts:48`, `:167`), attached to the recipient's read (`routes/messaging.ts:2539#safetySignals: sig` area), and now rendered (`MessageSafetyBanner.tsx:87`) with advice and a report action. §11.4 held this at W precisely for the missing client half; that half is here. |
 | T227 | N | **C** | §16.2 data saver. A real setting (`useDataSaver.ts:117`), a reachable control (`DataSaverRow.tsx:33` in `TranslationSettingsSheet.tsx:111#<DataSaverRow`), and two consumers that actually withhold — AI (`app/messages/[id].tsx:2113`) and media (`:1941`). Text, status and safety are never shed, by construction (`useDataSaver.ts:82`). |
 | T239 | N | **W** | §17.4 low-bandwidth degradation. The LADDER exists and is ordered exactly as §17.4 lists it (`useDataSaver.ts:49`), and text and safety are unshed-able. W and not C for the half the row also names: there is still **no bandwidth SIGNAL**. The ladder is driven by a person's explicit setting, not by a measured connection, so nothing degrades automatically when the network gets bad. |
-| T272 | C | **C** | Re-stated, not re-derived: §11.2 moved this on the server routes; the client surface (`TelegraphSearchScreen.tsx:57`, reachable at `TelegraphInboxScreen.tsx:495`) is now built too, so the row is C on both halves rather than on one. |
+| T272 | C | **C** | Re-stated, not re-derived: §11.2 moved this on the server routes; the client surface (`TelegraphSearchScreen.tsx:59`, reachable at `TelegraphInboxScreen.tsx:495`) is now built too, so the row is C on both halves rather than on one. |
 
 **Rows looked at that did not move:** T223 stays N — resumable upload is a
 transport change, not a surface. T225 stays N — no audio kind exists to generate
@@ -15621,7 +15621,7 @@ Owner ruling 2026-10-17: "Allow users to unarchive conversations." This closes t
 - Blocks: the route does not read them, so its answer across a block is byte-identical to one without. It cannot tell anyone they are blocked. After an unarchive, the send path still refuses across the block (`artifacts/api-server/src/routes/messaging.ts:2716#await isBlockedBetween(blockSc, user.id, others[0])`).
 
 **Client.** Before this, GET /me/threads returned `archivedAt`, no screen read it, and archived conversations sat in the main inbox list. Now:
-- Archived conversations leave the main list (`travel-buddy-standalone/src/components/TelegraphInboxScreen.tsx:589#splitArchived(filtered, unarchived)`) and go in an Archived section at the foot of the list (`travel-buddy-standalone/src/components/TelegraphInboxScreen.tsx:699#label: 'Archived'`).
+- Archived conversations leave the main list (`travel-buddy-standalone/src/components/TelegraphInboxScreen.tsx:590#splitArchived(filtered, unarchived)`) and go in an Archived section at the foot of the list (`travel-buddy-standalone/src/components/TelegraphInboxScreen.tsx:700#label: 'Archived'`).
 - Each archived row still opens the conversation and has an Unarchive action. While it waits, the action reads "Unarchiving…", is marked busy and cannot be sent twice.
 - A failure is shown with the alert role, and the action stays so the person can retry.
 - A conversation moves back to the main list only after the server answers ok (`travel-buddy-standalone/src/features/telegraph/inbox/UnarchiveAction.tsx:46#if (result.ok) { onUnarchived(threadId); return; }`) and its read-back says the conversation is unarchived (`travel-buddy-standalone/src/features/telegraph/inbox/archiveApi.ts:37#body.archivedAt !== null`).

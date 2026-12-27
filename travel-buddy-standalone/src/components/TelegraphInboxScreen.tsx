@@ -527,9 +527,10 @@ export function TelegraphInboxScreen({ topInset }: Props) {
               <TelegraphSearchScreen
                 initialQuery={search.trim()}
                 onClose={() => setMessageSearchOpen(false)}
+                conversationName={(id) => { const thread = threads.find((th) => th.id === id); return thread ? conversationName(thread) : null; }}
                 onOpenMessage={(hit) => {
-                  setMessageSearchOpen(false);
-                  router.push(`/messages/${hit.conversationId}`);
+                  setMessageSearchOpen(false); const thread = threads.find((th) => th.id === hit.conversationId);
+                  if (thread) navigateToThread(thread); else router.push(`/messages/${hit.conversationId}`);
                 }}
               />
             </View>
