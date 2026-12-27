@@ -1,0 +1,303 @@
+/**
+ * releasedAppJoinRequests: what the released app sends to ask, accept, decline and cancel, on today's routes and SQL.
+ *
+ * A phone that has not been updated goes on asking in the form it was built with. `released` below is that form, taken
+ * from the app at 9cb623a50e, the last state of `main` before these routes changed: src/services/requests.ts (the
+ * inbox of friend, circle and trip invitations), features/trips/joinRequests/tripJoinRequests.ts with
+ * features/trips/shared/tripApi.ts, and the join requests of src/services/events.ts. The same addresses, headers and
+ * bodies, and the same reading of an answer. That app sends no X-Trip-Invitation-Revision and no key with an
+ * invitation, and it does not know `invitation_changed`.
+ *
+ * Real: the mounted routes, supabase-js, PostgREST and the installed SQL, with the trip kernel off and on.
+ * Synthetic: the people, and a bearer token is a person's id.
+ * Chat requests are in messagingReleasedAppRequests.test.ts. Today's app and an older server are in the app:
+ * joinRequestsOlderServer.component.test.tsx.
+ */
+import { after, afterEach, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import express from "express";
+
+import { migrationContracts } from "../../lib/capability/v2MigrationContracts.js";
+import { _clearTestClient, _setTestClient } from "../../lib/http.js";
+import events from "../../routes/events.js";
+import requests from "../../routes/requests.js";
+import tripsExpansion from "../../routes/trips-expansion.js";
+import { HAVE_DB } from "./localDb.ts";
+import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
+import { gatewayClient, localGateway, type Gateway } from "./roamLocalGateway.ts";
+
+type Json = Record<string, any>;
+interface Answer { status: number; body: any }
+
+// ── how that app reads an answer ─────────────────────────────────────────────
+
+const KNOWN = ["unauthenticated", "forbidden", "not_found", "invalid_payload", "db_error"];
+/** mapApiError of src/services/requests.ts: a code it does not know is `db_error`. */
+const inbox = ({ status, body }: Answer) => status < 300 ? { ok: true as const, data: body }
+  : { ok: false as const, errorKind: KNOWN.includes(body?.error) ? body.error as string : "db_error", message: String(body?.message ?? `API ${status}`) };
+/** sendTripWrite of features/trips/shared/tripApi.ts. */
+const trip = ({ status, body }: Answer) => status < 300 ? { state: "done" as const, data: body }
+  : status === 503 || !body || (typeof body.reason !== "string" && typeof body.error !== "string") ? { state: "unavailable" as const }
+  : { state: "refused" as const, reason: String(body.reason ?? body.error), detail: String(body.message ?? body.detail ?? `HTTP ${status}`) };
+/** apiCall of src/services/events.ts. */
+const event = ({ status, body }: Answer) => status < 300 && body && typeof body === "object" ? { ok: true as const, data: body }
+  : { ok: false as const, message: String(body?.message ?? body?.error ?? `HTTP ${status}`) };
+
+describe("the released app's join requests and invitations, answered by today's server", { skip: !HAVE_DB }, () => {
+  let w: World, gateway: Gateway, server: Server, base = "";
+  const people = new Set<string>();
+  before(async () => {
+    w = await bookingOwnerWorld("released_join");
+    // The notice writer works only with the receipts that the migration runner writes (4387).
+    for (const [filename, checksum] of migrationContracts) if (/^43(62|87)_/.test(filename)) await w.root.all(`INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by)
+      VALUES ($1,$2,'ci') ON CONFLICT(filename) DO UPDATE SET checksum=excluded.checksum, applied_by='ci'`, [filename, checksum]);
+    gateway = await localGateway(w.url);
+    _setTestClient(gatewayClient(gateway.origin, gateway.service, (token) => people.has(token) ? token : null), true);
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => { Object.assign(req, { log: { warn() {}, error() {}, debug() {}, info() {} } }); next(); });
+    app.use("/api", requests, tripsExpansion, events);
+    server = app.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterEach(async () => { await w?.sweep(); });
+  after(async () => {
+    server?.closeAllConnections();
+    if (server) await new Promise((r) => server.close(r));
+    _clearTestClient();
+    await gateway?.stop();
+    await w?.close();
+  });
+
+  async function person(label: string) {
+    const id = randomUUID();
+    await w.root.all("INSERT INTO auth.users(id,email) VALUES ($1,$2)", [id, `${id}@example.invalid`]);
+    await w.root.all(`INSERT INTO public.profiles(id,handle,name,date_of_birth) VALUES ($1,$2,$3,'1990-01-01')
+      ON CONFLICT(id) DO UPDATE SET date_of_birth=excluded.date_of_birth`, [id, `${label}_${id.slice(0, 8)}`, label]);
+    people.add(id);
+    return id;
+  }
+  async function send(who: string, method: string, path: string, body?: Json, headers: Record<string, string> = {}): Promise<Answer> {
+    const res = await fetch(`${base}${path}`, { method, headers: { Authorization: `Bearer ${who}`, ...headers }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    return { status: res.status, body: await res.json().catch(() => null) };
+  }
+  /** The requests of that app, for one signed-in person. */
+  const released = (who: string) => {
+    const json = { "Content-Type": "application/json" };
+    const social = (type: string, id: string, action: string, body?: Json) => send(who, "POST", `/api/me/requests/${type}/${id}/${action}`, body, json).then(inbox);
+    const write = (path: string, body?: Json, key?: string) => send(who, "POST", path, body, { ...(body ? json : {}), ...(key ? { "Idempotency-Key": key } : {}) }).then(trip);
+    return {
+      requests: async () => { const r = inbox(await send(who, "GET", "/api/me/requests")); assert.ok(r.ok, JSON.stringify(r)); return r.data.items as Json[]; },
+      count: async () => { const r = inbox(await send(who, "GET", "/api/me/requests/count")); assert.ok(r.ok, JSON.stringify(r)); return r.data.count as number; },
+      accept: (type: string, id: string) => social(type, id, "accept"),
+      decline: (type: string, id: string) => social(type, id, "decline"),
+      cancel: (type: string, id: string, inviteeId?: string) => social(type, id, "cancel", type === "trip_invite" ? { inviteeId } : undefined),
+      queue: async () => { const r = await send(who, "GET", "/api/trips/join-requests"); assert.equal(r.status, 200, JSON.stringify(r)); return r.body.requests as Json[]; },
+      ask: (id: string) => write(`/api/trips/${id}/join-request`, {}),
+      // intentKey("join-approve:<request>") as that app makes it; the same key again after a reply that never came.
+      approve: (id: string, request: string, key = `join-approve:${request}:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 10)}`) => write(`/api/trips/${id}/join-requests/${request}/approve`, undefined, key),
+      refuse: (id: string, request: string) => write(`/api/trips/${id}/join-requests/${request}/decline`),
+      withdraw: (id: string, request: string) => write(`/api/trips/${id}/join-requests/${request}/cancel`),
+      askEvent: (id: string, message?: string) => send(who, "POST", `/api/events/${id}/requests`, { message }, json).then(event),
+      eventQueue: async (id: string) => { const r = event(await send(who, "GET", `/api/events/${id}/requests`, undefined, json)); assert.ok(r.ok, JSON.stringify(r)); return r.data.requests as Json[]; },
+      review: (id: string, guest: string, action: "approve" | "deny") => send(who, "PATCH", `/api/events/${id}/requests/${guest}`, { action }, json).then(event),
+    };
+  };
+  const newTrip = (owner: string) => w.root.one<string>(`INSERT INTO public.trips(owner_id,title,destination_city,visibility,allow_join_requests,status)
+    VALUES ($1,'Night market','Lisbon','public',true,'planning') RETURNING id`, [owner]);
+  const seat = (id: string, who: string) => w.root.all<{ role: string; status: string }>("SELECT role, status FROM public.trip_members WHERE trip_id=$1 AND user_id=$2", [id, who]);
+  const asked = (id: string, who: string) => w.root.all<{ id: string; status: string }>("SELECT id, status FROM public.trip_join_requests WHERE trip_id=$1 AND user_id=$2", [id, who]);
+  /** The notices of one person. The routes store them after they answered, so the first one is waited for. */
+  async function told(who: string) {
+    for (let n = 0; ; n++) {
+      const seen = await w.root.all<{ event_type: string }>("SELECT event_type FROM public.notifications WHERE user_id=$1 ORDER BY created_at", [who]);
+      if (seen.length > 0 || n === 200) return seen.map((r) => r.event_type);
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+  const kernel = (on: boolean) => w.root.all("INSERT INTO public.feature_flags(flag,enabled) VALUES ('trip_kernel_enabled',$1) ON CONFLICT(flag) DO UPDATE SET enabled=excluded.enabled", [on]);
+
+  for (const on of [false, true]) describe(`trip kernel ${on ? "on" : "off"}`, () => {
+    before(async () => { await kernel(on); });
+
+    async function pending() {
+      const owner = await person("owner"), guest = await person("guest"), id = await newTrip(owner);
+      const sent = await released(guest).ask(id);
+      assert.ok(sent.state === "done" && sent.data.status === "pending" && typeof sent.data.requestId === "string", JSON.stringify(sent));
+      return { owner, guest, id, request: sent.data.requestId as string };
+    }
+    type Pending = Awaited<ReturnType<typeof pending>>;
+
+    it("a join request is asked once, listed, and approved once, also when the approval is sent again with its key", async () => {
+      const { owner, guest, id, request } = await pending();
+      // That app has no other way to learn the id of its own request: it asks again.
+      const again = await released(guest).ask(id);
+      assert.ok(again.state === "done" && again.data.requestId === request, JSON.stringify(again));
+      const [row, ...more] = await released(owner).queue();
+      assert.equal(more.length, 0);
+      assert.deepEqual([row!.id, row!.tripId, row!.status, row!.user?.id, typeof row!.createdAt], [request, id, "pending", guest, "string"]);
+
+      const key = `join-approve:${request}:first`;
+      const approved = await released(owner).approve(id, request, key);
+      assert.equal(approved.state, "done", JSON.stringify(approved));
+      assert.deepEqual(await seat(id, guest), [{ role: "member", status: "accepted" }]);
+      assert.deepEqual(await released(owner).approve(id, request, key), { state: "refused", reason: "invalid_state_transition", detail: "Request is already approved" });
+      assert.deepEqual([await seat(id, guest), await asked(id, guest), await released(owner).queue()], [[{ role: "member", status: "accepted" }], [{ id: request, status: "approved" }], []]);
+      const member = await released(guest).ask(id);
+      assert.ok(member.state === "done" && member.data.status === "already_member", JSON.stringify(member));
+      assert.deepEqual(await told(guest), ["trip.join_approved"]);
+    });
+
+    it("a decline and a withdrawal are confirmed, seat nobody, and a withdrawn request can be asked again", async () => {
+      const no = await pending();
+      assert.equal((await released(no.owner).refuse(no.id, no.request)).state, "done");
+      assert.deepEqual([await seat(no.id, no.guest), await asked(no.id, no.guest)], [[], [{ id: no.request, status: "declined" }]]);
+      assert.deepEqual(await told(no.guest), ["trip.join_declined"]);
+
+      const off = await pending();
+      assert.equal((await released(off.guest).withdraw(off.id, off.request)).state, "done");
+      assert.deepEqual([await seat(off.id, off.guest), await released(off.owner).queue()], [[], []]);
+      const back = await released(off.guest).ask(off.id);
+      assert.ok(back.state === "done" && back.data.status === "pending", JSON.stringify(back));
+      assert.equal((await released(off.owner).approve(off.id, back.data.requestId)).state, "done");
+      assert.equal((await seat(off.id, off.guest)).length, 1);
+    });
+
+    it("an answer that comes too late, or from somebody else, is a refusal that app can show, and changes nothing", async () => {
+      type Act = (p: Pending) => Promise<ReturnType<typeof trip>>;
+      const approve: Act = (p) => released(p.owner).approve(p.id, p.request);
+      const refuse: Act = (p) => released(p.owner).refuse(p.id, p.request);
+      const withdraw: Act = (p) => released(p.guest).withdraw(p.id, p.request);
+      const cases: Array<[string, Act, Act[]]> = [["approved", approve, [refuse, withdraw]], ["declined", refuse, [approve, withdraw]], ["cancelled", withdraw, [approve, refuse]]];
+      for (const [status, first, late] of cases) {
+        const p = await pending(), done = await first(p);
+        assert.equal(done.state, "done", JSON.stringify(done));
+        const left = [await seat(p.id, p.guest), await asked(p.id, p.guest)];
+        for (const then of late) assert.deepEqual(await then(p), { state: "refused", reason: "invalid_state_transition", detail: `Request is already ${status}` });
+        assert.deepEqual([await seat(p.id, p.guest), await asked(p.id, p.guest)], left, status);
+      }
+      const p = await pending(), stranger = released(await person("stranger"));
+      for (const act of [stranger.approve, stranger.refuse, stranger.withdraw]) {
+        for (const request of [p.request, randomUUID()]) {
+          const r = await act(p.id, request);
+          assert.equal(r.state, "refused", JSON.stringify(r));
+        }
+      }
+      assert.deepEqual([await seat(p.id, p.guest), await asked(p.id, p.guest)], [[], [{ id: p.request, status: "pending" }]]);
+    });
+
+    for (const late of ["refuse", "withdraw"] as const) it(`an approval that is stored first is not undone by a ${late === "refuse" ? "decline" : "withdrawal"} that read the request before it`, async () => {
+      const p = await pending();
+      const waiting = async (n: number) => {
+        for (let i = 0; i < 400; i++) {
+          if (await w.root.one<number>("SELECT count(*)::int FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'") === n) return;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        assert.fail(`${n} answers never waited for the request`);
+      };
+      const lock = await w.hold("SELECT 1 FROM public.trip_join_requests WHERE id=$1 FOR UPDATE", [p.request]);
+      const first = released(p.owner).approve(p.id, p.request);
+      let then: ReturnType<ReturnType<typeof released>["refuse"]>;
+      try {
+        await waiting(1);
+        then = released(late === "refuse" ? p.owner : p.guest)[late](p.id, p.request);
+        await waiting(2);
+      } finally { await lock.release(); }
+      const approved = await first;
+      assert.equal(approved.state, "done", JSON.stringify(approved));
+      assert.deepEqual(await then, { state: "refused", reason: "invalid_state_transition", detail: "Request is already approved" });
+      assert.deepEqual([(await seat(p.id, p.guest)).length, await asked(p.id, p.guest), await told(p.guest)], [1, [{ id: p.request, status: "approved" }], ["trip.join_approved"]]);
+    });
+
+    it("a trip invitation is accepted, declined or cancelled without a revision or a key", async () => {
+      async function invited() {
+        const owner = await person("owner"), guest = await person("guest"), id = await newTrip(owner);
+        await w.root.all("INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES ($1,$2,'invited','invited')", [id, guest]);
+        const [item, ...more] = await released(guest).requests();
+        assert.equal(more.length, 0);
+        assert.deepEqual([item!.id, item!.type, item!.direction, item!.status, item!.actor?.id, item!.targetName], [id, "trip_invite", "incoming", "invited", owner, "Night market"]);
+        assert.equal(await released(guest).count(), 1);
+        return { owner, guest, id };
+      }
+      const kind = (r: ReturnType<typeof inbox>) => r.ok ? r.data : r.errorKind;
+      const yes = await invited();
+      assert.deepEqual(await released(yes.guest).accept("trip_invite", yes.id), { ok: true, data: { status: "member", tripId: yes.id } });
+      const member = await seat(yes.id, yes.guest);
+      assert.deepEqual(member.map((m) => m.role), ["member"]);
+      for (const late of [await released(yes.guest).accept("trip_invite", yes.id), await released(yes.guest).decline("trip_invite", yes.id)]) {
+        assert.deepEqual(late, { ok: false, errorKind: "invalid_payload", message: "Trip membership is already 'member'" });
+      }
+      assert.deepEqual([await seat(yes.id, yes.guest), await released(yes.guest).count()], [member, 0]);
+
+      const no = await invited();
+      assert.deepEqual(await released(no.guest).decline("trip_invite", no.id), { ok: true, data: { status: "declined", tripId: no.id } });
+      assert.deepEqual([await seat(no.id, no.guest), await released(no.guest).requests()], [[], []]);
+      assert.deepEqual(await released(no.guest).accept("trip_invite", no.id), { ok: false, errorKind: "not_found", message: "Trip invite not found" });
+
+      const off = await invited();
+      assert.deepEqual((await released(off.owner).requests()).map((r) => [r.id, r.direction]), [[`${off.id}|${off.guest}`, "outgoing"]]);
+      assert.equal(kind(await released(off.guest).cancel("trip_invite", off.id, off.guest)), "forbidden");
+      assert.deepEqual(await released(off.owner).cancel("trip_invite", off.id, off.guest), { ok: true, data: { status: "cancelled", tripId: off.id, inviteeId: off.guest } });
+      assert.deepEqual([await seat(off.id, off.guest), kind(await released(off.guest).accept("trip_invite", off.id))], [[], "not_found"]);
+    });
+  });
+
+  it("friend requests and circle invitations: each answer is confirmed, and a later one changes nothing", async () => {
+    const kinds = {
+      friend_request: { table: "friend_requests", from: "requester_id", said: "friends", joined: "SELECT count(*)::int FROM public.user_friendships WHERE user_a IN ($1,$2) AND user_b IN ($1,$2)" },
+      circle_invite: { table: "circle_invites", from: "owner_id", said: "accepted", joined: "SELECT count(*)::int FROM public.circle_memberships WHERE user_id=$1 AND other_id=$2" },
+    } as const;
+    const stored = { accept: "accepted", decline: "declined", cancel: "cancelled" } as const;
+    for (const type of ["friend_request", "circle_invite"] as const) {
+      const k = kinds[type];
+      const status = (id: string) => w.root.one<string>(`SELECT status FROM public.${k.table} WHERE id=$1`, [id]);
+      for (const action of ["accept", "decline", "cancel"] as const) {
+        const what = `${type} ${action}`, from = await person("from"), to = await person("to"), joined = action === "accept" ? 1 : 0;
+        const id = await w.root.one<string>(`INSERT INTO public.${k.table}(${k.from},recipient_id,status) VALUES ($1,$2,'pending') RETURNING id`, [from, to]);
+        assert.deepEqual((await released(to).requests()).map((r) => [r.id, r.type, r.direction, r.status, r.actor?.id]), [[id, type, "incoming", "pending", from]]);
+        const [mine, other] = action === "cancel" ? [from, to] : [to, from];
+        const wrong = await released(other)[action](type, id);
+        assert.deepEqual([wrong.ok ? "ok" : wrong.errorKind, await status(id)], ["forbidden", "pending"], `${what} by the other person`);
+        const answer = await released(mine)[action](type, id);
+        assert.deepEqual([answer.ok, answer.ok ? answer.data.status : answer], [true, action === "accept" ? k.said : stored[action]], what);
+        const left = [stored[action], joined];
+        assert.deepEqual([await status(id), await w.root.one(k.joined, [from, to])], left, what);
+        // A closed circle invitation confirms the same answer again, and the owner's cancel does not learn of a decline
+        // (lib/circleStanding.ts, closeCircleInvite). Everything else is refused as already answered.
+        const closed = type === "circle_invite" && action !== "accept", said = (r: ReturnType<typeof inbox>) => r.ok ? r.data.status : r.errorKind;
+        assert.deepEqual([said(await released(to).decline(type, id)), said(await released(from).cancel(type, id))],
+          [closed && action === "decline" ? "declined" : "invalid_payload", closed ? "cancelled" : "invalid_payload"], `after ${what}`);
+        assert.deepEqual([await status(id), await w.root.one(k.joined, [from, to])], left, `after ${what}`);
+      }
+    }
+  });
+
+  it("a host of the released app approves and denies who asked to come to an event", async () => {
+    const host = await person("host"), yes = await person("yes"), no = await person("no"), nobody = await person("nobody"), late = await person("late");
+    const id = await w.root.one<string>(`INSERT INTO public.events(host_id,title,state,visibility,waitlist_enabled,max_attendees,starts_at,ends_at)
+      VALUES ($1,'Quiz','open','invite_only',false,1,now()+interval '1 day',now()+interval '26 hours') RETURNING id`, [host]);
+    for (const guest of [yes, no, late]) {
+      assert.deepEqual(await released(guest).askEvent(id, guest === yes ? "May I come?" : undefined), { ok: true, data: { ok: true, status: "pending" } });
+    }
+    const queued = (await released(host).eventQueue(id)).map((r) => [r.userId, r.status, r.message, r.user?.id].join()).sort();
+    assert.deepEqual(queued, [[yes, "pending", "May I come?", yes].join(), [no, "pending", null, no].join(), [late, "pending", null, late].join()].sort());
+    const going = async () => (await w.root.all<{ user_id: string }>("SELECT user_id FROM public.event_rsvps WHERE event_id=$1 AND status='going'", [id])).map((r) => r.user_id);
+    const request = (guest: string) => w.root.one<string | null>("SELECT status FROM public.event_join_requests WHERE event_id=$1 AND user_id=$2", [id, guest]);
+
+    assert.equal((await released(yes).review(id, no, "approve")).ok, false, "a guest is no host");
+    const approved = await released(host).review(id, yes, "approve");
+    assert.deepEqual([approved.ok, approved.ok ? [approved.data.ok, approved.data.action] : approved], [true, [true, "approve"]]);
+    const denied = await released(host).review(id, no, "deny");
+    assert.deepEqual([denied.ok, denied.ok ? [denied.data.ok, denied.data.action] : denied], [true, [true, "deny"]]);
+    assert.deepEqual(await released(host).review(id, nobody, "approve"), { ok: false, message: "No pending join request from this user" });
+    // The one seat is taken: the request is approved, and nobody is seated over the limit.
+    const full = await released(host).review(id, late, "approve");
+    assert.deepEqual([full.ok, full.ok ? full.data.status : full], [true, "approved_pending_capacity"]);
+    assert.deepEqual([await going(), await request(yes), await request(no), await request(late), await released(host).eventQueue(id)], [[yes], "approved", "denied", "approved", []]);
+  });
+});

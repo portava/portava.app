@@ -1221,10 +1221,10 @@ router.post("/trips/:tripId/join-requests/:requestId/decline", async (req, res) 
   const { data: declinedRows, error: declinedErr } = await sc
     .from("trip_join_requests")
     .update({ status: "declined", reviewed_by: user.id, reviewed_at: new Date().toISOString() })
-    .eq("id", requestId)
+    .eq("id", requestId).eq("status", "pending")
     .select("id");
   if (declinedErr) { sendError(res, "db_error", declinedErr.message); return; }
-  if ((declinedRows ?? []).length === 0) { sendError(res, "not_found", "Join request not found"); return; }
+  if ((declinedRows ?? []).length === 0) { await refuseAnsweredRequest(res, sc, requestId); return; }
 
   await logActivity(sc, tripId, user.id, "join_request_declined", { requestId });
 
@@ -1298,10 +1298,10 @@ router.post("/trips/:tripId/join-requests/:requestId/cancel", async (req, res) =
   const { data: cancelledRows, error: cancelledErr } = await sc
     .from("trip_join_requests")
     .update({ status: "cancelled" })
-    .eq("id", requestId)
+    .eq("id", requestId).eq("status", "pending")
     .select("id");
   if (cancelledErr) { sendError(res, "db_error", cancelledErr.message); return; }
-  if ((cancelledRows ?? []).length === 0) { sendError(res, "not_found", "Join request not found"); return; }
+  if ((cancelledRows ?? []).length === 0) { await refuseAnsweredRequest(res, sc, requestId); return; }
   res.json({ status: "cancelled", requestId });
 });
 
@@ -3459,6 +3459,14 @@ async function refuseEndedOwnMembership(res: Response, sc: any, tripId: string, 
   const left = (data as { status?: string }).status === "left";
   res.status(409).json({ error: "membership_inactive", message: left ? "You left this trip. Ask the organizer to invite you again." : "Ask the organizer to invite you again." });
   return true;
+}
+
+/** A decline or withdrawal that wrote nothing: another answer was stored after this one read the request, and it stands. */
+async function refuseAnsweredRequest(res: Response, sc: any, requestId: string): Promise<void> {
+  const { data, error } = await sc.from("trip_join_requests").select("status").eq("id", requestId).maybeSingle();
+  if (error) throw readUnavailable("trip_join_requests", error);
+  if (!data || data.status === "pending") { sendError(res, "not_found", "Join request not found"); return; }
+  sendError(res, "invalid_state_transition", `Request is already ${data.status}`);
 }
 
 import { readByIds, readFirstByIds } from "../lib/idParts.js";
