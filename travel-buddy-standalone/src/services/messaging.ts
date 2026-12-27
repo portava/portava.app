@@ -57,7 +57,7 @@ export interface MessagePermissionResult {
 
 export interface MessageRequest {
   requestId: string;
-  previewText: string | null;
+  previewText: string | null; /** This person already accepted it, and it stopped before there was a conversation: accepting again finishes it, and declining is refused. */ acceptUnfinished?: boolean;
   createdAt: string;
   /**
    * Telegraph §22 contextual origin — why this person is reaching out.

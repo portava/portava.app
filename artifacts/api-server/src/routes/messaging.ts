@@ -727,8 +727,8 @@ router.get('/me/message-requests', async (req, res) => {
     sendError(res, 'db_error', error.message);
     return;
   }
-
-  const senderIds = [...new Set((data ?? []).map((r: any) => r.sender_id))];
+  const unfinished = await unfinishedAccepts(sc, req.log, user.id, originSelect('id, sender_id, preview_text, created_at', originOn)), listed = unfinished.rows.length ? [...(data ?? []) as any[], ...unfinished.rows].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)) : data;
+  const senderIds = [...new Set((listed ?? []).map((r: any) => r.sender_id))];
   let profileMap: Record<string, any> = {};
   let locationMap: Record<string, string | null> = {};
   if (senderIds.length > 0) {
@@ -768,10 +768,10 @@ router.get('/me/message-requests', async (req, res) => {
     sendError(res, 'degraded_unavailable', 'Could not verify message request visibility');
     return;
   }
-  const requests = (data ?? []).filter((row: unknown) => !!row && typeof row === 'object' && 'sender_id' in row && typeof row.sender_id === 'string' && !blocked.withhold(row.sender_id)).map((r: any) => {
+  const requests = (listed ?? []).filter((row: unknown) => !!row && typeof row === 'object' && 'sender_id' in row && typeof row.sender_id === 'string' && !blocked.withhold(row.sender_id)).map((r: any) => {
     const p = profileMap[r.sender_id];
     return {
-      requestId: r.id,
+      requestId: r.id, ...(unfinished.rows.includes(r) ? { acceptUnfinished: true as const } : {}), // already accepted: accepting again finishes it, and it cannot be declined
       previewText: r.preview_text ?? null,
       createdAt: r.created_at,
       // §22's origin. `verified` travels to the client because the client has
@@ -793,7 +793,7 @@ router.get('/me/message-requests', async (req, res) => {
     };
   });
 
-  res.status(200).json({ requests });
+  res.status(200).json({ requests, ...(unfinished.whole ? {} : { degraded: ['unfinished_accepts'] }) });
 });
 
 /* ---------------------------------------------------------------------------
@@ -4700,3 +4700,61 @@ async function withheldHighlights(
 }
 
 import { readByIds } from '../lib/idParts.js';
+
+/** How many accepted requests are looked at for an unfinished one, the latest first, and how many of those without a conversation are then read one by one. */
+const ACCEPTED_LOOKED_AT = 200, WITHOUT_CONVERSATION_LOOKED_AT = 20;
+
+/**
+ * The accepts of this person whose process stopped before there was a conversation.
+ *
+ * The request has left the pending ones, and no conversation takes its place, so
+ * without this the recipient sees neither, although accepting again finishes it.
+ * readAcceptProgress decides, as it does for that second accept: what it calls
+ * abandoned is listed, and an accept that may still be running is not.
+ *
+ * Nearly every accepted request has its conversation. Those are set aside with a
+ * few reads for all of them together. What cannot be read is left out and `whole`
+ * is false: the pending requests do not wait for it.
+ */
+async function unfinishedAccepts(sc: any, log: DedupeLogger, recipientId: string, columns: string): Promise<{ rows: any[]; whole: boolean }> {
+  const unread = (err: unknown, what: string) => {
+    log.warn({ err }, `me/message-requests: ${what} unreadable — unfinished accepts are left out and named in degraded`);
+    return { rows: [], whole: false };
+  };
+  const { data: accepted, error: acceptedErr } = await sc.from('message_requests').select(`${columns}, recipient_id, status, responded_at, updated_at`)
+    .eq('recipient_id', recipientId).eq('status', 'accepted').order('updated_at', { ascending: false }).limit(ACCEPTED_LOOKED_AT);
+  if (acceptedErr) return unread(acceptedErr, 'accepted requests');
+  const stopped = ((accepted ?? []) as any[]).filter((r) => r?.status === 'accepted'
+    && Date.now() - Math.max(Date.parse(r.responded_at ?? ''), Date.parse(r.updated_at ?? '')) >= ACCEPT_LEASE_MS);
+  if (stopped.length === 0) return { rows: [], whole: true };
+
+  const { data: seats, error: seatsErr } = await sc.from('message_thread_members').select('thread_id, left_at').eq('user_id', recipientId).limit(1000);
+  if (seatsErr) return unread(seatsErr, 'conversations');
+  const own = new Map(((seats ?? []) as any[]).map((m) => [m.thread_id as string, m.left_at ?? null]));
+  const { data: threads, error: threadsErr } = await readByIds(own.keys(), (part) => sc.from('message_threads').select('id, thread_type, status').in('id', part));
+  if (threadsErr) return unread(threadsErr, 'conversations');
+  // The same conversations as findDirectThreadBetween: a trip's, a circle's or an event's chat is not theirs.
+  const direct = (threads ?? []).filter((t) => (t.thread_type ?? 'direct') === 'direct' && (t.status ?? 'active') === 'active').map((t) => t.id as string);
+  const { data: chats, error: chatsErr } = await readByIds(direct, (part) => sc.from('events').select('chat_thread_id').in('chat_thread_id', part));
+  if (chatsErr) return unread(chatsErr, 'event chats');
+  const eventChats = new Set((chats ?? []).map((e) => e.chat_thread_id));
+  const { data: others, error: othersErr } = await readByIds(direct.filter((id) => !eventChats.has(id)), (part) => sc.from('message_thread_members').select('thread_id, user_id, left_at').in('thread_id', part).neq('user_id', recipientId));
+  if (othersErr) return unread(othersErr, 'conversations');
+  // Both are in it, or someone left it after the decision. Either way the accept is over.
+  const over = (r: any) => (others ?? []).some((m) => {
+    if (m.user_id !== r.sender_id) return false;
+    const left = [m.left_at ?? null, own.get(m.thread_id) ?? null].filter((at) => at !== null);
+    return left.length === 0 || left.some((at) => !(Date.parse(at) < Date.parse(r.responded_at)));
+  });
+  const open = stopped.filter((r) => !over(r)), looked = open.slice(0, WITHOUT_CONVERSATION_LOOKED_AT);
+  const states = await Promise.all(looked.map((r) => readAcceptProgress(sc, log, r).then((p) => p.state)));
+  const abandoned = looked.filter((_, i) => states[i] === 'abandoned');
+  const whole = looked.length === open.length && !states.includes('wait');
+  if (abandoned.length === 0) return { rows: [], whole };
+
+  // The request stays when its sender's account goes to its end; there is nobody left to talk to.
+  const { data: senders, error: sendersErr } = await readByIds(abandoned.map((r) => r.sender_id as string), (part) => sc.from('profiles').select('id, account_status').in('id', part));
+  if (sendersErr) return unread(sendersErr, 'senders');
+  const gone = (id: string) => ((senders ?? []).find((p) => p.id === id)?.account_status ?? 'active') === 'deleted';
+  return { rows: abandoned.filter((r) => !gone(r.sender_id)), whole };
+}

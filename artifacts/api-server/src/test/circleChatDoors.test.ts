@@ -445,7 +445,7 @@ describe("the list of the doors", () => {
     "routes/follows.ts": [2, 0, "people met in conversations, for the relation shown between two people", "GET /users/suggestions", "GET /users/suggestions (2)"],
     "routes/groupChat.ts": [2, 1, "two forms of one read", "isActiveThreadMember", "isActiveThreadMember (2)"],
     "routes/meetups.ts": [1, 1],
-    "routes/messaging.ts": [22, 16, "rosters after the gate, two forms of one read, the direct-message pair, and leaving, which stays possible", "POST /threads/:threadId/read (2)", "POST /messages/:messageId/translate/retry", "GET /threads/:threadId/messages/:messageId/edits", "GET /threads/:threadId/messages/:messageId/edits (2)", "GET /trips/:tripId/chat", "POST /threads/:threadId/leave", "readAcceptProgress", "leaveWithoutTripExitMarker"],
+    "routes/messaging.ts": [24, 16, "rosters after the gate, two forms of one read, the direct-message pair, and leaving, which stays possible", "POST /threads/:threadId/read (2)", "POST /messages/:messageId/translate/retry", "GET /threads/:threadId/messages/:messageId/edits", "GET /threads/:threadId/messages/:messageId/edits (2)", "GET /trips/:tripId/chat", "POST /threads/:threadId/leave", "readAcceptProgress", "leaveWithoutTripExitMarker", "unfinishedAccepts", "unfinishedAccepts (2)"], // the last two: which conversations of two people the recipient has
     "routes/telegraphChat.ts": [1, 1],
     "routes/telegraphCoordination.ts": [6, 3, "rosters after the gate, two forms of one read", "GET /threads/:threadId/coordination", "GET /threads/:threadId/announcements", "GET /me/coordination-sessions", "GET /me/coordination-sessions (2)"],
     "routes/telegraphForward.ts": [2, 1, "two forms of one read", "canSeeMessage", "canSeeMessage (2)"],

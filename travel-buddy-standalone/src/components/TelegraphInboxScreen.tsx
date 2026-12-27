@@ -880,7 +880,7 @@ function RequestCard({
           }
           <Text style={rc.btnAcceptText}>Accept</Text>
         </Pressable>
-        <Pressable
+        {request.acceptUnfinished ? null : <Pressable // already accepted: it can only be finished
           style={[rc.btn, rc.btnDecline, busy && { opacity: 0.55 }]}
           onPress={handleDecline}
           disabled={busy}
@@ -890,7 +890,7 @@ function RequestCard({
             : <UserMinus size={14} color={palette.mute} />
           }
           <Text style={rc.btnDeclineText}>Decline</Text>
-        </Pressable>
+        </Pressable>}
       </View>
 
       {/* Secondary actions: Block + Report */}
@@ -1149,7 +1149,7 @@ function RequestsPane({
           }}
           onDecline={async () => {
             const res = await onDecline(item.requestId);
-            if (!res.ok && active.current && isCurrent()) showAlert('Decline not confirmed', 'Check the latest requests before trying again.');
+            if (!res.ok && !item.acceptUnfinished && active.current && isCurrent()) showAlert('Decline not confirmed', 'Check the latest requests before trying again.'); // an unfinished accept comes here only after a block: it cannot be declined, and the list was read again
           }}
         />
       )}

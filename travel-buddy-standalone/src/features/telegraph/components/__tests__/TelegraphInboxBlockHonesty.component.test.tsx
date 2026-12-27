@@ -53,7 +53,7 @@ jest.mock('../../../../context/SessionContext', () => ({
 const mockDecline = jest.fn();
 const mockReloadRequests = jest.fn();
 const mockAcceptRequest = jest.fn();
-let mockInboxDenied = false; let mockIncomplete = false;
+let mockInboxDenied = false; let mockIncomplete = false; let mockUnfinished: { acceptUnfinished?: true } = {};
 const mockRequestCurrent = () => true;
 const mockThreads: { current: any[] } = { current: [] };
 // NOTE: intentional exhaustive stub — these hooks are the screen's data
@@ -62,7 +62,7 @@ jest.mock('../../../../hooks/useMessaging', () => ({
   useMyThreads: () => ({ data: mockThreads.current, incomplete: mockIncomplete, loading: false, refreshing: false, error: null, reload: jest.fn(), refresh: jest.fn() }),
   useIncomingMessageRequests: () => ({
     data: [{
-      requestId: 'r1',
+      requestId: 'r1', ...mockUnfinished,
       previewText: 'hi, are you going to the market?',
       createdAt: '2026-10-01T10:00:00.000Z',
       origin: null,
@@ -232,6 +232,36 @@ it('does not execute a prompt from a retired request card', async () => {
     confirm?.onPress?.();
     expect(mockBlockUser).not.toHaveBeenCalled();
   } finally { alerts.mockRestore(); }
+});
+
+describe('a request whose accept stopped before there was a conversation', () => {
+  beforeEach(() => { mockUnfinished = { acceptUnfinished: true }; });
+  afterEach(() => { mockUnfinished = {}; mockAcceptRequest.mockReset(); mockPush.mockReset(); jest.restoreAllMocks(); });
+  const open = async () => { const view = await render(<TelegraphInboxScreen />); await fireEvent.press(view.getByLabelText('Requests, 1 pending request')); return view; };
+
+  it('can be accepted, which opens the conversation, and not declined', async () => {
+    mockAcceptRequest.mockResolvedValue({ ok: true, data: { status: 'accepted', requestId: 'r1', threadId: 't9' } });
+    const view = await open();
+    expect(view.queryByText('Decline')).toBeNull();
+    await act(async () => { fireEvent.press(view.getByText('Accept')); });
+    expect(mockAcceptRequest).toHaveBeenCalledWith('r1');
+    expect(String(mockPush.mock.calls[0]?.[0])).toMatch(/^\/messages\/t9\?/);
+  });
+
+  it('blocking its sender does not report a decline that failed', async () => {
+    mockBlockUser.mockReset().mockResolvedValue({ ok: true });
+    mockDecline.mockReset().mockResolvedValue({ ok: false, data: null });
+    const alerts = autoConfirmBlock();
+    await openRequestsAndBlock();
+    expect(mockBlockUser).toHaveBeenCalledWith('stranger-1');
+    expect(alerts.mock.calls.map((c) => c[0])).toEqual(['Block this person?']);
+  });
+
+  it('CONTROL: a pending request keeps both answers', async () => {
+    mockUnfinished = {};
+    const view = await open();
+    expect(view.getByText('Accept')).toBeTruthy(); expect(view.getByText('Decline')).toBeTruthy();
+  });
 });
 
 describe('conversations the server could not check are missing in the list', () => {
