@@ -267,7 +267,8 @@ export async function exerciseReplacements({
     }
     same();
     log(drained ? "Paused rollback and reapplication of every reviewed file kept the drained requests"
-      : "Refused to roll the receipt checks back beside a pending review, and the files around them kept it",{integrated});
+      : "Refused to roll the receipt checks back beside a pending review, and the files around them kept it",
+      {integrated,uncertainAndFinal:Number(sql("select count(*) from roam_core_jobs where state='needs_review'"))});
   };
   assert.equal(sql(`select count(*) from roam_core_jobs where state='queued' and operation='${fresh.operation}'`),"1");
   rehearse(false);
@@ -287,26 +288,13 @@ export async function exerciseReplacements({
   await compass(later);
   await approve(second);
   await compass(second,later);
-  // A job whose permission was gone before its first reservation ends as needs_review, and no command changes it
-  // again. 4331 and 4332 refuse beside it. Whoever rolls back has to read its fenced native operation and settle it.
+  // A job whose permission was gone before its first reservation stays in needs_review. Its native operation is
+  // fenced without a receipt, so it is final and the rollback must pass beside it.
   const uncertain = Number(sql("select count(*) from roam_core_jobs where state='needs_review'"));
-  if (uncertain) {
-    setOwner(false);
-    try {
-      const before=stored();
-      if (integrated) {
-        const rejected=migrate(mixedDown);
-        assert.notEqual(rejected.status,0);
-        assert.match(rejected.stderr,undrained(4332));
-      }
-      assert.equal(stored(),before);
-    } finally { setOwner(true); }
-    assert.equal(Number(sql(`with settled as (update roam_core_jobs j set state='fenced' where j.state='needs_review' and j.lease is null
-      and j.receipt is null and exists(select from roam_coord_operations n where n.principal=j.principal and n.operation=j.operation
-        and n.link=j.link and n.review=j.review and n.state='fenced' and n.receipt is null) returning 1) select count(*) from settled`)),uncertain);
-    log("Refused beside jobs that ended without a certain outcome until each was settled against its fenced operation",{settled:uncertain});
-  }
-  assert.equal(sql("select count(*) from roam_core_jobs where state in ('queued','needs_review') or lease is not null"),"0");
+  assert.equal(Number(sql(`select count(*) from roam_core_jobs j join roam_coord_operations n on n.principal=j.principal
+    and n.operation=j.operation and n.link=j.link and n.review=j.review
+    where j.state='needs_review' and j.lease is null and j.receipt is null and n.state='fenced' and n.receipt is null`)),uncertain);
+  assert.equal(sql("select count(*) from roam_core_jobs where state='queued' or lease is not null"),"0");
   rehearse(true);
   await compass(second,later);
   assert.deepEqual(await withdraw(),released);

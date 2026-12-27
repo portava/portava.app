@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 
 import { randomUUID } from "node:crypto";
 import { roamWorld } from "./bookingOwnerRoamWorld.ts";
+import { pairWorld, pause } from "./trailPairWorld.ts";
 import { releaseWorld } from "./bookingOwnerReleaseWorld.ts";
 import { HAVE_DB, seedUser } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
@@ -432,6 +433,115 @@ it("queued and leased requests survive a refused dispatch rollback", { skip: !HA
         assert.deepEqual(await s.durable(), before);
       }
     }
+  } finally { await w.close(); }
+});
+
+/** The dispatch files newest first, down to and including 4331, in one transaction that is undone. */
+async function dispatchUndone(w: World, check: () => Promise<void> = async () => {}) {
+  await pause(w);
+  await w.root.all("BEGIN");
+  try {
+    for (const file of [...DISPATCH].reverse()) if (file >= 4331) await w.script(statements(file));
+    await check();
+  } finally { await w.root.all("ROLLBACK"); await pause(w, false); }
+}
+/** Both drain checks come before the checks of what is installed, so each script can be asked with only 4348 gone. */
+async function drains(w: World, why: string) {
+  for (const n of [4332, 4331]) {
+    await pause(w);
+    await w.root.all("BEGIN");
+    try {
+      await w.script(statements(4348));
+      await assert.rejects(w.script(statements(n)), new RegExp(`Drain dispatch .* ${n}`), `${n}: ${why}`);
+    } finally { await w.root.all("ROLLBACK"); await pause(w, false); }
+  }
+}
+
+it("a job that ended without a certain outcome stops the dispatch rollback only while something of it is open", { skip: !HAVE_DB }, async () => {
+  const w = await bookingOwnerWorld("uncertain_job");
+  try {
+    const r = await roamWorld(w), s = await r.stop(), claim = randomUUID();
+    assert.equal((await r.service.one<{ operation: string }>("SELECT public.roam_core_claim($1,$2)", [s.principal, claim])).operation, s.operation);
+    assert.equal(await r.service.one("SELECT public.roam_core_finish_outcome($1,$2,'needs_review',NULL)", [s.operation, claim]), "needs_review");
+    const rows = () => w.root.all("SELECT to_jsonb(j) job,to_jsonb(n) native FROM public.roam_core_jobs j LEFT JOIN public.roam_coord_operations n USING (operation) WHERE j.operation=$1", [s.operation]);
+    const final = await rows();
+    assert.deepEqual([final[0]!.job.state, final[0]!.job.lease, final[0]!.job.receipt, final[0]!.native.state, final[0]!.native.receipt], ["needs_review", null, null, "fenced", null]);
+    const goes = () => dispatchUndone(w, async () => {
+      assert.equal(await w.root.one("SELECT to_regprocedure('public.roam_request_recorded(uuid,jsonb)') IS NULL"), true);
+      assert.deepEqual(await rows(), final);
+    });
+    await goes();
+
+    const native = "UPDATE public.roam_coord_operations SET %s WHERE operation=$1", job = "UPDATE public.roam_core_jobs SET %s WHERE operation=$1";
+    for (const [why, sql, change, back] of [
+      ["reserved", native, "state='reserved'", "state='fenced'"],
+      ["submitted", native, `state='submitted',receipt='{"actionKey":"x"}'`, "state='fenced',receipt=NULL"],
+      ["a fenced operation with a receipt", native, `receipt='{"actionKey":"x"}'`, "receipt=NULL"],
+      ["fenced for another review", native, "review=review||'x'", "review=left(review,-1)"],
+      ["a receipt on the job", job, `receipt='{"actionKey":"x"}'`, "receipt=NULL"],
+      ["leased", job, `lease='${claim}'`, "lease=NULL"],
+    ] as const) {
+      await w.root.all(sql.replace("%s", change), [s.operation]);
+      await drains(w, why);
+      await w.root.all(sql.replace("%s", back), [s.operation]);
+      assert.deepEqual(await rows(), final, why);
+    }
+    await w.script(`CREATE TABLE public.test_kept AS SELECT * FROM public.roam_coord_operations WHERE operation='${s.operation}';
+      DELETE FROM public.roam_coord_operations WHERE operation='${s.operation}'`);
+    await drains(w, "no native operation");
+    await w.script("INSERT INTO public.roam_coord_operations SELECT * FROM public.test_kept");
+
+    // The booker asks the host directly. Those seats are open until the host answers and the outing is over, or they are given back.
+    assert.ok((await s.action(s.booker, "submit", { checkpoint: 1 })).receipt);
+    await drains(w, "a request at the host");
+    assert.equal((await s.approve()).outcome, "approved");
+    await drains(w, "approved seats");
+    assert.equal((await s.command(s.booker, { action: "withdraw", requestId: s.link })).outcome, "withdrawn");
+    await goes();
+  } finally { await w.close(); }
+});
+
+it("a completed pair does not stop the dispatch rollback, although its last lease stays on the row", { skip: !HAVE_DB }, async () => {
+  const w = await bookingOwnerWorld("completed_pair");
+  try {
+    const x = await pairWorld(w, await roamWorld(w)), { pairs: [p] } = await x.trail();
+    assert.equal((await x.enqueue(p!)).registered, true);
+    await x.submit(p!);
+    await drains(w, "waits for the host");
+    assert.equal((await x.approve(p!)).outcome, "approved");
+    await drains(w, "approved and not yet read by the worker");
+    await w.root.all("UPDATE public.trail_mixed_recoveries SET due=clock_timestamp() WHERE id=$1", [p!.id]);
+    assert.deepEqual(await w.root.rpc("trail_mixed_claim", { worker: p!.principal, claim: randomUUID() }), { completed: true });
+    const [done] = await x.row(p!);
+    assert.equal(done!.status, "completed");
+    assert.ok(done!.lease);
+    await dispatchUndone(w);
+    // The same row, not completed: the worker takes it again.
+    for (const status of ["pending", "partial", "awaiting_original_release", "awaiting_reapproval", "review_required"]) {
+      await w.root.all("UPDATE public.trail_mixed_recoveries SET status=$2 WHERE id=$1", [p!.id, status]);
+      await drains(w, status);
+    }
+  } finally { await w.close(); }
+});
+
+it("4331 comes off an installation that has Roam without paired recoveries, and still refuses beside its own open jobs", { skip: !HAVE_DB }, async () => {
+  const w = await bookingOwnerWorld("roam_only");
+  try {
+    const r = await roamWorld(w), s = await r.stop();
+    const alone = () => w.root.all("SELECT to_jsonb(j) v FROM public.roam_core_jobs j WHERE operation=$1", [s.operation]);
+    const without = async () => {
+      // 4332 and everything after it belongs to installations with pairs.
+      await w.script("DROP TABLE public.trail_mixed_recoveries CASCADE; DROP FUNCTION IF EXISTS public.trail_host_admission_current(public.roam_parties)");
+      assert.equal(await w.root.one("SELECT to_regprocedure('public.trail_mixed_native(public.trail_mixed_recoveries)') IS NULL"), true);
+      await w.script(statements(4331));
+    };
+    const undone = async (run: () => Promise<void>) => { await pause(w); await w.root.all("BEGIN"); try { await run(); } finally { await w.root.all("ROLLBACK"); } };
+    const before = await alone();
+    await assert.rejects(undone(without), /Drain dispatch .* 4331/);
+    await w.root.all("UPDATE public.roam_core_jobs SET state='fenced' WHERE operation=$1", [s.operation]);
+    await undone(without);
+    await w.root.all("UPDATE public.roam_core_jobs SET state='queued' WHERE operation=$1", [s.operation]);
+    assert.deepEqual(await alone(), before);
   } finally { await w.close(); }
 });
 
