@@ -78,3 +78,6 @@ export async function withoutLift(db: SupabaseClient, items: readonly About[]): 
 export async function withPostLiftSwitchedOff(db: SupabaseClient, held: ReadonlySet<string>, authorIds: readonly (string | null | undefined)[]): Promise<Set<string>> {
   return new Set([...held, ...await withoutLift(db, authorIds.map((id) => ({ id, type: "post", personId: id })))]);
 }
+
+/** The rule of onlySuggestable for one item, for a caller that read the choices itself and has to tell "switched off" from "could not be read". */
+export const maySuggest = (type: string, choices: CompassChoices): boolean => SUGGESTED.get(type)?.(choices) ?? true;

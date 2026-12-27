@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { View, type ViewProps } from 'react-native';
-import { useVisibleEvent } from '../../features/eventMenu/useVisibleEvent.ts';
+import { useVisibleEvent } from '../../features/eventMenu/useVisibleEvent.ts'; import { useCardInView } from '../../hooks/useCardRecheck.ts';
 import { discoveryViewKey, livePulseViewKey, isLivePulseSession, publishView, retireLivePulseView } from '../../services/pendingVisibleEvidence.ts';
 import { fetchOwnedApi } from '../../services/ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
@@ -52,7 +52,7 @@ export function VisibleRecommendation({ item, token, session = null, surface = '
     if (binding.current === current && current.owner.isCurrent()) confirmation.current?.();
   }, [session, surface, page]);
 
-  const ref = useVisibleEvent(item, served, publish);
+  const ref = useVisibleEvent(item, served, publish); useCardInView(surface, item, ref);
   return <View {...props} collapsable={false} ref={ref} />;
 }
 

@@ -27,7 +27,7 @@ import type { RankSurface } from '../../hooks/useRankOutcome.ts';
 import { DiscoveryMapView } from './DiscoveryMapView';
 import { color, space, radius, type as t } from '../../theme/tokens.ts';
 import { useSession } from '../../context/SessionContext.tsx';
-import { useCommunityDiscovery } from '../../hooks/useCommunityDiscovery.ts'; import { useUnderShareSheet } from '../../hooks/useUnderShareSheet.ts'; import { useReadOnReturn } from '../../hooks/useRefreshOnReturn.ts';
+import { useCommunityDiscovery, withdrawCommunityCards } from '../../hooks/useCommunityDiscovery.ts'; import { CardsInViewContext, useCardsInView } from '../../hooks/useCardRecheck.ts'; import { isWithdrawn, useGivenPlaceRecheck } from '../../hooks/useGivenPlaceRecheck.ts'; import { useUnderShareSheet } from '../../hooks/useUnderShareSheet.ts'; import { useReadOnReturn } from '../../hooks/useRefreshOnReturn.ts';
 import { HiddenGemsSection, TravelerPicksSection, prefillSavedPlaceIds } from '../DiscoveryWall.tsx';
 import type { RouteStopDraft } from '../RouteBuilderSheet.tsx';
 import { useCompassCards, compassCardKey, compassDestinationId, compassPlaceId } from '../../hooks/compass/useCompassCards.ts';
@@ -125,11 +125,11 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
   // Derive the current cards and any open sheets from the same response.
   // Keeping the place baseline separate lets a withdrawal remove Compass
   // immediately, even when an earlier places request finished second.
-  const compass = useCompassFeed({ section: 'for_you', city: destination, enabled: isAuthed && !forYouPde });
+  const cards = useCardsInView(); const compass = useCompassFeed({ section: 'for_you', city: destination, enabled: isAuthed && !forYouPde, cards });
   const page = useCompassCards(compass, isAuthed && !forYouPde);
-  const personalized = useMemo(() => page.items.map(item => ({
+  const answered = useMemo(() => page.items.map(item => ({
     kind: 'compass' as const, item, place: compassItemToPlace(item),
-  })), [page.items]);
+  })), [page.items]); const personalized = useMemo(() => compass.withdrawn?.size ? answered.filter(row => !compass.withdrawn.has(row.item.id)) : answered, [answered, compass.withdrawn]); // the rows stay the same objects: a dismissal sticks to them
   const rows = personalized.length ? personalized : baseline;
   const [dismissed, setDismissed] = useState<Set<ForYouItem | string>>(new Set());
   const [more, setMore] = useState<Set<ForYouItem | string>>(new Set());
@@ -230,7 +230,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
     }, [destination, compass.refreshIfStale]),
   );
 
-  const communityRead = useCommunityDiscovery(destination ?? null, sortBy, railRefreshKey); const community = useUnderShareSheet(useMemo(() => withoutHidden(communityRead, hidden), [communityRead, hidden]));
+  const communityRead = useCommunityDiscovery(destination ?? null, sortBy, railRefreshKey); useGivenPlaceRecheck(cards, destination ?? null, [...baseline.map(row => row.place), ...communityRead.gems, ...communityRead.picks], (ids) => { setItems(prev => prev.filter(row => !isWithdrawn(row.place, ids))); withdrawCommunityCards(ids); }); const community = useUnderShareSheet(useMemo(() => withoutHidden(communityRead, hidden), [communityRead, hidden]));
 
   // All OSM/Compass items + community places unified for DiscoveryMapView.
   const mapPlaces = useMemo<DiscoveryPlace[]>(() => {
@@ -374,7 +374,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
 
   return (
     <>
-      <EventMenuScrollView
+      <CardsInViewContext.Provider value={cards}><EventMenuScrollView
         testID="main-scroll"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.list, listTopInset ? { paddingTop: listTopInset + space.md } : null]}
@@ -569,7 +569,7 @@ export function ForYouTab({ destination, onAddToPlan, onAddToRoute, contextMode,
             <TravelerPicksSection picks={community.picks} onAddToRoute={onAddToRoute} />
           </View>
         )}
-      </EventMenuScrollView>
+      </EventMenuScrollView></CardsInViewContext.Provider>
 
       {/* Full-parity detail sheet (same as OSM tabs) */}
       <PlaceDetailSheet

@@ -759,15 +759,15 @@ router.get("/compass/feed/section/:section", async (req, res) => {
     const [sectionLocalHour, privacy] = await Promise.all([
       localHourForRequest(sc, user.id, req), feedPrivacy(sc, user.id),
     ]);
-    if (typeof privacy === "string") {
+    if (typeof privacy === "string" && req.query.check === undefined) {
       res.json({ section: null, nextCursor: null, fallback: true, compassEnabled: false, safeItems: [] });
       return;
     }
-    if (!privacy) {
+    if (!privacy || typeof privacy === "string") {
       sendError(res, "degraded_unavailable", "Could not verify recommendation settings.");
       return;
     }
-    const sectionSettings = privacy.settings;
+    const sectionSettings = privacy.settings; if (req.query.check !== undefined) { await answerCardRecheck(sc, user.id, privacy, sectionParam, req.query.check, res); return; }
     const cacheKey = feedCacheKey(`section:${sectionParam}`, cursor, sectionTzOffset, sectionLocalHour, privacy.revision);
 
     // Read-through: return cached payload if still fresh
@@ -5383,3 +5383,22 @@ async function travellersAsTold(sc: any, readerId: string, people: any[]): Promi
   const reserved = new Set(closed.filter((id) => !friends.has(id)));
   return { people: people.map((p) => (reserved.has(p.id) ? { ...p, home_city: null, spoken_languages: [], interests: [] } : p)), reserved };
 }
+
+/**
+ * `?check=` on a section: which of the cards on the screen may stay. The phone asks this every few seconds, so it writes
+ * no receipt and touches no cache (compass/CompassCardRecheck.ts).
+ */
+async function answerCardRecheck(sc: SupabaseClient, userId: string, privacy: CurrentPrivacy, section: string, asked: unknown, res: Response) {
+  const cards = askedCards(asked);
+  if (!cards) { sendError(res, "invalid_payload", "Unknown cards"); return; }
+  const { settings, audience: { blocks, mutes }, ignored, suppressed } = privacy;
+  const still = await cardsStillShown(sc, {
+    id: userId,
+    excluded: new Set([...blocks.outgoing, ...blocks.incoming, ...mutes.ids]),
+    hidden: new Set([...ignored, ...suppressed]),
+    off: new Set(settings.show_buddy_recommendations === false ? ["buddy"] : []),
+  }, cards);
+  if (!still) { sendError(res, "degraded_unavailable", "Could not check these recommendations."); return; }
+  res.json({ section, still });
+}
+import { askedCards, cardsStillShown } from "../compass/CompassCardRecheck.js";

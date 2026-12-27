@@ -1523,3 +1523,12 @@ function canOpenDiscoveryLease(requested: DiscoveryScope, token: string | null):
 function searchCentre(at: number): string {
   return String(Math.round(at * 100) / 100);
 }
+
+/** Places that were withdrawn while they were on the screen (useGivenPlaceRecheck). A page kept in memory must not paint them again. */
+export function forgetWithdrawnPlaces(ids: ReadonlySet<string>): void {
+  for (const entry of _CLIENT_CACHE.values()) {
+    const places = entry.data.places.filter((place) => !ids.has(place.id.replace(/^db\//, '')));
+    const gone = entry.data.places.length - places.length;
+    if (gone > 0) entry.data = { ...entry.data, places, total: Math.max(0, entry.data.total - gone) };
+  }
+}

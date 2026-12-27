@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react'; import { useRefreshOnReturn } from '../useRefreshOnReturn.ts';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react'; import { useRefreshOnReturn } from '../useRefreshOnReturn.ts'; import { cardInViewKey, useCardRecheck, type CardsInView } from '../useCardRecheck.ts'; import { compassCardName, compassCardsStillShown } from '../../services/cardRecheck.ts';
 import {
   fetchCompassSection,
   getCachedFeed,
@@ -14,12 +14,12 @@ import { useSession } from '../../context/SessionContext.tsx';
 interface UseCompassFeedOptions {
   section?: string;
   city?: string | null;
-  enabled?: boolean;
+  enabled?: boolean; /** The cards of this section on the page. With them, those in view are asked about every few seconds (useCardRecheck). */ cards?: CardsInView;
 }
 
 interface UseCompassFeedResult {
   owner: CompassFeedScope['owner'] | null;
-  data:         CompassFeedResponse | null;
+  data:         CompassFeedResponse | null; /** Ids of items of `data` that were withdrawn since. `data` keeps them, so that the other cards keep their receipts. */ withdrawn: ReadonlySet<string>;
   loading:      boolean;
   refreshing:   boolean;
   fallback:     boolean;
@@ -40,7 +40,7 @@ interface UseCompassFeedResult {
 export function useCompassFeed({
   section = 'for_you',
   city,
-  enabled = true,
+  enabled = true, cards,
 }: UseCompassFeedOptions = {}): UseCompassFeedResult {
   const { userId, isAuthed } = useSession();
   const session = usePrivateSurfaceKey();
@@ -128,10 +128,33 @@ export function useCompassFeed({
   const refreshIfStale = useCallback(() => {
     if (Date.now() - lastRequestedAt.current >= 60_000) void load(true);
   }, [load]); useRefreshOnReturn(refreshIfStale, false); // it names the city, never a position
+  const [gone, setGone] = useState<{ data: CompassFeedResponse; ids: ReadonlySet<string> } | null>(null);
+  const withdrawn = gone && gone.data === visibleData ? gone.ids : NOTHING;
+  const askable = useMemo(() => new Map((visibleData?.fallback ? [] : visibleData?.sections ?? []).flatMap(({ items }) => items.flatMap((item) => {
+    const name = compassCardName(item);
+    return name ? [[cardInViewKey('compass', item.id), name] as const] : [];
+  }))), [visibleData]);
+  useCardRecheck({
+    cards, askable, viewer: scope?.owner.ownerId ?? null,
+    ask: async (names, signal) => {
+      if (!scope) return null;
+      const still = await compassCardsStillShown(scope.section, names, scope.owner, signal);
+      if (still !== 'closed') return still;
+      void load(); // what the page then shows is decided by the read itself, as on a return
+      return null;
+    },
+    withdraw: (names) => {
+      if (!scope || !userId || !visibleData) return;
+      const ids = new Set([...withdrawn, ...[...names].map((name) => name.slice(name.indexOf('/') + 1))]);
+      setGone({ data: visibleData, ids });
+      const sections = visibleData.sections.map((row) => ({ ...row, items: row.items.filter((item) => !ids.has(item.id)) }));
+      void setCachedFeed(userId, { ...visibleData, sections }, scope).catch(() => {});
+    },
+  });
 
   return {
     owner: scope?.owner ?? null,
-    data: visibleData,
+    data: visibleData, withdrawn,
     loading,
     refreshing,
     fallback:       visibleData?.fallback ?? false,
@@ -144,3 +167,5 @@ export function useCompassFeed({
     refreshIfStale,
   };
 }
+
+const NOTHING: ReadonlySet<string> = new Set();

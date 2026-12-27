@@ -36,7 +36,7 @@ export function useMediaSurfaceActivity(onInactive: () => void, { requireActive 
     const appState = AppState.addEventListener('change', value => { foreground.current = value === 'active'; update(); });
     if (requireActive) foreground.current = AppState.currentState === 'active';
     update();
-    return () => { mounted = false; focus?.(); blur?.(); appState.remove(); };
+    return () => { mounted = false; focus?.(); blur?.(); appState?.remove(); };
   }, [navigation, requireActive]);
 
   const isCurrent = useCallback(() => current.current.active && current.current.epoch === state.epoch

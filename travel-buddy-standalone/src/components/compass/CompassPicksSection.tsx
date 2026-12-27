@@ -21,7 +21,7 @@ import {
   View, Text, ScrollView, Pressable, StyleSheet, ActivityIndicator, AccessibilityInfo,
 } from 'react-native';
 import { EventMenuScrollView } from '../../features/eventMenu/EventMenuScrollView.tsx';
-import { VisibleRecommendation } from '../discovery/VisibleRecommendation.tsx';
+import { VisibleRecommendation } from '../discovery/VisibleRecommendation.tsx'; import { CardsInViewContext, useCardsInView } from '../../hooks/useCardRecheck.ts';
 import { compassCardKey, compassDestinationId, compassPlaceRoute, useCompassCards } from '../../hooks/compass/useCompassCards.ts';
 import { useMediaSurfaceActivity } from '../../hooks/useMediaSurfaceActivity.ts';
 import { CachedImage } from '../CachedImage.tsx';
@@ -539,11 +539,11 @@ export function CompassPicksSection({
   onSwitchCity,
 }: CompassPicksSectionProps) {
   const effectiveCity = compassCity ?? city;
-
+  const cards = useCardsInView();
   const compass = useCompassFeed({
     section: 'compass_picks',
     city: effectiveCity ?? undefined,
-    enabled,
+    enabled, cards,
   });
 
   const page = useCompassCards(compass, enabled);
@@ -554,7 +554,7 @@ export function CompassPicksSection({
   const [explaining, setExplaining] = useState<CompassFeedItem | null>(null);
   const whyOpener = useRef<RefObject<View | null> | null>(null);
   const heading = useRef<Text>(null);
-  const displayItems = page.items.filter(item => !hidden.has(item) && !isHiddenCard(chosen, fromCompass(item))).slice(0, 8);
+  const displayItems = page.items.filter(item => !hidden.has(item) && !compass.withdrawn?.has(item.id) && !isHiddenCard(chosen, fromCompass(item))).slice(0, 8);
   const why = explaining && displayItems.includes(explaining) ? explaining.recommendationToken : undefined;
 
   function dismiss(item: CompassFeedItem, remove: boolean) {
@@ -611,7 +611,7 @@ export function CompassPicksSection({
     <>
       <View style={s.container}>
         <SectionHeader city={effectiveCity} onSwitchCity={onSwitchCity} titleRef={heading} />
-        <EventMenuScrollView
+        <CardsInViewContext.Provider value={cards}><EventMenuScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={s.row}
@@ -636,7 +636,7 @@ export function CompassPicksSection({
           ))}
           {displayItems.length === 0 ? <Text style={s.notice}>No more picks</Text> : null}
           </MenuFocusScope>
-        </EventMenuScrollView>
+        </EventMenuScrollView></CardsInViewContext.Provider>
       </View>
       <CompassWhySheet visible={!!why} session={page.session} recommendationId={why ?? null}
         onClose={() => setExplaining(null)} returnFocusRef={whyOpener.current} />

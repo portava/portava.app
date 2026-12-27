@@ -1,5 +1,5 @@
 import { EventMenuFlatList } from '../../features/eventMenu/EventMenuScrollView.tsx';
-import {VisibleRecommendation} from './VisibleRecommendation.tsx';
+import {VisibleRecommendation} from './VisibleRecommendation.tsx'; import { CardsInViewContext, useCardsInView } from '../../hooks/useCardRecheck.ts'; import { isWithdrawn, useGivenPlaceRecheck } from '../../hooks/useGivenPlaceRecheck.ts';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, Pressable, ScrollView, StyleSheet, RefreshControl, Switch, Animated,
@@ -691,8 +691,8 @@ export function DiscoveryCategoryTab({
     setRefreshing(true);
     load(1, filters, false);
     onRefresh?.();
-  };
-
+  }; const removeWithdrawn = (ids: ReadonlySet<string>) => setPlaces((prev) => { const next = prev.filter((p) => !isWithdrawn(p, ids)); if (next.length !== prev.length) setTotal((n) => Math.max(0, n - (prev.length - next.length))); return next; });
+  const cards = useCardsInView(); useGivenPlaceRecheck(cards, destination || null, places, removeWithdrawn);
   const hidden = useHiddenChoices(); const shown = places.filter((place) => !isHiddenCard(hidden, fromPlace(place))); const reachedEnd = walk.current === undefined ? places.length >= total : walk.current === null; useContentTiming('Discovery', shown.length > 0);
   const hidHere = places.length > 0 || hidden.category.has(category); const handleLoadMore = () => {
     if (loadingMore.current || reachedEnd) return;
@@ -736,7 +736,7 @@ export function DiscoveryCategoryTab({
           </Text>
         </InPlaceOfList>
       ) : (
-        <EventMenuFlatList
+        <CardsInViewContext.Provider value={cards}><EventMenuFlatList
           testID="main-scroll"
           data={shown} ListHeaderComponent={partial ? <Text style={styles.emptyDesc} testID="discovery-category-partial">{listPartialNotice('places')}</Text> : null}
           keyExtractor={(item) => item.id}
@@ -795,7 +795,7 @@ export function DiscoveryCategoryTab({
               <Text style={styles.endText}>{shown.length} places found</Text>
             ) : null
           }
-        />
+        /></CardsInViewContext.Provider>
       )}
     </View>
   );

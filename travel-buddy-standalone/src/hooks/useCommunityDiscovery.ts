@@ -281,7 +281,7 @@ export function useCommunityDiscovery(city: string | null, sortBy?: string | nul
       setState({ gems: [], picks: [], places: [], loading: true, refused: false, incomplete: false });
       void load(city);
     });
-  }, [city, load]);
+  }, [city, load]); useEffect(() => { const drop = (ids: ReadonlySet<string>) => setState((prev) => withoutCards(prev, ids)); _mounted.add(drop); return () => { _mounted.delete(drop); }; }, []);
 
   return state;
 }
@@ -309,4 +309,20 @@ function liveCommEntry(key: string): CommCacheEntry | null {
   if (isCurrentDiscoveryScope(entry.scope)) return entry;
   _communityCache.delete(key);
   return null;
+}
+
+const _mounted = new Set<(ids: ReadonlySet<string>) => void>();
+
+/** Places that were withdrawn while they were on the screen (useGivenPlaceRecheck): gone from every list that shows them and from memory. */
+export function withdrawCommunityCards(ids: ReadonlySet<string>): void {
+  for (const entry of _communityCache.values()) entry.state = withoutCards(entry.state, ids);
+  for (const drop of [..._mounted]) drop(ids);
+}
+
+function withoutCards(state: CommunityDiscoveryState, ids: ReadonlySet<string>): CommunityDiscoveryState {
+  if (![...state.gems, ...state.picks].some((one) => ids.has(one.id))) return state;
+  return {
+    ...state, gems: state.gems.filter((one) => !ids.has(one.id)), picks: state.picks.filter((one) => !ids.has(one.id)),
+    places: state.places.filter((one) => !ids.has(one.id.replace(/^comm\//, ''))),
+  };
 }

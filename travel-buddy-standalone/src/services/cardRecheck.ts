@@ -1,0 +1,52 @@
+/**
+ * The two small questions behind useCardRecheck: which of these cards may stay on the screen?
+ *
+ * The server answers with names only. It ranks nothing, sends no new receipt and counts no view, so these can be asked
+ * every few seconds. An answer in any other form, also that of an older server which returns its whole list, is no answer.
+ */
+import type { CompassFeedItem } from './compass.ts';
+import type { DiscoveryPlace } from './discovery.ts';
+import type { MessagingOwnerRequest } from './messagingOwnerRequest.ts';
+import { fetchOwnedApi } from './ownedApiRequest.ts';
+
+const TIMEOUT_MS = 8_000;
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+
+function namesIn(body: unknown): ReadonlySet<string> | null {
+  const still = (body as { still?: unknown } | null)?.still;
+  return Array.isArray(still) ? new Set(still.filter((one): one is string => typeof one === 'string')) : null;
+}
+
+/** The id of a place that a traveler gave, as the server keeps it. Null for the catalogue and the map data, which nobody can withdraw. */
+export function givenPlaceId(place: Pick<DiscoveryPlace, 'id' | 'canonicalPlaceId'>): string | null {
+  const id = place.id.replace(/^(db|comm)\//, '');
+  return !place.canonicalPlaceId && UUID.test(id) ? id : null;
+}
+
+/** Null: the server did not say. */
+export async function communityCardsStillShown(city: string, ids: string[], signal: AbortSignal): Promise<ReadonlySet<string> | null> {
+  const query = new URLSearchParams({ city, ids: ids.join(',') });
+  const answer = await fetchOwnedApi(`/api/discovery/community?${query}`, { signal, timeoutMs: TIMEOUT_MS });
+  return answer.ok ? namesIn(await answer.json()) : null;
+}
+
+/** What stands before the id in a pick of each kind that can be asked about. */
+const PREFIX = new Map([['post', ''], ['event', ''], ['buddy', ''], ['place', 'place:'], ['hidden_gem', 'gem:']]);
+
+/** The name of a Compass pick in the question. Null for a kind the server cannot be asked about. */
+export function compassCardName({ type, id }: Pick<CompassFeedItem, 'type' | 'id'>): string | null {
+  const prefix = PREFIX.get(type);
+  return prefix !== undefined && id.startsWith(prefix) && UUID.test(id.slice(prefix.length)) ? `${type}/${id}` : null;
+}
+
+/** 'closed': the server gives this account no recommendations now, so the list has to be read again. Null: it did not say. */
+export async function compassCardsStillShown(
+  section: string, names: string[], owner: MessagingOwnerRequest, signal: AbortSignal,
+): Promise<ReadonlySet<string> | 'closed' | null> {
+  const query = new URLSearchParams({ check: names.join(',') });
+  const answer = await fetchOwnedApi(`/api/compass/feed/section/${encodeURIComponent(section)}?${query}`, { owner, signal, timeoutMs: TIMEOUT_MS });
+  if (answer.status === 401 || answer.status === 403) return 'closed';
+  if (!answer.ok) return null;
+  const body = await answer.json() as { compassEnabled?: unknown } | null;
+  return body?.compassEnabled === false ? 'closed' : namesIn(body);
+}

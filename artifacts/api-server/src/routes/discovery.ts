@@ -2910,7 +2910,7 @@ router.get("/discovery/community", async (req, res) => {
       })();
     }
     return commViewerPromise;
-  } if (req.headers.authorization?.startsWith("Bearer ")) await resolveCommunityViewer();  // a PRESENTED token meets the account-state gate before anything is served: the lookup is lazy, and a banned or suspended caller whose request never needed a viewer id would otherwise have been served. Memoised, so this is the one Auth round trip the request was already going to make; a request with no token still makes none.
+  } if (req.headers.authorization?.startsWith("Bearer ")) await resolveCommunityViewer(); if (req.query.ids !== undefined) { await answerCommunityRecheck(req, res, city, communityViewerId); return; }  // a PRESENTED token meets the account-state gate before anything is served: the lookup is lazy, and a banned or suspended caller whose request never needed a viewer id would otherwise have been served. Memoised, so this is the one Auth round trip the request was already going to make; a request with no token still makes none.
 
   // Optional auth — needed only for open_to_me to resolve caller DOB
   let commCallerAge: number | null = null;
@@ -4714,3 +4714,34 @@ function keepChosenPlaces<T extends { id: string }>(userId: string | null, place
   }, { authorsOf: (some) => placeSubmitters(sc!, some) });
 }
 import { namesAnotherPersonsFile, OTHER_PERSONS_FILE_REFUSAL } from "../lib/mediaPathOwnership.js";
+
+const recheckedIds = z.string().max(2_000).transform((ids) => [...new Set(ids.split(","))]).pipe(z.array(z.string().uuid()).max(40));
+
+/**
+ * `?ids=` on GET /discovery/community: which of the community cards on the screen may stay. The phone asks this every few
+ * seconds, so it answers ids only and records no exposure. The rules are those of the list itself. A rule that cannot be
+ * read is a failure here and never "withdrawn".
+ */
+async function answerCommunityRecheck(
+  req: import("express").Request, res: import("express").Response, city: string, viewerId: string | null,
+): Promise<void> {
+  const asked = recheckedIds.safeParse(req.query.ids);
+  if (!asked.success) { sendError(res, "invalid_payload", "ids must be up to 40 place ids"); return; }
+  const sc = getServiceClient()!;
+  try {
+    const { data, error } = await sc.from("discovery_places")
+      .select("id, name, category, place_type, tag, submitted_by, profiles:submitted_by!left ( account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at) )")
+      .in("id", asked.data).eq("status", "active");
+    const excluded = viewerId ? await withMutedAuthors(sc, viewerId, await fetchBlockedSet(sc, viewerId)) : new Set<string>();
+    const choices = viewerId ? await readCompassChoices(sc, viewerId) : { ok: true as const, choices: DEFAULT_CHOICES };
+    if (error || !Array.isArray(data) || !excluded || !choices.ok) { sendError(res, "degraded_unavailable"); return; }
+    const inactive = inactiveSubmittersFromEmbed(data as any[]);
+    const open = (data as any[]).filter((row) => submitterIsVisible(row.submitted_by, excluded) && submitterInGoodStanding(row.submitted_by, inactive));
+    const kept = await keepRecommendations(sc, viewerId, open, (row) => ({ kind: "place", authorId: row.submitted_by, title: row.name, labels: [row.category, row.place_type, isInternalTag(row.tag) ? null : row.tag] }), { choices: choices.choices });
+    res.json({ city, still: kept.map((row) => row.id as string) });
+  } catch (err) {
+    req.log.warn({ err }, "discovery/community: the cards on the screen could not be checked");
+    sendError(res, "degraded_unavailable");
+  }
+}
+import { DEFAULT_CHOICES, readCompassChoices } from "../lib/compassChoices.js";
