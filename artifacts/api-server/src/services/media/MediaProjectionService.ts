@@ -1351,7 +1351,7 @@ export async function buildMyWorldProjection(
         "posts",
         "Owner library unavailable.",
       );
-    catalog = data;
+    catalog = [...data, ...(await archivedPostIds(sc, viewer.viewerId))];
   }
   const rows: MediaCandidateRow[] = [];
   // Repeat the owner check on hydration. Drafts do not need to pass a public
@@ -1374,7 +1374,7 @@ export async function buildMyWorldProjection(
         (row) =>
           !row.deleted_at &&
           !row.tombstoned_at &&
-          ["active", "archived"].includes(row.status ?? "active"),
+          ["active", ARCHIVED_POST].includes(row.status ?? "active"),
       );
       const refs = candidates
         .filter((row) => row.post_reference_id)
@@ -1406,7 +1406,7 @@ export async function buildMyWorldProjection(
 
   const published: MediaProjection[] = [];
   const drafts: MediaProjection[] = [];
-  const archived: MediaProjection[] = [];
+  const archived: MediaProjection[] = [], takenDown = await hiddenByModeratorOrRefuse(sc, viewer.viewerId, rows);
   const processing: MediaProjection[] = [];
   const trips: MediaProjection[] = [];
 
@@ -1417,8 +1417,8 @@ export async function buildMyWorldProjection(
     const isProcessing =
       rawMedia.length > 0 && rawMedia.every((m: any) => m && m.processing_status && m.processing_status !== "ready");
 
-    if (status === "archived") {
-      const p = toMediaProjection(row, nowMs);
+    if (status === ARCHIVED_POST) {
+      const p = takenDown.has(row.id) ? null : toMediaProjection(row, nowMs);
       if (p) archived.push(p);
       continue;
     }
@@ -2062,3 +2062,22 @@ function authorsNamed(filter: CandidateFilter, viewer: ViewerResolved): string[]
   if (filter.feedType !== "following" || filter.authorId || filter.postIds?.length) return asked;
   return asked ? asked.filter((id) => viewer.followedCreatorIds.has(id)) : [...viewer.followedCreatorIds];
 }
+
+/** What POST /posts/:postId/archive writes. `posts.status` has no value "archived". */
+const ARCHIVED_POST = "hidden";
+
+/** The newest archived posts of this person. The catalog of the library (`roam_library_ids`, migration 4252) looks for "archived" and so names none. */
+async function archivedPostIds(sc: SupabaseClient, ownerId: string): Promise<string[]> {
+  const { data, error } = await sc.from("posts").select("id").eq("author_id", ownerId).eq("status", ARCHIVED_POST)
+    .order("created_at", { ascending: false }).order("id", { ascending: true }).limit(DEFAULT_CANDIDATE_LIMIT);
+  if (error || !data) throw new MediaCandidatesUnavailableError("posts", error?.message ?? "Archived posts unavailable.");
+  return data.map((row) => row.id);
+}
+
+/** Which of these a moderator hid from a report, before 2026-12-26. That wrote the same status, and its author did not archive it. */
+async function hiddenByModeratorOrRefuse(sc: SupabaseClient, ownerId: string, rows: MediaCandidateRow[]): Promise<Set<string>> {
+  const hidden = await hiddenByModeratorAmong(sc, ownerId, rows.filter((row) => (row as any).status === ARCHIVED_POST).map((row) => row.id));
+  if (!hidden) throw new MediaCandidatesUnavailableError("posts", "Who hid the archived posts could not be read.");
+  return hidden;
+}
+import { hiddenByModeratorAmong } from "../../lib/postRejection.js"; // at the foot, so that no cited line moves

@@ -2453,3 +2453,45 @@ describe("MD289 · MD293 — over HTTP: GET /media/search refuses a visual crite
     }
   });
 });
+
+describe("GET /media/me: the Archived shelf", () => {
+  // POST /posts/:postId/archive writes `hidden`; the database has no post status "archived".
+  const mine = (id: string, status: string) => makePost({ author_id: VIEWER, id, status });
+  const decision = (id: string, action_type: string, created_at: string) =>
+    ({ target_user_id: VIEWER, action_type, created_at, metadata: { target_type: "post", target_id: id }, "metadata->>target_type": "post", "metadata->>target_id": id });
+  const world = (over: Dataset = {}) => baseData({
+    posts: [mine("shown", "active"), mine("put away", "hidden"), mine("gone", "deleted"), makePost({ author_id: AUTHOR_A, id: "theirs", status: "hidden" })],
+    ...over,
+  });
+  const shelves = async (sc: any) => {
+    const me = await buildMyWorldProjection(sc, await resolveViewer(sc, VIEWER), Date.now());
+    const ids = (key: string) => me.buckets.find((b) => b.key === key)!.media.map((m) => m.id);
+    return { all: ids("all"), archived: ids("archived"), count: me.buckets.find((b) => b.key === "archived")!.count };
+  };
+
+  it("shows what its owner archived, and no other shelf does", async () => {
+    assert.deepEqual(await shelves(makeSc(world())), { all: ["shown"], archived: ["put away"], count: 1 });
+  });
+
+  it("shows it as well when the ids of the library come from the catalog, which names active posts only", async () => {
+    const sc = makeSc(world({ feature_flags: [{ flag: "roam_v2_for_you_enabled", enabled: true }] })), rpc = sc.rpc;
+    sc.rpc = (name: string, args: any) => (name === "roam_library_ids" ? Promise.resolve({ data: ["shown"], error: null }) : rpc(name, args));
+    assert.deepEqual(await shelves(sc), { all: ["shown"], archived: ["put away"], count: 1 });
+  });
+
+  it("a post that a moderator hid was not archived; one that a moderator let out again and its owner archived was", async () => {
+    const moderation_actions = [ // the newest first
+      decision("put away", "content_approved", "2026-12-03T00:00:00Z"), decision("put away", "content_removed", "2026-12-02T00:00:00Z"),
+      decision("taken down", "content_removed", "2026-12-01T00:00:00Z"),
+    ];
+    const posts = [mine("put away", "hidden"), mine("taken down", "hidden")];
+    assert.deepEqual(await shelves(makeSc(world({ posts, moderation_actions }))), { all: [], archived: ["put away"], count: 1 });
+  });
+
+  it("who hid a post cannot be read: the library is unavailable, not a shorter one", async () => {
+    const sc = makeSc(world()), from = sc.from, failed = { data: null, error: { message: "timeout" } };
+    const broken: any = new Proxy({}, { get: (_t, key) => (key === "then" ? (ok: any, no: any) => Promise.resolve(failed).then(ok, no) : () => broken) });
+    sc.from = (table: string) => (table === "moderation_actions" ? broken : from(table));
+    await assert.rejects(shelves(sc), { name: "MediaCandidatesUnavailableError" });
+  });
+});

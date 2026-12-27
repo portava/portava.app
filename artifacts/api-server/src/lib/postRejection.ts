@@ -161,3 +161,19 @@ export async function tellAuthorPostTakenDown(
     return false;
   }
 }
+
+const DECISIONS_READ = 1000;
+
+/** `hiddenByModerator` for a list of hidden posts of one author. Null: that could not be read, or not all of it. */
+export async function hiddenByModeratorAmong(sc: any, authorId: string, ids: readonly string[]): Promise<Set<string> | null> {
+  const hidden = new Set<string>();
+  for (let at = 0; at < ids.length; at += 100) {
+    const some = ids.slice(at, at + 100);
+    const { data, error } = await sc.from("moderation_actions").select("action_type, created_at, metadata")
+      .eq("target_user_id", authorId).eq("metadata->>target_type", "post").in("metadata->>target_id", some).in("action_type", ["content_removed", "content_approved"])
+      .order("created_at", { ascending: false }).limit(DECISIONS_READ);
+    if (error || !Array.isArray(data) || data.length >= DECISIONS_READ) return null;
+    for (const id of some) if (hiddenByDecision((data as (PostDecision & { metadata: { target_id?: string } | null })[]).filter((one) => one.metadata?.target_id === id))) hidden.add(id);
+  }
+  return hidden;
+}
