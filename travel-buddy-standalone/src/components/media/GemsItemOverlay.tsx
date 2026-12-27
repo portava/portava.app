@@ -33,7 +33,7 @@ import { avatar, color, space, radius, type as t } from '../../theme/tokens.ts';
 import type { GemsFeedItem } from '../../hooks/useGemsFeed.ts';
 import { PlaceQuickActions } from '../PlaceQuickActions.tsx';
 import { StampButton } from '../stamps/StampButton.tsx';
-import { GemStateBadge } from '../gems/GemStateBadge.tsx'; import { countSublabel, isKnownFalse, spokenCount, UNREAD_COUNT_MARK } from '../../lib/unreadCount.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
+import { GemStateBadge } from '../gems/GemStateBadge.tsx'; import { countSublabel, isKnownFalse, spokenCount, UNREAD_COUNT_MARK } from '../../lib/unreadCount.ts'; import { spokenValue } from '../../lib/spokenValue.ts'; import { handleUnderName, primaryIdentityText, withoutHandleAsName } from '../../lib/displayIdentity.ts';
 
 // ── Helper: place type display label ─────────────────────────────────────────
 
@@ -102,7 +102,7 @@ export function GemsItemOverlay({
   const [moreMenuOpen, setMoreMenuOpen] = useState(false); const tabBarClearance = useLayoverAwareBottomInset(); // census-media §40.12: the bottom content ends above the floating tab bar
   const [captionExpanded, setCaptionExpanded] = useState(false); const railBottom = useLayoverAwareBottomInset() + RAIL_FAB_CLEARANCE; // census-media §40: the FAB's top edge, plus a gap
 
-  const loc = item.location;
+  const loc = item.location, creator = withoutHandleAsName(item.creator), creatorName = primaryIdentityText(creator), creatorHandle = handleUnderName(creator);
   const firstMedia = item.media[0] ?? null;
   const isIllustrative = firstMedia?.provenanceLabel === 'illustrative';
 
@@ -264,22 +264,22 @@ export function GemsItemOverlay({
             so attribution is never silently blank. */}
         <View style={styles.creatorRow}>
           <Pressable style={styles.creatorOpen} accessibilityRole="button" disabled={!item.creator.username || !onViewCreator} onPress={() => onViewCreator?.(item)}
-            accessibilityLabel={`Open the profile of ${item.creator.displayName || item.creator.username || 'this traveler'}`} accessibilityValue={spokenValue(item.creator.displayName && item.creator.username && `@${item.creator.username}`)}>
+            accessibilityLabel={`Open the profile of ${primaryIdentityText(creator, 'this traveler')}`} accessibilityValue={spokenValue(creatorHandle)}>
           <Avatar
             uri={item.creator.avatarUrl}
-            name={item.creator.displayName || item.creator.username}
+            name={primaryIdentityText(creator, '')}
             size={36}
             style={styles.avatarRing}
-            accessibilityLabel={`${item.creator.displayName || 'Traveler'}'s avatar`}
+            accessibilityLabel={`${creatorName}'s avatar`}
           />
 
           <View style={styles.creatorInfo}>
             <Text style={styles.creatorName} numberOfLines={1}>
-              {item.creator.displayName || (item.creator.username ? `@${item.creator.username}` : 'Traveler')}
+              {creatorName}
             </Text>
-            {item.creator.username ? (
+            {creatorHandle ? (
               <Text style={styles.creatorUsername} numberOfLines={1}>
-                @{item.creator.username}
+                {creatorHandle}
               </Text>
             ) : null}
           </View>
@@ -290,7 +290,7 @@ export function GemsItemOverlay({
               style={({ pressed }) => [styles.followBtn, pressed && styles.chipPressed]}
               onPress={() => onFollowCreator?.(item.creator.id)}
               accessibilityRole="button" disabled={followedAs === 'Requested' || followedAs === 'Friends'}
-              accessibilityLabel={followedAs === 'Following' ? `Unfollow ${item.creator.displayName}` : `${followedAs ?? 'Follow'} ${item.creator.displayName}`}
+              accessibilityLabel={followedAs === 'Following' ? `Unfollow ${creatorName}` : `${followedAs ?? 'Follow'} ${creatorName}`}
             >
               <Text style={styles.followBtnText}>{followedAs ?? 'Follow'}</Text>
             </Pressable>

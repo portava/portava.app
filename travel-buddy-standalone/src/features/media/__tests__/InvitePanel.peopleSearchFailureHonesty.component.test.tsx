@@ -98,6 +98,15 @@ describe('InvitePanel — a failed search is said', () => {
     expect(ui.queryByText(SEARCH_FAILED)).toBeNull();
   });
 
+  it('a person found without a shown name is the @handle, seen and spoken', async () => {
+    await open();
+    searchReplies.set('ana', { status: 200, body: { users: [{ ...user('u-ana', 'lab_ana'), displayName: null }] } });
+    await type('ana');
+    await waitFor(() => expect(ui.getByText('@lab_ana')).toBeTruthy());
+    expect(ui.getByLabelText('Invite @lab_ana')).toBeTruthy();
+    expect(ui.queryByText('lab_ana')).toBeNull();
+  });
+
   it('I2. an unreachable network is the same failed state', async () => {
     await open();
     searchReplies.set('bea', new TypeError('Network request failed'));

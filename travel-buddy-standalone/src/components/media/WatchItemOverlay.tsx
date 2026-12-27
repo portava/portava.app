@@ -64,7 +64,7 @@ import type { MediaFeedItem } from '../../types/media.ts';
 import { StampIcon } from '../stamps/StampIcon.tsx';
 import { VerifiedLocationStamp } from './VerifiedLocationStamp.tsx';
 import { PlaceQuickActions } from '../PlaceQuickActions.tsx';
-import { formatLocationLabel } from '../../lib/formatPlaceLabel.ts';
+import { formatLocationLabel } from '../../lib/formatPlaceLabel.ts'; import { handleUnderName, primaryIdentityText, withoutHandleAsName } from '../../lib/displayIdentity.ts';
 import { PortavaShareIcon } from '../icons/PortavaShareIcon.tsx'; import { useMediaSurfaceDecisions } from '../../features/media/hooks/useMediaSurfaceDecisions.ts'; import { openPlaceByIdPerspectives } from '../../features/media/services/perspectiveOpeners.ts'; import { ASK_COMPASS_DEFAULT_PROMPT } from '../../features/media/services/mediaActions.ts'; import type { MediaProjection } from '../../features/media/types/media.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 const { width: SCREEN_W } = Dimensions.get('window');
@@ -207,8 +207,8 @@ export function WatchItemOverlay({
   // resolve (schema drift / missing row), displayName and username both come
   // back as "" and the creator row silently renders nothing — indistinguishable
   // from "no attribution at all". Always show something rather than blank text.
-  const creatorDisplayName = item.creator.displayName || item.creator.username || 'Traveler';
-  const creatorUsername = item.creator.username || '';
+  const creatorIdentity = withoutHandleAsName(item.creator), creatorDisplayName = primaryIdentityText(creatorIdentity);
+  const creatorUsername = handleUnderName(creatorIdentity); // "@handle", under a shown name only
 
   const goProfile = useCallback(() => {
     // Profile route is username-based: /u/[username]
@@ -290,7 +290,7 @@ export function WatchItemOverlay({
               {creatorUsername ? (
                 <Pressable accessibilityRole={item.creator.username ? 'button' : undefined} onPress={goProfile} hitSlop={4}>
                   <Text style={s.username} numberOfLines={1}>
-                    @{creatorUsername}
+                    {creatorUsername}
                   </Text>
                 </Pressable>
               ) : null}

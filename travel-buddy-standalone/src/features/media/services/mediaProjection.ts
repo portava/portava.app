@@ -47,7 +47,7 @@ import type {
   GemLocationPrecision,
   HiddenGemLensProjection,
 } from '../types/hiddenGemMedia.ts';
-import { mapGemLensProjection } from '../state/gemLens.ts';
+import { mapGemLensProjection } from '../state/gemLens.ts'; import { primaryIdentityText, withoutHandleAsName } from '../../../lib/displayIdentity.ts';
 import { mapMediaMapProjection, type MediaMapProjection } from '../state/mediaMapStore.ts';
 import { mapContextRefs, type ContextRef } from '../state/mediaContextGraph.ts';
 import type {
@@ -327,7 +327,7 @@ export function mapMediaProjection(raw: unknown): MediaProjection {
       ? {
           id: asString(co.id) ?? '',
           displayName:
-            asString(co.name) ?? asString(co.displayName) ?? asString(co.username) ?? 'Contributor',
+            contributorText(asString(co.name) ?? asString(co.displayName), asString(co.username)),
           username: asString(co.username),
           avatarUrl: asString(co.avatarUrl),
           verified: asBool(co.verified),
@@ -726,6 +726,10 @@ export function mapHiddenGemList(raw: unknown): HiddenGemMediaProjection[] {
 
 // ── People lens (§27) ─────────────────────────────────────────────────────────
 
+/** The server puts the bare username in `name` when the real name is not shown: such a person is "@username". */
+const contributorText = (name: string | null, username: string | null) =>
+  primaryIdentityText(withoutHandleAsName({ name, username }), 'Contributor');
+
 /** Map a server contributor object → client MediaContributor. */
 function mapContributor(raw: unknown): MediaContributor | null {
   if (!isObj(raw)) return null;
@@ -734,7 +738,7 @@ function mapContributor(raw: unknown): MediaContributor | null {
   return {
     id,
     displayName:
-      asString(raw.name) ?? asString(raw.displayName) ?? asString(raw.username) ?? 'Contributor',
+      contributorText(asString(raw.name) ?? asString(raw.displayName), asString(raw.username)),
     username: asString(raw.username),
     avatarUrl: asString(raw.avatarUrl),
     verified: asBool(raw.verified),

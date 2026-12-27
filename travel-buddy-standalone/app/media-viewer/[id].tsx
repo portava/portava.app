@@ -63,7 +63,7 @@ import {
   clearViewerContext,
   type ViewerContextItem,
 } from '../../src/lib/viewerContext.ts';
-import { formatLocationLabel } from '../../src/lib/formatPlaceLabel.ts';
+import { formatLocationLabel } from '../../src/lib/formatPlaceLabel.ts'; import { handleUnderName, primaryIdentityText, withoutHandleAsName } from '../../src/lib/displayIdentity.ts';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon.tsx';
 import { color, space, type as t, radius, avatar, dot} from '../../src/theme/tokens.ts';
 import { useSession } from '../../src/context/SessionContext.tsx';
@@ -183,7 +183,7 @@ function ViewerOverlay({
   showActions,
   onActions, pageDots, unread,
 }: OverlayProps) {
-  const insets = useSafeAreaInsets();
+  const insets = useSafeAreaInsets(), author = withoutHandleAsName({ name: post?.authorName, handle: post?.authorHandle });
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
@@ -244,13 +244,13 @@ function ViewerOverlay({
                 >
                   <Avatar
                     uri={post.authorAvatarUrl}
-                    name={post.authorName || post.authorHandle}
+                    name={primaryIdentityText(author)}
                     size={36}
                     style={ov.avatarRing}
                   />
                   <View>
-                    {post.authorName ? (
-                      <Text style={ov.authorName} numberOfLines={1}>{post.authorName}</Text>
+                    {handleUnderName(author) ? (
+                      <Text style={ov.authorName} numberOfLines={1}>{primaryIdentityText(author)}</Text>
                     ) : null}
                     <Text style={ov.authorHandle} numberOfLines={1}>
                       @{post.authorHandle}

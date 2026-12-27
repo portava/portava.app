@@ -105,6 +105,17 @@ describe('MediaViewer — a post that cannot be read, a photo opened by its id',
     expect(mockRead.mock.calls).toEqual([['m-1'], ['m-1']]);
   });
 
+  it.each([null, 'lab_ana'])('an author without a shown name is the @handle, once (the name field holds %s)', async displayName => {
+    mockRead.mockImplementation(async (id: string) => {
+      const read = photo(id);
+      return { ...read, data: { ...read.data, creator: { ...read.data.creator, username: 'lab_ana', displayName } } };
+    });
+    await render(<MediaViewer />);
+    expect(await screen.findAllByText('@lab_ana')).toHaveLength(1);
+    expect(screen.queryByText('lab_ana')).toBeNull();
+    expect(screen.getByLabelText(/^@lab_ana, /)).toBeTruthy(); // the picture of the author
+  });
+
   it('the share button opens the sheet for the post on screen', async () => {
     mockRead.mockImplementation(async (id: string) => photo(id));
     await render(<MediaViewer />);

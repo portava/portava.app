@@ -59,7 +59,7 @@ import { getPlaceLiving, getCanonicalPlace } from '../../../services/places.ts';
 import { createRoutePlan } from '../../../services/routePlan.ts';
 import { recordMediaShare } from '../../../services/mediaInteractions.ts';
 import { ShareSheet } from '../../../components/ShareSheet.tsx';
-import { GemContributeSection } from '../../../components/gems/GemContributeSection.tsx'; import { spokenValue } from '../../../lib/spokenValue.ts';
+import { GemContributeSection } from '../../../components/gems/GemContributeSection.tsx'; import { spokenValue } from '../../../lib/spokenValue.ts'; import { primaryIdentityText } from '../../../lib/displayIdentity.ts';
 
 /** Icons for the census-media §21 action ids (the rail spreads these into its map). */
 export const SECTION21_ACTION_ICONS = {
@@ -326,11 +326,11 @@ function InviteForMoment({
             onPress={() => void invite(u.id)}
             disabled={st === 'sending' || st === 'sent'}
             accessibilityRole="button"
-            accessibilityLabel={`${st === 'sent' ? 'Invitation sent to' : st === 'sending' ? 'Sending invitation to' : 'Invite'} ${u.displayName ?? u.username ?? 'traveller'}`} accessibilityValue={spokenValue(st === 'failed' && 'Couldn’t invite')}
+            accessibilityLabel={`${st === 'sent' ? 'Invitation sent to' : st === 'sending' ? 'Sending invitation to' : 'Invite'} ${primaryIdentityText(u, 'traveller')}`} accessibilityValue={spokenValue(st === 'failed' && 'Couldn’t invite')}
             accessibilityState={{ disabled: st === 'sending' || st === 'sent', busy: st === 'sending' }}
           >
             <Text style={s.rowLabel} numberOfLines={1}>
-              {u.displayName ?? u.username ?? 'Traveller'}
+              {primaryIdentityText(u, 'Traveller')}
             </Text>
             {st === 'sending' ? (
               <ActivityIndicator size="small" color={color.mute} />

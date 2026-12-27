@@ -74,6 +74,16 @@ async function renderGem(item: GemsFeedItem) {
   );
 }
 
+it.each(['', 'lab_ana'])('a creator without a shown name is the @handle, once, seen and spoken (the name field holds "%s")', async displayName => {
+  const gem = makeGem();
+  await renderGem({ ...gem, creator: { ...gem.creator, username: 'lab_ana', displayName } });
+  expect(screen.getAllByText('@lab_ana')).toHaveLength(1);
+  expect(screen.queryByText('lab_ana')).toBeNull();
+  expect(screen.getByLabelText('Open the profile of @lab_ana')).toBeTruthy();
+  expect(screen.getByLabelText('Follow @lab_ana')).toBeTruthy();
+  expect(screen.getByLabelText("@lab_ana's avatar")).toBeTruthy();
+});
+
 describe('GemsItemOverlay — unread counts', () => {
   it('unread save, comment and stamp counts each draw the mark', async () => {
     await renderGem(makeGem({ likeCount: null, saveCount: null, commentCount: null }));

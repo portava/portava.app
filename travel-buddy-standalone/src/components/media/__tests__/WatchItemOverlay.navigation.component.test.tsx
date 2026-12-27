@@ -150,6 +150,15 @@ describe('WatchItemOverlay navigation', () => {
     expect(pushMock).toHaveBeenCalledWith('/u/janedoe');
   });
 
+  it.each(['', 'lab_ana'])('a creator without a shown name is the @handle, once, and opens the profile (the name field holds "%s")', async displayName => {
+    const item = makeItem();
+    await render(<WatchItemOverlay item={{ ...item, creator: { ...item.creator, username: 'lab_ana', displayName } }} {...BASE_PROPS} />);
+    expect(screen.getAllByText('@lab_ana')).toHaveLength(1);
+    expect(screen.queryByText('lab_ana')).toBeNull();
+    fireEvent.press(screen.getByText('@lab_ana'));
+    expect(pushMock).toHaveBeenCalledWith('/u/lab_ana');
+  });
+
   it('navigates to /place/<id> when the place chip has a canonical place ID', async () => {
     // Distinct name + city so the rendered chip text is unambiguous.
     const item = makeItem({
