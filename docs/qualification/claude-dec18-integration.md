@@ -197,7 +197,7 @@ All 318 planner tests and 53 database amendment tests passed. The database tests
 This records the branch check as far as it went. It compares the branches with `4a54dcdce`. GitHub's branches are those of the last fetch, on December 26. Nothing was merged or deleted for it. Branches made later that day are listed below, and people were still working on some of them.
 
 - 640 tips were not part of this tree. 140 of them have no change of their own, and 99 lie wholly inside another branch.
-- Each of the other 401 has one decision with a reason: 369 have nothing to join, and 32 stay as they are because they hold work that is not here.
+- Each of the other 401 has one decision with a reason: 369 have nothing to join, one small repair was taken over (`claude/fix-client-photo-counts`), and 31 stay as they are because they hold work that is not here.
 - Most decisions rest on a comparison of lines and names. No tests were run on those branches. A repair written in other words can look different and still be equal, so each reason says how the branch was checked.
 
 What the 32 hold, in short:
@@ -209,22 +209,22 @@ What the 32 hold, in short:
 | [Pull request 827](https://github.com/portava/portava.app/pull/827): its migrations are here, its routes and screens for host tours and shared host trips are not | Decide them in that pull request |
 | Beta and staging lines | They belong to those servers and are not joined |
 | Rules for more countries, taking over a trip or event after its organizer deleted the account, drawings for city stamps, a city guide | The owner chooses |
-| `claude/highlights-truncation-20260906`: a list of the Highlights that ran out, and posting one again. The owner decided on September 6 that an expired Highlight goes into an archive where its owner sees it and can post it again, for any length or for good. Highlights without an end are in this tree, and so are the same rules for Stories. A Highlight that ran out is shown to nobody, not even its owner: `/highlights/archived` lists only those that were archived by hand, and restoring one does not give it more time | The owner chooses whether it is still wanted. Until then keep the branch |
-| `claude/fix-client-photo-counts`: a Memory's count of photos and videos is called "items". In this tree the timeline, the recap of a trip and the card after a trip call every item a photo, videos too | A small repair to take over, not made here |
+| `claude/highlights-truncation-20260906`: a list of the Highlights that ran out, and posting one again. The owner decided on September 6 that an expired Highlight goes into an archive where its owner sees it and can post it again, for any length or for good. Highlights without an end are in this tree, and so are the same rules for Stories. A Highlight that ran out is shown to nobody, not even its owner: `/highlights/archived` lists only those that were archived by hand, and restoring one does not give it more time. A Story that is saved as a Highlight still ends after 24 hours, and nobody asks for how long. A later note in `routes/storyArchive.ts` says that the owner chose to keep the archive by hand instead | The owner says which of the two decisions holds. Until then keep the branch |
 | Migration 4409 for declined Buddy bookings, and the papers on a changed booking | A review before permanent deletion or those changes are switched on |
 | `claude/sensing-completion-20260925` | Not judged. Its later Discovery rounds need somebody who knows that area |
 | A designer's PDF, a few October features and checking tools | Kept. Not needed for a release |
 
 Of the nine commits chosen for joining on December 27, eight are in this tree. The ninth, `2cc45237d`, holds review notes for four census lists. It is not joined, and three of the files that it names have changed since.
 
-**Branches made on December 27 after that comparison.** They were compared with `f43126cc1` at 11:11 in the morning. Nothing was joined for this.
+**Branches made on December 27 after that comparison.** They were compared with `f43126cc1` between 11:11 and 11:30 in the morning. Only the test repair in the second row was joined.
 
 | Branch | What it holds beyond `f43126cc1` |
 | --- | --- |
 | `codex/first-tap-protect-area-20261227`, `codex/combined-map-final-20261227` | Nothing. |
 | `codex/combined-join-map-20261227`, `codex/review-layover-flag-20261227`, `codex/combined-closure-20261227`, `codex/combined-checks-20261227`, `codex/combined-1104-20261227` | Nothing but two lines of a map test that this tree writes in another way. |
-| `codex/trip-restart-order-20261227` at `9aa4c4780` | The same two lines, and a repair of one database test about leaving a trip (`234a133bc`). Look at it before the next join. |
-| `codex/rumazi-stamp-atlas-20261227`, `codex/rumazi-stamp-sync-20261227` | Drawings for city stamps, and saving them with the account. The owner chooses. |
+| `codex/trip-restart-order-20261227` at `9aa4c4780` | The same two lines, and a repair of one database test about leaving a trip (`234a133bc`). That repair is in this tree. |
+| `codex/rumazi-stamp-atlas-20261227`, `codex/rumazi-stamp-sync-20261227` | Drawings for city stamps, and saving them with the account. The second brings migration 4463, which this tree and its target checks do not know. The owner chooses. |
+| `codex/stamps-main-20261227` at `2c7e30fa7` | The same subject prepared for main: about 95 files on top of main, with changed award, sharing and Passport code, and migration 4463. It is not the same as the row above. If it goes into main first, this tree must take 4463 over before it is joined. The owner chooses. |
 | `codex/render-free-staging` at `86818985c` | Four newer commits for the public launch page. They belong to that site. |
 | The lanes of this verification | Joined by it, one after the other. |
 
