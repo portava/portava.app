@@ -56,7 +56,7 @@ it('the country list comes up over the form, and the chosen country is saved', a
 
 // Each press in a case of its own: a list that has come up already would hide what the second one does.
 describe.each([
-  ['the country list', () => pressId('country-picker-btn')], ['the expiry date', () => pressLabel('Select expiry date')],
+  ['the country list', () => pressId('country-picker-btn')], ['the expiry date', () => pressLabel('Expiry date: Select expiry date')],
 ] as const)('%s rests', (_name, ask) => {
   it.each([
     ['while the form is saved', 'saving'],
@@ -76,7 +76,7 @@ describe.each([
 
 it('the expiry date comes up over the form', async () => {
   await choose();
-  await pressLabel('Select expiry date');
+  await pressLabel('Expiry date: Select expiry date');
   await wait(MOVE_MS + 50);
   expect(calendar()).toBe(true);
 });

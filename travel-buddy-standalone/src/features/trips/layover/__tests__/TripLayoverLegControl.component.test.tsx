@@ -32,13 +32,13 @@ const keys = () => mockSend.mock.calls.map((c) => c[3].idempotencyKey);
 beforeEach(() => { mockSend.mockReset().mockResolvedValue(done); });
 
 const LEGS = [home, on];
-async function openChoices(load: jest.Mock) {
+async function openChoices(load: jest.Mock, verb = 'Choose') {
   await render(<TripLayoverConnectionsCard tripId="t1" load={load} />);
-  await fireEvent.press(await screen.findByRole('button', { name: 'Choose the leg for the layover at LHR' }));
+  await fireEvent.press(await screen.findByRole('button', { name: `${verb} the leg for the layover at LHR` }));
 }
 
 it('says where the connection sits, and marks the choice that holds', async () => {
-  await openChoices(jest.fn().mockResolvedValue(body(place('between_legs', home, on), LEGS)));
+  await openChoices(jest.fn().mockResolvedValue(body(place('between_legs', home, on), LEGS)), 'Change'); // as the button is drawn
   expect(screen.getByText('Between two legs: San Francisco → London and London → Rome.')).toBeTruthy();
   expect(screen.getAllByRole('radio').map((r) => [r.props.accessibilityLabel, r.props.accessibilityState.checked])).toEqual([
     ['Not part of a leg', false], ['San Francisco → London', false], ['London → Rome', false], ['Between San Francisco → London and London → Rome', true],
@@ -58,7 +58,7 @@ it('one leg is written to both flights, and what is shown afterwards is what the
 
 it('two legs that meet put one flight in each, and "Not part of a leg" takes both out', async () => {
   const load = jest.fn().mockResolvedValue(body(place('within_leg', home, home), LEGS));
-  await openChoices(load);
+  await openChoices(load, 'Change');
   await fireEvent.press(screen.getByRole('radio', { name: 'Between San Francisco → London and London → Rome' }));
   await waitFor(() => expect(sent()).toEqual([['PUT', 'in/leg', { legId: 'l1' }], ['PUT', 'out/leg', { legId: 'l2' }]]));
   mockSend.mockClear();
@@ -70,7 +70,7 @@ it('two legs that meet put one flight in each, and "Not part of a leg" takes bot
 describe('a flight that is in no connection', () => {
   // The two flights of the connection are in the list as well. Somebody else entered all three.
   const flights = (legId: string | null) => ({ state: 'ok', data: { segments: [flight('in', 'BA286'), flight('out', 'BA1442'), { ...flight('solo', 'U2123'), legId }].map((f) => ({ ...f, createdBy: 'somebody-else' })) } });
-  const legButtons = () => screen.getAllByRole('button').map((b) => b.props.accessibilityLabel).filter((l) => l?.startsWith('Choose the leg for'));
+  const legButtons = () => screen.getAllByRole('button').map((b) => b.props.accessibilityLabel).filter((l) => / the leg for /.test(l ?? ''));
   async function openList(load: jest.Mock) {
     await render(<TripLayoverConnectionsCard tripId="t1" currentUserId="me" load={load} />);
     await fireEvent.press(await screen.findByText('Flights on this trip'));
@@ -93,7 +93,7 @@ describe('a flight that is in no connection', () => {
     expect([mockFlights.mock.calls.length, load.mock.calls.length]).toEqual([2, 2]);
 
     mockSend.mockClear();
-    await fireEvent.press(screen.getByRole('button', { name: 'Choose the leg for U2123' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Change the leg for U2123' }));
     expect(screen.getByRole('radio', { name: 'London → Rome' }).props.accessibilityState.checked).toBe(true);
     await fireEvent.press(screen.getByRole('radio', { name: 'Not part of a leg' }));
     await waitFor(() => expect(sent()).toEqual([['PUT', 'solo/leg', { legId: null }]]));
@@ -120,7 +120,7 @@ it('two quick taps are one choice', async () => {
 it('after a lost answer for the second flight the same leg is sent again, also when it looks as if both were in it', async () => {
   // Both were in the first leg, and are to go into the second. Then the page cannot be read again.
   const load = jest.fn().mockResolvedValueOnce(body(place('within_leg', home, home), LEGS)).mockResolvedValue({ state: 'unavailable', detail: 'offline' });
-  await openChoices(load);
+  await openChoices(load, 'Change');
   mockSend.mockResolvedValueOnce(done).mockResolvedValueOnce({ state: 'unavailable', detail: 'offline' });
   await fireEvent.press(screen.getByRole('radio', { name: 'London → Rome' }));
   await screen.findByText(/^Only BA286 was saved\./);

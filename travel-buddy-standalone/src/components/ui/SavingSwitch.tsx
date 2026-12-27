@@ -6,6 +6,6 @@
 import React from 'react';
 import { Switch, type SwitchProps } from 'react-native';
 
-export function SavingSwitch({ busy, accessibilityState, accessibilityHint, ...rest }: SwitchProps & { accessibilityLabel: string; busy: boolean }) {
-  return <Switch {...rest} accessibilityState={{ ...accessibilityState, busy }} accessibilityHint={busy ? 'Saving' : accessibilityHint} />;
+export function SavingSwitch({ busy, accessibilityLabel, accessibilityState, accessibilityHint, ...rest }: SwitchProps & { accessibilityLabel: string; busy: boolean }) {
+  return <Switch {...rest} accessibilityLabel={accessibilityLabel} accessibilityState={{ ...accessibilityState, busy }} accessibilityHint={busy ? 'Saving' : accessibilityHint} />;
 }

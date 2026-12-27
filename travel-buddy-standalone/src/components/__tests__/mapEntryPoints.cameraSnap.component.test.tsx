@@ -170,7 +170,7 @@ jest.mock('../../lib/countryCentroids', () => ({ COUNTRY_CENTROIDS: {} }));
 // the test sensitive to which cities are present.  A trimmed fixture is used.
 jest.mock('../../lib/cityCentroids', () => ({
   getCityCentroid: (city: string) => ({ 'Cebu City': [10.3157, 123.8854] })[city],
-  CITY_CENTROIDS: { 'Cebu City': [10.3157, 123.8854] },
+  CITY_CENTROIDS: { 'Cebu City': [10.3157, 123.8854] }, CITY_ALIASES: {},
 }));
 // NOTE: intentionally exhaustive — the real module reads EXPO_PUBLIC_MAPTILER_KEY
 // at import time; a fixed string is safer and avoids env-var coupling in tests.

@@ -12,8 +12,11 @@ function scan(file: string, source: string) {
   const switches = new Set<string>();
   const namespaces = new Set<string>();
   for (const item of tree.statements) {
-    if (!ts.isImportDeclaration(item) || !ts.isStringLiteral(item.moduleSpecifier) || item.moduleSpecifier.text !== 'react-native') continue;
+    if (!ts.isImportDeclaration(item) || !ts.isStringLiteral(item.moduleSpecifier)) continue;
     const names = item.importClause?.namedBindings;
+    // The shared switch that says when it is being saved is a native switch as well.
+    if (/\/SavingSwitch(\.tsx)?$/.test(item.moduleSpecifier.text) && names && ts.isNamedImports(names)) for (const symbol of names.elements) switches.add(symbol.name.text);
+    if (item.moduleSpecifier.text !== 'react-native') continue;
     if (names && ts.isNamedImports(names)) {
       for (const symbol of names.elements) if ((symbol.propertyName ?? symbol.name).text === 'Switch') switches.add(symbol.name.text);
     } else if (names) namespaces.add(names.name.text);
@@ -65,12 +68,13 @@ test('an unnamed or hidden switch cannot pass via an alias, comment, empty branc
   const result = scan('example.tsx', `
     import { Switch as Toggle } from 'react-native';
     import * as RN from 'react-native';
+    import { SavingSwitch } from '../ui/SavingSwitch.tsx';
     const row = <><Toggle /* accessibilityLabel="Label" */ /><Toggle accessibilityLabel={on ? 'Yes' : ''} />
       <RN.Switch accessibilityLabel={false} /><Pressable><Toggle accessibilityLabel="A"/></Pressable>
-      <Pressable accessible={false}><Toggle accessibilityLabel="B" /></Pressable></>;
+      <Pressable accessible={false}><Toggle accessibilityLabel="B" /></Pressable><SavingSwitch busy={busy} /></>;
   `);
-  assert.equal(result.checked, 5);
-  assert.equal(result.failures.filter(x => x.endsWith('missing name')).length, 3);
+  assert.equal(result.checked, 6);
+  assert.equal(result.failures.filter(x => x.endsWith('missing name')).length, 4);
   assert.equal(result.failures.filter(x => x.endsWith('inside Pressable')).length, 1);
 });
 
