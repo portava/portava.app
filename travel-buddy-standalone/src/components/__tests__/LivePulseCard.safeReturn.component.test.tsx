@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, StyleSheet } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { confirmSafe, extendTimer } from '../../services/safeReturn.ts';
@@ -220,5 +220,15 @@ it('never repeats an ambiguous extension or accepts a different session receipt'
   for (let i=1;i<=3;i++) {
     expect((await extendTimer(id,15)).ok).toBe(false);
     expect(api).toHaveBeenCalledTimes(i);
+  }
+});
+
+test('its buttons are large enough to touch, and their words never reach the edge: too long for one row, they stand below each other', async () => {
+  const view = await mount();
+  for (const name of ['Check In Safe', 'Extend Timer']) {
+    const style = StyleSheet.flatten(view.getByRole('button', { name }).props.style);
+    expect(style.minHeight).toBeGreaterThanOrEqual(44);
+    expect(style.paddingHorizontal).toBeGreaterThanOrEqual(8);
+    expect([style.flexGrow, style.flexShrink, style.flexBasis]).toEqual([1, 1, 'auto']);
   }
 });

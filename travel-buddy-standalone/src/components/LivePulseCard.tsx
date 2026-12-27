@@ -548,15 +548,15 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   actionsRow: {
-    flexDirection: 'row',
+    flexDirection: 'row', flexWrap: 'wrap',
     gap: space.xs,
     marginTop: space.sm,
   },
   primaryBtn: {
-    flex: 1,
+    flexGrow: 1, flexShrink: 1, flexBasis: 'auto', minHeight: 44, paddingHorizontal: 8,
     backgroundColor: color.signal,
     borderRadius: 8,
-    paddingVertical: 7,
+    justifyContent: 'center',
     alignItems: 'center',
   },
   primaryBtnText: {
@@ -566,10 +566,10 @@ const styles = StyleSheet.create({
     color: '#fff',
   },
   secondaryBtn: {
-    flex: 1,
+    flexGrow: 1, flexShrink: 1, flexBasis: 'auto', minHeight: 44, paddingHorizontal: 8,
     backgroundColor: color.paperRaised,
     borderRadius: 8,
-    paddingVertical: 7,
+    justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
     borderColor: color.haze,
