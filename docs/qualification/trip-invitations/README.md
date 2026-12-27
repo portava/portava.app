@@ -16,7 +16,9 @@ on. PostgREST does not notice: a statement that has reached it goes on and is sa
 process is gone" therefore does not mean that nothing writes. Stop servers in this order:
 
 1. Stop new traffic to them.
-2. Wait until the query below returns no row. Now the running requests are finished.
+2. After the last request was let in, wait at least as long as the longest request may take. Then repeat the query below
+   until it returns no row several times in a row, some seconds apart. One empty answer proves nothing: a request makes
+   several database calls, and between two of them the query is empty.
 3. Stop the processes. Their background work ends with them.
 4. Repeat the query until it returns no row, twice, some seconds apart. Only then run a file.
 
