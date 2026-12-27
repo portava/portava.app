@@ -2736,7 +2736,7 @@ function FullScreenMapScreenInner() {
   const mapUnread = !choosing && (!!entitiesError || !!unreadLayers?.length || layoverPins.unread); const readMapAgain = () => { if (layoverPins.unread) void layoverPins.refresh(); if (entitiesError || unreadLayers?.length) refreshEntities(); };
   const bottom = mapBottomLayout({
     windowHeight, safeBottom: insets.bottom, controlsBottom: mapTopControlsBottom(insets.top), buttonsBottom: mapNoticeTop(insets.top),
-    noticesBottom: mapNoticeTop(insets.top) + noticeRung * (noticesAbove + Number(mapUnread) + Number(!!area.notFound)),
+    noticesBottom: mapNoticeTop(insets.top) + noticeRung * (noticesAbove + Number(mapUnread) + Number(!!area.notFound) + Number(!!staleness)),
     bar: isFlagEnabled('map_search_enabled') ? barHeight : 0, detent: previewDetent, shelfHeight,
   });
   const onShelf = shelfParts({
@@ -3108,9 +3108,9 @@ function FullScreenMapScreenInner() {
           "Clearly label stale cached intelligence with last-updated time."
           rehydrate() has already downgraded each object's freshness, so nothing
           on screen is claiming to be live — this says WHY it looks quiet. */}
-      {staleness ? (
-        <View style={[s2.cacheBanner, { top: insets.top + 116 }]} pointerEvents="none">
-          <Text style={s2.cacheBannerText}>{staleness.label} · showing saved data</Text>
+      {staleness && !choosing && previewDetent !== 'full' ? ( // the last line of the notices: at insets.top + 116 it lay behind the controls' card, and nobody could read it
+        <View style={[s.cityBanner, { top: mapNoticeTop(insets.top) + noticeRung * (noticesAbove + Number(mapUnread) + Number(!!area.notFound)) }]} pointerEvents="none" testID="map-saved-data">
+          <Text style={s.cityBannerText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale.control}>{staleness.label} · showing saved data</Text>
         </View>
       ) : null}{atTemporalOffset || choosing || previewDetent === 'full' /* the open card lies there */ ? null : <MapUnreadNotice failed={!!entitiesError} layers={unreadLayers} layovers={layoverPins.unread} onRetry={readMapAgain} top={mapNoticeTop(insets.top) + noticeRung * noticesAbove} />}
 
@@ -3569,14 +3569,6 @@ const s2 = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
-  cacheBanner: {
-    position: 'absolute',
-    alignSelf: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: 'rgba(14,18,22,0.88)',
-  },
   optimizeChip: {
     paddingHorizontal: 14,
     paddingVertical: 9,
@@ -3633,11 +3625,6 @@ const s2 = StyleSheet.create({
   },
   ttlStart: {
     marginTop: 2,
-  },
-  cacheBannerText: {
-    color: 'rgba(250,249,246,0.72)',
-    fontSize: 11,
-    fontWeight: '600',
   },
 });
 

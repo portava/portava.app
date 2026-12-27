@@ -26,6 +26,7 @@ const mockRefreshLocation = jest.fn(async () => {});
 let mockFix: { lat: number; lng: number } | null = null;
 let mockSource = 'home';
 let mockPermission = 'denied';
+const mockSaved: { error: string | null; staleness: { label: string } | null } = { error: null, staleness: null };
 const mockMapRead = jest.fn();
 const mockMapRender = jest.fn();
 
@@ -77,8 +78,8 @@ jest.mock('../../../src/context/LocationContext', () => ({
 // NOTE: intentionally exhaustive — the legacy source, settled: the legacy places fetch runs.
 jest.mock('../../../src/hooks/useMapEntities', () => ({
   useMapEntities: (params: unknown) => (mockMapRead(params), {
-    entities: [], objects: [], liveEnrichment: null, loading: false, error: null, refresh: () => {},
-    source: 'legacy', stage: 'canonical', staleness: null, unreadLayers: [],
+    entities: [], objects: [], liveEnrichment: null, loading: false, error: mockSaved.error, refresh: () => {},
+    source: 'legacy', stage: 'canonical', staleness: mockSaved.staleness, unreadLayers: [],
   }),
 }));
 
@@ -171,6 +172,18 @@ it.each([[1, 26], [2, 58], [3.1, 58]])('at text size %s city banner, partial not
   // What stands on a rung is no higher than the rung.
   const { style, numberOfLines, maxFontSizeMultiplier } = screen.getByText('Using city location — enable location for better results').props;
   if (size > 1) expect(12 + numberOfLines * 1.25 * StyleSheet.flatten(style).fontSize * maxFontSizeMultiplier).toBeLessThanOrEqual(rung);
+});
+
+// Without a connection the map shows what it kept, and says how old that is: the line lay behind the controls' card.
+it.each([[null, 3], ['offline', 4]])('what is shown from the phone says so on the last rung of the ladder (map read: %s)', async (error, rungs) => {
+  textSize(1);
+  Object.assign(mockSaved, { error, staleness: { label: 'Last updated 10m ago' } });
+  try {
+    await render(<FullScreenMapScreen />);
+    expect(await screen.findByTestId('map-places-partial', {}, { timeout: 5000 })).toBeTruthy();
+    const city = topOf(noticeHolding('Using city location — enable location for better results'));
+    expect(topOf(noticeHolding('Last updated 10m ago · showing saved data'))).toBe(city + rungs * 26);
+  } finally { Object.assign(mockSaved, { error: null, staleness: null }); }
 });
 
 describe('return from location settings', () => {
