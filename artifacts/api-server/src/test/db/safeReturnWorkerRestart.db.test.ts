@@ -3,15 +3,17 @@
  * them ended with SIGKILL, then started again.
  *
  *   a start          the timer starts once, with one receipt, one event and its original end
- *   a missed check-in  each person is told once: one notice and one push, none lost, none twice
+ *   a missed check-in  each person is told once: one notice and one push, none lost, none twice,
+ *                      when the process dies before the provider is asked or after the push is recorded
  *
  * The processes (safeReturnWorkerProcess.ts) run the production routes and jobs through supabase-js
  * and a local PostgREST, on a copy of the test database that is dropped afterwards. Synthetic are
  * the people, their sign-in, and the server that stands for the push provider. Time passes by
  * moving a row's own time, or by the clock given to the push queue. No phone takes part.
  *
- * What happens when a process dies while the provider is being asked is not repeated here:
- * notificationCutover.db.test.ts has those cases.
+ * One moment is left out here. A process that dies after the provider took a safety push and before
+ * the result is stored leaves the outcome open, and the push is sent again: the person can get two
+ * (owner decision G, RESEND_WHEN_ACCEPTANCE_UNKNOWN). Case K1 of notificationCutover.db.test.ts has it.
  */
 import assert from "node:assert/strict";
 import { fork, type ChildProcess } from "node:child_process";
@@ -39,6 +41,7 @@ async function until(what: string, check: () => boolean): Promise<void> {
 
 describe("Safe Return across a killed API process", { skip: HAVE_DB ? false : "LOCAL_DB_URL is not set", timeout: 600_000 }, () => {
   let gateway: Gateway | undefined, sink: Server | undefined, sinkUrl = "";
+  let providerTakes = 0; // milliseconds until a push arrives at the provider, and again until its answer leaves
   const pushes: Array<{ to: string; notice: string }> = [];
   const children: ChildProcess[] = [];
   const admin = (sql: string) => { useDatabase(urlFor("postgres")); try { exec(sql); } finally { useDatabase(urlFor(copy)); } };
@@ -88,14 +91,21 @@ describe("Safe Return across a killed API process", { skip: HAVE_DB ? false : "L
   }
   type Worker = Awaited<ReturnType<typeof startWorker>>;
   let A: Worker, B: Worker;
-  /** A reaches the point, dies there, and another process takes its place. */
-  async function dies(point: Point, when: "before" | "after", work: () => unknown) {
+  /** What the push queue still holds, and whether a push to that person is already recorded as sent. */
+  const openPushes = () => rows<{ id: string; recorded: boolean }>(`SELECT q.id, EXISTS (SELECT FROM public.notification_delivery_attempts a
+    WHERE a.user_id=q.user_id AND a.channel='push' AND a.status='sent') AS recorded FROM public.push_retry_queue q WHERE q.status IN ('queued','processing')`);
+  let leftByTheDead: string[] = [];
+  /** A reaches the point, dies there once `first` is done, and another process takes its place. A request it was working on gets no answer. */
+  async function dies(point: Point, when: "before" | "after", work: () => void | Promise<unknown>, first?: () => Promise<void>) {
     const { pid } = A;
     A.stopAt(point, when);
-    const lost = Promise.resolve(work()).catch(() => "no answer");
+    const request = work();
+    const unanswered = request && assert.rejects(request, { name: "TypeError", message: "fetch failed" });
     await A.reached(point);
+    await first?.();
     await A.kill();
-    await lost;
+    await unanswered;
+    leftByTheDead = openPushes().map((p) => p.id);
     A = await startWorker();
     assert.notEqual(A.pid, pid);
   }
@@ -112,9 +122,11 @@ describe("Safe Return across a killed API process", { skip: HAVE_DB ? false : "L
     sink = createServer((req, res) => {
       let body = "";
       req.on("data", (chunk) => { body += chunk; });
-      req.on("end", () => {
+      req.on("end", async () => {
+        await sleep(providerTakes);
         const messages = JSON.parse(body) as Array<{ to: string; data?: { notificationId?: string } }>;
         for (const m of messages) pushes.push({ to: m.to, notice: m.data?.notificationId ?? "" });
+        await sleep(providerTakes);
         res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: messages.map(() => ({ status: "ok", id: randomUUID() })) }));
       });
     }).listen(0, "127.0.0.1");
@@ -202,12 +214,12 @@ describe("Safe Return across a killed API process", { skip: HAVE_DB ? false : "L
       await Promise.all([A.run("sweep"), B.run("sweep")]);
       assert.deepEqual(pending(id), []);
       const people = [owner.id, friend.id].map((p) => `'${p}'`).join(",");
-      // A living process has recorded its push. What is left in the queue then belongs to a dead one.
-      await sleep(500);
+      // A living process claims its push before it stores the notice, and records it. Without a record, only a dead one's claim may be left.
+      await until("the living processes to record their pushes", () => openPushes().every((p) => p.recorded || leftByTheDead.includes(p.id)));
       const later = new Date(Date.now() + 3 * 60_000).toISOString();
       await Promise.all([A.run("push", later), B.run("push", later)]);
       await until("both pushes", () => pushed(owner) > 0 && pushed(friend) > 0);
-      assert.equal(scalar(`SELECT count(*) FROM public.push_retry_queue WHERE user_id IN (${people}) AND status IN ('pending','processing')`), "0");
+      assert.equal(scalar(`SELECT count(*) FROM public.push_retry_queue WHERE user_id IN (${people}) AND status IN ('queued','processing')`), "0");
       assert.deepEqual([told(owner), told(friend)], [1, 1], "one notice each");
       assert.deepEqual([pushed(owner), pushed(friend)], [1, 1], "one push each");
     }
@@ -246,16 +258,21 @@ describe("Safe Return across a killed API process", { skip: HAVE_DB ? false : "L
     });
   }
 
-  it("killed after the send, before the alert is taken off the list: it is not sent again", async () => {
-    const t = await overdue();
-    await dies("acknowledge", "before", async () => {
-      A.begin("sweep");
-      await until("the first push", () => t.pushed(t.owner) === 1);
-      await sleep(500); // the living process records it
+  for (const ms of [0, 60, 700]) {
+    it(`killed after the push is sent and recorded, before the alert is taken off the list: it is not sent again (provider delay ${ms} ms)`, async () => {
+      const t = await overdue();
+      providerTakes = ms;
+      try {
+        await dies("acknowledge", "before", () => A.begin("sweep"), async () => {
+          await until("the first push to be recorded", () => openPushes().length === 0 &&
+            scalar(`SELECT count(*) FROM public.notification_delivery_attempts WHERE user_id='${t.owner.id}' AND channel='push' AND status='sent'`) === "1");
+          assert.deepEqual([t.pushed(t.owner), t.pushed(t.friend)], [1, 0], "one push has been sent when the process dies");
+        });
+        assert.ok(pending(t.id).includes("traveller"));
+        await toldOnce(t);
+      } finally { providerTakes = 0; }
     });
-    assert.ok(pending(t.id).includes("traveller"));
-    await toldOnce(t);
-  });
+  }
 
   it("a process that was only slow, and sends after the other one did, tells nobody twice", async () => {
     const t = await overdue();
