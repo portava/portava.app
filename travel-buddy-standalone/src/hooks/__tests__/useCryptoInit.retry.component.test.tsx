@@ -77,6 +77,27 @@ it('registers once more at most when only its answers get lost, and again after 
   expect(register).toHaveBeenCalledTimes(3);
 });
 
+it('does not queue one more registration when the read of an ended wait is answered after the return to the app', async () => {
+  await renderHook(() => useCryptoInit());
+  const held: Record<string, Array<(answer: ReturnType<typeof reply> | Error) => void>> = { GET: [], POST: [] };
+  request.mockImplementation((_path, options) => new Promise((resolve, reject) => {
+    held[options!.method!].push(answer => (answer instanceof Error ? reject(answer) : resolve(answer as never)));
+  }));
+  await wait(2_000);
+  expect(held.GET).toHaveLength(1); // the wait for the server asks, and its answer is on its way
+  await to('active');
+  expect(register).toHaveBeenCalledTimes(2);
+  await act(async () => { held.GET[0](reply(200)); });
+  await wait(100);
+  await act(async () => { held.POST[0](new Error('Request timed out. Try again.')); });
+  await wait(100);
+  expect(register).toHaveBeenCalledTimes(2); // this answer was lost too, so the server is read first again
+  expect(held.GET).toHaveLength(2);
+  await act(async () => { held.GET[1](reply(200)); });
+  await wait(100);
+  expect(register).toHaveBeenCalledTimes(3);
+});
+
 it('does not repeat a refusal, or keys that are damaged', async () => {
   request.mockResolvedValue(reply(403));
   await renderHook(() => useCryptoInit());

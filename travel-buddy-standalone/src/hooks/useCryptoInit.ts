@@ -48,16 +48,16 @@ export function useCryptoInit(): void {
         apiPost: (path, body) => ask('POST', path, body),
         apiPut: (path, body) => ask('PUT', path, body),
       }).then(() => { if (owner.isCurrent() && generation === refillGeneration) completedSession = owner.sessionId; })
-        .catch(() => { if (active && unreached && !waited) { waited = true; stopWaiting = askUntilRead(serverIsBack); } })
+        .catch(() => { if (active && unreached && !waited) { waited = true; waitForServer(); } })
         .finally(() => { running = null; if (rerun && active) { rerun = false; clearTimeout(timer); timer = setTimeout(start, 0); } });
     };
     // The server can have registered this phone although its answer was lost, and another request would register it
     // twice. So a read waits for the server, and then it is tried once more; after that, at the next return to the app.
-    const serverIsBack = async () => {
-      const owner = captureMessagingOwnerRequest();
-      if (!owner || owner.ownerId !== userId || (await apiRequest(owner, 'GET', '/me/crypto-devices')).unreached) return false;
-      clearTimeout(timer); timer = setTimeout(start, 0);
-      return true;
+    const waitForServer = () => { let over = false; // each wait has its own: a read answered after its wait has ended starts nothing
+      const stop = askUntilRead(async () => { const owner = captureMessagingOwnerRequest();
+        if (!owner || owner.ownerId !== userId || (await apiRequest(owner, 'GET', '/me/crypto-devices')).unreached || over) return over;
+        over = true; clearTimeout(timer); timer = setTimeout(start, 0); return true; });
+      stopWaiting = () => { over = true; stop(); };
     };
     const refill = onKeyPackageConsumed(() => { refillGeneration += 1; completedSession = null; clearTimeout(timer); timer = setTimeout(start, 0); });
     start();
