@@ -8116,7 +8116,7 @@ export async function openEventsTogether<T extends { id: string }>(sc: NonNullab
 }
 
 /** What the event page asks before it opens, for what hangs on the event: its posts, photos and comments. */
-async function opensForReader(sc: any, ev: any, userId: string): Promise<boolean> {
+export async function opensForReader(sc: any, ev: any, userId: string): Promise<boolean> {
   return !await isBlocked(sc, userId, ev.host_id) && await viewableOrThrow(sc, ev, userId);
 }
 

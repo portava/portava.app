@@ -29,7 +29,7 @@
  * and this route obeys it.
  */
 import { Router } from "express";
-import type { SupabaseClient } from "@supabase/supabase-js"; import { planTimesById } from "../server/trips/planItemTimes.js"; import { nextShown, storedMs, type ItemTime } from "../domain/trips/services/PlanItemTime.js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { threadBelongsTo } from "../services/telegraph/threadBelongsTo.js"; import { planTimesById } from "../server/trips/planItemTimes.js"; import { nextShown, storedMs, type ItemTime } from "../domain/trips/services/PlanItemTime.js";
 import { isAcceptedTripMember, isLiveTripMember, requireUser, sendError } from "../lib/http.js"; import { confirmedOnTripNow } from "../services/telegraph/onTripNow.js";
 import { asyncHandler } from "../lib/asyncHandler.js"; import { availabilityWithheldOwners } from "../services/telegraph/availabilityInvisibility.js"; // §4.3: invisible mode withholds the header's availability
 import { logger as rootLogger } from "../lib/logger.js"; import { isExcluded, readBlockExclusions } from "../lib/exclusionSet.js"; import { seatErrorCode, withoutBlockedSeats } from "../lib/circleSeat.js";
@@ -58,7 +58,7 @@ interface ThreadContext {
   threadId: string;
   threadType: string;
   tripId: string | null;
-  circleOwnerId: string | null;
+  circleOwnerId: string | null; title: string | null;
   /** Every currently-active member, viewer included. */
   participantIds: string[];
 }
@@ -103,7 +103,7 @@ async function loadThreadContext(
 
   const { data: thread, error: tErr } = await client
     .from("message_threads")
-    .select("id, thread_type, trip_id, circle_owner_id")
+    .select("id, thread_type, trip_id, circle_owner_id, title")
     .eq("id", threadId)
     .maybeSingle();
   if (tErr)
@@ -143,7 +143,7 @@ async function loadThreadContext(
       threadId,
       threadType: (thread as any).thread_type ?? "direct",
       tripId: (thread as any).trip_id ?? null,
-      circleOwnerId: (thread as any).circle_owner_id ?? null,
+      circleOwnerId: (thread as any).circle_owner_id ?? null, title: (thread as any).title ?? null,
       participantIds,
     },
   };
@@ -404,7 +404,7 @@ router.get(
       threadId,
       threadType: ctx.threadType,
       participants,
-      availabilityEnabled: windowsEnabled,
+      availabilityEnabled: windowsEnabled, ...await threadBelongsTo(client, ctx, user.id), // its name, and the trip, circle or event it belongs to
     });
   }),
 );
