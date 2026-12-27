@@ -793,7 +793,7 @@ function PlacesErrorCard({ onRetry, what = 'places' }: { onRetry?: () => void; /
       </View>
       <Text style={cs.emptyTitle}>Couldn't load {what}</Text>
       <Text style={cs.emptyBody}>
-        There was a problem fetching {what === 'places' ? 'nearby places' : 'what is nearby'}. Check your connection and try again.
+        Check your connection and try again. {/* longer than this, the card cuts off its own button */}
       </Text>
       {onRetry && (
         <Pressable
