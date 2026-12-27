@@ -66,7 +66,7 @@ function ShowcaseCard({ item, onPress, anim }: {
         style={styles.card}
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={label}
+        accessibilityLabel={label} accessibilityValue={{ text: `${rarity} rarity` }}
       >
         <View style={[styles.artFrame, showGlow && { borderWidth: 1.5, borderColor: rarityColor }]}>
           <UniversalStampArtwork
@@ -101,7 +101,7 @@ export function StampShowcaseEmptyCard({ onEdit }: EmptyCardProps) {
         style={styles.emptyCard}
         onPress={onEdit}
         accessibilityRole="button"
-        accessibilityLabel="Feature your favorite stamps"
+        accessibilityLabel="Feature your favorite stamps" accessibilityHint="Choose up to 8 stamps to showcase"
       >
         <Text style={styles.emptyIcon}>✦</Text>
         <Text style={styles.emptyText}>Feature your favorite stamps</Text>

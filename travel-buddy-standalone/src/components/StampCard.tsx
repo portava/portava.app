@@ -69,7 +69,7 @@ export function StampCard({ stamp, size = 88, rotate = 0, onPress }: StampCardPr
         { width: size, height: size, transform: [{ rotate: `${rotate}deg` }] },
       ]}
       accessible
-      accessibilityLabel={art.accessibilityLabel}
+      accessibilityLabel={art.accessibilityLabel} accessibilityValue={{ text: [art.locked && stamp.label, art.captionText].filter(Boolean).join(', ') || undefined }}
       accessibilityRole="image"
     >
       {/* SVG frame (background + border) */}

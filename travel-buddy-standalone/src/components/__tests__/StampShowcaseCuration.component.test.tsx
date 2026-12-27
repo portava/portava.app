@@ -141,7 +141,7 @@ describe('StampShowcaseCurationSheet — save / select / revert (one render)', (
 
     // Initial state: Alpha selected, Beta and Gamma unselected.
     expect(view.getByRole('checkbox', { name: /remove Alpha from showcase/i })).toBeTruthy();
-    expect(view.getByRole('checkbox', { name: /add Beta to showcase/i })).toBeTruthy();
+    expect(view.getByRole('checkbox', { name: /add Beta to showcase/i, value: { text: 'Lisbon, Portugal, Common' } })).toBeTruthy(); // two stamps may have one name
 
     // ── Press #1: Add Beta (act-wrapped — commits visual update) ─────────────
     await act(async () => {

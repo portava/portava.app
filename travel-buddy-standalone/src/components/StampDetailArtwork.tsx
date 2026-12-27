@@ -74,7 +74,7 @@ export function StampDetailArtwork({ stamp, size = 148 }: StampDetailArtworkProp
   }, [art.hasGlow, glowAnim, reduceMotion]);
 
   return (
-    <View style={styles.container} accessible accessibilityLabel={art.accessibilityLabel} accessibilityRole="image">
+    <View style={styles.container} accessible accessibilityLabel={art.accessibilityLabel} accessibilityValue={{ text: [art.locked && stamp.label, art.captionText, art.locked && stamp.sublabel, rarityLabel, art.locked && 'Keep traveling to unlock'].filter(Boolean).join(', ') }} accessibilityRole="image">
       {/* Outer glow ring for legendary */}
       {art.hasGlow && (
         <Animated.View

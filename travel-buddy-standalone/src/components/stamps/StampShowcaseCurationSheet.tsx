@@ -17,7 +17,7 @@ import { toLegacyStamp } from '../../services/passportStampMappers.ts';
 import { UniversalStampArtwork } from './UniversalStampArtwork.tsx';
 import { color, space, radius, type as t, dot, icon } from '../../theme/tokens.ts';
 
-import { RARITY_COLORS, normalizeRarity } from '../../lib/stampRarity.ts';
+import { RARITY_COLORS, RARITY_LABEL, normalizeRarity } from '../../lib/stampRarity.ts';
 
 const ROW_HEIGHT = 60;
 
@@ -274,7 +274,7 @@ export function StampShowcaseCurationSheet({
                     onPress={() => toggleStamp(stamp.id)}
                     disabled={atCap}
                     accessibilityRole="checkbox"
-                    accessibilityLabel={`Add ${name} to showcase`}
+                    accessibilityLabel={`Add ${name} to showcase`} accessibilityValue={{ text: [stamp.city, stamp.country, RARITY_LABEL[normalizeRarity(rarity)]].filter(Boolean).join(', ') }}
                     accessibilityState={{ checked: false }}
                   >
                     <View style={cs.artFrame}>

@@ -60,7 +60,7 @@ function ShowcaseCard({ item, onPress }: { item: ShowcaseStamp; onPress: () => v
       style={styles.card}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={label} accessibilityValue={{ text: `${rarity} rarity` }}
     >
       <View style={[styles.artFrame, showGlow && { borderWidth: 1.5, borderColor: rarityColor }]}>
         <UniversalStampArtwork
