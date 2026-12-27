@@ -21,8 +21,8 @@ if (startupSentryDsn) Sentry.init({
   dsn: sentryDsnFor(process.env.EXPO_PUBLIC_DEPLOYMENT_ENV, process.env.EXPO_PUBLIC_SENTRY_DSN), // a beta build: only an allowlisted beta DSN (deploymentConsistency.ts)
   // Disable Sentry in dev mode to keep the local console clean.
   enabled: !__DEV__,
-  // Performance tracing — 10 % sample rate; adjust once baseline is known.
-  tracesSampleRate: 0.1,
+  // Crash reports only (owner, 27 December 2026): no performance samples, and so no
+  // tracing headers on requests. Leave tracesSampleRate and tracesSampler out.
   sendDefaultPii: false,
   attachScreenshot: false,
   attachViewHierarchy: false,

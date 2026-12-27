@@ -22,7 +22,7 @@ const native = {
   addBreadcrumb: jest.fn(), setUser: jest.fn(), setContext: jest.fn(), setExtra: jest.fn(), setTag: jest.fn(),
   fetchNativeRelease: jest.fn(async () => ({id:'com.example.app', version:'1.2.3', build:'45'})),
   fetchNativeDeviceContexts: jest.fn(async () => ({})), fetchModules: jest.fn(async () => '{}'),
-  closeNativeSdk: jest.fn(async () => {}),
+  closeNativeSdk: jest.fn(async () => {}), disableNativeFramesTracking: jest.fn(),
 };
 const settle = () => new Promise(resolve => setTimeout(resolve, 50));
 
@@ -104,6 +104,34 @@ it('a report is still sent when the installed version cannot be read', async () 
   const event = {type:undefined, exception:{values:[{type:'Error'}]}};
   await expect(jsOnlySentry.integrations[0]!.processEvent(event)).resolves.toBe(event);
   expect(event).not.toHaveProperty('release');
+});
+
+// The plugin could start the native side before any of our code runs.
+it('the build does not start Sentry natively', () => {
+  const { expo } = JSON.parse(readFileSync(join(__dirname, '../../../app.json'), 'utf8'));
+  const names = (expo.plugins as (string | [string, object?])[]).filter(p => JSON.stringify(p).includes('sentry'));
+  expect(names).toEqual(['@sentry/react-native']); // no options, so useNativeInit keeps its default, false
+});
+
+// The owner approved crash reports only: no performance samples, and no
+// tracing headers (sentry-trace, baggage) on the app's own requests.
+it('the app sends crash reports only, no performance samples', () => {
+  const options = layoutOptions();
+  expect(options.tracesSampleRate).toBeUndefined();
+  expect(options.tracesSampler).toBeUndefined();
+});
+
+it('the installed SDK sets up no tracing for the options of the app', () => {
+  const { getDefaultIntegrations } = require('@sentry/react-native/dist/js/integrations/default');
+  // init() adds these defaults before it asks for the integrations (dist/js/sdk.js).
+  const names = (options: Record<string, unknown>): string[] => getDefaultIntegrations({
+    enableAutoPerformanceTracing: true, enableAppStartTracking: true,
+    enableNativeFramesTracking: true, enableStallTracking: true, ...options,
+  }).map((integration: { name: string }) => integration.name);
+  const tracing = ['ReactNativeTracing', 'AppRegistry', 'StallTracking', 'TimeToDisplay', 'ExpoRouter'];
+  // These are the names in the installed SDK: with samples on, all are there.
+  expect(names({ ...layoutOptions(), tracesSampleRate: 0.1 })).toEqual(expect.arrayContaining(tracing));
+  expect(names(layoutOptions()).filter(name => tracing.includes(name))).toEqual([]);
 });
 
 it('an upload to Sentry is not recorded as app activity, and other requests are redacted', () => {

@@ -323,3 +323,23 @@ the quarantine plan.
 | code | `services/telegraph/voiceUploadNotes.ts`, once an hour through `lib/voiceUploadSweep.ts`, at most 100 files or five minutes at a time |
 | the census above | counts a noted recording as referenced, because the note names it. So the quarantine plan never lists one |
 | not covered | photos and videos in chats. `docs/BUILD-BACKLOG.md` says what is missing for them |
+
+---
+
+## Crash reports of the app (Sentry)
+
+**Approved by the owner on 2026-12-27: 30 days, app code only. Not yet confirmed
+in the Sentry account.**
+
+The 30 days are a setting of the Sentry account. No code in this repository sets,
+reads or checks them. Until the owner has looked at the account, treat the period
+as unknown.
+
+| | |
+|---|---|
+| what is sent | crashes and errors of the app's JavaScript, in a release build that has an allowed Sentry address (`travel-buddy-standalone/app/_layout.tsx`). Two handled errors are sent too: a failed profile check at sign-in, and a gem page that did not load |
+| what is not | native crashes and native activity (`src/lib/jsOnlySentry.ts`), performance samples, tracing headers, screenshots, message texts, addresses, the account id (`src/lib/crashInputPrivacy.ts`). `nativeCrashPrivacy.component.test.ts` tests this against the installed SDK |
+| retention | **30 days**, to be set and checked in the Sentry account by the owner. The period can depend on the Sentry plan |
+| to check in the account | the event retention of the project; that IP addresses are not stored; that server-side data scrubbing is on; who has access |
+| checked on, by | not yet checked |
+| not covered | the API server writes a second copy of a crash to its own log, with the account id (`artifacts/api-server/src/routes/crashReport.ts`). The host of the server decides how long that log is kept. The API server also has its own Sentry set-up, with performance samples. This decision changes neither |
