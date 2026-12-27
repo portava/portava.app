@@ -223,6 +223,7 @@ describe("Safe Return across a killed API process", { skip: HAVE_DB ? false : "L
       assert.deepEqual([told(owner), told(friend)], [1, 1], "one notice each");
       assert.deepEqual([pushed(owner), pushed(friend)], [1, 1], "one push each");
     }
+    assert.equal(events(id, "check_in_missed").length, 1, "the miss is in the history once, also when the process that stored it died");
     assert.equal(rows<{ status: string }>(`SELECT status FROM public.safe_return_sessions WHERE id='${id}'`)[0]!.status, "missed");
   }
 

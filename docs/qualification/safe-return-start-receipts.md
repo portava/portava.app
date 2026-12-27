@@ -19,7 +19,7 @@ The two-worker exercise in the table below ran on the code of December 17. It is
 
 Between those two moments a safety push can be sent twice. If the process dies after the provider took the push and before the result is stored, nobody can tell whether it arrived. The push queue then sends it again, by owner decision G, which accepts a duplicate for safety alerts only. Case K1 of [the notification suite](../../artifacts/api-server/src/test/db/notificationCutover.db.test.ts) shows it with a contact's alert. The notice itself is still stored once.
 
-The restart suite does not check how a miss enters the history. A process can also die between storing a miss and writing its `check_in_missed` event. The retry of the traveler's alert then writes that event, once for each miss. [The recovery tests](../../artifacts/api-server/src/test/safeReturnExpirySweepVisibility.test.ts) cover this.
+A process can also die between storing a miss and writing its `check_in_missed` event. The retry of the traveler's alert then writes that event, once for each miss: the restart suite and [the recovery tests](../../artifacts/api-server/src/test/safeReturnExpirySweepVisibility.test.ts) check it. Somebody who confirms or extends before that retry takes the alert back, so their own request writes the event; [the database suite](../../artifacts/api-server/src/test/db/safeReturnTimerRecovery.db.test.ts) checks both.
 
 ## Evidence for the change
 
