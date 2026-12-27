@@ -396,8 +396,7 @@ export async function updateMyMessageSettings(
 // ── Language settings ─────────────────────────────────────────────────────────
 
 // One request after the other per account, each with its limit: one without an answer must not hold up those behind it.
-type LanguageAnswer = MsgResult<LanguageSettings>;
-const OTHER_LOGIN: LanguageAnswer = { ok: false, data: null, errorKind: 'unauthenticated' }; const languageQueues = new Map<string, Promise<void>>();
+type LanguageAnswer = MsgResult<LanguageSettings>; const OTHER_LOGIN: LanguageAnswer = { ok: false, data: null, errorKind: 'unauthenticated' }; const languageQueues = new Map<string, Promise<void>>();
 /** The one read per account that waits for its turn. Whoever asks again joins it and moves it behind the changes made before. */
 const waitingLanguageReads = new Map<string, { askers: LanguageSettingsScope[]; answer: Promise<LanguageAnswer>; settle: (answer: Promise<LanguageAnswer>) => void }>();
 function queueLanguageRequest(scope: LanguageSettingsScope, ask: () => Promise<LanguageAnswer> | null, settle: (answer: Promise<LanguageAnswer>) => void): void {

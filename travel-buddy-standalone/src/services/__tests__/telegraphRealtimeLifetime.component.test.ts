@@ -64,14 +64,6 @@ function subscribe(listener = jest.fn()) {
 function frame(type: string, marker = '') {
   return `data: ${JSON.stringify({ type, threadId: 'thread-one', payload: { marker }, ts: '2026-10-16T00:00:00Z' })}\n\n`;
 }
-/** No reconnect is planned: the one timer is the time limit of the living connection, and nothing opens a stream where a retry would. */
-async function expectNoReconnect() {
-  expect(jest.getTimerCount()).toBe(1);
-  const count = instances.length;
-  await jest.advanceTimersByTimeAsync(5_000);
-  expect(instances).toHaveLength(count);
-  expect(instances[count - 1].aborts).toBe(0);
-}
 async function replacedConnection() {
   const previous = subscribe();
   await flush();
@@ -586,3 +578,12 @@ describe('Telegraph account ownership', () => {
     realtime.setViewer(null);
   });
 });
+
+/** No reconnect is planned: the one timer is the time limit of the living connection, and nothing opens a stream where a retry would. */
+async function expectNoReconnect() {
+  expect(jest.getTimerCount()).toBe(1);
+  const count = instances.length;
+  await jest.advanceTimersByTimeAsync(5_000);
+  expect(instances).toHaveLength(count);
+  expect(instances[count - 1].aborts).toBe(0);
+}
