@@ -6,7 +6,7 @@ import { useFeatureFlags } from '../../../src/context/FeatureFlagsContext.tsx';
 import { createSharedMoment, listSharedMoments, type SharedMoment } from '../../../src/services/sharedMoments.ts';
 import { color, radius, space, type as t, typography } from '../../../src/theme/tokens.ts';
 
-export default function PlaceMomentsScreen() { return <ViewerMoments key={usePrivateSurfaceKey()} />; } function ViewerMoments() { // one person's Moments: another account starts the screen again
+export default function PlaceMomentsScreen() { return <ViewerMoments key={useAccountKey()} />; } function ViewerMoments() { // one person's Moments: only another account or signing out starts the screen again, never a token or a block, which would take a typed title
   const { id, placeDayId } = useLocalSearchParams<{ id: string; placeDayId?: string }>();
   const placeId = Array.isArray(id) ? id[0] : id;
   const dayId = Array.isArray(placeDayId) ? placeDayId[0] : placeDayId;
@@ -60,4 +60,4 @@ const styles = StyleSheet.create({
 });
 
 // Testing mode WP-07 (HM-F17, HM-F18). Imported at the TAIL; ESM hoists it.
-import { MomentInvitesAndSuggestions } from '../../../src/features/sharedMoments/MomentInvitesAndSuggestions.tsx'; import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey.ts';
+import { MomentInvitesAndSuggestions } from '../../../src/features/sharedMoments/MomentInvitesAndSuggestions.tsx'; import { useAccountKey } from '../../../src/hooks/useAccountKey.ts';

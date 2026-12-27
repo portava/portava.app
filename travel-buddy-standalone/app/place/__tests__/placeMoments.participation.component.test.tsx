@@ -44,9 +44,11 @@ jest.mock('../../../src/services/sharedMoments.ts', () => ({
   listSharedMomentSuggestions: (...a: unknown[]) => mockSuggestions(...a),
   dismissSharedMomentSuggestion: (...a: unknown[]) => mockDismiss(...a),
 }));
+jest.mock('../../../src/lib/supabase.ts', () => require('../../../src/services/__tests__/observedAuthStub.ts'));
 
 import PlaceMomentsScreen from '../[id]/moments.tsx';
-import { setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { invalidateDiscoveryCaches, openDiscoveryLease, setDiscoveryViewerFromSession } from '../../../src/services/discoveryViewerScope.ts';
+import { disposeObservedOwnerSession, emitObservedAuthEvent, observedOwnerSession, seedObservedOwnerSession } from '../../../src/services/__tests__/observedOwnerSessionFixture.ts';
 
 const LABEL = 'Suggestion — no one is joined or added automatically.';
 const pm = (id: string, placeId: string, title: string) => ({ id, title, description: null, placeId, placeDayId: null, tripId: null, joinPolicy: 'invite_only', status: 'active' });
@@ -113,4 +115,36 @@ it('an unreadable suggestion list says so instead of showing nothing', async () 
   mockSuggestions.mockResolvedValue({ ok: false, code: 'server', message: 'Something went wrong. Please try again.' });
   await render(<PlaceMomentsScreen />);
   expect(await screen.findByTestId('moment-suggestions-error')).toBeTruthy();
+});
+
+describe('a title that is typed and not sent yet', () => {
+  const typed = async () => {
+    setDiscoveryViewerFromSession('owner-a');
+    seedObservedOwnerSession('owner-a', 's-a');
+    await render(<PlaceMomentsScreen />);
+    await fireEvent.changeText(await screen.findByPlaceholderText('Name this Moment'), 'Sunset walk');
+  };
+  afterEach(async () => { await act(async () => { disposeObservedOwnerSession(); setDiscoveryViewerFromSession(null); }); });
+
+  it.each<[string, () => void, () => void]>([
+    ['a block or a mute', () => { invalidateDiscoveryCaches(); }, () => {}],
+    ['a token that cannot be renewed, and later can', () => { openDiscoveryLease(null); }, () => { emitObservedAuthEvent('TOKEN_REFRESHED', observedOwnerSession('owner-a', 's-a')); setDiscoveryViewerFromSession('owner-a'); }],
+  ])('stays after %s, and the list is not read again', async (_what, lose, regain) => {
+    await typed();
+    await act(async () => { lose(); });
+    expect(screen.queryByDisplayValue('Sunset walk')).toBeTruthy();
+    await act(async () => { regain(); });
+    expect(screen.queryByDisplayValue('Sunset walk')).toBeTruthy();
+    expect(mockList).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, string | null]>([['signing out', null], ['another account signs in', 'owner-b']])('control: goes when %s', async (_what, next) => {
+    await typed();
+    await act(async () => {
+      emitObservedAuthEvent(next ? 'SIGNED_IN' : 'SIGNED_OUT', next ? observedOwnerSession(next, `s-${next}`) : null);
+      setDiscoveryViewerFromSession(next);
+    });
+    expect(await screen.findByPlaceholderText('Name this Moment')).toBeTruthy();
+    expect(screen.queryByDisplayValue('Sunset walk')).toBeNull();
+  });
 });
