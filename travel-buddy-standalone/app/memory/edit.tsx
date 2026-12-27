@@ -38,7 +38,7 @@ const VISIBILITY_OPTIONS: {
   icon: React.ReactNode;
 }[] = [
   { value: 'public',       label: 'Public',    desc: 'Everyone',       icon: <Globe  size={15} color={color.success} /> },
-  { value: 'friends_only', label: 'Friends',   desc: 'Mutual follows', icon: <Users  size={15} color={color.signal} /> },
+  { value: 'friends_only', label: 'Friends',   desc: 'Mutual follows', icon: <Users  size={15} color={color.signal} /> }, { value: 'circle_only', label: 'Circle', desc: 'Your circle', icon: <Users  size={15} color={color.signal} /> },
   { value: 'trip_crew',    label: 'Trip crew', desc: 'Trip members',   icon: <Eye    size={15} color={color.deep} /> },
   { value: 'only_me',      label: 'Only me',   desc: 'Private draft',  icon: <Lock   size={15} color={color.mute} /> },
 ];

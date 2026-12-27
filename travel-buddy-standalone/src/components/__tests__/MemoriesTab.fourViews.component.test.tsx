@@ -288,7 +288,8 @@ it('the named close and edit controls work without writing a change',async()=>{
   await fireEvent.press(checkButton('Close memory editor'));
   await fireEvent.press(screen.getByText('Add'));
   await fireEvent.press(checkButton('Close new memory'));
-  expect(spy).not.toHaveBeenCalled();
+  // The new form reads the person's default visibility once. Nothing else is asked, and nothing is written.
+  expect(spy.mock.calls.map(([url,init])=>[init.method??'GET',new URL(url).pathname])).toEqual([['GET','/api/me/passport/visibility-preferences']]);
 });
 
 it.each([false,true])('the video action returns to the memory list (collapsed=%s)',async collapsed=>{

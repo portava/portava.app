@@ -448,7 +448,7 @@ export default function PrivacyVisibilityScreen() {
 
           <SettingsSection
             title="Default memory visibility"
-            subtitle="Memories you add manually default to this visibility."
+            subtitle="Memories you add manually start with this visibility. Where trip crew can't be chosen, they start private."
           >
             <View style={st.chipWrap}>
               <ChipGrid

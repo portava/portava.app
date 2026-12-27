@@ -21,7 +21,7 @@
  * Memory facts"); the person is told how many did not upload and still lands on
  * the Memory that was created.
  */
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef } from 'react'; import { useNewMemoryVisibility } from '../../src/hooks/useNewMemoryVisibility.ts';
 import {
   View, Text, Pressable, TextInput, Image,
   StyleSheet, ActivityIndicator, Alert,
@@ -48,9 +48,10 @@ const MAX_ITEMS = 10;
 /**
  * Trip crew is not offered here: this screen links no trip, and the server's
  * canPublishMemory refuses a crew audience with no trip. Offering it would be
- * offering a refusal. Only me is the default — the spec's Memories are
- * private-first, and publishing wider is the person's choice.
+ * offering a refusal. Only me is the default (the spec's Memories are private-first)
+ * unless the person chose a wider "Default memory visibility" on the privacy page.
  */
+const DEFAULT_OFFERED = { public: 'public', circle_only: 'circle_only', private: 'only_me' } as const;
 const VISIBILITY_OPTIONS: {
   value: MemoryVisibility;
   label: string;
@@ -59,6 +60,7 @@ const VISIBILITY_OPTIONS: {
 }[] = [
   { value: 'only_me',      label: 'Only me', desc: 'Private',        icon: <Lock  size={15} color={color.mute} /> },
   { value: 'friends_only', label: 'Friends', desc: 'Mutual follows', icon: <Users size={15} color={color.signal} /> },
+  { value: 'circle_only',  label: 'Circle',  desc: 'Your circle',    icon: <Users size={15} color={color.signal} /> },
   { value: 'public',       label: 'Public',  desc: 'Everyone',       icon: <Globe size={15} color={color.success} /> },
 ];
 
@@ -87,7 +89,7 @@ export default function NewMemoryScreen() {
 
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
-  const [visibility, setVisibility] = useState<MemoryVisibility>('only_me');
+  const { visibility, choose: setVisibility, keep: keepVisibility } = useNewMemoryVisibility<MemoryVisibility>(true, DEFAULT_OFFERED);
   const [place, setPlace] = useState<Place | null>(null);
   const [precision, setPrecision] = useState<MemoryLocationPrecision | null>(null);
   const [media, setMedia] = useState<PickedMedia[]>([]);
@@ -134,7 +136,7 @@ export default function NewMemoryScreen() {
       setError('Add a title or at least one photo.');
       return;
     }
-    createLock.current = true;
+    createLock.current = true; keepVisibility();
     setError('');
     setPhase({ kind: 'creating' });
 
@@ -179,7 +181,7 @@ export default function NewMemoryScreen() {
       setPhase({ kind: 'idle' });
       createLock.current = false;
     }
-  }, [title, caption, visibility, place, precision, media, memoryType]);
+  }, [title, caption, visibility, keepVisibility, place, precision, media, memoryType]);
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
@@ -483,7 +485,7 @@ const s = StyleSheet.create({
   visGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   visOption: {
     flex: 1,
-    minWidth: '30%',
+    minWidth: '45%',
     alignItems: 'center',
     gap: 4,
     padding: space.md,

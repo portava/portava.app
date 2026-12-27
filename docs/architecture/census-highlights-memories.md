@@ -6405,22 +6405,22 @@ dispatched at `artifacts/api-server/src/routes/memories.ts:524#commandType: "CRE
   trip/new + trip/edit pattern rather than a mode inside the editor. Fields:
   title, photos (up to 10, the detail screen's ceiling), caption, place, the
   §10 location precision (shown once a place is chosen), and visibility
-  (`travel-buddy-standalone/app/memory/new.tsx:54#const VISIBILITY_OPTIONS`,
-  `travel-buddy-standalone/app/memory/new.tsx:66#const PRECISION_OPTIONS`).
+  (`travel-buddy-standalone/app/memory/new.tsx:55#const VISIBILITY_OPTIONS`,
+  `travel-buddy-standalone/app/memory/new.tsx:68#const PRECISION_OPTIONS`).
 - **Create goes through the command, never a table.** One `createMemory` call
-  (`travel-buddy-standalone/app/memory/new.tsx:142#const result = await createMemory`),
+  (`travel-buddy-standalone/app/memory/new.tsx:144#const result = await createMemory`),
   which sends the §19 Idempotency-Key the service derives from the payload, so
   Try again after a failure is the same operation. Photos are then uploaded and
   attached to the NEW id in order through ADD_MEDIA
-  (`travel-buddy-standalone/app/memory/new.tsx:167#const item = await addMemoryItem`),
+  (`travel-buddy-standalone/app/memory/new.tsx:169#const item = await addMemoryItem`),
   and the screen is replaced by the Memory
-  (`travel-buddy-standalone/app/memory/new.tsx:177#router.replace`).
+  (`travel-buddy-standalone/app/memory/new.tsx:179#router.replace`).
 - **True states.** Creating and "Adding photos n of m" are shown on the button;
   a refused or unreachable create is an error with **Try again**
-  (`travel-buddy-standalone/app/memory/new.tsx:189#: failedOnce ? 'Try again'`)
+  (`travel-buddy-standalone/app/memory/new.tsx:191#: failedOnce ? 'Try again'`)
   and never a navigation; a photo that fails after the Memory exists is reported
   ("n of m photos didn't upload") and the person still lands on the Memory
-  (`travel-buddy-standalone/app/memory/new.tsx:171#if (failed > 0)`), because §19
+  (`travel-buddy-standalone/app/memory/new.tsx:173#if (failed > 0)`), because §19
   says a failed upload does not invalidate saved Memory facts.
 - **The entry.** The hub routes Memory to the new screen
   (`travel-buddy-standalone/src/components/create/CreateHubSheet.tsx:76#route: '/memory/new'`),
@@ -8614,7 +8614,7 @@ Branch `claude/b58-mem-canon`. Two migrations were WRITTEN and applied to no dat
    - **The §15 filter.** The `memoryType` filter answers from the derivative while the flag is ON. While it is OFF the filter is refused (400), never answered empty (`artifacts/api-server/src/routes/memories.ts:1160#const searchCanon = await readCanonicalGates(sc)`).
 7. **The app.**
    - **The composer** offers the picker only when the server says enabled (`travel-buddy-standalone/src/features/memories/canonical/MemoryTypePicker.tsx:42#if (!enabled) return null;`).
-   - **Create** sends the chosen type and the picked place's name (`travel-buddy-standalone/app/memory/new.tsx:148#...(memoryType ? { memoryType } : {})`).
+   - **Create** sends the chosen type and the picked place's name (`travel-buddy-standalone/app/memory/new.tsx:150#...(memoryType ? { memoryType } : {})`).
    - **Edit** sends a type only when it was changed, and a name only with a newly picked place (`travel-buddy-standalone/app/memory/edit.tsx:306#...(typeTouched.current ? { memoryType } : {})`).
    - **The Memory screen** leads its place line with the name the place had then (`travel-buddy-standalone/app/memory/[id].tsx:439#{memoryPlaceLine(memory)}` and `:445#{memoryPlaceLine(memory)}`).
 

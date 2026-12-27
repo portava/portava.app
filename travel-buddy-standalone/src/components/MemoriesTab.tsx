@@ -1,7 +1,7 @@
 import { usePrivateSurfaceKey } from '../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from '../services/messagingOwnerRequest.ts';
 import { FullscreenPhoto } from './ui/FullscreenPhoto.tsx';
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback } from 'react'; import { useNewMemoryVisibility } from '../hooks/useNewMemoryVisibility.ts';
 import {
   View, Text, StyleSheet, Pressable, Image, ScrollView,
   ActivityIndicator, Modal, TextInput, Alert,
@@ -554,6 +554,7 @@ function MemoryCard({ memory, onVisibilityChange, onEdit, onViewVideo }: MemoryC
 
 // ── Create Memory Modal ───────────────────────────────────────────────────────
 
+const AS_SAVED = { public: 'public', circle_only: 'circle_only', trip_crew: 'trip_crew', private: 'private' } as const;
 interface CreateModalProps {
   visible: boolean;
   onClose: () => void;
@@ -568,7 +569,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
   const { placePickerOpen, setPlacePickerOpen, handlePlacePicked } =
     usePlacePicker(city, country, setCity, setCountry);
   const [category, setCategory] = useState('city');
-  const [visibility, setVisibility] = useState<MemoryVisibility>('private');
+  const { visibility, choose: setVisibility, keep: keepVisibility } = useNewMemoryVisibility<MemoryVisibility>(visible, AS_SAVED);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -603,7 +604,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
     setCity('');
     setCountry('');
     setCategory('city');
-    setVisibility('private');
+    setVisibility(null);
     setPhotoUri(null);
     setPhotoMime('image/jpeg');
     setMediaType(null);
@@ -614,7 +615,7 @@ export function CreateMemoryModal({ visible, onClose, onCreated }: CreateModalPr
 
   const handleSave = async () => {
     if (!title.trim()) { setError('Title is required'); return; }
-    setSaving(true);
+    setSaving(true); keepVisibility();
     setError('');
     setUploadError('');
 
