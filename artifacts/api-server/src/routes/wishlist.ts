@@ -44,9 +44,9 @@ export async function trackOsmPlaceSave(
   const lat        = typeof placeData["lat"]       === "number" ? placeData["lat"]       : null;
   const lng        = typeof placeData["lng"]       === "number" ? placeData["lng"]       : null;
 
-  // Step 1: Ensure a discovery_places row exists for this OSM place.
-  // ignoreDuplicates: true = INSERT ... ON CONFLICT DO NOTHING, so existing
-  // rows (with their accumulated saved_count) are never overwritten.
+  const source = (await provenanceStamp(svc, "osm")).source_id ?? null;
+  if (await reconcileBookmark(svc, userId, osmId, { name, category, type: placeType, lat, lng }, source)) return;
+  // Older databases without 4086 retain the compatibility path.
   const { error: upsertError } = await svc
     .from("discovery_places")
     .upsert(
@@ -65,7 +65,7 @@ export async function trackOsmPlaceSave(
         // blind spots by design. provenanceStamp can only ever contribute
         // source_id ({ source_id } or {}), and source_id is nullable with no
         // default, so writing NULL is equivalent to omitting the key.
-        source_id:  (await provenanceStamp(svc, "osm")).source_id ?? null,
+        source_id:  source,
         status:     "active",
         saved_count: 0,
         lat,
@@ -104,7 +104,7 @@ export async function trackOsmPlaceSave(
     actor: userId,
     item:  placeId,
   });
-  if (saveError && NOT_INSTALLED.has(String(saveError.code))) {
+  if (saveError && COMMUNITY_SAVE_UNAVAILABLE.has(String(saveError.code))) {
     newCount = await countOsmSaveWithout4355(svc, userId, placeId, seen, osmId);
   } else if (saveError) {
     wishlistLogger.warn({ err: saveError, osmId }, "trackOsmPlaceSave: save not recorded (non-blocking)");
@@ -130,15 +130,15 @@ export async function trackOsmPlaceSave(
  * Decrement saved_count for an OSM place when the user removes their last
  * wishlist entry for it.
  *
- * Safety properties:
- * 1. We confirm the user actually has a discovery_place_saves record before
- *    touching saved_count.  Without this guard, any authenticated user could
- *    call DELETE /wishlist/:osmId repeatedly and drive any place's popularity
- *    to zero.
- * 2. We check that no other wishlist entries (other lists/trips) remain for
- *    this user before decrementing — the user may still want the place saved.
- * 3. The UPDATE uses .gt("saved_count", 0) so a race between concurrent
- *    unsave calls cannot push the count below zero.
+ * The database checks both place ID forms across all real lists. Deletion of
+ * the last list entry already reconciles the count in the same transaction.
+ * This call also updates the local sort cache from the authoritative result.
+ *
+ * On older schemas, the compatibility path below checks for other entries,
+ * claims the matching save by deleting it and applies a bounded decrement.
+ * A repeat removal with no matching save cannot decrement the count again.
+ * A failed lookup or transport error leaves the count alone. Only a missing
+ * database function permits trying the older write path.
  */
 export async function trackOsmPlaceUnsave(
   userId: string,
@@ -147,7 +147,7 @@ export async function trackOsmPlaceUnsave(
   const svc = getServiceClient();
   if (!svc) return;
 
-  // Non-blocking — failures are logged, never thrown.
+  if (await reconcileBookmark(svc, userId, osmId, null, null)) return;
   {
     // Step 1: Look up the discovery_places row.  If it doesn't exist the
     // place was never saved via the tracking path — nothing to decrement.
@@ -412,8 +412,8 @@ router.delete("/wishlist", async (req, res) => {
 
 export default router;
 
-/** Nothing was sent or stored: the function is absent (42883, PGRST202) or its receipt is not confirmed (v2SchemaCapability). */
-const NOT_INSTALLED: ReadonlySet<string> = new Set(["42883", "PGRST202", "SCHEMA_MISSING", "SCHEMA_UNKNOWN"]);
+/** Compatibility for the community writer on databases predating bookmark reconciliation. */
+const COMMUNITY_SAVE_UNAVAILABLE: ReadonlySet<string> = new Set(["42883", "PGRST202", "SCHEMA_MISSING", "SCHEMA_UNKNOWN"]);
 
 /**
  * The same for a database without 4355. The insert still decides who counts; the count is written only over the
@@ -449,4 +449,25 @@ async function countOsmSaveWithout4355(svc: any, userId: string, placeId: string
   }
   wishlistLogger.warn({ osmId }, "trackOsmPlaceSave: saved_count kept changing; this save is not counted (non-blocking)");
   return null;
+}
+
+// A save or delete callback can arrive after another list change. The owner
+// introduced in 4086 checks the current lists under the place lock and returns
+// the count even when the deletion trigger has already removed the last save.
+// Only an absent migration receipt permits the older sequence of separate writes.
+async function reconcileBookmark(svc: NonNullable<ReturnType<typeof getServiceClient>>,
+  userId: string, osmId: string, details: Record<string, unknown> | null, source: string | null): Promise<boolean> {
+  try {
+    const { data, error } = await svc.rpc("sync_discovery_osm_bookmark", {
+      p_user_id: userId, p_osm_id: osmId, p_details: details, p_source_id: source,
+    });
+    // A missing RPC after a verified receipt can indicate a stale schema
+    // cache or an error inside the writer. Never repeat it as separate writes.
+    if (error?.code === "SCHEMA_MISSING") return false;
+    if (error) wishlistLogger.warn({ err: error, osmId }, "OSM save count could not be confirmed");
+    else if (typeof data === "number" && Number.isSafeInteger(data) && data >= 0) patchOsmSavedCount(osmId, data);
+  } catch (err) {
+    wishlistLogger.warn({ err, osmId }, "OSM save count could not be confirmed");
+  }
+  return true;
 }

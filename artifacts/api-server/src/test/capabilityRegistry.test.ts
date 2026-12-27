@@ -164,6 +164,7 @@ describe("v2 migration checks on the service client", () => {
     ['4202', ['rent_buddy_bookings?select=rab_accepted_version','rent_buddy_bookings?select=rab_quote_retired',
       'rent_buddy_bookings?select=rab_quote_version','rent_buddy_bookings?select=rab_starts_at']],
     ['4297', ['rank_events?select=item_id,first_visible_at','rpc/discovery_save_community_place']],
+    ['4086', ['rpc/sync_discovery_osm_bookmark']],
     ['4355', ['rpc/discovery_save_community_place']],
     ['4337', ['rpc/event_manage_rsvp']],
     ['4356', ['rpc/event_manage_rsvp']],
@@ -861,6 +862,30 @@ describe("v2 migration checks on the service client", () => {
       }
     });
   }
+  it("distinguishes an absent bookmark owner from an untrusted receipt before allowing older writes", async () => {
+    const file = "4086_sync_discovery_osm_bookmark.sql";
+    for (const mode of ["absent", "wrong", "duplicate", "unreadable", "malformed", "partial"] as const) {
+      const guarded = withV2SchemaCapability(base, async input => {
+        const request = new URL(String(input));
+        assert.ok(request.pathname.endsWith("/schema_migration_ledger"), "no writer may run");
+        const range = request.searchParams.get("and") ?? "";
+        assert.match(range, /filename\.gte\.4086/);
+        if (mode === "unreadable") throw Error("offline");
+        const rows = ledger.filter(row => row.filename !== file);
+        if (mode === "malformed") return Response.json([...rows, null]);
+        if (mode === "partial") return Response.json(rows, { status: 206 });
+        if (mode === "duplicate") rows.push(...ledger.filter(row => row.filename === file));
+        if (mode !== "absent") rows.push({filename: file, checksum: "wrong"});
+        return Response.json(rows);
+      });
+      const result = await guarded(url + "rpc/sync_discovery_osm_bookmark", {method:"POST", body:"{}"});
+      assert.equal(result.status, 503, mode);
+      assert.deepEqual(await result.json(), mode === "absent"
+        ? { code: "SCHEMA_MISSING", message: "This feature is awaiting its database upgrade." }
+        : { code: "SCHEMA_UNKNOWN", message: "Database readiness unavailable." }, mode);
+    }
+  });
+
   it("requires the replacement migration before registration, dispatch or departure", async () => {
     const requests:string[]=[];
     const guarded=withV2SchemaCapability(base,async input=>{

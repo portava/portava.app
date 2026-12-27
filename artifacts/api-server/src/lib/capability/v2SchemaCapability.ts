@@ -212,7 +212,7 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
   const ledger = new URL(`schema_migration_ledger?select=filename,checksum&and=(filename.gte.${first},filename.lt.${end})&limit=${end - first}`, rest);
   let expires = 0;
   let suppressRetriesUntil = 0;
-  let pending: Promise<Set<string>> | undefined;
+  let pending: Promise<{ applied: Set<string>; bookmarkUncertain: boolean }> | undefined;
   const read = async (source: Headers) => {
     const headers = new Headers({ "Cache-Control": "no-store" });
     for (const key of ["apikey", "authorization"]) {
@@ -223,8 +223,16 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
     if (!result.ok) throw Error("Unreadable migration ledger");
     const rows: unknown = await result.json();
     if (!Array.isArray(rows)) throw Error("Invalid migration ledger");
-    return new Set<string>(rows.filter(row => typeof row?.checksum === "string" &&
+    const applied = new Set<string>(rows.filter(row => typeof row?.checksum === "string" &&
       expected.get(row.filename) === row.checksum).map(row => row.filename));
+    // Only a confirmed absence allows the old bookmark writes. A conflicting
+    // receipt or a malformed response must never look like an older project.
+    const bookmark = "4086_sync_discovery_osm_bookmark.sql";
+    const receipts = rows.filter(row => row?.filename === bookmark);
+    const bookmarkUncertain = result.status === 206 || rows.length >= end - first ||
+      rows.some(row => typeof row?.filename !== "string" || !row.filename.trim()) ||
+      receipts.length > 1 || (receipts.length === 1 && !applied.has(bookmark));
+    return { applied, bookmarkUncertain };
   };
   return async (input, init) => {
     const request = input instanceof Request ? input : undefined;
@@ -251,7 +259,8 @@ export function withV2SchemaCapability(base: string, send: typeof fetch): typeof
       }
       const probe = pending;
       try {
-        const applied = await probe;
+        const { applied, bookmarkUncertain } = await probe;
+        if (path === "rpc/sync_discovery_osm_bookmark" && bookmarkUncertain) return unavailable("SCHEMA_UNKNOWN");
         if ([...files].some(file => !applied.has(file))) return unavailable("SCHEMA_MISSING");
       } catch {
         if (pending === probe) {
