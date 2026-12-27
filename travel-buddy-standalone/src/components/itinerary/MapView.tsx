@@ -12,7 +12,7 @@ const { Map, Camera, Marker } = _ml as typeof import('@maplibre/maplibre-react-n
 import { MapPin, Navigation } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory } from '../../types/models.ts';
 import { filterByDay } from '../../utils/planUtils.ts';
-import { color, radius, type as t, avatar } from '../../theme/tokens.ts'; import { router } from 'expo-router'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx'; import { belowItsPlace, layoverRoute } from '../../features/trips/map/tripLayoverPoints.ts'; import { useOncePerVisit } from '../../hooks/useOncePerVisit.ts'; import { usePlanMapLayovers } from '../../features/trips/map/usePlanMapLayovers.ts'; import { PlanMapLayoverLines } from './PlanMapLayoverLines.tsx';
+import { color, radius, type as t, avatar } from '../../theme/tokens.ts'; import { router } from 'expo-router'; import { LayoverPill } from '../../features/trips/map/LayoverOnMap.tsx'; import { belowItsPlace, layoverRoute } from '../../features/trips/map/tripLayoverPoints.ts'; import { useOncePerVisit } from '../../hooks/useOncePerVisit.ts'; import { usePlanMapLayovers } from '../../features/trips/map/usePlanMapLayovers.ts'; import { PlanMapLayoverLines } from './PlanMapLayoverLines.tsx'; import { CAT_STYLE } from './TimelineView.tsx'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // ── Map tile style ─────────────────────────────────────────────────────────────
 
@@ -63,7 +63,7 @@ function computeViewport(items: { lat: number | null; lng: number | null }[]) {
 function PinListCard({ item, onPress }: { item: TripPlanItem; onPress: () => void }) {
   const pinColor = CAT_PIN[item.category] ?? '#888';
   return (
-    <Pressable accessibilityRole="button" style={pl.card} onPress={onPress}>
+    <Pressable accessibilityRole="button" accessibilityLabel={item.title} accessibilityValue={spokenValue([CAT_STYLE[item.category]?.label, item.locationName].filter(Boolean).join(', '))} style={pl.card} onPress={onPress}>
       <View style={[pl.pinDot, { backgroundColor: pinColor }]}>
         <MapPin size={10} color="#fff" />
       </View>
@@ -129,7 +129,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
                   key={item.id}
                   lngLat={[item.lng!, item.lat!]}
                 >
-                  <Pressable accessibilityRole="button" accessibilityLabel={item.title?.trim() || "Open itinerary item"} onPress={() => onItemPress(item)}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={item.title?.trim() || "Open itinerary item"} accessibilityValue={spokenValue(CAT_STYLE[item.category]?.label)} onPress={() => onItemPress(item)}>
                     <View style={[mv.pin, { backgroundColor: CAT_PIN[item.category] ?? '#888' }]}>
                       <MapPin size={10} color="#fff" />
                     </View>

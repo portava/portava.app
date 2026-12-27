@@ -36,6 +36,18 @@ it.each([
   expect(screen.getByRole('button', { name })).toBeTruthy();
 });
 
+it('the pin whose card is shown says that it is selected, as a cluster does, and another says that it is not', async () => {
+  const pins = [placeEntity({ id: 'a', title: 'First', lat: 10, lng: 10 }), eventEntity({ id: 'b', title: 'Second', lat: 40, lng: 40 })];
+  const layers = (selected: string | null) => <EntityMapLayers entities={pins} enabledLayers={LAYERS} zoom={18} selectedEntityId={selected} onSelectEntity={jest.fn()} onPressCluster={jest.fn()} />;
+  const view = await render(layers('a'));
+  expect(screen.getByTestId('entity-pin-selected')).toBeTruthy(); // the ring
+  expect(screen.getByRole('button', { name: 'Place: First', selected: true })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Event: Second', selected: false })).toBeTruthy();
+  await view.rerender(layers(pins[1].id));
+  expect(screen.getByRole('button', { name: 'Place: First', selected: false })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Event: Second', selected: true })).toBeTruthy();
+});
+
 it('a gem or place whose position is approximate gives no name, only that it is near', async () => {
   const view = await show(gemEntity({ coordsPrecision: 'approximate' } as never));
   expect(screen.getByRole('button', { name: 'Hidden gem, approximate location' })).toBeTruthy();

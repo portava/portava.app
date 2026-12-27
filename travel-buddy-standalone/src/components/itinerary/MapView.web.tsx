@@ -9,7 +9,7 @@ import { View, Text, Pressable, ScrollView, StyleSheet, ActivityIndicator } from
 import { MapPin, Navigation } from 'lucide-react-native';
 import type { TripPlanItem, TripPlanCategory } from '../../types/models.ts';
 import { filterByDay } from '../../utils/planUtils.ts';
-import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts'; import { router } from 'expo-router'; import { layoverRoute } from '../../features/trips/map/tripLayoverPoints.ts'; import { usePlanMapLayovers } from '../../features/trips/map/usePlanMapLayovers.ts'; import { PlanMapLayoverLines } from './PlanMapLayoverLines.tsx';
+import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts'; import { router } from 'expo-router'; import { layoverRoute } from '../../features/trips/map/tripLayoverPoints.ts'; import { usePlanMapLayovers } from '../../features/trips/map/usePlanMapLayovers.ts'; import { PlanMapLayoverLines } from './PlanMapLayoverLines.tsx'; import { CAT_STYLE } from './TimelineView.tsx';
 
 export interface MapViewProps {
   items: TripPlanItem[];
@@ -58,7 +58,7 @@ export function ItineraryMapView({ items, onItemPress, selectedDay, loading }: M
       <PlanMapLayoverLines own={own} open={(id) => router.push(layoverRoute(id) as never)} drawn={false} />{filtered.map((item) => {
         const pinColor = CAT_PIN[item.category] ?? '#888';
         return (
-          <Pressable accessibilityRole="button" key={item.id} style={s.card} onPress={() => onItemPress(item)}>
+          <Pressable accessibilityRole="button" accessibilityLabel={[item.title, CAT_STYLE[item.category]?.label, item.locationName].filter(Boolean).join(', ')} key={item.id} style={s.card} onPress={() => onItemPress(item)}>
             <View style={[s.pinDot, { backgroundColor: pinColor }]}>
               <MapPin size={10} color="#fff" />
             </View>

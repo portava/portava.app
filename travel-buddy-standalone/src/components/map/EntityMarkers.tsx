@@ -10,7 +10,7 @@
  * Clustering rule: ≥ 3 entities of the same type in the same grid cell
  * collapse to a count bubble in the layer's accent colour.
  */
-import React, { useMemo, useRef } from 'react';
+import React, { createContext, useContext, useMemo, useRef } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { CachedImage } from '../CachedImage.tsx'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97): an avatar is Portava storage or nothing
 // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any
@@ -202,12 +202,12 @@ function MarkerTouch({
   /** Spoken for the pin. A pin whose meaning is its colour has none without this. */
   accessibilityLabel?: string;
 }) {
-  const didLongPress = useRef(false);
+  const didLongPress = useRef(false); const selected = useContext(PinSelected);
   return (
     <Pressable
       testID={`entity-pin-${entity.id}`}
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel} accessibilityActions={onLongPress ? [{ name: 'longpress', label: 'More actions here' }] : undefined} onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') onLongPress?.(entity); }}
+      accessibilityLabel={accessibilityLabel} accessibilityState={{ selected }} accessibilityActions={onLongPress ? [{ name: 'longpress', label: 'More actions here' }] : undefined} onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'longpress') onLongPress?.(entity); }}
       hitSlop={6}
       onPress={() => {
         // Suppress the onPress that React Native fires after onLongPress.
@@ -527,7 +527,7 @@ function SingleMarker({
       testID="entity-pin-selected"
       style={[sel.ring, { borderColor: MAP_LAYER_CONFIG[entity.type].color }]}
     >
-      {inner}
+      <PinSelected.Provider value>{inner}</PinSelected.Provider>
     </View>
   );
 }
@@ -669,3 +669,6 @@ function LayoverMarker({ entity, onPress, onLongPress }: { entity: MapEntity; on
     </MarkerTouch>
   );
 }
+
+/** The ring of the selected pin is drawn around it, whatever its kind; the pin inside says the same. */
+const PinSelected = createContext(false);
