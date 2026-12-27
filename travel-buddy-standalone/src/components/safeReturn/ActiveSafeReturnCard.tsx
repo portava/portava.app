@@ -416,9 +416,9 @@ function ActiveCard({ session, compact = false, deadlineLocked = false, onConfir
         Alert.alert('Sharing unconfirmed', 'Check your location shares before trying again. Sharing may already be active, and an earlier share to this contact may have ended. They may not have been told.');
         return;
       }
-      const notice = liveShareNoticeCopy(result, contact.contactName ?? 'Your contact');
+      const notice = liveShareNoticeCopy(result, contact.contactName);
       if (notice) Alert.alert(result.replayed ? 'Sharing confirmed' : 'Contact not notified', notice);
-      else Alert.alert('Sharing started', `Your approximate area is now visible to ${contact.contactName ?? 'your contact'} for 1 hour.`);
+      else Alert.alert('Sharing started', `${contact.contactName ?? 'Your contact'} can open your approximate area for 1 hour. See below what they see.`);
     }
 
     if (eligible.length === 1) return send(eligible[0]!);

@@ -15,15 +15,19 @@
  * as one who was.
  */
 import { errorCopy } from './errorCopy.ts';
-export interface RecipientShareData {
-  shareId: string;
-  status: 'active' | 'stopped' | 'expired';
-  sharingUserName: string;
-  approximateArea: string;
+/** Whether a share shows an area of the sharer, and how old it is. */
+export interface SharedArea {
   areaStatus?: 'known' | 'none_recorded' | 'unavailable';
   /** When the traveller was seen there; null when the area was never observed (picked by hand). An older server sends neither field. */
   areaObservedAt?: string | null;
   areaFreshness?: 'LIVE' | 'RECENT' | 'LAST_KNOWN' | 'OFFLINE';
+}
+
+export interface RecipientShareData extends SharedArea {
+  shareId: string;
+  status: 'active' | 'stopped' | 'expired';
+  sharingUserName: string;
+  approximateArea: string;
   expiresAt: string | null;
   secondsRemaining?: number | null; // counted by the server's clock; an older server may leave it out
 }
@@ -65,7 +69,7 @@ export function classifyRecipientResponse(status: number | null, body: unknown):
  * when we ASKED; without this line a city from last week reads as live. Null when
  * the area is current, when there is no area, or when the server did not say.
  */
-export function areaAgeCopy(share: RecipientShareData, now: number): string | null {
+export function areaAgeCopy(share: SharedArea, now: number): string | null {
   if (share.areaStatus !== 'known' || !share.areaFreshness) return null;
   const seen = typeof share.areaObservedAt === 'string' ? Date.parse(share.areaObservedAt) : NaN;
   if (!Number.isFinite(seen)) return share.areaFreshness === 'LIVE' ? null : 'Not a live location · their phone did not confirm this city';
@@ -80,19 +84,32 @@ export function areaAgeCopy(share: RecipientShareData, now: number): string | nu
   return minutes < 60 ? `Seen here ${ago} ago` : `Last seen here ${ago} ago · not a live location`;
 }
 
+export function isSharedArea(value: unknown): value is SharedArea {
+  return ['known', 'none_recorded', 'unavailable'].includes((value as SharedArea | null | undefined)?.areaStatus ?? '');
+}
+
+/** The sharer's own side: what the people in the list see now. Sharing without a known city shows them nothing. */
+export function seenByContactsCopy(area: SharedArea, now: number): string {
+  if (area.areaStatus === 'none_recorded') return "They can't see an area yet: the app doesn't know which city you are in. Choose your city, or tell them where you are.";
+  if (area.areaStatus !== 'known') return "We couldn't check whether they see your area.";
+  const age = areaAgeCopy(area, now);
+  return `They see the city you are in, never your exact place.${age ? ` ${age}` : ''}`;
+}
+
 /** This choice started nothing, for certain. An earlier share is another question, and the list answers it. */
 export const LIVE_SHARE_NOT_STARTED = ['Sharing did not start', 'Check who can see your area and try again. If you need someone now, contact them another way.'] as const;
 
 export function liveShareNoticeCopy(
   res: { recipientNotified?: boolean | null; recipientNoticeReason?: string; replayed?: boolean },
-  contactName: string,
+  name: string | null,
 ): string | null {
+  const contactName = name ?? 'your contact';
   if (res.recipientNotified === null) return `Your existing share is active. We couldn't confirm whether ${contactName} was notified. Check with them directly.`;
   // A replay is the share from before, with its own end: never announce a new hour.
   if (res.replayed && res.recipientNotified) return `Your existing share is active and ${contactName} was notified. See below when it stops.`;
   if (res.recipientNotified !== false) return null;
   if (res.recipientNoticeReason === 'recipient_not_on_portava') {
-    return `${contactName} isn't on Rumazi, so they weren't notified in the app. Let them know another way that you're sharing your location.`;
+    return `${name ?? 'Your contact'} isn't on Rumazi, so they weren't notified in the app. Let them know another way that you're sharing your location.`;
   }
   // Blocked, suppressed by a privacy setting, or the notice failed: the sharer
   // is told only that the contact was not notified. A block is never disclosed.

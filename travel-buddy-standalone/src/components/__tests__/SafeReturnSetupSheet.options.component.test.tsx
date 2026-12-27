@@ -38,7 +38,7 @@ beforeEach(() => {
   global.fetch = jest.fn(async (url, init: RequestInit = {}) => {
     const path = new URL(String(url),'https://safe.test').pathname;
     if (path.endsWith('/sessions/active')) return response({session:null});
-    if (path.endsWith('/trusted-contacts')) return response({contacts:[{userId:'friend-id',displayName:'Trusted friend'}]});
+    if (path.endsWith('/trusted-contacts')) return response({contacts:people});
     if (path.endsWith('/emergency-contacts')) return response({contacts:[{id:'sms-id',name:'SMS contact',phone:'synthetic',notifyMethod:'sms'}]});
     if (path.endsWith('/sessions')) { drafts.push(JSON.parse(String(init.body))); return create(); }
     if (path.endsWith('/start')) { starts.push(path); return start(); }
@@ -52,6 +52,8 @@ afterEach(async () => {
   else process.env.EXPO_PUBLIC_API_BASE_URL = originalURL;
 });
 
+let people: { userId:string; displayName:string|null; handle?:string|null }[];
+beforeEach(() => { people = [{userId:'friend-id',displayName:'Trusted friend'}]; });
 const sheet = (tripId?:string, visible = true, planItemId = 'plan') =>
   <SafeReturnSetupSheet visible={visible} onClose={close} onStarted={started} planItemId={planItemId} tripId={tripId} />;
 const press = async (label:string) => fireEvent.press(await screen.findByText(label));
@@ -83,6 +85,15 @@ test.each(['a failed token refresh', 'a sign-out'])('opens only for somebody sig
   await press('Start Safe Return');
   expect(started).toHaveBeenCalledWith('timer-a');
   expect(Alert.alert).not.toHaveBeenCalled();
+});
+
+test('a contact who shows no name is saved under their handle, so later screens can say who it is', async () => {
+  people = [{userId:'friend-id',displayName:null,handle:'ana_travels'}];
+  await render(sheet());
+  await press('Alert Trusted Circle');
+  await press('ana_travels');
+  await press('Start Safe Return');
+  expect(drafts[0]).toMatchObject({contacts:[{contactUserId:'friend-id',contactName:'@ana_travels'}]});
 });
 
 test('alert only keeps selected people and removes hidden location and trip permissions', async () => {

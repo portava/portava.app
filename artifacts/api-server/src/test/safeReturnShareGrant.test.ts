@@ -1265,9 +1265,23 @@ describe("the sender can recover stop controls on a different device", () => {
     assert.equal(r.cacheControl, "private, no-store");
     assert.deepEqual(r.body, {sessionId:SESSION,shares:[{
       id:SHARE, startedAt:iso(T0 - 5*MINUTE), expiresAt:iso(T0 + 30*MINUTE), recipientName:"Synthetic Contact",
-    }], next:null});
+    }], next:null, seen:r.body.seen});
+    assert.deepEqual(Object.keys(r.body.seen).sort(), ["areaFreshness","areaObservedAt","areaStatus"]);
+    assert.equal(r.body.seen.areaStatus, "known");
     assertNothingPrivate(r.text);
     for (const secret of [SHARER, RECIPIENT, OTHER_SESSION, CONTACT, AREA]) assert.ok(!r.text.includes(secret));
+  });
+  it("tells the sender when their contacts are shown no area, and when that could not be read", async () => {
+    store.rows("user_location_state").length = 0;
+    assert.equal((await list()).body.seen.areaStatus, "none_recorded");
+    assert.equal((await app.view()).body.share.areaStatus, "none_recorded", "the same as the recipient reads");
+    store.fail(readsArea);
+    const unread = await list();
+    assert.equal(unread.body.seen.areaStatus, "unavailable");
+    assert.deepEqual(unread.body.shares.map((s: { id: string }) => s.id), [SHARE], "the stop button does not depend on it");
+    store.heal();
+    store.rows("safe_return_live_shares").length = 0;
+    assert.equal((await list()).body.seen, undefined);
   });
   for (const as of [STRANGER,RECIPIENT,OTHER_TRAVELER]) {
     it(`even a recipient cannot list the owner's other shares (${as.slice(-4)})`, async () => {

@@ -290,7 +290,7 @@ export default function RentABuddyActive() {
     setCircleShareLoading(false);
     setShareRevision(value => value + 1);
     if (res.ok && res.share) {
-      const notice = liveShareNoticeCopy(res, contact.contactName ?? 'Your contact');
+      const notice = liveShareNoticeCopy(res, contact.contactName);
       if (notice) Alert.alert(res.replayed ? 'Sharing confirmed' : 'Contact not notified', notice);
     } else if (res.error === 'share_changed') {
       Alert.alert('Check your shares', 'We could not confirm the earlier share. Check who can see your area before starting a new share.');

@@ -281,7 +281,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
           .filter((c) => selectedContacts.has(c.userId))
           .map((c) => ({
             contactUserId: c.userId,
-            contactName: c.displayName,
+            contactName: c.displayName ?? (c.handle ? `@${c.handle}` : null),
             contactMethod: 'in_app' as const,
             canReceiveLiveLocation: shareArea,
           })),

@@ -111,6 +111,28 @@ test.each([false,true])('a fresh mount after restart can stop the original share
   }
 });
 
+test.each([
+  ['none_recorded',"They can't see an area yet: the app doesn't know which city you are in. Choose your city, or tell them where you are."],
+  ['unavailable',"We couldn't check whether they see your area."],
+  ['known','They see the city you are in, never your exact place.'],
+])('the sender reads whether their contacts see an area (%s)',async (areaStatus,said)=>{
+  read=()=>response({sessionId:'timer-a',shares:rows,next:null,seen:{areaStatus,areaObservedAt:new Date().toISOString(),areaFreshness:'LIVE'}});
+  await render(card());
+  expect(await screen.findByText(said)).toBeTruthy();
+  expect(screen.getAllByText(/^They |^We couldn't/)).toHaveLength(1);
+});
+
+test('no share, or an older server that does not say, makes no claim about the area',async()=>{
+  await render(card());
+  await screen.findByText('with Trusted friend');
+  expect(screen.queryByText(/^They |^We couldn't/)).toBeNull();
+  await cleanup();
+  read=()=>response({sessionId:'timer-a',shares:[],next:null,seen:{areaStatus:'none_recorded'}});
+  await render(card());
+  await waitFor(()=>expect(screen.queryByLabelText('Checking location shares')).toBeNull());
+  expect(screen.queryByText(/^They /)).toBeNull();
+});
+
 test('a share without an end time, which an older server can still list, stays there to be stopped',async()=>{
   rows=[{...row(),expiresAt:null}];
   await render(card());

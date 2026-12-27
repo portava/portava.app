@@ -4,7 +4,7 @@
  * Auth token comes from the shared refresh-first helper — same pattern as trips.ts.
  */
 import { submitReviewedShare, forgetShareStarts } from './safeReturnShareReceipt.ts';
-import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts';
+import { fetchOwnedApi, type OwnedApiContext } from './ownedApiRequest.ts'; import { isSharedArea, type SharedArea } from '../lib/liveShareRecipient.ts';
 import { captureMessagingOwnerRequest, type MessagingOwnerRequest } from './messagingOwnerRequest.ts';
 import { supabase } from '../lib/supabase.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
@@ -499,6 +499,8 @@ export interface SenderShare {
 export interface SenderPage {
   shares: SenderShare[];
   next: string | null;
+  /** What the people in this list are shown now. An older server does not say. */
+  seen?: SharedArea;
 }
 
 function validSenderShare(row: SenderShare): boolean {
@@ -521,5 +523,5 @@ export async function getSenderShares(sessionId: string, context: OwnedApiContex
     cursor = row.id;
   }
   if (page.next !== null && (typeof page.next !== 'string' || page.next <= (after ?? '') || page.next < cursor)) return null;
-  return {shares:page.shares, next:page.next};
+  return { shares: page.shares, next: page.next, ...(isSharedArea(page.seen) && { seen: page.seen }) };
 }

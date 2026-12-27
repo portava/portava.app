@@ -125,6 +125,6 @@ describe('ActiveSafeReturnCard — was the recipient told?', () => {
     await tapShare();
     await waitFor(() => expect(alertSpy).toHaveBeenCalled());
     const [, body] = alertSpy.mock.calls[0] as [string, string];
-    expect(body).toBe('Your approximate area is now visible to Ana for 1 hour.');
+    expect(body).toBe('Ana can open your approximate area for 1 hour. See below what they see.');
   });
 });

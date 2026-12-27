@@ -11,6 +11,7 @@ import { getSenderShares, stopLiveShare, type SenderPage } from '../../services/
 
 import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
+import { seenByContactsCopy } from '../../lib/liveShareRecipient.ts';
 import { dayTime } from '../../lib/dateTime/dayTime.ts';
 
 interface Props {
@@ -76,6 +77,7 @@ export function SessionShares({ sessionId, after, offset = 0 }: { sessionId: str
   const rows = page?.shares.filter(row => !stopped.current.has(row.id));
   return (
     <View>
+      {!after && !!rows?.length && page?.seen && <Text style={styles.seen}>{seenByContactsCopy(page.seen, Date.now())}</Text>}
       {rows?.map((row, index) => (
         <ShareStatus key={row.id} sessionId={sessionId} shareId={row.id}
           recipientName={row.recipientName} expiresAt={row.expiresAt}
@@ -174,6 +176,7 @@ const styles = StyleSheet.create({
   left: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flex: 1 },
   label: { ...t.bodyStrong, color: color.deep, fontSize: 13 },
   sub: { ...t.small, color: color.mute, fontSize: 11 },
+  seen: { ...t.small, color: color.ink, marginTop: space.sm },
   countdown: { ...t.small, color: color.deep, fontSize: 11, fontWeight: '600' },
   stopBtn: {
     minWidth:44, minHeight:44, alignItems:'center', justifyContent:'center',

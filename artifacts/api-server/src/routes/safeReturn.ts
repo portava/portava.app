@@ -55,7 +55,7 @@ import { alertFellShort } from "../services/safeReturn/SafeReturnNotificationSer
 import { deliverMissedAlerts } from "../services/safeReturn/MissedAlertRecovery.js";
 import {
   startShare, startShareWithReceipt, shareReceiptsReady,
-  stopShareSettled, readCurrentGrant, sessionCarriesLiveShare, listSenderShares,
+  stopShareSettled, readCurrentGrant, sessionCarriesLiveShare, listSenderShares, sharedAreaState,
   getRecipientView,
 } from "../services/safeReturn/SafeReturnLiveShareService";
 import {
@@ -1340,7 +1340,7 @@ router.get("/me/safe-return/sessions/:id/live-shares", async (req, res) => {
   }
   const now = Date.now();
   const shares = page.shares.filter(row => Date.parse(row.expiresAt) > now);
-  res.json({sessionId, shares, next:page.next});
+  res.json({ sessionId, shares, next: page.next, ...(shares.length > 0 && { seen: await sharedAreaState(db, auth.user.id) }) }); // `seen`: whether those contacts are shown an area, never which
 });
 
 export default router;

@@ -436,35 +436,7 @@ export async function getRecipientView(
     if ("error" in opening) return opening;
     const sharerId = opening.share.userId;
 
-    // Fetch approximate area from user_location_state (city/country — no raw GPS)
-    const { data: locState, error: locErr } = await db
-      .from("user_location_state")
-      .select("city, country, last_known_at, manual_city")
-      .eq("user_id", sharerId)
-      .maybeSingle();
-
-    let approximateArea: string;
-    let areaStatus: AreaStatus;
-    const observed = classifyPresence({
-      lastKnownAt: locErr || (locState as any)?.manual_city ? null : (locState as any)?.last_known_at ?? null,
-      updatedAt: null, expiresAt: null, source: null, accuracyMeters: null,
-    });
-    if (locErr) {
-      logger.error({ err: locErr, shareId, userId: sharerId }, "getRecipientView: location state unreadable");
-      approximateArea = "location temporarily unavailable";
-      areaStatus = "unavailable";
-    } else {
-      const parts: string[] = [];
-      if ((locState as any)?.city) parts.push((locState as any).city);
-      if ((locState as any)?.country) parts.push((locState as any).country);
-      if (parts.length > 0) {
-        approximateArea = parts.join(", ");
-        areaStatus = "known";
-      } else {
-        approximateArea = "location unknown";
-        areaStatus = "none_recorded";
-      }
-    }
+    const area = await readSharedArea(db, sharerId);
 
     // Sharer name — @handle unless they opted in to a real name (lib/publicIdentity.ts),
     // the same rule the notice that links here already follows.
@@ -505,8 +477,7 @@ export async function getRecipientView(
         shareId: share.id,
         status: share.status,
         sharingUserName,
-        approximateArea,
-        areaStatus, areaObservedAt: observed.observedAt, areaFreshness: observed.freshnessClass,
+        ...area,
         expiresAt: share.expiresAt,
         secondsRemaining,
       },
@@ -648,4 +619,42 @@ export async function shareReceiptsReady(db: SupabaseClient): Promise<boolean> {
       .eq("filename", SHARE_RECEIPTS.filename).maybeSingle();
     if (error) logger.warn({ err: error }, "the receipt of the share migration could not be read"); return !error && data?.checksum === SHARE_RECEIPTS.checksum;
   } catch { return false; }
+}
+
+/** What an open share shows of the sharer right now. */
+async function readSharedArea(
+  db: SupabaseClient,
+  sharerId: string,
+): Promise<Pick<RecipientLiveShareView, "approximateArea" | "areaStatus" | "areaObservedAt" | "areaFreshness">> {
+  // city/country from user_location_state — no raw GPS
+  const { data, error } = await db
+    .from("user_location_state")
+    .select("city, country, last_known_at, manual_city")
+    .eq("user_id", sharerId)
+    .maybeSingle();
+  const row = data as { city?: string | null; country?: string | null; last_known_at?: string | null; manual_city?: unknown } | null;
+  const observed = classifyPresence({
+    lastKnownAt: error || row?.manual_city ? null : row?.last_known_at ?? null,
+    updatedAt: null, expiresAt: null, source: null, accuracyMeters: null,
+  });
+  const seen = { areaObservedAt: observed.observedAt, areaFreshness: observed.freshnessClass };
+  if (error) {
+    logger.error({ err: error, userId: sharerId }, "readSharedArea: location state unreadable");
+    return { approximateArea: "location temporarily unavailable", areaStatus: "unavailable", ...seen };
+  }
+  const parts = [row?.city, row?.country].filter(Boolean);
+  return parts.length > 0
+    ? { approximateArea: parts.join(", "), areaStatus: "known", ...seen }
+    : { approximateArea: "location unknown", areaStatus: "none_recorded", ...seen };
+}
+
+/** For the sharer's own list: whether their contacts are shown an area at all, and how old it is. Which area stays out of that answer. */
+export async function sharedAreaState(db: SupabaseClient, sharerId: string) {
+  try {
+    const { areaStatus, areaObservedAt, areaFreshness } = await readSharedArea(db, sharerId);
+    return { areaStatus, areaObservedAt, areaFreshness };
+  } catch (err) {
+    logger.error({ err, userId: sharerId }, "sharedAreaState: threw");
+    return { areaStatus: "unavailable" as const, areaObservedAt: null, areaFreshness: "OFFLINE" as const };
+  }
 }
