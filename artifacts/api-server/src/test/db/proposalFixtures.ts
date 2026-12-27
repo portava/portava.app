@@ -60,3 +60,5 @@ export function bare(sql: string) {
   assert.ok(from >= 0 && to > from && sql.slice(0, from).replace(/^--.*$/gm, "").trim() === "" && sql.slice(to + 7).trim() === "", "one transaction");
   return sql.slice(from + 6, to);
 }
+/** A rollback text without the lines a proposal added between its markers, and without the proposal's header. */
+export const withoutAdded = (sql: string) => sql.slice(sql.indexOf("BEGIN;")).replace(/^[ ]*-- added \(.*\n(?:.*\n)*?[ ]*-- end added\n/gm, "");

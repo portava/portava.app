@@ -15,10 +15,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { HAVE_DB } from "./localDb.ts";
-import { migration, noticesOff, rollback } from "./proposalFixtures.ts";
 import { bookingOwnerWorld, gate, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
-import { migration, rollback, rollbackAbove } from "./proposalFixtures.ts";
+import { migration, noticesOff, rollback, rollbackAbove } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
 const file = (path: string) => readFileSync(new URL(`../../../../../${path}`, import.meta.url), "utf8");
