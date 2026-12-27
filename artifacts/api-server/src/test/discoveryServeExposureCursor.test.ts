@@ -415,4 +415,14 @@ describe("DC-22 leg 2 — cursor pagination, alongside page", () => {
       "serve paths; adding a key here breaks a contract another census put down on purpose",
     );
   });
+
+  it("C5. a damaged or unsafe cursor starts again at the first page, never an empty one", async () => {
+    const first = ids(await serve(url, "&page=1"));
+    assert.equal(first.length, PAGE_SIZE);
+    assert.deepEqual(ids(await serve(url, "&cursor=NQ%3D%3D")), ids(await serve(url, "&cursor=NQ")), "base64 padding a client adds is not damage");
+    const partlyNumeric = Buffer.from("5invalid").toString("base64url");
+    for (const cursor of ["!", partlyNumeric, cursorFor(-5), cursorFor(5) + "!", cursorFor(Number.MAX_SAFE_INTEGER + 1)]) {
+      assert.deepEqual(ids(await serve(url, `&cursor=${encodeURIComponent(cursor)}`)), first, cursor);
+    }
+  });
 });

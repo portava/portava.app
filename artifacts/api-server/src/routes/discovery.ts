@@ -2421,9 +2421,9 @@ function encodeOffset(n: number): string {
   return Buffer.from(String(n)).toString("base64url");
 }
 
-function decodeOffset(cursor: string): number {
-  try { return Math.max(0, parseInt(Buffer.from(cursor, "base64url").toString("utf8"), 10)); }
-  catch { return 0; }
+function decodeOffset(cursor: unknown): number {  // only a cursor encodeOffset could have made; a damaged one starts again at the first page
+  const raw = String(cursor).replace(/={1,2}$/, ""), offset = Number(Buffer.from(raw, "base64url").toString("utf8"));
+  return Number.isSafeInteger(offset) && offset >= 0 && encodeOffset(offset) === raw ? offset : 0;
 }
 
 /**
