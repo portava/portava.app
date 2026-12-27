@@ -126,7 +126,7 @@ describe.each(surfaces)('%s identity name and badge', (surface) => {
     expect(router.push).not.toHaveBeenCalled();
     expect(saveBuddy).not.toHaveBeenCalled();
     expect(ReportSheet).not.toHaveBeenCalled();
-    await fireEvent.press(result.getByLabelText('Close'));
+    await fireEvent.press(result.getByHintText('Closes this')); // a label "Close" would be read in place of the criteria
     expect(result.queryByTestId('verified-badge-criteria')).toBeNull();
   });
 
