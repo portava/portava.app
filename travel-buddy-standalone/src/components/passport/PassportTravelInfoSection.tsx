@@ -109,7 +109,7 @@ function TripCard({ info }: { info: TripInfo }) {
     <Pressable
       style={s.card}
       onPress={() => router.push(`/trip/${trip.id}` as any)}
-      accessibilityLabel={`${trip.title} — view trip details`}
+      accessibilityLabel={`${trip.title} — view trip details`} accessibilityValue={{ text: [trip.destinationCity, visaStatus && `Entry: ${normalizeStatus(visaStatus).toLowerCase()}`, entry?.disclaimer, e?.driveSide && (e.driveSide === 'left' ? 'Left-hand drive' : 'Right-hand drive'), e?.plugTypes.length ? `Plug type ${e.plugTypes.slice(0, 2).join(', ')}` : null, (e?.emergency.all || e?.emergency.police) && `Emergency number ${e.emergency.all ?? e.emergency.police}`, hasEmergency && e!.disclaimer].filter(Boolean).join(', ') || undefined }}
       accessibilityRole="button"
     >
       {/* Destination + visa chip */}
