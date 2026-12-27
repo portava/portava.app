@@ -108,7 +108,7 @@ export default function VerificationScreen() {
         // Open the provider redirect (mock deep link or real provider URL)
         const canOpen = await Linking.canOpenURL(redirectUrl).catch(() => false);
         if (canOpen) {
-          await Linking.openURL(redirectUrl);
+          await Linking.openURL(redirectUrl).catch(() => Alert.alert('Verification page not opened', 'Please try again.'));
         } else {
           Alert.alert('Verification started', 'Your verification request has been submitted. Check back shortly for a status update.');
         }

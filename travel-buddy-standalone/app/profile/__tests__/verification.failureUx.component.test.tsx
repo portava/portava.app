@@ -17,7 +17,7 @@ import React from 'react';
 import { render, waitFor, screen, cleanup, fireEvent } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import VerificationScreen from '../verification.tsx';
-import { getVerificationStatus } from '../../../src/services/verification.ts';
+import { createVerificationSession, getVerificationStatus } from '../../../src/services/verification.ts'; import { Alert, Linking } from 'react-native';
 
 jest.mock('react-native-safe-area-context', () => ({
   ...jest.requireActual('react-native-safe-area-context'),
@@ -93,6 +93,22 @@ describe('VerificationScreen — TV-2d failure UX', () => {
     mockGetVerificationStatus.mockResolvedValue(failedResult(null, 'expired'));
     await render(<VerificationScreen />);
     await waitFor(() => expect(screen.getByText('ID Verification')).toBeTruthy());
+  });
+});
+
+describe('VerificationScreen — the provider page', () => {
+  it('says so when the page cannot be opened, and still reads the status again', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    jest.spyOn(Linking, 'canOpenURL').mockResolvedValue(true);
+    jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no browser'));
+    mockGetVerificationStatus.mockResolvedValue(failedResult(null, 'expired'));
+    (createVerificationSession as jest.Mock).mockResolvedValue({ ok: true, result: { redirectUrl: 'https://verify.example/session' } });
+    await render(<VerificationScreen />);
+    await waitFor(() => expect(screen.getByText('ID Verification')).toBeTruthy());
+    const before = mockGetVerificationStatus.mock.calls.length;
+    await fireEvent.press(screen.getByText('ID Verification'));
+    await waitFor(() => expect(alert).toHaveBeenCalledWith('Verification page not opened', expect.any(String)));
+    await waitFor(() => expect(mockGetVerificationStatus.mock.calls.length).toBeGreaterThan(before));
   });
 });
 
