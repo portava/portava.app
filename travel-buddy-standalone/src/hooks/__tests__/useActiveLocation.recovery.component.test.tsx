@@ -41,7 +41,9 @@ const city = { ...EMPTY_PLACE, id: 'city', city: 'Test City', name: 'Test City',
 const response = (data: object) => ({ ok: true, status: 200, json: async () => data } as Response);
 const writes: Record<string, unknown>[] = [];
 let stored: object | null;
-let stateChange: ((state: AppStateStatus) => void) | undefined;
+/** Everyone who listens, as on a phone: the screen, and a read that is asked again. */
+const stateListeners = new Set<(state: AppStateStatus) => void>();
+const stateChange = (state: AppStateStatus) => { for (const listener of [...stateListeners]) listener(state); };
 const base = process.env.EXPO_PUBLIC_API_BASE_URL;
 let offline = false;
 let serverDate: string | undefined;
@@ -59,10 +61,11 @@ beforeEach(async () => {
     return () => { connection = undefined; };
   });
   process.env.EXPO_PUBLIC_API_BASE_URL = 'https://location.invalid';
-  stateChange = undefined;
+  stateListeners.clear();
   jest.spyOn(AppState, 'addEventListener').mockImplementation((event, callback) => {
-    if (event === 'change') stateChange = callback as (state: AppStateStatus) => void;
-    return { remove: () => {} };
+    const listener = callback as (state: AppStateStatus) => void;
+    if (event === 'change') stateListeners.add(listener);
+    return { remove: () => { stateListeners.delete(listener); } };
   });
   setDiscoveryViewerFromSession('first');
   const session = seedObservedOwnerSession('first', 'one');
@@ -130,7 +133,7 @@ it('rechecks a granted session after background without silently requesting GPS'
   await act(async () => { await hook.result.current.requestLocation(); });
   expect(hook.result.current.locationState.coords).toMatchObject(fix);
   perm.mockResolvedValue('denied');
-  await act(async () => { stateChange?.('background'); stateChange?.('active'); stateChange?.('active'); });
+  await act(async () => { stateChange('background'); stateChange('active'); stateChange('active'); });
   expect(hook.result.current.locationState.coords).toBeNull();
   expect(hook.result.current.locationState.place.lat).toBeNull();
   expect(gps).toHaveBeenCalledTimes(1);
@@ -146,7 +149,7 @@ it('says that a position of the phone is held until it is withdrawn, and not tha
   perm.mockResolvedValue('denied');
   expect(await permissionNow()).toBe('denied');
   const before = Date.now();
-  await act(async () => { stateChange?.('background'); stateChange?.('active'); });
+  await act(async () => { stateChange('background'); stateChange('active'); });
   const now = jest.spyOn(Date, 'now').mockReturnValue(before + 10_000);
   expect(positionGoneFor()).toBeGreaterThan(5_000);
   now.mockRestore();
@@ -301,8 +304,8 @@ it('preserves the actual observation time on a cached reading and on restore aft
 describe('what the server did not hear', () => {
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   const kept = async () => (await Promise.all((await AsyncStorage.getAllKeys()).map(key => AsyncStorage.getItem(key)))).join();
-  const goAway = () => act(async () => { stateChange?.('background'); });
-  const comeBack = () => act(async () => { stateChange?.('active'); });
+  const goAway = () => act(async () => { stateChange('background'); });
+  const comeBack = () => act(async () => { stateChange('active'); });
   const connected = () => act(async () => { connection?.('open'); });
   const signIn = (viewer: string, session: string) => act(async () => {
     setDiscoveryViewerFromSession(viewer);

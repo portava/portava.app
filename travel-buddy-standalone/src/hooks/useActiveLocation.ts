@@ -273,14 +273,14 @@ export function useActiveLocation(): UseActiveLocationResult {
       if (previous && !accountChanged(previous.userId, userId) && previous.sessionId === sessionId) return;
       if (previous) setLocationState(buildAccountChangeState);
       previous = { userId, sessionId };
-      let newest = ++revision.current; const login = newest;
+      const login = ++revision.current;
       acquiring.current = false; stop();
       setIsLoading(false);
       // Wait for the other session listeners to publish the matching viewer. A failed read is repeated, as after a start
       // without a server, until it worked or something newer came: a chosen city, a position or another login.
-      const superseded = () => !mountedRef.current || revision.current !== newest;
+      const superseded = () => !mountedRef.current || revision.current !== login;
       const restore = async (): Promise<boolean> => { if (superseded()) return true;
-        const read = begin(); newest = revision.current;
+        const read = begin(false); // retires nothing: a permission that goes during a repeat must still be seen
         const owned = read.owner && read.owner.ownerId === userId && read.owner.sessionId === sessionId;
         const [permission, reading, kept] = await Promise.all([
           checkLocationPermission(),
