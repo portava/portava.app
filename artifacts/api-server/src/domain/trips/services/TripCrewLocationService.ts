@@ -16,7 +16,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildCrewCard, type RawMemberLocation, type CrewMemberCard } from "./tripCrewLocation.js";
 import { logger as rootLogger } from "../../../lib/logger.js";
-import { nameVisibilitySet, presentedName } from "../../../lib/publicIdentity.js";
+import { nameVisibilitySet, presentedName } from "../../../lib/publicIdentity.js"; import { insideOwnProtectedPlaces } from "../../../lib/mapPersonalProtection.js";
 import { fetchBlockedSet } from "../../../lib/blocks.js"; import { readOwnArrivals } from "./TripOwnArrivals.js"; import { crewSharingIsOver, isAcceptedSeat, isOnlyTheRecord, passiveAreaIsOver, tripDaysHaveBegun } from "./TripCrewSharingStanding.js"; import { withAccountStanding } from "../../../services/airport/LayoverPrivacyGuard.js"; import { whoLetsOthersSee } from "../../../services/location/locationSharingAllowed.js";
 import { tripOperationalProjectionsGate } from "../policies/tripOperationalProjections.js"; import { CREW_LIVE_SHARE_PURPOSE, SharePurposeUnreadableError, admitSharesForPurpose } from "../../../lib/locationSharePurpose.js"; // 3753: purpose binding (T215)
 import {
@@ -333,11 +333,11 @@ export async function getCrewMap(
     ((prefsRes.data as any[]) ?? []).map((p) => [p.user_id, p]),
   );
 
-  // 4a. Load user_location_state — always city/district; lat/lng fetched for
-  //     privacy-guard to conditionally expose when live-share is active.
+  // 4a. Load user_location_state — city/district; lat/lng only to ask whether
+  //     somebody is inside a place they protected. No card is given them.
   const locationRes = await db
     .from("user_location_state")
-    .select("user_id, city, district, country, updated_at, last_known_at, source, accuracy_meters")
+    .select("user_id, city, district, country, updated_at, last_known_at, source, accuracy_meters, lat, lng")
     .in("user_id", allUserIds);
   // REFUSE. This IS the map. An unreadable location table produced a full crew
   // map on which every member had no location — indistinguishable from a crew
@@ -346,7 +346,7 @@ export async function getCrewMap(
   if (locationRes.error) throw crewMapUnavailable("user_location_state", locationRes.error);
   const locationMap = new Map<string, any>(
     ((locationRes.data as any[]) ?? []).map((l) => [l.user_id, l]),
-  );
+  ); const atOwnPlace = await insideOwnProtectedPlaces(db, [...locationMap.values()]); if (atOwnPlace === null) throw crewMapUnavailable("map_personal_protected_places", { message: "the protected places could not be read" }); // the same refusal
 
   // 4b. Load location_preferences for hotel/home blur flag
   const locPrefsRes = await db
@@ -463,10 +463,10 @@ export async function getCrewMap(
   const cards: CrewMemberCard[] = allUserIds.map((uid) => {
     const profile = profileMap.get(uid);
     const prefs = shows.has(uid) ? prefsMap.get(uid) : undefined;
-    const loc = shows.has(uid) ? locationMap.get(uid) : undefined;
+    const watchedHome = activeSRSet.has(uid) && prefs?.share_safe_return_status; // a Safe Return that this person shares with the crew: who watches over it sees the area
+    const loc = shows.has(uid) && (watchedHome || !atOwnPlace.has(uid)) ? locationMap.get(uid) : undefined; // inside a place they protected (home, work, school) the card is that of somebody without a position
     const liveShare = (shows.has(uid) && liveShareMap.get(uid)) || null;
-    const hotelBlur = !unblurredMembers.has(uid);
-    const hidesArea = passiveOver && !(activeSRSet.has(uid) && prefs?.share_safe_return_status); // a Safe Return that this person shares is not ended by a date
+    const hotelBlur = !unblurredMembers.has(uid); const hidesArea = passiveOver && !watchedHome; // a Safe Return that this person shares is not ended by a date
     const raw: RawMemberLocation = {
       userId: uid,
       name: presentedName(profile, allowedCrewNames.has(uid)),

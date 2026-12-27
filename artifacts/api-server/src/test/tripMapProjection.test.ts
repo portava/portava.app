@@ -70,7 +70,7 @@ function makeClient(tables: Record<string, Row[]>, errorOn: string[] = []) {
       let single = false; let columns = ["*"];
       const settle = () => {
         const rows = (tables[table] ?? []).filter((r) => filters.every((f) => f(r))).map((r) => columns.some((c) => !/^\w+$/.test(c)) ? r : Object.fromEntries(columns.map((c) => [c, r[c] ?? null]))); // the selected columns, as the database gives them
-        return { data: single ? rows[0] ?? null : rows, error: null };
+        return { data: single ? rows[0] ?? null : rows, error: null, count: rows.length };
       };
       const chain: any = {
         select: (c = "*") => { columns = c.split(",").map((name: string) => name.trim()); return chain; },

@@ -56,7 +56,7 @@ import {
 } from "../../lib/mapTravelers.js";
 import { coarsePointFor, type CoarsePoint } from "../../lib/proximityBuckets.js"; import type { UnpublishedReason } from "./proximityObservationBudget.js"; // T26 (§62)
 import { classifyAgainstProtected, type ProtectedZone } from "../../lib/protectedLocations.js";
-import { loadActiveProtectedZones } from "../../lib/protectedZoneStore.js";
+import { loadActiveProtectedZones } from "../../lib/protectedZoneStore.js"; import { loadPersonalProtectedZones } from "../../lib/mapPersonalProtection.js";
 import {
   resolveInvisibleMode,
   suppressesSurface,
@@ -448,7 +448,7 @@ export async function loadReachablePeople(
   if (zones === null) {
     return { ok: false, stage: "protected_zones", message: "protected-zone policy could not be read" };
   }
-
+  const personal = await loadPersonalProtectedZones(db, [viewerId, ...candidateIds]); if (personal === null) return { ok: false, stage: "protected_zones", message: "personal protected places could not be read" }; const zonesFor = (id: string): readonly ProtectedZone[] => [...zones, ...(personal.get(id) ?? [])]; // the places somebody protected themself (home, work, school) count for that person alone, by the same rule
   const prefsById = new Map<string, LocationPrefsRow>(
     (prefsQ.data ?? []).map((r: any) => [r.user_id as string, r as LocationPrefsRow]),
   );
@@ -493,7 +493,7 @@ export async function loadReachablePeople(
     positionInProtectedZone(
       (viewerState.data as { lat?: unknown } | null)?.lat,
       (viewerState.data as { lng?: unknown } | null)?.lng,
-      zones,
+      zonesFor(viewerId),
     );
   const viewerPoint: CoarsePoint | null =
     viewerState.error || !viewerVisibility || viewerFresh === "stale" || viewerInZone
@@ -577,7 +577,7 @@ export async function loadReachablePeople(
       personInProtectedZone:
         personPoint !== null &&
         !suppressesSurface(personInvisible, "nearby") &&
-        positionInProtectedZone(st?.lat, st?.lng, zones),
+        positionInProtectedZone(st?.lat, st?.lng, zonesFor(personId)),
       viewerInvisible,
       personPresenceConsent: presenceConsent,
       availabilityPublished: availability.published && !notNearby.has(personId),
@@ -609,7 +609,7 @@ export async function loadReachablePeople(
         !verdict.relationship_context || Boolean(verdict.degraded);
       // The viewer measuring from nowhere is the VIEWER's state (verification F3): never a reason to delete.
       const viewerSide = viewerPoint === null || suppressesSurface(viewerInvisible, "nearby");
-      const inZone = personPoint !== null && positionInProtectedZone(st?.lat, st?.lng, zones);
+      const inZone = personPoint !== null && positionInProtectedZone(st?.lat, st?.lng, zonesFor(personId));
       const why: UnpublishedReason =
         personWithdrew ? "person_withdrew" : unexplained ? "unknown" : viewerSide ? "viewer_side" : inZone ? "protected_zone" : personFresh === "stale" ? "stale" : "unknown";
       unpublished.set(personId, why);

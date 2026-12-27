@@ -1161,3 +1161,37 @@ describe("the end that is named before sharing is the one that counts", () => {
     assert.match(share.body.message, /^The boarding or departure time of your flight has passed, or your crew has ended/);
   });
 });
+
+describe("the places a member protected themself (home, work, school)", () => {
+  const PLACES = "map_personal_protected_places", AT = { lat: 25.0797, lng: 121.2342 };
+  const home = (k: keyof typeof USERS) => ({ id: `home-${k}`, owner_user_id: USERS[k], category: "home", center_lat: AT.lat, center_lng: AT.lng, radius_meters: 1500 });
+  const here = (o: StageOpts, places: Record<string, any>[]) => { const staged = stage(o); staged.tables[PLACES] = places; return staged; };
+  const venue = { precision: "venue", ...AT };
+
+  it("a share made inside one's own keeps the name that was typed and no point; one inside a crewmate's keeps its point", async () => {
+    for (const [whose, stored, downgraded] of [["a", ["area", null, null], "protected_zone"], ["b", ["exact", AT.lat, AT.lng], null]] as const) {
+      const { tables } = here({ controls: [{ crew_id: CREW, user_id: USERS.a, precise_sharing_enabled: true }] }, [home(whose)]);
+      const { status, body } = await call(TOKENS.a, "POST", loc(SESS.a), { label: "Somewhere", precision: "exact", minutes: 30, ...AT });
+      assert.deepEqual([status, body.downgraded], [200, downgraded], whose);
+      const [row] = tables.layover_crew_location_grants;
+      assert.deepEqual([row.precision, row.lat, row.lng], stored, whose);
+    }
+  });
+  it("places that cannot be read drop the point, as an unreadable general policy does", async () => {
+    const { tables } = here({ failures: { [`${PLACES}:select`]: { message: "boom" } } }, []);
+    const { status, body } = await call(TOKENS.a, "POST", loc(SESS.a), { label: "Somewhere", precision: "venue", minutes: 30, ...AT });
+    assert.deepEqual([status, body.downgraded, tables.layover_crew_location_grants[0].lat], [200, "zones_unreadable", null]);
+  });
+  it("a share that is older than the protection is not shown to the crew, and its owner still sees it", async () => {
+    here({ grants: [grantRow("a", venue), grantRow("b", venue)] }, [home("a")]);
+    const b = (await call(TOKENS.b, "GET", loc(SESS.b))).body;
+    assert.deepEqual([b.crewmates, b.crewmatesWithheld], [[], null], "nothing tells the crew why");
+    const a = (await call(TOKENS.a, "GET", loc(SESS.a))).body;
+    assert.deepEqual([a.mine.label, a.crewmates.length], ["Night market", 1], "the other member protected nothing");
+  });
+  it("places that cannot be read withhold every crewmate, and it says so", async () => {
+    here({ grants: [grantRow("a", venue), grantRow("b", venue)], failures: { [`${PLACES}:select`]: { message: "boom" } } }, []);
+    const { body } = await call(TOKENS.b, "GET", loc(SESS.b));
+    assert.deepEqual([body.crewmates, body.crewmatesWithheld, body.mine.label], [[], "sharing_preferences_unreadable", "Gate B12"]);
+  });
+});

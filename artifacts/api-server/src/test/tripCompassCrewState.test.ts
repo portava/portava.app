@@ -80,7 +80,7 @@ function makeFakeClient(state: FakeState = {}) {
       single: async () => fail ? { data: null, error: fail } : { data: rows.filter((r) => filters.every((f) => f(r)))[0] ?? null, error: null },
       then(onF: any, onR: any) {
         const matched = rows.filter((r) => filters.every((f) => f(r)));
-        return Promise.resolve(fail ? { data: null, error: fail } : { data: _limit ? matched.slice(0, _limit) : matched, error: null }).then(onF, onR);
+        return Promise.resolve(fail ? { data: null, error: fail } : { data: _limit ? matched.slice(0, _limit) : matched, error: null, count: matched.length }).then(onF, onR);
       },
     };
     return b;

@@ -78,7 +78,7 @@ function fake(tables: Record<string, Row[]>, opts: FakeOpts = {}) {
           (tables[table] ??= []).push(row);
           return { data: row, error: null };
         }
-        return { data: rows(), error: null };
+        return { data: rows(), error: null, count: rows().length };
       };
       const chain: any = {
         select: (s?: string) => { sel = s ?? ""; selects.push({ table, sel }); return chain; },

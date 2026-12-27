@@ -199,7 +199,7 @@ function makeFakeClient(state: FakeState = {}) {
         return { data: matched.map((r: any) => ({ ...r })), error: null };
       }
       const matched = rows.filter((r) => filters.every((f) => f(r)));
-      return { data: _limit ? matched.slice(0, _limit) : matched, error: null };
+      return { data: _limit ? matched.slice(0, _limit) : matched, error: null, count: matched.length };
     }
 
     return b;

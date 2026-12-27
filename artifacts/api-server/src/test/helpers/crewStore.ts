@@ -33,7 +33,8 @@ export function crewStore(tables: Record<string, Row[]>, users: Record<string, s
   const from = (table: string) => {
     const rows = (tables[table] ??= []), filters: Array<(r: Row) => boolean> = [];
     let q: Query = { table, op: "select" }, options: any = {}, single = false, limit = Infinity;
-    const run = async (): Promise<{ data: any; error: any }> => {
+    let counted = false;
+    const run = async (): Promise<{ data: any; error: any; count?: number }> => {
       await store.before(q);
       if (store.fails(q)) return { data: null, error: { code: "57014", message: `${table} did not answer` } }; if (store.silent(q)) return { data: null, error: null };
       const hit = rows.filter((r) => filters.every((f) => f(r)));
@@ -49,10 +50,10 @@ export function crewStore(tables: Record<string, Row[]>, users: Record<string, s
       } else if (q.op === "update") for (const r of hit) Object.assign(r, q.row);
       else if (q.op === "delete") tables[table] = rows.filter((r) => !hit.includes(r));
       const data = out.slice(0, limit).map((r) => ({ ...r }));
-      return { data: single ? data[0] ?? null : data, error: null };
+      return { data: single ? data[0] ?? null : data, error: null, ...(counted ? { count: out.length } : {}) };
     };
     const b: any = {
-      select: () => b, order: () => b, limit: (n: number) => { limit = n; return b; },
+      select: (_c?: string, o?: { count?: string }) => { counted ||= o?.count === "exact"; return b; }, order: () => b, limit: (n: number) => { limit = n; return b; },
       in: (c: string, vs: any[]) => { filters.push((r) => vs.includes(r[c])); return b; },
       or: (text: string) => {
         const parts = text.split(",").map((part) => { const [col, op, ...rest] = part.split("."); return { col: col!, op: op!, val: rest.join(".") }; });

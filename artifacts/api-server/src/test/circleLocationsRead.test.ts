@@ -62,10 +62,10 @@ function specOf(state: FakeState, table: string): TableSpec {
 function buildQuery(spec: TableSpec) {
   let rows = [...(spec.rows ?? [])];
   const err = spec.error ?? null;
-  const result = () => (err ? { data: null, error: err } : { data: rows, error: null });
+  const result = () => (err ? { data: null, error: err } : { data: rows, error: null, count: rows.length });
 
   const q: any = {
-    select() { return q; },
+    select() { return q; }, limit(n: number) { rows = rows.slice(0, n); return q; },
     eq(col: string, val: any) { rows = rows.filter((r) => r[col] === val); return q; },
     in(col: string, vals: any[]) { rows = rows.filter((r) => vals.includes(r[col])); return q; },
     or(expr: string) {

@@ -40,11 +40,13 @@
  *   8. Freshness — a position older than the map-wide 60-minute bound (or of
  *      unknown age) is DROPPED. See the gate itself for why a pin has a
  *      shelf life.
- *   9. Coarsening — every surviving coordinate goes through coarsenPosition,
+ *   9. Protected places — a member inside one of their own protected areas (home,
+ *      work, school) emits NOTHING, as in gate 6. Unreadable areas are an ERROR.
+ *  10. Coarsening — every surviving coordinate goes through coarsenPosition,
  *      including the viewer's own row. RAW COORDINATES NEVER LEAVE THE SERVER.
  *
- * Gates 4 and 5 are skipped for the viewer's OWN entry: their own position is
- * not a share to anyone else. Gates 7 and 8 are NOT skipped for self — see
+ * Gates 4, 5 and 9 are skipped for the viewer's OWN entry: their own position
+ * is not a share to anyone else. Gates 7 and 8 are NOT skipped for self — see
  * their comments.
  *
  * WHAT IT DELIBERATELY DOES NOT DO
@@ -66,7 +68,7 @@ import {
   effectiveDiscoveryVisibility,
   freshnessBucket,
 } from "./mapTravelers.js";
-import { nameVisibilitySet } from "./publicIdentity.js";
+import { nameVisibilitySet } from "./publicIdentity.js"; import { insideOwnProtectedPlaces } from "./mapPersonalProtection.js";
 
 /**
  * Exactly the row shape GET /api/me/circle-locations already serves — no field
@@ -89,7 +91,7 @@ export type CircleLocationsStage =
   | "circle"
   | "prefs"
   | "privacy_settings"
-  | "location_state"
+  | "location_state" | "protected_places"
   /**
    * The profiles read. It used to be unchecked (degrading to "no name, no
    * avatar"), which was a safe direction while the read only supplied display
@@ -219,6 +221,10 @@ export async function readCircleLocations(
 
   const profileMap = new Map((profileRes.data ?? []).map((p: any) => [p.id as string, p]));
 
+  // Gate 9. A failed read is an error: "in no protected place" would be a guess.
+  const atOwnPlace = await insideOwnProtectedPlaces(sc, ((locationRes.data ?? []) as any[]).filter((row) => row.user_id !== viewerId));
+  if (atOwnPlace === null) return { ok: false, stage: "protected_places", message: "the members' protected places could not be read" };
+
   const allowedLocNames = await nameVisibilitySet(sc, visibleIds);
 
   // ONE clock read for the whole pass — see the header note. Every freshness
@@ -233,7 +239,7 @@ export async function readCircleLocations(
 
     const prefs = prefsByMemberId.get(uid) ?? null;
     const vis = effectiveDiscoveryVisibility(prefs);
-    if (vis === null) continue;
+    if (vis === null || atOwnPlace.has(uid)) continue; // the city and the time are a location too
 
     const profile = profileMap.get(uid);
 

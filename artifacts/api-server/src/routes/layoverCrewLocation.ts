@@ -49,7 +49,7 @@ import {
   getSession,
   type LayoverSession,
 } from "../services/airport/LayoverSessionService.js";
-import { publishableUserIds, publishableInGoodStanding } from "../services/airport/LayoverPrivacyGuard.js";
+import { publishableUserIds, publishableInGoodStanding } from "../services/airport/LayoverPrivacyGuard.js"; import { insideOwnProtectedPlaces, loadPersonalProtectedZones } from "../lib/mapPersonalProtection.js";
 import { activeCrewForUser, crewMembers, type CrewRow } from "../services/layover/LayoverCrewStore.js";
 import { firstReentrySince } from "../services/layover/LayoverCheckpointStore.js";
 import {
@@ -145,14 +145,14 @@ async function crewLocationBody(sc: SupabaseClient, viewerId: string, session: L
   const others = grants.value.map((g) => g.userId).filter((id) => id !== viewerId);
   const blocks = await readBlockExclusions(sc, viewerId, { among: others });
   const publish = await publishableInGoodStanding(sc, others); // census-layover §85 (A5): a location share locates a person
-
+  const atOwnPlace = await insideOwnProtectedPlaces(sc, grants.value.filter((g) => g.userId !== viewerId).map((g) => ({ user_id: g.userId, lat: g.lat, lng: g.lng }))); // a share can be older than the protection; unreadable places withhold like unreadable choices
   const projected = projectCrewLocations({
     viewerId,
     crewId: crew.id,
     grants: grants.value,
     liveMemberIds,
     blocked: blocks.ok ? blocks.ids : null,
-    publishable: publish.kind === "read" ? new Set(publish.value.allowed) : null,
+    publishable: publish.kind === "read" && atOwnPlace ? new Set(publish.value.allowed.filter((id) => !atOwnPlace.has(id))) : null,
     signalsFor: (g: CrewGrantRow) => crewShareSignalsFor({
       grant: g,
       crew: { status: crew.status, expiresAt: crew.expiresAt },
@@ -244,14 +244,14 @@ router.post("/airport/sessions/:id/crew/location", asyncHandler(async (req, res)
 
   const control = await readPreciseControl(sc, crew.value.crew.id, userId);
   if (!control.ok) { sendError(res, "degraded_unavailable", "Your sharing settings could not be checked. Please try again."); return; }
-
+  const [zones, own] = await Promise.all([loadProtectedZones(sc), loadPersonalProtectedZones(sc, [userId])]); // the places the sharer protected themself count as the general ones do: the name they typed is shared, no point is
   const plan = planCrewLocationShare(req.body, {
     nowMs,
     crewExpiresAt: crew.value.crew.expiresAt,
     sharerBoardingAt: session.boardingTime,
     sharerDepartureAt: session.departureTime,
     preciseControlEnabled: control.value,
-    zones: await loadProtectedZones(sc),
+    zones: zones && own && [...zones, ...own.get(userId)!],
   });
   if (!plan.ok) {
     sendError(res, plan.status === 400 ? "invalid_payload" : "conflict", plan.message, { exposeDetail: true, reason: plan.reason });

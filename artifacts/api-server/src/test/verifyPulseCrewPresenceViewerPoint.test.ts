@@ -115,7 +115,7 @@ function makeClient(o: Opts = {}) {
         },
         then(res: any, rej?: any) {
           const e = err();
-          return Promise.resolve(e ? { data: null, error: e } : { data: apply(rowsFor()), error: null }).then(res, rej);
+          return Promise.resolve(e ? { data: null, error: e } : { data: apply(rowsFor()), error: null, count: apply(rowsFor()).length }).then(res, rej);
         },
       },
       { get: (t: any, p: string) => (p in t ? t[p] : () => proxy) },

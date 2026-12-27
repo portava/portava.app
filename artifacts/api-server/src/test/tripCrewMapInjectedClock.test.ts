@@ -74,7 +74,7 @@ function fake(tables: Record<string, Row[]>) {
         limit: () => chain,
         maybeSingle: async () => ({ data: rows()[0] ?? null, error: null }),
         single: async () => ({ data: rows()[0] ?? null, error: null }),
-        then: (onF: any, onR: any) => Promise.resolve({ data: rows(), error: null }).then(onF, onR),
+        then: (onF: any, onR: any) => Promise.resolve({ data: rows(), error: null, count: rows().length }).then(onF, onR),
       };
       return chain;
     },

@@ -44,7 +44,7 @@ function fake(tables: Record<string, Row[]>, opts: { rpc?: (name: string, args: 
         if (insert) { (tables[table] ??= []).push(...insert.map((r) => ({ id: r.id ?? `gen-${Math.random()}`, ...r }))); return { data: single ? insert[0] : insert, error: null }; }
         if (update) { const hit = rows(); for (const r of hit) Object.assign(r, update); return { data: single ? hit[0] ?? null : hit, error: null }; }
         if (del) { const hit = rows(); tables[table] = (tables[table] ?? []).filter((r) => !hit.includes(r)); return { data: null, error: null }; }
-        const r = rows(); return { data: single ? r[0] ?? null : r, error: null };
+        const r = rows(); return { data: single ? r[0] ?? null : r, error: null, count: r.length };
       };
       const chain: any = {
         select: () => chain, update: (u: Row) => { update = u; return chain; }, insert: (i: Row | Row[]) => { insert = Array.isArray(i) ? i : [i]; return chain; }, delete: () => { del = true; return chain; },

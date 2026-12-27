@@ -61,7 +61,7 @@ import { nameVisibilitySet, sanitizeIdentity, resolveHandle, presentedName, acto
 import { getServiceClient } from '../lib/supabase';
 import { resolveInteractionPermissions } from '../services/interactionPermissions.js';
 import { isKillSwitchEngaged } from '../lib/featureFlags.js';
-import { appStorageUrlInfo } from '../lib/mediaUrl.js'; import { whoLetsOthersSee } from '../services/location/locationSharingAllowed.js';
+import { appStorageUrlInfo } from '../lib/mediaUrl.js'; import { whoLetsOthersSee } from '../services/location/locationSharingAllowed.js'; import { insideOwnProtectedPlaces } from '../lib/mapPersonalProtection.js';
 import { findEarlierMedia, storedMediaAnswer } from '../services/telegraph/messageIdentity.js'; import { classifyMemoryMediaUrl } from '../services/memory/memoryMediaOrigin.js'; import { namesAnotherPersonsFile, storedFileAddress } from '../lib/mediaPathOwnership.js'; import { ONLY_AS_VOICE_MESSAGE, recordingOf, refuseRecordingByEdit } from '../services/telegraph/voiceRecordings.js';
 import { messagingStopUnknownRefusal, refuseSendOverRate, refuseRestrictedSend, refuseRetainedTripThreadSend, resolveClientDiscriminator, refuseByGroupControls, threadAcceptsWrites, THREAD_ARCHIVED_MESSAGE } from '../lib/telegraphThreadWrite.js';
 import { isUuid } from '../lib/followDecisions'; import { REPORT_REASON_CODES, reportSeverityFor, type ReportReasonCode } from '../lib/reportReasons'; import { refuseEditOnEncryptedThread } from '../services/telegraph/editE2eeGate';
@@ -754,12 +754,12 @@ router.get('/me/message-requests', async (req, res) => {
     // longer dropped.
     const { data: locations, error: locationsErr } = await sc
       .from('user_location_state')
-      .select('user_id, city')
+      .select('user_id, city, lat, lng')
       .in('user_id', senderIds);
     if (locationsErr) {
       req.log.warn({ err: locationsErr }, 'me/message-requests: sender cities unreadable — omitted');
     }
-    const shown = await whoLetsOthersSee(sc, senderIds); for (const l of locations ?? []) if (shown?.has((l as any).user_id)) locationMap[(l as any).user_id] = (l as any).city ?? null; // a pause in Settings hides the city here too; when that cannot be read, nobody's is sent
+    const shown = await whoLetsOthersSee(sc, senderIds), atOwnPlace = await insideOwnProtectedPlaces(sc, (locations ?? []) as any[]); for (const l of locations ?? []) if (atOwnPlace && shown?.has((l as any).user_id) && !atOwnPlace.has((l as any).user_id)) locationMap[(l as any).user_id] = (l as any).city ?? null; // a pause in Settings, or being inside a place they protected, hides the city here too; when that cannot be read, nobody's is sent
   }
 
   // Block changes may have landed while we were reading profiles and locations.

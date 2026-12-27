@@ -220,7 +220,7 @@ function makeFakeClient(state: FakeState, rec: Recorder) {
       if (op === "insert" || op === "upsert") return { data: [{ id: "new-session-id" }], error: null };
       if (op === "update") return { data: matched().map((r) => Object.assign(r, pending)), error: null };
       if (op === "delete") return { data: matched(), error: null };
-      return { data: matched(), error: null };
+      return { data: matched(), error: null, count: matched().length };
     }
 
     return b;

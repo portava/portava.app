@@ -100,7 +100,7 @@ interface FakeState {
 function buildQuery(allRows: any[]) {
   let rows = [...allRows];
   const q: any = {
-    select(_: string) { return q; },
+    select(_: string) { return q; }, limit(n: number) { rows = rows.slice(0, n); return q; },
     eq(col: string, val: any) {
       rows = rows.filter((r: any) => r[col] === val);
       return q;
@@ -124,7 +124,7 @@ function buildQuery(allRows: any[]) {
       return Promise.resolve({ data: rows[0] ?? null, error: null });
     },
     then(resolve: (v: any) => void, reject?: (e: any) => void) {
-      return Promise.resolve({ data: rows, error: null }).then(resolve, reject);
+      return Promise.resolve({ data: rows, error: null, count: rows.length }).then(resolve, reject);
     },
   };
   return q;
