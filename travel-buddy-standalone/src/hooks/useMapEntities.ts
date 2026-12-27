@@ -591,14 +591,14 @@ export function useMapEntities(opts: {
   // still runs off the COMMANDED lat/lng/zoom and the map is never blank waiting
   // for a gesture that may never come.
   const [settledCamera, setSettledCamera] =
-    useState<{ lat: number; lng: number; zoom: number } | null>(null);
+    useState<{ lat: number; lng: number; zoom: number; /** The city that was on the screen there. */ city: string | null } | null>(null);
   // The last quantised key committed, so an equal one neither restarts the
   // debounce nor re-commits (which would churn the fetch key for a no-op move).
   const settledKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (!camera) return;
-    const q = quantizeCameraForFetch(camera, radiusKm);
-    const key = `${q.lat.toFixed(4)},${q.lng.toFixed(4)},${q.zoom}`;
+    const q = { ...quantizeCameraForFetch(camera, radiusKm), city };
+    const key = `${q.lat.toFixed(4)},${q.lng.toFixed(4)},${q.zoom},${city ?? ''}`; // a city is asked for together with its place, never ahead of it
     // Already settled here: a pan within the same grid cell / zoom band is not
     // a re-query, so there is nothing to debounce.
     if (key === settledKeyRef.current) return;
@@ -610,14 +610,14 @@ export function useMapEntities(opts: {
     // camera's RESTING position ever commits — never the frames it passed
     // through (§34: "never re-query on every pixel movement").
     return () => clearTimeout(timer);
-  }, [camera, camera?.lat, camera?.lng, camera?.zoom, radiusKm, settleDebounceMs]);
+  }, [camera, camera?.lat, camera?.lng, camera?.zoom, city, radiusKm, settleDebounceMs]);
 
   // The geometry the fetch actually keys on: the settled live camera once it
   // exists, else the commanded viewport. Primitives, so an unchanged settle is
   // an unchanged fetch key even though `settledCamera` is a fresh object.
   const effectiveLat = settledCamera?.lat ?? lat;
   const effectiveLng = settledCamera?.lng ?? lng;
-  const effectiveZoom = settledCamera?.zoom ?? zoom;
+  const effectiveZoom = settledCamera?.zoom ?? zoom; const effectiveCity = settledCamera ? settledCamera.city : city;
 
   // ── The place_intel cache identity ──────────────────────────────────────
   //
@@ -646,7 +646,7 @@ export function useMapEntities(opts: {
   // keyed, a cross-session store holds only objects that describe a place.
   const cacheScope = mapProjectionCacheScope({
     accountId: userId,
-    city,
+    city: effectiveCity,
     lat: effectiveLat,
     lng: effectiveLng,
     zoom: effectiveZoom,
@@ -842,11 +842,11 @@ export function useMapEntities(opts: {
         if (enabledLayers.includes('events') && effectiveLat != null && effectiveLng != null) {
           attempt('events', fetchEvents(effectiveLat, effectiveLng, now));
         }
-        if (enabledLayers.includes('gems') && city) {
-          attempt('gems', fetchGems(city));
+        if (enabledLayers.includes('gems') && effectiveCity) {
+          attempt('gems', fetchGems(effectiveCity));
         }
-        if (enabledLayers.includes('buddies') && city) {
-          attempt('buddies', fetchBuddies(city, effectiveLat, effectiveLng));
+        if (enabledLayers.includes('buddies') && effectiveCity) {
+          attempt('buddies', fetchBuddies(effectiveCity, effectiveLat, effectiveLng));
         }
         if (enabledLayers.includes('trips')) {
           attempt('trips', fetchTrips());
@@ -967,7 +967,7 @@ export function useMapEntities(opts: {
     // effective{Lat,Lng,Zoom} carry the §34 settled camera; when a settle moves
     // them the fetch re-keys and re-queries the new viewport.
   }, [
-    enabledLayers, city, effectiveLat, effectiveLng, effectiveZoom, radiusKm,
+    enabledLayers, effectiveCity, effectiveLat, effectiveLng, effectiveZoom, radiusKm,
     crowdFlow, places, saved, memories, safety, meetingPoints,
     worldIntelligence, myCities, category, show,
     // Derived from every value above, but READ inside the callback (the cache

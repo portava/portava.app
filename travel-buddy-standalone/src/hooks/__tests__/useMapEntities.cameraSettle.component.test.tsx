@@ -263,4 +263,22 @@ describe('useMapEntities — §34 camera settle', () => {
     expect(fetchMapProjection.mock.calls.length).toBe(1);
     expect(near(centers()[0], BANGKOK)).toBe(true);
   });
+
+  it('asks for the new city together with its place, not with the place the map just left', async () => {
+    // Without the gateway, buddies are asked for by city AND position. The name follows the camera at once, the
+    // position only after the settle: in between it was "Tokyo" around Bangkok.
+    const { searchBuddies } = jest.requireMock('../../services/rentABuddy.ts') as { searchBuddies: jest.Mock };
+    searchBuddies.mockResolvedValue({ ok: true, data: { buddies: [] } });
+    fetchMapProjection.mockResolvedValue({ ok: true, data: { enabled: false } });
+    const buddies: ToggleableEntityType[] = ['buddies'];
+    const { rerender } = await renderHook((props: { camera: Camera | null; city: string | null }) =>
+      useMapEntities({ ...BASE, enabledLayers: buddies, ...props }), { initialProps: { camera: { ...BANGKOK, zoom: 12 }, city: 'Bangkok' } as { camera: Camera | null; city: string | null } });
+    await settleCamera(); // the map says where it opened
+    searchBuddies.mockClear();
+    await rerender({ camera: TOKYO, city: 'Tokyo' });
+    await settleCamera();
+    expect(searchBuddies).toHaveBeenCalledTimes(1);
+    expect(searchBuddies.mock.calls[0][0].city).toBe('Tokyo');
+    expect(near(searchBuddies.mock.calls[0][0], TOKYO)).toBe(true);
+  });
 });
