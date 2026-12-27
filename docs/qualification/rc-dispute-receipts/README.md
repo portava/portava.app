@@ -239,7 +239,7 @@ Decided later that day, and built on the branch `claude/finance-attempts` ([Fina
 - Release's payout worker stays, and PR 827's is switched off.
 - A Finance-only command settles a refund whose outcome is unknown, from Stripe's own records.
 
-Separately, and not touched here: whether a trip may still depart on a fare whose charge was lost.
+Separately, whether a trip may still depart on a fare whose charge was lost: the owner decided on 2026-12-27 that it may. The traveler goes, and what was lost stays owed. For a Buddy stop the same comes with [4460](../../../artifacts/api-server/src/migrations/4460_trail_departure_after_lost_dispute.sql).
 
 ## For Codex
 
