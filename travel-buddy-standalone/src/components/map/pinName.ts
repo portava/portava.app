@@ -40,7 +40,8 @@ export function entityPinName(entity: MapEntity): string | null {
     case 'friends': {
       const obj = objectOf(entity);
       if (!obj) return 'Friend';
-      return obj.freshness != null ? `${obj.title}, ${freshnessLabel(obj.freshness, obj.observedAt)}` : obj.title;
+      const name = obj.title.trim() || 'Friend';
+      return obj.freshness != null ? `${name}, ${freshnessLabel(obj.freshness, obj.observedAt)}` : name;
     }
     case 'stamps': {
       const card = passportCardPayload(entity.payload);

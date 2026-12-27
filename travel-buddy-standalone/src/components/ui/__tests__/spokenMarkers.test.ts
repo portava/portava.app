@@ -4,7 +4,8 @@
  * iOS, from the library. The map of Google in LayoverGoogleRouteMap.tsx is another library.
  *
  * Followed: a named import, a re-export, and what is taken out of the whole library, whether that comes from an import, a
- * `require` or another name for either. Not seen: the library handed to a function, or got with `import(…).then(…)`.
+ * `require`, an assignment or another name for any of them. Not seen: the library handed to a function, returned by one
+ * that has a name, or got with `import(…).then(…)`.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,6 +25,7 @@ export function bareMarkers(sources: Map<string, string>): string[] {
     const isLibrary = (n: ts.Expression | undefined): boolean => {
       if (!n) return false;
       if (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isNonNullExpression(n) || ts.isAwaitExpression(n)) return isLibrary(n.expression);
+      if (ts.isBinaryExpression(n) && /^(\?\?|\|\|)$/.test(n.operatorToken.getText())) return isLibrary(n.left);
       return ts.isIdentifier(n) ? whole.has(n.text) : ts.isCallExpression(n) && LOADS.test(n.getText());
     };
     const report = (n: ts.Node) => found.push(place(source, n));
@@ -38,6 +40,11 @@ export function bareMarkers(sources: Map<string, string>): string[] {
       if (ts.isExportDeclaration(n) && n.moduleSpecifier && (n.moduleSpecifier as ts.StringLiteral).text === LIBRARY && !n.isTypeOnly) {
         if (n.exportClause && ts.isNamedExports(n.exportClause)) n.exportClause.elements.forEach(named);
         else report(n);
+      }
+      if (ts.isImportEqualsDeclaration(n) && !n.isTypeOnly && ts.isExternalModuleReference(n.moduleReference) && (n.moduleReference.expression as ts.StringLiteral).text === LIBRARY) whole.add(n.name.text);
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && isLibrary(n.right)) {
+        if (ts.isIdentifier(n.left)) whole.add(n.left.text);
+        else if (ts.isObjectLiteralExpression(n.left)) for (const e of n.left.properties) if (e.name && ANNOTATION.test(e.name.getText().replace(/['"]/g, ''))) report(e);
       }
       if (ts.isVariableDeclaration(n) && isLibrary(n.initializer)) {
         if (ts.isIdentifier(n.name)) whole.add(n.name.text);
@@ -69,7 +76,11 @@ test('a marker taken from the library is found', () => {
     `const Pin = require('${LIBRARY}').Marker;`,
     `export { Marker } from '${LIBRARY}';`,
     `export * from '${LIBRARY}';`,
-  ].map(code => page(code)), [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+    `let ml: any; try { ml = require('${LIBRARY}'); } catch { ml = {}; } const { Marker } = ml;`,
+    `let Marker: any; try { ({ Marker } = require('${LIBRARY}')); } catch {}`,
+    `const sdk = (() => { try { return require('${LIBRARY}'); } catch { return null; } })(); const { Marker } = sdk ?? {};`,
+    `import ML = require('${LIBRARY}'); const Pin = (ML || {}).Marker;`,
+  ].map(code => page(code)), Array(14).fill(1));
 });
 
 test('the rest of the library, a type, the marker of another library and the wrapper itself are not', () => {

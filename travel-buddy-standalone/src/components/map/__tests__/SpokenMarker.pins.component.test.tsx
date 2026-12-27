@@ -68,6 +68,11 @@ it('on iOS the words of the marker are the ones of the button in it', async () =
   expect(screen.getAllByLabelText(name).map((n) => n.props.testID)).toEqual(['MLRNPointAnnotation', expect.stringMatching(/^entity-pin-/)]);
 });
 
+it('on iOS a friend whose name is blank still has a name', async () => {
+  await render(layers([friendEntity({ name: ' ' })]));
+  expect(pins()[0]![0]).toMatch(/^Friend/);
+});
+
 it('on iOS a pin that is no longer selected no longer says so', async () => {
   const two = [at(placeEntity({ title: 'First' }), 'a', 10), at(eventEntity({ title: 'Second' }), 'b', 40)];
   const view = await render(layers(two, 'a'));
