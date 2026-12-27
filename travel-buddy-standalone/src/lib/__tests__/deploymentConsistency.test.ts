@@ -24,6 +24,11 @@ const PROD_DOMAIN = 'https://rumazi.com';
 const BETA_API = 'https://portava-beta.replit.app';
 
 describe('deploymentConsistencyProblem', () => {
+  it('recognizes the Render API as production even with a separate web domain', () => {
+    const apiBaseUrl = 'https://rumazi-production-api.onrender.com';
+    assert.equal(problem({ supabaseUrl: PROD_DB, apiBaseUrl, webOrigin: PROD_DOMAIN }), null);
+    assert.ok(problem({ supabaseUrl: BETA_DB, apiBaseUrl, webOrigin: BETA_API }));
+  });
   it('production build, production addresses: runs (production unchanged)', () => {
     assert.equal(problem({ supabaseUrl: PROD_DB, apiBaseUrl: PROD_API, webOrigin: PROD_API }), null);
   });

@@ -252,7 +252,7 @@ export async function measureContentStampsReceived(
 export async function measureStampsEarned(
   sc: SupabaseClient | null | undefined,
   userId: string,
-): Promise<ReceivedCount> {
+): Promise<ReceivedCount & { passportCount?: number; receivedCount?: number }> {
   if (!sc) return { count: null, unavailable: true, reason: "no_service_client" };
   try {
     const [owned, received] = await Promise.all([
@@ -263,12 +263,12 @@ export async function measureStampsEarned(
         .eq("is_revoked", false),
       measureContentStampsReceived(sc, userId),
     ]);
-    if ((owned as any).error || typeof (owned as any).count !== "number") {
+    if (owned.error || typeof owned.count !== "number") {
       logger.warn({ err: (owned as any).error, userId }, "user_stamps count UNREADABLE — Stamps Earned is unavailable, not a count");
       return { count: null, unavailable: true, reason: "user_stamps_count_failed" };
     }
     if (received.unavailable) return received;
-    return { count: (owned as any).count + received.count, unavailable: false };
+    return { count: owned.count + received.count, unavailable: false, passportCount: owned.count, receivedCount: received.count };
   } catch (err) {
     logger.warn({ err, userId }, "Stamps Earned read THREW — unavailable, not a count");
     return { count: null, unavailable: true, reason: "threw" };

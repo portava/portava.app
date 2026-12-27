@@ -15,7 +15,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Link } from 'lucide-react-native';
 import { PortavaShareIcon } from '../../src/components/icons/PortavaShareIcon';
 import * as Clipboard from 'expo-clipboard';
-import { StampArtwork } from '../../src/components/StampArtwork';
+import { cityDesign } from '../../src/lib/cityStamps/catalog.ts';
+import { StampPersonalizer } from '../../src/components/stamps/StampPersonalizer.tsx';
 import { StampShareCard } from '../../src/components/StampShareCard';
 import { useStampShare } from '../../src/hooks/useStampShare';
 import {
@@ -31,26 +32,10 @@ import { useFeatureFlags } from '../../src/context/FeatureFlagsContext';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
 
-const RARITY_COLORS: Record<string, string> = {
-  common:    '#6B7280',
-  uncommon:  '#16A34A',
-  rare:      '#2563EB',
-  epic:      '#7C3AED',
-  legendary: '#D97706',
-};
-
-const SOURCE_LABELS: Record<string, string> = {
-  trip:        'Completed a trip',
-  plan:        'Joined a travel plan',
-  host:        'Hosted an experience',
-  safe_return: 'Completed a verified safe meetup',
-  hidden_gem:  'Discovered a hidden gem',
-  check_in:    'GPS-verified check-in',
-  system:      'Awarded by Portava',
-  manual:      'Manually awarded',
-  event:       'Attended an event',
-  rent_buddy:  'Rent a Buddy activity',
-};
+import { normalizeRarity, RARITY_COLORS } from '../../src/lib/stampRarity.ts';
+import { deriveStampVerification, stampEarnedLabel } from '../../src/services/passportStampMappers.ts';
+import { VERIFICATION_META } from '../../src/features/passport/stampVerificationPresentation.ts';
+import { journeysHref } from '../../src/features/passport/passportNav.ts';
 
 const VISIBILITY_OPTIONS: { value: NewStampVisibility; label: string }[] = [
   { value: 'public',       label: 'Public' },
@@ -71,12 +56,14 @@ function StampDetailContent({
   const [displayUpdating, setDisplayUpdating] = useState(false);
   const [copied, setCopied] = useState(false);
   const navBarScrollHandler = useNavBarScrollHandler();
-  const { cardRef, share, sharing } = useStampShare(stamp, null);
+  const { cardRef, share, sharing, onArtworkPending, onArtworkSettled } = useStampShare(stamp, null);
   const { isEnabled: isFlagEnabled } = useFeatureFlags();
 
   const legacy = stampToLegacy(stamp);
-  const rarity = stamp.definition?.rarity;
-  const rarityColor = rarity ? (RARITY_COLORS[rarity] ?? RARITY_COLORS.common) : null;
+  const city = cityDesign(legacy);
+  const verification = VERIFICATION_META[deriveStampVerification(stamp.sourceType, stamp.verificationLevel)];
+  const rarity = stamp.definition?.rarity ? normalizeRarity(stamp.definition.rarity) : null;
+  const rarityColor = rarity ? RARITY_COLORS[rarity] : null;
 
   const copyLink = useCallback(async () => {
     const { webUrl } = makeStampShareLinks(stamp, null);
@@ -102,6 +89,7 @@ function StampDetailContent({
   return (
     <>
       <ScrollView
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.body}
         bounces={false}
@@ -109,16 +97,17 @@ function StampDetailContent({
         scrollEventThrottle={16}
       >
         <View style={styles.artworkWrap}>
-          <StampArtwork stamp={legacy} size={120} />
+          <StampPersonalizer isOwner={isOwner} neighborhood={stamp.neighborhood} stamp={legacy} size={city ? 180 : 120} />
         </View>
 
         <Text style={styles.name} numberOfLines={3}>
           {stamp.titleOverride ?? stamp.definition?.name ?? legacy.label}
         </Text>
 
-        {rarity && rarityColor && (
-          <View style={[styles.rarityBadge, { backgroundColor: rarityColor + '25' }]}>
-            <Text style={[styles.rarityText, { color: rarityColor }]}>
+        {/* The drawn stamp names its rarity itself; an artwork picture does not. */}
+        {(legacy.universalArtworkUrl || city) && rarity && rarityColor && (
+          <View style={[styles.rarityBadge, { backgroundColor: rarityColor.ring + '25' }]}>
+            <Text style={[styles.rarityText, { color: rarityColor.text }]}>
               {rarity.toUpperCase()}
             </Text>
           </View>
@@ -142,7 +131,7 @@ function StampDetailContent({
         <View style={styles.row}>
           <Text style={styles.rowKey}>How earned</Text>
           <Text style={styles.rowVal}>
-            {SOURCE_LABELS[stamp.sourceType] ?? stamp.sourceType.replace(/_/g, ' ')}
+            {stampEarnedLabel(stamp)}
           </Text>
         </View>
 
@@ -154,6 +143,17 @@ function StampDetailContent({
             })}
           </Text>
         </View>
+
+        <View style={styles.row}>
+          <Text style={styles.rowKey}>Verification</Text>
+          <verification.Icon size={16} color={verification.color} />
+          <Text style={[styles.rowVal, { color: verification.color }]}>{verification.label}</Text>
+        </View>
+        {isOwner && !stamp.isRevoked && stamp.tripId && (
+          <Pressable accessibilityRole="button" style={styles.row} onPress={() => router.push(journeysHref(null, stamp.tripId) as never)}>
+            <Text style={styles.rowVal}>View Journey</Text>
+          </Pressable>
+        )}
 
         {/* Admire block — hidden when stamp_admire_enabled flag is off */}
         {isFlagEnabled('stamp_admire_enabled') && (
@@ -245,7 +245,7 @@ function StampDetailContent({
       </ScrollView>
 
       <View ref={cardRef} style={styles.offscreen} collapsable={false}>
-        <StampShareCard stamp={legacy} visibility="public" />
+        <StampShareCard key={stamp.id} isOwner={isOwner} stamp={legacy} visibility={stamp.visibility === 'public' && !stamp.isRevoked ? 'public' : 'private'} onArtworkPending={onArtworkPending} onArtworkSettled={onArtworkSettled} />
       </View>
     </>
   );
@@ -370,7 +370,7 @@ const styles = StyleSheet.create({
     gap: space.sm,
     alignItems: 'center',
   },
-  artworkWrap: { marginBottom: space.xs },
+  artworkWrap: { alignSelf: 'stretch', alignItems: 'center', marginBottom: space.xs },
   name: {
     ...t.title,
     color: color.ink,

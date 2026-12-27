@@ -6,33 +6,15 @@
  */
 import type { PassportStampNew } from './passportStamps.ts';
 import type { PassportStamp } from '../types/models.ts';
+import { toLegacyStamp } from './passportStampMappers.ts';
 import { canonicalUrl } from '../constants/canonicalUrl.ts';
 
-/** Convert the new stamp shape to the legacy PassportStamp used by StampShareCard. */
+// Sharing uses the same verified city, country, category and artwork as the passport.
 export function stampToLegacy(s: PassportStampNew): PassportStamp {
-  const label =
-    s.titleOverride ??
-    s.definition?.name ??
-    s.city ??
-    s.country ??
-    s.stampType.replace(/_/g, ' ').toUpperCase();
-  const kind = (
-    s.stampType === 'city'          ? 'city'
-    : s.stampType === 'plan'        ? 'plan'
-    : s.stampType === 'hidden_gem'  ? 'gem'
-    : s.stampType === 'safe_return' ? 'safe'
-    : s.stampType === 'host'        ? 'host'
-    : 'city'
-  ) as PassportStamp['kind'];
-  return {
-    id: s.id,
-    kind,
-    label,
-    earnedAt: s.earnedAt,
-    locked: s.isRevoked,
-    universalArtworkUrl: s.definition?.universalArtworkUrl ?? undefined,
-    rarity: s.definition?.rarity,
-  };
+  const stamp = toLegacyStamp(s);
+  // Legacy event shares without a definition use the destination badge.
+  if (s.stampType === 'event' && !s.definition?.category) return { ...stamp, kind: 'city' };
+  return stamp;
 }
 
 /**
@@ -59,17 +41,21 @@ export function makeStampShareLinks(
   username?: string | null,
 ): { deepLink: string; webUrl: string } {
   const id = encodeURIComponent(stamp.id);
+  // The marketing domain does not serve the stamp landing pages.
+  const production = 'https://rumazi-production-api.onrender.com';
+  const link = (path: string) => process.env.EXPO_PUBLIC_API_BASE_URL === production
+    ? production + path : canonicalUrl(path);
 
   if (username) {
     const u = encodeURIComponent(username);
     return {
       deepLink: `travelbuddy://passport/@${u}?stamp=${id}`,
-      webUrl: canonicalUrl(`/u/${u}?stamp=${id}`),
+      webUrl: link(`/u/${u}?stamp=${id}`),
     };
   }
   return {
     deepLink: `travelbuddy://stamp/${id}`,
-    webUrl: canonicalUrl(`/stamp/${id}`),
+    webUrl: link(`/stamp/${id}`),
   };
 }
 

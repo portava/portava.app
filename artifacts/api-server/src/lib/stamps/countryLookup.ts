@@ -182,7 +182,8 @@ export function countryCodeFromName(name: string | null | undefined): string | n
   if (VALID_CODE_RE.test(trimmed) && CODE_TO_NAME[trimmed.toUpperCase()]) {
     return trimmed.toUpperCase();
   }
-  return NAME_TO_CODE[norm(trimmed)] ?? toCountryCode(trimmed);
+  const code = NAME_TO_CODE[norm(trimmed)] ?? toCountryCode(trimmed);
+  return typeof code === "string" && VALID_CODE_RE.test(code) ? code : null;
 }
 
 /** Canonical country name for an ISO code, or null when unknown. */

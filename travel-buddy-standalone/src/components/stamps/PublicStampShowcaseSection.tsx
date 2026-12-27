@@ -10,6 +10,7 @@ import React from 'react';
 import {
   View, ScrollView, Text, Pressable, StyleSheet,
 } from 'react-native';
+import { frontFields } from '../../services/passportStampMappers.ts';
 import type { ShowcaseStamp } from '../../services/stampShowcase.ts';
 import type { PassportStamp } from '../../types/models.ts';
 import { color, space, radius, dot} from '../../theme/tokens.ts';
@@ -39,11 +40,13 @@ function toLegacyShowcase(item: ShowcaseStamp): PassportStamp {
   ) as PassportStamp['kind'];
   return {
     id: item.userStampId,
+    ...(item.city ? frontFields(item) : {}),
     kind,
     label: item.titleOverride ?? item.definition?.name ?? 'Stamp',
     earnedAt: item.earnedAt,
     universalArtworkUrl: item.definition?.artworkUrl ?? undefined,
-    city: item.city,
+    city: item.city ?? null,
+    country: item.country ?? null,
     rarity: normalizeRarity(item.definition?.rarity),
   };
 }
@@ -74,6 +77,7 @@ function ShowcaseCard({ item, onPress }: { item: ShowcaseStamp; onPress: () => v
           accessibilityLabel={`${rarity} rarity`}
         />
       </View>
+      <Text style={styles.cardLabel} numberOfLines={2}>{label}</Text>
     </Pressable>
   );
 }
@@ -159,7 +163,7 @@ const styles = StyleSheet.create({
   },
   rarityDot: {
     position: 'absolute',
-    bottom: 4,
+    top: 4,
     right: 4,
     width: dot.s8,
     height: dot.s8,

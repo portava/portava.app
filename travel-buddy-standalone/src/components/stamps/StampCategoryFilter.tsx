@@ -13,7 +13,8 @@ export type StampCategory =
   | 'events'
   | 'social'
   | 'safety'
-  | 'rent_buddy';
+  | 'rent_buddy'
+  | 'special';
 
 const CATEGORIES: { value: StampCategory; label: string }[] = [
   { value: '',           label: 'All' },
@@ -23,6 +24,7 @@ const CATEGORIES: { value: StampCategory; label: string }[] = [
   { value: 'social',     label: 'Social' },
   { value: 'safety',     label: 'Safety' },
   { value: 'rent_buddy', label: 'Rent a Buddy' },
+  { value: 'special',    label: 'Special' },
 ];
 
 interface Props {

@@ -119,16 +119,29 @@ const REGISTRY: readonly ReadSite[] = [
     why: "GET /stamps/me pagination total; with ?city=/?country= the total is recomputed from the gated page",
   },
   {
-    file: "routes/stamps.ts",
+    file: "services/passport/tripStampProgress.ts",
     select: /^"stamp_definition_id"$/,
     verdict: "no_place",
+    why: "Exclude awarded and revoked one-shot goals from the owner's progress",
+  },
+  {
+    file: "routes/stamps.ts",
+    select: /^"id, stamp_definition_id"$/,
+    verdict: "no_place",
     why: "GET /stamps/me/collections — earned definitions per collection",
+  },
+  {
+    file: "routes/stamps.ts",
+    select: /^"id, user_id, is_revoked, city, source_type, source_id, stamp_definitions\(slug\)"$/,
+    verdict: "gated",
+    guard: /if \(!view\.mayShowPlace\(row\)\)[\s\S]*?sc\.rpc\("save_passport_stamp_style"/,
+    why: "The owner may only personalize a stamp whose existing evidence supports the place.",
   },
   {
     file: "routes/stampShowcase.ts",
     select: /^STAMP_FIELDS$/,
     verdict: "gated",
-    guard: /withPresencePlaces\(view, \(data \?\? \[\]\) as any\[\], \["city", "country"\]\)\.map\(\(r\) => \[r\.id, \{ \.\.\.r, presenceClaimHolds: view\.presenceClaimHolds\(r\) \}\]\)/,
+    guard: /const placed = withPresencePlaces\(view, \(data \?\? \[\]\) as any\[\], \["city", "country"\]\);[\s\S]*?placed\.map\(r => \[r\.id,[\s\S]*?presenceClaimHolds: view\.presenceClaimHolds\(r\)/,
     why: "own and public stamp showcase: place withheld; the public showcase drops an unevidenced presence claim (s.presenceClaimHolds !== false)",
   },
   {
@@ -303,7 +316,7 @@ const LITERALS: Readonly<Record<string, number>> = {
   "routes/stampAdmire.ts": 1,
   "routes/stampCatalog.ts": 4,
   "routes/stampShowcase.ts": 2,
-  "routes/stamps.ts": 12,
+  "routes/stamps.ts": 13,
   "routes/wellKnownShare.ts": 1,
   "scripts/fix-demo-stamps.ts": 1,
   "scripts/rlsDispositions.ts": 1,
@@ -313,6 +326,7 @@ const LITERALS: Readonly<Record<string, number>> = {
   "services/passport/SharedContextService.ts": 1,
   "services/passport/StampAwardEngine.ts": 15,
   "services/passport/UnifiedStampService.ts": 1,
+  "services/passport/tripStampProgress.ts": 1,
   "services/stamps/ContentStampService.ts": 1,
   "services/telegraph/shareables.ts": 1,
 };
@@ -471,9 +485,9 @@ describe("H4 (wave 5): every stamp read site is enumerated and classified", () =
     assert.equal(direct, 2, "formatStamp is called only by its definition and by formatStamps");
     assert.equal((src.match(/await formatStamps\(sc, /g) ?? []).length, 9, "nine serving sites (me, user owner, user public, profile, recent, city, country, stamp owner, stamp public)");
     assert.equal((src.match(/formatStamps\(sc, visible, \{ placeKeyed: true \}\)/g) ?? []).length, 2, "the city and country feeds keep only evidenced stamps");
-    assert.match(src, /formatStamps\(sc, rows, \{ placeKeyed \}\)/, "GET /stamps/me with ?city=/?country=");
+    assert.match(src, /formatStamps\(sc, rows, \{ placeKeyed, ownerId: user\.id \}\)/, "GET /stamps/me with ?city=/?country=");
     assert.match(src, /formatStamps\(sc, visible, \{ thirdParty: true \}\)/, "the public recent feed");
-    assert.match(src, /formatStamps\(sc, \[publicStamp\], \{ thirdParty: true \}\)/, "a single stamp for someone else");
+    assert.match(src, /formatStamps\(sc, \[publicStamp\], \{ thirdParty: true, viewerId: callerId \}\)/, "a single stamp for someone else");
   });
 
   it("the one caller that hands buildStats a caller's RLS client also hands it the service client for the evidence", () => {
@@ -490,6 +504,6 @@ describe("H4 (wave 5): every stamp read site is enumerated and classified", () =
   it("the verdict tally (the report's per-reader table is this registry)", () => {
     const tally: Record<string, number> = {};
     for (const s of REGISTRY) tally[s.verdict] = (tally[s.verdict] ?? 0) + (s.count ?? 1);
-    assert.deepEqual(tally, { gated: 23, writer: 7, count_only: 3, no_place: 6, admin_raw: 3, maintenance: 6 });
+    assert.deepEqual(tally, { gated: 24, writer: 7, count_only: 3, no_place: 7, admin_raw: 3, maintenance: 6 });
   });
 });

@@ -179,6 +179,7 @@ export function StampShowcaseCurationSheet({
                   {/* Artwork */}
                   <View style={cs.artFrame}>
                     <UniversalStampArtwork
+                      isOwner
                       activeArtworkUrl={artUrl}
                       thumbnailUrl={stamp.thumbnailUrl}
                       stamp={legacy}
@@ -246,6 +247,7 @@ export function StampShowcaseCurationSheet({
                   >
                     <View style={cs.artFrame}>
                       <UniversalStampArtwork
+                        isOwner
                         activeArtworkUrl={artUrl}
                         thumbnailUrl={stamp.thumbnailUrl}
                         stamp={legacy}

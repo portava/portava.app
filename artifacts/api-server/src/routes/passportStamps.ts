@@ -543,7 +543,7 @@ router.get("/me/passport/stats", async (req, res) => {
       planStamps: 0, hostStamps: 0, hiddenGemStamps: 0,
       safeReturnStamps: 0, totalStamps: 0,
       tripCount: 0, followersCount: 0, followingCount: 0,
-      stampsEarned: 0, milestones: [],
+      stampsEarned: null, stampsEarnedUnavailable: true, milestones: [],
     });
     return;
   }
@@ -589,6 +589,8 @@ router.get("/me/passport/stats", async (req, res) => {
     followersCount: followersResult.count ?? 0,
     followingCount: followingResult.count ?? 0,
     stampsEarned,
+    passportAwards: stampsEarnedResult.passportCount ?? null,
+    postStampsReceived: stampsEarnedResult.receivedCount ?? null,
     ...(stampsEarnedResult.unavailable ? { stampsEarnedUnavailable: true } : {}),
     milestones,
   });

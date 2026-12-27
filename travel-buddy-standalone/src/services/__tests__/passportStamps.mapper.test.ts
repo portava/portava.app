@@ -15,6 +15,14 @@ const baseRow = {
   created_at: '2026-01-01T00:00:00Z',
 };
 
+test('a withheld, unrecognized, revoked or missing source never gets a verification shield by default', () => {
+  for (const row of [{}, { sourceType: 'trips', verificationLevel: 'decorative' },
+    { sourceType: 'system', verificationLevel: 'unknown' }, { sourceType: 'posts', verificationLevel: 'verified', isRevoked: true }]) {
+    assert.equal(toLegacyStamp(mapStamp({ ...baseRow, ...row })).verification, 'decorative');
+  }
+  assert.equal(toLegacyStamp(mapStamp({ ...baseRow, sourceType: 'system', verificationLevel: 'reported' })).verification, 'reported');
+});
+
 test('fallback artwork preserves earned rarity and distinguishes first post, postcard and trip achievements', () => {
   const cases = [['first_post', 'MessageCircle'], ['first_postcard', 'Image'], ['trip_planner', 'Route']];
   for (const [slug, icon] of cases) {

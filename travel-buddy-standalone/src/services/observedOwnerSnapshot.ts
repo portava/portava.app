@@ -1,5 +1,7 @@
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from './discoveryViewerScope.ts';
 
+export function currentAccountKey(): string | undefined { return currentDiscoveryScope().viewer; }
+
 export interface MessagingOwnerRequest {
   readonly ownerId: string;
   readonly sessionId: string;

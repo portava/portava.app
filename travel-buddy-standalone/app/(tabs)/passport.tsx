@@ -635,6 +635,7 @@ function PassportContent({
             loadMoreRef={stampsLoadMoreRef}
             data={stampsNew}
             dataTotal={stampsTotal}
+            dataLoading={sectionLoading?.stamps}
             dataLoadingMore={loadingMoreStamps}
             onLoadMore={loadMoreStamps}
             onStampUpdated={onStampUpdated}

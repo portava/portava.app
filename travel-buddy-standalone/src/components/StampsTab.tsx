@@ -9,12 +9,12 @@ import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-nati
 import { useRouter } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
 import type { PassportStamp } from '../types/models.ts';
-import type { PassportStampNew } from '../services/passportStamps.ts';
-import { getMyPassportStamps, getUserStampsByUsername } from '../services/passportStamps.ts';
+import {
+  getMyPassportStamps, getUserStampsByUsername, getPassportStats,
+  type PassportStampNew, type PassportStats,
+} from '../services/passportStamps.ts';
 import { getMyProgress } from '../services/stamps.ts';
 import type { StampProgress } from '../services/stamps.ts';
-import { getPassportStats } from '../services/passportStamps.ts';
-import type { PassportMilestone } from '../services/passportStamps.ts';
 import { useBlockedIds } from '../context/BlockedIdsContext.tsx';
 import { StampCategoryFilter } from './stamps/StampCategoryFilter.tsx';
 import type { StampCategory } from './stamps/StampCategoryFilter.tsx';
@@ -93,13 +93,12 @@ function matchesCategory(stamp: PassportStampNew, cat: StampCategory): boolean {
       definitionCat === 'safety' || definitionCat === 'trust'
     );
   }
+  if (cat === 'special') return definitionCat === 'special' || sType === 'special';
   if (cat === 'rent_buddy') {
     // stamp_type: 'rent_buddy' (v2) or legacy 'host'
-    // 'special' stamps (early_adopter, founding_member) have no dedicated pill;
-    // group them under rent_buddy as a catch-all
     return (
       sType === 'rent_buddy' || sType === 'host' ||
-      definitionCat === 'rent_buddy' || definitionCat === 'special'
+      definitionCat === 'rent_buddy'
     );
   }
   return true;
@@ -128,6 +127,7 @@ interface StampsTabProps {
   dataTotal?: number;
   /** True while the parent pipeline is fetching the next page. */
   dataLoadingMore?: boolean;
+  dataLoading?: boolean;
   /** Parent pipeline's load-more (guards itself: in-flight + total sentinel). */
   onLoadMore?: () => void;
   /** Propagate a stamp edit (e.g. visibility change) back to the parent store. */
@@ -136,23 +136,41 @@ interface StampsTabProps {
   onRetry?: () => void;
 }
 
-export function StampsTab({
-  stamps: _legacyStamps = [], viewingUsername, viewingUserId, isOwner = false, loadMoreRef,
-  data, dataTotal, dataLoadingMore, onLoadMore, onStampUpdated, onRetry,
+export function StampsTab(props: StampsTabProps) {
+  const { blockedIds, blockerIds } = useBlockedIds();
+  const { viewingUserId, viewingUsername, isOwner, data } = props;
+  if (viewingUserId && (blockedIds.has(viewingUserId) || blockerIds.has(viewingUserId))) return null;
+
+  // Retire the collection, its pending reads and any open detail together.
+  // A returning profile must load again, even if the handle is unchanged.
+  const scope = JSON.stringify([viewingUserId, viewingUsername, !!isOwner, data !== undefined]);
+  return <StampCollection key={scope} {...props} />;
+}
+
+function StampCollection({
+  stamps: _legacyStamps = [], viewingUsername, isOwner = false, loadMoreRef,
+  data, dataTotal, dataLoading, dataLoadingMore, onLoadMore, onStampUpdated, onRetry,
 }: StampsTabProps) {
   // External mode: parent owns fetching/pagination; this tab is render-only.
   const external = data !== undefined;
   // All hooks must be declared before any early return (Rules of Hooks).
   const router = useRouter();
-  const { blockedIds, blockerIds } = useBlockedIds();
   const { isEnabled: isFlagEnabled } = useFeatureFlags();
   const [allStamps, setAllStamps]     = useState<PassportStampNew[]>([]);
   const [loading, setLoading]         = useState(true);
   const [error, setError]             = useState<string | null>(null);
   const [category, setCategory]       = useState<StampCategory>('');
-  const [selected, setSelected]       = useState<PassportStampNew | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [progress, setProgress]       = useState<StampProgress | null>(null);
-  const [milestones, setMilestones]   = useState<PassportMilestone[]>([]);
+  const [stats, setStats] = useState<PassportStats | null | undefined>(undefined);
+  const milestones = Array.isArray(stats?.milestones) ? stats.milestones : [];
+  const earned = !stats?.stampsEarnedUnavailable && typeof stats?.stampsEarned === 'number' &&
+    Number.isSafeInteger(stats.stampsEarned) && stats.stampsEarned >= 0 ? stats.stampsEarned : null;
+  const breakdown = earned !== null && typeof stats?.passportAwards === 'number' &&
+    Number.isSafeInteger(stats.passportAwards) && stats.passportAwards >= 0 &&
+    typeof stats.postStampsReceived === 'number' && Number.isSafeInteger(stats.postStampsReceived) &&
+    stats.postStampsReceived >= 0 && stats.passportAwards + stats.postStampsReceived === earned
+    ? { passport: stats.passportAwards, posts: stats.postStampsReceived } : null;
   // Showcase: null = feature flag off (no UI change), [] = flag on but empty,
   // items = flag on with curated stamps.
   const [showcase, setShowcase]       = useState<ShowcaseStamp[] | null>(null);
@@ -229,74 +247,73 @@ export function StampsTab({
         return next;
       });
     }
-    setSelected((prev) => prev?.id === updated.id ? updated : prev);
+
   }, [external, onStampUpdated]);
 
   // If either party has blocked the other, hide the section entirely.
   // Computed after hooks so hook order is stable across renders.
-  const isBlocked = Boolean(viewingUserId && (blockedIds.has(viewingUserId) || blockerIds.has(viewingUserId)));
 
   useEffect(() => {
-    if (isBlocked) return;
     load();
-  }, [load, isBlocked]);
+  }, [load]);
 
   // Expose loadMore to the parent scroll container. In external mode this is
   // the parent pipeline's own load-more, so scrolling triggers exactly one
   // paged request per page (single fetch pipeline).
   useEffect(() => {
-    if (isBlocked) return;
     if (!loadMoreRef) return;
     loadMoreRef.current = external ? (onLoadMore ?? null) : loadMore;
     return () => { loadMoreRef.current = null; };
-  }, [loadMoreRef, loadMore, external, onLoadMore, isBlocked]);
+  }, [loadMoreRef, loadMore, external, onLoadMore]);
 
+  // Pages and profile stats count different things. A refresh retires the
+  // previous requests, while fetching another page doesn't restart them.
+  const refreshing = external ? !!dataLoading : loading;
   useEffect(() => {
-    if (isBlocked) return;
-    if (!isOwner || viewingUsername) return;
-    getMyProgress().then((res) => { if (res.ok) setProgress(res.data); }).catch(() => {});
-  }, [isOwner, viewingUsername, isBlocked]);
-
-  useEffect(() => {
-    if (isBlocked) return;
-    if (!isOwner || viewingUsername) return;
-    getPassportStats().then((res) => {
-      if (res.ok) {
-        setMilestones(res.data.milestones ?? []);
-      }
+    if (!isOwner || viewingUsername || refreshing) return;
+    let current = true;
+    setProgress(null);
+    setStats(undefined);
+    void getMyProgress().then((res) => {
+      if (current && res.ok) setProgress(res.data);
     }).catch(() => {});
-  }, [isOwner, viewingUsername, isBlocked]);
+    void getPassportStats().then((res) => {
+      if (current) setStats(res.ok ? res.data : null);
+    }).catch(() => { if (current) setStats(null); });
+    return () => { current = false; };
+  }, [isOwner, viewingUsername, refreshing]);
 
   // Fetch showcase on mount for the owner's own passport only.
   // external mode is intentionally NOT excluded — the main passport tab mounts
   // StampsTab with data={stampsNew} (external=true) and still needs showcase.
   useEffect(() => {
-    if (isBlocked) return;
     if (!isOwner || viewingUsername) return;
     getMyShowcase().then((result) => { setShowcase(result); }).catch(() => {});
-  }, [isOwner, viewingUsername, isBlocked]);
+  }, [isOwner, viewingUsername]);
 
-  if (isBlocked) return null;
 
   // Effective values — external mode reads the parent-owned pipeline.
   const effStamps      = external ? data! : allStamps;
-  const effLoading     = external ? false : loading;
+  const effLoading     = external ? !!dataLoading : loading;
   const effError       = external ? null : error;
   const effLoadingMore = external ? !!dataLoadingMore : loadingMore;
   const effTotal       = external ? Math.max(dataTotal ?? 0, data!.length) : serverTotal;
 
-  const displayed = effStamps.filter((s) => {
-    if (viewingUsername && (s.isRevoked || s.visibility === 'private')) return false;
-    return matchesCategory(s, category);
-  });
+  // A detail follows the same audience rules as the grid, including after
+  // edits or withdrawal. The owner's showcase can span multiple categories.
+  const available = viewingUsername
+    ? effStamps.filter((s) => !s.isRevoked && s.visibility !== 'private')
+    : effStamps;
+  const selected = selectedId === null ? null : available.find((s) => s.id === selectedId) ?? null;
+  useEffect(() => {
+    if (selectedId !== null && !selected) setSelectedId(null);
+  }, [selectedId, selected]);
+  const displayed = available.filter((s) => matchesCategory(s, category));
 
   // Featured: the most recently earned stamp in the current view, shown as a
   // full-width card above the grid (and excluded from the grid below).
-  // Plain computation (not useMemo): this component has an early return above,
-  // so adding hooks below it would break the Rules of Hooks.
-  const featured = displayed.length > 0
-    ? displayed.reduce((best, s) => ((s.earnedAt ?? '') > (best.earnedAt ?? '') ? s : best), displayed[0])
-    : null;
+  const featured = displayed.reduce<PassportStampNew | null>((best, stamp) =>
+    !stamp.isRevoked && (!best || stamp.earnedAt > best.earnedAt) ? stamp : best, null);
   // Only drop the featured stamp from the grid when there's at least one other
   // match to show in its place — otherwise a category with exactly one stamp
   // (which becomes MOST RECENT) would empty the grid entirely and wrongly
@@ -323,21 +340,37 @@ export function StampsTab({
     <View style={styles.wrap}>
       {/* Header: stamp count + next-stamp progress (owner only) */}
       <View style={styles.header}>
+        {isOwner && !viewingUsername && !effLoading && (
+          <View style={styles.progressCard}>
+            <View style={styles.earnedRow}>
+              <Text style={styles.progressLabel}>Stamps Earned</Text>
+              <Text testID="stamps-earned-total" style={styles.earnedValue}>{earned?.toLocaleString() ?? '—'}</Text>
+            </View>
+            <Text style={styles.progressSub}>
+              {stats === undefined ? 'Loading your lifetime total…' : breakdown
+                ? `${breakdown.passport.toLocaleString()} in your Passport · ${breakdown.posts.toLocaleString()} received on posts`
+                : earned === null ? 'Your lifetime total is unavailable.' : 'Includes Passport awards and stamps received on posts.'}
+            </Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Explore stamp collections"
+              style={styles.collectionsLink} onPress={() => router.push('/stamp-collections' as never)}>
+              <Text style={styles.progressLabel}>Explore collections</Text>
+              <ChevronRight size={16} color={color.ink} />
+            </Pressable>
+          </View>
+        )}
         {effLoading && effStamps.length === 0 ? (
           <ActivityIndicator size="small" color={color.signal} />
-        ) : (
-          <Text style={styles.count}>
-            {totalCount} {totalCount === 1 ? 'stamp' : 'stamps'}
-          </Text>
-        )}
+        ) : null}
 
         {isOwner && progress?.nextStamp && (
           <View style={styles.progressCard}>
             <View style={styles.progressHeader}>
-              <Text style={styles.progressLabel}>Next: {progress.nextStamp.name}</Text>
+              <Text style={styles.progressLabel}>Next up · {progress.nextStamp.name}</Text>
               <Text style={styles.progressPct}>{Math.round(progress.nextStamp.progressPct)}%</Text>
             </View>
-            <View style={styles.progressTrack}>
+            <View style={styles.progressTrack} accessible accessibilityRole="progressbar"
+              accessibilityLabel={progress.nextStamp.name}
+              accessibilityValue={{ min: 0, max: progress.nextStamp.target, now: progress.nextStamp.count }}>
               <View
                 style={[
                   styles.progressFill,
@@ -345,18 +378,14 @@ export function StampsTab({
                 ]}
               />
             </View>
+            <Text style={styles.progressSub}>
+              {progress.nextStamp.count} of {progress.nextStamp.target} · {progress.nextStamp.target - progress.nextStamp.count} to go
+            </Text>
             {progress.nextStamp.description ? (
-              <Text style={styles.progressSub} numberOfLines={1}>
+              <Text style={styles.progressSub}>
                 {progress.nextStamp.description}
               </Text>
             ) : null}
-          </View>
-        )}
-
-        {isOwner && !viewingUsername && !effLoading && (
-          <View style={styles.earnedRow}>
-            <Text style={styles.earnedLabel}>Stamps Earned</Text>
-            <Text style={styles.earnedValue}>{totalCount.toLocaleString()}</Text>
           </View>
         )}
 
@@ -382,7 +411,15 @@ export function StampsTab({
         )}
       </View>
 
-      <Text style={styles.progressSub}>Passport collection{viewingUsername ? ' · visible stamps' : ''}. Stamps Earned also includes stamps received on posts.</Text>
+      {(!effLoading || effStamps.length > 0) && !effError && (
+        <View style={styles.earnedRow}>
+          <Text style={styles.progressLabel}>{viewingUsername ? 'Visible Passport stamps' : 'Passport collection'}</Text>
+          <Text style={styles.count}>{totalCount} {totalCount === 1 ? 'stamp' : 'stamps'}</Text>
+        </View>
+      )}
+      {!viewingUsername && effStamps.some(s => s.isRevoked) && (
+        <Text style={styles.progressSub}>Revoked stamps stay in your collection and are excluded from Stamps Earned.</Text>
+      )}
 
       {/* Category filter strip (shown for both views so public profiles can browse) */}
       <StampCategoryFilter selected={category} onCategoryChange={setCategory} />
@@ -397,7 +434,7 @@ export function StampsTab({
             onPress={(item) => {
               // Find the corresponding PassportStampNew to open the detail modal.
               const match = effStamps.find((s) => s.id === item.userStampId);
-              if (match) setSelected(match);
+              if (match) setSelectedId(match.id);
             }}
             onEdit={() => setShowCuration(true)}
           />
@@ -427,13 +464,14 @@ export function StampsTab({
               if (isPlaceContributor && placeContributorId) {
                 router.push(`/place/${placeContributorId}` as any);
               } else {
-                setSelected(featured);
+                setSelectedId(featured.id);
               }
             }}
             accessibilityRole="button"
             accessibilityLabel={`Most recent stamp: ${legacy.label}`}
           >
             <UniversalStampArtwork
+              isOwner={isOwner}
               activeArtworkUrl={featured.activeArtworkUrl}
               stamp={legacy}
               size={72}
@@ -469,7 +507,7 @@ export function StampsTab({
           if (pid) {
             router.push(`/place/${pid}` as any);
           } else {
-            setSelected(s);
+            setSelectedId(s.id);
           }
         }}
         emptyTitle={emptyTitle}
@@ -488,7 +526,7 @@ export function StampsTab({
         stamp={selected}
         isOwner={isOwner}
         visible={selected !== null}
-        onClose={() => setSelected(null)}
+        onClose={() => setSelectedId(null)}
         onStampUpdated={handleStampUpdated}
         username={viewingUsername ?? null}
       />
@@ -580,7 +618,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: space.xs,
   },
-  earnedLabel: { ...t.small, color: color.mute, fontWeight: '600' },
+  collectionsLink: {
+    flexDirection: 'row', alignItems: 'center', minHeight: 44,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.haze, marginTop: space.xs,
+  },
   earnedValue: { ...t.small, color: color.ink, fontWeight: '700' },
   milestonesCard: {
     backgroundColor: color.paperRaised,

@@ -20,7 +20,8 @@ export type {
 export type NewStampVisibility = 'public' | 'friends_only' | 'private';
 
 import { supabase } from '../lib/supabase.ts';
-import type { PassportStampNew, StampDefinition } from './passportStamps.ts';
+import type { PassportStampNew } from './passportStamps.ts';
+import { mapStamp } from './passportStampMappers.ts';
 import { freshToken as freshApiToken } from './apiToken.ts';
 
 type ApiResult<T> = { ok: true; data: T } | { ok: false; message: string };
@@ -81,52 +82,14 @@ async function apiPatch<T>(path: string, body: unknown): Promise<ApiResult<T>> {
   }).catch((e: unknown): ApiResult<T> => { return { ok: false, message: e instanceof Error ? e.message : 'Network error' }; });
 }
 
-function mapDefinition(d: any): StampDefinition | null {
-  if (!d) return null;
-  return {
-    slug:        d.slug ?? '',
-    name:        d.name ?? '',
-    iconUrl:     d.icon_url ?? d.iconUrl ?? null,
-    rarity:      d.rarity ?? 'common',
-    stampType:   d.stamp_type ?? d.stampType ?? 'city',
-    category:    d.category ?? null,
-    description: d.description ?? null,
-  };
-}
-
-function mapStamp(r: any): PassportStampNew {
-  const def = mapDefinition(r.definition ?? r.stamp_definitions ?? null);
-  return {
-    id:                r.id,
-    stampDefinitionId: r.stamp_definition_id ?? r.stampDefinitionId ?? null,
-    definition:        def,
-    stampType:         def?.stampType ?? r.stamp_type ?? r.stampType ?? 'city',
-    country:           r.country ?? null,
-    city:              r.city ?? null,
-    neighborhood:      r.neighborhood ?? null,
-    titleOverride:     r.title_override ?? r.titleOverride ?? null,
-    placeId:           r.place_id ?? r.placeId ?? null,
-    planId:            r.plan_id ?? r.planId ?? null,
-    tripId:            r.trip_id ?? r.tripId ?? null,
-    sourceType:        r.source_type ?? r.sourceType ?? 'system',
-    verificationLevel: r.verification_level ?? r.verificationLevel ?? 'unverified',
-    visibility:        r.visibility ?? 'public',
-    displayOnPassport: r.display_on_passport ?? r.displayOnPassport ?? true,
-    isRevoked:         r.is_revoked ?? r.isRevoked ?? false,
-    earnedAt:          r.earned_at ?? r.earnedAt ?? new Date().toISOString(),
-    createdAt:         r.created_at ?? r.createdAt ?? new Date().toISOString(),
-    catalogId:         r.catalog_id ?? r.catalogId ?? null,
-    activeArtworkUrl:  r.active_artwork_url ?? r.activeArtworkUrl ?? null,
-    thumbnailUrl:      r.thumbnail_url ?? r.thumbnailUrl ?? null,
-  };
-}
-
 export interface StampProgress {
   nextStamp: {
     slug: string;
     name: string;
     description: string | null;
     progressPct: number;
+    count: number;
+    target: number;
   } | null;
 }
 
@@ -171,17 +134,24 @@ export async function getMyProgress(): Promise<ApiResult<StampProgress>> {
   const res = await apiGet<{ progress: any[] }>('/stamps/me/progress');
   if (!res.ok) return { ok: false, message: res.message };
 
-  if (!Array.isArray(res.data?.progress) || res.data.progress.some((p) => !p || !Number.isFinite(p.progress_count) || !Number.isFinite(p.progress_target) || p.progress_count < 0 || p.progress_target < 0)) return { ok: false, message: 'Unreadable stamp progress' };
-  const items: any[] = res.data.progress;
-  const incomplete = items
-    .filter((p) => p.progress_target > 0 && p.progress_count < p.progress_target)
+  if (!Array.isArray(res.data?.progress)) return { ok: false, message: 'Unreadable stamp progress' };
+  // Repeatable stamps have a counter but may have no goal. A broken row
+  // cannot invalidate a different stamp's progress or create an empty card.
+  const incomplete = res.data.progress
+    .filter((p) => p && Number.isSafeInteger(p.progress_count) && p.progress_count >= 0 &&
+      Number.isSafeInteger(p.progress_target) && p.progress_target > p.progress_count &&
+      typeof p.stamp_definitions?.name === 'string' && p.stamp_definitions.name.trim() &&
+      p.stamp_definitions.is_active !== false)
     .map((p) => ({
-      slug:        (p.stamp_definitions?.slug ?? '') as string,
-      name:        (p.stamp_definitions?.name ?? '') as string,
-      description: null as string | null,
-      progressPct: Math.round((p.progress_count / p.progress_target) * 100),
+      slug: String(p.stamp_definitions.slug ?? ''),
+      name: p.stamp_definitions.name.trim() as string,
+      description: typeof p.stamp_definitions.description === 'string' ? p.stamp_definitions.description : null,
+      progressPct: Math.min(99, Math.round((p.progress_count / p.progress_target) * 100)),
+      count: p.progress_count as number,
+      target: p.progress_target as number,
     }))
-    .sort((a, b) => b.progressPct - a.progressPct);
+    .sort((a, b) => b.count / b.target - a.count / a.target ||
+      (a.target - a.count) - (b.target - b.count) || a.slug.localeCompare(b.slug));
 
   return { ok: true, data: { nextStamp: incomplete[0] ?? null } };
 }
@@ -345,6 +315,7 @@ export interface StampCollectionProgress {
   name: string;
   description: string | null;
   iconUrl: string | null;
+  items?: { id: string; name: string; description: string | null; rarity: string | null; earned: boolean }[];
   /** Stamps in the collection. */
   total: number;
   /** Of those, how many the caller has earned (unrevoked). */
@@ -413,6 +384,9 @@ export async function getMyStampCollections(): Promise<StampBrowseResult<StampCo
       total: Number(c.total ?? 0),
       earned: Number(c.earned ?? 0),
       complete: c.complete === true,
+      items: Array.isArray(c.items) ? c.items.filter((i: any) => i && typeof i.id === 'string' && typeof i.name === 'string' &&
+        typeof i.earned === 'boolean' && (i.description == null || typeof i.description === 'string') &&
+        (i.rarity == null || typeof i.rarity === 'string')) : [],
     })),
   };
 }

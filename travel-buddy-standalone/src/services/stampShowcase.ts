@@ -23,6 +23,8 @@ async function authedFetch(url: string, opts: RequestInit = {}): Promise<Respons
 export const MAX_SHOWCASE = 8;
 
 export interface ShowcaseStamp {
+  personalStyle?: import('../lib/cityStamps/personal.ts').StampStyle | null;
+  styleVersion?: number;
   userStampId: string;
   rank: number;
   earnedAt: string;
