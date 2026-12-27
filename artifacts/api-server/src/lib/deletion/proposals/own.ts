@@ -174,7 +174,7 @@ export const own: GroupProposals = { group: {
     ],
     holds: 'When and why somebody was given a stamp or lost it, and by whom.',
     why: 'The log of your own stamps goes with them. If somebody else earned a stamp through you, their entry stays, and a random number takes your place.',
-    evidence: "measured: user_id gone, admin_id unnamed by its key. Not measured: an award for followers holds the other person in source_id and once more at the end of idempotency_key (src/routes/follows.ts:235, :239, src/services/passport/StampAwardEngine.ts:152, :409). Neither has a key to a person, and src/lib/deletion/leftoverIds.ts does not list them. The key text has to be filled and different in every row, so only the id inside it changes. The stamp itself gets the same number, because the code compares the two (src/services/passport/StampAwardEngine.ts:1164). The person's own rows go with the account: the database does it. The steps are about stamps of other people. ADM-1, POS-12, GEN-2.",
+    evidence: "measured: user_id gone, admin_id unnamed by its key. Not measured: an award for followers holds the other person in source_id and once more at the end of idempotency_key (src/routes/follows.ts:235, :239, src/services/passport/StampAwardEngine.ts:171, :409). Neither has a key to a person, and src/lib/deletion/leftoverIds.ts does not list them. The key text has to be filled and different in every row, so only the id inside it changes. The stamp itself gets the same number, because the code compares the two (src/services/passport/StampAwardEngine.ts:1164). The person's own rows go with the account: the database does it. The steps are about stamps of other people. ADM-1, POS-12, GEN-2.",
     doubt: 'The stamps and the log of awards belong together, so both should get the same answer. POS-13 forbids changing old stamp records in bulk without approval. This changes only single rows that name a person who leaves.',
   },
   {
@@ -215,7 +215,7 @@ export const own: GroupProposals = { group: {
     ],
     holds: 'The stamps somebody earned: which, where, when and through what.',
     why: 'Your own stamps go. If somebody else earned a stamp through you, for example as a new follower, it stays, and a random number takes your place.',
-    evidence: "measured: user_id gone, awarded_by_admin_id unnamed by its key. Not measured: a stamp for followers, or for following others, holds the other person in source_id (src/routes/follows.ts:235, :239, src/services/passport/StampAwardEngine.ts:444). source_id has no key, no trigger reacts to it, and src/lib/deletion/leftoverIds.ts does not list it. A random number and not an empty column: the table allows one valid stamp for each source (src/migrations/2076_user_stamps_unique.sql:72), and some people can have two follower stamps from before src/migrations/4381_stamp_non_repeatable_once.sql:4. Emptied one after the other, the two would collide and stop the second deletion. recalculateForUser compares the source with the log of awards (src/services/passport/StampAwardEngine.ts:1164, :1185), so both tables get the same number. The person's own rows go with the account: the database does it. The step is about stamps of other people. POS-3, POS-12, GEN-2.",
+    evidence: "measured: user_id gone, awarded_by_admin_id unnamed by its key. Not measured: a stamp for followers, or for following others, holds the other person in source_id (src/routes/follows.ts:235, :239, src/services/passport/StampAwardEngine.ts:466). source_id has no key, no trigger reacts to it, and src/lib/deletion/leftoverIds.ts does not list it. A random number and not an empty column: the table allows one valid stamp for each source (src/migrations/2076_user_stamps_unique.sql:72), and some people can have two follower stamps from before src/migrations/4381_stamp_non_repeatable_once.sql:4. Emptied one after the other, the two would collide and stop the second deletion. recalculateForUser compares the source with the log of awards (src/services/passport/StampAwardEngine.ts:1164, :1185), so both tables get the same number. The person's own rows go with the account: the database does it. The step is about stamps of other people. POS-3, POS-12, GEN-2.",
     doubt: 'The stamps and the log of awards belong together, so both should get the same answer. POS-13 forbids changing old stamp records in bulk without approval. This changes only single rows that name a person who leaves.',
   },
   {
@@ -437,7 +437,7 @@ export const own: GroupProposals = { group: {
     table: 'passport_visibility_preferences', fate: 'goes', steps: [],
     holds: 'Which parts of the passport others may see.',
     why: 'These are your own settings. They go with the account.',
-    evidence: 'measured: user_id gone. Written at src/routes/passportStamps.ts:659. Ruling 1, POS-17.',
+    evidence: 'measured: user_id gone. Written at src/routes/passportStamps.ts:661. Ruling 1, POS-17.',
   },
   {
     table: 'phone_verification_challenges', fate: 'goes', steps: [],
@@ -567,13 +567,13 @@ export const own: GroupProposals = { group: {
     table: 'stamp_milestones', fate: 'goes', steps: [],
     holds: 'That somebody reached 100, 1,000 or 10,000 stamps, and when.',
     why: 'It is your own milestone. It goes with the account.',
-    evidence: 'measured: user_id gone. Written at src/services/passport/StampAwardEngine.ts:720. Ruling 1, POS-17.',
+    evidence: 'measured: user_id gone. Written at src/services/passport/StampAwardEngine.ts:742. Ruling 1, POS-17.',
   },
   {
     table: 'stamp_progress', fate: 'goes', steps: [],
     holds: 'How far somebody is on the way to a stamp.',
     why: 'It is your own progress. It goes with the account.',
-    evidence: 'measured: user_id gone. Written at src/services/passport/StampAwardEngine.ts:642 and by increment_stamp_progress (src/migrations/2075_stamp_progress_atomic.sql:26). Only numbers. Ruling 1, POS-17.',
+    evidence: 'measured: user_id gone. Written at src/services/passport/StampAwardEngine.ts:664 and by increment_stamp_progress (src/migrations/2075_stamp_progress_atomic.sql:26). Only numbers. Ruling 1, POS-17.',
   },
   {
     table: 'tags', fate: 'goes', steps: [],
