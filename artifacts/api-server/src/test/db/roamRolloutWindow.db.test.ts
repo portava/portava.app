@@ -23,7 +23,7 @@ import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type Session, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
 import { migratedCatalogAndRows } from "./migratedCatalogSnapshot.ts";
-import { migration, noticesOff, rollback } from "./proposalFixtures.ts";
+import { bare, migration, noticesOff, rollback } from "./proposalFixtures.ts";
 import { pairWorld, pause, type Pair, type PairWorld } from "./trailPairWorld.ts";
 
 type Json = Record<string, any>;
@@ -32,7 +32,8 @@ const page = readFileSync(new URL("apply-4428-4432.md", DOCS), "utf8"), recovery
 const section = (title: string, text = page) => { const found = text.split(/^## /m).filter((s) => s.startsWith(`${title}\n`)); assert.equal(found.length, 1, title); return found[0]!.slice(title.length).trim(); };
 const numbers = (text: string) => (text.match(/\b4\d{3}\b/g) ?? []).map(Number);
 /** The one SQL block of a section that holds this text. */
-const sqlWith = (title: string, text: string) => { const found = [...section(title).matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1]!).filter((s) => s.includes(text)); assert.equal(found.length, 1, text); return found[0]!; };
+const blocks = (text: string) => [...text.matchAll(/```sql\n([\s\S]*?)```/g)].map((m) => m[1]!);
+const sqlWith = (title: string, text: string) => { const found = blocks(section(title)).filter((s) => s.includes(text)); assert.equal(found.length, 1, text); return found[0]!; };
 
 const ORDER = numbers(section("Order").split("\n")[0]!);
 const BACK = numbers(section("Rollback").split("\n").find((line) => line.startsWith("4441"))!);
@@ -40,6 +41,11 @@ const RECEIPT = sqlWith("The window", "INSERT INTO public.schema_migration_ledge
 const PAIRED = sqlWith("The window", "roam_approval_restarts");
 const SETTINGS = sqlWith("Locks", "SET lock_timeout").split("\n").filter((line) => line.startsWith("SET ")).join("\n");
 const UNANSWERED = sqlWith("Rollback", "roam_dispatch_digest"), UNRECORDED = sqlWith("Rollback", "roam_coord_operations");
+const WITHDRAWN = sqlWith("Rollback", "w.person"), HOLDS = sqlWith("Rollback", "p.state='reconfirm'");
+const QUESTIONS = [UNANSWERED, UNRECORDED, WITHDRAWN, HOLDS];
+/** What a rollback file looks for before it refuses with this message. */
+const lookedFor = (n: number, message: string) => { const found = [...rollback(n).matchAll(/IF EXISTS\(SELECT (FROM (?:(?!IF EXISTS)[\s\S])*?)\)\s*THEN RAISE EXCEPTION '([^']*)'/g)].filter((m) => m[2] === message); assert.equal(found.length, 1, message); return found[0]![1]!; };
+const COUNTED = "A withdrawn guest would be counted again", RUNNING = "A withdrawal hold is still running";
 const FILES = listMigrationFiles(), DISK = FILES.map((filename) => ({ filename, sql: readFileSync(new URL(`../../migrations/${filename}`, import.meta.url), "utf8") }));
 const fileOf = (n: number) => FILES.find((f) => f.startsWith(`${n}_`))!, number = (file: string) => Number(file.slice(0, 4));
 
@@ -50,6 +56,11 @@ it("the page names one order for the way in and one for the way back", () => {
   const table = [...section("Present rollback order", recovery).matchAll(/^\| \d+ \| \[(\d{4})\]/gm)].map((m) => Number(m[1]));
   assert.deepEqual(BACK.filter((n) => n !== 4433), table.slice(0, table.indexOf(4343) + 1));
   assert.match(SETTINGS, /^SET lock_timeout = '2s';\nSET statement_timeout = '30s';$/);
+});
+
+it("two questions of the page are what the 4391 rollback itself looks for", () => {
+  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+  for (const [question, message] of [[WITHDRAWN, COUNTED], [HOLDS, RUNNING]] as const) assert.ok(flat(question).endsWith(`${flat(lookedFor(4391, message))};`), message);
 });
 
 /** 4343's own list of edits, turned around, and what the rollbacks of 4343 and 4369 leave on purpose. */
@@ -245,7 +256,7 @@ describe("the Roam rollout window from its first step to its last", { skip: !HAV
     await x.submit(p);
   });
 
-  it("before the way back: the two questions find what only Roam in operation can finish, and the files refuse it", async () => {
+  it("before the way back: the first two questions find what only Roam in operation can finish, and the files refuse it", async () => {
     // The paired request waits for its host, and a worker was stopped before it wrote down the answer to a sent one.
     lateLost = await r.stop();
     await r.killedAt(lateLost, "roam_core_finish_outcome", "before");
@@ -260,7 +271,40 @@ describe("the Roam rollout window from its first step to its last", { skip: !HAV
     await pause(w, false);
     assert.equal(await run(lateLost), "submitted");
     assert.equal((await x.approve(p)).outcome, "approved");
-    assert.deepEqual([await w.root.all(UNANSWERED), await w.root.all(UNRECORDED)], [[], []]);
+    for (const question of QUESTIONS) assert.deepEqual(await w.root.all(question), []);
+  });
+
+  it("before the way back: the other two find who withdrew, 4391 refuses both, and only Roam in operation settles them", async () => {
+    // A guest who left a request that waits for its host, a guest who left an approved one, and a booker who did.
+    const [waiting, guest, booker] = [await r.stop(), await r.stop(), await r.stop()];
+    for (const at of [waiting, guest, booker]) assert.equal(await run(at), "submitted");
+    for (const at of [guest, booker]) assert.equal((await at.approve()).outcome, "approved");
+    for (const [at, who] of [[waiting, waiting.guest], [guest, guest.guest], [booker, booker.booker]] as const) assert.equal((await at.action(who, "revoke")).myConsent, false);
+    const withdrawn = async () => (await w.root.all<Json>(WITHDRAWN)).map((q) => [q.link, q.person, q.state]).sort();
+    const holds = async () => (await w.root.all<Json>(HOLDS)).map((q) => q.link).sort();
+    assert.deepEqual([await w.root.all(UNANSWERED), await w.root.all(UNRECORDED)], [[], []], "neither of the first two finds them");
+    assert.deepEqual(await withdrawn(), [[waiting.link, waiting.guest, "pending"], [guest.link, guest.guest, "reconfirm"]].sort());
+    assert.deepEqual(await holds(), [guest.link, booker.link].sort());
+
+    await pause(w);
+    await w.root.all("BEGIN");
+    try {
+      for (const n of BACK.slice(0, BACK.indexOf(4391))) await w.script(bare(rollback(n)));
+      await w.root.all("SAVEPOINT turn");
+      await assert.rejects(w.script(bare(rollback(4391))), new RegExp(RUNNING));
+      await w.root.all("ROLLBACK TO SAVEPOINT turn");
+      // The ten minutes are over. The request that waits for its host is still open.
+      await w.root.all("UPDATE public.roam_parties SET deadline=clock_timestamp() WHERE request_id=ANY($1)", [[guest.link, booker.link]]);
+      assert.deepEqual([await holds(), await withdrawn()], [[], [[waiting.link, waiting.guest, "pending"]]]);
+      await assert.rejects(w.script(bare(rollback(4391))), new RegExp(COUNTED));
+    } finally { await w.root.all("ROLLBACK"); }
+    await pause(w, false);
+
+    assert.equal((await waiting.approve()).error, "party_review_required", "the host cannot settle it");
+    assert.equal((await waiting.action(waiting.guest, "consent", { checkpoint: 1 })).myConsent, true);
+    assert.equal((await guest.command(guest.booker, { action: "withdraw", requestId: guest.link })).outcome, "withdrawn");
+    assert.equal((await booker.action(booker.booker, "consent", { checkpoint: 1 })).myConsent, true);
+    for (const question of QUESTIONS) assert.deepEqual(await w.root.all(question), []);
   });
 
   it("the way back in the written order: every file goes through, and what ended stays ended", async () => {

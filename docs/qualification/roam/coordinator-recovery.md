@@ -25,7 +25,7 @@ These run without a warning: 4434, 4432, 4431, 4430, 4428, 4346.
 | 6 | [4430](../../../db/rollback/2026-12-27-4430-roam-approval-restart-rollback.sql) | It gives no approval back. |
 | 7 | [4429](../../../db/rollback/2026-12-27-4429-trail-paired-reapproval-rollback.sql) | 4434 first. |
 | 8 | [4428](../../../db/rollback/2026-12-27-4428-roam-retirement-reconciliation-rollback.sql) | Roam stays paused from here until it is installed again. |
-| 9 | [4391](../../../db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql) | 4434 and 4429 first. No withdrawal hold may still run. |
+| 9 | [4391](../../../db/rollback/2026-12-18-4391-roam-withdrawal-hold-rollback.sql) | 4434 and 4429 first. No guest may have withdrawn from a request that is still open (`A withdrawn guest would be counted again`), and no withdrawal hold may still run. Both have to be settled while Roam is on, by the guest or the booker: [questions 3 and 4](apply-4428-4432.md#rollback). |
 | 10 | [4369](../../../db/rollback/2026-12-17-4369-trail-retired-replacement-rollback.sql) | 4429 and 4391 first. |
 | 11 | [4368](../../../db/rollback/2026-12-17-4368-trail-confirmed-generation-rollback.sql) | Mixed dispatch, host admission and departure stopped. |
 | 12 | [4363](../../../db/rollback/2026-12-17-4363-roam-dispatch-withdrawal-rollback.sql) | 4434, 4432, 4391 and 4369 first. |
