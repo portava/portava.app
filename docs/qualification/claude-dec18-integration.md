@@ -191,3 +191,30 @@ The PostgreSQL 16.15 replay reproduced nine failures in eight release migrations
 | Shared CI simulation | 67 | 29 / 29 | 28 of 870 |
 
 All 318 planner tests and 53 database amendment tests passed. The database tests require each new check to reject a deliberately changed permission, function definition, trigger or index and pass again after transaction rollback. These results concern stage 4 on local replays. They do not establish that the full certification pipeline, hosted target or PostgreSQL 17 passed.
+
+## Closing record for the other branches and the retired deletion files, December 27
+
+This closes the local part of the branch check. It compares the branches with `4a54dcdce`. GitHub's branches are those of the last fetch, on December 26. Nothing was merged or deleted for it.
+
+- 640 tips were not part of this tree. 140 of them have no change of their own, and 99 lie wholly inside another branch.
+- Each of the other 401 has one decision with a reason: 371 have nothing to join, and 30 stay as they are because they hold work that is not here.
+- Most decisions rest on a comparison of lines and names. No tests were run on those branches. A repair written in other words can look different and still be equal, so each reason says how the branch was checked.
+
+What the 30 hold, in short:
+
+| Work that is not in this tree | What comes next |
+| --- | --- |
+| Lanes of the present verification | Joined by it |
+| Speed work, translations | A pull request of its own for each |
+| [Pull request 827](https://github.com/portava/portava.app/pull/827): its migrations are here, its routes and screens for host tours and shared host trips are not | Decide them in that pull request |
+| Beta and staging lines | They belong to those servers and are not joined |
+| Rules for more countries, taking over a trip or event after its organizer deleted the account, drawings for city stamps, a city guide | The owner chooses |
+| Migration 4409 for declined Buddy bookings, and the papers on a changed booking | A review before permanent deletion or those changes are switched on |
+| `claude/sensing-completion-20260925` | Not judged. Its later Discovery rounds need somebody who knows that area |
+| A designer's PDF, a few October features and checking tools | Kept. Not needed for a release |
+
+Of the nine commits chosen for joining on December 27, eight are in this tree. The ninth, `2cc45237d`, holds review notes for four census lists. It is not joined, and three of the files that it names have changed since.
+
+**Migrations 4365 and 4366.** They came from `7aa86c8fd` and `2e738c338` and were withdrawn. This tree has neither file, and the [shared CI ledger](ci-ledger-dec18.md) listed neither. Do not restore them.
+
+**Still open, because it needs the real target.** Nobody has read the deployment ledger for this record. Before a release, run [target-check.sql](claude-erasure-reconciliation/target-check.sql) there. It only reads, and it answers `blocked` if anything of 4365 or 4366 is present. Look at the same time at deletion attempts that older code left open. Since 4455 an administrator can release one that has not reported back for 15 minutes.
