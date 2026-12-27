@@ -237,6 +237,7 @@ describe("the stored ideas for a layover", () => {
     for (const [n, row] of w.tables.layover_recommendations!.entries()) { row.id ??= idOf("f", 100 + n); row.status ??= "active"; } // the defaults of the table
     Object.assign(w.tables, { blocks, user_mutes }); Object.assign(w.profile(ANNA), anna);
   };
+  const takenDown = (status = "removed") => { w.tables.discovery_places!.find((p) => p.id === HERS)!.status = status; };
   const read = () => getRecommendations(w.client as any, session(BEN).id, BEN);
   const stored: List = async () => {
     await kept();
@@ -256,10 +257,16 @@ describe("the stored ideas for a layover", () => {
     }
   });
 
-  it("a place that is gone is not suggested", async () => {
-    world(); await kept(); w.tables.discovery_places = w.tables.discovery_places!.filter((p) => p.id !== HERS);
-    const got = await read();
-    assert.ok(got.ok); assert.ok(!got.recommendations.some((card) => card.title === "Harbour hers"));
+  it("a place that is gone, or was taken down since, is not suggested", async () => {
+    for (const change of [
+      () => { w.tables.discovery_places = w.tables.discovery_places!.filter((p) => p.id !== HERS); },
+      ...["removed", "rejected", "pending"].map((status) => () => { takenDown(status); }),
+    ]) {
+      world(); await kept(); change();
+      const got = await read();
+      assert.ok(got.ok); assert.ok(got.recommendations.some((card) => card.title === "Harbour nobodys"));
+      assert.ok(!got.recommendations.some((card) => card.title === "Harbour hers"), JSON.stringify(w.tables.discovery_places!.find((p) => p.id === HERS)));
+    }
   });
 
   it("nor can one of them be put into a plan", async () => {
@@ -275,7 +282,7 @@ describe("the stored ideas for a layover", () => {
       return [r.status, r.body?.error, w.tables.layover_plan_stops!.length];
     };
     assert.deepEqual(await add(() => {}), [409, "conflict", 0], "control: the next question is with which snapshot the idea came, and none is named here");
-    for (const change of [block(BEN, ANNA), block(ANNA, BEN), mute, deactivated, suspended]) assert.deepEqual(await add(change), [404, "not_found", 0]);
+    for (const change of [block(BEN, ANNA), block(ANNA, BEN), mute, deactivated, suspended, takenDown]) assert.deepEqual(await add(() => change()), [404, "not_found", 0]);
     assert.deepEqual(await add(() => { w.readErrors.blocks = { code: "57014", message: "timeout" }; }), [503, "degraded_unavailable", 0]);
   });
 });

@@ -16027,6 +16027,15 @@
       "line": 1257,
       "via": null,
       "kind": "filter",
+      "method": "eq",
+      "table": "discovery_places",
+      "name": "status"
+    },
+    {
+      "file": "src/services/airport/LayoverRecommendationService.ts",
+      "line": 1257,
+      "via": null,
+      "kind": "filter",
       "method": "in",
       "table": "discovery_places",
       "name": "id"
@@ -24455,6 +24464,14 @@
       "table": "layover_events",
       "column": "event_type",
       "literal": "recommendation_generated",
+      "op": "eq"
+    },
+    {
+      "file": "src/services/airport/LayoverRecommendationService.ts",
+      "line": 1257,
+      "table": "discovery_places",
+      "column": "status",
+      "literal": "active",
       "op": "eq"
     },
     {

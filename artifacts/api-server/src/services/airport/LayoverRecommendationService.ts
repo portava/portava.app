@@ -1247,14 +1247,14 @@ async function readLiveIntersectionFlag(db: SupabaseClient, sessionId: string): 
 
 /**
  * The stored ideas that may still be shown to `viewerId`. A generation asks who added a place
- * (`placesOfOpenAuthors`); a card it stored is served again long after, so the same is asked at each
- * reading. An idea that names no place stays; one whose place is gone does not. One read of the
- * places for all cards. `null`: the places or their authors could not be read, and nothing is served.
+ * (`placesOfOpenAuthors`) and takes `active` places alone; a card it stored is served again long after,
+ * so both are asked at each reading. An idea that names no place stays; one whose place is gone or taken
+ * down does not. One read for all cards. `null`: places or authors unreadable, and nothing is served.
  */
 export async function ideasOfOpenAuthors<T extends { place_id?: string | null }>(db: SupabaseClient, viewerId: string, cards: readonly T[]): Promise<T[] | null> {
   const ids = [...new Set(cards.flatMap((card) => card.place_id ?? []))];
   if (ids.length === 0) return [...cards];
-  const { data, error } = await db.from("discovery_places").select("id, submitted_by").in("id", ids);
+  const { data, error } = await db.from("discovery_places").select("id, submitted_by").in("id", ids).eq("status", "active");
   if (error) { logger.warn({ err: error }, "the places of stored layover ideas could not be read"); return null; }
   const places = await placesOfOpenAuthors(db, viewerId, (data ?? []) as Array<{ id: string; submitted_by: string | null }>, "stored layover ideas", { suggested: true });
   if (!places.readable) return null;
