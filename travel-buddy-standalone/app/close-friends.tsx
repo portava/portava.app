@@ -17,7 +17,7 @@ import {
 } from '../src/services/stories';
 import { searchUsers } from '../src/services/follows';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy.ts';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { primaryIdentityText, secondaryIdentityText } from '../src/lib/displayIdentity.ts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -156,14 +156,14 @@ export default function CloseFriendsScreen() {
             <View style={s.row}>
               <View style={s.avatar} />
               <View style={{ flex: 1 }}>
-                <Text style={s.name}>{item.name ?? item.handle ?? 'Traveler'}</Text>
-                {item.handle ? <Text style={s.handle}>@{item.handle}</Text> : null}
+                <Text style={s.name}>{primaryIdentityText(item)}</Text>
+                {secondaryIdentityText(item) ? <Text style={s.handle}>{secondaryIdentityText(item)}</Text> : null}
               </View>
               <Pressable
-                onPress={() => handleRemove(item.userId, item.name ?? item.handle ?? 'Traveler')}
+                onPress={() => handleRemove(item.userId, primaryIdentityText(item))}
                 hitSlop={13}
                 accessibilityRole="button"
-                accessibilityLabel={`Remove ${item.name ?? item.handle ?? 'Traveler'}`}
+                accessibilityLabel={`Remove ${primaryIdentityText(item)}`}
               >
                 <X size={18} color={color.mute} />
               </Pressable>

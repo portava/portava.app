@@ -10,7 +10,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { forThisAccount } from '../services/forThisAccount.ts';
 import { X, Heart, Search } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { errorCopy } from '../lib/errorCopy.ts';
+import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { errorCopy } from '../lib/errorCopy.ts'; import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
 import {
   getCloseFriends, addCloseFriend, removeCloseFriend,
   type CloseFriend,
@@ -126,12 +126,12 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
               <View style={s.friendRow}>
                 <View style={s.avatar} />
                 <View style={{ flex: 1 }}>
-                  <Text style={s.friendName}>{item.name ?? item.handle ?? 'Traveler'}</Text>
-                  {item.handle ? <Text style={s.friendHandle}>@{item.handle}</Text> : null}
+                  <Text style={s.friendName}>{primaryIdentityText(item)}</Text>
+                  {secondaryIdentityText(item) ? <Text style={s.friendHandle}>{secondaryIdentityText(item)}</Text> : null}
                 </View>
                 <Pressable
-                  accessibilityRole="button" accessibilityLabel={`Remove ${item.name ?? item.handle ?? 'Traveler'}`}
-                  onPress={() => handleRemove(item.userId, item.name ?? item.handle ?? 'Traveler')}
+                  accessibilityRole="button" accessibilityLabel={`Remove ${primaryIdentityText(item)}`}
+                  onPress={() => handleRemove(item.userId, primaryIdentityText(item))}
                   hitSlop={{ top: 10, bottom: 10, left: 20 }}
                   style={s.removeBtn}
                 >

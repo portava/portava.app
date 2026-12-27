@@ -145,6 +145,19 @@ it('the ring of each person says whose highlights it opens', async () => {
   } finally { mockHighlights = false; }
 });
 
+it('somebody who shows no name has one line, "@handle", and is spoken of the same way', async () => {
+  mockHighlights = true;
+  mockFollowing.mockResolvedValue({ ok: true, data: [{ id: 'l', name: null, handle: 'lab_ana', avatarUrl: null }, person('b', 'Ben')] });
+  try {
+    await render(<BlockedIdsProvider><CircleScreen /></BlockedIdsProvider>);
+    expect(await screen.findByRole('button', { name: 'Open highlights for @lab_ana' })).toBeTruthy();
+    expect(more('@lab_ana')).toBeTruthy();
+    // The name button is a stub that prints no name, so the only "@lab_ana" text would be a second line.
+    expect(screen.queryByText('@lab_ana')).toBeNull();
+    expect(screen.getByText('@b')).toBeTruthy();
+  } finally { mockHighlights = false; }
+});
+
 it('moves to the next row, then the previous one, then the selected tab', async () => {
   await render(<BlockedIdsProvider><CircleScreen /></BlockedIdsProvider>);
   await screen.findByRole('button', { name: 'More options for Ben' });
