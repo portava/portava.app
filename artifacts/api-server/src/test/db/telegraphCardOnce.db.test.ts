@@ -170,6 +170,24 @@ describe("4453: a chat suggestion reaches one plan", { skip: !HAVE_DB }, () => {
     assert.equal(active(t), finish === "COMMIT" ? 0 : 1);
   });
 
+  for (const step of ["the trip", "the membership"]) it(`a plan and a removal from the trip at the same moment: the removal holds ${step} first`, async () => {
+    const t = twoTrips(), trip = t.trips[0], traveler = seedUser("card_traveler"), card = randomUUID();
+    exec(`INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES ('${trip}','${traveler}','member','accepted');
+      INSERT INTO public.message_thread_members(thread_id,user_id) VALUES ('${t.thread}','${traveler}');
+      UPDATE public.message_threads SET thread_type='trip',trip_id='${trip}' WHERE id='${t.thread}';
+      INSERT INTO public.telegraph_chat_suggestions(id,thread_id,user_id,intent_type,title,reason,status,expires_at)
+      VALUES ('${card}','${t.thread}','${traveler}','place','Tapas','nearby','shown',now()+interval '1 hour');`);
+    const removal = await w.session("owner"), writer = await w.session();
+    await removal.all("BEGIN");
+    await removal.all("SELECT FROM public.trips WHERE id=$1 FOR UPDATE", [trip]);
+    if (step === "the membership") await removal.all("SELECT FROM public.trip_members WHERE trip_id=$1 AND user_id=$2 FOR UPDATE", [trip, traveler]);
+    const attempt = writer.all(direct({ ...t, owner: traveler, card }), [trip]).then(() => "written", (e: any) => `${e.code} ${e.message}`);
+    await w.waitingOnLock(writer.pid);
+    const removed = await removal.all("DELETE FROM public.trip_members WHERE trip_id=$1 AND user_id=$2", [trip, traveler]).then(() => "removed", (e: any) => e.code);
+    await removal.all(removed === "removed" ? "COMMIT" : "ROLLBACK");
+    assert.deepEqual([removed, await attempt], ["removed", "42501 This suggestion is no longer available"]);
+  });
+
   it("rolls back without touching a plan, refuses another function, and installs again", async () => {
     const plans = () => w.root.one("SELECT md5(string_agg(i::text,'|' ORDER BY i.id)) FROM public.trip_plan_items i");
     const refuse = async () => { await assert.rejects(w.root.all(UNDO), /not the 4453 one/); await w.root.all("ROLLBACK"); };
@@ -315,6 +333,21 @@ describe("4454: a chat suggestion becomes a poll only while it may be used", { s
       if (numbered) assert.equal(scalar(`SELECT string_agg(sequence::text,',' ORDER BY sequence) FROM public.messages WHERE thread_id='${c.thread}'`), second === c ? "1" : "1,2");
     });
   }
+
+  it("a poll and a removal from the trip at the same moment: the person is removed and the poll is refused", async () => {
+    const c = chat(), host = seedUser("poll_host"), trip = randomUUID();
+    assert.equal(kernel(command({ trip_id: trip, actor_user_id: host, type: "CREATE_TRIP", payload: { title: "Polls", destination_city: "Porto", visibility: "private" } })).ok, true);
+    exec(`INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES ('${trip}','${c.owner}','member','accepted');
+      UPDATE public.message_threads SET thread_type='trip',trip_id='${trip}' WHERE id='${c.thread}'`);
+    const removal = await w.session("owner"), writer = await w.session();
+    await removal.all("BEGIN");
+    await removal.all("SELECT FROM public.trip_members WHERE trip_id=$1 AND user_id=$2 FOR UPDATE", [trip, c.owner]);
+    const attempt = writer.all(post(c)).then(() => "posted", (e: any) => `${e.code} ${e.message}`);
+    await w.waitingOnLock(writer.pid);
+    const removed = await removal.all("DELETE FROM public.trip_members WHERE trip_id=$1 AND user_id=$2", [trip, c.owner]).then(() => "removed", (e: any) => e.code);
+    await removal.all(removed === "removed" ? "COMMIT" : "ROLLBACK");
+    assert.deepEqual([removed, await attempt], ["removed", "42501 This suggestion is no longer available"]);
+  });
 
   it("rolls back alone without touching a message, refuses another function, and installs again", async () => {
     const state = () => w.root.one("SELECT md5(string_agg(m::text,'|' ORDER BY m.id)) FROM public.messages m");

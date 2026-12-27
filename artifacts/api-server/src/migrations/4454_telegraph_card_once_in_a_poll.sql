@@ -43,11 +43,12 @@ BEGIN
   SELECT CASE chat.thread_type WHEN 'trip' THEN show_telegraph_trip
       WHEN 'circle' THEN show_telegraph_circle ELSE show_telegraph_dm END
     INTO allowed FROM public.profiles WHERE id=NEW.sender_id FOR SHARE;
+  -- The place on the trip comes before the seat in its chat, the order in which a removal from the trip writes them.
   IF NOT FOUND OR allowed IS FALSE OR chat.id IS NULL
-     OR NOT EXISTS (SELECT FROM public.message_thread_members
-       WHERE thread_id=chat.id AND user_id=NEW.sender_id AND left_at IS NULL FOR SHARE)
      OR (chat.thread_type='trip' AND NOT EXISTS (SELECT FROM public.trip_members WHERE trip_id=chat.trip_id
        AND user_id=NEW.sender_id AND status='accepted' AND role IN ('owner','co_host','member') FOR SHARE))
+     OR NOT EXISTS (SELECT FROM public.message_thread_members
+       WHERE thread_id=chat.id AND user_id=NEW.sender_id AND left_at IS NULL FOR SHARE)
   THEN RAISE EXCEPTION 'This suggestion is no longer available' USING ERRCODE='42501'; END IF;
 
   IF chat.thread_type='circle' AND chat.circle_owner_id IS DISTINCT FROM NEW.sender_id THEN

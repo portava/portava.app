@@ -57,6 +57,9 @@ BEGIN
   IF NEW.source_id IS NULL OR NEW.source_id !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
     RAISE EXCEPTION 'This suggestion is no longer available' USING ERRCODE='42501';
   END IF;
+  -- The order of a removal from the trip: trip, then member, then the seat in the chat. In another order the two could
+  -- wait for each other. The trip command holds the trip already, and the key to trips asks for this same lock later.
+  PERFORM FROM public.trips WHERE id=NEW.trip_id FOR KEY SHARE;
   SELECT * INTO card FROM public.telegraph_chat_suggestions
     WHERE id=NEW.source_id::uuid AND user_id=NEW.creator_id AND status='shown' FOR SHARE;
   SELECT * INTO chat FROM public.message_threads
@@ -67,10 +70,10 @@ BEGIN
   IF NOT FOUND OR allowed IS FALSE OR chat.id IS NULL
      OR (chat.thread_type='trip' AND chat.trip_id IS DISTINCT FROM NEW.trip_id)
      OR (card.trip_id IS NOT NULL AND (chat.thread_type<>'trip' OR card.trip_id<>NEW.trip_id))
-     OR NOT EXISTS (SELECT FROM public.message_thread_members
-       WHERE thread_id=chat.id AND user_id=NEW.creator_id AND left_at IS NULL FOR SHARE)
      OR NOT EXISTS (SELECT FROM public.trip_members WHERE trip_id=NEW.trip_id
        AND user_id=NEW.creator_id AND status='accepted' AND role IN ('owner','co_host','member') FOR SHARE)
+     OR NOT EXISTS (SELECT FROM public.message_thread_members
+       WHERE thread_id=chat.id AND user_id=NEW.creator_id AND left_at IS NULL FOR SHARE)
   THEN RAISE EXCEPTION 'This suggestion is no longer available' USING ERRCODE='42501'; END IF;
 
   IF chat.thread_type='circle' AND chat.circle_owner_id IS DISTINCT FROM NEW.creator_id THEN
