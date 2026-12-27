@@ -570,7 +570,7 @@ Four things test the check itself. It must not report a new STOP after a correct
 psql "$TARGET_URL" -X -v ON_ERROR_STOP=1 -f docs/qualification/migration-crosswalk-dec18/verify-target-catalog.sql
 ```
 
-It is read-only in the same way, and reads system catalogs only. It prints one `STOP` line for each difference and then one `RESULT` line, `OK` or `STOP`. `psql` exits 0 for OK, and 3 for STOP or an SQL error. Each line names the object and the roadmap row. For a function it compares the body digest, `SECURITY DEFINER` or `INVOKER`, `search_path`, owner and grants, and for a table the owner, row security, grants, policies and every trigger, with its state and a digest of its function. Before the migrations are applied it says which earlier file left the body that is still there.
+It is read-only in the same way, and reads system catalogs only. It prints one `STOP` line for each difference and then one `RESULT` line, `OK` or `STOP`. `psql` exits 0 for OK, and 3 for STOP or an SQL error. Each line names the object and the roadmap row. For a function it compares the body digest, the names and defaults of its arguments, `SECURITY DEFINER` or `INVOKER`, `search_path`, owner and grants, and for a table the owner, row security, grants, policies and every trigger, with its state and a digest of its function. Before the migrations are applied it says which earlier file left the body that is still there.
 
 It does not compare what a trigger function in turn uses, columns, constraints and indexes that no row names, the platform's schemas such as `auth` and `storage`, or any row. The header of the file has the whole list.
 

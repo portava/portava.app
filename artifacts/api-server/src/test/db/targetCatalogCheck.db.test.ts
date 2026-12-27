@@ -45,6 +45,7 @@ const edit = (signature: string, from: string, to: string) => `DO $edit$ DECLARE
   EXECUTE replace(body, $a$${from}$a$, $a$${to}$a$); END $edit$;`;
 
 const OPTIONS = "public.reviewed_trail_options(uuid,uuid,uuid,uuid,bigint)";
+const BOOKINGS = "public.reviewed_trail_option_bookings(uuid,uuid,uuid,uuid,bigint)";
 const COORDINATE = "public.roam_coordinate(uuid,uuid,text,jsonb)";
 
 it("the check only reads system catalogs, and only inside one read-only transaction", () => {
@@ -158,6 +159,16 @@ describe("a target is compared with the committed migrations", { skip: !HAVE_DB 
   it("a second function of the same name, which a caller could reach instead", () => stops(inside(
     "CREATE FUNCTION public.compass_note_visible(uuid,text,text,boolean) RETURNS boolean LANGUAGE sql AS 'SELECT true';"),
     [/^STOP \| unexpected function of the same name \| public\.compass_note_visible\(uuid, text, text, boolean\)$/]));
+
+  // The types, the body and every right stay the same, but a call by position passes the person as the device.
+  it("arguments that changed places", () => stops(inside(`DO $swap$ DECLARE body text := pg_get_functiondef('${BOOKINGS}'::regprocedure); BEGIN
+      IF position('(actor uuid, device uuid, ' IN body) = 0 THEN RAISE EXCEPTION 'fixture: text not found'; END IF;
+      DROP FUNCTION ${BOOKINGS};
+      EXECUTE replace(body, '(actor uuid, device uuid, ', '(device uuid, actor uuid, ');
+      REVOKE ALL ON FUNCTION ${BOOKINGS} FROM PUBLIC, anon, authenticated; GRANT EXECUTE ON FUNCTION ${BOOKINGS} TO service_role;
+    END $swap$;`), [
+    /^STOP \| form differs \| public\.reviewed_trail_option_bookings\(.*\) \(row 98\): expected \(actor uuid, device uuid, .*\) sql .*, found \(device uuid, actor uuid, .*\) sql /,
+  ]));
 
   // The state of a target on which 4349 and 4345 are still to come.
   it("before 4345 and 4349 it names the original bodies and the missing helper", () => stops(inside(`${bare(rollback(4349))}\n${bare(rollback(4345))}`), [

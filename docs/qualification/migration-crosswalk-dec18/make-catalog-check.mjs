@@ -14,7 +14,7 @@ import { trySql } from './local-database.mjs';
 const THROUGH = '4462';
 
 // kind, object, roadmap rows, the last migration that changed what is compared. Kinds:
-//   function  body, rights, search path, owner, form and grants; another function of the same name is a fault
+//   function  body, arguments with names and defaults, rights, search path, owner, form and grants; another function of the same name is a fault
 //   relation  owner, form, row security, grants, policies, a view's definition and every trigger with its function
 //   trigger   one of those triggers, named here so that its line says which migration set it
 //   index, column  only the one that is named
@@ -185,7 +185,7 @@ const FACTS = String.raw`role(oid, name) AS (
   UNION ALL SELECT 'function', key, 'search_path', coalesce((SELECT substr(c, 13) FROM unnest(proconfig) c WHERE c LIKE 'search\_path=%'), 'not set') FROM fn
   UNION ALL SELECT 'function', key, 'other settings', string_agg(c, '; ' ORDER BY c) FROM fn, unnest(proconfig) c WHERE c NOT LIKE 'search\_path=%' GROUP BY key
   UNION ALL SELECT 'function', key, 'owner', pg_get_userbyid(proowner)::text FROM fn
-  UNION ALL SELECT 'function', key, 'form', format('%s %s%s returns %s', (SELECT lanname FROM pg_language l WHERE l.oid = prolang), CASE provolatile WHEN 'i' THEN 'immutable' WHEN 's' THEN 'stable' ELSE 'volatile' END, CASE WHEN proisstrict THEN ' strict' ELSE '' END, pg_get_function_result(oid)) FROM fn
+  UNION ALL SELECT 'function', key, 'form', format('(%s) %s %s%s returns %s', pg_get_function_arguments(oid), (SELECT lanname FROM pg_language l WHERE l.oid = prolang), CASE provolatile WHEN 'i' THEN 'immutable' WHEN 's' THEN 'stable' ELSE 'volatile' END, CASE WHEN proisstrict THEN ' strict' ELSE '' END, pg_get_function_result(oid)) FROM fn
   UNION ALL SELECT kind, key, fact, value FROM acl
   UNION ALL SELECT kind, key, 'owner', pg_get_userbyid(relowner)::text FROM rel
   UNION ALL SELECT kind, key, 'form', CASE relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned table' WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized view' ELSE relkind::text END || coalesce(' with ' || array_to_string(reloptions, ', '), '') FROM rel
@@ -295,8 +295,8 @@ process.stdout.write(`-- verify-target-catalog.sql: read-only comparison of the 
 -- policies call, directly or through another function, and each table and view that these read or
 -- write. "used by" in a line names the object that led there.
 --
--- It compares body digest, SECURITY DEFINER or INVOKER, search_path, owner and grants of each
--- function, and owner, row security, grants, policies and every trigger of each table. A trigger is
+-- It compares body digest, argument names and defaults, result, SECURITY DEFINER or INVOKER,
+-- search_path, owner and grants of each function, and owner, row security, grants, policies and every trigger of each table. A trigger is
 -- compared with its state and a digest of its function. The check opens a READ ONLY transaction,
 -- reads system catalogs only, creates nothing and rolls back. It prints no row contents. Any role
 -- that may use the public schema can run it.
