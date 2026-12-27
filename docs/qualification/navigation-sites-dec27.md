@@ -37,8 +37,8 @@ Paths are under `travel-buddy-standalone/`. The numbers are the checker's own, f
 | S0943 `src/components/PulseFeedCard.tsx:101` | Shared web link of a post | Correct | `/posts/:id` is the post page | Outside | Yes |
 | S0966 `src/components/ReviewsSection.tsx:201` | Write a review | Correct | The gem page passes its place's id with the kind "place" | Push | Fixed on the review page |
 | S0973 `src/components/ShareSheet.tsx:91` | Shared web link of a post | Correct | As S0943 | Outside | Yes |
-| S1089 `src/components/map/MapCarousel.tsx:987` | A direct chat | Correct | As S0499 | Push | Fixed |
-| S1090 `src/components/map/MapCarousel.tsx:996` | Stamps of a country | Correct | Without a country the Passport tab opens | Push | Fixed, and on the country page |
+| S1089 `src/components/map/MapCarousel.tsx:988` | A direct chat | Correct | As S0499 | Push | Fixed |
+| S1090 `src/components/map/MapCarousel.tsx:997` | Stamps of a country | Correct | Without a country the Passport tab opens | Push | Fixed, and on the country page |
 | S1093 `src/components/map/MapEntityActionRow.tsx:447` | A direct chat | Correct | As S0499 | Push | Fixed |
 | S1100 `src/components/map/MapEntityPreviewCard.tsx:406` | A direct chat | Not shown | No screen uses the component. The link itself is right, as S0499 | None | None |
 | S1106 `src/components/map/MeetHereSheet.tsx:288` | The meetup just made | Correct | Without an id the list of meetups opens. `MeetHereSheet.audience.component.test.tsx` | Push | Fixed on both meetup pages |
@@ -78,7 +78,7 @@ Paths are under `travel-buddy-standalone/`. The numbers are the checker's own, f
 | S1028 `src/components/admin/AppealEvidence.tsx:21` | Evidence of an appeal | Correct | The link the applicant gave, with its host named first; a failure is said. Administrators only | Outside | Yes |
 | S1064 `src/components/discovery/PlaceDetailSheet.tsx:204` | The place's website | **Fixed** | As S0604 | Outside | Tab |
 | S1068 `src/components/discovery/PlaceDetailSheet.tsx:484` | Wikipedia | Correct | The server builds the address | Outside | Tab |
-| S1091 `src/components/map/MapCarousel.tsx:1006` | A card's page | Correct | As S0502 | Push | Fixed |
+| S1091 `src/components/map/MapCarousel.tsx:1007` | A card's page | Correct | As S0502 | Push | Fixed |
 | S1096 `src/components/map/MapEntityPreviewCard.tsx:207` | A map object | Not shown | No screen uses the component | None | None |
 | S1097 `src/components/map/MapEntityPreviewCard.tsx:262` | A map object | Not shown | As S1096 | None | None |
 | S1098 `src/components/map/MapEntityPreviewCard.tsx:301` | A map object | Not shown | As S1096 | None | None |

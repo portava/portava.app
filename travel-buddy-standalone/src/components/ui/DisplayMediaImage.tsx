@@ -99,11 +99,11 @@ interface FallbackProps {
 export function MediaFallback({ icon, label, style, bg }: FallbackProps) {
   const text = label ?? DEFAULT_FALLBACK_LABEL;
   const box = [fb.wrap, bg ? { backgroundColor: bg } : undefined, style];
-  const ground = StyleSheet.flatten(box).backgroundColor;
+  const ground = StyleSheet.flatten(box).backgroundColor, caption = readableOn(typeof ground === 'string' ? ground : fb.wrap.backgroundColor);
   return (
     <View style={box}>
       {icon ?? <View style={fb.dot} />}
-      {text ? <Text style={[fb.label, { color: readableOn(typeof ground === 'string' ? ground : color.haze) }]} numberOfLines={2}>{text}</Text> : null}
+      {text ? <Text style={[fb.label, { color: caption }]} numberOfLines={2}>{text}</Text> : null}
     </View>
   );
 }
