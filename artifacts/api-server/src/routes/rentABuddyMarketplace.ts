@@ -884,7 +884,7 @@ router.get("/rent-a-buddy/sections", async (req, res) => {
   // The block filter is applied HERE, to every section's rows, so no section can
   // be added later that forgets it. These shelves recommend, unlike the lists: only who wants to be recommended.
   async function section(filter: (q: any) => any, limit: number): Promise<any[]> {
-    const q = svc.from("rent_buddy_profiles").select(BUDDY_PUBLIC_COLUMNS).eq("status", "active").eq("admin_status", "active");
+    const q = svc.from("rent_buddy_profiles").select(BUDDY_PUBLIC_COLUMNS).eq("status", "active").eq("admin_status", "active").eq("risk_hold", false); // not one that was stopped for safety
     const rows = (await filter(q).limit(limit * SHELF_READS)).data;
     return shelf(svc, user.id, rows, blocked, limit, choices);
   }
@@ -967,7 +967,7 @@ router.get("/rent-a-buddy/available-now", async (req, res) => {
     .from("rent_buddy_profiles")
     .select(BUDDY_PUBLIC_COLUMNS)
     .eq("status", "active")
-    .eq("admin_status", "active")
+    .eq("admin_status", "active").eq("risk_hold", false)
     .eq("available_now", true);
 
   // Case/whitespace-insensitive match — must agree with /rent-buddy/launch-status'
@@ -1001,7 +1001,7 @@ router.get("/rent-a-buddy/cities/:city/top", async (req, res) => {
     .from("rent_buddy_profiles")
     .select(BUDDY_PUBLIC_COLUMNS)
     .eq("status", "active")
-    .eq("admin_status", "active")
+    .eq("admin_status", "active").eq("risk_hold", false)
     .eq("city", city)
     .order("completed_count", { ascending: false })
     .limit(20 * SHELF_READS);
@@ -1468,17 +1468,17 @@ router.get("/rent-a-buddy/requests/:requestId/offers", async (req, res) => {
   // already puts the same value on the wire as `buddyUserId`.
   const { data, error } = await svc
     .from("rent_buddy_offers")
-    .select("*, buddy:rent_buddy_profiles(id, user_id, display_name, tagline, average_rating, verified, buddy_level, cover_photo_url)")
+    .select("*, buddy:rent_buddy_profiles(id, user_id, display_name, tagline, average_rating, verified, buddy_level, cover_photo_url, status, admin_status, risk_hold)")
     .eq("request_id", requestId)
     .order("created_at", { ascending: false });
 
   if (error) return sendError(res, 'db_error', error.message);
 
-  const visible = withoutBlocked((data as any[]) ?? [], blockedSet, (o: any) => o.buddy_user_id);
-
-  const offers = visible.map((o: any) => ({
+  const all = withoutBlocked((data as any[]) ?? [], blockedSet, (o: any) => o.buddy_user_id), open = await ofOpenAccounts<any>(svc as any, auth.user.id, all.filter((o) => isLiveOffer(o.buddy)), "offers for a request", (o) => o.buddy_user_id);
+  if (!open) return sendError(res, 'degraded_unavailable', "Offers unavailable."); // nobody new gets the offer of a stopped Buddy, or of a closed account
+  const offers = all.filter((o) => o.accepted_booking_id || open.includes(o)).map((o: any) => ({
     ...mapOffer(o),
-    buddy: o.buddy ? mapMarketplaceBuddy(o.buddy) : null,
+    buddy: o.buddy ? mapMarketplaceBuddy({ ...o.buddy, status: undefined }) : null, // read for the rule above, not for the card
   }));
 
   res.json({ offers });
@@ -2175,11 +2175,11 @@ router.get("/rent-a-buddy/me/saved-buddies", async (req, res) => {
 
   if (error) return sendError(res, 'db_error', error.message);
 
-  const visible = withoutBlocked(
+  const visible = await ofOpenAccounts<any>(svc as any, auth.user.id, withoutBlocked(
     ((data as any[]) ?? []).filter((row) => isLiveOffer(row.buddy)), // an offer that was stopped has no card either; it stays saved
     blockedSet,
     (row: any) => row.buddy?.user_id,
-  );
+  ), "saved Buddies", (row) => row.buddy.user_id); if (!visible) return sendError(res, 'degraded_unavailable', "Your saved Buddies could not be loaded. Please try again.");
 
   const results = visible.map((row: any) => ({
     buddyId: row.buddy_id,
@@ -3226,7 +3226,7 @@ async function shelf(svc: Parameters<typeof onlySuggestable>[0], viewerId: strin
   return (await onlySuggestable(svc, viewerId, open, (r) => ({ type: "buddy", personId: r.user_id }))).slice(0, limit);
 }
 
-import { isLiveOffer, offerAudience } from "../lib/buddyOfferAudience.js";
+import { isLiveOffer, ofOpenAccounts, offerAudience } from "../lib/buddyOfferAudience.js";
 /** One package by its id: while the offer is open to the reader and staff approved the package; the Buddy, administrators and whoever booked it always. */
 async function packageOpenTo(svc: any, pkg: any, viewerId: string): Promise<boolean> {
   const audience = await offerAudience(svc, pkg.buddy_id, viewerId);

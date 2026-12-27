@@ -83,7 +83,7 @@ import {
 // imported these at the END of its file so its line citations would not move;
 // here they sit with the other imports.
 import { withStoredFoldCentroids } from "../discoverySearchCanonical.js";
-import { readDiscoveryPeopleGate } from "../discoveryPeoplePrivacy.js";
+import { readDiscoveryPeopleGate } from "../discoveryPeoplePrivacy.js"; import { askOwners } from "../contentOwnerAccounts.js";
 import { buddyAskFrom } from "../discoveryPeopleBuddy.js"; import { relationshipAdmitsType, relationshipPersonIds, withRelationshipOrigin } from "./searchScope.js"; // G116/G98 relationship scope
 import {
   PLAN_ITEM_PRIVACY_COLUMNS,
@@ -581,7 +581,7 @@ async function searchTravelers(
       .eq("allow_profile_discovery", false);
     if (noDiscErr) throw new DiscoverySearchReadError("profile_privacy_settings", noDiscErr); // census-discovery §53 — fail-closed stays; the silent `[]` that read as "nobody matches" goes
     const peopleGate = await readDiscoveryPeopleGate(sc, ids, userId, isBuddy ? buddyAskFrom(ctx) : null); if (!peopleGate.ok) throw new DiscoverySearchReadError(peopleGate.relation, peopleGate.error); // §53 A24 Invisible (lib/invisibleMode.ts) + B03 buddy eligibility — an unreadable state withholds everyone AND says so
-    const noDiscSet = new Set<string>((noDisc ?? []).map((r: any) => r.user_id as string));
+    const accounts = await askOwners(sc, userId, ids, undefined, "people search"); if (accounts.unreadable) throw new DiscoverySearchReadError("profiles"); const noDiscSet = new Set<string>([...(noDisc ?? []).map((r: any) => r.user_id as string), ...accounts.refused.keys()]); // a ban or a suspension is not in the account_status that was asked above
     const visible = rows.filter((p: any) => !noDiscSet.has(p.id as string) && !peopleGate.withheld.has(p.id as string));
     if (visible.length === 0) return [];
 

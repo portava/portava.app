@@ -378,7 +378,7 @@ describe("an offer answered on another device", () => {
     const request = { id: "req-1", traveler_id: TRAVELER, status: "open", city: "Lisbon", category: "city" };
     world.tables.rent_buddy_requests = [request];
     world.tables.blocks = [];
-    world.tables.rent_buddy_offers = [{ id: "off-1", request_id: "req-1", request, buddy_user_id: BUDDY_USER, buddy_profile_id: BUDDY_PROF, proposed_price_usd: 40, status, expires_at, accepted_booking_id: status === "accepted" ? BOOKING : null }];
+    world.tables.rent_buddy_offers = [{ id: "off-1", request_id: "req-1", request, buddy_user_id: BUDDY_USER, buddy_profile_id: BUDDY_PROF, buddy: { id: BUDDY_PROF, user_id: BUDDY_USER, status: "active", admin_status: "active", risk_hold: false }, proposed_price_usd: 40, status, expires_at, accepted_booking_id: status === "accepted" ? BOOKING : null }];
   };
   const stored = () => world.tables.rent_buddy_offers[0];
   const decline = (token = "t-traveler") => call("POST", "/api/rent-a-buddy/offers/off-1/decline", token, {});

@@ -98,6 +98,7 @@
         "profile_privacy_settings",
         "location_preferences",
         "compass_user_preferences",
+        "profiles",
         "profile_privacy_settings",
         "user_follows",
         "friend_requests",
@@ -134,6 +135,10 @@
         {
           "table": "compass_user_preferences",
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "profile_privacy_settings",
@@ -272,6 +277,7 @@
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
         "feature_flags",
+        "profiles",
         "profile_privacy_settings",
         "user_follows",
         "friend_requests",
@@ -315,6 +321,10 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "profile_privacy_settings",
@@ -2250,6 +2260,7 @@
         "profile_privacy_settings",
         "location_preferences",
         "compass_user_preferences",
+        "profiles",
         "profile_privacy_settings",
         "user_follows",
         "friend_requests",
@@ -2285,6 +2296,10 @@
         {
           "table": "compass_user_preferences",
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "profile_privacy_settings",
@@ -2886,15 +2901,12 @@
         "post_media",
         "profiles",
         "profiles",
-        "profile_privacy_settings",
+        "profiles",
         "feature_flags",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
-        "user_follows",
-        "friend_requests",
-        "user_friendships",
-        "user_friendships",
+        "profiles",
         "profile_privacy_settings",
         "user_follows",
         "friend_requests",
@@ -2903,6 +2915,11 @@
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profile_privacy_settings",
+        "user_follows",
+        "friend_requests",
+        "user_friendships",
+        "user_friendships",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
@@ -3063,28 +3080,16 @@
           "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
         },
         {
-          "table": "user_follows",
-          "cols": "following_id"
-        },
-        {
-          "table": "friend_requests",
-          "cols": "recipient_id"
-        },
-        {
-          "table": "user_friendships",
-          "cols": "user_b"
-        },
-        {
-          "table": "user_friendships",
-          "cols": "user_a"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "profile_privacy_settings",
@@ -3109,6 +3114,26 @@
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
+        },
+        {
+          "table": "user_follows",
+          "cols": "following_id"
+        },
+        {
+          "table": "friend_requests",
+          "cols": "recipient_id"
+        },
+        {
+          "table": "user_friendships",
+          "cols": "user_b"
+        },
+        {
+          "table": "user_friendships",
+          "cols": "user_a"
         },
         {
           "table": "trip_plan_items",
@@ -3381,15 +3406,12 @@
         "post_media",
         "profiles",
         "profiles",
-        "profile_privacy_settings",
+        "profiles",
         "feature_flags",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
-        "user_follows",
-        "friend_requests",
-        "user_friendships",
-        "user_friendships",
+        "profiles",
         "profile_privacy_settings",
         "user_follows",
         "friend_requests",
@@ -3398,6 +3420,11 @@
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profile_privacy_settings",
+        "user_follows",
+        "friend_requests",
+        "user_friendships",
+        "user_friendships",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
@@ -3557,28 +3584,16 @@
           "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
         },
         {
-          "table": "user_follows",
-          "cols": "following_id"
-        },
-        {
-          "table": "friend_requests",
-          "cols": "recipient_id"
-        },
-        {
-          "table": "user_friendships",
-          "cols": "user_b"
-        },
-        {
-          "table": "user_friendships",
-          "cols": "user_a"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "profile_privacy_settings",
@@ -3603,6 +3618,26 @@
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
+        },
+        {
+          "table": "user_follows",
+          "cols": "following_id"
+        },
+        {
+          "table": "friend_requests",
+          "cols": "recipient_id"
+        },
+        {
+          "table": "user_friendships",
+          "cols": "user_b"
+        },
+        {
+          "table": "user_friendships",
+          "cols": "user_a"
         },
         {
           "table": "trip_plan_items",
@@ -3784,8 +3819,10 @@
         "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
-        "profile_privacy_settings",
+        "profiles",
         "feature_flags",
+        "profiles",
+        "profile_privacy_settings",
         "user_follows",
         "friend_requests",
         "user_friendships",
@@ -3909,6 +3946,14 @@
         {
           "table": "rent_buddy_user_limits",
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
+        },
+        {
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+        },
+        {
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "profile_privacy_settings",
@@ -4595,10 +4640,12 @@
         "post_media",
         "profiles",
         "profiles",
-        "profile_privacy_settings",
+        "profiles",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profiles",
+        "profile_privacy_settings",
         "user_follows",
         "friend_requests",
         "user_friendships",
@@ -4766,12 +4813,20 @@
           "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "user_follows",
@@ -5444,15 +5499,12 @@
         "post_media",
         "profiles",
         "profiles",
-        "profile_privacy_settings",
+        "profiles",
         "feature_flags",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
-        "user_follows",
-        "friend_requests",
-        "user_friendships",
-        "user_friendships",
+        "profiles",
         "profile_privacy_settings",
         "user_follows",
         "friend_requests",
@@ -5461,6 +5513,11 @@
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profile_privacy_settings",
+        "user_follows",
+        "friend_requests",
+        "user_friendships",
+        "user_friendships",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
@@ -5621,28 +5678,16 @@
           "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
         },
         {
-          "table": "user_follows",
-          "cols": "following_id"
-        },
-        {
-          "table": "friend_requests",
-          "cols": "recipient_id"
-        },
-        {
-          "table": "user_friendships",
-          "cols": "user_b"
-        },
-        {
-          "table": "user_friendships",
-          "cols": "user_a"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "profile_privacy_settings",
@@ -5667,6 +5712,26 @@
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
+        },
+        {
+          "table": "user_follows",
+          "cols": "following_id"
+        },
+        {
+          "table": "friend_requests",
+          "cols": "recipient_id"
+        },
+        {
+          "table": "user_friendships",
+          "cols": "user_b"
+        },
+        {
+          "table": "user_friendships",
+          "cols": "user_a"
         },
         {
           "table": "trip_plan_items",
@@ -6375,15 +6440,12 @@
         "post_media",
         "profiles",
         "profiles",
-        "profile_privacy_settings",
+        "profiles",
         "feature_flags",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
-        "user_follows",
-        "friend_requests",
-        "user_friendships",
-        "user_friendships",
+        "profiles",
         "profile_privacy_settings",
         "user_follows",
         "friend_requests",
@@ -6392,6 +6454,11 @@
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profile_privacy_settings",
+        "user_follows",
+        "friend_requests",
+        "user_friendships",
+        "user_friendships",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
@@ -6552,28 +6619,16 @@
           "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
         },
         {
-          "table": "user_follows",
-          "cols": "following_id"
-        },
-        {
-          "table": "friend_requests",
-          "cols": "recipient_id"
-        },
-        {
-          "table": "user_friendships",
-          "cols": "user_b"
-        },
-        {
-          "table": "user_friendships",
-          "cols": "user_a"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "profile_privacy_settings",
@@ -6598,6 +6653,26 @@
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
+        },
+        {
+          "table": "user_follows",
+          "cols": "following_id"
+        },
+        {
+          "table": "friend_requests",
+          "cols": "recipient_id"
+        },
+        {
+          "table": "user_friendships",
+          "cols": "user_b"
+        },
+        {
+          "table": "user_friendships",
+          "cols": "user_a"
         },
         {
           "table": "trip_plan_items",
@@ -7267,15 +7342,12 @@
         "post_media",
         "profiles",
         "profiles",
-        "profile_privacy_settings",
+        "profiles",
         "feature_flags",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
-        "user_follows",
-        "friend_requests",
-        "user_friendships",
-        "user_friendships",
+        "profiles",
         "profile_privacy_settings",
         "user_follows",
         "friend_requests",
@@ -7284,6 +7356,11 @@
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profile_privacy_settings",
+        "user_follows",
+        "friend_requests",
+        "user_friendships",
+        "user_friendships",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
@@ -7444,28 +7521,16 @@
           "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
         },
         {
-          "table": "user_follows",
-          "cols": "following_id"
-        },
-        {
-          "table": "friend_requests",
-          "cols": "recipient_id"
-        },
-        {
-          "table": "user_friendships",
-          "cols": "user_b"
-        },
-        {
-          "table": "user_friendships",
-          "cols": "user_a"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "profile_privacy_settings",
@@ -7490,6 +7555,26 @@
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
+        },
+        {
+          "table": "user_follows",
+          "cols": "following_id"
+        },
+        {
+          "table": "friend_requests",
+          "cols": "recipient_id"
+        },
+        {
+          "table": "user_friendships",
+          "cols": "user_b"
+        },
+        {
+          "table": "user_friendships",
+          "cols": "user_a"
         },
         {
           "table": "trip_plan_items",
@@ -8251,15 +8336,20 @@
         "profiles",
         "profiles",
         "compass_user_preferences",
-        "profile_privacy_settings",
+        "profiles",
         "feature_flags",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profiles",
+        "profile_privacy_settings",
         "user_follows",
         "friend_requests",
         "user_friendships",
         "user_friendships",
+        "feature_flags",
+        "trip_plan_items",
+        "feature_flags",
         "profile_privacy_settings",
         "user_follows",
         "friend_requests",
@@ -8269,9 +8359,7 @@
         "trip_plan_items",
         "feature_flags",
         "compass_user_preferences",
-        "feature_flags",
-        "trip_plan_items",
-        "feature_flags",
+        "profiles",
         "feature_flags"
       ],
       "selects": [
@@ -8436,12 +8524,20 @@
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "user_follows",
@@ -8458,6 +8554,10 @@
         {
           "table": "user_friendships",
           "cols": "user_a"
+        },
+        {
+          "table": "trip_plan_items",
+          "cols": "id, source_id, source_type, creator_id"
         },
         {
           "table": "profile_privacy_settings",
@@ -8488,8 +8588,8 @@
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
-          "table": "trip_plan_items",
-          "cols": "id, source_id, source_type, creator_id"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         }
       ],
       "ors": [
@@ -8688,8 +8788,10 @@
         "compass_user_preferences",
         "rent_buddy_profiles",
         "rent_buddy_user_limits",
-        "profile_privacy_settings",
+        "profiles",
         "feature_flags",
+        "profiles",
+        "profile_privacy_settings",
         "user_follows",
         "friend_requests",
         "user_friendships",
@@ -8700,6 +8802,7 @@
         "user_friendships",
         "user_friendships",
         "compass_user_preferences",
+        "profiles",
         "feature_flags"
       ],
       "selects": [
@@ -8756,6 +8859,14 @@
           "cols": "user_id, rent_buddy_disabled, buddy_disabled, nightlife_disabled"
         },
         {
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+        },
+        {
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+        },
+        {
           "table": "profile_privacy_settings",
           "cols": "user_id"
         },
@@ -8798,6 +8909,10 @@
         {
           "table": "compass_user_preferences",
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
+        },
+        {
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         }
       ],
       "ors": [
@@ -9906,15 +10021,20 @@
         "profiles",
         "profiles",
         "compass_user_preferences",
-        "profile_privacy_settings",
+        "profiles",
         "feature_flags",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profiles",
+        "profile_privacy_settings",
         "user_follows",
         "friend_requests",
         "user_friendships",
         "user_friendships",
+        "feature_flags",
+        "trip_plan_items",
+        "feature_flags",
         "profile_privacy_settings",
         "user_follows",
         "friend_requests",
@@ -9924,9 +10044,7 @@
         "trip_plan_items",
         "feature_flags",
         "compass_user_preferences",
-        "feature_flags",
-        "trip_plan_items",
-        "feature_flags",
+        "profiles",
         "feature_flags"
       ],
       "selects": [
@@ -10087,12 +10205,20 @@
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "user_follows",
@@ -10109,6 +10235,10 @@
         {
           "table": "user_friendships",
           "cols": "user_a"
+        },
+        {
+          "table": "trip_plan_items",
+          "cols": "id, source_id, source_type, creator_id"
         },
         {
           "table": "profile_privacy_settings",
@@ -10139,8 +10269,8 @@
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
-          "table": "trip_plan_items",
-          "cols": "id, source_id, source_type, creator_id"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         }
       ],
       "ors": [
@@ -10781,15 +10911,20 @@
         "profiles",
         "profiles",
         "compass_user_preferences",
-        "profile_privacy_settings",
+        "profiles",
         "feature_flags",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profiles",
+        "profile_privacy_settings",
         "user_follows",
         "friend_requests",
         "user_friendships",
         "user_friendships",
+        "feature_flags",
+        "trip_plan_items",
+        "feature_flags",
         "profile_privacy_settings",
         "user_follows",
         "friend_requests",
@@ -10799,9 +10934,7 @@
         "trip_plan_items",
         "feature_flags",
         "compass_user_preferences",
-        "feature_flags",
-        "trip_plan_items",
-        "feature_flags",
+        "profiles",
         "feature_flags"
       ],
       "selects": [
@@ -10962,12 +11095,20 @@
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "user_follows",
@@ -10984,6 +11125,10 @@
         {
           "table": "user_friendships",
           "cols": "user_a"
+        },
+        {
+          "table": "trip_plan_items",
+          "cols": "id, source_id, source_type, creator_id"
         },
         {
           "table": "profile_privacy_settings",
@@ -11014,8 +11159,8 @@
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
-          "table": "trip_plan_items",
-          "cols": "id, source_id, source_type, creator_id"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         }
       ],
       "ors": [
@@ -11332,15 +11477,20 @@
         "feature_flags",
         "profiles",
         "compass_user_preferences",
-        "profile_privacy_settings",
+        "profiles",
         "feature_flags",
         "feature_flags",
         "trip_plan_items",
         "feature_flags",
+        "profiles",
+        "profile_privacy_settings",
         "user_follows",
         "friend_requests",
         "user_friendships",
         "user_friendships",
+        "feature_flags",
+        "trip_plan_items",
+        "feature_flags",
         "profile_privacy_settings",
         "user_follows",
         "friend_requests",
@@ -11350,9 +11500,7 @@
         "trip_plan_items",
         "feature_flags",
         "compass_user_preferences",
-        "feature_flags",
-        "trip_plan_items",
-        "feature_flags",
+        "profiles",
         "feature_flags",
         "feature_flags",
         "profiles",
@@ -11525,12 +11673,20 @@
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
-          "table": "profile_privacy_settings",
-          "cols": "user_id"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "trip_plan_items",
           "cols": "id, source_id, source_type, creator_id"
+        },
+        {
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
+        },
+        {
+          "table": "profile_privacy_settings",
+          "cols": "user_id"
         },
         {
           "table": "user_follows",
@@ -11547,6 +11703,10 @@
         {
           "table": "user_friendships",
           "cols": "user_a"
+        },
+        {
+          "table": "trip_plan_items",
+          "cols": "id, source_id, source_type, creator_id"
         },
         {
           "table": "profile_privacy_settings",
@@ -11577,8 +11737,8 @@
           "cols": "user_id, preferred_languages, safety_preference, location_privacy_mode, hidden_categories, muted_hashtags, muted_topics, exclude_budget_styles, travel_styles, min_trust_level, public_meetups_only, delayed_post_default, rent_buddy_discoverable, notification_preferences, visibility_sub_controls"
         },
         {
-          "table": "trip_plan_items",
-          "cols": "id, source_id, source_type, creator_id"
+          "table": "profiles",
+          "cols": "id, account_status, user_account_states!user_account_states_user_id_fkey(state, expires_at)"
         },
         {
           "table": "profiles",

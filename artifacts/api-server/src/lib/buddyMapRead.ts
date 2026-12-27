@@ -60,7 +60,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isFlagEnabled } from "./featureFlags.js";
-import { haversineKm } from "./canonicalLocations.js";
+import { haversineKm } from "./canonicalLocations.js"; import { ofOpenAccounts } from "./buddyOfferAudience.js";
 
 // ── Field exposure — the single definition ────────────────────────────────────
 
@@ -221,7 +221,7 @@ export async function readBuddyMapPins(
     .from("rent_buddy_profiles")
     .select(BUDDY_PUBLIC_COLUMNS)
     .eq("status", "active")
-    .eq("admin_status", "active")
+    .eq("admin_status", "active").eq("risk_hold", false) // not one that was stopped for safety (lib/buddyOfferAudience.ts)
     .not("meetup_base_lat", "is", null)
     .not("meetup_base_lng", "is", null)
     .gte("meetup_base_lat", opts.lat - dLat)
@@ -232,11 +232,11 @@ export async function readBuddyMapPins(
     .limit(BUDDY_SCAN_LIMIT);
 
   if (error) return { ok: false, stage: "profiles", message: error.message };
-
+  const open = await ofOpenAccounts(sc, viewerId, (data ?? []) as any[], "Buddies on the map"); if (!open) return { ok: false, stage: "profiles", message: "the accounts of the Buddies could not be read" };
   const maxPins = opts.maxPins ?? MAX_BUDDY_PINS;
   const pins: BuddyMapPin[] = [];
 
-  for (const raw of (data ?? []) as any[]) {
+  for (const raw of open) {
     if (pins.length >= maxPins) break;
     // A buddy the viewer blocked in either direction is not on their map. The
     // marketplace search has no block filter at all (see the note below); this

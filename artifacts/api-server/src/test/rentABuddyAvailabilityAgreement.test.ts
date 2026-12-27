@@ -325,7 +325,7 @@ describe("launch-status availableNowCount — buddies-online city", () => {
       user_id:      "user-cebu-1",
       city:         "Cebu",
       status:       "active",
-      admin_status: "active",
+      admin_status: "active", risk_hold: false,
       available_now: true,
       categories:   ["city"],
     };
@@ -345,7 +345,7 @@ describe("launch-status availableNowCount — buddies-online city", () => {
       user_id:      "user-cebu-2",
       city:         "Cebu",
       status:       "active",
-      admin_status: "active",
+      admin_status: "active", risk_hold: false,
       available_now: false,
       categories:   ["language"],
     };
@@ -360,7 +360,7 @@ describe("launch-status availableNowCount — buddies-online city", () => {
       user_id:      "user-manila-1",
       city:         "Manila",
       status:       "active",
-      admin_status: "active",
+      admin_status: "active", risk_hold: false,
       available_now: true,
       categories:   ["city"],
     };
@@ -381,7 +381,7 @@ describe("launch-status city matching — ilike normalization", () => {
       user_id:      "user-cebu-norm",
       city:         "Cebu",   // stored with canonical casing in DB
       status:       "active",
-      admin_status: "active",
+      admin_status: "active", risk_hold: false,
       available_now: true,
       categories:   ["arrival"],
     };
@@ -411,7 +411,7 @@ describe("available-now endpoint city filter parity", () => {
       user_id:      "user-av-1",
       city:         "Cebu",
       status:       "active",
-      admin_status: "active",
+      admin_status: "active", risk_hold: false,
       available_now: true,
       categories:   ["city"],
       cover_photo_url: null,

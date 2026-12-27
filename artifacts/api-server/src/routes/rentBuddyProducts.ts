@@ -4,7 +4,7 @@ import { requireUser } from '../lib/http.js';
 import { getServiceClient } from '../lib/supabase.js';
 import { requireAdmin } from '../lib/requireAdmin.js'; import { refusedOwnBuddy } from '../lib/adminOwnCases.js';
 import { canMessage } from '../lib/messagingPermissions.js';
-import { fetchBlockedSet } from '../lib/blocks.js';
+import { fetchBlockedSet } from '../lib/blocks.js'; import { ofOpenAccounts } from '../lib/buddyOfferAudience.js';
 import { requireBuddyPaymentReadyToPublish } from '../services/payments/bookingPayments/recipientReadiness.js';
 import { readTripWindows } from '../domain/trips/services/TripFreedomConsumers.js';
 import {
@@ -758,8 +758,10 @@ router.get(
     );
     const [a, t] = await Promise.all([fetchBlockedSet(db, actor), fetchBlockedSet(db, book.traveler_id)]);
     if (!a || !t) throw new Error('resource_unavailable');
+    const open = await ofOpenAccounts<any>(db, actor, rows, 'colleagues'); // nobody is led to a Buddy whose account is closed
+    if (!open) throw new Error('accounts_unreadable');
     const scoped = await Promise.all(
-      rows
+      open
         .filter(
           (r: any) =>
             r.display_name?.trim() && r.user_id !== book.traveler_id && r.user_id !== actor && !a.has(r.user_id) && !t.has(r.user_id),

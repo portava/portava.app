@@ -108,7 +108,7 @@ function buddyRow(id: string, userId: string, over: Record<string, unknown> = {}
     categories: ["food"],
     hourly_rate_usd: "20",
     status: "active",
-    admin_status: "active",
+    admin_status: "active", risk_hold: false,
     verified: true,
     verified_at: "2026-01-02T00:00:00.000Z",
     verification_status: "approved",
@@ -262,7 +262,7 @@ function offerRow(id: string, buddyUserId: string) {
       average_rating: "4.5",
       verified: true,
       buddy_level: "seasoned",
-      cover_photo_url: "https://example.test/cover.jpg",
+      cover_photo_url: "https://example.test/cover.jpg", status: "active", admin_status: "active", risk_hold: false,
       // Present in the fixture on purpose: the fake client ignores the select
       // list, so if the SERVING code ever stopped stripping AND started mapping
       // these, they would show up.

@@ -867,7 +867,7 @@ describe("mapProfile — completed_count takes precedence over completed_booking
     // Buddy row deliberately has the two counters out of sync.
     const buddyRow = {
       id: BP_ID, user_id: BUDDY_USER_ID,
-      status: "active", admin_status: "active",
+      status: "active", admin_status: "active", risk_hold: false,
       city: "Manila", country: "Philippines",
       display_name: "Test Buddy", tagline: null,
       languages: ["English"], categories: ["city"],
@@ -915,7 +915,7 @@ describe("match display cards — completed_count takes precedence over complete
   it("returns completedBookings=7 (not 3) in results[0] when completed_count=7 and completed_bookings=3", async () => {
     const buddyRow = {
       id: BP_ID, user_id: BUDDY_USER_ID, city: "Manila",
-      status: "active", admin_status: "active",
+      status: "active", admin_status: "active", risk_hold: false,
       display_name: "Test Buddy", tagline: null,
       country: "Philippines",
       categories: ["city"], languages: ["English"],
@@ -1542,7 +1542,7 @@ describe("available-now — completed_count takes precedence over completed_book
     // completed_count so the display card shows 5, not 1.
     const buddyRow = {
       id: BP_ID, user_id: BUDDY_USER_ID, city: "Bangkok",
-      status: "active", admin_status: "active",
+      status: "active", admin_status: "active", risk_hold: false,
       categories: ["city"], languages: ["English"],
       hourly_rate_usd: 25, half_day_rate_usd: null, full_day_rate_usd: null,
       vibe_tags: [], energy_type: null, buddy_level: "experienced",
@@ -1591,7 +1591,7 @@ describe("sections display cards — completed_count takes precedence over compl
   it("returns completedBookings=9 (not 2) in at least one section when completed_count=9 and completed_bookings=2", async () => {
     const buddyRow = {
       id: BP_ID, user_id: BUDDY_USER_ID, city: "Manila",
-      status: "active", admin_status: "active",
+      status: "active", admin_status: "active", risk_hold: false,
       display_name: "Test Buddy", tagline: null,
       country: "Philippines",
       categories: ["city"], languages: ["English"],
@@ -1655,7 +1655,7 @@ describe("saved-buddies display cards — completed_count takes precedence over 
     // completed_count so the display card shows 11, not 4.
     const buddyProfile = {
       id: BP_ID, user_id: BUDDY_USER_ID, city: "Bangkok",
-      status: "active", admin_status: "active",
+      status: "active", admin_status: "active", risk_hold: false,
       display_name: "Test Buddy", tagline: null, country: "Thailand",
       categories: ["city"], languages: ["English"],
       hourly_rate_usd: 30, half_day_rate_usd: null, full_day_rate_usd: null,
@@ -1691,6 +1691,7 @@ describe("saved-buddies display cards — completed_count takes precedence over 
         select:      () => b,
         eq:          () => b,
         neq:         () => b,
+        in:          () => b, // the accounts of the saved Buddies
         // See makeMatchFakeClient: saved-buddies now resolves fetchBlockedSet,
         // which calls `.or(...)`. Without it the endpoint fails closed to an
         // empty list and this assertion reads "0 !== 1".
@@ -1745,7 +1746,7 @@ describe("top-buddies-in-city display cards — completed_count takes precedence
   it("returns completedBookings=5 (not 1) when completed_count=5 and completed_bookings=1", async () => {
     const buddyRow = {
       id: BP_ID, user_id: BUDDY_USER_ID, city: "Manila",
-      status: "active", admin_status: "active",
+      status: "active", admin_status: "active", risk_hold: false,
       display_name: "Test Buddy", tagline: null,
       country: "Philippines",
       categories: ["city"], languages: ["English"],
@@ -1819,6 +1820,7 @@ function makeOffersFakeClient(buddyRow: Record<string, any>) {
       select:      () => b,
       eq:          () => b,
       neq:         () => b,
+      in:          () => b, // the accounts of the Buddies who answered
       // See makeMatchFakeClient: the offers endpoint now resolves
       // fetchBlockedSet, which calls `.or(...)`.
       or:          () => b,
@@ -1853,7 +1855,7 @@ describe("offers endpoint buddy card — completed_count takes precedence over c
     // over the legacy completed_bookings column.
     const buddyRow = {
       id: BP_ID, user_id: BUDDY_USER_ID,
-      status: "active", admin_status: "active",
+      status: "active", admin_status: "active", risk_hold: false,
       city: "Manila", country: "Philippines",
       display_name: "Test Buddy", tagline: null,
       languages: ["English"], categories: ["city"],
@@ -1901,7 +1903,7 @@ describe("toBuddyScoringData — completed_count takes precedence over completed
     // completed_count so the scorer and tie-break logic see 7, not 3.
     const buddyRow = {
       id: BP_ID, user_id: BUDDY_USER_ID, city: "Manila",
-      status: "active", admin_status: "active",
+      status: "active", admin_status: "active", risk_hold: false,
       categories: ["city"], languages: ["English"],
       hourly_rate_usd: 20, half_day_rate_usd: null, full_day_rate_usd: null,
       vibe_tags: [], energy_type: null, buddy_level: "experienced",

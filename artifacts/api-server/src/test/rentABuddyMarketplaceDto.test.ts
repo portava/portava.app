@@ -79,7 +79,7 @@ const BUDDY_ROW: Record<string, unknown> = {
   categories: ["food"],
   hourly_rate_usd: "20",
   status: "active",
-  admin_status: "active",
+  admin_status: "active", risk_hold: false,
   verified: true,
   verified_at: "2026-01-02T00:00:00.000Z",
   verification_status: "approved",

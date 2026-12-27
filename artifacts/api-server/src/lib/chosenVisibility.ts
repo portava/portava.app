@@ -11,7 +11,7 @@
  * the Buddy marketplace, the list of events, their bookings, plans and invitations.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { whoAllows, type CompassChoices } from "./compassChoices.js";
+import { whoAllows, type CompassChoices } from "./compassChoices.js"; import { refusedOwners } from "./contentOwnerAccounts.js";
 
 type Rule = (choices: CompassChoices) => boolean;
 export interface About { id?: unknown; type: string; personId: string | null | undefined }
@@ -45,10 +45,17 @@ async function switchedOff<T>(db: SupabaseClient, items: readonly T[], about: (i
   return off;
 }
 
-/** The list without Buddies, events and people who do not want to be recommended. Their own things stay for the viewer. */
+/**
+ * The list without Buddies, events and people who do not want to be recommended, and without Buddies whose account is
+ * closed or could not be read: nothing of a ban stands on their offer. Their own things stay for the viewer.
+ */
 export async function onlySuggestable<T>(db: SupabaseClient, viewerId: string, items: readonly T[], about: (item: T) => About): Promise<T[]> {
-  const off = await switchedOff(db, items, about, SUGGESTED, viewerId);
-  return items.filter((item) => !off.has(item));
+  const buddyOf = (item: T) => { const { type, personId } = about(item); return type === "buddy" && personId ? personId : null; };
+  const [off, closed] = await Promise.all([
+    switchedOff(db, items, about, SUGGESTED, viewerId),
+    refusedOwners(db, viewerId, items.flatMap((item) => buddyOf(item) ?? []), undefined, "suggested Buddies"),
+  ]);
+  return items.filter((item) => !off.has(item) && !closed.has(buddyOf(item) ?? ""));
 }
 
 /** The same for search results that are offered while somebody types. An event they go to is no suggestion. */

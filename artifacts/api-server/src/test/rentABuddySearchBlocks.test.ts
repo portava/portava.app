@@ -58,7 +58,7 @@ function buddyRow(id: string, userId: string): Record<string, unknown> {
     city: "Da Nang",
     country: "VN",
     status: "active",
-    admin_status: "active",
+    admin_status: "active", risk_hold: false,
     verified: true,
     verified_at: "2026-01-02T00:00:00.000Z",
     languages: ["en"],
@@ -106,6 +106,7 @@ function buildQuery(spec: TableSpec) {
     limit(n: number) { sync(); rows = rows.slice(0, n); return q; },
     range(from: number, to: number) { sync(); rows = rows.slice(from, to + 1); return q; },
     eq(col: string, val: any) { rows = rows.filter((r) => r[col] === val); sync(); return q; },
+    in(col: string, vals: any[]) { rows = rows.filter((r) => vals.includes(r[col])); sync(); return q; }, // the accounts of the Buddies found
     gte(col: string, val: any) { rows = rows.filter((r) => r[col] >= val); sync(); return q; },
     lte(col: string, val: any) { rows = rows.filter((r) => r[col] <= val); sync(); return q; },
     not() { return q; },

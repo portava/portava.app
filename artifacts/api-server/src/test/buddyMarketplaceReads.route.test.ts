@@ -14,7 +14,7 @@ import { call as send, makeFakeClient, startRouter } from "./telegraphCertificat
 
 const ME = "11111111-1111-4111-8111-111111111111", CARD = "22222222-2222-4222-8222-222222222222", OTHER = "33333333-3333-4333-8333-333333333333";
 const buddy = (id: string, over: object) => ({
-  id, user_id: `user-${id}`, display_name: id, city: "Lisbon", country: "PT", status: "active", admin_status: "active", categories: ["city"], languages: ["English"],
+  id, user_id: `user-${id}`, display_name: id, city: "Lisbon", country: "PT", status: "active", admin_status: "active", risk_hold: false, categories: ["city"], languages: ["English"],
   verification_status: "unverified", hourly_rate_usd: 30, average_rating: 4, review_count: 1, response_time_h: 3, available_now: false, created_at: "2026-01-01T00:00:00Z", ...over,
 });
 const days = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();

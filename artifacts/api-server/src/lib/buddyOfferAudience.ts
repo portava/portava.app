@@ -4,9 +4,13 @@
  * A critical report, and the word check over a Buddy's own text, stop an offer with `admin_status = 'disabled'` and
  * `risk_hold = true` while `status` stays 'active'. So `status` alone never answers the question. Whoever lists a
  * Buddy, opens a page of theirs or takes a booking asks here.
+ *
+ * Nor does a ban, a suspension or a request for deletion touch the offer: that stands on the account of the Buddy, and
+ * is asked for each time, so the offer is back by itself when it ends.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchBlockedSet } from "./blocks.js";
+import { askOwners } from "./contentOwnerAccounts.js";
 import { isAdmin } from "./requireAdmin.js";
 
 /** The columns `isLiveOffer` needs. */
@@ -30,9 +34,16 @@ export async function withoutStoppedOffers<T extends { user_id: string }>(sc: Su
   return rows.filter((r) => !stopped.has(r.user_id));
 }
 
+/** The rows of Buddies whose account does not close their offer, for a list. `null` when the accounts could not be read. The reader's own row stays. */
+export async function ofOpenAccounts<T>(sc: SupabaseClient, viewerId: string | null, rows: readonly T[], where: string, personOf: (row: T) => unknown = (row) => (row as any)?.user_id): Promise<T[] | null> {
+  const known = (row: T) => { const person = personOf(row); return typeof person === "string" ? person : ""; }; // an offer without a person is nobody's to book
+  const accounts = await askOwners(sc, viewerId, rows.map(known).filter(Boolean), undefined, where);
+  return accounts.unreadable ? null : rows.filter((row) => accounts.isOpen(known(row)));
+}
+
 /**
- * How this reader may open the offer: as anybody while it is live, always as the Buddy themselves or an administrator,
- * and as somebody who has booked them, who still has to see with whom. "closed" also where a block parts the two.
+ * How this reader may open the offer: as anybody while it is live and the Buddy's account is open, always as the Buddy
+ * themselves or an administrator, and as somebody who has booked them, who still has to see with whom. "closed" also where a block parts the two.
  * "unavailable": it could not be read, which is not the same as "not there".
  */
 export async function offerAudience(
@@ -42,16 +53,18 @@ export async function offerAudience(
     const { data: offer, error } = await sc.from("rent_buddy_profiles").select(`id, user_id, ${OFFER_STATE_COLUMNS}`).eq("id", buddyId).maybeSingle();
     if (error) return "unavailable";
     if (!offer) return "closed";
-    const buddy = (offer as any).user_id as string, live = isLiveOffer(offer as any);
-    if (!viewerId) return live ? "anybody" : "closed";
+    const buddy = (offer as any).user_id as string;
     if (viewerId === buddy) return "buddy";
+    const account = buddy && isLiveOffer(offer as any) ? (await askOwners(sc, viewerId, [buddy], undefined, "Buddy offer")).refused.get(buddy) : "owner_inactive";
+    const toAStranger = !account ? "anybody" : account === "owner_unreadable" ? "unavailable" : "closed";
+    if (!viewerId) return toAStranger;
     const parted = await fetchBlockedSet(sc, viewerId);
     if (!parted) return "unavailable";
     if (parted.has(buddy)) return "closed";
-    if (live) return "anybody";
+    if (!account) return "anybody";
     const { data: booked, error: unread } = await sc.from("rent_buddy_bookings").select("id").eq("buddy_id", buddyId).eq("traveler_id", viewerId).limit(1);
     if (unread) return "unavailable";
     if (booked?.length) return "guest";
-    return await isAdmin(sc, viewerId) ? "admin" : "closed";
+    return await isAdmin(sc, viewerId) ? "admin" : toAStranger;
   } catch { return "unavailable"; }
 }

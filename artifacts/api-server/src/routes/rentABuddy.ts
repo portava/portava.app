@@ -1059,7 +1059,7 @@ router.post("/rent-a-buddy/search", async (req, res) => {
     .from("rent_buddy_profiles")
     .select(BUDDY_PUBLIC_COLUMNS, { count: "exact" })
     .eq("status", "active")
-    .eq("admin_status", "active");
+    .eq("admin_status", "active").eq("risk_hold", false); // not one that was stopped for safety (lib/buddyOfferAudience.ts)
   // Each name written out: the check of the columns production has reads them here.
   const up = { ascending: true, nullsFirst: false }, down = { ascending: false, nullsFirst: false };
   if (sortBy === "highest_rated") query = query.order("average_rating", down);
@@ -1090,17 +1090,17 @@ router.post("/rent-a-buddy/search", async (req, res) => {
   const { data, count, error } = await query;
   if (error) return sendError(res, "db_error", error.message);
 
-  let rows: Record<string, unknown>[] = data ?? [];
-
+  const open = await ofOpenAccounts<Record<string, unknown>>(serviceClient, viewerId, data ?? [], "Buddy search"); if (!open) return sendError(res, "degraded_unavailable", "The list could not be loaded. Please try again.");
+  let rows = open; // without a Buddy whose account is closed
   // Drop blocked people BEFORE ranking and before the city geocode below, so a
   // blocked buddy never costs an outbound Nominatim lookup and cannot reach the
   // response shaping at the bottom of this handler.
-  let blockedRemoved = 0;
+  let blockedRemoved = (data ?? []).length - rows.length;
   if (blockedSet !== null && blockedSet.size > 0) {
     const blocked = blockedSet;
     const before = rows.length;
     rows = rows.filter((r) => !(r.user_id != null && blocked.has(String(r.user_id))));
-    blockedRemoved = before - rows.length;
+    blockedRemoved += before - rows.length;
   }
 
   const distanceById = new Map<string, number | null>();
@@ -1304,8 +1304,8 @@ router.get("/buddies", async (req, res) => {
       .limit(fetchLimit),
   );
   if (error) return sendError(res, "db_error", error.message);
-
-  const shown = ((data ?? []) as Record<string, unknown>[]).filter((p) => !parted.has(p.user_id as string)); for (const id of await withoutLift(serviceClient, likelyLifted(shown))) unlifted.add(id); // Apply weighted scoring across the full fetched pool, THEN paginate.
+  const open = await ofOpenAccounts(serviceClient, reader ?? null, (data ?? []) as Record<string, unknown>[], "the list of Buddies"); if (!open) return sendError(res, "degraded_unavailable", "The list could not be loaded. Please try again.");
+  const shown = open.filter((p) => !parted.has(p.user_id as string)); for (const id of await withoutLift(serviceClient, likelyLifted(shown))) unlifted.add(id); // Apply weighted scoring across the full fetched pool, THEN paginate.
   const scored = shown.sort(
     (a: Record<string, unknown>, b: Record<string, unknown>) => scoreProfile(b) - scoreProfile(a),
   );
@@ -1485,9 +1485,9 @@ router.get("/rent-a-buddy/by-user/:userId", async (req, res) => {
     .eq("status", "active")
     .maybeSingle();
 
-  if (error || !data) return res.json({ buddy: null });
-  const viewer = (await optionalUser(req))?.user.id ?? null;
-  if (["closed", "unavailable"].includes(await offerAudience(serviceClient as any, (data as any).id, viewer))) return res.json({ buddy: null });
+  if (!error && !data) return res.json({ buddy: null });
+  const viewer = (await optionalUser(req))?.user.id ?? null, audience = error ? "unavailable" : await offerAudience(serviceClient as any, (data as any).id, viewer);
+  if (audience === "unavailable") return sendError(res, "degraded_unavailable", "This profile could not be loaded. Please try again."); if (audience === "closed") return res.json({ buddy: null });
 
   return res.json({ buddy: mapProfile(data) });
 });
@@ -5781,12 +5781,12 @@ router.get("/rent-a-buddy/saved", async (req, res) => {
   // Whom a block parts is not on this list either, as in search and in /me/saved-buddies: a card carries a name and a photo.
   const { data, error } = await serviceClient
     .from("rent_buddy_saved")
-    .select(`buddy_id, rent_buddy_profiles(${BUDDY_PUBLIC_COLUMNS})`)
+    .select(`buddy_id, rent_buddy_profiles(${BUDDY_PUBLIC_COLUMNS}, admin_status, risk_hold)`)
     .eq("user_id", auth.user.id);
   const blocked = await fetchBlockedSet(serviceClient as any, auth.user.id);
-  if (error || !blocked) return sendError(res, "degraded_unavailable", "Your saved Buddies could not be loaded. Please try again."); // never "none saved"
-
-  const cards = (data ?? []).map((row: any) => row.rent_buddy_profiles).filter((buddy: any) => buddy && !blocked.has(buddy.user_id));
+  const live = (data ?? []).map((row: any) => row.rent_buddy_profiles).filter((buddy: any) => isLiveOffer(buddy) && !blocked?.has(buddy.user_id)), cards = await ofOpenAccounts<any>(serviceClient, auth.user.id, live, "saved Buddies");
+  if (error || !blocked || !cards) return sendError(res, "degraded_unavailable", "Your saved Buddies could not be loaded. Please try again."); // never "none saved"
+  // An offer that was stopped, or whose Buddy's account is closed, has no card; it stays saved.
   return res.json({ saved: cards.map((buddy: any) => mapProfile(buddy)) });
 });
 
@@ -9996,7 +9996,7 @@ async function wasReadAsOff(serviceClient: any, log: RouteLog): Promise<boolean>
   if (error) log?.error?.({ err: error }, "safety alert: the switch of Rent a Buddy could not be read — the alert is stored all the same");
   return !error && !read.data?.enabled;
 }
-import { within } from "../lib/boundedReads.js"; import { offerAudience } from "../lib/buddyOfferAudience.js";
+import { within } from "../lib/boundedReads.js"; import { isLiveOffer, ofOpenAccounts, offerAudience } from "../lib/buddyOfferAudience.js";
 /** For what hangs on the page of an offer (days, reviews): answers `nothing` where the page itself is closed, and false. */
 async function offerOpen(req: Request, res: Response, serviceClient: any, nothing: object): Promise<boolean> {
   const audience = await offerAudience(serviceClient, req.params.buddyId as string, (await optionalUser(req))?.user.id ?? null);

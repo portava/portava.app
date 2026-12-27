@@ -79,7 +79,7 @@ const gem = (over: Row = {}): Row => ({
   city: "Da Nang", country: "Vietnam", category: "view", canonical_place_id: null, created_at: inHours(-9), ...over,
 });
 const buddy = (over: Row = {}): Row => ({
-  id: BUDDY, user_id: OWNER, display_name: "N", city: "Da Nang", country: "Vietnam", categories: [], status: "active", admin_status: "active",
+  id: BUDDY, user_id: OWNER, display_name: "N", city: "Da Nang", country: "Vietnam", categories: [], status: "active", admin_status: "active", risk_hold: false,
   cover_photo_url: null, gallery_urls: [], intro_video_url: null, review_count: 0, created_at: inHours(-9), ...over,
 });
 const eventPhoto = (over: Row = {}): Row => ({ id: randomUUID(), event_id: EVENT, uploader_id: OWNER, media_url: FILE, media_type: "image", caption: null, created_at: inHours(-1), ...over });
