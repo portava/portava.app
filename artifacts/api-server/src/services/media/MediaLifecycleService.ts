@@ -1478,3 +1478,17 @@ export async function recordMeasuredMediaSize(sc: SupabaseClient, claim: Process
   if (error || !Array.isArray(data) || data.length !== 1) return false;
   return data[0]?.id === claim.assetId && Number(data[0]?.size_bytes) === sizeBytes;
 }
+
+/**
+ * The file of this record is gone for good, because the time it was kept for is over. The record
+ * is no longer "ready", so nothing offers it again: "Find memories from this trip" suggested it,
+ * with an empty picture. Not `retire_media_asset`, which marks a file that can still be restored.
+ * Only a record of the owner is touched, and only a "ready" one, so it can be asked again.
+ *
+ * Null when it is done or there is no such record; otherwise why not.
+ */
+export async function expireRecordOfRemovedFile(sc: SupabaseClient, file: { ownerId: string; bucket: string; path: string }): Promise<string | null> {
+  const { error } = await sc.from("media_assets").update({ processing_status: "expired", updated_at: new Date().toISOString() })
+    .eq("owner_user_id", file.ownerId).eq("storage_bucket", file.bucket).eq("storage_path", file.path).eq("processing_status", "ready");
+  return error ? error.message : null;
+}

@@ -54,7 +54,7 @@
  * which the privacy policy retains).
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { logger } from "../../lib/logger.js";
+import { logger } from "../../lib/logger.js"; import { expireRecordOfRemovedFile } from "../media/MediaLifecycleService.js";
 import { appStorageUrlInfo } from "../../lib/mediaUrl.js"; import { isOwnStoredFile } from "../../lib/mediaPathOwnership.js";
 import { anyOf, askedFile, everyRow, findFileUses, portionsOf, type AskedFile, type FileUse } from "../../lib/media/fileUses.js"; import { posterKeyFor } from "../../lib/media/storageBackedPostMedia.js";
 import {
@@ -742,6 +742,13 @@ export async function processPurgeQueue(
           }
         }
       }
+    }
+
+    // ── Step 1b: the record of a file that is gone ───────────────────────────
+    // Asked of an earlier pass's deletion too: the file may be gone and this not yet written.
+    if (!failure && objectDeletedAt && !rowDeletedAt && entry.storage_bucket && entry.storage_path) {
+      const why = await expireRecordOfRemovedFile(sc, { ownerId: String(entry.owner_id), bucket: String(entry.storage_bucket), path: String(entry.storage_path) });
+      if (why) failure = `the file is gone, but its record could not be closed: ${why}`;
     }
 
     // ── Step 2: the row, only once the bytes are settled ─────────────────────

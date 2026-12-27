@@ -31,6 +31,46 @@ function world(stories: ReturnType<typeof story>[]) {
 }
 const run = (w: ReturnType<typeof world>, now = NOW) => runStoryRetention(w.client, { now, env: {} });
 
+// "Find memories from this trip" offers every record that is ready, with an empty picture when its file is gone.
+describe("the record of a story's photo", () => {
+  const ID = idOf("d000", 1), OTHER = "22222222-2222-4222-8222-222222222222";
+  const record = (over: object = {}) => ({ id: idOf("e000", 1), owner_user_id: OWNER, storage_bucket: "post-media", storage_path: `${OWNER}/${ID}.jpg`, processing_status: "ready", ...over });
+  const withRecords = (...records: ReturnType<typeof record>[]) => {
+    const w = world([story(ID, 400)]);
+    w.tables.media_assets = records;
+    w.files.add(w.tables.stories![0]!.media_url);
+    return w;
+  };
+  const states = (w: ReturnType<typeof world>) => w.tables.media_assets!.map((row) => row.processing_status);
+
+  it("is no longer ready once the file is deleted, and no other record changes", async () => {
+    const w = withRecords(record(), record({ id: idOf("e000", 2), storage_path: `${OWNER}/other.jpg` }), record({ id: idOf("e000", 3), owner_user_id: OTHER }), record({ id: idOf("e000", 4), processing_status: "removed" }));
+    const report = await run(w);
+    assert.deepEqual([w.files.size, w.tables.stories!.length, report.failures], [0, 0, []]);
+    assert.deepEqual(states(w), ["expired", "ready", "ready", "removed"]);
+  });
+  it("stays ready while the file stays", async () => {
+    const w = withRecords(record());
+    w.tables.messages = [{ id: "m", sender_id: OWNER, media_url: w.tables.stories![0]!.media_url }];
+    await run(w);
+    assert.deepEqual([w.files.size, states(w)], [1, ["ready"]]);
+  });
+  it("could not be written: the story stays on the list, and the next try writes it", async () => {
+    const w = withRecords(record()), from = w.client.from.bind(w.client);
+    (w.client as any).from = (table: string) => {
+      const query: any = from(table);
+      if (table === "media_assets") query.update = () => from("closed").select("id");
+      return query;
+    };
+    w.readErrors.closed = { code: "57014", message: "statement timeout" };
+    const first = await run(w);
+    assert.deepEqual([w.files.size, w.tables.stories!.length, states(w), first.failures.length], [0, 1, ["ready"], 1]);
+    (w.client as any).from = from;
+    const next = await run(w, NOW + DAY);
+    assert.deepEqual([w.tables.stories!.length, w.tables.story_purge_queue!.length, states(w), next.failures], [0, 0, ["expired"], []]);
+  });
+});
+
 describe("who watched, liked and answered a story", () => {
   const older = (count: number) => Array.from({ length: count }, (_, n) => story(idOf("a000", n), 60, n % 3 === 0 ? { state: "saved", saved_to_highlight_id: idOf("b000", n) } : n % 3 === 1 ? { state: "removed" } : {}));
   const met = (w: ReturnType<typeof world>, id: string, people = 1) => {
