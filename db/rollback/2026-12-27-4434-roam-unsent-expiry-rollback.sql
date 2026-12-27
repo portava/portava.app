@@ -88,6 +88,20 @@ BEGIN
  SELECT * INTO STRICT j FROM public.roam_core_jobs WHERE link=link_key AND review=grant_result->>'review';
  RETURN jsonb_build_object('operation',j.operation,'state',j.state);
 END $$;
+-- The invitations as 4391 leaves them.
+DO $invites$
+DECLARE
+  body text:=pg_get_functiondef('public.roam_host_invites(uuid,uuid,jsonb)'::regprocedure);
+  new_text text:=$b$ IF op='accept' AND actor=ANY(o.cohosts) AND EXISTS(SELECT FROM public.roam_cohost_invites done
+  WHERE done.id=(terms->>'id')::uuid AND done.outing=o.id AND done.recipient=actor AND done.state='accepted') THEN RETURN '{"state":"accepted"}';END IF;
+$b$;
+BEGIN
+  EXECUTE replace(body,new_text,'');
+  IF NOT EXISTS (SELECT FROM pg_proc WHERE oid='public.roam_host_invites(uuid,uuid,jsonb)'::regprocedure AND md5(prosrc)='f8a9ca5aa4071b39483fa76602dbe19d') THEN
+    RAISE EXCEPTION 'roam_host_invites is not the 4434 body';
+  END IF;
+END
+$invites$;
 DROP FUNCTION public.roam_end_unsubmitted(uuid,text);
 ALTER TABLE public.roam_core_jobs DROP COLUMN enqueued_at, DROP COLUMN unsent_reason;
 DELETE FROM public.schema_migration_ledger WHERE filename='4434_roam_unsent_expiry.sql';

@@ -789,6 +789,7 @@ const laterDefinitions: Record<string, readonly (readonly [file: string, digest:
   "public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)": [
     ["4429_trail_paired_reapproval.sql", "da7408b3bcff92357e7dba6c1aad9973e39c8b359c70f5253a5e558ade786af7"],
   ],
+  "public.roam_host_invites(uuid,uuid,jsonb)": [["4434_roam_unsent_expiry.sql", "2735d4d54bfb9ccfa5a8c5ac68f1b0d4677ade3d5c96ac358bd9c90f6ddf7b5a"]],
 };
 
 // Select only a reviewed block from an exact file. Every replacement raises

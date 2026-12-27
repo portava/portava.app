@@ -579,6 +579,9 @@ describe("committed owner checks for the release through 4391", () => {
     const without = of4391(ORDER.filter(f => !f.startsWith("4429_"))), current = of4391(ORDER);
     assert.ok(without.includes("ec9b6a1b9a1d1cb2") && !without.includes("da7408b3bcff9235"));
     assert.equal(current, without.replace(/ec9b6a1b9a1d1cb2[0-9a-f]{48}/, "da7408b3bcff92357e7dba6c1aad9973e39c8b359c70f5253a5e558ade786af7"));
+    // 4434 did the same with the co-host invitations.
+    assert.equal(current, of4391(ORDER.filter(f => !f.startsWith("4434_"))).replace(/818024cb152fdefa[0-9a-f]{48}/, "2735d4d54bfb9ccfa5a8c5ac68f1b0d4677ade3d5c96ac358bd9c90f6ddf7b5a"));
+    assert.ok(current.includes("2735d4d54bfb9ccf") && !current.includes("818024cb152fdefa"));
     assert.equal(needsOwnerHistory("4391_roam_withdrawal_hold.sql"), true, "the ledger is read, also when 4391 is alone in scope");
     for (const version of [3, 4]) {
       const result = plan(ORDER.filter(f => version === 4 || !f.startsWith("4378_")));

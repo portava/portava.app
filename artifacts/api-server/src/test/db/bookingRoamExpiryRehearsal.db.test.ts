@@ -347,6 +347,25 @@ describe("4434: unsent Roam requests run out, in an isolated clone", { skip: !HA
     await approvedAgain(s, job.operation, "the host removed a co-host after the party approved");
   });
 
+  it("co-host decision: an acceptance whose answer was lost is answered the same when it is sent again", async () => {
+    const s = await r.stop(), id = randomUUID(), handle = await w.root.one<string>("SELECT handle FROM public.profiles WHERE id=$1", [s.outsider]);
+    const send = (who: string, body: Json) => r.service.one<Json>("SELECT public.roam_host_invites($1,$2,$3) v", [who, s.outing, JSON.stringify({ id, checkpoint: 1, ...body })]);
+    assert.equal((await send(s.host, { action: "invite", handle })).state, "pending");
+    assert.deepEqual(await send(s.outsider, { action: "accept" }), { state: "accepted" });
+    const now = async () => [await w.root.all("SELECT cohosts,checkpoint FROM public.roam_occurrences WHERE id=$1", [s.outing]),
+      await w.root.all("SELECT * FROM public.roam_cohost_invites WHERE outing=$1", [s.outing]), await s.durable()];
+    const after = await now();
+    assert.deepEqual(await send(s.outsider, { action: "accept" }), { state: "accepted" }, "the person is a co-host and is told that nothing was changed");
+    assert.deepEqual(await now(), after, "the repeat changes nothing");
+    // Only that person's own accepted invitation is answered so. Everything else is compared with the outing as it is.
+    const again = { error: "review_selection_again" };
+    assert.deepEqual(await send(s.host, { action: "accept" }), again);
+    assert.deepEqual(await send(s.outsider, { action: "accept", id: randomUUID() }), again);
+    assert.deepEqual(await send(s.host, { action: "close" }), again);
+    await cohosts(s).remove(s.outsider);
+    assert.deepEqual(await send(s.outsider, { action: "accept" }), again, "the host removed them since");
+  });
+
   const party = async (s: Stop) => (await w.root.all<Json>(`SELECT state, (extract(epoch FROM deadline)*1000)::float8 AS until
     FROM public.roam_parties WHERE outing_id=$1 AND request_id=$2`, [s.outing, s.link]))[0]!;
   /** What the owner decided for a party already admitted when the hosts change: it confirms again, within the outing's own reconfirmation time. */

@@ -26,6 +26,9 @@ it("the rollback of 4434 requires the exact installed co-host review body, and b
   assert.equal(guardOf(migration(4434)), md5(bodyOf(rollback(4434), "roam_core_claim")));
   assert.equal(md5(body), expected);
   assert.notEqual(md5(body + " "), expected);
+  // The co-host invitations go back to the text that 4434 asked for.
+  const invites = /roam_host_invites\(uuid,uuid,jsonb\)'\)?(?:::regprocedure)?(?: AND prosecdef)? AND md5\(prosrc\)='([0-9a-f]{32})'/;
+  assert.equal(invites.exec(migration(4434))![1], invites.exec(rollback(4434))![1]);
   // The handover: each file asks for the body the other one leaves.
   for (const [asks, leaves] of [[migration(4434), rollback(4434)], [rollback(4434), migration(4434)]] as const)
     assert.ok(asks.includes(`md5(prosrc)='${md5(bodyOf(leaves, "roam_core_enqueue"))}'`));
@@ -72,7 +75,7 @@ describe("4433 and 4434: booking recovery installed, rolled back and installed a
     'column', EXISTS(SELECT FROM information_schema.columns WHERE table_schema='public' AND table_name='roam_core_jobs' AND column_name='enqueued_at'))`);
   /** The functions 4434 replaces, with their grants. */
   const claim = () => w.root.one<Json>(`SELECT jsonb_object_agg(proname,jsonb_build_object('text',prosrc,'grants',proacl::text,'definer',prosecdef,'settings',proconfig::text))
-    FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN ('roam_core_claim','roam_core_enqueue')`);
+    FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN ('roam_core_claim','roam_core_enqueue','roam_host_invites')`);
   /** A Buddy reservation the coordinator holds, whose attestation lapsed this many seconds ago. */
   async function heldAndLapsed(seconds: number) {
     const a = await b.appointment(), op = randomUUID();

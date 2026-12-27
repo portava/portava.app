@@ -8,7 +8,8 @@
 --   * A coordinator who is replaced, or whose permission is removed or shortened, ends the handover and every member's
 --     approval, also when the permission comes back unchanged. Renewing the same person ends neither.
 --   * A co-host who is added or removed ends the approvals and the handover. A party that is admitted already keeps its
---     places and confirms again, within the time the outing gives for that.
+--     places and confirms again, within the time the outing gives for that. A co-host who sends the same acceptance again
+--     is told that it was accepted.
 -- A request that was sent is never closed by its age: the worker finishes it on its receipt.
 --
 -- Paired Trail stops (trail_mixed_recoveries) are not covered by the 15 minutes or by the coordinator rule. Their own
@@ -21,7 +22,7 @@
 -- a worker holds a job. Only a database that has neither the switch nor a single Roam review, so a new one, is let
 -- through without a pause. When a lock is not free within three seconds nothing has changed: run it again. A second
 -- install is refused and changes nothing. The steps are in docs/qualification/roam/apply-4428-4432.md.
--- Rollback: db/rollback/2026-12-27-4434-roam-unsent-expiry-rollback.sql, before that of 4363.
+-- Rollback: db/rollback/2026-12-27-4434-roam-unsent-expiry-rollback.sql, before those of 4429, 4391 and 4363.
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 DO $pre$
@@ -35,6 +36,9 @@ BEGIN
   END IF;
   IF to_regprocedure('public.roam_apply_block_endings(public.roam_trip_links)') IS NULL THEN
     RAISE EXCEPTION 'Install 4391 before the expiry of unsent requests';
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.roam_host_invites(uuid,uuid,jsonb)') AND md5(prosrc)='f8a9ca5aa4071b39483fa76602dbe19d') THEN
+    RAISE EXCEPTION 'roam_host_invites is not the 4391 body';
   END IF;
   IF NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.trail_mixed_register(uuid,uuid,uuid,jsonb)')
       AND position('roam=x.roam,roam_dispatch_digest=NULL' IN prosrc)>0) THEN
@@ -253,11 +257,27 @@ REVOKE ALL ON FUNCTION public.roam_review_changed_hosts() FROM PUBLIC,anon,authe
 CREATE TRIGGER roam_review_changed_hosts BEFORE UPDATE OF cohosts ON public.roam_occurrences
  FOR EACH ROW EXECUTE FUNCTION public.roam_review_changed_hosts();
 
+-- That new checkpoint also comes from accepting an invitation. A person whose answer was lost and who sends the same
+-- acceptance again is a co-host by then, and hears that instead of having to look at the outing again.
+DO $invites$
+DECLARE
+  body text:=pg_get_functiondef('public.roam_host_invites(uuid,uuid,jsonb)'::regprocedure);
+  old_text text:=$a$ IF o.checkpoint<>(terms->>'checkpoint')::integer THEN$a$;
+  new_text text:=$b$ IF op='accept' AND actor=ANY(o.cohosts) AND EXISTS(SELECT FROM public.roam_cohost_invites done
+  WHERE done.id=(terms->>'id')::uuid AND done.outing=o.id AND done.recipient=actor AND done.state='accepted') THEN RETURN '{"state":"accepted"}';END IF;
+ IF o.checkpoint<>(terms->>'checkpoint')::integer THEN$b$;
+BEGIN
+  IF length(body)-length(replace(body,old_text,''))<>length(old_text) THEN RAISE EXCEPTION 'Unexpected text in roam_host_invites'; END IF;
+  EXECUTE replace(body,old_text,new_text);
+END
+$invites$;
+
 DO $post$
 DECLARE f text; t text;
 BEGIN
   FOR f,t IN VALUES ('public.roam_core_claim(uuid,uuid)','3eeb68acbdda5521d09a18d4cf08e776'),
-      ('public.roam_core_enqueue(uuid,uuid,jsonb)','dfceb6764838dc79edc0b9d3372f4823') LOOP
+      ('public.roam_core_enqueue(uuid,uuid,jsonb)','dfceb6764838dc79edc0b9d3372f4823'),
+      ('public.roam_host_invites(uuid,uuid,jsonb)','ed953494bc31eb8772f75ee3af61bbc2') LOOP
     IF NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure(f) AND prosecdef AND md5(prosrc)=t)
        OR NOT has_function_privilege('service_role',f,'EXECUTE') OR has_function_privilege('anon',f,'EXECUTE') OR has_function_privilege('authenticated',f,'EXECUTE') THEN
       RAISE EXCEPTION 'POSTCONDITION FAILED (4434): % was not changed as reviewed, or a client may call it',f;
