@@ -84,7 +84,7 @@ import {
   type MediaSessionState, type MediaRankedItem,
 } from "../services/ranking/MediaFeedRankingService.js"; import { isWatchStage24RankingEnabled, orderWatchCandidatesByStage24 } from "../services/media/WatchStage24Ranking.js";
 import { recordMediaEvent } from "../lib/mediaAnalytics.js";
-import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { readPostAccess } from "../lib/postReadAccess.js"; import { syncPostPlace } from "../lib/places/postPlace.js"; import { postRowForViewer } from "../lib/postPlaceDisclosure.js";
+import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { readPostAccess } from "../lib/postReadAccess.js"; import { syncPostPlace } from "../lib/places/postPlace.js"; import { postRowForViewer } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js"; import { placeModeOf } from "../lib/postPlaceWord.js";
 import { writeMediaViewReceipt } from "../lib/mediaViewReceipt.js";
 import { gemIdentityFilter, gemVisibleTo, mayDiscloseGemIdentity, mayOpenGem, resolveGemCoords, type GemCoordContext } from "../services/hiddenGems/HiddenGemPrivacyGuard.js"; import { inRadiusBox, radiusBox } from "../services/hiddenGems/radiusBox.js"; import { withdrawGem } from "../services/hiddenGems/gemWithdrawal.js"; import { FailedSources, readWhole, readWholeColumn, afterKey, countRowsPerId, exactCount, known } from "../lib/feedReads.js"; import { loadGemPageReads } from "../lib/mediaFeedReads.js"; import { recountPostCounter, recountGemSaves } from "../lib/postCounters.js"; // census-media §47
 
@@ -205,7 +205,7 @@ function protectedMediaLocation(
       // Legacy posts have no independent tier column → default 'place' (keep the
       // current place-level label). A real media_assets tier flows through here
       // unchanged once the canonical read path is enabled.
-      locationVisibility: (row as any).location_visibility ?? "place", locationPrivacyMode: (row as any).location_privacy_mode ?? null, postStatus: (row as any).post_status ?? null, locationDisclosureExpiresAt: postLocationDisclosureExpiresAt(row), afterLocationDisclosureExpiry: AFTER_LOCATION_DISCLOSURE_TIER, // MD79: a released "Publish after I leave" post shows its place 24 h, then the city; the instant is never served (it would date the author's exit)
+      locationVisibility: (row as any).location_visibility ?? "place", locationPrivacyMode: placeModeOf(row), postStatus: (row as any).post_status ?? null, locationDisclosureExpiresAt: postLocationDisclosureExpiresAt(row), afterLocationDisclosureExpiry: AFTER_LOCATION_DISCLOSURE_TIER, // MD79: a released "Publish after I leave" post shows its place 24 h, then the city; the instant is never served (it would date the author's exit)
       isOwner: (row as any).author_id === viewerUserId,
       coarsenSeed: (row as any).id ?? null,
       emitCoarseCoords: false,
@@ -605,7 +605,7 @@ async function readCatalogPage(
       if (error || !Array.isArray(data))
         throw Error("Discovery posts unavailable.");
       const gated = await filterEligibleMediaCandidates(
-        data as unknown as MediaCandidate[],
+        await withPlaceWords(sc, data as unknown as MediaCandidate[], viewer.viewerUserId),
         filter === "following"
           ? { ...viewer, followedPublicPostIds: new Set(current) }
           : viewer,
@@ -793,7 +793,7 @@ async function handleGridFeed(req: any, res: any): Promise<void> {
       return;
     }
 
-    const fetchedGrid = ((rawCandidates as MediaCandidate[]) ?? []).map((row) => postRowForViewer(row, user.id)); // mode `hidden`: no place from here on
+    const fetchedGrid = (await withPlaceWords(sc, (rawCandidates as MediaCandidate[]) ?? [], user.id)).map((row) => postRowForViewer(row, user.id)); // a hidden place: no place from here on
     let candidates = fetchedGrid;
 
     if (filter === "nearby" && candidates.length) {
@@ -1617,7 +1617,7 @@ router.get("/media/feed", asyncHandler(async (req, res) => {
       return;
     }
 
-    candidates = ((rawCandidates as MediaCandidate[]) ?? []).map((row) => postRowForViewer(row, user.id)); // mode `hidden`: no place from here on, so its town does not decide its rank either
+    candidates = (await withPlaceWords(sc, (rawCandidates as MediaCandidate[]) ?? [], user.id)).map((row) => postRowForViewer(row, user.id)); // a hidden place: no place from here on, so its town does not decide its rank either
 
     // ── Eligibility filter ─────────────────────────────────────────────────────
     // See the grid path above: trip membership gates trip_only items, which only
@@ -2066,7 +2066,7 @@ router.get("/media/:id", asyncHandler(async (req, res) => {
     return;
   }
 
-  const { data: row, error } = await sc
+  const { data: found, error } = await sc
     .from("posts")
     .select(`${FEED_POST_COLUMNS}, post_media(${POST_MEDIA_COLUMNS}), profiles!author_id(${PROFILE_COLUMNS})`)
     .eq("id", id)
@@ -2077,12 +2077,12 @@ router.get("/media/:id", asyncHandler(async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-  if (!row) {
+  if (!found) {
     sendError(res, "not_found", "Media item not found");
     return;
   }
 
-  const authorId = (row as any).author_id as string | undefined; const singleFailed = new FailedSources(req.log, "media item"); // census-media §47: every read below that fails is named in failedSources
+  const [row] = await withPlaceWords<any>(sc, [found], user.id), authorId = (row as any).author_id as string | undefined; const singleFailed = new FailedSources(req.log, "media item"); // census-media §47: every read below that fails is named in failedSources
 
   // ── Resolve relationship BEFORE eligibility ────────────────────────────────
   // Eligibility for private-profile posts depends on whether the viewer follows

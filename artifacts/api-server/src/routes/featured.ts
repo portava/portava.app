@@ -22,7 +22,7 @@ import { asyncHandler } from "../lib/asyncHandler.js";
 import { sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js";
-import { postRowForViewer } from "../lib/postPlaceDisclosure.js";
+import { postRowForViewer } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";
 import { canReadPost, isPostPublished } from "../lib/postVisibility.js";
 import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 
@@ -141,7 +141,7 @@ router.get("/featured", asyncHandler(async (req, res) => {
   // limited to followers or a trip, archived, deleted, its author's account
   // deactivated or suspended. The row stays, and the post is shown only while
   // everybody may read it — so one that is opened again comes back.
-  const visible = await thoseEverybodyMayRead(sc, req, filtered, (r) => r.posts);
+  const readable = await thoseEverybodyMayRead(sc, req, filtered, (r) => r.posts), worded = readable && await withPlaceWords<any>(sc, readable.map((r: any) => r.posts ?? {}), null), visible = worded && readable.map((r: any, i: number) => ({ ...r, posts: worded[i] }));
   if (!visible) {
     sendError(res, "degraded_unavailable", UNAVAILABLE);
     return;
@@ -280,7 +280,7 @@ async function buildFallbackResponse(sc: any, res: any, req: any): Promise<void>
     return;
   }
 
-  const rawPosts = open.map((post) => postRowForViewer(post, null));
+  const rawPosts = (await withPlaceWords<any>(sc, open, null)).map((post) => postRowForViewer(post, null));
   if (rawPosts.length === 0) {
     // @Portava itself has no post that everybody may read — a clean empty state.
     res.json({ groups: [], thisWeeksWinners: [], total: 0, isFallback: true });

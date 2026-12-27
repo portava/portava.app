@@ -176,6 +176,8 @@ function makeFakeSc(opts: { postRows: PostFixture[]; captured: Captured }) {
               return resolve({ data: matched.map((r) => ({ ...r, ...patch })), error: null });
             }
           }
+          // Nobody here has chosen what others see of a place: a readable, empty list.
+          if (["pulse_geo_tags", "location_preferences", "compass_user_preferences"].includes(table)) return resolve({ data: [], error: null });
           return resolve({ data: null, error: null });
         },
       };

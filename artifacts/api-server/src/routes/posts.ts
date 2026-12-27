@@ -11,7 +11,7 @@ import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
 const postsLogger = rootLogger.child({ route: "posts" });
 import { nameVisibilitySet, sanitizeIdentity, presentedName } from "../lib/publicIdentity";
 import { recordTrustEvent } from "../services/trust/TrustEventService.js";
-import { decisionNeeded, leftAfterMeters, newPostMode, waitingColumns, wordsWithoutGem } from "../lib/delayedPosting.js"; import { afterRelease, awardVerifiedCity, tellMentioned } from "../lib/postReleaseEffects.js"; import { hiddenByModerator } from "../lib/postRejection.js"; import { decidePostReadable, isPostPublished, needsTripMembershipCheck, needsFollowerCheck } from "../lib/postVisibility.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
+import { carriesPlace, decisionNeeded, leftAfterMeters, newPostMode, waitingColumns, wordsWithoutGem } from "../lib/delayedPosting.js"; import { afterRelease, awardVerifiedCity, tellMentioned } from "../lib/postReleaseEffects.js"; import { hiddenByModerator } from "../lib/postRejection.js"; import { decidePostReadable, isPostPublished, needsTripMembershipCheck, needsFollowerCheck } from "../lib/postVisibility.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
 import {
   requireUser,
   sendError,
@@ -29,7 +29,7 @@ import {
   safeLocationLabel,
   mapPublicPost, postTownWithheld,
   type LocationPrivacyMode,
-} from "../lib/postSchemas"; import { postMediaForViewer } from "../lib/postPlaceDisclosure.js";
+} from "../lib/postSchemas"; import { postMediaForViewer } from "../lib/postPlaceDisclosure.js"; import { modeOfNewPost, withPlaceWords } from "../lib/postPlaceWordRead.js";
 import { verifyLocation, shouldCreatePostcard } from "../lib/locationVerify";
 import {
   loadGemPlaceContext,
@@ -663,7 +663,7 @@ router.post("/posts", async (req, res) => {
 
   const uploadPlan = planPostMediaUploads(mediaUrls ?? [], user.id, mediaType ?? null); if (!uploadPlan.ok) { sendError(res, uploadPlan.code, uploadPlan.message); return; } const moderatedKeys = await moderatedUploadKeys(flagSc, uploadPlan.uploads); if (moderatedKeys === null) { sendError(res, "degraded_unavailable", POST_MEDIA_UNREADABLE_MESSAGE); return; } if (uploadPlan.uploads.some((u) => moderatedKeys.has(u.path))) { sendError(res, "conflict", POST_MEDIA_HELD_MESSAGE); return; } // ── Delayed geotag: compute sensitivity / privacy mode / geofence radius ── (and, before it, 2026-10-24 video playback part B: uploads become post_media rows per 2083/2098; a key that is not the author's or carries a moderation verdict is refused before anything is written)
   const sens = sensitivityLevel(venueName ?? null); const vantageDecision = await decidePerspectiveVantageWrite(flagSc, perspectiveVantage ?? null, category ?? null); if (!vantageDecision.ok) { sendError(res, vantageDecision.code, vantageDecision.message); return; } // §12 vantage: refused while media_perspective_vantage_enabled is off, and outside the category's §12 groups (census-media §36)
-  const { mode: privacyMode, waits, at: watchedAt } = await newPostMode(flagSc!, user.id, parsed.data); // also "Use delayed posting by default", lib/delayedPosting
+  const { mode: askedMode, waits, at: watchedAt } = await newPostMode(flagSc!, user.id, parsed.data), privacyMode = await modeOfNewPost(flagSc, user.id, askedMode, carriesPlace(parsed.data) && !waits, locationVisibility); // also "Use delayed posting by default", lib/delayedPosting, and "Pulse posts" on the location settings page, lib/postPlaceWordRead
   const radius = leftAfterMeters(parsed.data.locationKind, sens, geofenceRadiusMeters) + roundedPointSlackMeters(locationLat ?? watchedAt?.lat, locationLng ?? watchedAt?.lng); // a point GET /places/reverse rounded: without the slack the fence can already leave its author outside, and "after I leave" would publish while they are there
   const publicLabel = safeLocationLabel(locationName ?? null, locationCity ?? null, locationCountry ?? null, privacyMode, sens);
 
@@ -1260,7 +1260,7 @@ router.get("/posts", async (req, res) => {
       sendError(res, "db_error", postErr.message);
       return;
     }
-    const posts: any[] = (postRows ?? []).slice(0, limit); if (cut) followingFailed.note("posts", NOT_TO_THE_END);
+    const posts: any[] = await withPlaceWords<any>(sc, (postRows ?? []).slice(0, limit), user.id); if (cut) followingFailed.note("posts", NOT_TO_THE_END);
 
     // Step 3: batch-fetch author profiles (one query for all unique authors).
     const authorIds = [...new Set(posts.map((p) => p.author_id))];
@@ -1451,7 +1451,7 @@ router.get("/posts", async (req, res) => {
     return;
   }
 
-  const globalPosts: any[] = ((data ?? []) as any[]).slice(0, limit); if (cut) globalFailed.note("posts", NOT_TO_THE_END);
+  const globalPosts: any[] = await withPlaceWords<any>(svc, ((data ?? []) as any[]).slice(0, limit), user.id); if (cut) globalFailed.note("posts", NOT_TO_THE_END);
   const globalPostIds = globalPosts.map((p) => p.id);
   const globalAuthorIds = [...new Set(globalPosts.map((p) => p.author_id))];
 
@@ -1638,9 +1638,9 @@ router.get("/trips/:tripId/posts", async (req, res) => {
   }
   // In-memory re-check of the same predicate: a row fed past the query filter
   // (a widened `or`, a client that drops the param) must still never be served.
-  const tripPosts: any[] = (data ?? []).filter(
+  const tripPosts: any[] = await withPlaceWords<any>(getServiceClient(), (data ?? []).filter(
     (p: any) => isPostPublished(p) || p.author_id === user.id,
-  );
+  ), user.id);
   const tripPostIds = tripPosts.map((p) => p.id);
   const tripAuthorIds = [...new Set(tripPosts.map((p) => p.author_id))];
 
@@ -1879,7 +1879,7 @@ router.get("/posts/:postId", async (req, res) => {
   if (error) { sendError(res, "db_error", error.message); return; }
   if (!data) { sendError(res, "not_found", "Post not found"); return; }
 
-  const { sharing_disabled, reposting_disabled, ...post } = data as any;
+  const { sharing_disabled, reposting_disabled, ...found } = data as any, [post] = shareCheck ? [found] : await withPlaceWords<any>(sc, [found], user.id);
   if (post.deleted_at != null || !(await filterCurrentPostAuthors(sc, user.id, [post])).length) {
     sendError(res, "not_found", "Post not found"); return;
   }

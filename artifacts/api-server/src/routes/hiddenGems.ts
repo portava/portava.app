@@ -34,7 +34,7 @@ import { isCanonicalPlaceAdmissionError } from '../lib/discoveryPlaceGovernance.
  */
 import { Router } from "express";
 import { randomUUID } from "node:crypto"; import { recordGemContributionSignal, recordGemAcceptedSignal, recordGemArrivalIfAttributable } from "../lib/mediaAnalytics.js"; import { notifyGemApproved } from "../services/notifications/gemApprovalNotifier.js";
-import { z } from "zod"; import { gemVisitWords, heldColumns, holdsNewPosts } from "../lib/delayedPosting.js";
+import { z } from "zod"; import { gemVisitWords, heldColumns, holdsNewPosts } from "../lib/delayedPosting.js"; import { wordForNewPost } from "../lib/postPlaceWordRead.js";
 import { requireUser, sendError, canEditPlan, optionalUserFromToken } from "../lib/http.js"; import { guardTelegraphThreadWrite, sendThreadWriteRefusal } from "../lib/telegraphThreadWrite.js"; import { textOfPayload } from "../domain/telegraph/policies/groupControlsPolicy.js";
 import { getServiceClient } from "../lib/supabase.js"; import { canSeePlanItemLocation, gemsUndecided, planScopeAdmitsViewer, PLAN_ITEM_PRIVACY_COLUMNS, type PlanItemAccess, type PlanRowLike } from "../domain/trips/policies/privateAnchorAccess.js"; import { planItemAccessFor, findVisibleSourcedPlanItem, readAcceptedTripMembers } from "../server/trips/privateAnchorShares.js"; import { refuseIfTrustRestricted } from "../lib/discoveryTrustGate.js"; import { refuseTripActionIfRestricted } from "../lib/tripTrustGate.js";
 import {
@@ -1071,7 +1071,7 @@ router.post("/hidden-gems/:id/verify-visit", async (req, res) => {
           // would be worse — but no longer silent.
           const { error: postErr } = await sc.from("posts").insert({
             author_id: user.id,
-            content: gemVisitWords((gem as any).name, (gem as any).city),
+            content: gemVisitWords((gem as any).name, (gem as any).city, await wordForNewPost(sc, user.id)),
             visibility: "public",
             category: "hidden_gem_checkin", ...((await holdsNewPosts(sc, user.id)) ? { ...heldColumns(null, { lat: latitude, lng: longitude }), location_privacy_mode: "city_only", location_city: (gem as any).city ?? null, location_country: (gem as any).country ?? null, location_lat: latitude, location_lng: longitude, location_source: "gps" } : {}), // written by Rumazi on the spot, so it waits like any other post with a place
           });

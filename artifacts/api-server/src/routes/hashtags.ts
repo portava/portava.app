@@ -1,6 +1,6 @@
 import { enrichPostSpans } from './postEntityMentions.js';
 import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
-import { resolveMediaForPosts } from "../lib/postMediaResolve.js"; import { postTownWithheld } from "../lib/postSchemas.js";
+import { resolveMediaForPosts } from "../lib/postMediaResolve.js"; import { postTownWithheld } from "../lib/postSchemas.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";
 
 /**
  * Hashtag routes
@@ -598,7 +598,7 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
     const { data: posts, error: postsErr } = await postsQ;
     if (postsErr) { req.log.error({ err: postsErr }, 'hashtag feed posts failed'); sendError(res, 'db_error', postsErr.message); return; }
 
-    const visiblePosts = await filterCurrentPostAuthors(sc, user.id, ((posts ?? []) as any[]).filter((p: any) => !isExcluded(feedBlockedSet, p.author_id) && !isExcluded(muted, p.author_id) && !(scope !== 'global' && postTownWithheld(p))), { throwOnUnavailable: true }).catch(() => null); if (visiblePosts === null) { sendError(res, 'degraded_unavailable', 'Could not check who may see these posts.'); return; } // a post that hides its town is not listed by it, and one of a private or closed account only to whoever may read it
+    const visiblePosts = await filterCurrentPostAuthors(sc, user.id, (await withPlaceWords<any>(sc, (posts ?? []) as any[], user.id)).filter((p: any) => !isExcluded(feedBlockedSet, p.author_id) && !isExcluded(muted, p.author_id) && !(scope !== 'global' && postTownWithheld(p))), { throwOnUnavailable: true }).catch(() => null); if (visiblePosts === null) { sendError(res, 'degraded_unavailable', 'Could not check who may see these posts.'); return; } // a post that hides its town is not listed by it, and one of a private or closed account only to whoever may read it
 
     const authorIds = [...new Set(visiblePosts.map((p: any) => p.author_id))];
     let profileMap: Record<string, any> = {};
@@ -1090,7 +1090,7 @@ export default router;
  */
 async function usagesThatNameTheirTown<Usage extends TaggedUse>(sc: any, usages: Usage[], readerId: string): Promise<{ named: Usage[]; unread: boolean }> {
   const idsOf = (kind: string) => [...new Set(usages.filter((use) => use.source_type === kind).map((use) => use.source_id))];
-  const posts = await postsWithTheirTown(sc, idsOf('post')), trips = await tripsWithTheirTown(sc, idsOf('trip'), readerId);
+  const posts = await postsWithTheirTown(sc, idsOf('post'), readerId), trips = await tripsWithTheirTown(sc, idsOf('trip'), readerId);
   const named = usages.filter((use) => use.source_type === 'post' ? posts?.has(use.source_id) : use.source_type === 'trip' ? trips?.has(use.source_id) : true);
   return { named, unread: !posts || !trips };
 }
@@ -1113,10 +1113,11 @@ type TaggedUse = { source_type: string; source_id: string };
 type ReadUsages = (from: string | null, most: number) => PromiseLike<{ data: (TaggedUse & { created_at: string })[] | null; error: { message: string } | null }>;
 
 /** Null: they could not be read. */
-async function postsWithTheirTown(sc: any, ids: string[]): Promise<Set<string> | null> {
+async function postsWithTheirTown(sc: any, ids: string[], readerId: string): Promise<Set<string> | null> {
   if (ids.length === 0) return new Set();
-  const { data, error } = await sc.from('posts').select('id, location_privacy_mode').in('id', ids);
-  return error ? null : new Set(((data ?? []) as any[]).filter((post) => !postTownWithheld(post)).map((post) => String(post.id)));
+  const { data, error } = await sc.from('posts').select('id, author_id, location_privacy_mode').in('id', ids);
+  return error ? null : withPlaceWords<any>(sc, (data ?? []) as any[], readerId, { orThrow: true })
+    .then((posts) => new Set(posts.filter((post) => !postTownWithheld(post)).map((post) => String(post.id))), () => null);
 }
 
 /** As the list of trips: a public trip whose organizer shows the town, and every trip that the reader owns or is on. Null: they could not be read. */

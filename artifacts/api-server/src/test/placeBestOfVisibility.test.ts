@@ -283,7 +283,9 @@ function workerClient(posts: Record<string, any>[], upserts: Array<{ table: stri
             wantsSelect ? { data: matched.map((r) => ({ ...r, ...patch })), error: null } : { data: null, error: null },
           ).then(resolve);
         }
-        return Promise.resolve({ data: null, error: null }).then(resolve);
+        // Nobody here has chosen what others see of a place: a readable, empty list.
+        const words = ["pulse_geo_tags", "location_preferences", "compass_user_preferences"].includes(table);
+        return Promise.resolve({ data: words ? [] : null, error: null }).then(resolve);
       },
     };
     return b;

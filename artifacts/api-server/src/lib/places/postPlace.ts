@@ -24,7 +24,7 @@
  * row: the row a route still holds can be older than the decision it would make.
  */
 import { filterCurrentPostAuthors } from "../postAuthorAudience.js";
-import { postPlaceWithheld } from "../postSchemas.js";
+import { postPlaceWithheld } from "../postSchemas.js"; import { placeWordOf, wordHidesVenue } from "../postPlaceWord.js"; import { withPlaceWords } from "../postPlaceWordRead.js";
 import { searchKey } from "../canonicalLocations.js";
 import { namesNoPlace } from "../phonePosition.js";
 import { isFlagEnabled } from "../featureFlags.js";
@@ -91,7 +91,7 @@ export function showsPlaceToEverybody(post: PostPlaceRow, nowMs: number = Date.n
   return isEligiblePlaceDayPost(post, nowMs) // public, active, published, and past any publish time
     && post.deleted_at == null
     && !post.geo_restriction && post.age_restriction_enabled !== true // "everybody" has no country and no age
-    && (releasedAfterLeaving(post) || !postPlaceWithheld(post));
+    && !wordHidesVenue(placeWordOf(post)) && (releasedAfterLeaving(post) || !postPlaceWithheld(post)); // the word: what the author's settings allow (lib/postPlaceWord)
 }
 
 const releasedAfterLeaving = (post: PostPlaceRow) => post.location_privacy_mode === "delayed_until_exit" && post.post_status === "published";
@@ -146,7 +146,7 @@ function must<T>(what: string, result: { data?: T; error?: unknown } | null | un
 
 async function readPost(db: any, postId: string): Promise<PostPlaceRow | null> {
   const row = must<PostPlaceRow | null>("post read", await db.from("posts").select(POST_COLUMNS).eq("id", postId).maybeSingle());
-  return row && row.id === postId ? row : null;
+  return row && row.id === postId ? (await withPlaceWords(db, [row], null, { orThrow: true }))[0]! : null;
 }
 
 /**

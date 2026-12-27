@@ -2016,7 +2016,7 @@ export default router;
 // ── census-media §43: a postcard's copied venue, decided at read time ────────
 // Appended at the tail so no cited line above moves; ESM hoists imports and
 // function declarations.
-import { gemPostTest, postPlaceWithheldFrom, postTownWithheldFrom } from "../lib/postPlaceDisclosure.js";
+import { gemPostTest, postPlaceWithheldFrom, postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";
 
 /**
  * Which of these postcards' posts withhold their place from this viewer: only
@@ -2047,7 +2047,7 @@ export async function postcardPostIdsWithPlaceWithheld(
       .select("id, author_id, location_privacy_mode, post_status, published_at, canonical_place_id, public_lat, public_lng") // published_at: census-media MD79, the released place window
       .in("id", ids);
     const rows = (error ? [] : (data as any[]) ?? []) as any[], nearGem = await gemPostTest(sc, rows);
-    for (const row of rows) {
+    for (const row of await withPlaceWords<any>(sc, rows, viewerId)) {
       if (postTownWithheldFrom(row, viewerId)) continue;
       if (postPlaceWithheldFrom(row, viewerId) || (String(row.author_id) !== viewerId && nearGem(row))) withheld.set(String(row.id), "venue");
       else withheld.delete(String(row.id));

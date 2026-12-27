@@ -375,9 +375,9 @@ describe("readSocialPresenceCandidate — k-anonymity floor, public-content only
   it("surfaces 'N people you follow were here' at/above the floor", async () => {
     const sc = tableClient({
       posts: [
-        { author_id: "f1", created_at: "2026-08-30T00:00:00.000Z" },
-        { author_id: "f2", created_at: "2026-08-31T00:00:00.000Z" },
-        { author_id: "f2", created_at: "2026-08-29T00:00:00.000Z" }, // duplicate author
+        { id: "s1", author_id: "f1", created_at: "2026-08-30T00:00:00.000Z" },
+        { id: "s2", author_id: "f2", created_at: "2026-08-31T00:00:00.000Z" },
+        { id: "s3", author_id: "f2", created_at: "2026-08-29T00:00:00.000Z" }, // duplicate author
       ],
     });
     const cand = await _internal.readSocialPresenceCandidate(sc, projectionWithPlace(), viewerWithFollows);
@@ -388,7 +388,7 @@ describe("readSocialPresenceCandidate — k-anonymity floor, public-content only
   });
 
   it("suppressed below the k-anonymity floor (a single person's movement)", async () => {
-    const sc = tableClient({ posts: [{ author_id: "f1", created_at: "2026-08-31T00:00:00.000Z" }] });
+    const sc = tableClient({ posts: [{ id: "s1", author_id: "f1", created_at: "2026-08-31T00:00:00.000Z" }] });
     const cand = await _internal.readSocialPresenceCandidate(sc, projectionWithPlace(), viewerWithFollows);
     assert.equal(cand, null);
   });

@@ -38,7 +38,7 @@
 
 import { randomUUID } from "crypto";
 import { getServiceClient } from "../supabase.js"; import { errorText } from "../logger.js";
-import { placePostScore, isPublicPlaceRailPost } from "./placeCollections.js";
+import { placePostScore, isPublicPlaceRailPost } from "./placeCollections.js"; import { withPlaceWords } from "../postPlaceWordRead.js";
 
 const WORKER_ID = `place-worker-${randomUUID()}`;
 
@@ -523,7 +523,7 @@ async function processPlace(sc: any, placeId: string, claimedQueuedAt: string): 
     throw new Error(`posts fetch failed: ${postErr.message}`, { cause: postErr });
   }
 
-  const posts = ((postRows ?? []) as any[]);
+  const posts = await withPlaceWords<any>(sc, (postRows ?? []) as any[], null, { orThrow: true }); // unreadable: the rails stay as they are, as when the posts cannot be read
 
   // A. Best-of computation → upsert place_best_of.
   //

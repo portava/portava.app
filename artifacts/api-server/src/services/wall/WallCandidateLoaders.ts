@@ -439,9 +439,9 @@ export async function loadPostcardCandidates(
     if (horizon) q = q.lte("created_at", horizon);
     // In-memory guards, independent of the query filters: the row must be one
     // a live postcard points at (the discriminator) and must be published.
-    rows = rowsOrThrow(await q).filter(
+    rows = (await withPlaceWords<any>(sc, rowsOrThrow(await q).filter(
       (r) => r && postcardPostIds.has(String(r.id)) && ((mode === "following" && opts.wanted?.includes(String(r.id))) || viewer.followedCreatorIds.has(String(r.author_id))) && isPostPublished(r),
-    ).map((r) => postRowForViewer(r, viewer.viewerId)); // mode `hidden`: no place from here on
+    ), viewer.viewerId)).map((r) => postRowForViewer(r, viewer.viewerId)); // a hidden place: no place from here on
   } catch (err) {
     logger.warn({ err }, "postcard candidate read failed — degrading to no postcards");
     return failedLoad();
@@ -1469,4 +1469,4 @@ async function resolvePostcardLinksToPosts(
 }
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { gemPlaceTest, postRowForViewer, withPostPlaceMark } from "../../lib/postPlaceDisclosure.js"; import { wallPublishedAtForViewer } from "../../lib/postLocationDisclosureLifetime.js"; import { refusedOwners, type OwnerRefusal } from "../../lib/contentOwnerAccounts.js";
+import { gemPlaceTest, postRowForViewer, withPostPlaceMark } from "../../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../../lib/postPlaceWordRead.js"; import { wallPublishedAtForViewer } from "../../lib/postLocationDisclosureLifetime.js"; import { refusedOwners, type OwnerRefusal } from "../../lib/contentOwnerAccounts.js";

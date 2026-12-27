@@ -65,6 +65,11 @@ function makeFakeClient(posts: any[]) {
         };
       }
 
+      // what the author shows of a place — nobody here has chosen anything
+      if (["pulse_geo_tags", "location_preferences", "compass_user_preferences"].includes(table)) {
+        return { select: (_cols: string) => ({ in: async () => ({ data: [], error: null }) }) };
+      }
+
       // safe_return_sessions — no active sessions for any test case here
       if (table === "safe_return_sessions") {
         return {

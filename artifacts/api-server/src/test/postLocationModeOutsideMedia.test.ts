@@ -485,7 +485,9 @@ describe("B. eventPostsDiscovery — the owner's location mode, per viewer, afte
     assert.deepEqual(byId.get("a-inside"), pathAShape(inside, { ...EVENT_WITH_VENUE, id: "ev-in" }), "inside the window: exactly as before");
     assert.deepEqual(byId.get("a-ended"), { ...pathAShape(ended, { ...EVENT_WITH_VENUE, id: "ev-end" }), venueName: EVENT_WITH_VENUE.location_name, publicLat: null, publicLng: null }, "after it: the event's venue, no coordinates");
     assert.deepEqual(byId.get("b-inside"), pathBShape(bInside));
-    for (const sel of selects.filter((x: any) => /location_privacy_mode/.test(x.cols))) assert.match(sel.cols, /\bpublished_at\b/, sel.cols);
+    const postReads = selects.filter((x: any) => /^(posts|post_event_links)$/.test(x.table) && /location_privacy_mode/.test(x.cols)); // compass_user_preferences has a column of that name too
+    assert.deepEqual([...new Set(postReads.map((x: any) => x.table))].sort(), ["post_event_links", "posts"]);
+    for (const sel of postReads) assert.match(sel.cols, /\bpublished_at\b/, sel.cols);
     assert.ok(!JSON.stringify(out).includes("published_at") && !JSON.stringify(out).includes("placeDisclosureEndsAt"), "neither the release time nor the window end is served");
   });
 

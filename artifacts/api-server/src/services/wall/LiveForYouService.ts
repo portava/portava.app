@@ -447,7 +447,7 @@ export async function buildSocialPresenceLiveCandidates(
     const cutoff = new Date(now.getTime() - SOCIAL_PRESENCE_DAYS * 24 * 60 * 60 * 1000).toISOString();
     const { data, error } = await readByPairs(byPlace.keys(), [...followedCreatorIds].slice(0, 500), (placeIds, authors) => sc
       .from("posts")
-      .select("author_id, canonical_place_id, created_at, location_privacy_mode, post_status, published_at") // census-media MD79: published_at, the released place window; census-media §43: as ContextThreadService's social_presence
+      .select("id, author_id, canonical_place_id, created_at, location_privacy_mode, post_status, published_at") // census-media MD79: published_at, the released place window; census-media §43: as ContextThreadService's social_presence
       .in("canonical_place_id", placeIds)
       .eq("visibility", "public")
       .eq("status", "active")
@@ -459,7 +459,7 @@ export async function buildSocialPresenceLiveCandidates(
     // distinct followed authors per place + newest post per place.
     const distinctByPlace = new Map<string, Set<string>>();
     const newestByPlace = new Map<string, number>();
-    for (const row of data as any[]) {
+    for (const row of await withPlaceWords<any>(sc, data as any[], viewerId)) {
       const placeId = row.canonical_place_id ? String(row.canonical_place_id) : null;
       const author = row.author_id ? String(row.author_id) : "";
       if (!placeId || !author || author === viewerId || !byPlace.has(placeId) || postPlaceWithheld(row)) continue; // census-media §43: a post whose owner withheld its place does not count at it
@@ -1115,7 +1115,7 @@ export async function buildTripSignalLiveCandidates(
 export const LIVE_STRIP_EMPTINESS_RULING = "spec §34 / TABLE 5: an unavailable producer degrades the strip; an absent strip item asserts nothing" as const;
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { postPlaceWithheld } from "../../lib/postSchemas.js";
+import { postPlaceWithheld } from "../../lib/postSchemas.js"; import { withPlaceWords } from "../../lib/postPlaceWordRead.js";
 import { planScopeAdmitsCrew } from "../../domain/trips/policies/privateAnchorAccess.js"; import { closedGemCopies } from "../../services/hiddenGems/gemPlanItems.js"; import { withPlanTimesOfTrips } from "../../server/trips/planItemTimes.js"; import { exactly, isUnderWay, onUntil, type ItemTime } from "../../domain/trips/services/PlanItemTime.js";
 import { tripPlaceIdsNaming } from "../../domain/trips/services/TripPlaceCatalogIds.js";
 

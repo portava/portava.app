@@ -25,7 +25,7 @@ import { isLiveOffer, OFFER_STATE_COLUMNS } from "../lib/buddyOfferAudience.js";
 import { maySuggest } from "../lib/chosenVisibility.js";
 import { readManyCompassChoices, type CompassChoices } from "../lib/compassChoices.js";
 import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
-import { postRowForViewer } from "../lib/postPlaceDisclosure.js";
+import { postRowForViewer } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";
 import { isPostPublished } from "../lib/postVisibility.js";
 import { keepRecommendations, recommendedBuddy, recommendedEvent, recommendedGem, recommendedPost, type Recommended } from "../lib/recommendationChoices.js";
 import { mayDiscloseGemIdentity } from "../services/hiddenGems/HiddenGemPrivacyGuard.js";
@@ -85,7 +85,7 @@ async function currentRows(db: SupabaseClient, viewer: string, kind: Kind, ids: 
     case "post": {
       const rows = (await rowsOf(db.from("posts").select("id, author_id, status, visibility, post_status, category, content, location_city, location_country, location_privacy_mode").in("id", ids)))
         .filter((r) => r.visibility === "public" && r.status === "active" && isPostPublished(r));
-      const kept = await filterCurrentPostAuthors(db, viewer, rows as (Row & { author_id?: string })[], { throwOnUnavailable: true });
+      const kept = await filterCurrentPostAuthors(db, viewer, await withPlaceWords(db, rows as (Row & { author_id?: string })[], viewer), { throwOnUnavailable: true });
       return kept.map((r) => {
         const told: Row = postRowForViewer(r, viewer); // a place its author hides is no reason here either
         return { id: r.id, author: r.author_id ?? null, item: recommendedPost(r), place: { country: told.location_country, city: told.location_city } };

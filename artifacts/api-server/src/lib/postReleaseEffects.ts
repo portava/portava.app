@@ -103,7 +103,7 @@ export async function afterRelease(sc: SupabaseClient, postId: string, log: Log)
     ]);
     // The links are read after the caption (below): an edit notes their names before it retires them, so one that comes in between has left a note.
     if (found.error) throw found.error;
-    const post = found.data as any, card = cards.data as any;
+    const [post] = found.data ? await withPlaceWords<any>(sc, [found.data], null) : [null], card = cards.data as any;
     if (!post || post.status !== "active" || post.post_status !== "published" || post.visibility === "private") return; await returnPassportCopy(sc, post, log); // a private one: when it is opened. The copy: of a post that was cancelled, and posted again
     if (card?.stamp_eligible === true && card.stamp_revoked !== true && post.location_city && !postTownWithheld(post)) {
       // It names the town to everybody. A post for a trip's crew gives none until it is opened.
@@ -160,4 +160,4 @@ async function awardPosting(sc: SupabaseClient, post: any, hasPostcard: boolean,
 import { FIRST_POSTCARD_STAMP_LOCATION_TEXT, placelessAward } from "../services/passport/nonPresenceStampAwards.js";
 // A post whose author hid the place (mode `hidden`) names its town in none of this: it earns no stamp of the
 // town and no milestone of its places, and its hashtags do not count for the town (owner decision 2026-12-26).
-import { postTownWithheld } from "./postSchemas.js";
+import { postTownWithheld } from "./postSchemas.js"; import { withPlaceWords } from "./postPlaceWordRead.js";

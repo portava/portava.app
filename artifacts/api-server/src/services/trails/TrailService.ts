@@ -357,7 +357,7 @@ export async function servableMembers(
   };
 
   const [posts, events, routes, places] = await Promise.all([
-    readRows("posts", (ids) => sc.from("posts").select("id, author_id, visibility, status, post_status, deleted_at, tombstoned_at, publish_at, trip_id, canonical_place_id, location_place_id, location_privacy_mode, published_at, primary_media_type, media_type, content").in("id", ids), idsOf("post")),
+    readRows("posts", async (ids) => { const read = await sc.from("posts").select("id, author_id, visibility, status, post_status, deleted_at, tombstoned_at, publish_at, trip_id, canonical_place_id, location_place_id, location_privacy_mode, published_at, primary_media_type, media_type, content").in("id", ids); return read.error || !Array.isArray(read.data) ? read : { data: await withPlaceWords<any>(sc, read.data, viewerId), error: null }; }, idsOf("post")),
     readRows("events", (ids) => sc.from("events").select("id, host_id, visibility, state, verified_only, trust_score_min, age_min, age_max").in("id", ids), idsOf("event")),
     readRows("route_plans", (ids) => sc.from("route_plans").select("id, owner_user_id, trip_id, status").in("id", ids), idsOf("route")),
     readDiscoveryPlaceFacts(sc, idsOf('place')).then(rows => {
@@ -1886,7 +1886,7 @@ import {
 } from "../../lib/discoveryTrailHealth.js";
 import { isTrailContentState, TRAIL_SIGNALS } from "../../lib/discoveryTrailObject.js";
 import { normalizeLocationName, haversineKm } from "../../lib/canonicalLocations.js";
-import type { AttachSourceVerdict } from "./trailAttachIntegrity.js"; import { postPlaceWithheldFrom } from "../../lib/postPlaceDisclosure.js"; import { trailPersonalizedPicks } from "../../lib/discoverySurfaceObjectiveRank.js";  // §93 (W11-X1, DV-09)
+import type { AttachSourceVerdict } from "./trailAttachIntegrity.js"; import { postPlaceWithheldFrom } from "../../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../../lib/postPlaceWordRead.js"; import { trailPersonalizedPicks } from "../../lib/discoverySurfaceObjectiveRank.js";  // §93 (W11-X1, DV-09)
 
 /** What serving one flag-on modules page owes the database, settled after the response (`settleTrailModulesServe`). */
 export interface TrailServeEffects {
@@ -1944,8 +1944,8 @@ export async function readMemberGeography(sc: any, members: readonly MemberRow[]
     } catch { return null; }
   };
   const postIds = ids("post"), placeIds = ids("place"), eventIds = ids("event");
-  const posts = await read(() => sc.from("posts").select("id, canonical_place_id").in("id", postIds), postIds.length);
-  const canonicalOfPost = new Map<string, string>((posts ?? []).filter((p) => typeof p?.canonical_place_id === "string").map((p) => [String(p.id), String(p.canonical_place_id)]));
+  const posts = await read(() => sc.from("posts").select("id, author_id, canonical_place_id, location_privacy_mode, post_status, published_at").in("id", postIds), postIds.length);
+  const canonicalOfPost = new Map<string, string>((await withPlaceWords<any>(sc, posts ?? [], null)).filter((p) => typeof p?.canonical_place_id === "string" && !postPlaceWithheldFrom(p, null)).map((p) => [String(p.id), String(p.canonical_place_id)]));
   const canonicalIds = [...new Set([...placeIds, ...canonicalOfPost.values()])];
   const [rawCommunity, rawCanonical, events] = await Promise.all([
     read(() => sc.from("discovery_places").select("id, name, lat, lng").in("id", placeIds), placeIds.length),

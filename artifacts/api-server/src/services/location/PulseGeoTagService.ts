@@ -21,6 +21,7 @@ import {
 } from "./LocationPermissionService";
 import { checkNearPrivateStay } from "./GeoZoneService";
 import { logger as rootLogger } from "../../lib/logger";
+import { narrowerWord, postPlaceForViewer } from "../../lib/postPlaceWord.js";
 
 const logger = rootLogger.child({ service: "PulseGeoTagService" });
 
@@ -44,19 +45,6 @@ export interface PulseGeoTagInput {
   locationVisibilityOverride?: PulseVisibility | null;
 }
 
-// Ordered from least-precise to most-precise.
-// Hotel blur caps the stored visibility to `neighborhood` or below.
-const VISIBILITY_RANK: Record<PulseVisibility, number> = {
-  no_location:  0,
-  city_only:    1,
-  neighborhood: 2,
-  venue_tagged: 3,
-  exact_hidden: 4,
-};
-
-function capToNeighborhood(v: PulseVisibility): PulseVisibility {
-  return VISIBILITY_RANK[v] > VISIBILITY_RANK["neighborhood"] ? "neighborhood" : v;
-}
 
 /**
  * Write a pulse_geo_tags row for `postId`.
@@ -106,13 +94,7 @@ export async function writePulseGeoTag(
 
     // Per-post override: pick the LESS precise of (pref default, per-post override).
     // Users can reduce precision at posting time; they cannot exceed their mode default.
-    if (input.locationVisibilityOverride != null) {
-      const overrideRank  = VISIBILITY_RANK[input.locationVisibilityOverride] ?? 99;
-      const preferenceRank = VISIBILITY_RANK[visibility] ?? 99;
-      visibility = overrideRank <= preferenceRank
-        ? input.locationVisibilityOverride
-        : visibility;
-    }
+    if (input.locationVisibilityOverride != null) visibility = narrowerWord(input.locationVisibilityOverride, visibility);
     let hotelBlurApplied = false;
 
     // 4. Hotel / private-stay blur:
@@ -126,7 +108,7 @@ export async function writePulseGeoTag(
       // NOT at their hotel is a slightly coarser pin on one post; the cost of
       // the other direction is publishing their accommodation.
       if (nearStay.near !== false) {
-        visibility = capToNeighborhood(visibility);
+        visibility = narrowerWord(visibility, "neighborhood"); // exact_hidden names no area, so it stays
         hotelBlurApplied = true;
         if (nearStay.near === "unknown") {
           logger.warn(
@@ -137,16 +119,27 @@ export async function writePulseGeoTag(
       }
     }
 
-    // 5. Write the tag — only public text labels, never coordinates.
+    // 5. Write the tag — only public text labels, never coordinates, and only the
+    //    labels that the word allows. With no word chosen the setting is "Default":
+    //    then the composer, which says on screen what others will see of this one
+    //    place, decides (lib/postPlaceWordRead.ts), and the labels are kept.
+    const limited = prefs.pulseVisibility != null || input.locationVisibilityOverride != null || hotelBlurApplied;
+    const labels = postPlaceForViewer({
+      city:         locationCity        ?? null,
+      district:     locationDistrict    ?? null,
+      country:      locationCountry     ?? null,
+      country_code: locationCountryCode ?? null,
+      venue_name:   venueName           ?? null,
+    }, limited ? visibility : null, false);
     const { error: tagError } = await db.from("pulse_geo_tags").insert({
       post_id:             postId,
       user_id:             userId,
       location_visibility: visibility,
-      city:                locationCity     ?? null,
-      district:            locationDistrict ?? null,
-      country:             locationCountry  ?? null,
-      country_code:        locationCountryCode ?? null,
-      venue_name:          venueName        ?? null,
+      city:                labels.city,
+      district:            labels.district,
+      country:             labels.country,
+      country_code:        labels.country_code,
+      venue_name:          labels.venue_name,
       hotel_blur_applied:  hotelBlurApplied,
     });
     if (tagError) logger.warn({ err: tagError, postId }, "pulse_geo_tag insert failed (non-fatal)");

@@ -4476,7 +4476,7 @@ can serve, and it was not previously true for video.
    where you are" was shown while no audience sees the place. "Now" published
    nothing now: the composer omits the field for `none`, and the create route's
    default for a tagged post is after-exit
-   (`artifacts/api-server/src/routes/posts.ts:666#const { mode: privacyMode, waits, at: watchedAt } = await newPostMode(`).
+   (`artifacts/api-server/src/routes/posts.ts:666#const { mode: askedMode, waits, at: watchedAt } = await newPostMode(`).
    The words are now true (MD321). **The labels "Now", "Hidden" and "Trusted
    circle" are an owner decision and were not changed.** So is whether "Now"
    should send `none` explicitly: that would publish a tagged place at once,
@@ -13007,7 +13007,7 @@ this lane.
 - It hands the same string to Pulse's geo tag
   (`artifacts/api-server/src/routes/posts.ts:886#venueName:                 locationName ?? null,`),
   which stores it as `pulse_geo_tags.venue_name`
-  (`artifacts/api-server/src/services/location/PulseGeoTagService.ts:149#venue_name:          venueName        ?? null,`).
+  (`artifacts/api-server/src/services/location/PulseGeoTagService.ts:142#venue_name:          labels.venue_name,`).
 - It resolves a canonical place from that venue, also whatever the mode
   (`artifacts/api-server/src/routes/posts.ts:955#if (locationName && locationLat != null && locationLng != null) {`).
 - "Publish now without location" sets the mode to `hidden` and nulls
@@ -13118,7 +13118,7 @@ too, and the suite checks it over every mode × status (D1).
   Without it, every row reads as `none`.
 - The rule runs on the SERVED page, at `res.json`
   (`artifacts/api-server/src/routes/pulse.ts:964#res.json({ posts: pulsePostsForViewer(rows, orderedPosts, user.id),`),
-  through `artifacts/api-server/src/routes/pulse.ts:2108#export function pulsePostsForViewer`.
+  through `artifacts/api-server/src/routes/pulse.ts:2109#export function pulsePostsForViewer`.
 - A withheld post keeps every field and loses four: `locationName`,
   `venueName`, `locationDistrict` and `canonical_place_id`. It keeps its city
   and country.
@@ -13289,12 +13289,12 @@ was not fixed here.
      authors, SELECTing the mode. Then re-read each consumer.
 3. **Place pages list a withheld post at its place.**
    - The anonymous living page and its timeline
-     (`artifacts/api-server/src/routes/placeLiving.ts:208#return ((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p));`,
+     (`artifacts/api-server/src/routes/placeLiving.ts:208#((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p))`,
      `artifacts/api-server/src/routes/placeLiving.ts:608#let posts: any[] = ((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p));`).
    - The place-day feed
      (`artifacts/api-server/src/routes/placeDays.ts:113#let visible = chunk.filter((p) => !blocked.has(p.author_id) && isEligiblePlaceDayPost(p));`).
    - Recaps
-     (`artifacts/api-server/src/routes/placeRecaps.ts:65#const candidates = ((data ?? []) as any[]).filter((post) => !blocked.has(post.author_id) && isEligiblePlaceDayPost(post));`).
+     (`artifacts/api-server/src/routes/placeRecaps.ts:65#((data ?? []) as any[]).filter((post) => !blocked.has(post.author_id) && isEligiblePlaceDayPost(post))`).
    - The Wall's "people you follow were here" thread
      (`artifacts/api-server/src/services/wall/ContextThreadService.ts:499#.eq("canonical_place_id", place.placeId)`).
    - The shared predicate reads no mode
@@ -13329,7 +13329,7 @@ was not fixed here.
      production approval. This lane has no migration numbers.
 6. **Pulse's own location setting does not bind the venue either.**
    - Hotel blur caps a post's geo tag to `neighborhood`
-     (`artifacts/api-server/src/services/location/PulseGeoTagService.ts:129#visibility = capToNeighborhood(visibility);`),
+     (`artifacts/api-server/src/services/location/PulseGeoTagService.ts:111#visibility = narrowerWord(visibility, "neighborhood");`),
      as does the composer's per-post choice.
    - The feed still serves the geo tag's `venueName` and the post's
      `locationName` whatever the tag's `location_visibility`, for `none`-mode
@@ -13347,7 +13347,7 @@ was not fixed here.
      A place the viewer has viewed earns ×1.15.
    - Discovery scores on `public_lat`/`public_lng`. The write path leaves them
      null for every withholding mode
-     (`artifacts/api-server/src/lib/delayedPostPublisher.ts:94#For city_only / hidden modes, public_lat/lng remain null.`).
+     (`artifacts/api-server/src/lib/delayedPostPublisher.ts:94#Otherwise public_lat/lng remain null.`).
    - **Why not fixed:** removing these inputs changes the ranking and, through
      the creator caps, which posts are served. That is not provably a narrowing,
      so it is the ranking owner's decision (§42.4 keeps set and order fixed).
@@ -13876,7 +13876,7 @@ included.
    public key can still read a withheld post's venue through:
    - `pulse_geo_tags.venue_name`. Its two SELECT policies are both `USING (true)`
      for every role. It is written at create whatever the mode
-     (`artifacts/api-server/src/services/location/PulseGeoTagService.ts:149#venue_name:          venueName        ?? null,`),
+     (`artifacts/api-server/src/services/location/PulseGeoTagService.ts:142#venue_name:          labels.venue_name,`),
      and it carries `post_id`.
    - `passport_postcards.location_name`, admitted by `can_see_postcard`. It is a
      copy made at create (§42.6, 4).
@@ -14084,10 +14084,10 @@ of a post's place, and that the client roles read them in full:
   so every row is readable. The one writer stores:
   - the venue, district, city and country;
   - the owner's Pulse visibility
-    (`artifacts/api-server/src/services/location/PulseGeoTagService.ts:144#location_visibility: visibility,`);
+    (`artifacts/api-server/src/services/location/PulseGeoTagService.ts:137#location_visibility: visibility,`);
   - `hotel_blur_applied`, which is true when the post was made within about
     200 m of where its author is staying
-    (`artifacts/api-server/src/services/location/PulseGeoTagService.ts:130#hotelBlurApplied = true;`).
+    (`artifacts/api-server/src/services/location/PulseGeoTagService.ts:112#hotelBlurApplied = true;`).
 - `passport_postcards`, which `can_see_postcard` admits. It holds the venue,
   city and country, and the verification verdict, including
   `verified_distance_meters`.
@@ -14539,7 +14539,7 @@ recorded here and left alone.
    - **Where it shows.** Pulse serves the tag's `venueName`.
    - **Whether it has happened.** §44.15 query 8 counts such rows in production.
    - **The fix.** It is 2148's class: the one writer is service_role
-     (`artifacts/api-server/src/services/location/PulseGeoTagService.ts:94#const { error: stubError } = await db.from("pulse_geo_tags").insert({`),
+     (`artifacts/api-server/src/services/location/PulseGeoTagService.ts:82#const { error: stubError } = await db.from("pulse_geo_tags").insert({`),
      and no client code writes the table, so revoking the client roles' writes
      is decision-free.
    - **Why not built.** It is a write boundary, outside this follow-up's scope
@@ -14623,7 +14623,7 @@ anything writes it as the caller.
 
 | Place looked | What writes pulse_geo_tags | Role |
 | --- | --- | --- |
-| API | `services/location/PulseGeoTagService`, two INSERTs (the no_location stub, and the tag at `artifacts/api-server/src/services/location/PulseGeoTagService.ts:141#const { error: tagError } = await db.from("pulse_geo_tags").insert({`). Its one caller is POST /posts, with the service client (`artifacts/api-server/src/routes/posts.ts:843#const sc = getServiceClient();`). | service_role |
+| API | `services/location/PulseGeoTagService`, two INSERTs (the no_location stub, and the tag at `artifacts/api-server/src/services/location/PulseGeoTagService.ts:134#const { error: tagError } = await db.from("pulse_geo_tags").insert({`). Its one caller is POST /posts, with the service client (`artifacts/api-server/src/routes/posts.ts:843#const sc = getServiceClient();`). | service_role |
 | App (`travel-buddy-standalone`), legacy root app, `lib/`, `packages/` | none. Two comment lines name the table; there is no `.from()`, embed, RPC or channel, and `git log -G` over their history finds none. | — |
 | Scripts, including those holding the anon key; archived copies (`files/`, `passport-backend/`); `reconciliation-staging` | none. The only history hits are documentation, and one staged, unapplied convergence file (reconciliation-staging, 2117) that itself proposed making the table server-write-only. | — |
 | Edge functions | none; the tree has no `supabase/functions`. | — |
@@ -15174,9 +15174,9 @@ kept for every mode but `hidden`, as mapPublicPost keeps them (§59).
   before (B1, B3, B4: same ids, same order, old objects minus the fields).
 - **The two "people you follow were here" counters** list posts AT a place, so
   they are the §42.6 (3) class. They now skip a withheld post
-  (`artifacts/api-server/src/services/wall/ContextThreadService.ts:498#.select("author_id, created_at, location_privacy_mode, post_status, published_at")`,
+  (`artifacts/api-server/src/services/wall/ContextThreadService.ts:498#.select("id, author_id, created_at, location_privacy_mode, post_status, published_at,`,
   `artifacts/api-server/src/services/wall/ContextThreadService.ts:516#if (!a || a === viewer.viewerId || postPlaceWithheld(row)) continue;`,
-  `artifacts/api-server/src/services/wall/LiveForYouService.ts:450#.select("author_id, canonical_place_id, created_at, location_privacy_mode, post_status, published_at")`,
+  `artifacts/api-server/src/services/wall/LiveForYouService.ts:450#.select("id, author_id, canonical_place_id, created_at, location_privacy_mode, post_status, published_at")`,
   `artifacts/api-server/src/services/wall/LiveForYouService.ts:465#|| !byPlace.has(placeId) || postPlaceWithheld(row)) continue;`).
   The viewer's own posts were never counted, so no owner bypass applies.
 
@@ -15187,7 +15187,7 @@ kept for every mode but `hidden`, as mapPublicPost keeps them (§59).
   - It SELECTs the mode
     (`artifacts/api-server/src/routes/placeLiving.ts:195#post_status, publish_at, location_privacy_mode") // census-media §43: the owner`).
     The eligibility filter lane Q cited is unchanged
-    (`artifacts/api-server/src/routes/placeLiving.ts:208#return ((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p));`).
+    (`artifacts/api-server/src/routes/placeLiving.ts:208#((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p))`).
   - Each timeline and bucket entry of a withheld post carries its author's id
     under an internal key in the CACHED payload
     (`artifacts/api-server/src/routes/placeLiving.ts:316#id:           p.id, ...livingPostMark(p),`,
@@ -15211,18 +15211,18 @@ kept for every mode but `hidden`, as mapPublicPost keeps them (§59).
   a withheld post only to its author
   (`artifacts/api-server/src/routes/placeLiving.ts:608#let posts: any[] = ((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p));`
   is unchanged; the filter is at
-  `artifacts/api-server/src/routes/placeLiving.ts:621#const formattedPosts = posts.filter((p: any) => !postPlaceWithheldFrom(p, timelineViewer?.user.id))`).
+  `artifacts/api-server/src/routes/placeLiving.ts:621#const formattedPosts = (await withPlaceWords<any>(sc, posts, timelineViewer?.user.id)).filter((p: any) => !postPlaceWithheldFrom(p, timelineViewer?.user.id))`).
 - **The Place Day feed** SELECTs the mode
   (`artifacts/api-server/src/routes/placeDays.ts:101#publish_at, location_privacy_mode, published_at, profiles!author_id(id, is_private)")`)
   and skips another author's withheld post before paging
-  (`artifacts/api-server/src/routes/placeDays.ts:113#let visible = chunk.filter((p) => !blocked.has(p.author_id) && isEligiblePlaceDayPost(p)); visible = visible.filter`).
+  (`artifacts/api-server/src/routes/placeDays.ts:113#let visible = chunk.filter((p) => !blocked.has(p.author_id) && isEligiblePlaceDayPost(p)); visible = (await withPlaceWords<any>(ctx.sc, visible, ctx.userId)).filter`).
   The sequence a viewer can page through is the old sequence minus those posts,
   in the same order (C6 walks every page).
 - **Place Day recaps** SELECT the mode
   (`artifacts/api-server/src/routes/placeRecaps.ts:61#publish_at, location_privacy_mode, profiles!author_id(id, is_private)")`)
   and never copy another author's withheld post into a recap: the eligibility
   line lane Q cited is unchanged
-  (`artifacts/api-server/src/routes/placeRecaps.ts:65#const candidates = ((data ?? []) as any[]).filter((post) => !blocked.has(post.author_id) && isEligiblePlaceDayPost(post));`),
+  (`artifacts/api-server/src/routes/placeRecaps.ts:65#((data ?? []) as any[]).filter((post) => !blocked.has(post.author_id) && isEligiblePlaceDayPost(post))`),
   and the rule runs on the next line
   (`artifacts/api-server/src/routes/placeRecaps.ts:66#const visible = await excludePrivateAuthorPosts(candidates.filter((post) => !postPlaceWithheldFrom(post, viewerId))`).
   The recap owner's own withheld post is still theirs to recap, so the
@@ -15373,7 +15373,7 @@ file's tail kept so the suite imports. Every file was restored byte-identical
   - `artifacts/api-server/src/test/postLocationModeRemainingReaders.test.ts:898#describe("C. Place pages`
     drives the living page, the timeline, the Place Day feed and recaps over
     their routers, the rails predicate, and the collections worker's tick;
-  - `artifacts/api-server/src/test/postLocationModeRemainingReaders.test.ts:1217#describe("D. The public postcard wall`;
+  - `artifacts/api-server/src/test/postLocationModeRemainingReaders.test.ts:1219#describe("D. The public postcard wall`;
   - `artifacts/api-server/src/test/postLocationModeRemainingReaders.test.ts:459#describe("E. lib/postPlaceDisclosure`
     checks the helpers against mapPublicPost over every mode × status.
 - For every reader it checks:
@@ -16464,7 +16464,7 @@ Four readers are **deliberately left closed**, because their decision outlives t
 Tests:
 - `artifacts/api-server/src/test/postLocationModeOutsideMedia.test.ts:492#it("B1c.` (the cache case, on a
   mocked clock), plus A2b and B1b;
-- `artifacts/api-server/src/test/postLocationModeRemainingReaders.test.ts:1177#it("C10.` (the closed four
+- `artifacts/api-server/src/test/postLocationModeRemainingReaders.test.ts:1179#it("C10.` (the closed four
   are pinned), plus B9, C9 and D5.
 
 Nine mutations were run, and each one turned a test red.

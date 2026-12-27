@@ -18,7 +18,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchPostMediaMap, mergePostMedia } from "./postMediaResolve.js";
-import { isPostPublished } from "./postVisibility.js"; import { postPlaceWithheld, postTownWithheld } from "./postSchemas.js"; import { postLocationDisclosureExpiresAt, locationDisclosureEndPassed } from "./postLocationDisclosureLifetime.js"; // census-media §42: mapPublicPost's decision on the owner's location mode (eventPostForViewer, at the foot of this file)
+import { isPostPublished } from "./postVisibility.js"; import { postPlaceWithheld, postTownWithheld } from "./postSchemas.js"; import { withPlaceWords } from "./postPlaceWordRead.js"; import { postLocationDisclosureExpiresAt, locationDisclosureEndPassed } from "./postLocationDisclosureLifetime.js"; // census-media §42: mapPublicPost's decision on the owner's location mode (eventPostForViewer, at the foot of this file)
 
 // ── Demo-event guard ───────────────────────────────────────────────────────────
 
@@ -305,9 +305,9 @@ async function fetchPathA(
       db,
       (data as any[]).map((r: any) => r.posts?.id).filter(Boolean),
     );
-    const results: RawPost[] = [];
+    const results: RawPost[] = [], worded = await withPlaceWords<any>(db, (data as any[]).map((r: any) => r.posts).filter(Boolean), null);
     for (const row of data as any[]) {
-      const post = row.posts;
+      const post = row.posts && worded.find((one) => one.id === row.posts.id);
       const event = row.events;
       if (!post || !event) continue;
 
@@ -400,7 +400,7 @@ async function fetchPathB(
     if (!venues) return null;
 
     const matched: Array<{ post: any; place: EventVenue }> = [];
-    for (const post of data as any[]) {
+    for (const post of await withPlaceWords<any>(db, (data as any[]).filter((one) => venues.has(one.location_place_id)), null)) {
       const place = venues.get(post.location_place_id);
       if (!place) continue;
       if (place.primary_category !== "events") continue;

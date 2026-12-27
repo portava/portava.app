@@ -205,7 +205,7 @@ async function assembleLivingPayload(sc: any, placeId: string): Promise<any> {
       if (error) return null;
       // Second gate, same predicate the Place Day feed uses — covers
       // post_status and publish_at, which no SQL predicate above enforces.
-      return ((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p));
+      return await withPlaceWords<any>(sc, ((data as any[]) ?? []).filter((p: any) => isEligiblePlaceDayPost(p)), null); // built once for everybody: livingPostMark below remembers the author
     }),
 
     // WorthIt rating: aggregate from post engagement signals (best-effort)
@@ -618,7 +618,7 @@ router.get("/places/:id/living/timeline", asyncHandler(async (req, res) => {
       .slice(0, 50);
   }
 
-  const formattedPosts = posts.filter((p: any) => !postPlaceWithheldFrom(p, timelineViewer?.user.id)).map((p: any) => ({ // census-media §43: after every slice and cut, a post whose owner withheld this place is not listed at it, except to its author
+  const formattedPosts = (await withPlaceWords<any>(sc, posts, timelineViewer?.user.id)).filter((p: any) => !postPlaceWithheldFrom(p, timelineViewer?.user.id)).map((p: any) => ({ // census-media §43: after every slice and cut, a post whose owner withheld this place is not listed at it, except to its author
     id:           p.id,
     mediaUrl:     Array.isArray(p.media_urls) ? p.media_urls[0] ?? null : null,
     thumbnailUrl: p.media_thumbnail_url ?? null,
@@ -661,7 +661,7 @@ export default router;
 // Appended at the tail so no cited line above moves; ESM hoists imports and
 // function declarations, and the constants are read only at request time.
 import { postPlaceWithheld } from "../lib/postSchemas.js";
-import { postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js";
+import { postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";
 
 /**
  * The living payload is assembled ONCE per place and cached in

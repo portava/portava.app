@@ -403,7 +403,7 @@ async function loadTier1(
         .eq("visibility", "public")
         .order("created_at", { ascending: false })
         .limit(20);
-      pulsePreview = (await keepRecommendations(db, userId, await filterCurrentPostAuthors(db, userId, (raw as any[]) ?? []), recommendedPost))
+      pulsePreview = (await keepRecommendations(db, userId, await filterCurrentPostAuthors(db, userId, await withPlaceWords<any>(db, (raw as any[]) ?? [], userId)), recommendedPost))
         .filter((p: any) =>
           // Authorization: exclude posts from blocked users; and a post that hides its town is not listed by it
           !excluded.has(p.author_id) && !hidden.has(p.id) && !postTownWithheldFrom(p, userId) &&
@@ -796,4 +796,4 @@ function topBuddyItem(row: Record<string, unknown>): Record<"user_id" | "display
 }
 
 // Declared below so that no cited line above moves; ESM hoists imports.
-import { keepRecommendations, recommendedEvent, recommendedPost } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { withoutStoppedOffers } from "../lib/buddyOfferAudience.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js"; import { offersThatHold, readOffers } from "./CompassItemStanding.js"; import { attendedEvent, offeredDuring, offeredWhole, readSafetyAttention, type Attended } from "./CompassSafetyAttention.js";
+import { keepRecommendations, recommendedEvent, recommendedPost } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js"; import { withoutStoppedOffers } from "../lib/buddyOfferAudience.js"; import { eventsStillOpenTo } from "./CompassEventAccess.js"; import { offersThatHold, readOffers } from "./CompassItemStanding.js"; import { attendedEvent, offeredDuring, offeredWhole, readSafetyAttention, type Attended } from "./CompassSafetyAttention.js";

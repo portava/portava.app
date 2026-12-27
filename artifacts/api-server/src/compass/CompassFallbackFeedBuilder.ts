@@ -502,7 +502,7 @@ async function fetchVerifiedEvents(
       .eq("location_city", city)
       .eq("post_status", "published").eq("visibility", "public").eq("status", "active")
       .limit(5);
-    return (await onlySuggestable(db, viewerId, await filterCurrentPostAuthors(db, viewerId, (data as any[]) ?? []),(r: any) => ({ type: "event", personId: r.author_id })))
+    return (await onlySuggestable(db, viewerId, await filterCurrentPostAuthors(db, viewerId, await withPlaceWords<any>(db, (data as any[]) ?? [], viewerId)),(r: any) => ({ type: "event", personId: r.author_id })))
       // In-memory re-check of the same canonical predicate, as every other
       // serving surface does: a row fed past the query filter must still never
       // be served. Unlike fetchPopularPosts these items are typed "event", so
@@ -808,7 +808,7 @@ export function safetyOnlyFallback(
 }
 
 // Declared below so that no cited line above moves; ESM hoists imports.
-import { keepRecommendations, type Recommended } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js";
+import { keepRecommendations, type Recommended } from "../lib/recommendationChoices.js"; import { postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";
 
 /** What is suggested is asked of the person's choices. Trips, bookings, threads and stamps are their own. */
 async function withoutUnchosen(db: SupabaseClient, userId: string, items: FallbackItem[]): Promise<FallbackItem[]> {

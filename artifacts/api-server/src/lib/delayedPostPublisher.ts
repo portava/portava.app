@@ -18,7 +18,7 @@
 import { getServiceClient, isServiceClientReady } from "./supabase.js";
 import { logger as rootLogger } from "./logger.js";
 import { sendPushWithRetry } from "./pushWithRetry.js"; import { afterRelease } from "./postReleaseEffects.js";
-import { ensurePlaceDay, isEligiblePlaceDayPost } from "./places/placeDays.js"; import { syncPostPlace } from "./places/postPlace.js"; import { postPlaceWithheld } from "./postSchemas.js"; import { resolveAccountRestriction } from "./accountStateGate.js"; import { ACCOUNT_DELETION_STARTED, erasureStarted } from "./accountErasureGate.js"; // same line: cited by line
+import { ensurePlaceDay, isEligiblePlaceDayPost } from "./places/placeDays.js"; import { syncPostPlace } from "./places/postPlace.js"; import { postPlaceWithheld } from "./postSchemas.js"; import { placeWordOf, wordHidesVenue } from "./postPlaceWord.js"; import { withPlaceWords } from "./postPlaceWordRead.js"; import { resolveAccountRestriction } from "./accountStateGate.js"; import { ACCOUNT_DELETION_STARTED, erasureStarted } from "./accountErasureGate.js"; // same line: cited by line
 
 const logger = rootLogger.child({ job: "DelayedPostPublisher" });
 
@@ -87,15 +87,15 @@ function buildNotificationBody(post: any): string {
  * (e.g. push notifications) to avoid notifying users for posts that did not
  * actually transition to published.
  */
-async function publishPost(db: any, post: any): Promise<boolean> {
-  const now = new Date().toISOString();
+async function publishPost(db: any, read: any): Promise<boolean> {
+  const now = new Date().toISOString(), [post] = await withPlaceWords<any>(db, [read], null, { orThrow: true }); // unreadable: the next tick tries again
 
-  // Reveal coordinates only when the user opted in to exact-location mode.
-  // For city_only / hidden modes, public_lat/lng remain null.
-  const revealCoords =
+  // Reveal coordinates only when the user opted in to exact-location mode, and
+  // their settings do not say less. Otherwise public_lat/lng remain null.
+  const revealCoords = !wordHidesVenue(placeWordOf(post)) && (
     post.location_privacy_mode === "none" ||
     post.location_privacy_mode === "delayed_until_exit" ||
-    post.location_privacy_mode === "delayed_until_time";
+    post.location_privacy_mode === "delayed_until_time");
 
   const patch: Record<string, unknown> = {
     post_status: "published",

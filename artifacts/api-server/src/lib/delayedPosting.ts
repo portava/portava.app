@@ -7,7 +7,7 @@
  * Off = what each route did before. Unreadable = wait.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { readCompassChoices } from "./compassChoices.js"; import { roundedPointSlackMeters } from "./phonePosition.js";
+import { readCompassChoices } from "./compassChoices.js"; import { roundedPointSlackMeters } from "./phonePosition.js"; import type { VisibilityWord } from "./locationPreferenceWords.js";
 import { defaultPrivacyMode, geofenceRadius, sensitivityLevel, type CreatePostInput, type LocationPrivacyMode, type LocationSensitivityLevel } from "./postSchemas.js";
 
 /** True when the person switched it on, and when that cannot be read. */
@@ -131,8 +131,8 @@ export async function withoutPlaceWhileThere<T extends PlaceFields & { placeId?:
   return { ...post, placeId: null, locationName: null, locationCity: null, locationCountry: null };
 }
 
-/** The words of the post that Rumazi writes when somebody visits a hidden gem. */
-export const gemVisitWords = (name: string, city: string): string => `Just verified a hidden gem: "${name}" in ${city} 📍`;
+/** The words of the post that Rumazi writes when somebody visits a hidden gem. They name the gem, so with a narrower choice for "Pulse posts" (`word`) they name nothing. */
+export const gemVisitWords = (name: string, city: string, word: VisibilityWord | null = null): string => (word && word !== "venue_tagged" ? "Just verified a hidden gem 📍" : `Just verified a hidden gem: "${name}" in ${city} 📍`);
 
 /**
  * Released without its place, that post does not say the place in its words either: its author

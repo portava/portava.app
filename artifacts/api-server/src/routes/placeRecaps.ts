@@ -62,7 +62,7 @@ async function collectSources(sc: any, parent: any, kind: "place" | "moment", vi
     .eq("canonical_place_id", parent.place_id).gte("created_at", start).lt("created_at", end)
     .order("created_at", { ascending: true }).order("id", { ascending: true });
   if (error) return { sources: [], error: true };
-  const candidates = ((data ?? []) as any[]).filter((post) => !blocked.has(post.author_id) && isEligiblePlaceDayPost(post));
+  const candidates = await withPlaceWords<any>(sc, ((data ?? []) as any[]).filter((post) => !blocked.has(post.author_id) && isEligiblePlaceDayPost(post)), viewerId);
   const visible = await excludePrivateAuthorPosts(candidates.filter((post) => !postPlaceWithheldFrom(post, viewerId)), viewerId, sc, { profilesKey: "profiles" }); // census-media §43: a Place Day recap collects posts BECAUSE of their place; another author's post whose place they withheld is not copied into it (the recap owner's own posts are)
   return { sources: visible.map((post) => ({
     id: post.id, type: "place_day_post", postId: post.id, contributorId: post.author_id, caption: post.content ?? null,
@@ -173,4 +173,4 @@ router.get("/place-recaps/:id", asyncHandler(async (req, res) => {
 export default router;
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js";
+import { postPlaceWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";

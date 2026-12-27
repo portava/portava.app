@@ -130,8 +130,8 @@ const TRIP_ROW = {
 };
 
 const SOCIAL_POSTS = [
-  { author_id: "f1", created_at: "2026-08-30T00:00:00.000Z" },
-  { author_id: "f2", created_at: "2026-08-31T00:00:00.000Z" },
+  { id: "s1", author_id: "f1", created_at: "2026-08-30T00:00:00.000Z" },
+  { id: "s2", author_id: "f2", created_at: "2026-08-31T00:00:00.000Z" },
 ];
 
 // ── The mapping itself ────────────────────────────────────────────────────────

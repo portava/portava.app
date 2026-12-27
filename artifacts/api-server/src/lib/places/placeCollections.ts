@@ -165,7 +165,7 @@ async function fetchBestOfRealtime(sc: SupabaseClient, placeId: string): Promise
     .order("created_at", { ascending: false })
     .limit(200);
 
-  const rows = error ? [] : ((data as any[]) ?? []).filter((r) => isPublicPlaceRailPost(r));
+  const rows = error ? [] : (await withPlaceWords<any>(sc, (data as any[]) ?? [], null)).filter((r) => isPublicPlaceRailPost(r));
 
   // Extract the first media URL from media_urls array
   const enriched = rows.map((r) => ({
@@ -270,4 +270,4 @@ export async function enqueueLivingCacheInvalidation(
 }
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { postPlaceWithheld } from "../postSchemas.js";
+import { postPlaceWithheld } from "../postSchemas.js"; import { withPlaceWords } from "../postPlaceWordRead.js";

@@ -47,7 +47,7 @@ import {
   resolveMediaPlaceDisclosure,
   type MediaPlaceDisclosure,
   type GemPlaceContext,
-} from "../../lib/mediaLocationVisibility.js"; import { postRowForViewer, type PostPlaceRow } from "../../lib/postPlaceDisclosure.js"; import { postLocationDisclosureExpiresAt, AFTER_LOCATION_DISCLOSURE_TIER } from "../../lib/postLocationDisclosureLifetime.js"; // census-media MD79 (lead rulings D-26f/D-26g)
+} from "../../lib/mediaLocationVisibility.js"; import { postRowForViewer, type PostPlaceRow } from "../../lib/postPlaceDisclosure.js"; import { placeModeOf } from "../../lib/postPlaceWord.js"; import { withPlaceWords } from "../../lib/postPlaceWordRead.js"; import { postLocationDisclosureExpiresAt, AFTER_LOCATION_DISCLOSURE_TIER } from "../../lib/postLocationDisclosureLifetime.js"; // census-media MD79 (lead rulings D-26f/D-26g)
 import { readLiveClaimEnvelopes, type LiveClaimEnvelope } from "../../lib/liveClaimRead.js";
 import { aggregateFreshness, observationTime, observationAge, type FreshnessState } from "../../lib/media/mediaFreshness.js";
 import {
@@ -456,7 +456,7 @@ export async function loadEligibleCandidatesOrRefuse(
     sc,
     { profilesKey: "profiles" },
   );
-  const rowsForViewer = (visible as unknown as MediaCandidateRow[]).map((row) => postRowForViewer(row as PostPlaceRow, viewer.viewerId) as MediaCandidateRow); await loadViewerIntent(sc, viewer, rowsForViewer); // mode `hidden`: nothing downstream (label, reason, order, matchesDisclosedCity) has its place
+  const rowsForViewer = (await withPlaceWords(sc, visible as unknown as MediaCandidateRow[], viewer.viewerId)).map((row) => postRowForViewer(row as PostPlaceRow, viewer.viewerId) as MediaCandidateRow); await loadViewerIntent(sc, viewer, rowsForViewer); // mode `hidden`: nothing downstream (label, reason, order, matchesDisclosedCity) has its place
   return withShownNames(sc, rowsForViewer, viewer.viewerId);
 }
 
@@ -685,7 +685,7 @@ export function disclosureForRow(
       // `posts` carries no independent §33 tier column (that is media_assets);
       // legacy posts default to 'place', exactly as mediaFeed.ts does.
       locationVisibility: (row as any).location_visibility ?? "place",
-      locationPrivacyMode: row.location_privacy_mode ?? null,
+      locationPrivacyMode: placeModeOf(row), // what the author chose for this post, and for all of theirs
       postStatus: row.post_status ?? null, locationDisclosureExpiresAt: postLocationDisclosureExpiresAt(row as any), afterLocationDisclosureExpiry: AFTER_LOCATION_DISCLOSURE_TIER, // MD79: a released "Publish after I leave" post shows its place 24 h, then the city; the instant is never served
       coarsenSeed: row.id ?? null,
       // The World shell has never emitted coordinates and must not start.

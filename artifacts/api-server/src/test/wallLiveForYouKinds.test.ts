@@ -148,7 +148,7 @@ describe("social_presence producer — k-anonymity floor, viewer-relevant (spec 
   // carries one. Fixtures that omit it cannot tell a published post from a
   // pending delayed-geotag one.
   const at = (author: string, post_status = "published") =>
-    ({ author_id: author, canonical_place_id: "p1", created_at: PAST, visibility: "public", status: "active", post_status });
+    ({ id: `post-of-${author}`, author_id: author, canonical_place_id: "p1", created_at: PAST, visibility: "public", status: "active", post_status });
 
   it("≥ 2 distinct followed authors at the place ⇒ one social_presence candidate", async () => {
     const sc = postsClient([at("a1"), at("a2")]);

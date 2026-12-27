@@ -143,11 +143,11 @@ export async function postsThatHideTheirTown(sc: SupabaseClient, postIds: readon
   let unread = false;
   for (let i = 0; i < postIds.length; i += EVIDENCE_CHUNK) {
     const chunk = postIds.slice(i, i + EVIDENCE_CHUNK);
-    const res = await Promise.resolve(sc.from("posts").select("id, location_privacy_mode").in("id", chunk))
-      .catch((err: unknown) => ({ data: null, error: { message: String(err) } }));
-    if (res.error || !Array.isArray(res.data)) { unread = true; for (const id of chunk) ids.add(id); continue; }
+    const res = await Promise.resolve(sc.from("posts").select("id, author_id, location_privacy_mode").in("id", chunk))
+      .then(async (read) => (read.error || !Array.isArray(read.data) ? read : { data: await withPlaceWords(sc, read.data, null, { orThrow: true }), error: null }))
+      .catch((err: unknown) => ({ data: null, error: { message: String(err) } })); if (res.error || !Array.isArray(res.data)) { unread = true; for (const id of chunk) ids.add(id); continue; }
     for (const post of res.data as Row[]) if (postTownWithheld(post)) ids.add(String(post.id));
   }
   return { ids, unread };
 }
-import { postTownWithheld } from "../../lib/postSchemas.js";
+import { postTownWithheld } from "../../lib/postSchemas.js"; import { withPlaceWords } from "../../lib/postPlaceWordRead.js";

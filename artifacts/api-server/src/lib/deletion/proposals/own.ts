@@ -490,7 +490,7 @@ export const own: GroupProposals = { group: {
     table: 'pulse_geo_tags', fate: 'goes', steps: [],
     holds: 'The city, country or venue shown with a post.',
     why: 'It belongs to your post and can show where you were. It goes with the account, also when the post itself stays as an empty remainder.',
-    evidence: 'measured: user_id gone, post_id gone; written at src/services/location/PulseGeoTagService.ts:94 and :141, always with the author. The caller hands over city, country and venue, never a district and never coordinates (src/routes/posts.ts:962). No source names the table (NOT-4). Ruling 1; for a post that stays, 2141 empties every form of place as well.',
+    evidence: 'measured: user_id gone, post_id gone; written at src/services/location/PulseGeoTagService.ts:82 and :134, always with the author. The caller hands over city, country and venue, never a district and never coordinates (src/routes/posts.ts:962). No source names the table (NOT-4). Ruling 1; for a post that stays, 2141 empties every form of place as well.',
     doubt: 'The column for the author may be empty. An old entry without an author would stay with the empty remainder of a post. The server of today always fills it in.',
   },
   {

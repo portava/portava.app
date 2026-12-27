@@ -165,7 +165,8 @@ function makeFakeClient(store: FakeStore = {}) {
             filters.push([column, value]);
             return builder;
           },
-          in: (_column: string, _values: any[]) => builder, is: (_column: string, _value: any) => builder,
+          // What the author shows of a place: nobody here has chosen anything.
+          in: (_column: string, _values: any[]) => (["pulse_geo_tags", "location_preferences", "compass_user_preferences"].includes(table) ? Promise.resolve({ data: [], error: null }) : builder), is: (_column: string, _value: any) => builder,
           lte: (_column: string, _value: any) => Promise.resolve({ data: store.posts ?? [], error: null }),
           limit: (_count: number) => builder,
           maybeSingle: async () =>

@@ -12,7 +12,7 @@
  * A town is named only when enough people let everybody see that they have to do
  * with it (`aggregateActivity`). Below that the list is the seed cities.
  */
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js"; import { withPlaceWords } from "./postPlaceWordRead.js"; import { postTownWithheld } from "./postSchemas.js";
 import {
   normalizeLocationName,
   resolveCanonicalLocation,
@@ -180,7 +180,7 @@ async function aggregateActivity(db: SupabaseClient): Promise<CityScore[]> {
   // not out or is taken down, and no town that its trip or post does not show.
   const [posts, trips, events, profiles, discovery] = await Promise.allSettled([
     db.from("posts")
-      .select("author_id, location_city, location_country, like_count, comment_count")
+      .select("id, author_id, location_city, location_country, like_count, comment_count")
       .not("location_city", "is", null).neq("location_privacy_mode", "hidden")
       .eq("visibility", "public").eq("status", "active").eq("post_status", "published").is("deleted_at", null)
       .gte("created_at", since)
@@ -208,9 +208,9 @@ async function aggregateActivity(db: SupabaseClient): Promise<CityScore[]> {
 
   const mentions: Mention[] = [];
   if (posts.status === "fulfilled" && !posts.value.error) {
-    for (const r of (posts.value.data ?? []) as any[]) {
+    for (const r of await withPlaceWords<any>(db, (posts.value.data ?? []) as any[], null)) {
       const engagement = Math.min(2, 0.05 * ((r.like_count ?? 0) + (r.comment_count ?? 0)));
-      mentions.push({ person: r.author_id, city: r.location_city, country: r.location_country, weight: 1 + engagement });
+      if (!postTownWithheld(r)) mentions.push({ person: r.author_id, city: r.location_city, country: r.location_country, weight: 1 + engagement });
     }
   }
   if (trips.status === "fulfilled" && !trips.value.error) {

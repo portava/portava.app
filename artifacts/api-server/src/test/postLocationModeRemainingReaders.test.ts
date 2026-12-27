@@ -1039,7 +1039,9 @@ describe("C. Place pages — a post whose owner withheld its place is not listed
               queue = queue.map((r) => (filters.every((f) => f(r)) ? { ...r, ...patch } : r));
               if (returning) return resolve({ data: matched.map((r) => ({ ...r, ...patch })), error: null });
             }
-            return resolve({ data: null, error: null });
+            // Nobody here has chosen a word: a readable, empty list (null is no answer, and then the worker writes nothing).
+            const words = ["pulse_geo_tags", "location_preferences", "compass_user_preferences"].includes(table);
+            return resolve({ data: words && mode === "read" ? [] : null, error: null });
           },
         };
         return b;

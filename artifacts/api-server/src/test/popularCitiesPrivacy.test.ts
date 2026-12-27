@@ -60,7 +60,7 @@ const person = (n: number, over: Row = {}): Row => ({
 });
 const people = (count: number, over: Row = {}): Row[] => Array.from({ length: count }, (_, n) => person(n, over));
 const post = (n: number, over: Row = {}): Row => ({
-  author_id: `person-${n}`, location_city: TOWN, location_country: null, like_count: 0, comment_count: 0, created_at: NOW,
+  id: `post-${n}`, author_id: `person-${n}`, location_city: TOWN, location_country: null, like_count: 0, comment_count: 0, created_at: NOW,
   location_privacy_mode: "city_only", visibility: "public", status: "active", post_status: "published", deleted_at: null, ...over,
 });
 const each = (count: number, row: (n: number, over: Row) => Row, over: Row = {}): Row[] => Array.from({ length: count }, (_, n) => row(n, over));

@@ -48,7 +48,7 @@ import { isFlagEnabled } from "../lib/featureFlags.js";
 import { logger } from "../lib/logger.js";
 import { resolveMediaForPosts } from "../lib/postMediaResolve.js";
 import { postPlainThreadMessage } from "../lib/threadMessage.js";
-import { isPostPublished } from "../lib/postVisibility.js"; import { postTownWithheld } from "../lib/postSchemas.js";
+import { isPostPublished } from "../lib/postVisibility.js"; import { postTownWithheld } from "../lib/postSchemas.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js";
 import { nameVisibilitySet, presentedName } from "../lib/publicIdentity.js";
 import {
   // LAY-FIX: the clock AND the landside gate, in one function every plan surface calls.
@@ -3847,7 +3847,7 @@ router.get("/airport/pulse", async (req, res) => {
   const { data, error } = await query;
   if (error) { sendError(res, "db_error", error.message); return; }
 
-  const blockedPulse = await readBlockExclusions(sc, user.id); if (!blockedPulse.ok) { sendError(res, "degraded_unavailable", "Airport pulse could not be loaded. Please try again."); return; } const rows = await filterCurrentPostAuthors(sc, user.id, ((data ?? []) as any[]).filter((r) => isPostPublished(r) && !postTownWithheld(r) && !blockedPulse.ids.has(r.author_id as string)), { throwOnUnavailable: true }).catch(() => null); if (rows === null) { sendError(res, "degraded_unavailable", "Airport pulse could not be loaded. Please try again."); return; } // census-layover §85 (audit A4): a block either way removes the author, and an unreadable block list serves nobody
+  const blockedPulse = await readBlockExclusions(sc, user.id); if (!blockedPulse.ok) { sendError(res, "degraded_unavailable", "Airport pulse could not be loaded. Please try again."); return; } const rows = await filterCurrentPostAuthors(sc, user.id, (await withPlaceWords<any>(sc, (data ?? []) as any[], user.id)).filter((r) => isPostPublished(r) && !postTownWithheld(r) && !blockedPulse.ids.has(r.author_id as string)), { throwOnUnavailable: true }).catch(() => null); if (rows === null) { sendError(res, "degraded_unavailable", "Airport pulse could not be loaded. Please try again."); return; } // census-layover §85 (audit A4): a block either way removes the author, and an unreadable block list serves nobody
   const authorIds = [...new Set(rows.map((r: any) => r.author_id as string))];
   const allowedNames = await nameVisibilitySet(sc, authorIds);
 

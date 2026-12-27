@@ -1,4 +1,4 @@
-import { z } from "zod"; import { postLocationDisclosureEnded } from "./postLocationDisclosureLifetime.js"; import { configuredStorageOrigin } from "./mediaUrl.js"; // census-media MD79 (lead ruling D-26f); verifier M3 D82-1: same line, so no cited line below moves
+import { z } from "zod"; import { postLocationDisclosureEnded } from "./postLocationDisclosureLifetime.js"; import { configuredStorageOrigin } from "./mediaUrl.js"; import { placeWordOf, postPlaceForViewer, wordHidesTown } from "./postPlaceWord.js"; // census-media MD79 (lead ruling D-26f); verifier M3 D82-1: same line, so no cited line below moves
 
 /**
  * Hand-authored Zod validators for the posts API.
@@ -178,7 +178,7 @@ export function safeLocationLabel(
  *     geofence was cleared; location intentionally revealed (delayed_until_exit: for 24 h after published_at, then the city — census-media MD79).
  */
 export function mapPublicPost(row: any, nowMs: number = Date.now()): any {
-  const mode = row.location_privacy_mode as string | null | undefined;
+  const mode = row.location_privacy_mode as string | null | undefined; row = postPlaceForViewer(row, placeWordOf(row), false); // what the author's settings allow (lib/postPlaceWord), then what they chose for this post
   if (!mode || mode === "none") return row;
   // A delayed post, once RELEASED: the geofence cleared, the place is revealed by design. Only the two delayed modes reach this branch.
   if (mode === "delayed_until_exit" && row.post_status === "published" && postLocationDisclosureEnded(row, nowMs)) return releasedPlaceEnded(row); // census-media MD79 (lead rulings D-26f/D-26g): a "Publish after I leave" post shows its place for 24 h after release, then the city; an unreadable or unselected published_at has ENDED
@@ -383,7 +383,7 @@ export function acceptedAbsoluteMediaUrl(v: string, storageOrigin: string | null
  * (lib/postPlaceDisclosure has both in one).
  */
 export function postTownWithheld(row: { location_privacy_mode?: unknown }): boolean {
-  return row.location_privacy_mode === "hidden";
+  return row.location_privacy_mode === "hidden" || wordHidesTown(placeWordOf(row));
 }
 
 /** Every column of `posts` that names, points at or measures a place. */

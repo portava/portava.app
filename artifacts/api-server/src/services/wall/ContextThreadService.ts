@@ -495,7 +495,7 @@ async function readSocialPresenceCandidate(
     const cutoff = new Date(now.getTime() - SOCIAL_PRESENCE_DAYS * 24 * 60 * 60 * 1000).toISOString();
     const { data, error } = await readByIds([...followed].slice(0, 500), (authors) => sc
       .from("posts")
-      .select("author_id, created_at, location_privacy_mode, post_status, published_at") // census-media MD79: published_at, the released place window; census-media §43: the owner's mode (and the release state it reads), so a post whose place mapPublicPost withholds is not counted AT this place
+      .select("id, author_id, created_at, location_privacy_mode, post_status, published_at, pulse_geo_tags(location_visibility, hotel_blur_applied)") // census-media MD79: published_at, the released place window; census-media §43: the owner's mode (and the release state it reads), so a post whose place mapPublicPost withholds is not counted AT this place
       .eq("canonical_place_id", place.placeId)
       .eq("visibility", "public")
       .eq("status", "active")
@@ -510,7 +510,7 @@ async function readSocialPresenceCandidate(
     if (error || !Array.isArray(data)) return null;
     const distinct = new Set<string>();
     let newestMs = 0;
-    for (const row of data as any[]) {
+    for (const row of await withPlaceWords<any>(sc, data as any[], viewer.viewerId, { settings: data.length ? settingsOfFollowed(sc, followed) : undefined })) {
       const a = String(row.author_id ?? "");
       // Exclude the viewer's own posts from "people you follow".
       if (!a || a === viewer.viewerId || postPlaceWithheld(row)) continue; // census-media §43: a post whose owner withheld its place does not place its author here (the viewer's own posts were never counted)
@@ -1143,6 +1143,13 @@ export const _internal = {
 };
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { postPlaceWithheld } from "../../lib/postSchemas.js";
+import { postPlaceWithheld } from "../../lib/postSchemas.js"; import { readPlaceSettings, withPlaceWords } from "../../lib/postPlaceWordRead.js";
+/** One read for a page: every item on it asks about the same people (the follow set is loaded anew for each request). */
+const followedSettings = new WeakMap<ReadonlySet<string>, ReturnType<typeof readPlaceSettings>>();
+function settingsOfFollowed(sc: any, followed: ReadonlySet<string>): ReturnType<typeof readPlaceSettings> {
+  const known = followedSettings.get(followed) ?? readPlaceSettings(sc, [...followed].slice(0, 500));
+  followedSettings.set(followed, known);
+  return known;
+}
 
 import { readByIds } from "../../lib/idParts.js";

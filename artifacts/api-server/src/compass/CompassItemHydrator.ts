@@ -100,14 +100,14 @@ async function fetchPosts(
 
       const seen = new Set<string>();
       const merged: any[] = [];
-      for (const row of [...(cityData ?? []).filter((r) => !postTownWithheldFrom(r, profile.userId)), ...(globalData ?? [])]) { // mode `hidden`: not among the city's posts; among all of them it has no place
+      for (const row of [...(await withPlaceWords<any>(db, cityData ?? [], profile.userId)).filter((r) => !postTownWithheldFrom(r, profile.userId)), ...await withPlaceWords<any>(db, globalData ?? [], profile.userId)]) { // a hidden place: not among the city's posts; among all of them it has no place
         if (!seen.has(row.id)) { seen.add(row.id); merged.push(postRowForViewer(row, profile.userId)); }
       }
       return (await filterCurrentPostAuthors(db, profile.userId, merged.filter(isPostPublished), { throwOnUnavailable: true })).slice(0, MAX_POSTS).map(postToItem);
     }
 
     const { data, error } = await query; if (error) throw error;
-    return (await filterCurrentPostAuthors(db, profile.userId, ((data as any[]) ?? []).filter(isPostPublished), { throwOnUnavailable: true })).map((row) => postToItem(postRowForViewer(row, profile.userId)));
+    return (await filterCurrentPostAuthors(db, profile.userId, await withPlaceWords<any>(db, ((data as any[]) ?? []).filter(isPostPublished), profile.userId), { throwOnUnavailable: true })).map((row) => postToItem(postRowForViewer(row, profile.userId)));
   } catch (err) {
     logCompassSourceFailure("posts", err, profile.userId); unread.add("posts");
     return [];
@@ -471,7 +471,7 @@ export async function hydrateCompassItems(
 }
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { postPlaceMark, postPlaceWithheldFrom, postRowForViewer, postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { onlySuggestable, withoutLift, type About } from "../lib/chosenVisibility.js";
+import { postPlaceMark, postPlaceWithheldFrom, postRowForViewer, postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js"; import { onlySuggestable, withoutLift, type About } from "../lib/chosenVisibility.js";
 // `feedback` on every item: what POST /compass/feedback expects back as `category` and `hashtag`.
 import { choiceSlug } from "../lib/compassChoices.js"; import { isLiveOffer, withoutStoppedOffers } from "../lib/buddyOfferAudience.js";
 import { budgetStyleOf, writtenHashtags } from "../lib/recommendationChoices.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
@@ -597,7 +597,7 @@ export async function currentCompassSources(
       const {data,error} = await tables[table]().in(column,[...batch.keys()]).limit(batch.size);
       if (error || !Array.isArray(data) || data.length !== batch.size) return false; if (table === "posts" && (await filterCurrentPostAuthors(db, viewer, data as unknown as Row[])).length !== data.length) return false; if (table === "buddy_profiles" && (await withoutStoppedOffers(db, data as unknown as Array<{ user_id: string }>)).length !== data.length) return false; if (table === "events" && (await eventsStillOpenTo(db, data as unknown as Array<Row & { id: string; host_id: string }>, viewer))?.length !== data.length) return false;
       const seen = new Set<string>();
-      for (const row of data as unknown as Row[]) {
+      for (const row of table === "posts" ? await withPlaceWords<Row>(db, data as unknown as Row[], viewer) : data as unknown as Row[]) {
         const id = row[column];
         if (seen.has(id) || !batch.get(id)?.every(test => test(row))) return false;
         seen.add(id);

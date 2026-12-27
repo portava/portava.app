@@ -65,7 +65,7 @@ type PulseTab = typeof VALID_TABS[number];
 const TAB_VISIBILITY: Record<PulseTab, string[] | null> = {
   all:          null,                                                       // no filter
   city:         ["city_only", "neighborhood", "venue_tagged"],
-  nearby:       ["city_only", "neighborhood", "venue_tagged", "exact_hidden"],
+  nearby:       ["city_only", "neighborhood", "venue_tagged"],               // not exact_hidden: "no specific area", and this list says that it is near
   neighborhood: ["neighborhood", "venue_tagged"],
   trip:         null,                                                       // trip_id IS NOT NULL filter instead
   crew:         null,                                                       // followed-users filter instead
@@ -235,7 +235,7 @@ router.get("/pulse", async (req, res) => {
   const visibilityFilter = TAB_VISIBILITY[tab];
   // In-memory re-check of the delayed-publish gate (same predicate as the query
   // filter above): a row fed past the DB filter must still never be served.
-  let rows = ((data as any[]) ?? []).filter((r) => isPostPublished(r)).flatMap((r) => pulseRowForViewer(r, user.id, destinationScope || (tab === "airport" && !!airportCity))); // mode `hidden`: no town from here on, and not listed by one
+  let rows = (await withPulseWords(sc, ((data as any[]) ?? []).filter((r) => isPostPublished(r)), user.id)).flatMap((r) => pulseRowForViewer(r, user.id, destinationScope || (tab === "airport" && !!airportCity))); // a place that is hidden: no town from here on, and not listed by one
   if (destinationScope) {
     // Re-check the scope in memory (a row fed past the query must still never be
     // served) and drop a post whose own label CONFLICTS with its tag: the
@@ -404,7 +404,7 @@ router.get("/pulse", async (req, res) => {
       locationCountry: geoTag?.country ?? row.location_country ?? null,
       locationDistrict: geoTag?.district ?? null,
       venueName:       geoTag?.venue_name ?? null,
-      locationVisibility: geoTag?.location_visibility ?? "city_only",
+      locationVisibility: servedWord(row, geoTag, user.id),
       hotelBlurApplied:   geoTag?.hotel_blur_applied ?? false,
       // author (safe public profile)
       author: profile ? {
@@ -2103,16 +2103,16 @@ export default router;
  * earlier would change which posts are served and in what order. Here the page
  * is the same posts in the same order, and a withheld post differs only by
  * those four fields set to null. The ranking still reads the place it withholds;
- * census-media §42 records that side channel.
+ * census-media §42 records that side channel. The word of the author's settings
+ * (lib/postPlaceWord) is applied here too: "neighborhood" alone keeps the district.
  */
 export function pulsePostsForViewer<T extends { id?: unknown }>(rows: readonly any[], served: readonly T[], viewerId: string): T[] {
-  const withheld = new Set<string>();
-  for (const r of rows) if (r?.author_id !== viewerId && postPlaceWithheld(r)) withheld.add(String(r.id));
-  return served.map((p) =>
-    withheld.has(String(p.id))
-      ? { ...p, locationName: null, locationDistrict: null, venueName: null, canonical_place_id: null }
-      : p,
-  );
+  const limits = new Map<string, VisibilityWord>();
+  for (const r of rows) if (r?.author_id !== viewerId && postPlaceWithheld(r)) {
+    const word = placeWordOf(r), byMode = postPlaceWithheld({ ...r, [PLACE_WORD]: undefined });
+    limits.set(String(r.id), word && !byMode ? word : narrowerWord(word ?? "city_only", "city_only"));
+  }
+  return served.map((p) => postPlaceForViewer(p, limits.get(String(p.id)), false));
 }
 
 // census-discovery §78 H3 (DV-09), integrated by lane W10-I (§91): Pulse ranks on its own `01` §9 objective when the flag is on.
@@ -2155,7 +2155,34 @@ import { postMediaForViewer, postRowForViewer, postTownWithheldFrom } from "../l
  */
 function pulseRowForViewer(row: any, viewerId: string, listedByTown: boolean): any[] {
   if (!postTownWithheldFrom(row, viewerId)) return [row];
-  return listedByTown ? [] : [{ ...postRowForViewer(row, viewerId), pulse_geo_tags: { location_visibility: "no_location" } }];
+  return listedByTown ? [] : [{ ...postRowForViewer(row, viewerId), pulse_geo_tags: { location_visibility: placeWordOf(row) ?? "no_location", inForce: true } }];
+}
+
+import { narrowerWord, PLACE_WORD, placeWordOf, postPlaceForViewer } from "../lib/postPlaceWord.js";
+import { readPlaceWords, withPlaceWords } from "../lib/postPlaceWordRead.js"; import type { VisibilityWord } from "../lib/locationPreferenceWords.js";
+
+/**
+ * The rows with the word of their author's settings: as a limit on what others
+ * wrote, and in the geo tag of every post, also the viewer's own, for the tabs
+ * that ask for it and for the card. The viewer's own posts stay whole.
+ */
+async function withPulseWords(sc: any, rows: any[], viewerId: string): Promise<any[]> {
+  const [marked, mine] = await Promise.all([withPlaceWords<any>(sc, rows, viewerId), readPlaceWords(sc, rows.filter((row) => row.author_id === viewerId))]);
+  return marked.map((row) => {
+    const word = placeWordOf(row) ?? mine.get(String(row.id));
+    return word ? { ...row, pulse_geo_tags: { ...[row.pulse_geo_tags].flat()[0], location_visibility: word, inForce: true } } : row;
+  });
+}
+
+/**
+ * The word a card goes by. Without a limit from the settings the composer has
+ * decided, and a place that it shows is a tagged venue: an app that keeps to the
+ * word would otherwise take it away again for the default that was stored.
+ */
+function servedWord(row: any, geoTag: any, viewerId: string): string {
+  const stored = geoTag?.location_visibility ?? "city_only";
+  const shown = !geoTag?.inForce && Boolean(row.location_name ?? geoTag?.venue_name) && (row.author_id === viewerId || !postPlaceWithheld(row));
+  return shown && stored !== "no_location" ? "venue_tagged" : stored;
 }
 
 import { leaveOut, newestFirst, pageOf, readByIds, readFirstByIds, ROWS_PER_READ } from "../lib/idParts.js";
