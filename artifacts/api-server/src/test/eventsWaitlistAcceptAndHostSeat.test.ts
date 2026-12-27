@@ -419,7 +419,7 @@ describe("B3.3 — a host's approval does not take a seat the event holds for it
   const legacy = () => call("PATCH", `/events/${EV}/requests/${REQ}`, "host", { action: "approve" });
   const modern = () => call("POST", `/events/${EV}/join-requests/${JR}/approve`, "host", {});
   const ROUTES: Array<[string, () => Promise<{ status: number; body: any; raw: string }>, string, string]> = [
-    ["PATCH /requests/:userId", legacy, '{"ok":true,"action":"approve","status":"waitlisted"}', '{"ok":true,"action":"approve","status":"approved_pending_capacity"}'],
+    ["PATCH /requests/:userId", legacy, `{"ok":true,"eventId":"${EV}","userId":"${REQ}","action":"approve","status":"waitlisted"}`, `{"ok":true,"eventId":"${EV}","userId":"${REQ}","action":"approve","status":"approved_pending_capacity"}`],
     ["POST /join-requests/:id/approve", modern, '{"ok":true,"status":"waitlisted"}', '{"ok":true,"status":"approved_pending_capacity"}'],
   ];
   for (const [name, approve, waitlisted, pending] of ROUTES) {
@@ -442,9 +442,9 @@ describe("B3.3 — a host's approval does not take a seat the event holds for it
       assert.equal(`${r.status} ${r.raw}`, `200 ${pending}`);
       assert.deepEqual(goingIds(d.seed), [A1]); assert.equal(queueRow(d.seed, REQ), null);
     });
-    it(`HA0 ${name} CONTROL: an OPEN event with room → the requester is seated, the body byte-identical to the pre-fix tree`, async () => {
+    it(`HA0 ${name} CONTROL: an OPEN event with room → the requester is seated, the body as before but for the event and person it names now`, async () => {
       const d = install(world({ going: [A1], joinRequest: true, state: "open", queue: [] })); const r = await approve(); await settle();
-      assert.equal(`${r.status} ${r.raw}`, name.startsWith("PATCH") ? '200 {"ok":true,"action":"approve"}' : '200 {"ok":true,"status":"approved"}');
+      assert.equal(`${r.status} ${r.raw}`, name.startsWith("PATCH") ? `200 {"ok":true,"eventId":"${EV}","userId":"${REQ}","action":"approve"}` : '200 {"ok":true,"status":"approved"}');
       assert.deepEqual(goingIds(d.seed).sort(), [A1, REQ].sort());
     });
     it(`HA4 ${name} CONTROL: full by count (A1, A2 of 2) → waitlisted, as before`, async () => {

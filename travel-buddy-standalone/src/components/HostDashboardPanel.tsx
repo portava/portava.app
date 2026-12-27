@@ -120,6 +120,7 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
     setRequestsFailed(!Array.isArray(rows));
     setRequests(Array.isArray(rows) ? rows : []);
     setRequestsLoading(false);
+    return Array.isArray(rows) ? rows : null;
   }
 
   // Lock before awaiting. A double tap in one render must not send two
@@ -146,7 +147,18 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
         Alert.alert('Decision not confirmed', errorCopy(res.message, 'Reopen the dashboard to check the request.'));
         return;
       }
-      setRequests((prev) => prev.filter((r) => r.userId !== userId));
+      const { eventId, userId: person } = res.data;
+      if (eventId === event.id && person === userId) {
+        setRequests((prev) => prev.filter((r) => r.userId !== userId));
+      } else {
+        // An older server names neither: its answer counts when the request no longer waits. The decision is not sent again.
+        const waiting = await loadRequests();
+        if (!mounted.current) return;
+        if (eventId !== undefined || person !== undefined || !waiting || waiting.some((r) => r.userId === userId)) {
+          Alert.alert('Decision not confirmed', UNCONFIRMED_CHANGE);
+          return;
+        }
+      }
       if (action === 'approve') onRefresh();
     });
   }

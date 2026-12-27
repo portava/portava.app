@@ -308,6 +308,7 @@ describe("D. the answer to a request reaches nobody the event may not tell", () 
     return { ...s, event_rsvps: [], event_join_requests: [{ id: "c0000000-0000-4000-8000-00000000d0b0", event_id: EVENT, user_id: person(1), status: "pending", message: null, created_at: at(3) }] } as Seed;
   };
   const DENY = () => call("PATCH", `/events/${EVENT}/requests/${person(1)}`, { action: "deny" });
+  const DENIED = { ok: true, eventId: EVENT, userId: person(1), action: "deny" };
   const circle = { visibility: "circle", circle_id: OWNER };
   const inside = [{ user_id: OWNER, other_id: person(1), status: "accepted", created_at: at(1) }];
   it("RED before: somebody who is out of the circle is not told, and the host gets the same answer", async () => {
@@ -319,7 +320,7 @@ describe("D. the answer to a request reaches nobody the event may not tell", () 
     pushes = [];
     installModerationDouble(one(circle), { tokens: TOKENS });
     const out = await DENY();
-    assert.deepEqual([out.status, out.body, member.status, member.body], [200, { ok: true, action: "deny" }, 200, { ok: true, action: "deny" }]);
+    assert.deepEqual([out.status, out.body, member.status, member.body], [200, DENIED, 200, DENIED]);
     await sleep(80);
     assert.deepEqual(pushes, []);
   });
@@ -335,7 +336,7 @@ describe("D. the answer to a request reaches nobody the event may not tell", () 
       const s = one(); s.blocks = [blocked(by, whom)];
       installModerationDouble(s, { tokens: TOKENS });
       const r = await DENY();
-      assert.deepEqual([r.status, r.body], [200, { ok: true, action: "deny" }]);
+      assert.deepEqual([r.status, r.body], [200, DENIED]);
       await sleep(80);
       assert.deepEqual(pushes, []);
     }

@@ -277,6 +277,51 @@ describe('an invitation without an answer', () => {
   });
 });
 
+describe('answering a request to join', () => {
+  const CALL = 'PATCH /api/events/ev-1/requests/guest';
+  const LIST = 'GET /api/events/ev-1/requests';
+  const waiting = ok({ requests: [{ id: 'r', userId: 'guest', status: 'pending', message: null, createdAt: '2026-10-01T18:00:00Z', user: { id: 'guest', handle: 'ari', displayName: 'Ari', avatarUrl: null } }] });
+  const nobody = ok({ requests: [] });
+  async function answer(action: 'Approve' | 'Deny', body: object, lists: Reply[]) {
+    replies[LIST] = lists;
+    replies[CALL] = ok(body);
+    const view = await render(<HostDashboardPanel event={baseEvent} onRefresh={onRefresh} onDismiss={jest.fn()} />);
+    await settle();
+    await act(async () => { fireEvent.press(view.getByRole('button', { name: `${action} request from Ari` })); });
+    await settle();
+    expect(sent.filter((s) => s === CALL)).toHaveLength(1);
+    return { listed: view.queryByText(/Ari/) !== null, reads: sent.filter((s) => s === LIST).length };
+  }
+
+  test('answered: the reply names this event and this person', async () => {
+    const named = { ok: true, eventId: 'ev-1', userId: 'guest' };
+    expect(await answer('Deny', { ...named, action: 'deny' }, [waiting])).toEqual({ listed: false, reads: 1 });
+    expect(onRefresh).not.toHaveBeenCalled();
+  });
+  test.each([
+    ['another event', { eventId: 'ev-2', userId: 'guest' }],
+    ['another person', { eventId: 'ev-1', userId: 'lou' }],
+    ['the event only', { eventId: 'ev-1' }],
+  ])('unconfirmed, and the list is read again: the reply names %s', async (_what, named) => {
+    expect(await answer('Approve', { ok: true, action: 'approve', ...named }, [waiting, waiting])).toEqual({ listed: true, reads: 2 });
+    expect(said()).toEqual([['Decision not confirmed', UNCONFIRMED_CHANGE]]);
+    expect(onRefresh).not.toHaveBeenCalled();
+  });
+  test('an older server names nobody: answered when the request, read again, no longer waits', async () => {
+    expect(await answer('Approve', { ok: true, action: 'approve' }, [waiting, nobody])).toEqual({ listed: false, reads: 2 });
+    expect(said()).toEqual([]);
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+  test.each([
+    ['still waits', waiting, true],
+    ['cannot be read', { status: 503, body: { message: 'Try later.' } } as Reply, false],
+  ])('an older server names nobody: unconfirmed when the request %s', async (_what, again, listed) => {
+    expect(await answer('Approve', { ok: true, action: 'approve' }, [waiting, again])).toEqual({ listed, reads: 2 });
+    expect(said()).toEqual([['Decision not confirmed', UNCONFIRMED_CHANGE]]);
+    expect(onRefresh).not.toHaveBeenCalled();
+  });
+});
+
 describe('taking a role back', () => {
   const going = (role?: string | null) => ({ goingAttendees: [{ ...baseEvent.goingAttendees[0], ...(role === undefined ? {} : { role }) }] });
   const MODERATOR = 'DELETE /api/events/ev-1/roles/guest';

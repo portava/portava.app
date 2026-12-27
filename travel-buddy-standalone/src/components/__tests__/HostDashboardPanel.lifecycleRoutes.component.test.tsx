@@ -162,7 +162,7 @@ test('keeps an unconfirmed request, suppresses duplicate decisions and refreshes
     expect(approve()).toBeDisabled();
     expect(deny()).toBeDisabled();
     expect(onRefresh).not.toHaveBeenCalled();
-    await act(async () => { reply({ok:true,data:{ok:true,action:'approve'}}); });
+    await act(async () => { reply({ok:true,data:{ok:true,eventId:'ev-1',userId:'guest',action:'approve'}}); });
     expect(mockApi.reviewJoinRequest.mock.calls).toEqual([['ev-1','guest','deny'],['ev-1','guest','approve']]);
     expect(onRefresh).toHaveBeenCalledTimes(1);
     expect(view.getByText('No pending requests')).toBeTruthy();

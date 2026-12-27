@@ -561,7 +561,7 @@ export async function reviewJoinRequest(
   eventId: string,
   userId: string,
   action: 'approve' | 'deny',
-): Promise<ApiResult<{ ok: boolean; action: string }>> {
+): Promise<ApiResult<{ ok: boolean; eventId?: string; userId?: string; action: string }>> { // an older server names neither
   return apiCall(`/api/events/${eventId}/requests/${userId}`, {
     method: 'PATCH',
     body: JSON.stringify({ action }),

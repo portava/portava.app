@@ -729,6 +729,27 @@ describe("Events — host approval flow for join requests", () => {
     } finally { await close(); }
   });
 
+  // The dashboard believes a decision only for the event and person it asked about.
+  for (const [what, action, event, status] of [
+    ["an approval", "approve", {}, undefined],
+    ["a denial", "deny", {}, undefined],
+    ["an approval put on the waitlist", "approve", { max_attendees: 0, waitlist_enabled: true }, "waitlisted"],
+    ["an approval without a free seat", "approve", { max_attendees: 0, waitlist_enabled: false }, "approved_pending_capacity"],
+  ] as const) {
+    it(`the reply to ${what} names the event and the person`, async () => {
+      const c = makeJoinReqClient();
+      Object.assign(c._db.events.rows[0], event);
+      c._db.event_join_requests.rows.push({ id: ID.jr1, event_id: ID.ev1, user_id: ID.requester, status: "pending", message: null });
+      _setTestClient(c, true);
+      const { port, close } = await startServer();
+      try {
+        const r = await apiReq(port, "PATCH", `/api/events/${ID.ev1}/requests/${ID.requester}`, { action }, ID.host1);
+        assert.equal(r.status, 200);
+        assert.deepEqual(r.body, { ok: true, eventId: ID.ev1, userId: ID.requester, action, ...(status ? { status } : {}) });
+      } finally { await close(); }
+    });
+  }
+
   it("non-host cannot view join requests", async () => {
     _setTestClient(makeJoinReqClient(), true);
     const { port, close } = await startServer();

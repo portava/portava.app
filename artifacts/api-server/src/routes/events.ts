@@ -3836,10 +3836,10 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
         const seated = await addToEventWaitlist(sc, id, userId);
         if (!seated.ok) { sendWaitlistFailure(req, res, id, "requests:approve", seated); return; }
         if (!seated.alreadyPresent) await recountEventWaitlist(sc, id, req);
-        res.json({ ok: true, action, status: "waitlisted" }); return;
+        res.json({ ok: true, eventId: id, userId, action, status: "waitlisted" }); return;
       }
       // Waitlist disabled and event full — still approve the request but don't auto-RSVP
-      res.json({ ok: true, action, status: "approved_pending_capacity" }); return;
+      res.json({ ok: true, eventId: id, userId, action, status: "approved_pending_capacity" }); return;
     }
 
     // Capacity OK — create Going RSVP
@@ -3893,7 +3893,7 @@ router.patch("/events/:id/requests/:userId", async (req, res) => {
     }
   })();
 
-  res.json({ ok: true, action });
+  res.json({ ok: true, eventId: id, userId, action });
 });
 
 // ── POST /api/events/:id/roles ─────────────────────────────────────────────────

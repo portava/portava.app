@@ -356,9 +356,9 @@ describe("census-trust §30.6–§30.9: waitlist seating, ban delete, capacity a
   });
   const legacyApprove = () => req("t-host", "PATCH", `/events/${EVENT}/requests/${W1}`, { action: "approve" });
   const jr = { event_join_requests: [{ id: JREQ, event_id: EVENT, user_id: W1, status: "pending" }] };
-  it("AP0 CONTROL/H: legacy approve with room → body byte-identical to the pre-fix tree, RSVP written", async () => {
+  it("AP0 CONTROL/H: legacy approve with room → body as before but for the event and person it names now, RSVP written", async () => {
     const w = world({ ...open, extra: jr }); const r = await legacyApprove();
-    assert.equal(`${r.status} ${r.text}`, '200 {"ok":true,"action":"approve"}'); assert.equal(rsvpWrites(w.writes).length, 1);
+    assert.equal(`${r.status} ${r.text}`, `200 {"ok":true,"eventId":"${EVENT}","userId":"${W1}","action":"approve"}`); assert.equal(rsvpWrites(w.writes).length, 1);
   });
   it("AP1 legacy approve, the going-count read FAILS → 503 degraded_unavailable, no RSVP", async () => {
     const w = world({ ...open, extra: jr, failOn: goingCountFails }); const r = await legacyApprove();
