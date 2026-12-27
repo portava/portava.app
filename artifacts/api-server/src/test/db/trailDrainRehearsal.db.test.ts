@@ -113,7 +113,11 @@ describe("the drain of DRAIN.md, with two API processes", { skip: !HAVE_DB }, ()
     for (const [by, who] of [[a, "ana"], [b, "ben"]] as const) assert.deepEqual((await post(by, who, both, { action: "capture", instruction: both.ids[who] })).body, { state: "captured" });
     // A share is charged only when every share is on hold, and the other one cannot be placed now. Such a hold can only end.
     assert.equal((await post(b, "ana", half, { action: "capture", instruction: half.ids.ana })).status, 409);
-    assert.deepEqual((await post(b, "ana", half, { action: "request_cancel", instruction: half.ids.ana })).body, { state: "canceled" });
+    // The app offers no request to cancel before a capture was started. What it offers is to withdraw, and that releases the hold.
+    const mine = (await b.call("history", w.id.ana, half.booking.locator.trip) as { id: string; can_request_cancel?: boolean }[]).find((r) => r.id === half.ids.ana);
+    assert.equal(mine?.can_request_cancel, false);
+    assert.equal((await post(b, "ana", half, { action: "withdraw", instruction: half.ids.ana })).body.withdrawn, true);
+    assert.equal((await w.standing(half.ids.ana!))!.state, "canceled");
     assert.deepEqual((await act(a, opened, "withdraw")).body.withdrawn, true);
     paid.booking.credit("drain-back", "ben", 500);
     const row = await paid.row(b);

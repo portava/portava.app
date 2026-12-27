@@ -116,14 +116,14 @@ It read the flag each time, so the 15 seconds are from reading the code.
    | --- | --- |
    | Captured, canceled or expired | Deliver its webhook again, or open that payer's payment history. Either records it. |
    | Held, and everything the payer approved still stands | The payer captures it. The key is the same, so a capture that did arrive is not repeated. Or the next row. |
-   | Held, for a fare that others share, and somebody else's share is not on hold | With 4395 it cannot be captured, and the other share cannot be placed now. It ends as in the next row, or with 4395 when its payer asks to cancel. |
+   | Held, for a fare that others share, and somebody else's share is not on hold | With 4395 it cannot be captured, and the other share cannot be placed now. It ends as in the next row, or with 4395 when its payer withdraws the permission in the app, which releases the hold. The app offers to ask for a cancellation only once a capture of it was started. |
    | Held, and the payer withdrew, anybody shared their limits again, the split was changed, the fares were quoted again, the review was replaced, or the deadline passed | It can no longer be captured. Either the carrier releases the booking and the payer asks for the release, which cancels it at the processor, or wait until the processor ends the hold and read that back. |
    | Opened, never held | No capture of it was ever claimed, but the check counts it. The carrier releases it as above. Or, only while old processes still serve and if the approval still stands, let `place_hold` through for this one payer, and it is one of the rows above. |
    | No such payment | It never reached the processor and is not listed. |
 
    **A hold that nobody has tried to capture is listed too**, because the old version
    cannot tell the two apart. Nothing here ends a hold without the payer, the carrier or
-   the processor: a payer's request to cancel, and the operator's list, come with 4395 and do not
+   the processor: a release by withdrawing, a payer's request to cancel, and the operator's list, come with 4395 and do not
    work before it. Do not write an observation by hand to get past the check.
 3. **Stop everything.** Let requests in progress finish, then stop every API process. A
    capture waits on the processor, so allow for its timeout. Run the preflight again. If
