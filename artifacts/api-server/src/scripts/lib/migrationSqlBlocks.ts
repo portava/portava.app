@@ -741,7 +741,7 @@ const committedChecks: Record<string, { sha256: string; line: number; owners: Co
     ],
   },
   // Its guard expects the fifteen owners it replaces. Afterwards, check what it installed.
-  // The length of the hold is still to be decided, so roam_withdrawal_hold_seconds() is checked below without its value.
+  // The owner decided 600 seconds on 2026-12-22. roam_withdrawal_hold_seconds() is checked below without its value, so that a later file can change it.
   "4391_roam_withdrawal_hold.sql": {
     sha256: "8b3ec25f4d1299a599f99b9ad40d427a3bc8d2d9d76b12dc378b191a2d75fdf4", line: 19,
     owners: [

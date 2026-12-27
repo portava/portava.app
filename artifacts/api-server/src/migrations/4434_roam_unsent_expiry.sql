@@ -51,8 +51,10 @@ ALTER TABLE public.roam_core_jobs ADD COLUMN enqueued_at timestamptz,
  ADD COLUMN unsent_reason text CHECK (unsent_reason IN ('expired','revoked'));
 ALTER TABLE public.roam_core_jobs ALTER COLUMN enqueued_at SET DEFAULT clock_timestamp();
 
+-- Private to the owners below, which call it with their own rights. 2973 wants every SECURITY DEFINER function here to be
+-- open to service_role, and nobody may call this one.
 CREATE FUNCTION public.roam_end_unsubmitted(target uuid,stop_reason text DEFAULT NULL) RETURNS boolean
- LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $end$
+ LANGUAGE plpgsql SET search_path=pg_catalog,public AS $end$
 DECLARE j public.roam_core_jobs; l public.roam_trip_links; answer jsonb;
 BEGIN
  SELECT * INTO j FROM public.roam_core_jobs WHERE operation=target;
@@ -221,7 +223,7 @@ BEGIN
   END IF;
   FOREACH f IN ARRAY ARRAY['public.roam_end_unsubmitted(uuid,text)','public.roam_end_removed_permission()','public.roam_refuse_late_submission()',
       'public.roam_close_expired_review()','public.roam_review_changed_hosts()'] LOOP
-    IF NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure(f) AND prosecdef AND proconfig=ARRAY['search_path=pg_catalog, public'])
+    IF NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure(f) AND prosecdef=(prorettype='trigger'::regtype) AND proconfig=ARRAY['search_path=pg_catalog, public'])
      OR EXISTS (SELECT FROM unnest(ARRAY['anon','authenticated','service_role']) r WHERE has_function_privilege(r,to_regprocedure(f),'EXECUTE')) THEN
       RAISE EXCEPTION 'POSTCONDITION FAILED (4434): % is missing or can be called directly',f;
     END IF;
