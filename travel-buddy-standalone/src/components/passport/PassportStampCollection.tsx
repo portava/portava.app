@@ -17,7 +17,7 @@ import { trackStampViewed } from '../../features/passport/passportTelemetry.ts';
 import {
   VERIFICATION_META,
   stampVerification,
-} from '../../features/passport/stampVerificationPresentation.ts';
+} from '../../features/passport/stampVerificationPresentation.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 type StampFilter = 'all' | 'cities' | 'special';
 
@@ -102,7 +102,7 @@ function StampChit({ stamp, onPress }: { stamp: PassportStamp; onPress?: () => v
     <Pressable accessibilityRole="button"
       style={({ pressed }) => [ch.card, pressed && { opacity: 0.8 }]}
       onPress={handlePress}
-      accessibilityLabel={`${stamp.label} stamp, ${VERIFICATION_META[verification].label}`} accessibilityValue={{ text: [!showArt && stamp.sublabel, stamp.earnedAt && fmtMonthYear(stamp.earnedAt)].filter(Boolean).join(', ') || undefined }}
+      accessibilityLabel={`${stamp.label} stamp, ${VERIFICATION_META[verification].label}`} accessibilityValue={spokenValue([!showArt && stamp.sublabel, stamp.earnedAt && fmtMonthYear(stamp.earnedAt)].filter(Boolean).join(', '))}
     >
       {/* Top artwork area — AI artwork when available, colored placeholder otherwise */}
       {showArt ? (

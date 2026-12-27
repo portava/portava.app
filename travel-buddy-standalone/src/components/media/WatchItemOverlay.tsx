@@ -65,7 +65,7 @@ import { StampIcon } from '../stamps/StampIcon.tsx';
 import { VerifiedLocationStamp } from './VerifiedLocationStamp.tsx';
 import { PlaceQuickActions } from '../PlaceQuickActions.tsx';
 import { formatLocationLabel } from '../../lib/formatPlaceLabel.ts';
-import { PortavaShareIcon } from '../icons/PortavaShareIcon.tsx'; import { useMediaSurfaceDecisions } from '../../features/media/hooks/useMediaSurfaceDecisions.ts'; import { openPlaceByIdPerspectives } from '../../features/media/services/perspectiveOpeners.ts'; import { ASK_COMPASS_DEFAULT_PROMPT } from '../../features/media/services/mediaActions.ts'; import type { MediaProjection } from '../../features/media/types/media.ts';
+import { PortavaShareIcon } from '../icons/PortavaShareIcon.tsx'; import { useMediaSurfaceDecisions } from '../../features/media/hooks/useMediaSurfaceDecisions.ts'; import { openPlaceByIdPerspectives } from '../../features/media/services/perspectiveOpeners.ts'; import { ASK_COMPASS_DEFAULT_PROMPT } from '../../features/media/services/mediaActions.ts'; import type { MediaProjection } from '../../features/media/types/media.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 
@@ -127,7 +127,7 @@ function ActionBtn({ icon, count, onPress, onLongPress, label }: ActionBtnProps)
       delayLongPress={500}
       style={s.actionBtn}
       accessibilityRole="button"
-      accessibilityLabel={label} accessibilityValue={{ text: spokenCount(count) }}
+      accessibilityLabel={label} accessibilityValue={spokenValue(spokenCount(count))}
       hitSlop={6}
     >
       {icon}
@@ -342,7 +342,7 @@ export function WatchItemOverlay({
               render as plain non-interactive text to avoid /place/undefined routes. */}
           {item.place && !contextFirst ? (
             item.place.id ? (
-              <Pressable onPress={goPlace} style={s.chip} hitSlop={4} accessibilityRole="link" accessibilityLabel={`Go to ${item.place.name}`} accessibilityValue={{ text: formatLocationLabel(item.place.name, item.place.city) === item.place.name ? undefined : item.place.city ?? undefined }}>
+              <Pressable onPress={goPlace} style={s.chip} hitSlop={4} accessibilityRole="link" accessibilityLabel={`Go to ${item.place.name}`} accessibilityValue={spokenValue(formatLocationLabel(item.place.name, item.place.city) !== item.place.name && item.place.city)}>
                 <MapPin size={11} color="rgba(255,255,255,0.85)" />
                 <Text style={s.chipText} numberOfLines={1}>
                   {formatLocationLabel(item.place.name, item.place.city, ' · ')}
@@ -722,7 +722,7 @@ function ContextPlaceHeader({ item }: { item: MediaFeedItem }) {
       onPress={open}
       style={ctx.placeHeader}
       accessibilityRole="link"
-      accessibilityLabel={`See ${place.name}'s perspectives`} accessibilityValue={{ text: label === place.name ? undefined : place.city ?? undefined }}
+      accessibilityLabel={`See ${place.name}'s perspectives`} accessibilityValue={spokenValue(label !== place.name && place.city)}
       hitSlop={4}
       testID="watch-context-place"
     >

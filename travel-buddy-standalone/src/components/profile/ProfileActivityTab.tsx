@@ -35,7 +35,7 @@ import { PostTakeover } from '../PostTakeover.tsx';
 import { PostSharePreview, postShareTarget } from '../PostReferenceCard.tsx';
 import { Avatar } from '../ui/Avatar.tsx';
 import { formatISODay } from '../../lib/dateTime/formatters.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 const SEGMENTS: { key: ProfileTabKind; label: string; Icon: LucideIcon; empty: string }[] = [
   { key: 'posts',   label: 'Posts',   Icon: FileText,     empty: 'No posts to show.' },
@@ -68,7 +68,7 @@ function PostRow({ item }: { item: ProfilePostItem }) {
   const share = postShareTarget(item.postReferenceId, item.content);
   const [open, setOpen] = useState(false);
   return <View style={s.card}>
-    <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel="Open post" accessibilityValue={{ text: [item.content && !share?.legacyPostId && item.content, when, where, media > 0 && `${media} media`].filter(Boolean).join(', ') || undefined }} testID={`profile-post-${item.id}`}>
+    <Pressable onPress={() => setOpen(true)} accessibilityRole="button" accessibilityLabel="Open post" accessibilityValue={spokenValue([item.content && !share?.legacyPostId && item.content, when, where, media > 0 && `${media} media`].filter(Boolean).join(', '))} testID={`profile-post-${item.id}`}>
       {item.content && !share?.legacyPostId ? <Text style={s.body} numberOfLines={3}>{item.content}</Text> : null}
       <Text style={s.meta}>{[when, where, media > 0 ? `${media} media` : null].filter(Boolean).join(' · ')}</Text>
     </Pressable>

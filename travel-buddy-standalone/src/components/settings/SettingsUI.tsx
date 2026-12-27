@@ -29,7 +29,7 @@ import { ArrowLeft, ChevronRight, Check, AlertCircle, RotateCcw } from 'lucide-r
 import { PP } from '../../theme/passportTokens.ts';
 import { space, radius, type as t } from '../../theme/tokens.ts';
 import { PlainBottomFiller } from '../../hooks/useBottomInset.ts';
-import { useLeaveQuestion } from '../../hooks/useLeaveQuestion.ts';
+import { useLeaveQuestion } from '../../hooks/useLeaveQuestion.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // ── Post-save success flow ──────────────────────────────────────────────────
 
@@ -213,7 +213,7 @@ export function SettingsRow({
       disabled={disabled}
       accessibilityRole={arole ?? 'button'}
       accessibilityLabel={alabel ?? title}
-      accessibilityState={astate} accessibilityValue={valueText || (subtitle && !alabel) ? { text: valueText || subtitle } : undefined}
+      accessibilityState={astate} accessibilityValue={spokenValue(valueText || !alabel && subtitle)}
       testID={testID}
     >
       {body}

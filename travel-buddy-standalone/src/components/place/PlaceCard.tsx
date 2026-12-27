@@ -28,7 +28,7 @@ import { getPlaceCategoryFallback } from '../../utils/placeCategoryFallback.ts';
 import { resolveHeaderImage } from '../../lib/visuals/resolveHeaderImage.ts';
 import type { HeaderCandidate } from '../../lib/visuals/resolveHeaderImage.ts';
 import { fallbackUriFor } from '../../lib/visuals/fallbackAssets.ts';
-import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx'; import { listedHoursText } from '../../features/discovery/listedHours.ts'; import { openablePlaceWebsite } from '../../lib/placeWebsite.ts';
+import { AiRepresentationLabel } from '../visuals/AiRepresentationLabel.tsx'; import { listedHoursText } from '../../features/discovery/listedHours.ts'; import { openablePlaceWebsite } from '../../lib/placeWebsite.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // ── Price level labels ────────────────────────────────────────────────────────
 
@@ -209,7 +209,7 @@ export function PlaceCard({ place }: PlaceCardProps) {
             style={pc.infoRow}
             onPress={() => openInMap(place)}
             accessibilityRole="button"
-            accessibilityLabel={`Open ${displayAddress ?? place.neighborhood} in maps`} accessibilityValue={{ text: displayAddress && place.neighborhood ? place.neighborhood : undefined }}
+            accessibilityLabel={`Open ${displayAddress ?? place.neighborhood} in maps`} accessibilityValue={spokenValue(displayAddress && place.neighborhood)}
           >
             <MapPin size={13} color={color.deep} />
             <Text style={[pc.infoText, pc.infoTextLink]} numberOfLines={3}>

@@ -49,18 +49,20 @@ it('a shared object with a screen still opens it', async () => {
   expect(push).toHaveBeenCalledWith(`/event/${ID}`);
 });
 
-it('a shared place speaks what it draws about the place now, and stops when that has expired', async () => {
+// Without a subtitle nothing is left to say: the text is then empty, and not missing. Android keeps the old words for a missing one.
+it.each([['Alfama', 'Alfama, crowd busy', 'Alfama'], [null, 'crowd busy', '']])('a shared place (subtitle: %s) speaks what it draws about the place now, and stops when that has expired', async (subtitle, now, later) => {
   jest.useFakeTimers();
   try {
     const place = answer('PLACE', `/place/${ID}`) as { data: { projections: { projection: object }[] } };
-    Object.assign(place.data.projections[0].projection, { subtitle: 'Alfama', liveIntelligence: { whyNow: ['crowd_busy'], whyNowValidForMs: 60_000, expiresAtMs: Date.now() + 60_000 } });
+    Object.assign(place.data.projections[0].projection, { subtitle, liveIntelligence: { whyNow: ['crowd_busy'], whyNowValidForMs: 60_000, expiresAtMs: Date.now() + 60_000 } });
     jest.mocked(resolveShareProjections).mockResolvedValue(place as never);
     await render(<PortavaObjectMessage body={body('PLACE')} mine={false} threadId={THREAD} />);
     await act(async () => {});
     expect(screen.getByText('crowd busy')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Place: Paper lanterns', value: { text: 'Alfama, crowd busy' } })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Place: Paper lanterns' }).props.accessibilityValue).toEqual({ text: now });
     await act(async () => { jest.advanceTimersByTime(60_001); });
-    expect(screen.getByRole('button', { name: 'Place: Paper lanterns', value: { text: 'Alfama' } })).toBeTruthy();
+    expect(screen.queryByText('crowd busy')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Place: Paper lanterns' }).props.accessibilityValue).toEqual({ text: later });
   } finally { jest.useRealTimers(); }
 });
 

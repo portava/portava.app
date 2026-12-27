@@ -101,7 +101,7 @@ it('a call that is being put back together says so', async () => {
   expect(screen.getByRole('button', { name: 'Return to call. Call with Alex', value: { text: 'Reconnecting…' } })).toBeTruthy();
   await view.rerender(pill(false));
   // The running time is not a value: it would be read out anew every second.
-  expect(screen.getByRole('button', { name: 'Return to call. Call with Alex' }).props.accessibilityValue?.text).toBeUndefined();
+  expect(screen.getByRole('button', { name: 'Return to call. Call with Alex' }).props.accessibilityValue.text).toBe('');
 });
 
 it('who may see something: each choice says what it means', async () => {

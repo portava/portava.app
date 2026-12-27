@@ -58,7 +58,7 @@ import {
   type TravelDnaPrefInput,
   type TravelDnaPref,
   type ApiResult,
-} from '../../services/passportProjection.ts';
+} from '../../services/passportProjection.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // ── Canonical TABLE 20 axes ──────────────────────────────────────────────────
 // The full spec axis set, in canonical order. Server readings are overlaid by
@@ -189,7 +189,7 @@ function SpectrumBar({ position, poles }: { position: number | null; poles: { lo
         <Text style={s.spectrumPole}>{poles.low}</Text>
         <Text style={s.spectrumPole}>{poles.high}</Text>
       </View>
-      <View style={s.spectrumTrack} accessible accessibilityLabel={`${poles.low} to ${poles.high}`} accessibilityValue={{ text: position == null ? undefined : `${Math.round(pct)}% of the way to ${poles.high}` }}>
+      <View style={s.spectrumTrack} accessible accessibilityLabel={`${poles.low} to ${poles.high}`} accessibilityValue={spokenValue(position != null && `${Math.round(pct)}% of the way to ${poles.high}`)}>
         <View style={[s.spectrumDot, { left: `${pct}%` }]} />
       </View>
     </View>

@@ -63,7 +63,7 @@ it('a ring says whether there is something new in it, and nothing when it has no
   await view.rerender(ring(true, true));
   expect(view.getByRole('button', { name: 'Rae', value: { text: 'All viewed' } })).toBeTruthy();
   await view.rerender(ring(false, false));
-  expect(view.getByRole('button', { name: 'Rae' }).props.accessibilityValue).toBeUndefined();
+  expect(view.getByRole('button', { name: 'Rae' }).props.accessibilityValue.text).toBe(''); // no value at all would take the name away on Android
   await view.rerender(<HighlightRing hasActive allViewed={false} mediaType="video/mp4" size={48} onPress={jest.fn()} accessibilityLabel="Rae"><Text>picture</Text></HighlightRing>);
   expect(view.getByRole('button', { name: 'Rae', value: { text: 'New highlights, Video' } })).toBeTruthy(); // the play badge
 });
@@ -117,7 +117,7 @@ it('a settings row says the value or the explanation under its title', async () 
   await fireEvent.press(screen.getByRole('button', { name: 'Preferred language', value: { text: 'English' } }));
   expect(open).toHaveBeenCalledTimes(1);
   // Named by its caller with that text already in it: not said twice.
-  expect(screen.getByRole('button', { name: 'Everyone: Anybody can see it' }).props.accessibilityValue?.text).toBeUndefined();
-  expect(screen.getByRole('button', { name: 'Try again' }).props.accessibilityValue?.text).toBeUndefined();
+  expect(screen.getByRole('button', { name: 'Everyone: Anybody can see it' }).props.accessibilityValue.text).toBe('');
+  expect(screen.getByRole('button', { name: 'Try again' }).props.accessibilityValue.text).toBe('');
   expect(screen.getByRole('button', { name: 'Export', busy: true, disabled: true })).toBeTruthy();
 });

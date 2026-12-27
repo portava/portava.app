@@ -18,7 +18,7 @@ import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTh
 import { parsePortavaObjectBody } from './shareApi.ts';
 import { useShareRevocation, revokedLabel } from './useShareRevocation.ts';
 import { hasSharedMessageMedia, SharedMessageMedia, SharedPostMediaMessage } from './SharedMessageMedia.tsx';
-import { PlaceLiveInformation, useCurrentPlaceClaims } from './PlaceLiveInformation.tsx';
+import { PlaceLiveInformation, useCurrentPlaceClaims } from './PlaceLiveInformation.tsx'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 const CARD_MAX_WIDTH = 280;
 
@@ -89,7 +89,7 @@ export function PortavaObjectMessage({ body, mine, threadId, messageId }: Portav
       style={[styles.wrap, { width }, mine ? styles.wrapMine : null]}
       testID="telegraph-portava-object-card"
       accessibilityRole="button"
-      accessibilityLabel={`${revocation.resolved?.status === 'cancelled' ? 'Cancelled: ' : ''}${prettyType(parsed.objectType)}: ${title}`} accessibilityValue={{ text: [subtitle, parsed.caption, ...placeClaims].filter(Boolean).join(', ') || undefined }}
+      accessibilityLabel={`${revocation.resolved?.status === 'cancelled' ? 'Cancelled: ' : ''}${prettyType(parsed.objectType)}: ${title}`} accessibilityValue={spokenValue([subtitle, parsed.caption, ...placeClaims].filter(Boolean).join(', '))}
       disabled={!deepLink}
       onPress={() => {
         if (deepLink) router.push(deepLink as any);

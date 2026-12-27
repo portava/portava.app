@@ -6,7 +6,7 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet, PixelRatio } from 'react-native';
 import { ShieldCheck } from 'lucide-react-native';
 import { AvatarImage } from '../ui/DisplayMediaImage.tsx';
-import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
+import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 export interface ProfileCardProps {
   id: string;
@@ -39,7 +39,7 @@ export function ProfileCard({
           style={({ pressed }) => [styles.topRow, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
           onPress={onPress}
           accessibilityRole="button"
-          accessibilityLabel={`${displayName}${handle ? ` @${handle}` : ''}`} accessibilityValue={{ text: [isVerified && 'Verified', trustScore != null && `Trust score: ${trustScore}`].filter(Boolean).join(', ') || undefined }}
+          accessibilityLabel={`${displayName}${handle ? ` @${handle}` : ''}`} accessibilityValue={spokenValue([isVerified && 'Verified', trustScore != null && `Trust score: ${trustScore}`].filter(Boolean).join(', '))}
         >
           <AvatarImage
             uri={avatarUrl ?? undefined}

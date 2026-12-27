@@ -10,7 +10,7 @@ import { UserIdentityLink } from '../../../components/interaction/UserIdentityLi
 import { messageTreeMediaOrNull } from '../media/messageTreeMedia.ts';
 import { useThreadSharePlayer } from './threadSharePlayback.tsx';
 import { useTelegraphPalette } from '../theme/telegraphTheme.ts';
-import type { TelegraphShareProjection } from './shareApi.ts';
+import type { TelegraphShareProjection } from './shareApi.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 function sharedMediaSource(projection: TelegraphShareProjection) {
   const media = projection.media?.find(item => (item.type === 'image' || item.type === 'video') && messageTreeMediaOrNull(item.uri));
@@ -63,7 +63,7 @@ export function SharedMessageMedia({projection, messageId}: {projection: Telegra
   const isPost = projection.objectType === 'POST';
   const action = () => { if (isPost) setOpen(true); else router.push(projection.deepLink as never); };
   return <View style={s.preview} testID="shared-message-media">
-    <ImagePressable accessibilityRole="button" accessibilityLabel={isPost ? 'Open shared post' : 'Open shared media'} accessibilityValue={{ text: [video && 'Video', (projection.media?.length ?? 0) > 1 && `${projection.media!.length} items`].filter(Boolean).join(', ') || undefined }} onPress={action} style={StyleSheet.absoluteFill}>
+    <ImagePressable accessibilityRole="button" accessibilityLabel={isPost ? 'Open shared post' : 'Open shared media'} accessibilityValue={spokenValue([video && 'Video', (projection.media?.length ?? 0) > 1 && `${projection.media!.length} items`].filter(Boolean).join(', '))} onPress={action} style={StyleSheet.absoluteFill}>
       {poster ? <DisplayMediaImage uri={poster} width={244} height={152} resizeMode="cover" style={StyleSheet.absoluteFill} /> : null}
       {video && selected && !paused ? <FeedAutoplayVideo key={original!} uri={original!} muted={controls?.muted ?? true} initialPositionMillis={position.current} onPositionChange={value => { position.current = value; }} /> : null}
       {video && (!selected || paused) ? <View style={s.indicator} pointerEvents="none"><Play color="#fff" size={24} /></View> : null}

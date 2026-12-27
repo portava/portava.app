@@ -33,7 +33,7 @@ import { runWallAction } from './objects/wallItemShared.tsx';
 import type { ContextThread, ContextThreadKind } from '../types/contextThread.ts';
 import type { FreshnessState, WallProjection } from '../types/wallProjection.ts';
 import { truthQualifierLabel } from '../types/wallProjection.ts';
-import { useWallActionOptions } from './WallActionContext.tsx';
+import { useWallActionOptions } from './WallActionContext.tsx'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 const KIND_ICON: Record<ContextThreadKind, React.ComponentType<{ size: number; color: string }>> = {
   live_place: Radio,
@@ -163,7 +163,7 @@ export function ContextThreadView({
       accessibilityLabel={`${thread.label}${promotion ? `, ${promotion}` : ''}${
         qualifier ? `, ${qualifier}` : ''
       }${actionLabel ? `, ${actionLabel}` : ''}`}
-      testID={`wall-context-${thread.kind}`} accessibilityValue={{ text: [fresh, thread.reason].filter(Boolean).join(', ') || undefined }}
+      testID={`wall-context-${thread.kind}`} accessibilityValue={spokenValue([fresh, thread.reason].filter(Boolean).join(', '))}
     >
       {body}
     </Pressable>

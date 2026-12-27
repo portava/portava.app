@@ -15,7 +15,7 @@ import { TrendingUp, TrendingDown } from 'lucide-react-native';
 import { color, radius, space, dot, typography } from '../../../theme/tokens.ts';
 import type { CityVisualZone } from '../types/mediaContext.ts';
 import { ZONE_COLOR } from '../state/stateColors.ts';
-import { zoneStateLabel, zoneGlyph, zoneIntensity } from '../state/cityPulse.ts';
+import { zoneStateLabel, zoneGlyph, zoneIntensity } from '../state/cityPulse.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 export interface CityVisualPulseProps {
   zones: CityVisualZone[];
@@ -47,7 +47,7 @@ export function CityVisualPulse({ zones, onSelectZone }: CityVisualPulseProps) {
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
               onPress={onSelectZone ? () => onSelectZone(z) : undefined}
               accessibilityRole={onSelectZone ? 'button' : undefined}
-              accessibilityLabel={stateText ? `${z.name}, ${stateText}` : z.name} accessibilityValue={{ text: !stateText && coverageText ? `${coverageText} ${z.perspectiveCount === 1 ? 'perspective' : 'perspectives'}` : undefined }}
+              accessibilityLabel={stateText ? `${z.name}, ${stateText}` : z.name} accessibilityValue={spokenValue(!stateText && coverageText && `${coverageText} ${z.perspectiveCount === 1 ? 'perspective' : 'perspectives'}`)}
             >
               <Text style={styles.zoneName} numberOfLines={1}>
                 {z.name}

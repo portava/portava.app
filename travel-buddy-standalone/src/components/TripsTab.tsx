@@ -21,7 +21,7 @@ import { color, space, radius, type as t, dot} from '../theme/tokens.ts';
 import { useBottomInset } from '../hooks/useBottomInset.ts';
 import { VideoThumbnail } from './ui/VideoThumbnail.tsx';
 import { formatISODay } from '../lib/dateTime/formatters.ts';
-import { tripStatusColor, tripStatusLabel, deriveTripDisplayStatus } from '../lib/tripStatus.ts';
+import { tripStatusColor, tripStatusLabel, deriveTripDisplayStatus } from '../lib/tripStatus.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 
 type Filter = 'all' | 'upcoming' | 'ongoing' | 'past';
 
@@ -211,7 +211,7 @@ export function TripsTab({
             style={tr.featured}
             onPress={() => router.push(`/trip/${featured!.id}` as any)}
             accessibilityRole="button"
-            accessibilityLabel={`${featuredBucket === 'ongoing' ? 'Ongoing' : 'Upcoming'} trip: ${featured!.title || [featured!.destinationCity, featured!.destinationCountry].filter(Boolean).join(', ')}`} accessibilityValue={fmtRange(featured!) ? { text: fmtRange(featured!) } : undefined}
+            accessibilityLabel={`${featuredBucket === 'ongoing' ? 'Ongoing' : 'Upcoming'} trip: ${featured!.title || [featured!.destinationCity, featured!.destinationCountry].filter(Boolean).join(', ')}`} accessibilityValue={spokenValue(fmtRange(featured!))}
           >
             {featured!.coverMediaType === 'video' && featured!.coverUrl ? (
               <VideoThumbnail posterUri={featured!.coverUrl} style={tr.featuredImg} />
@@ -261,7 +261,7 @@ export function TripsTab({
                   style={tr.timelineRow}
                   onPress={() => router.push(`/trip/${trip.id}` as any)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Trip: ${trip.title || [trip.destinationCity, trip.destinationCountry].filter(Boolean).join(', ')}`} accessibilityValue={fmtRange(trip) ? { text: fmtRange(trip) } : undefined}
+                  accessibilityLabel={`Trip: ${trip.title || [trip.destinationCity, trip.destinationCountry].filter(Boolean).join(', ')}`} accessibilityValue={spokenValue(fmtRange(trip))}
                 >
                   <View style={tr.timelineDot} />
                   <Text style={tr.timelineText} numberOfLines={1}>

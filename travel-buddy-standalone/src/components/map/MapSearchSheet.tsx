@@ -44,7 +44,7 @@ import {
   isGeographic,
   type MapCameraFrame,
   type MapSearchResult,
-} from '../../features/map/search/mapSearchModel.ts';
+} from '../../features/map/search/mapSearchModel.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 /** How long after the last keystroke a query is issued. */
 const DEBOUNCE_MS = 300;
@@ -334,7 +334,7 @@ export function MapSearchSheet({
                   accessibilityRole="button"
                   accessibilityLabel={
                     geographic ? `${r.title}, show on map` : `${r.title}, open details`
-                  } accessibilityValue={{ text: r.subtitle || undefined }}
+                  } accessibilityValue={spokenValue(r.subtitle)}
                 >
                   <View style={styles.rowText}>
                     <Text style={styles.rowTitle} numberOfLines={1}>

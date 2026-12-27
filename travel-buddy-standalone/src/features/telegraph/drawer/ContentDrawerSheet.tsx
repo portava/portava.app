@@ -38,7 +38,7 @@ import {
   type DrawerResponse,
   type DrawerTab,
   type SearchResult,
-} from '../kinds/kindsApi.ts';
+} from '../kinds/kindsApi.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 export interface ContentDrawerSheetProps {
   visible: boolean;
@@ -255,7 +255,7 @@ export function ContentDrawerSheet({
               renderItem={({ item }) => (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`${item.tab}: ${item.title ?? 'item'}`} accessibilityValue={{ text: item.links[0] ?? (item.title ? undefined : item.msgType) }}
+                  accessibilityLabel={`${item.tab}: ${item.title ?? 'item'}`} accessibilityValue={spokenValue(item.links[0] ?? (!item.title && item.msgType))}
                   onPress={() => onOpenMessage?.(item.id)}
                   style={styles.row}
                 >

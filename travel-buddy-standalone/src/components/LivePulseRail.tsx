@@ -26,7 +26,7 @@ import { LivePulseCard } from './LivePulseCard.tsx';
 import { buildSummaryText, filterItems, RAIL_FILTERS, type RailFilter } from './LivePulseRail.machine.ts';
 import type { UseLivePulseResult } from '../hooks/useLivePulse.ts';
 import { livePulseItemKey, type LivePulseItem } from '../services/livePulse.ts';
-import { useLocationContext } from '../context/LocationContext.tsx';
+import { useLocationContext } from '../context/LocationContext.tsx'; import { spokenValue } from '../lib/spokenValue.ts';
 
 // Re-export so the test file can import from the component barrel if needed
 export { buildSummaryText } from './LivePulseRail.machine.ts';
@@ -111,7 +111,7 @@ export function LivePulseRail({ pulse }: LivePulseRailProps) {
   return (
     <View style={styles.container}>
       {/* Collapsible header */}
-      <Pressable style={styles.headerRow} accessibilityRole="button" accessibilityLabel="Live Pulse" accessibilityState={{ expanded }} accessibilityValue={{ text: !expanded && items.length > 0 ? summaryText : undefined }} onPress={() => setExpanded((e) => !e)}>
+      <Pressable style={styles.headerRow} accessibilityRole="button" accessibilityLabel="Live Pulse" accessibilityState={{ expanded }} accessibilityValue={spokenValue(!expanded && items.length > 0 && summaryText)} onPress={() => setExpanded((e) => !e)}>
         <View style={styles.headerLeft}>
           <Text style={styles.headerTitle}>Live Pulse</Text>
           {!expanded && items.length > 0 && (

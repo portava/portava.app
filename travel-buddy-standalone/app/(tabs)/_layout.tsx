@@ -22,7 +22,7 @@ import { useLocationContext } from '../../src/context/LocationContext';
 import { getDiscoveryCategoryCountsBatch, getDiscoveryPlaces } from '../../src/services/discovery';
 import { LocationPermissionPrompt } from '../../src/components/LocationPermissionPrompt'; import { ManualCityPicker } from '../../src/components/ManualCityPicker';
 import { floatingTabBarMetrics, FLOATING_TAB_BAR_MAX_FONT_SCALE } from '../../src/components/navigation/floatingTabBarGeometry.ts';
-import { isTabPathActive } from '../../src/navigation/tabPath.ts'; import { onlySignIn } from '../../src/navigation/onlySignIn.ts'; import { onceNoPickerIsOpen } from '../../src/lib/media/phonePicker.ts';
+import { isTabPathActive } from '../../src/navigation/tabPath.ts'; import { onlySignIn } from '../../src/navigation/onlySignIn.ts'; import { onceNoPickerIsOpen } from '../../src/lib/media/phonePicker.ts'; import { spokenValue } from '../../src/lib/spokenValue.ts';
 
 const NAV_ITEMS = [
   { href: '/(tabs)/', label: 'Pulse', icon: Activity, match: ['/(tabs)/', '/(tabs)/trips', '/(tabs)/events'] },
@@ -205,7 +205,7 @@ export function FloatingTabBar({ newHighlights, pendingTripInvites, unreadNotifi
         onPress={() => router.push(href as any)}
         hitSlop={TAB_HITSLOP}
         accessibilityRole="button"
-        accessibilityLabel={label} accessibilityValue={{ text: (badge ?? 0) > 0 ? `${badge} new` : undefined }}
+        accessibilityLabel={label} accessibilityValue={spokenValue((badge ?? 0) > 0 && `${badge} new`)}
         accessibilityState={{ selected: active }}
       >
         <Animated.View style={[fb.itemInner, compactLabels && { paddingHorizontal: 0 }, active && { backgroundColor: activeHighlight }, animatedItemInnerStyle]}>

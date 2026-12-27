@@ -36,7 +36,7 @@ import { AppHeader } from '../src/components/ui/AppHeader';
 import { CreateHubSheet } from '../src/components/create/CreateHubSheet';
 import { useSession } from '../src/context/SessionContext'; import { mayLogOut } from '../src/features/trips/crew/ownShares.ts';
 import { color, space, radius, type as t } from '../src/theme/tokens';
-import { useBottomInset } from '../src/hooks/useBottomInset'; import { useRentABuddyFlag } from '../src/hooks/useRentABuddyFlag'; import { useFeatureFlags } from '../src/context/FeatureFlagsContext';
+import { useBottomInset } from '../src/hooks/useBottomInset'; import { useRentABuddyFlag } from '../src/hooks/useRentABuddyFlag'; import { useFeatureFlags } from '../src/context/FeatureFlagsContext'; import { spokenValue } from '../src/lib/spokenValue.ts';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -194,7 +194,7 @@ function DirectoryRow({
       ]}
       onPress={disabled ? undefined : onPress}
       accessibilityRole="button"
-      accessibilityLabel={label} accessibilityValue={{ text: disabled ? 'Soon' : undefined }}
+      accessibilityLabel={label} accessibilityValue={spokenValue(disabled && 'Soon')}
       accessibilityState={{ disabled: !!disabled }}
     >
       <View style={[dr.iconWrap, { opacity: disabled ? 0.35 : 1 }]}>

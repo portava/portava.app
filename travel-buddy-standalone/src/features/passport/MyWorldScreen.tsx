@@ -43,7 +43,7 @@ import {
   type WorldCountry,
   type WorldCity,
   type WorldTrip,
-} from './usePassportWorld.ts';
+} from './usePassportWorld.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // Deep-link target for the main Map in passport ("my stamps") mode. Mirrors the
 // canonical passport→map link used elsewhere (src/components/MapTab.tsx). My
@@ -153,7 +153,7 @@ function CityRow({ city, onPress }: { city: WorldCity; onPress?: () => void }) {
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : 'text'}
-      accessibilityLabel={`${city.city}${city.country ? `, ${city.country}` : ''} — ${city.stampCount} ${city.stampCount === 1 ? 'stamp' : 'stamps'}`} accessibilityValue={{ text: [city.neighborhood, verified && 'Verified'].filter(Boolean).join(', ') || undefined }}
+      accessibilityLabel={`${city.city}${city.country ? `, ${city.country}` : ''} — ${city.stampCount} ${city.stampCount === 1 ? 'stamp' : 'stamps'}`} accessibilityValue={spokenValue([city.neighborhood, verified && 'Verified'].filter(Boolean).join(', '))}
     >
       <MapPin size={icon.s16} color={color.deep} />
       <View style={s.cityText}>
@@ -191,7 +191,7 @@ function CountrySection({ country }: { country: WorldCountry }) {
         onPress={open}
         disabled={!open}
         accessibilityRole={open ? 'button' : 'text'}
-        accessibilityLabel={`${country.country} — ${country.cityCount} ${country.cityCount === 1 ? 'city' : 'cities'}, ${country.stampCount} ${country.stampCount === 1 ? 'stamp' : 'stamps'}`} accessibilityValue={{ text: country.tripCount > 0 ? `${country.tripCount} ${country.tripCount === 1 ? 'trip' : 'trips'}` : undefined }}
+        accessibilityLabel={`${country.country} — ${country.cityCount} ${country.cityCount === 1 ? 'city' : 'cities'}, ${country.stampCount} ${country.stampCount === 1 ? 'stamp' : 'stamps'}`} accessibilityValue={spokenValue(country.tripCount > 0 && `${country.tripCount} ${country.tripCount === 1 ? 'trip' : 'trips'}`)}
       >
         <View style={s.countryTitleWrap}>
           <Text style={s.countryName} numberOfLines={1}>

@@ -39,7 +39,7 @@ import type { RecipientRow } from '../../src/platform/input-assistance/social/te
 import { openDirectThread } from '../../src/services/messaging';
 import { holdRecipientPick, recipientServed } from '../../src/features/telegraph/composer/composerTaskOutcome.ts';
 import { fallbackInitials } from '../../src/utils/identity';
-import { color, space, radius, type as t, avatar } from '../../src/theme/tokens';
+import { color, space, radius, type as t, avatar } from '../../src/theme/tokens'; import { spokenValue } from '../../src/lib/spokenValue.ts';
 
 export default function NewTelegraphScreen() {
   const { recipientId, recipientHandle } = useLocalSearchParams<{ recipientId?: string; recipientHandle?: string }>();
@@ -198,7 +198,7 @@ function RecipientRowView({
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
-      accessibilityLabel={`Message ${recipient.name}`} accessibilityValue={{ text: recipient.reason ?? recipient.subtitle ?? undefined }} accessibilityState={{ busy: opening }}
+      accessibilityLabel={`Message ${recipient.name}`} accessibilityValue={spokenValue(recipient.reason ?? recipient.subtitle)} accessibilityState={{ busy: opening }}
     >
       <View style={styles.avatarWrap}>
         {avatarImageUri(recipient.avatarUrl) ? (

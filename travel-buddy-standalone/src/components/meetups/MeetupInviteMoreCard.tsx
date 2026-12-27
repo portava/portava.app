@@ -19,7 +19,7 @@ import {
 } from '../../services/friends.ts';
 import { canInviteMore, inviteCandidateSource, summarizeInviteResult } from '../../lib/meetupInvites.ts';
 import { Avatar } from '../ui.tsx';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 interface Props {
   meetup: Pick<MeetupDetail, 'id' | 'isCreator' | 'canManage' | 'status' | 'tripId' | 'circleOwnerId' | 'creatorId'>;
@@ -136,7 +136,7 @@ export function MeetupInviteMoreCard({ meetup, onInvited }: Props) {
                   onPress={() => toggle(u.id)}
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: on }}
-                  accessibilityLabel={u.name || `@${u.handle}`} accessibilityValue={{ text: u.name && u.handle ? `@${u.handle}` : undefined }}
+                  accessibilityLabel={u.name || `@${u.handle}`} accessibilityValue={spokenValue(u.name && u.handle && `@${u.handle}`)}
                 >
                   <Avatar uri={u.avatarUrl ?? ''} user={u} size={32} />
                   <View style={{ flex: 1 }}>

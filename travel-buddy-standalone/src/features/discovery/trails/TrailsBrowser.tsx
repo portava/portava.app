@@ -14,7 +14,7 @@ import { color, space } from '../../../theme/tokens.ts';
 import { ds } from '../shared/discoveryStyles.ts';
 import { listTrails, listMyTrails, type Trail } from './trailsApi.ts';
 import { lifecycleNote, reviewNote, isUnderReview } from './trailModel.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
-import type { ApiRead } from '../shared/discoveryApi.ts'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx';
+import type { ApiRead } from '../shared/discoveryApi.ts'; import { useFeatureFlags } from '../../../context/FeatureFlagsContext.tsx'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 interface Props {
   initialDestination?: string | null;
@@ -81,7 +81,7 @@ export function TrailsBrowser({ initialDestination = null, onOpen, onCreate, onR
           {reviewing.map((trail, i) => (
             <Pressable
               key={trail.id} style={[ds.row, i > 0 && ds.rowDivider]} onPress={() => onOpen(trail.id)}
-              accessibilityRole="button" accessibilityLabel={`Open your Trail ${trail.title}`} accessibilityValue={{ text: reviewNote(trail.review) ?? undefined }} testID={`trail-mine-${trail.id}`}
+              accessibilityRole="button" accessibilityLabel={`Open your Trail ${trail.title}`} accessibilityValue={spokenValue(reviewNote(trail.review))} testID={`trail-mine-${trail.id}`}
             >
               <RouteIcon size={18} color={color.mute} />
               <View style={{ flex: 1 }}>
@@ -113,7 +113,7 @@ export function TrailsBrowser({ initialDestination = null, onOpen, onCreate, onR
           {read.data.map((trail, i) => (
             <Pressable
               key={trail.id} style={[ds.row, i > 0 && ds.rowDivider]} onPress={() => onOpen(trail.id)}
-              accessibilityRole="button" accessibilityLabel={`Open Trail ${trail.title}`} accessibilityValue={{ text: [trail.destination, lifecycleNote(trail.lifecycle), trail.description].filter(Boolean).join(', ') || undefined }} testID={`trail-row-${trail.id}`}
+              accessibilityRole="button" accessibilityLabel={`Open Trail ${trail.title}`} accessibilityValue={spokenValue([trail.destination, lifecycleNote(trail.lifecycle), trail.description].filter(Boolean).join(', '))} testID={`trail-row-${trail.id}`}
             >
               <RouteIcon size={18} color={color.deep} />
               <View style={{ flex: 1 }}>

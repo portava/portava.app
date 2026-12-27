@@ -78,7 +78,7 @@ import {
   type LocateFriendsLiveState,
   type LocateFriendsSync,
   type LocateFriendsTransport,
-} from '../../services/locateFriends.ts';
+} from '../../services/locateFriends.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 const CHROME = '#0B1017';
 const CHROME_RAISED = '#131A24';
@@ -484,7 +484,7 @@ function MemberRow({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${name}${isViewer ? ' (you)' : ''}: ${display.text}`} accessibilityValue={{ text: display.degraded && display.kind !== 'not_sharing' ? 'Reduced accuracy' : undefined }}
+      accessibilityLabel={`${name}${isViewer ? ' (you)' : ''}: ${display.text}`} accessibilityValue={spokenValue(display.degraded && display.kind !== 'not_sharing' && 'Reduced accuracy')}
     >
       {body}
     </Pressable>

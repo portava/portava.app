@@ -7,7 +7,7 @@ import { useDubbingPlayback, type DubbingVideoController } from '../../hooks/use
 import { DUBBING_LABEL, getDubbingOptions, subscribeDubbingAuth, type DubbingOptions } from '../../services/media/dubbing.ts';
 import { resolveCaptionSource } from '../../services/media/captions.ts';
 import { MediaDubbingControls } from './MediaDubbingControls.tsx';
-import { MediaDubbingManagementEntry } from './MediaDubbingManagementEntry.tsx';
+import { MediaDubbingManagementEntry } from './MediaDubbingManagementEntry.tsx'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 export function useMediaDubbingSession(input: {
   source: string; active: boolean; controller: DubbingVideoController | null;
@@ -94,7 +94,7 @@ export function MediaDubbingSession({ session }: { session: ReturnType<typeof us
   if (!hasOptions && !showPreferences) return recovery;
   return <>
     {recovery}
-    <Pressable style={styles.open} accessibilityRole="button" accessibilityLabel="Audio language options" accessibilityValue={playingLabel ? { text: playingLabel } : undefined} onPress={() => setOpenedFor(panelIdentity)}><Text style={styles.text} accessibilityLiveRegion="polite">{playingLabel ?? 'Audio language'}</Text></Pressable>
+    <Pressable style={styles.open} accessibilityRole="button" accessibilityLabel="Audio language options" accessibilityValue={spokenValue(playingLabel)} onPress={() => setOpenedFor(panelIdentity)}><Text style={styles.text} accessibilityLiveRegion="polite">{playingLabel ?? 'Audio language'}</Text></Pressable>
     <Modal visible={openedFor !== null && openedFor === panelIdentity} transparent animationType="slide" onRequestClose={() => setOpenedFor(null)}>
       <View style={styles.shade}><ScrollView style={styles.sheet}>
         <Pressable style={styles.close} accessibilityRole="button" accessibilityLabel="Close audio language options" onPress={() => setOpenedFor(null)}><Text style={styles.text}>Close</Text></Pressable>

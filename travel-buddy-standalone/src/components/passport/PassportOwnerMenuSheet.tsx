@@ -25,7 +25,7 @@ import {
 } from 'lucide-react-native';
 import { closeThenNavigate, closeThenRun } from '../../lib/deferredNavigate.ts'; import { useMenuFocusReturn } from '../../hooks/useMenuFocusReturn.ts';
 import { PP, PP_LABEL } from '../../theme/passportTokens.ts';
-import { space, radius, avatar } from '../../theme/tokens.ts';
+import { space, radius, avatar } from '../../theme/tokens.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -469,7 +469,7 @@ function MenuRow({
       onPress={live ? onAction : undefined}
       testID={`owner-menu-${item.key}`}
       accessibilityRole="button"
-      accessibilityLabel={label} accessibilityValue={{ text: live ? undefined : 'Soon' }}
+      accessibilityLabel={label} accessibilityValue={spokenValue(!live && 'Soon')}
       accessibilityState={{ disabled: !live }}
     >
       <View style={[mr.iconWrap, { opacity: live ? 1 : 0.35 }]}>

@@ -23,7 +23,7 @@ import { router } from 'expo-router';
 import { Users, Radio, MapPin } from 'lucide-react-native';
 import { getCompassSuggestions, type CompassCircleCard } from '../services/circle.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
+import { color, space, radius, type as t, avatar } from '../theme/tokens.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 
 const MAX_CARDS = 3;
 
@@ -95,7 +95,7 @@ function CardRow({ card }: CardRowProps) {
 
   return (
     <Pressable style={styles.row} onPress={handleOpen} accessibilityRole="button"
-      accessibilityLabel={`${action.label}: ${card.contextTitle}`} accessibilityValue={{ text: subLabel(card) || undefined }}>
+      accessibilityLabel={`${action.label}: ${card.contextTitle}`} accessibilityValue={spokenValue(subLabel(card))}>
       <AvatarIcon cardType={card.cardType} />
       <View style={styles.rowBody}>
         <Text style={styles.rowTitle} numberOfLines={1}>{card.contextTitle}</Text>

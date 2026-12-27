@@ -10,7 +10,7 @@ import { Users, Star, BadgeCheck } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { LayoverPresenceIntents } from './LayoverPresenceIntents.tsx';
 import type { LayoverBuddiesAnswer, LayoverBuddy, LayoverBuddySafetyGate, LayoverBuddyTrustRequirement, LayoverPresenceAnswer } from '../../services/layover.ts';
 import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { errorCopy } from '../../lib/errorCopy.ts';
-import { dollarsText } from '../../lib/currencyDigits.ts';
+import { dollarsText } from '../../lib/currencyDigits.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 /**
  * census-layover L127 / L128 / L294 — the presence ANSWER, not just its count.
@@ -171,7 +171,7 @@ export function LayoverPeopleSection({
           <Text style={styles.buddySub}>Your booking must finish before your certified return deadline. The chosen slot is checked at checkout.</Text>
           <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.buddyRow}>
             {buddies.buddies.map((b) => (
-              <Pressable key={b.id} style={styles.buddyCard} accessibilityRole="button" accessibilityLabel={`Book ${primaryIdentityText(b)} for this layover`} accessibilityValue={{ text: [b.availableDuringLayover === true && 'available that day', b.verified && 'Verified', b.averageRating != null && `Rated ${Number(b.averageRating).toFixed(1)} (${b.reviewCount})`, b.hourlyRateUsd != null && `${dollarsText(b.hourlyRateUsd)}/hr`].filter(Boolean).join(', ') || undefined }} disabled={!sessionId || !buddies.safetyGate?.passed || !buddies.safetyGate?.bookingStartsAt || !buddies.safetyGate?.bookingEndsBy || !buddies.safetyGate?.timezone} onPress={() => { const gate = buddies.safetyGate; if (sessionId && gate?.passed && gate.bookingStartsAt && gate.bookingEndsBy && gate.timezone) onOpenBuddy(b, { layoverSessionId: sessionId, bookingStartsAt: gate.bookingStartsAt, bookingEndsBy: gate.bookingEndsBy, timezone: gate.timezone }); }}>
+              <Pressable key={b.id} style={styles.buddyCard} accessibilityRole="button" accessibilityLabel={`Book ${primaryIdentityText(b)} for this layover`} accessibilityValue={spokenValue([b.availableDuringLayover === true && 'available that day', b.verified && 'Verified', b.averageRating != null && `Rated ${Number(b.averageRating).toFixed(1)} (${b.reviewCount})`, b.hourlyRateUsd != null && `${dollarsText(b.hourlyRateUsd)}/hr`].filter(Boolean).join(', '))} disabled={!sessionId || !buddies.safetyGate?.passed || !buddies.safetyGate?.bookingStartsAt || !buddies.safetyGate?.bookingEndsBy || !buddies.safetyGate?.timezone} onPress={() => { const gate = buddies.safetyGate; if (sessionId && gate?.passed && gate.bookingStartsAt && gate.bookingEndsBy && gate.timezone) onOpenBuddy(b, { layoverSessionId: sessionId, bookingStartsAt: gate.bookingStartsAt, bookingEndsBy: gate.bookingEndsBy, timezone: gate.timezone }); }}>
                 {b.coverPhotoUrl
                   ? <CachedImage source={{ uri: b.coverPhotoUrl }} style={styles.buddyPhoto} />
                   : <View style={[styles.buddyPhoto, styles.buddyPhotoFallback]}>

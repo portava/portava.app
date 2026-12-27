@@ -610,7 +610,7 @@ function PassportContent({
             key={key}
             style={s.tabItem}
             onPress={() => setTab(key)}
-            accessibilityLabel={TAB_LABELS[key]} accessibilityValue={{ text: key === 'destinations' && destinationCount > 0 ? String(destinationCount) : key === 'plans' && trips.length > 0 ? String(trips.length) : undefined }}
+            accessibilityLabel={TAB_LABELS[key]} accessibilityValue={spokenValue(key === 'destinations' && destinationCount > 0 ? String(destinationCount) : key === 'plans' && trips.length > 0 && String(trips.length))}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === key }}
           >
@@ -1092,4 +1092,4 @@ const s = StyleSheet.create({
 });
 
 // census-layover L275 / LP-2 — imported at the TAIL so no cited line moves; ESM hoists imports.
-import { layoverPostcardParam } from '../../src/components/layover/layoverPostcard';
+import { layoverPostcardParam } from '../../src/components/layover/layoverPostcard'; import { spokenValue } from '../../src/lib/spokenValue.ts';

@@ -40,7 +40,7 @@ import {
   type MediaSearchScope,
 } from '../state/mediaFilterStore.ts';
 import { PerspectiveMosaic } from '../components/PerspectiveMosaic.tsx';
-import { LensStateView } from '../components/LensStateView.tsx';
+import { LensStateView } from '../components/LensStateView.tsx'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 export interface MediaSearchScreenProps {
   /** 'me' ⇒ Search my world (§30). 'trip' requires `tripId`. */
@@ -395,7 +395,7 @@ function Row({
   testID?: string;
 }) {
   return (
-    <Pressable testID={testID} style={styles.row} onPress={onPress} accessibilityRole="button" accessibilityLabel={title} accessibilityValue={{ text: meta || undefined }}>
+    <Pressable testID={testID} style={styles.row} onPress={onPress} accessibilityRole="button" accessibilityLabel={title} accessibilityValue={spokenValue(meta)}>
       {icon}
       <Text style={styles.rowTitle} numberOfLines={1}>
         {title}

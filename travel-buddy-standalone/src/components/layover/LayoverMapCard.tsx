@@ -310,7 +310,7 @@ export function LayoverMapCard(props: Props | LayoverMapCardCachedProps) { retur
           target the return CTA is anchored on. */}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${airport.iataCode} — return options`} accessibilityValue={{ text: [airport.name, airportReturn && `Be back by ${fmtClock(airportReturn.hardReturnTime, airport.timezone)}${returnLabel ? `, ${returnLabel}` : ''}`].filter(Boolean).join(', ') || undefined }}
+        accessibilityLabel={`${airport.iataCode} — return options`} accessibilityValue={spokenValue([airport.name, airportReturn && `Be back by ${fmtClock(airportReturn.hardReturnTime, airport.timezone)}${returnLabel ? `, ${returnLabel}` : ''}`].filter(Boolean).join(', '))}
         testID="layover-map-airport"
         style={styles.airportRow}
         onPress={() => setAirportSheetOpen(true)}
@@ -608,7 +608,7 @@ function crewWho(c: CrewmateShare): string {
 //
 // What the cached plan does not carry, and so is not drawn: stop coordinates (no stop pins offline),
 // stop ids (no per-pin bands), the gate's status and cautions, and the confidence haircut's minutes.
-import type { CachedLayoverPlan } from '../../lib/layoverPlanCache.ts'; import { LayoverRoutedMapPanel } from './LayoverRoutedMapPanel.tsx'; import { routedMapState, type RoutedMapData } from '../../lib/layoverRoutedMap.ts'; import { LayoverRoutedMapLayer } from './LayoverRoutedMapLayer.tsx'; import { LayoverAirportLayout } from './LayoverAirportLayout.tsx'; import { LayoverGoogleRouteMap } from './LayoverGoogleRouteMap';
+import type { CachedLayoverPlan } from '../../lib/layoverPlanCache.ts'; import { LayoverRoutedMapPanel } from './LayoverRoutedMapPanel.tsx'; import { routedMapState, type RoutedMapData } from '../../lib/layoverRoutedMap.ts'; import { LayoverRoutedMapLayer } from './LayoverRoutedMapLayer.tsx'; import { LayoverAirportLayout } from './LayoverAirportLayout.tsx'; import { LayoverGoogleRouteMap } from './LayoverGoogleRouteMap'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 export interface LayoverMapCardCachedProps {
   /** The record `readCachedPlan` returned. Its instants are the server's, verbatim. */

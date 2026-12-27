@@ -19,7 +19,7 @@ import {
   runWallAction,
 } from './wallItemShared.tsx';
 import { ContextThreadView } from '../ContextThreadView.tsx';
-import type { PostcardProjection } from '../../types/wallProjection.ts'; import { HideCardMenu } from '../../../../components/compass/HideCardMenu.tsx'; import { fromFeedback } from '../../../../services/hiddenChoices.ts';
+import type { PostcardProjection } from '../../types/wallProjection.ts'; import { HideCardMenu } from '../../../../components/compass/HideCardMenu.tsx'; import { fromFeedback } from '../../../../services/hiddenChoices.ts'; import { spokenValue } from '../../../../lib/spokenValue.ts';
 
 export function PostcardWallItem({ projection }: { projection: PostcardProjection }) {
   const media = projection.media?.[0];
@@ -42,7 +42,7 @@ export function PostcardWallItem({ projection }: { projection: PostcardProjectio
         <Pressable
           onPress={open}
           accessibilityRole="button"
-          accessibilityLabel={`Postcard from ${place?.name ?? place?.city ?? 'somewhere'}`} accessibilityValue={{ text: [authorName, projection.text].filter(Boolean).join(', ') || undefined }}
+          accessibilityLabel={`Postcard from ${place?.name ?? place?.city ?? 'somewhere'}`} accessibilityValue={spokenValue([authorName, projection.text].filter(Boolean).join(', '))}
           style={s.footer}
         >
           <View style={s.locRow}>

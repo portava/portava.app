@@ -18,7 +18,7 @@ import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { localTodayKey } from '../utils/localDate.ts';
 import { CalendarPlus, X } from 'lucide-react-native';
 import { type MemberAvailability, type Weekday } from '../services/availability.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 
 // ── Layout constants ──────────────────────────────────────────────────────────
 
@@ -134,7 +134,7 @@ function DaySummaryModal({ date, members, mode, onClose, onPlanMeetup }: Summary
                 key={m.userId}
                 style={ds.memberRow}
                 accessibilityRole={m.handle ? 'button' : undefined}
-                accessibilityLabel={m.handle ? `View profile, ${m.name || m.handle}` : undefined} accessibilityValue={{ text: m.handle && m.quickStatus?.status === 'free_now' ? 'Free now' : undefined }}
+                accessibilityLabel={m.handle ? `View profile, ${m.name || m.handle}` : undefined} accessibilityValue={spokenValue(m.handle && m.quickStatus?.status === 'free_now' && 'Free now')}
                 onPress={m.handle ? () => closeThenNavigate(onClose, `/u/${m.handle}`) : undefined}
               >
                 <MemberAvatar m={m} size={28} />
@@ -264,7 +264,7 @@ export function AvailabilityGrid({
                   <Pressable
                     key={d}
                     style={[g.dayHead, { width: DAY_W, height: HEAD_H }, isToday && g.dayHeadToday]}
-                    accessibilityRole="button" accessibilityLabel={`Day summary, ${formatFullDate(d)}`} accessibilityValue={isToday ? { text: "Today" } : undefined}
+                    accessibilityRole="button" accessibilityLabel={`Day summary, ${formatFullDate(d)}`} accessibilityValue={spokenValue(isToday && "Today")}
                     onPress={() => setSelectedDay(d)}
                   >
                     <Text style={[g.dayAbbr, isToday && g.dayAbbrToday]}>{abbr}</Text>

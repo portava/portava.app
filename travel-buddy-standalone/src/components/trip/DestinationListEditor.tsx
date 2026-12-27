@@ -33,7 +33,7 @@ import { addDestination, reorderDestinations, deleteDestination, patchDestinatio
 import { PasteReviewSheet } from '../../platform/input-assistance/paste/PasteReviewSheet.tsx';
 import { persistPastedDestinations } from '../../platform/input-assistance/paste/persistPastedDestinations.ts';
 import type { PasteDestination } from '../../platform/input-assistance/paste/pasteReview.ts';
-import { VoiceDictationButton } from '../../platform/input-assistance/voice/VoiceDictationButton.tsx';
+import { VoiceDictationButton } from '../../platform/input-assistance/voice/VoiceDictationButton.tsx'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 export interface DestinationEntry {
   /** Local unique key — stable across re-renders. */
@@ -284,7 +284,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
             <Pressable
               style={styles.pickerField}
               onPress={() => setPlacePickerKey(entry.key)}
-              accessibilityRole="button" accessibilityLabel={`Pick city for stop ${visIdx + 1}`} accessibilityValue={{ text: hasCity ? [entry.city, entry.country].filter(Boolean).join(', ') : undefined }} accessibilityState={{ busy: isBusy }}
+              accessibilityRole="button" accessibilityLabel={`Pick city for stop ${visIdx + 1}`} accessibilityValue={spokenValue(hasCity && [entry.city, entry.country].filter(Boolean).join(', '))} accessibilityState={{ busy: isBusy }}
             >
               {isBusy
                 ? <ActivityIndicator size="small" color={color.signal} style={{ marginRight: space.sm }} />
@@ -298,7 +298,7 @@ export function DestinationListEditor({ tripId, destinations, onChange }: Props)
             <View style={styles.datePicker}>
               <Pressable style={[styles.datePicker, { flex: 1 }]} accessibilityRole="button"
                 onPress={() => setCalPickerKey(entry.key)}
-                accessibilityLabel={`Pick dates for stop ${visIdx + 1}`} accessibilityValue={{ text: startD && endD ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}` : startD ? `From ${formatDisplayDate(startD)}` : undefined }}
+                accessibilityLabel={`Pick dates for stop ${visIdx + 1}`} accessibilityValue={spokenValue(startD && endD ? `${formatDisplayDate(startD)} – ${formatDisplayDate(endD)}` : startD ? `From ${formatDisplayDate(startD)}` : undefined)}
               >
                 <CalendarDays size={12} color={(entry.arrivalDate || entry.departureDate) ? color.signal : color.faint} />
                 <Text style={[styles.dateText, !(entry.arrivalDate || entry.departureDate) && styles.pickerPlaceholder]} numberOfLines={1}>

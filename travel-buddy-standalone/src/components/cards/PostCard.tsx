@@ -13,7 +13,7 @@ import { OpenPostStop } from './OpenPostStop.tsx';
 import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
 import { VerifiedStamp } from '../ui/VerifiedStamp.tsx';
 import { OfficialBadge } from '../OfficialBadge.tsx';
-import { FeaturedBadge } from '../FeaturedBadge.tsx';
+import { FeaturedBadge } from '../FeaturedBadge.tsx'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 export type PostCardType = 'post' | 'question' | 'hidden_gem' | 'itinerary' | 'plan' | 'discovery_message';
 
@@ -173,14 +173,14 @@ export function PostCard({
           <View style={styles.engagementBar}>
             {onLike ? (
               <Pressable style={styles.engagementBtn} onPress={(e) => { e.stopPropagation?.(); onLike(); }} hitSlop={POST_ACTION_TOUCH_PAD}
-                accessibilityRole="button" accessibilityLabel="Stamp" accessibilityValue={{ text: likeCount != null ? String(likeCount) : undefined }} accessibilityState={{ selected: !!likedByMe }}>
+                accessibilityRole="button" accessibilityLabel="Stamp" accessibilityValue={spokenValue(likeCount != null && String(likeCount))} accessibilityState={{ selected: !!likedByMe }}>
                 <ActionStampIcon active={likedByMe} />
                 {likeCount != null ? <Text style={styles.engagementCount}>{likeCount}</Text> : null}
               </Pressable>
             ) : null}
             {onComment ? (
               <Pressable style={styles.engagementBtn} onPress={(e) => { e.stopPropagation?.(); onComment(); }} hitSlop={POST_ACTION_TOUCH_PAD}
-                accessibilityRole="button" accessibilityLabel="Comment" accessibilityValue={{ text: commentCount != null ? String(commentCount) : undefined }}>
+                accessibilityRole="button" accessibilityLabel="Comment" accessibilityValue={spokenValue(commentCount != null && String(commentCount))}>
                 <MessageCircle size={POST_ACTION_ICON_SIZE} color={color.mute} />
                 {commentCount != null ? <Text style={styles.engagementCount}>{commentCount}</Text> : null}
               </Pressable>

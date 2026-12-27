@@ -28,7 +28,7 @@ import { color, space, radius, type as t, avatar } from '../theme/tokens.ts';
 import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
-import { closeThenNavigate } from '../lib/deferredNavigate.ts';
+import { closeThenNavigate } from '../lib/deferredNavigate.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 
 interface Props {
   type: 'trip' | 'circle';
@@ -276,7 +276,7 @@ function Members({ type, id, title, onDismiss, scope }: Props & { scope: Notific
                       key={c.id}
                       style={s.candidateRow}
                       onPress={() => void guests.invite(c, () => ticket === generation.current)}
-                      accessibilityRole="button" accessibilityLabel={`Invite ${c.name || c.handle}`} accessibilityValue={{ text: secondaryIdentityText({ name: c.name, handle: c.handle }) || undefined }} accessibilityState={{ busy: invitingId === c.id }}
+                      accessibilityRole="button" accessibilityLabel={`Invite ${c.name || c.handle}`} accessibilityValue={spokenValue(secondaryIdentityText({ name: c.name, handle: c.handle }))} accessibilityState={{ busy: invitingId === c.id }}
                       disabled={!!invitingId}
                     >
                       <PersonAvatar user={c} size={32} />

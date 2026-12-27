@@ -27,7 +27,7 @@ import {
 import { color, space, radius, type as t, dot} from '../../../theme/tokens.ts';
 import type { CrewMemberCard as CrewMemberCardType, CrewStatusLabel } from './tripCrewLocation.ts';
 import { UserOverflowMenu } from '../../../components/interaction/UserOverflowMenu.tsx';
-import { presenceAccessibleLabel, presenceIsCurrent, presenceLine, saysNoPlace } from './presence.ts';
+import { presenceAccessibleLabel, presenceIsCurrent, presenceLine, saysNoPlace } from './presence.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 interface Props {
   member: CrewMemberCardType;
@@ -119,7 +119,7 @@ export function CrewMemberCard({ member, isBlockedByViewer = false, afterJoining
         userId={member.userId ?? ''}
         handle={member.handle ?? null}
         disabled={isBlockedByViewer}
-        accessibilityLabel={a11y} accessibilityValue={{ text: [effectiveAreaLabel, effectivePlanCheckIn && (effectivePlanCheckIn === 'arrived' ? 'Arrived at plan' : effectivePlanCheckIn), effectiveSafeReturn && 'Safe Return active'].filter(Boolean).join(', ') || undefined }}
+        accessibilityLabel={a11y} accessibilityValue={spokenValue([effectiveAreaLabel, effectivePlanCheckIn && (effectivePlanCheckIn === 'arrived' ? 'Arrived at plan' : effectivePlanCheckIn), effectiveSafeReturn && 'Safe Return active'].filter(Boolean).join(', '))}
         style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 12 }}
         testID={`crew-member-identity-${member.userId ?? 'unknown'}`}
       >

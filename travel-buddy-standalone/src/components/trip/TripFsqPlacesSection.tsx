@@ -20,7 +20,7 @@ import {
   type FsqCategory,
   type FsqPlacesResult,
 } from '../../services/fsqPlaces.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // Category display order — accommodation leads
 const CATEGORY_ORDER: FsqCategory[] = [
@@ -61,7 +61,7 @@ function PlaceRow({ place, onPress }: { place: FsqPlace; onPress?: () => void })
   );
 
   return onPress ? (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={place.name} accessibilityValue={{ text: [place.label, place.locality].filter(Boolean).join(', ') || undefined }}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={place.name} accessibilityValue={spokenValue([place.label, place.locality].filter(Boolean).join(', '))}>
       {inner}
     </Pressable>
   ) : inner;

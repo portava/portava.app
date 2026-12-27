@@ -46,7 +46,7 @@ import {
 import { color, space, radius, type as t, dot} from '../../theme/tokens.ts';
 import { HideCardMenu } from './HideCardMenu.tsx';
 import { canHide, fromFeedback } from '../../services/hiddenChoices.ts';
-import type { HideableCard } from '../../types/hideableCard.ts';
+import type { HideableCard } from '../../types/hideableCard.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 export interface CompassChatBlocksProps {
   blocks?: CompassUiBlock[];
@@ -197,7 +197,7 @@ function ConfidencePill({ confidence, testID }: {
         onPress={() => setOpen(true)}
         hitSlop={6}
         accessibilityRole="button"
-        accessibilityLabel={`Data confidence: ${confidence.label}. Tap to learn what this means.`} accessibilityValue={{ text: c.text === confidence.label ? undefined : c.text }}
+        accessibilityLabel={`Data confidence: ${confidence.label}. Tap to learn what this means.`} accessibilityValue={spokenValue(c.text !== confidence.label && c.text)}
         testID={testID}
       >
         <Text style={[s.confidencePill, { color: c.fg, backgroundColor: c.bg }]}>
@@ -614,7 +614,7 @@ function PersonBlockCard({ person }: { person: CompassUiPerson }) {
       style={({ pressed }) => [s.card, pressed && s.pressed]}
       onPress={() => router.push(`/u/${encodeURIComponent(person.handle)}` as any)}
       accessibilityRole="button"
-      accessibilityLabel={`View profile @${person.handle}`} accessibilityValue={{ text: person.circleName || undefined }}
+      accessibilityLabel={`View profile @${person.handle}`} accessibilityValue={spokenValue(person.circleName)}
       testID={`compass-block-person-${person.handle}`}
     >
       <View style={[s.strip, { backgroundColor: color.deep }]} />
@@ -667,7 +667,7 @@ function MapBlock({ places }: { places: CompassUiPlace[] }) {
               style={({ pressed }) => [s.mapRow, pressed && s.pressed]}
               onPress={() => openPlace(p)}
               accessibilityRole="button"
-              accessibilityLabel={`Show ${p.name} on the map`} accessibilityValue={{ text: p.city || undefined }}
+              accessibilityLabel={`Show ${p.name} on the map`} accessibilityValue={spokenValue(p.city)}
               testID={`compass-block-map-${p.id}`}
             >
               <MapPin size={12} color={color.signal} />
@@ -762,7 +762,7 @@ function ComparisonBlock({ columns, rows }: { columns: string[]; rows: CompassCo
               style={({ pressed }) => [s.tableRow, stacked && s.stackedRow, pressed && s.pressed]}
               onPress={() => openRow(r)}
               accessibilityRole="button"
-              accessibilityLabel={`Open ${r.label}`} accessibilityValue={{ text: columns.map((c, ci) => r.values[ci] && `${c}: ${r.values[ci]}`).filter(Boolean).join(', ') || undefined }}
+              accessibilityLabel={`Open ${r.label}`} accessibilityValue={spokenValue(columns.map((c, ci) => r.values[ci] && `${c}: ${r.values[ci]}`).filter(Boolean).join(', '))}
               testID={`compass-block-compare-${r.id}`}
             >
               {stacked ? <><View style={s.stackedHead}>{label}</View><View style={s.stackedCells}>{cells}</View></> : <>{label}{cells}</>}

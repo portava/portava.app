@@ -21,7 +21,7 @@ import type { LiveForYouItem } from '../types/liveForYou.ts';
 import type { WallProjection } from '../types/wallProjection.ts';
 import { truthQualifierLabel } from '../types/wallProjection.ts';
 import { CONFLICT_LABEL, normalizeConflictState } from '../../../lib/intel/conflict.ts';
-import { useWallActionOptions } from './WallActionContext.tsx';
+import { useWallActionOptions } from './WallActionContext.tsx'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 const MAX_ITEMS = 4;
 
@@ -121,7 +121,7 @@ export function LiveForYouStrip({
             accessibilityLabel={`${
               item.promotionLabel ? `${item.promotionLabel}. ` : ''
             }${item.label}. ${stateLabel(item)}. ${idx + 1} of ${bounded.length}`}
-            accessibilityHint="Opens this live item" accessibilityValue={{ text: item.subject?.name ?? undefined }}
+            accessibilityHint="Opens this live item" accessibilityValue={spokenValue(item.subject?.name)}
           >
             {item.promotionLabel ? (
               // §37 label half. The separation half already happened on the

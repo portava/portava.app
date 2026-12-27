@@ -29,7 +29,7 @@ import { color, radius, space } from '../../../theme/tokens.ts';
 import { FreshnessBadge } from './FreshnessBadge.tsx'; import { freshnessClassLabel } from '../state/freshness.ts';
 import type { MediaMapCluster } from '../state/mediaMapStore.ts';
 import type { NightFlowCardModel, NightFlowEndView } from '../state/crowdFlowPairing.ts';
-import { useMediaCrowdFlow } from '../hooks/useMediaCrowdFlow.ts';
+import { useMediaCrowdFlow } from '../hooks/useMediaCrowdFlow.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 export const NIGHT_FLOW_HEADING = 'Where the night is moving';
 
@@ -61,7 +61,7 @@ function FlowEnd({
       onPress={pressable ? () => onOpenEnd!(top!) : undefined}
       disabled={!pressable}
       accessibilityRole={pressable ? 'button' : undefined}
-      accessibilityLabel={paired ? `${end.name}, ${perspectivesLabel(end.perspectiveCount)}` : end.name} accessibilityValue={{ text: paired && end.freshness ? freshnessClassLabel(end.freshness) : undefined }}
+      accessibilityLabel={paired ? `${end.name}, ${perspectivesLabel(end.perspectiveCount)}` : end.name} accessibilityValue={spokenValue(paired && end.freshness && freshnessClassLabel(end.freshness))}
       testID={testID}
     >
       <Text style={styles.zoneName} numberOfLines={1}>

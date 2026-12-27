@@ -13,7 +13,7 @@ import { navBarProgress } from '../hooks/useNavBarCollapse.ts';
 import { getMyProfile } from '../services/profile.ts';
 import { PulseLiveCarousel } from './PulseLiveCarousel.tsx';
 import { CreateHubSheet } from './create/CreateHubSheet.tsx';
-import type { CityEvent } from '../types/models.ts';
+import type { CityEvent } from '../types/models.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 
 /**
  * Portava Pulse top bar — approved dark-navy concept.
@@ -139,7 +139,7 @@ export function PulseHeader({
           onPress={() => router.push('/(tabs)/messages')}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Telegraph messages" accessibilityValue={{ text: unreadMessages > 0 ? `${unreadMessages} unread` : undefined }}
+          accessibilityLabel="Telegraph messages" accessibilityValue={spokenValue(unreadMessages > 0 && `${unreadMessages} unread`)}
         >
           <MessageCircle size={17} color={color.ink} />
           {unreadMessages > 0 && (
@@ -158,7 +158,7 @@ export function PulseHeader({
           onPress={onFilter}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Feed filters" accessibilityValue={{ text: filterCount > 0 ? `${filterCount} on` : undefined }}
+          accessibilityLabel="Feed filters" accessibilityValue={spokenValue(filterCount > 0 && `${filterCount} on`)}
         >
           <SlidersHorizontal size={17} color={color.ink} />
           {filterCount > 0 && (

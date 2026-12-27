@@ -6,7 +6,7 @@
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Mic, MicOff, Phone } from 'lucide-react-native';
-import { avatar, dot} from '../../theme/tokens.ts';
+import { avatar, dot} from '../../theme/tokens.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 function fmtElapsed(sec: number): string {
   const m = Math.floor(sec / 60), s = sec % 60;
@@ -31,7 +31,7 @@ export function ActiveCallPill({
       <Pressable style={s.restore}
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={`Return to call. ${label}`} accessibilityValue={{ text: reconnecting ? 'Reconnecting…' : undefined }}
+        accessibilityLabel={`Return to call. ${label}`} accessibilityValue={spokenValue(reconnecting && 'Reconnecting…')}
       >
         <View style={s.liveDot} />
         <View style={{ flex: 1, minWidth: 0 }}>

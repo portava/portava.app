@@ -34,7 +34,7 @@ import {
   isLivePulseDismissed,
   isLivePulseDismissible,
 } from '../../services/livePulse.ts';
-import type { LivePulseItem } from '../../services/livePulse.ts';
+import type { LivePulseItem } from '../../services/livePulse.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // Matches AskCompassBar's chrome so the two floating surfaces read as one system.
 const BRAND_BG = '#0A3D4A';
@@ -97,7 +97,7 @@ export function LivePulseCard({
           style={s.row}
           onPress={handlePress}
           accessibilityRole="button"
-          accessibilityLabel={`${item.status_label}: ${item.title}. Show on map`} accessibilityValue={{ text: [!!item.people_count && item.people_count > 0 && `${item.people_count} here`, item.subtitle, ...reasons].filter(Boolean).join(', ') || undefined }}
+          accessibilityLabel={`${item.status_label}: ${item.title}. Show on map`} accessibilityValue={spokenValue([!!item.people_count && item.people_count > 0 && `${item.people_count} here`, item.subtitle, ...reasons].filter(Boolean).join(', '))}
           accessibilityActions={dismissible ? [{ name: 'dismiss', label: 'Dismiss this update' }] : undefined}
           onAccessibilityAction={({ nativeEvent }) => {
             if (dismissible && nativeEvent.actionName === 'dismiss') handleDismiss();

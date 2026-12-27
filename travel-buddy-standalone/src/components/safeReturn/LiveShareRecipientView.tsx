@@ -12,7 +12,7 @@ import { areaAgeCopy, classifyRecipientResponse, type RecipientOutcome } from '.
 import { fetchOwnedApi, type OwnedApiContext } from '../../services/ownedApiRequest.ts';
 import { captureMessagingOwnerRequest } from '../../services/messagingOwnerRequest.ts';
 import { usePrivateFocusEffect, usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 interface Props {
   shareId: string;
@@ -202,7 +202,7 @@ function RecipientView({ shareId, onMessage, onOpenShare }: Props) {
         </View>
 
         <Pressable style={styles.refreshRow} onPress={() => { void load(true); }}
-          disabled={refreshing} accessibilityRole="button" accessibilityLabel={refreshFailed ? `Refresh. Showing the area from ${clockTime(updatedAt)}` : 'Refresh'} accessibilityValue={{ text: refreshFailed ? undefined : `Updated ${clockTime(updatedAt)}` }}
+          disabled={refreshing} accessibilityRole="button" accessibilityLabel={refreshFailed ? `Refresh. Showing the area from ${clockTime(updatedAt)}` : 'Refresh'} accessibilityValue={spokenValue(!refreshFailed && `Updated ${clockTime(updatedAt)}`)}
           accessibilityState={{disabled:refreshing, busy:refreshing}}>
           {refreshing ? <ActivityIndicator size="small" color={color.deep} /> : <RefreshCw size={13} color={color.deep} />}
           <Text style={styles.refreshText}>{refreshFailed

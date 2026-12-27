@@ -24,7 +24,7 @@ import { MapPin } from 'lucide-react-native';
 import { color, radius, space, typography, avatar, icon } from '../../theme/tokens.ts';
 import { AvatarImage } from '../ui/DisplayMediaImage.tsx';
 import { mayRenderIdentity, type PrivacyClass } from '../../types/mapObjects.ts';
-import type { LocateMemberState } from '../../features/map/presence/locateFriends.ts';
+import type { LocateMemberState } from '../../features/map/presence/locateFriends.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 /** §4: the map chrome is near-black/navy so Portava overlays read above it. */
 const CHROME = '#0B1017';
@@ -189,7 +189,7 @@ export function MemberPresenceMarker({
       onPress={onPress}
       hitSlop={space.sm}
       accessibilityRole="button"
-      accessibilityLabel={(nameable && member.displayName) || 'Group member'} accessibilityValue={{ text: [!asAvatar && 'Approximate location', stale && 'Not updated recently'].filter(Boolean).join(', ') || undefined }}
+      accessibilityLabel={(nameable && member.displayName) || 'Group member'} accessibilityValue={spokenValue([!asAvatar && 'Approximate location', stale && 'Not updated recently'].filter(Boolean).join(', '))}
     >
       {body}
     </Pressable>

@@ -11,7 +11,7 @@ import React from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { radius, space, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphStyles, type TelegraphPalette } from '../theme/telegraphTheme.ts';
-import type { LinkPreview } from './linkPreviewApi.ts';
+import type { LinkPreview } from './linkPreviewApi.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 export function LinkPreviewCard({ preview, mine }: { preview: LinkPreview; mine: boolean }) {
   const styles = useTelegraphStyles(makeStyles);
@@ -22,7 +22,7 @@ export function LinkPreviewCard({ preview, mine }: { preview: LinkPreview; mine:
       style={[styles.card, mine && styles.cardMine]}
       onPress={() => { Linking.openURL(preview.url).catch(() => {}); }}
       accessibilityRole="link"
-      accessibilityLabel={`${title}, ${preview.host}`} accessibilityValue={{ text: [site !== preview.host && site !== title && site, preview.description.trim()].filter(Boolean).join(', ') || undefined }}
+      accessibilityLabel={`${title}, ${preview.host}`} accessibilityValue={spokenValue([site !== preview.host && site !== title && site, preview.description.trim()].filter(Boolean).join(', '))}
       testID="telegraph-link-preview"
     >
       <View style={[styles.edge, mine && styles.edgeMine]} />

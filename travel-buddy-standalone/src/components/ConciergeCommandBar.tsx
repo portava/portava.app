@@ -16,7 +16,7 @@ import { NavigationRouteContext } from '@react-navigation/native';
 import { singleQueryText } from '../lib/routeParams.ts';
 import { Zap, Send, ChevronDown, ChevronUp, Sparkles, Plus } from 'lucide-react-native';
 import { color, space, radius, type as t, icon, avatar, dot} from '../theme/tokens.ts';
-import { sendConciergeCommand, confirmCommandAction } from '../services/intelligence.ts'; import { errorCopy } from '../lib/errorCopy.ts';
+import { sendConciergeCommand, confirmCommandAction } from '../services/intelligence.ts'; import { errorCopy } from '../lib/errorCopy.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 
 const PROMPT_CHIPS = [
   'Plan tonight',
@@ -264,7 +264,7 @@ function ResponseCard({
         <View style={rc.sugList}>
           {response.suggestions.map((sg, i) => (
             <Pressable key={i} style={rc.sugRow} onPress={() => onSuggestionTap(sg)} accessibilityRole="button"
-              accessibilityLabel={`Add ${sg.title} to the plan. ${sg.reason}`} accessibilityValue={{ text: [sg.estimatedTime, sg.priceLevel].filter(Boolean).join(', ') || undefined }}>
+              accessibilityLabel={`Add ${sg.title} to the plan. ${sg.reason}`} accessibilityValue={spokenValue([sg.estimatedTime, sg.priceLevel].filter(Boolean).join(', '))}>
               <View style={rc.sugDot} />
               <View style={{ flex: 1 }}>
                 <Text style={rc.sugTitle} numberOfLines={1}>{sg.title}</Text>

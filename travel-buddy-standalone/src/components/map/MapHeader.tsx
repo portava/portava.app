@@ -46,7 +46,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronDown, Layers, Menu, Search } from 'lucide-react-native';
 import { dot, icon, radius, space, type as t } from '../../theme/tokens.ts';
-import { mapChrome } from '../../theme/mapChrome.ts';
+import { mapChrome } from '../../theme/mapChrome.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 /**
  * The bar's own height, excluding the safe-area inset and the gap beneath it.
@@ -114,7 +114,7 @@ function IconButton({
       onPress={onPress}
       hitSlop={8}
       accessibilityRole="button"
-      accessibilityLabel={label} accessibilityValue={{ text: badge ? 'Changed' : undefined }}
+      accessibilityLabel={label} accessibilityValue={spokenValue(badge && 'Changed')}
       style={({ pressed }) => [s.iconBtn, pressed && s.pressed]}
     >
       {children}
@@ -155,7 +155,7 @@ export function MapHeader({
           accessibilityRole="button"
           accessibilityLabel={
             hasCity ? `Current area: ${cityLabel}. Change city or area` : 'Choose a city or area'
-          } accessibilityValue={{ text: areaLabel ?? undefined }}
+          } accessibilityValue={spokenValue(areaLabel)}
           style={({ pressed }) => [s.citySelector, pressed && s.pressed]}
         >
           <View style={s.cityText}>

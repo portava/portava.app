@@ -23,7 +23,7 @@ import { useBlockedIds } from '../src/context/BlockedIdsContext';
 import { getMySavedProfiles, unsaveProfile, type SavedProfile } from '../src/services/saves';
 import { primaryIdentityText } from '../src/lib/displayIdentity';
 import { color, space, radius, type as t } from '../src/theme/tokens';
-import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy, UNCONFIRMED_CHANGE } from '../src/lib/errorCopy';
+import { useNavBarScrollHandler, NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy, UNCONFIRMED_CHANGE } from '../src/lib/errorCopy'; import { spokenValue } from '../src/lib/spokenValue.ts';
 
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'ok'; people: SavedProfile[] };
 
@@ -86,7 +86,7 @@ export default function SavedPeopleScreen() {
                   style={s.who}
                   onPress={() => router.push(`/u/${encodeURIComponent(item.handle || item.id)}` as never)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Open ${label}'s profile`} accessibilityValue={{ text: item.handle && label !== `@${item.handle}` ? `@${item.handle}` : undefined }}
+                  accessibilityLabel={`Open ${label}'s profile`} accessibilityValue={spokenValue(item.handle && label !== `@${item.handle}` && `@${item.handle}`)}
                 >
                   <Avatar uri={item.avatarUrl} name={label.replace(/^@/, '')} size={44} />
                   <View style={{ flex: 1 }}>

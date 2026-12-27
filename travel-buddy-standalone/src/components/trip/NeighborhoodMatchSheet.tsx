@@ -34,7 +34,7 @@ import {
 } from '../../services/neighborhoods.ts';
 import { useTripSavedPlaces } from '../../hooks/useTripSavedPlaces.ts';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { loadViewMode, saveViewMode } from './locationCheckViewModeStorage.ts';
+import { loadViewMode, saveViewMode } from './locationCheckViewModeStorage.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -466,7 +466,7 @@ export function LocationCheckSheet({
                     style={[styles.savedPlaceRow, isSelected && styles.savedPlaceRowSelected]}
                     onPress={() => handleSelectPlace(place)}
                     accessibilityRole="button"
-                    accessibilityLabel={`Select ${place.name}`} accessibilityValue={{ text: place.category ? codeWords(place.category) : undefined }}
+                    accessibilityLabel={`Select ${place.name}`} accessibilityValue={spokenValue(place.category && codeWords(place.category))}
                   >
                     <View style={styles.savedPlaceIconWrap}>
                       <MapPin size={14} color={isSelected ? color.onInk : color.signal} />

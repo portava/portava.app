@@ -25,7 +25,7 @@ import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdenti
 import { AvatarImage } from './ui/DisplayMediaImage.tsx';
 import { VerifiedStamp } from './ui/VerifiedStamp.tsx';
 import { currentDiscoveryScope, isCurrentDiscoveryScope } from '../services/discoveryViewerScope.ts';
-import { resolveSuggestedTravelersDismissedKey } from '../services/suggestedTravelersDismissal.ts';
+import { resolveSuggestedTravelersDismissedKey } from '../services/suggestedTravelersDismissal.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 
 const FOLLOWING_THRESHOLD = 10;
 const STRIP_LIMIT = 5;
@@ -209,7 +209,7 @@ function SuggestionCard({ user, onFollowed, onDismiss }: CardProps) {
           <X size={11} color={color.mute} />
         </Pressable>
         <Pressable style={styles.profile} onPress={handlePress} disabled={!user.username}
-          accessibilityRole="button" accessibilityLabel={`View profile ${displayName}`} accessibilityValue={{ text: [user.verified && 'Verified', handle].filter(Boolean).join(', ') || undefined }}
+          accessibilityRole="button" accessibilityLabel={`View profile ${displayName}`} accessibilityValue={spokenValue([user.verified && 'Verified', handle].filter(Boolean).join(', '))}
           accessibilityHint={reason ?? undefined}>
           <AvatarImage
             uri={user.avatarUrl}

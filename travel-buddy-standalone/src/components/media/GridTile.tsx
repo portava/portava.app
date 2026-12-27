@@ -35,7 +35,7 @@ import { StampButton } from '../stamps/StampButton.tsx';
 import { useInViewAutoplay } from '../../hooks/useInViewAutoplay.ts';
 import { useHydratedMedia } from '../../services/mediaUrl.ts';
 import { hydratedMediaSource } from '../../services/mediaRequestSource.ts';
-import { playbackUriState } from '../../services/playbackUri.ts';
+import { playbackUriState } from '../../services/playbackUri.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -111,7 +111,7 @@ function GridTileInner({ item, index, cellWidth, cellHeight, onPress, isVisible 
           isVideo
             ? `Video${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
             : `Photo${item.locationLabel ? ` from ${item.locationLabel}` : ''}`
-        } accessibilityValue={{ text: [isProcessing && (item.processingStatus === 'processing' ? 'Processing…' : 'Uploading…'), item.contentType, item.locationVerified && !!item.locationLabel && 'Verified location', isVideo && item.durationMs != null && formatDuration(item.durationMs), qualifiedViews > 0 && `${formatViewCount(qualifiedViews)} ${qualifiedViews === 1 ? 'view' : 'views'}`].filter(Boolean).join(', ') || undefined }}
+        } accessibilityValue={spokenValue([isProcessing && (item.processingStatus === 'processing' ? 'Processing…' : 'Uploading…'), item.contentType, item.locationVerified && !!item.locationLabel && 'Verified location', isVideo && item.durationMs != null && formatDuration(item.durationMs), qualifiedViews > 0 && `${formatViewCount(qualifiedViews)} ${qualifiedViews === 1 ? 'view' : 'views'}`].filter(Boolean).join(', '))}
       >
         {loadMedia && (
           <DisplayMediaImage

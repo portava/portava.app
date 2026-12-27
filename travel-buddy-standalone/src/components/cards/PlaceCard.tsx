@@ -10,7 +10,7 @@ import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { MapPin, Clock, ThumbsUp } from 'lucide-react-native';
 import { CachedImage } from '../CachedImage.tsx';
 import { useEntityHeaderImage } from '../../hooks/useEntityHeaderImage.ts';
-import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
+import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 export interface PlaceCardProps {
   id: string;
@@ -54,7 +54,7 @@ export function PlaceCard({
       style={({ pressed }) => [styles.card, pressed && { opacity: layout.pressedOpacity }]}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${name}, ${category}${subtitle ? `, ${subtitle}` : ''}`} accessibilityValue={{ text: [isOpen != null && (isOpen ? 'Open' : 'Closed'), !!avgRating && avgRating > 0 && `Rated ${avgRating.toFixed(1)}${reviewCount ? ` (${reviewCount})` : ''}`, !!worthItCount && worthItCount > 0 && `${worthItCount} worth it`, distance].filter(Boolean).join(', ') || undefined }} accessibilityActions={primaryAction && [{ name: 'button', label: primaryAction.label }]} onAccessibilityAction={() => primaryAction?.onPress()}
+      accessibilityLabel={`${name}, ${category}${subtitle ? `, ${subtitle}` : ''}`} accessibilityValue={spokenValue([isOpen != null && (isOpen ? 'Open' : 'Closed'), !!avgRating && avgRating > 0 && `Rated ${avgRating.toFixed(1)}${reviewCount ? ` (${reviewCount})` : ''}`, !!worthItCount && worthItCount > 0 && `${worthItCount} worth it`, distance].filter(Boolean).join(', '))} accessibilityActions={primaryAction && [{ name: 'button', label: primaryAction.label }]} onAccessibilityAction={() => primaryAction?.onPress()}
     >
       {/* Cover image — always shown; falls through to bundled fallback asset */}
       {resolvedImageUrl && !imgFailed ? (

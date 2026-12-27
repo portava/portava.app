@@ -315,13 +315,13 @@ function ViewerOverlay({
           ) : null}
 
           {/* Comment */}
-          <Pressable style={ov.actionBtn} onPress={onComment} hitSlop={6} accessibilityRole="button" accessibilityLabel="Comment" accessibilityValue={{ text: spokenCount(commentCount) }}>
+          <Pressable style={ov.actionBtn} onPress={onComment} hitSlop={6} accessibilityRole="button" accessibilityLabel="Comment" accessibilityValue={spokenValue(spokenCount(commentCount))}>
             <MessageCircle size={28} color="#fff" strokeWidth={1.8} />
             {commentCount === null ? <Text style={ov.actionCount} accessibilityLabel={unreadCountLabel('Comment')}>{UNREAD_COUNT_MARK}</Text> : commentCount > 0 ? <Text style={ov.actionCount}>{fmtCount(commentCount)}</Text> : null}
           </Pressable>
 
           {/* Save */}
-          <Pressable style={ov.actionBtn} onPress={onSave} hitSlop={6} accessibilityRole="button" accessibilityLabel={isSaved ? 'Unsave' : 'Save'} accessibilityValue={{ text: spokenCount(saveCount) }}>
+          <Pressable style={ov.actionBtn} onPress={onSave} hitSlop={6} accessibilityRole="button" accessibilityLabel={isSaved ? 'Unsave' : 'Save'} accessibilityValue={spokenValue(spokenCount(saveCount))}>
             <Bookmark size={28} color={isSaved ? color.signal : '#fff'} fill={isSaved ? color.signal : 'transparent'} strokeWidth={isSaved ? 0 : 1.8} />
             {saveCount === null ? <Text style={ov.actionCount} accessibilityLabel={unreadCountLabel('Save')}>{UNREAD_COUNT_MARK}</Text> : saveCount > 0 ? <Text style={ov.actionCount}>{fmtCount(saveCount)}</Text> : null}
           </Pressable>
@@ -903,7 +903,7 @@ function pageDotWindow(i: number, active: number, count: number) {
   if ((i === start && start > 0) || (i === end - 1 && end < count)) return PAGE_DOT_EDGE;
   return null;
 }
-import { isVideoRef, derivedVideoPosterRef } from '../../src/lib/media/videoPosterRef.ts'; import { isLoadablePlaybackUri } from '../../src/services/playbackUri.ts'; // 2026-10-24 video playback: the one ref rule
+import { isVideoRef, derivedVideoPosterRef } from '../../src/lib/media/videoPosterRef.ts'; import { isLoadablePlaybackUri } from '../../src/services/playbackUri.ts'; import { spokenValue } from '../../src/lib/spokenValue.ts'; // 2026-10-24 video playback: the one ref rule
 
 // A post that could not be read: said on the page, with a way to try again, instead of a spinner that never ends.
 type UnreadPost = 'gone' | 'failed';

@@ -190,7 +190,7 @@ import { toTemporalObjects, offsetsEqual } from '../../src/features/map/time/tim
 import { buildTemporalView } from '../../src/features/map/time/temporalView.ts';
 import { useTemporalEntities } from '../../src/hooks/useTemporalEntities.ts';
 import type { DiscoveryMapViewProps } from '../../src/components/discovery/DiscoveryMapView.tsx';
-import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx'; import { errorCopy } from '../../src/lib/errorCopy.ts';
+import { useFeatureFlags } from '../../src/context/FeatureFlagsContext.tsx'; import { FrontStatusBar } from '../../src/components/ui/FrontStatusBar.tsx'; import { errorCopy } from '../../src/lib/errorCopy.ts'; import { spokenValue } from '../../src/lib/spokenValue.ts';
 
 // ── Lazy-load native map component only on native ─────────────────────────────
 // This avoids importing MapLibre on web where it would crash.
@@ -2899,7 +2899,7 @@ function FullScreenMapScreenInner() {
             style={s2.intentChip}
             onPress={() => dispatchMapEvent({ type: 'OPEN_OVERLAY', overlay: 'INTENT' })}
             accessibilityRole="button"
-            accessibilityLabel="Set what you want right now" accessibilityValue={{ text: activeIntent(intent)?.kind }}
+            accessibilityLabel="Set what you want right now" accessibilityValue={spokenValue(activeIntent(intent)?.kind)}
           >
             <Text style={s2.intentChipText} numberOfLines={1}>
               {activeIntent(intent) ? `Intent: ${activeIntent(intent)!.kind}` : 'What do you want right now?'}

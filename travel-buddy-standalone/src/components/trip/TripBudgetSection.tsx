@@ -29,7 +29,7 @@ import {
   type SandboxResultAvailable,
   type ManualBudget,
   type ManualBudgetRead,
-} from '../../services/tripIntel.ts';
+} from '../../services/tripIntel.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -529,7 +529,7 @@ function ManualBudgetRow({
               accessibilityState={{ busy: saving, disabled: saving }}
               onPress={() => { setEditing(true); }}
               accessibilityRole="button"
-              accessibilityLabel="Edit trip budget" accessibilityValue={{ text: budget?.totalBudget != null ? formatCurrency(budget.totalBudget, currency) : undefined }}
+              accessibilityLabel="Edit trip budget" accessibilityValue={spokenValue(budget?.totalBudget != null && formatCurrency(budget.totalBudget, currency))}
             >
               {saving
                 ? <ActivityIndicator size="small" color={color.mute} />

@@ -9,7 +9,7 @@ import { SaveToCollectionSheet } from '../src/components/SaveToCollectionSheet';
 import { savedPlacePath } from '../src/lib/savedPlaceDestination.ts';
 import { usePrivateSurfaceKey } from '../src/hooks/usePrivateSurfaceKey';
 import { afterRemoval, canRemoveSavedPlace, fileSavedPlace, loadSavedPlaces, removeSavedPlace, type SavedPlaceSummary } from '../src/services/savedPlaces';
-import { color, space, type as t } from '../src/theme/tokens';
+import { color, space, type as t } from '../src/theme/tokens'; import { spokenValue } from '../src/lib/spokenValue.ts';
 
 export default function SavedPlacesScreen() {
   return <SavedPlacesList key={usePrivateSurfaceKey()} />;
@@ -64,7 +64,7 @@ function SavedPlacesList() {
           const path = savedPlacePath(item.placeId, item.savedPlaceKind, item);
           const trips = item.listIds.filter(id => id !== 'global').length;
           return <View style={s.row}>
-          <Pressable style={s.place} accessibilityRole="button" accessibilityLabel={`Open ${item.title}`} accessibilityValue={{ text: [item.city, item.country, trips > 0 && (trips === 1 ? 'Saved to 1 trip' : `Saved to ${trips} trips`), item.pending && 'Waiting to sync'].filter(Boolean).join(', ') || undefined }}
+          <Pressable style={s.place} accessibilityRole="button" accessibilityLabel={`Open ${item.title}`} accessibilityValue={spokenValue([item.city, item.country, trips > 0 && (trips === 1 ? 'Saved to 1 trip' : `Saved to ${trips} trips`), item.pending && 'Waiting to sync'].filter(Boolean).join(', '))}
             disabled={!path} onPress={() => { if (path) router.push(path as never); }}>
             <MapPin color={color.deep} size={20} />
             <View style={s.label}><Text style={s.title}>{item.title}</Text>

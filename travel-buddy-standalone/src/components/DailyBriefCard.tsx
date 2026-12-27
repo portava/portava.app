@@ -16,7 +16,7 @@ import { Zap, ChevronDown, ChevronUp, Clock, AlertTriangle, Calendar, Sparkles, 
 import { color, space, radius, type as t, icon, dot} from '../theme/tokens.ts';
 import { showClock } from '../lib/meetupTime.ts';
 import { fetchDailyBrief, refreshDailyBrief, dismissBriefRecommendation, executeBriefAction, briefAccessLost, briefAccessUnreadable } from '../services/intelligence.ts';
-import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { TripWishlistPicker, type AddToTripPayload } from './discovery/TripWishlistPicker.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx'; import { meetupWallDate } from '../lib/meetupTime.ts'; import { planTimeKind, planTimeText } from '../lib/planTime.ts';
+import { TelegraphFeedbackMenu } from './TelegraphFeedbackMenu.tsx'; import { TripWishlistPicker, type AddToTripPayload } from './discovery/TripWishlistPicker.tsx'; import { currentDiscoveryScope, onDiscoveryScopeChange } from '../services/discoveryViewerScope.ts'; import { useSession } from '../context/SessionContext.tsx'; import { meetupWallDate } from '../lib/meetupTime.ts'; import { planTimeKind, planTimeText } from '../lib/planTime.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 
 interface BriefAction {
   id: string;
@@ -125,7 +125,7 @@ function DailyBriefReader({ tripId, date, compact = false, onGapDays, onQuickAct
       <View style={s.header}>
         <Pressable style={s.headerLeft} onPress={() => setExpanded((e) => !e)}
           accessibilityRole="button" accessibilityState={{ expanded }}
-          accessibilityLabel={[brief.briefType === 'general' ? 'Travel Inspiration' : "Today's Brief", brief.destination].filter(Boolean).join(', ')} accessibilityValue={{ text: brief.destination ? undefined : formatDate(brief.date) }}>
+          accessibilityLabel={[brief.briefType === 'general' ? 'Travel Inspiration' : "Today's Brief", brief.destination].filter(Boolean).join(', ')} accessibilityValue={spokenValue(!brief.destination && formatDate(brief.date))}>
           <View style={s.icon}>
             {brief.briefType === 'general'
               ? <Globe size={13} color={color.signal} />

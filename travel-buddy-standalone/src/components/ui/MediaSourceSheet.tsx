@@ -34,7 +34,7 @@ import * as ImagePicker from 'expo-image-picker'; import { phonePicker } from '.
 import { Camera, ImageIcon, X } from 'lucide-react-native';
 import { color, space, radius, type as t, avatar } from '../../theme/tokens.ts';
 import { VideoStoryTrimSheet } from './VideoStoryTrimSheet.tsx';
-import { CAPTURE_QUALITY } from '../../constants/mediaLimits.ts'; import { COMPATIBLE_LIBRARY_OPTIONS, normalizeForUpload } from '../../lib/media/normalizeUpload.ts';
+import { CAPTURE_QUALITY } from '../../constants/mediaLimits.ts'; import { COMPATIBLE_LIBRARY_OPTIONS, normalizeForUpload } from '../../lib/media/normalizeUpload.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 export interface MediaSourceSheetProps {
   recordingStamp?: boolean;
@@ -275,7 +275,7 @@ export function MediaSourceSheet({
             onPress={cameraDenied ? () => { void Linking.openSettings(); } : handleCamera}
             disabled={!!busy}
             accessibilityRole="button"
-            accessibilityLabel={cameraDenied ? 'Open camera settings' : `Take ${mediaLabel} with camera`} accessibilityValue={{ text: cameraDenied ? 'Camera access denied' : undefined }} accessibilityState={{ busy: busy === 'camera' }}
+            accessibilityLabel={cameraDenied ? 'Open camera settings' : `Take ${mediaLabel} with camera`} accessibilityValue={spokenValue(cameraDenied && 'Camera access denied')} accessibilityState={{ busy: busy === 'camera' }}
           >
             <View style={[s.iconCircle, { backgroundColor: color.signal + '18' }]}>
               {busy === 'camera' ? (
@@ -311,7 +311,7 @@ export function MediaSourceSheet({
           onPress={libraryDenied ? () => { void Linking.openSettings(); } : handleLibrary}
           disabled={!!busy}
           accessibilityRole="button"
-          accessibilityLabel={libraryDenied ? 'Open library settings' : `Choose ${mediaLabel} from library`} accessibilityValue={{ text: libraryDenied ? 'Library access denied' : undefined }} accessibilityState={{ busy: busy === 'library' }}
+          accessibilityLabel={libraryDenied ? 'Open library settings' : `Choose ${mediaLabel} from library`} accessibilityValue={spokenValue(libraryDenied && 'Library access denied')} accessibilityState={{ busy: busy === 'library' }}
         >
           <View style={[s.iconCircle, { backgroundColor: color.deep + '18' }]}>
             {busy === 'library' ? (

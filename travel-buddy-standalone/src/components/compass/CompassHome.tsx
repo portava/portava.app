@@ -30,7 +30,7 @@ import {
   type CompassHomeResponse,
   type CompassHomeEvent,
 } from '../../services/compass.ts';
-import { CompassRediscover } from './CompassRediscover.tsx';
+import { CompassRediscover } from './CompassRediscover.tsx'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 // ── Six core actions — each prefills a grounded intent into the chat flow ─────
 
@@ -80,7 +80,7 @@ function EventRow({ ev }: { ev: CompassHomeEvent }) {
     <Pressable
       style={({ pressed }) => [s.eventRow, { flex: 1 }, pressed && { opacity: 0.8 }]}
       onPress={() => router.push(`/event/${ev.id}` as any)}
-      accessibilityRole="button" accessibilityLabel={`Event ${ev.title}`} accessibilityValue={{ text: [time, ev.city, ev.category].filter(Boolean).join(', ') || undefined }}
+      accessibilityRole="button" accessibilityLabel={`Event ${ev.title}`} accessibilityValue={spokenValue([time, ev.city, ev.category].filter(Boolean).join(', '))}
     >
       <View style={{ flex: 1 }}>
         <Text style={s.eventTitle} numberOfLines={1}>{ev.title}</Text>

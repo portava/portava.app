@@ -27,7 +27,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { color, radius, space, type as t } from '../../theme/tokens.ts';
 import { simulateMapBudget, type MapBudgetChips, type PlanStop } from '../../services/layover.ts';
-import { fmtDur } from './layoverFormat.ts';
+import { fmtDur } from './layoverFormat.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 export interface MapBudgetSimulation {
   /** The chips to offer, or null when the server offers none. */
@@ -131,7 +131,7 @@ export function LayoverMapBudgetChips({ sim }: { sim: MapBudgetSimulation }) {
         })}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Show your certified time" accessibilityValue={{ text: certified !== null ? fmtDur(certified) : undefined }}
+          accessibilityLabel="Show your certified time" accessibilityValue={spokenValue(certified !== null && fmtDur(certified))}
           accessibilityState={{ selected: allSelected }}
           testID="layover-map-budget-chip-all"
           style={[styles.chip, allSelected && styles.chipOn]}

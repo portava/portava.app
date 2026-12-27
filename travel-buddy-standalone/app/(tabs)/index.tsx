@@ -29,7 +29,7 @@ import { useCircleFlag } from '../../src/hooks/useCircleFlag';
 import { CircleCompassSuggestions } from '../../src/components/CircleCompassSuggestions';
 import { PeopleYouMayKnow } from '../../src/components/PeopleYouMayKnow';
 
-import { EventSession } from '../../src/features/eventMenu/EventSession';
+import { EventSession } from '../../src/features/eventMenu/EventSession'; import { spokenValue } from '../../src/lib/spokenValue.ts';
 
 const buddyCategories = [
   ['Arrival Help', 'arrival'], ['City Tour', 'city'], ['Nightlife', 'nightlife'],
@@ -128,7 +128,7 @@ function Pulse() {
           ]}
         />
         {activeCity && (
-          <Pressable style={styles.cityCta} accessibilityRole="button" accessibilityLabel="Change city" accessibilityValue={{ text: activeCity }} onPress={openCityPicker}>
+          <Pressable style={styles.cityCta} accessibilityRole="button" accessibilityLabel="Change city" accessibilityValue={spokenValue(activeCity)} onPress={openCityPicker}>
             <MapPin size={16} color={color.signal} />
             <Text style={styles.cityCtaText}>{activeCity}</Text>
           </Pressable>

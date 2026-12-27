@@ -73,7 +73,7 @@ import type {
   LivingDedupGroup,
   TimelineSlice,
 } from '../../../types/placeLiving.ts';
-import type { CanonicalPlace } from '../../../types/canonicalPlace.ts';
+import type { CanonicalPlace } from '../../../types/canonicalPlace.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -1545,7 +1545,7 @@ function PlaceBestOfShelf({ title, items, onItemPress }: PlaceBestOfShelfProps) 
               <Pressable
                 style={({ pressed }) => [shelf.card, pressed && { opacity: 0.85 }]}
                 accessibilityRole="button"
-                accessibilityLabel="Open featured place post" accessibilityValue={{ text: item.title || undefined }}
+                accessibilityLabel="Open featured place post" accessibilityValue={spokenValue(item.title)}
                 disabled={!onItemPress && !item.postId && !item.id}
                 onPress={() => onItemPress ? onItemPress(item) : router.push(`/post/${encodeURIComponent(String(item.postId ?? item.id))}` as never)}
               >

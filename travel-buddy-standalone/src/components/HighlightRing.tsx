@@ -19,7 +19,7 @@
  */
 import React, { useEffect, useRef } from 'react';
 import { View, Animated, Pressable, StyleSheet } from 'react-native';
-import Svg, { Defs, LinearGradient, Stop, Circle, Polygon } from 'react-native-svg';
+import Svg, { Defs, LinearGradient, Stop, Circle, Polygon } from 'react-native-svg'; import { spokenValue } from '../lib/spokenValue.ts';
 
 const GRADIENT_COLORS = ['#F5A623', '#E91E8C', '#9C27B0'] as const;
 const GRADIENT_VIEWED = ['#C0C0C0', '#A0A0A0'] as const;
@@ -74,7 +74,7 @@ export function HighlightRing({
       style={StyleSheet.absoluteFill}
       accessible
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? (hasActive ? 'Open highlights' : 'Open profile')} accessibilityValue={hasActive ? { text: `${allViewed ? 'All viewed' : 'New highlights'}${isVideo ? ', Video' : ''}` } : undefined}
+      accessibilityLabel={accessibilityLabel ?? (hasActive ? 'Open highlights' : 'Open profile')} accessibilityValue={spokenValue(hasActive && `${allViewed ? 'All viewed' : 'New highlights'}${isVideo ? ', Video' : ''}`)}
       accessibilityActions={[{ name: 'activate' }]}
       onAccessibilityAction={({ nativeEvent }) => {
         if (nativeEvent.actionName === 'activate') onPress();

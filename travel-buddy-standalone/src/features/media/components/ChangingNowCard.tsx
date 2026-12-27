@@ -17,7 +17,7 @@ import { CachedImage } from '../../../components/CachedImage.tsx';
 import type { ChangingNowItem } from '../types/mediaContext.ts';
 import { ZONE_COLOR } from '../state/stateColors.ts';
 import { zoneStateLabel, zoneGlyph } from '../state/cityPulse.ts';
-import { FreshnessBadge } from './FreshnessBadge.tsx';
+import { FreshnessBadge } from './FreshnessBadge.tsx'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 export interface ChangingNowCardProps {
   item: ChangingNowItem;
@@ -41,7 +41,7 @@ export function ChangingNowCard({ item, onPress, onWhyThis }: ChangingNowCardPro
         onPress={onPress ? () => onPress(item) : undefined}
         accessibilityRole={onPress ? "button" : undefined}
         disabled={!onPress}
-        accessibilityLabel={[item.title, stateText, item.uncertaintyLabel].filter(Boolean).join(', ')} accessibilityValue={{ text: item.subtitle || undefined }}
+        accessibilityLabel={[item.title, stateText, item.uncertaintyLabel].filter(Boolean).join(', ')} accessibilityValue={spokenValue(item.subtitle)}
       >
         <View style={styles.hero}>
           {hero?.thumbnailUrl ? (

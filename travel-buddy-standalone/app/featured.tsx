@@ -17,7 +17,7 @@ import { router, useFocusEffect } from 'expo-router'; import { returnToPreviousS
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Trophy, MapPin, RefreshCw } from 'lucide-react-native';
 import { color, space, radius, type as t, shadow } from '../src/theme/tokens';
-import { getFeaturedHub, type FeaturedGroup, type FeaturedPost } from '../src/services/featured'; import { errorCopy } from '../src/lib/errorCopy';
+import { getFeaturedHub, type FeaturedGroup, type FeaturedPost } from '../src/services/featured'; import { errorCopy } from '../src/lib/errorCopy'; import { spokenValue } from '../src/lib/spokenValue.ts';
 
 // ── Category icon map ─────────────────────────────────────────────────────────
 
@@ -137,7 +137,7 @@ function CategoryCard({ post }: { post: FeaturedPost }) {
       style={({ pressed }) => [styles.categoryCard, pressed && { opacity: 0.88 }]}
       onPress={handlePress}
       accessibilityRole="button"
-      accessibilityLabel={`Post by ${post.author.displayName}`} accessibilityValue={{ text: [post.mediaType === 'video' && 'Video', `@${post.author.username}`, post.locationCity].filter(Boolean).join(', ') || undefined }}
+      accessibilityLabel={`Post by ${post.author.displayName}`} accessibilityValue={spokenValue([post.mediaType === 'video' && 'Video', `@${post.author.username}`, post.locationCity].filter(Boolean).join(', '))}
     >
       {/* Image */}
       <View style={styles.categoryImageWrap}>

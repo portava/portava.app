@@ -84,7 +84,19 @@ describe('CrewMemberCard says what the server said about the position', () => {
     expect(screen.getByTestId('crew-member-identity-u1').props.accessibilityValue).toEqual({ text: 'Alfama, Lisbon, Arrived at plan, Safe Return active' });
     await view.rerender(<CrewMemberCard member={member} isBlockedByViewer />);
     expect(screen.queryByText('Alfama, Lisbon')).toBeNull();
-    expect(screen.getByTestId('crew-member-identity-u1').props.accessibilityValue?.text).toBeUndefined();
+    // Empty, not missing: Android keeps the old words for a missing text.
+    expect(screen.getByTestId('crew-member-identity-u1').props.accessibilityValue).toEqual({ text: '' });
+  });
+
+  it('Safe Return is no longer spoken once it has ended, also when it was all there was to say', async () => {
+    const only = (safeReturnActive: boolean) => <CrewMemberCard member={card({ areaLabel: null, safeReturnActive })} />;
+    const view = await render(only(true));
+    const row = () => screen.getByTestId('crew-member-identity-u1').props;
+    const name = row().accessibilityLabel;
+    expect(row().accessibilityValue).toEqual({ text: 'Safe Return active' });
+    await view.rerender(only(false));
+    expect(row().accessibilityLabel).toBe(name);
+    expect(row().accessibilityValue).toEqual({ text: '' });
   });
 
   it('a share with no class from the server is not called live either (fail closed)', async () => {

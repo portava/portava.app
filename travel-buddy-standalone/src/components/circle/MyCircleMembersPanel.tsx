@@ -26,7 +26,7 @@ import {
 import { useBlockedIds } from '../../context/BlockedIdsContext.tsx';
 import { Avatar } from '../ui/Avatar.tsx';
 import { primaryIdentityText } from '../../lib/displayIdentity.ts'; import { forThisAccount } from '../../services/forThisAccount.ts';
-import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts';
+import { color, space, radius, type as t } from '../../theme/tokens.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../lib/errorCopy.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 type Load<T> = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ok'; data: T };
 
@@ -40,7 +40,7 @@ function Row({
         style={s.who}
         onPress={() => router.push(`/u/${encodeURIComponent(user.handle || user.id)}` as never)}
         accessibilityRole="button"
-        accessibilityLabel={`Open ${label}'s profile`} accessibilityValue={{ text: user.handle && label !== `@${user.handle}` ? `@${user.handle}` : undefined }}
+        accessibilityLabel={`Open ${label}'s profile`} accessibilityValue={spokenValue(user.handle && label !== `@${user.handle}` && `@${user.handle}`)}
       >
         <Avatar uri={user.avatarUrl} name={label.replace(/^@/, '')} size={36} />
         <View style={{ flex: 1 }}>

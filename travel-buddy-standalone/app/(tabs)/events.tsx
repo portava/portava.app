@@ -40,7 +40,7 @@ import { useLocationContext } from '../../src/context/LocationContext';
 import { color, space, radius, type as t, shadow } from '../../src/theme/tokens';
 import { useScreenTiming } from '../../src/hooks/useScreenTiming';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { _clearSnapshot } from '../../src/hooks/snapshotCacheUtils';
+import { _clearSnapshot } from '../../src/hooks/snapshotCacheUtils'; import { spokenValue } from '../../src/lib/spokenValue.ts';
 
 // ── Date preset helpers ───────────────────────────────────────────────────────
 
@@ -956,7 +956,7 @@ function EventsTabScreen() {
                   style={styles.nearMePrompt}
                   onPress={() => { void handleNearMeRequest(); }}
                   disabled={nearMeLoading}
-                  accessibilityLabel={nearMeLoading ? 'Looking for events nearby' : 'Find events near you'} accessibilityValue={{ text: nearMeLoading ? undefined : nearMeLine }}
+                  accessibilityLabel={nearMeLoading ? 'Looking for events nearby' : 'Find events near you'} accessibilityValue={spokenValue(!nearMeLoading && nearMeLine)}
                   accessibilityState={{ busy: nearMeLoading, disabled: nearMeLoading }}
                   accessibilityRole="button"
                 >

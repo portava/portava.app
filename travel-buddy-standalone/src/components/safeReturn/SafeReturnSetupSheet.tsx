@@ -31,7 +31,7 @@ import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { runContactLoad } from './SafeReturnSetupSheet.contactLoad';
 import { showAlert } from '../../lib/showAlert.ts';
 import { NEED_HELP_EMERGENCY } from '../circle/needHelpCopy.ts';
-import { clockTime } from '../../lib/dateTime/dayTime.ts';
+import { clockTime } from '../../lib/dateTime/dayTime.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -467,7 +467,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
                       {trustedContacts.map((c) => (
                         <Pressable
                           key={c.userId}
-                          accessibilityRole="checkbox" accessibilityLabel={c.displayName ?? c.handle ?? 'Traveler'} accessibilityValue={{ text: c.displayName && c.handle ? `@${c.handle}` : undefined }}
+                          accessibilityRole="checkbox" accessibilityLabel={c.displayName ?? c.handle ?? 'Traveler'} accessibilityValue={spokenValue(c.displayName && c.handle && `@${c.handle}`)}
                           accessibilityState={{checked:selectedContacts.has(c.userId), disabled:saving}} disabled={saving}
                           style={[styles.contactRow, selectedContacts.has(c.userId) && styles.contactRowActive]}
                           onPress={() => toggleContact(c.userId)}

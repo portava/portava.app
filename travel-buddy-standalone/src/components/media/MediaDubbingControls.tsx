@@ -4,7 +4,7 @@ import { useSession } from '../../context/SessionContext.tsx';
 import { useLanguagePreference } from '../../context/LanguagePreferenceContext.tsx';
 import { color, radius, space } from '../../theme/tokens.ts';
 import type { DubbingPlayback } from '../../hooks/useDubbingPlayback.ts';
-import { DUBBING_LABEL, DUBBING_DISCLOSURE_VERSION, DubbingRequestError, getDubbingConsent, requestDubbing, revokeDubbing, type DubbingConsent } from '../../services/media/dubbing.ts';
+import { DUBBING_LABEL, DUBBING_DISCLOSURE_VERSION, DubbingRequestError, getDubbingConsent, requestDubbing, revokeDubbing, type DubbingConsent } from '../../services/media/dubbing.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 export interface MediaDubbingControlsProps {
   assetId: string;
@@ -112,7 +112,7 @@ export function MediaDubbingControls(props: MediaDubbingControlsProps) {
       }).catch(() => { if (latestKey.current === savedKey) setNotice({ key: savedKey, text: 'Automatic audio preference was not saved.' }); });
     }}><Text style={styles.text}>{automatic ? '☑' : '☐'} Automatically use AI audio in my preferred language</Text></Pressable></> : null}
     {creator ? <View style={styles.creator}>
-      {approved ? <Pressable accessibilityRole="checkbox" accessibilityLabel="I agree to generate AI audio" accessibilityValue={{ text: props.disclosure?.text }} accessibilityState={{ checked: accepted === formKey }} style={styles.button} onPress={() => setAccepted(accepted === formKey ? null : formKey)}><Text style={styles.text}>{accepted === formKey ? '☑' : '☐'} {props.disclosure?.text}</Text></Pressable> : <Text style={styles.help}>Generation awaits approved consent wording.</Text>}
+      {approved ? <Pressable accessibilityRole="checkbox" accessibilityLabel="I agree to generate AI audio" accessibilityValue={spokenValue(props.disclosure?.text)} accessibilityState={{ checked: accepted === formKey }} style={styles.button} onPress={() => setAccepted(accepted === formKey ? null : formKey)}><Text style={styles.text}>{accepted === formKey ? '☑' : '☐'} {props.disclosure?.text}</Text></Pressable> : <Text style={styles.help}>Generation awaits approved consent wording.</Text>}
       <Pressable accessibilityRole="button" accessibilityLabel="Generate AI audio" accessibilityState={{ disabled: !canGenerate, busy: busy === 'requesting' }} disabled={!canGenerate} style={styles.button} onPress={() => { void generate(); }}><Text style={styles.text}>{busy === 'requesting' ? 'Requesting…' : 'Generate AI audio'}</Text></Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel="Remove AI audio" accessibilityState={{ disabled: busy === 'revoking', busy: busy === 'revoking' }} disabled={busy === 'revoking'} style={styles.button} onPress={() => { void withdraw(); }}><Text style={styles.text}>Remove AI audio</Text></Pressable>
     </View> : null}

@@ -31,7 +31,7 @@ import { usePlainBottomInset } from '../../src/hooks/useBottomInset';
 import { CityConfidenceBadge } from '../../src/components/compass/CityConfidenceBadge';
 import { TripFsqPlacesSection } from '../../src/components/trip/TripFsqPlacesSection';
 import { toFsqCityKey } from '../../src/utils/fsqCityKey';
-import { parseDestinationParams, type DestinationTarget } from '../../src/components/search/searchRoute.ts';
+import { parseDestinationParams, type DestinationTarget } from '../../src/components/search/searchRoute.ts'; import { spokenValue } from '../../src/lib/spokenValue.ts';
 
 type SectionState<T> = { status: 'loading' | 'ready' | 'error'; items: T[] };
 
@@ -182,7 +182,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
                   style={s.gemCard}
                   onPress={() => router.push(`/gems/${g.id}` as any)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Hidden gem: ${g.name}`} accessibilityValue={{ text: g.neighborhood ?? undefined }}
+                  accessibilityLabel={`Hidden gem: ${g.name}`} accessibilityValue={spokenValue(g.neighborhood)}
                 >
                   {g.imageUrl ? (
                     <CachedImage source={{ uri: g.imageUrl }} style={s.gemThumb} resizeMode="cover" fallbackLabel="" />
@@ -218,7 +218,7 @@ function DestinationForViewer({ target }: { target: DestinationTarget }) {
                 style={s.eventRow}
                 onPress={() => router.push(`/event/${ev.id}` as any)}
                 accessibilityRole="button"
-                accessibilityLabel={`Event: ${ev.title}`} accessibilityValue={{ text: [eventDay(ev.startsAt, ev.timezone), ev.locationName].filter(Boolean).join(', ') || undefined }}
+                accessibilityLabel={`Event: ${ev.title}`} accessibilityValue={spokenValue([eventDay(ev.startsAt, ev.timezone), ev.locationName].filter(Boolean).join(', '))}
               >
                 {ev.coverUrl ? (
                   <CachedImage source={{ uri: ev.coverUrl }} style={s.eventThumb} fallbackLabel="" />

@@ -26,7 +26,7 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'rea
 import { router } from 'expo-router';
 import { Users } from 'lucide-react-native';
 import { color, radius, space, type as t } from '../../../theme/tokens.ts';
-import { getMemoryTags, respondToMemoryTag, type MemoryParticipant } from '../../../services/memorySocial.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts';
+import { getMemoryTags, respondToMemoryTag, type MemoryParticipant } from '../../../services/memorySocial.ts'; import { errorCopy, UNCONFIRMED_CHANGE } from '../../../lib/errorCopy.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 function displayName(p: MemoryParticipant): string {
   return p.name || (p.handle ? `@${p.handle}` : 'Someone');
@@ -122,7 +122,7 @@ export function MemoryParticipantsSection({
             disabled={!(isOwner && p.status === 'approved')}
             onPress={() => router.push({ pathname: '/memory/people-history' as never, params: { personId: p.userId, name: displayName(p) } } as never)}
             accessibilityRole={isOwner && p.status === 'approved' ? 'button' : undefined}
-            accessibilityLabel={isOwner && p.status === 'approved' ? `Your memories with ${displayName(p)}` : undefined} accessibilityValue={isOwner && p.status === 'approved' ? { text: statusLabel(p.status) } : undefined}
+            accessibilityLabel={isOwner && p.status === 'approved' ? `Your memories with ${displayName(p)}` : undefined} accessibilityValue={spokenValue(isOwner && p.status === 'approved' && statusLabel(p.status))}
           >
             <Text style={[s.bodyStrong, isOwner && p.status === 'approved' && s.link]} numberOfLines={1}>{displayName(p)}</Text>
             <Text style={s.caption}>{statusLabel(p.status)}</Text>

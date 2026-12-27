@@ -213,7 +213,7 @@ export function MediaPerspectiveViewerScreen({
                   onPress={() => jumpToIndex(firstIndexOfGroup(collection, r.key))}
                   accessibilityRole="button"
                   accessibilityState={{ selected: r.active }}
-                  accessibilityLabel={`${r.label} perspectives`} accessibilityValue={{ text: r.count > 0 ? String(r.count) : undefined }}
+                  accessibilityLabel={`${r.label} perspectives`} accessibilityValue={spokenValue(r.count > 0 && String(r.count))}
                 >
                   <Text style={[styles.chipText, r.active && styles.chipTextActive]}>{r.label}</Text>
                   {r.count > 0 ? (
@@ -805,4 +805,4 @@ const tailStyles = StyleSheet.create({
   topTitleScrim: { flex: 0, flexShrink: 1, backgroundColor: 'rgba(17,17,15,0.59)', borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 2, overflow: 'hidden' },
   bufferingScrim: { backgroundColor: 'rgba(17,17,15,0.71)', borderRadius: radius.pill, paddingHorizontal: space.sm, paddingVertical: 2, overflow: 'hidden' },
 });
-import { playbackUriState } from '../../../services/playbackUri.ts'; // 2026-10-24 video playback: the one playback rule
+import { playbackUriState } from '../../../services/playbackUri.ts'; import { spokenValue } from '../../../lib/spokenValue.ts'; // 2026-10-24 video playback: the one playback rule

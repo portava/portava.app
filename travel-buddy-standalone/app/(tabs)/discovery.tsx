@@ -52,7 +52,7 @@ import {
   getCachedSortForCategory,
   hasCachedSortForCategory,
 } from '../../src/components/discovery/discoveryFilterStorage';
-import { SmallButton } from '../../src/components/ui/SmallButton.tsx';
+import { SmallButton } from '../../src/components/ui/SmallButton.tsx'; import { spokenValue } from '../../src/lib/spokenValue.ts';
 
 /** Returns the value only when it is a real, finite number — otherwise null. */
 function finiteOrNull(v: number | null | undefined): number | null {
@@ -1131,7 +1131,7 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
             style={styles.featuredBanner}
             onPress={() => router.push('/featured' as any)}
             accessibilityRole="button"
-            accessibilityLabel="Featured by Rumazi — see this week's top picks" accessibilityValue={{ text: featuredCount != null ? `${featuredCount} pick${featuredCount === 1 ? '' : 's'} this week` : undefined }}
+            accessibilityLabel="Featured by Rumazi — see this week's top picks" accessibilityValue={spokenValue(featuredCount != null && `${featuredCount} pick${featuredCount === 1 ? '' : 's'} this week`)}
           >
             <View style={styles.featuredBannerLeft}>
               <Trophy size={16} color="#D97706" strokeWidth={2.5} />

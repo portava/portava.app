@@ -5,7 +5,7 @@ import {
 import { ShieldCheck, Plane } from 'lucide-react-native';
 import { color, space, radius, avatar, icon } from '../theme/tokens.ts';
 import type { PassportStamp } from '../types/models.ts';
-import { VERIFY_TEAL, VERIFY_TEAL_BG } from './PassportVerificationStamp.tsx';
+import { VERIFY_TEAL, VERIFY_TEAL_BG } from './PassportVerificationStamp.tsx'; import { spokenValue } from '../lib/spokenValue.ts';
 
 interface Props {
   stamps: PassportStamp[];
@@ -47,7 +47,7 @@ function MiniVerificationCard({ verifiedSince, onPress }: {
     <Pressable
       style={vs.card}
       onPress={onPress}
-      accessibilityLabel="Verified Traveler stamp" accessibilityValue={{ text: fmtEarned(verifiedSince) || undefined }}
+      accessibilityLabel="Verified Traveler stamp" accessibilityValue={spokenValue(fmtEarned(verifiedSince))}
     >
       <View style={vs.iconWrap}>
         <ShieldCheck size={24} color={VERIFY_TEAL} strokeWidth={2} />
@@ -70,7 +70,7 @@ function DestinationCard({ stamp, onPress }: {
     <Pressable
       style={[dc.card, { backgroundColor: bg }]}
       onPress={onPress}
-      accessibilityLabel={stamp.label + ' stamp'} accessibilityValue={{ text: fmtEarned(stamp.earnedAt) || undefined }}
+      accessibilityLabel={stamp.label + ' stamp'} accessibilityValue={spokenValue(fmtEarned(stamp.earnedAt))}
     >
       <Text style={dc.label} numberOfLines={2}>{stamp.label}</Text>
       <View style={dc.artwork}>

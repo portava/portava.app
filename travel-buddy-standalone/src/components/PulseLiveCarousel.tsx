@@ -29,7 +29,7 @@ import Animated, {
 import { router, useFocusEffect } from 'expo-router';
 import type { CityEvent } from '../types/models.ts';
 import { pv } from '../theme/pulseTheme.ts';
-import { type as t, dot} from '../theme/tokens.ts';
+import { type as t, dot} from '../theme/tokens.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -230,7 +230,7 @@ function CarouselInner({
           style={styles.card}
           onPress={() => router.push(`/event/${ev.id}` as any)}
           accessibilityRole="button"
-          accessibilityLabel={accessLabel} accessibilityValue={{ text: [codeWords(ev.category), ev.attendeeCount != null && `${ev.attendeeCount} going`].filter(Boolean).join(', ') || undefined }}
+          accessibilityLabel={accessLabel} accessibilityValue={spokenValue([codeWords(ev.category), ev.attendeeCount != null && `${ev.attendeeCount} going`].filter(Boolean).join(', '))}
         >
           {/* Left: badge + title + category */}
           <View style={styles.cardLeft}>

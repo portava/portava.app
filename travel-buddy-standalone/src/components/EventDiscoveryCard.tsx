@@ -25,7 +25,7 @@ import { usePlaceImage } from '../hooks/usePlaceImage.ts';
 import type { EventListItem, EventRsvpStatus } from '../services/events.ts';
 import { primaryIdentityText } from '../lib/displayIdentity.ts';
 import { effectiveEventState } from '../lib/eventRoleActions.ts';
-import { formatLocationLabel } from '../lib/formatPlaceLabel.ts';
+import { formatLocationLabel } from '../lib/formatPlaceLabel.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 
 /**
  * Formats "[locationName], [city]" without repeating the city when the
@@ -237,7 +237,7 @@ export function EventDiscoveryCard({ event, onPress, onHostPress, onRsvp, isSave
             style={styles.hostRow}
             onPress={onHostPress ? (e) => { e.stopPropagation?.(); onHostPress(event.hostId); } : onPress}
             accessibilityRole="button"
-            accessibilityLabel={onHostPress ? `View ${primaryIdentityText({ name: event.hostName, handle: event.hostHandle }) || 'host'}'s profile` : `Open ${event.title}`} accessibilityValue={{ text: onHostPress ? undefined : primaryIdentityText({ name: event.hostName, handle: event.hostHandle }) || undefined }}
+            accessibilityLabel={onHostPress ? `View ${primaryIdentityText({ name: event.hostName, handle: event.hostHandle }) || 'host'}'s profile` : `Open ${event.title}`} accessibilityValue={spokenValue(!onHostPress && primaryIdentityText({ name: event.hostName, handle: event.hostHandle }))}
           >
             <Avatar uri={event.hostAvatarUrl ?? ''} user={{ name: event.hostName, handle: event.hostHandle }} size={16} />
             <Text style={styles.hostName} numberOfLines={1}>

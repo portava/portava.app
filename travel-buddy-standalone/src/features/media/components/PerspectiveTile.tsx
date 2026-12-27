@@ -14,7 +14,7 @@ import { color, radius, space, icon } from '../../../theme/tokens.ts';
 import { CachedImage } from '../../../components/CachedImage.tsx';
 import type { MediaProjection } from '../types/media.ts';
 import { OBSERVATION_COLOR } from '../state/stateColors.ts';
-import { relativeAgeLabel } from '../state/freshness.ts';
+import { relativeAgeLabel } from '../state/freshness.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 export interface PerspectiveTileProps {
   media: MediaProjection;
@@ -33,7 +33,7 @@ export function PerspectiveTile({ media, perspectiveLabel, height = 180, onOpen 
       style={({ pressed }) => [styles.tile, { height }, pressed && styles.pressed]}
       onPress={onOpen ? () => onOpen(media) : undefined}
       accessibilityRole="button"
-      accessibilityLabel={perspectiveLabel ? `${perspectiveLabel} perspective` : 'Perspective'} accessibilityValue={{ text: [media.mediaType === 'video' && 'Video', age].filter(Boolean).join(', ') || undefined }}
+      accessibilityLabel={perspectiveLabel ? `${perspectiveLabel} perspective` : 'Perspective'} accessibilityValue={spokenValue([media.mediaType === 'video' && 'Video', age].filter(Boolean).join(', '))}
     >
       {media.thumbnailUrl ? (
         <CachedImage source={{ uri: media.thumbnailUrl }} style={styles.img} resizeMode="cover" fallbackBg={color.mute} />

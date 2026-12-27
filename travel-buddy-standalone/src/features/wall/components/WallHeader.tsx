@@ -18,7 +18,7 @@ import { registerField, isFieldRegistered } from '../../../platform/input-assist
 import type { InputSuggestion } from '../../../platform/input-assistance/types/inputSuggestion.ts';
 import { resolveWallIntent, type ResolvedWallIntent } from '../services/wallSessionIntent.ts'; import { WALL_STEER_CAPABILITIES } from '../../../platform/input-assistance/contexts/clientCapabilities.ts';
 import { WallPushToTalk } from './WallPushToTalk.tsx';
-import type { SpeechRecognizerPort } from '../../../platform/input-assistance/voice/speechRecognizer.ts';
+import type { SpeechRecognizerPort } from '../../../platform/input-assistance/voice/speechRecognizer.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 /**
  * The Wall steer bar joins the platform Global Input Intelligence layer by
@@ -101,7 +101,7 @@ export function WallHeader({
             onPress={onOpenNotifications}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="Notifications" accessibilityValue={{ text: notificationsBadge > 0 ? `${notificationsBadge} unread` : undefined }}
+            accessibilityLabel="Notifications" accessibilityValue={spokenValue(notificationsBadge > 0 && `${notificationsBadge} unread`)}
             testID="wall-notifications"
           >
             <Bell size={icon.s22} color={color.ink} />

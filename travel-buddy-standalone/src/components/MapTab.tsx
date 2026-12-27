@@ -33,7 +33,7 @@ import { COUNTRY_CENTROIDS } from '../lib/countryCentroids.ts';
 
 // ── Map style ──────────────────────────────────────────────────────────────────
 
-import { MAP_STYLE_URL, FALLBACK_MAP_STYLE_URL } from '../constants/mapStyle.ts';
+import { MAP_STYLE_URL, FALLBACK_MAP_STYLE_URL } from '../constants/mapStyle.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 const MAP_STYLE = MAP_STYLE_URL;
 
 // ── Country-level aggregation ─────────────────────────────────────────────────
@@ -57,7 +57,7 @@ function NearbyUserChip({ user }: { user: NearbyUser }) {
       <Pressable
         style={mp.chip}
         accessibilityRole={ringState?.hasActive ? 'button' : 'text'}
-        accessibilityLabel={ringState?.hasActive ? `Open highlights for ${user.name}` : user.name} accessibilityValue={ringState?.hasActive ? { text: ringState.allViewed ? 'All viewed' : 'New highlights' } : undefined}
+        accessibilityLabel={ringState?.hasActive ? `Open highlights for ${user.name}` : user.name} accessibilityValue={spokenValue(ringState?.hasActive && (ringState.allViewed ? 'All viewed' : 'New highlights'))}
         disabled={!ringState?.hasActive}
         onPress={() => { if (ringState?.hasActive) setViewerOpen(true); }}
       >

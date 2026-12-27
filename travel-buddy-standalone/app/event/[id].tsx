@@ -84,7 +84,7 @@ import { getVenueInfoByCoords, clearVenueInfoCache, getCanonicalPlace, type Venu
 import type { CanonicalPlace } from '../../src/types/canonicalPlace';
 import { shareEventLink } from '../../src/lib/shareEventLink.ts';
 import { readFeedSession } from '../../src/lib/feedAttribution.ts'; import { openableTicketLink } from '../../src/lib/ticketLink.ts'; import { errorCopy } from '../../src/lib/errorCopy.ts';
-import { dayTime } from '../../src/lib/dateTime/dayTime.ts';
+import { dayTime } from '../../src/lib/dateTime/dayTime.ts'; import { spokenValue } from '../../src/lib/spokenValue.ts';
 
 /**
  * Composes the location subtitle line, avoiding a duplicated city when
@@ -989,7 +989,7 @@ function EventDetail({ params }: { params: EventDetailParams }) {
                 style={styles.mapTile}
                 onPress={() => openMap(event.locationName, event.locationLat, event.locationLng, event.city)}
                 accessibilityRole="button"
-                accessibilityLabel="Open location in maps" accessibilityValue={{ text: [event.locationName ?? `${event.locationLat?.toFixed(4)}, ${event.locationLng?.toFixed(4)}`, event.city, !event.showExactLocation && !event.isHost && event.myRsvp !== 'going' && 'Exact location shown after RSVP'].filter(Boolean).join(', ') || undefined }}
+                accessibilityLabel="Open location in maps" accessibilityValue={spokenValue([event.locationName ?? `${event.locationLat?.toFixed(4)}, ${event.locationLng?.toFixed(4)}`, event.city, !event.showExactLocation && !event.isHost && event.myRsvp !== 'going' && 'Exact location shown after RSVP'].filter(Boolean).join(', '))}
               >
                 <View style={styles.mapTileInner}>
                   <Map size={22} color={color.signal} />

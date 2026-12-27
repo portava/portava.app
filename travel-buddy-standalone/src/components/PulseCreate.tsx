@@ -50,7 +50,7 @@ import { createFilterDismissHandlers } from './PulseFilterSheet.machine';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { loadLastCategory, saveLastCategory, clearLastCategory } from './pulseCreateCategoryStorage.ts';
 // §33/§34: what each location choice actually does comes from the client privacy module, not from copy here.
-import { locationChoices, NEIGHBORHOOD_ONLY_MODE_FLAG, locationPrivacyHint, locationRequestFields, nextTimeAt } from '../services/media/mediaPrivacy.ts'; import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts';
+import { locationChoices, NEIGHBORHOOD_ONLY_MODE_FLAG, locationPrivacyHint, locationRequestFields, nextTimeAt } from '../services/media/mediaPrivacy.ts'; import { useFeatureFlags } from '../context/FeatureFlagsContext.tsx'; import { errorCopy } from '../lib/errorCopy.ts'; import { spokenValue } from '../lib/spokenValue.ts';
 
 /* ── Types ── */
 
@@ -883,7 +883,7 @@ function PostDraft({
                     <Pressable
                       style={uc.mediaPreviewWrap}
                       accessibilityRole="button"
-                      accessibilityLabel={!media ? 'Add photo or video' : media.type === 'video' ? 'Replace attached video' : 'Replace attached photo'} accessibilityValue={{ text: media?.type === 'video' && media.duration ? `${Math.round(media.duration)} seconds` : !media && selectedType === 'share_highlight' ? 'Up to 10 seconds' : undefined }}
+                      accessibilityLabel={!media ? 'Add photo or video' : media.type === 'video' ? 'Replace attached video' : 'Replace attached photo'} accessibilityValue={spokenValue(media?.type === 'video' && media.duration ? `${Math.round(media.duration)} seconds` : !media && selectedType === 'share_highlight' && 'Up to 10 seconds')}
                       onPress={openPickerSheet}
                       disabled={choicesLocked}
                     >

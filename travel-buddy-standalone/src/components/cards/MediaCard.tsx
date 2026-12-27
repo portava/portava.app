@@ -6,7 +6,7 @@ import React, { useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { PlayCircle, Image as ImageIcon } from 'lucide-react-native';
 import { CachedImage } from '../CachedImage.tsx';
-import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts';
+import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
 
 export interface MediaCardProps {
   id: string;
@@ -65,7 +65,7 @@ export function MediaCard({
       onPress={onPress}
       onLongPress={onLongPress}
       accessibilityRole="button"
-      accessibilityLabel={title ?? (isVideo ? 'Video' : 'Image')} accessibilityValue={{ text: [!!title && (isVideo ? 'Video' : 'Photo'), isVideo && durationSeconds != null && formatDuration(durationSeconds), creator].filter(Boolean).join(', ') || undefined }}
+      accessibilityLabel={title ?? (isVideo ? 'Video' : 'Image')} accessibilityValue={spokenValue([!!title && (isVideo ? 'Video' : 'Photo'), isVideo && durationSeconds != null && formatDuration(durationSeconds), creator].filter(Boolean).join(', '))}
     >
       {/* Thumbnail */}
       <View style={styles.thumbWrap}>

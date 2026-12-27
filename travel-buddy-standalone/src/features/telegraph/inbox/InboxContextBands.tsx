@@ -40,7 +40,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { space, radius, type as t } from '../../../theme/tokens.ts';
 import { useTelegraphPalette, type TelegraphPalette } from '../theme/telegraphTheme.ts';
-import { INBOX_BANDS_REFRESH_MS, deriveInboxBands, fetchInboxBandsRaw, fetchPlanZones, type InboxBandsData, type InboxBandsRaw, type PlanZones } from './inboxBandsApi.ts'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts';
+import { INBOX_BANDS_REFRESH_MS, deriveInboxBands, fetchInboxBandsRaw, fetchPlanZones, type InboxBandsData, type InboxBandsRaw, type PlanZones } from './inboxBandsApi.ts'; import { showMeetupDayTime } from '../../../lib/meetupTime.ts'; import { spokenValue } from '../../../lib/spokenValue.ts';
 
 export interface InboxContextBandsProps {
   /** Opens a conversation (NOW, UPCOMING). */
@@ -159,7 +159,7 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
               key={s.sessionId}
               testID={`telegraph-band-now-${s.sessionId}`}
               accessibilityRole="button"
-              accessibilityLabel={`Open ${s.title}`} accessibilityValue={{ text: s.state ? s.state.toLowerCase() : undefined }}
+              accessibilityLabel={`Open ${s.title}`} accessibilityValue={spokenValue(s.state && s.state.toLowerCase())}
               disabled={!onOpenThread}
               onPress={() => onOpenThread?.(s.threadId)}
             >
@@ -182,7 +182,7 @@ export function InboxContextBands({ onOpenThread, initialData = null, nowMs }: I
                 key={m.id}
                 testID={`telegraph-band-upcoming-${m.id}`}
                 accessibilityRole="button"
-                accessibilityLabel={`Open ${m.title}`} accessibilityValue={{ text: when || undefined }}
+                accessibilityLabel={`Open ${m.title}`} accessibilityValue={spokenValue(when)}
                 disabled={!onOpenThread || !m.chatThreadId}
                 onPress={() => (m.chatThreadId ? onOpenThread?.(m.chatThreadId) : undefined)}
               >
