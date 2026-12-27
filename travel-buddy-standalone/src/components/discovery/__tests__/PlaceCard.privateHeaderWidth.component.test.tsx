@@ -7,6 +7,17 @@ import React from 'react';
 import { Dimensions, PixelRatio } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+const mockImageLoads: string[] = [];
+// NOTE: native image double — one entry for each native load.
+jest.mock('expo-image', () => {
+  const R = require('react') as typeof import('react');
+  const { View } = require('react-native');
+  return { Image: (props: { source: { uri: string }; onError?: () => void }) => {
+    R.useEffect(() => { mockImageLoads.push(props.source.uri); }, [props.source.uri]);
+    return <View {...props} />;
+  } };
+});
+
 import type { DiscoveryPlace } from '../../../services/discovery.ts';
 import type { batchSignUrls } from '../../../lib/batchSignMedia.ts';
 
@@ -60,7 +71,7 @@ const headerWidth = () => PixelRatio.getPixelSizeForLayoutSize(Dimensions.get('w
 const boundUris = () =>
   screen.container.queryAll(el => typeof el.props?.source?.uri === 'string').map(el => el.props.source.uri);
 
-beforeEach(() => { mockSign.mockClear(); });
+beforeEach(() => { mockSign.mockClear(); mockImageLoads.length = 0; });
 afterEach(async () => { await act(async () => {}); });
 
 it('signs a private header for the window width instead of the original', async () => {
@@ -90,4 +101,29 @@ it('leaves a public header URL unsigned and unchanged', async () => {
   await act(async () => {});
   expect(mockSign).not.toHaveBeenCalled();
   expect(boundUris()).toEqual([PUBLIC_HEADER]);
+});
+
+describe('when the window gets another width, as after a turn of the device', () => {
+  const original = { window: Dimensions.get('window'), screen: Dimensions.get('screen') };
+  const widen = () => act(async () => {
+    Dimensions.set({ ...original, window: { ...original.window, width: original.window.width + 300 } });
+  });
+  afterEach(async () => { await act(async () => { Dimensions.set(original); }); });
+
+  it('keeps a public header, whose address holds no width', async () => {
+    await render(<PlaceCard place={place(PUBLIC_HEADER, 'provider')} onPress={jest.fn()} onAddToPlan={jest.fn()} />);
+    await act(async () => {});
+    await widen();
+    expect(mockImageLoads).toEqual([PUBLIC_HEADER]);
+  });
+
+  it('asks for a private header again at the new width', async () => {
+    await render(<PlaceCard place={place(PRIVATE_HEADER, 'user_upload')} onPress={jest.fn()} onAddToPlan={jest.fn()} />);
+    await act(async () => {});
+    const before = headerWidth();
+    await widen();
+    expect(headerWidth()).toBeGreaterThan(before);
+    expect(mockSign.mock.calls.map(([, transform]) => transform?.width)).toEqual([before, headerWidth()]);
+    expect(mockImageLoads).toHaveLength(2);
+  });
 });

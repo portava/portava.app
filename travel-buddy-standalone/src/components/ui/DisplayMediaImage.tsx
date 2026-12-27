@@ -200,10 +200,10 @@ type Phase = 'loading' | 'loaded' | 'error';
 export function DisplayMediaImage(props: DisplayMediaImageProps) {
   const scope = useMediaScopeKey();
   const [attempt, setAttempt] = useState(0);
-  // A retry belongs to one viewer, source and size: a new size is a new
-  // instance, so a late answer for an earlier size or account cannot land.
-  return <ScopedMediaImage key={JSON.stringify([scope, props.uri, props.thumbnailWidth ?? null, attempt])} {...props} onRetry={() => {
-    const resolved = imageHydrationRef(resolveDisplayMedia([props.uri]));
+  const resolved = imageHydrationRef(resolveDisplayMedia([props.uri]));
+  // A retry belongs to one viewer, source and size: a late answer for an earlier one cannot land.
+  // Only a private request holds the size, so a public picture stays loaded when its box changes.
+  const size = resolved && isPrivateMediaRefOf(resolved) ? props.thumbnailWidth ?? null : null; return <ScopedMediaImage key={JSON.stringify([scope, props.uri, size, attempt])} {...props} onRetry={() => {
     if (resolved && isPrivateMediaRefOf(resolved)) _evictBatchSignEntry(mediaSigningReference(resolved));
     setAttempt(value => value + 1);
   }} />;
