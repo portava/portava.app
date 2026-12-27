@@ -3496,7 +3496,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 337,
+      "line": 339,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -3505,7 +3505,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 337,
+      "line": 339,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -3514,7 +3514,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 337,
+      "line": 339,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -3523,7 +3523,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 337,
+      "line": 339,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -3532,7 +3532,16 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 343,
+      "line": 339,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "notifications",
+      "name": "metadata"
+    },
+    {
+      "file": "src/services/airport/LayoverOpportunityNotifier.ts",
+      "line": 348,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -3541,7 +3550,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 343,
+      "line": 348,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -3550,7 +3559,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 346,
+      "line": 351,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -3559,7 +3568,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 346,
+      "line": 351,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -4063,7 +4072,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 150,
+      "line": 151,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -4072,7 +4081,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 150,
+      "line": 151,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -4081,7 +4090,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 181,
+      "line": 182,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -4090,7 +4099,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 181,
+      "line": 182,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -4099,7 +4108,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 192,
+      "line": 193,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -4108,7 +4117,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 192,
+      "line": 193,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -4117,7 +4126,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 224,
+      "line": 231,
       "via": null,
       "kind": "table",
       "method": "from",
@@ -4126,7 +4135,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 224,
+      "line": 231,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -4135,7 +4144,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 224,
+      "line": 231,
       "via": null,
       "kind": "select",
       "method": "select",
@@ -15268,7 +15277,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 337,
+      "line": 339,
       "via": null,
       "kind": "filter",
       "method": "order",
@@ -15277,7 +15286,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 337,
+      "line": 339,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -15286,7 +15295,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 337,
+      "line": 339,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -15295,7 +15304,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 337,
+      "line": 339,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -15304,7 +15313,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 343,
+      "line": 348,
       "via": null,
       "kind": "filter",
       "method": "in",
@@ -15313,7 +15322,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 343,
+      "line": 348,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -15322,7 +15331,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 343,
+      "line": 348,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -15331,7 +15340,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 346,
+      "line": 351,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -16096,7 +16105,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 150,
+      "line": 151,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -16105,7 +16114,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 181,
+      "line": 182,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -16114,7 +16123,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 192,
+      "line": 193,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -16123,7 +16132,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 192,
+      "line": 193,
       "via": null,
       "kind": "filter",
       "method": "eq",
@@ -16132,7 +16141,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 224,
+      "line": 231,
       "via": null,
       "kind": "filter",
       "method": "lt",
@@ -16141,7 +16150,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 224,
+      "line": 231,
       "via": null,
       "kind": "filter",
       "method": "in",
@@ -16150,7 +16159,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 228,
+      "line": 235,
       "via": null,
       "kind": "table",
       "method": "gt",
@@ -16159,7 +16168,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 228,
+      "line": 235,
       "via": null,
       "kind": "filter",
       "method": "gt",
@@ -16168,7 +16177,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 229,
+      "line": 236,
       "via": null,
       "kind": "table",
       "method": "order",
@@ -16177,7 +16186,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 229,
+      "line": 236,
       "via": null,
       "kind": "filter",
       "method": "order",
@@ -22821,16 +22830,16 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 337,
+      "line": 339,
       "via": null,
       "table": "notifications",
       "variants": [
-        "id, source_type, created_at"
+        "id, source_type, created_at, metadata"
       ]
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 343,
+      "line": 348,
       "via": null,
       "table": "notification_delivery_attempts",
       "variants": [
@@ -22839,7 +22848,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 346,
+      "line": 351,
       "via": null,
       "table": "notification_devices",
       "variants": [
@@ -22974,7 +22983,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 150,
+      "line": 151,
       "via": null,
       "table": "notification_devices",
       "variants": [
@@ -22983,7 +22992,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 181,
+      "line": 182,
       "via": null,
       "table": "notifications",
       "variants": [
@@ -22992,7 +23001,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 192,
+      "line": 193,
       "via": null,
       "table": "notifications",
       "variants": [
@@ -23001,7 +23010,7 @@
     },
     {
       "file": "src/services/airport/LayoverReturnReminders.ts",
-      "line": 224,
+      "line": 231,
       "via": null,
       "table": "layover_sessions",
       "variants": [
@@ -24420,7 +24429,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 343,
+      "line": 348,
       "table": "notification_delivery_attempts",
       "column": "status",
       "literal": "sent",
@@ -24428,7 +24437,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 343,
+      "line": 348,
       "table": "notification_delivery_attempts",
       "column": "status",
       "literal": "delivered",
@@ -24436,7 +24445,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 343,
+      "line": 348,
       "table": "notification_delivery_attempts",
       "column": "status",
       "literal": "accepted_unconfirmed",
@@ -24444,7 +24453,7 @@
     },
     {
       "file": "src/services/airport/LayoverOpportunityNotifier.ts",
-      "line": 343,
+      "line": 348,
       "table": "notification_delivery_attempts",
       "column": "channel",
       "literal": "push",
