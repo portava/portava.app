@@ -2291,6 +2291,31 @@ describe("goingAttendees privacy — public event outsider gets empty attendee l
     assert.deepEqual(await roles(ID.host1), { [ID.user1]: null, [ID.user2]: null });
   });
 
+  it("the host, and only the host, gets everybody with a role, whatever they answered and however many are going", async () => {
+    const person = (n: number) => `00000000-0000-0000-0002-00000000000${n}`;
+    const [mod, maybe, gone, banned] = [5, 6, 7, 8].map(person);
+    const client = makeFakeClient({
+      events: { rows: [makeEvent({ id: ID.ev1, host_id: ID.host1, state: "open", visibility: "public" })] },
+      event_roles: { rows: [
+        ...[[mod, "moderator"], [maybe, "co_host"], [gone, "moderator"], [banned, "banned"]].map(([user_id, role]) => ({ event_id: ID.ev1, user_id, role })),
+        { event_id: ID.ev2, user_id: ID.user1, role: "moderator" },
+      ] },
+      event_rsvps: { rows: [...[1, 2, 3, 4, 5].map((n) => ({ event_id: ID.ev1, user_id: person(n), status: "going" })), { event_id: ID.ev1, user_id: maybe, status: "maybe" }] },
+      profiles: { rows: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ id: person(n), handle: `p${n}` })) },
+    });
+    _setTestClient(client, true);
+    const page = async (reader: string) => (await req(port, "GET", `/api/events/${ID.ev1}`, null, reader)).body;
+    const seen = await page(ID.host1);
+    assert.equal(seen.goingAttendees.some((a: any) => a.id === mod), false, "the strip of four does not reach the moderator");
+    assert.deepEqual(seen.roleHolders?.map((p: any) => [p.id, p.handle, p.role]), [
+      [mod, "p5", "moderator"], [maybe, "p6", "co_host"], [gone, "p7", "moderator"],
+    ]);
+    for (const reader of [maybe, mod, ID.user1]) {
+      const body = await page(reader);
+      assert.deepEqual([body.id, "roleHolders" in body], [ID.ev1, false], reader);
+    }
+  });
+
   it("a co-host made a moderator keeps no co-host rights once that role is taken back", async () => {
     const client = makeFakeClient({
       events: { rows: [makeEvent({ id: ID.ev1, host_id: ID.host1, state: "open", visibility: "public" })] },

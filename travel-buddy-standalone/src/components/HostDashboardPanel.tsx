@@ -37,6 +37,8 @@ interface Props {
 
 type Tab = 'requests' | 'attendees' | 'attendance' | 'cohosts' | 'waitlist' | 'invite' | 'controls';
 
+const ROLE_NAME = { co_host: 'co-host', moderator: 'moderator' } as const;
+
 function travelerLabel(person: {displayName: string | null; handle: string | null} | null, index: number) {
   return person?.displayName?.trim() || person?.handle?.trim() || `Traveler ${index + 1}`;
 }
@@ -62,6 +64,10 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
   const decisionLock = useRef(false);
   const mounted = useRef(false);
   const canAssign = event.myRole === 'host' || (event.myRole == null && event.isHost);
+  // The list above them shows a few of the people going. Whoever else holds a role can lose it here.
+  const otherHolders = canAssign
+    ? (event.roleHolders ?? []).filter((h) => h.id !== event.hostId && !event.goingAttendees.some((a) => a.id === h.id))
+    : [];
   const roster = useRef({ tab, attendees: event.goingAttendees, waitlist });
   useLayoutEffect(() => {
     roster.current = { tab, attendees: event.goingAttendees, waitlist };
@@ -193,6 +199,17 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
       if (confirmsChange(res, { eventId: event.id, userId })) { onRefresh(); return; }
       notDone(res, 'This role could not be removed. Please try again.', { title: 'Role change not confirmed' });
     });
+  }
+
+  function removeRoleButton(userId: string, name: string, role: 'co_host' | 'moderator') {
+    return (
+      <Pressable style={s.iconBtn}
+        accessibilityRole="button" accessibilityLabel={`Remove ${name} as ${ROLE_NAME[role]}`}
+        disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === userId }}
+        onPress={() => handleRemoveRole(userId, role)} hitSlop={6}>
+        <UserMinus size={15} color={color.mute} />
+      </Pressable>
+    );
   }
 
   async function handlePostUpdate() {
@@ -395,18 +412,23 @@ function HostDashboard({ event, onDismiss, onRefresh, onEdit }: Props) {
                           onPress={() => handleBan(a.id)} hitSlop={6}>
                           <UserX size={15} color='#DC2626' />
                         </Pressable>
-                        {a.role && <Pressable style={s.iconBtn}
-                          accessibilityRole="button" accessibilityLabel={`Remove ${travelerLabel(a, index)} as ${a.role === 'co_host' ? 'co-host' : 'moderator'}`}
-                          disabled={deciding !== null} accessibilityState={{ disabled: deciding !== null, busy: deciding === a.id }}
-                          onPress={() => handleRemoveRole(a.id, a.role!)} hitSlop={6}>
-                          <UserMinus size={15} color={color.mute} />
-                        </Pressable>}
+                        {a.role && removeRoleButton(a.id, travelerLabel(a, index), a.role)}
                       </View>}
                     </View>
                   ))
                 )}
+                {otherHolders.map((h, index) => {
+                  const name = travelerLabel(h, event.goingAttendees.length + index);
+                  return (
+                    <View key={h.id} style={s.attendeeRow}>
+                      <Avatar uri={h.avatarUrl ?? ''} user={h} size={36} />
+                      <Text style={s.attendeeName} numberOfLines={1}>{`${name} · ${ROLE_NAME[h.role]}`}</Text>
+                      {removeRoleButton(h.id, name, h.role)}
+                    </View>
+                  );
+                })}
                 {canAssign && <Text style={s.sectionNote}>
-                  Crown = co-host · Shield = moderator · ✕ = ban{event.goingAttendees.some((a) => a.role) ? ' · − = remove role' : ''}
+                  Crown = co-host · Shield = moderator · ✕ = ban{otherHolders.length > 0 || event.goingAttendees.some((a) => a.role) ? ' · − = remove role' : ''}
                 </Text>}
               </>
             )}

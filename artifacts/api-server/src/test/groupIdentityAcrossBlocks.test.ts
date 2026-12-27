@@ -48,7 +48,7 @@ function seed(blocks: Array<{ blocker_id: string; blocked_id: string }>): Record
     event_rsvps: [ALICE, BOB, CARL].flatMap((user_id) => [EVENT, EVENT_OF_CARL].map((event_id) => ({ event_id, user_id, status: "going", updated_at: AT }))),
     event_waitlist: both((user_id) => ({ event_id: EVENT, user_id, position: user_id === BOB ? 1 : 2, offer_expires_at: null })),
     event_join_requests: both((user_id) => ({ id: `r-${user_id}`, event_id: EVENT, user_id, status: "pending", message: "May I?", created_at: AT })),
-    event_attendee_states: [], event_roles: [], event_saves: [],
+    event_attendee_states: [], event_roles: both((user_id) => ({ event_id: EVENT, user_id, role: "moderator" })), event_saves: [],
     event_reviews: both((reviewer_id) => ({ id: `v-${reviewer_id}`, event_id: EVENT, reviewer_id, rating: 4, body: "Good", anonymous: false, created_at: AT })),
     event_posts: both((author_id) => ({ id: `p-${author_id}`, event_id: EVENT, author_id, body: "Hi", media_urls: [], pinned: false, created_at: AT })),
     event_updates: both((author_id) => ({ id: `u-${author_id}`, event_id: EVENT, author_id, body: "News", created_at: AT })),
@@ -88,6 +88,7 @@ const says = (body: unknown, name: string) => new RegExp(name, "i").test(JSON.st
 type Row = Record<string, any>;
 const LISTS: Array<{ what: string; path: string; rows: (b: any) => Row[]; id: (r: Row) => string }> = [
   { what: "the going strip of an event", path: `/events/${EVENT}`, rows: (b) => b.goingAttendees, id: (r) => r.id },
+  { what: "the moderators of an event, as its host sees them", path: `/events/${EVENT}`, rows: (b) => b.roleHolders, id: (r) => r.id },
   { what: "an event's waitlist", path: `/events/${EVENT}/waitlist`, rows: (b) => b.waitlist, id: (r) => r.userId },
   { what: "an event's join requests", path: `/events/${EVENT}/requests`, rows: (b) => b.requests, id: (r) => r.userId },
   { what: "an event's attendees", path: `/events/${EVENT}/attendees`, rows: (b) => b.attendees, id: (r) => r.userId },

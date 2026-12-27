@@ -321,6 +321,48 @@ describe('taking a role back', () => {
   });
 });
 
+describe('taking a role back from somebody who is not in the list of the going', () => {
+  const NAMED = (userId: string) => ({ ok: true, eventId: 'ev-1', userId });
+  const roleHolders = [
+    { id: 'guest', handle: 'ari', displayName: 'Ari', avatarUrl: null, role: 'moderator' },
+    { id: 'mo', handle: 'mo', displayName: 'Mo', avatarUrl: null, role: 'moderator' },
+    { id: 'co', handle: 'co', displayName: null, avatarUrl: null, role: 'co_host' },
+    { id: 'x', handle: null, displayName: null, avatarUrl: null, role: 'moderator' },
+  ];
+  const event = { goingAttendees: [{ ...baseEvent.goingAttendees[0], role: 'moderator' }], roleHolders };
+  const buttons = (view: Awaited<ReturnType<typeof open>>) => view.queryAllByRole('button', { name: /^Remove / }).map((b) => b.props.accessibilityLabel);
+
+  test('every moderator and co-host is offered, once, also when nobody is going', async () => {
+    const view = await open('Attendees', event);
+    expect(view.getByText('Mo · moderator')).toBeTruthy();
+    expect(buttons(view)).toEqual(['Remove Ari as moderator', 'Remove Mo as moderator', 'Remove co as co-host', 'Remove Traveler 4 as moderator']);
+    await view.unmount();
+    expect(buttons(await open('Attendees', { ...event, goingAttendees: [] }))).toHaveLength(4);
+  });
+
+  test('each goes through the route of the role they hold', async () => {
+    replies['DELETE /api/events/ev-1/roles/mo'] = ok(NAMED('mo'));
+    replies['DELETE /api/events/ev-1/cohosts/co'] = ok(NAMED('co'));
+    const view = await open('Attendees', event);
+    for (const name of ['Remove Mo as moderator', 'Remove co as co-host']) {
+      await act(async () => { fireEvent.press(view.getByRole('button', { name })); });
+      await settle();
+    }
+    expect(sent.filter((s) => s.startsWith('DELETE'))).toEqual(['DELETE /api/events/ev-1/roles/mo', 'DELETE /api/events/ev-1/cohosts/co']);
+    expect(said()).toEqual([]);
+    expect(onRefresh).toHaveBeenCalledTimes(2);
+  });
+
+  test('is not shown to a co-host, and an older server that does not say changes nothing', async () => {
+    for (const other of [{ ...event, isHost: false, myRole: 'co_host' }, { goingAttendees: event.goingAttendees }]) {
+      const view = await open('Attendees', other);
+      expect(view.getByText('Ari')).toBeTruthy();
+      expect(view.queryByText(/^Mo/)).toBeNull();
+      await view.unmount();
+    }
+  });
+});
+
 describe('cancel', () => {
   /** What the open question says went wrong, or null when it is gone. */
   async function cancel(body: Reply): Promise<string | null> {

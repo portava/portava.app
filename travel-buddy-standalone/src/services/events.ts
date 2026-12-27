@@ -120,6 +120,8 @@ export interface EventDetail extends EventSummary {
   myRole: EventRoleType | null;
   myAttendanceState: EventAttendeeState | null;
   goingAttendees: EventAttendeeProfile[];
+  /** Everybody who is a co-host or moderator, going or not. Told to the host alone; missing when an older server, or a failed read, does not say. */
+  roleHolders?: Array<EventAttendeeProfile & { role: 'co_host' | 'moderator' }>;
 }
 
 export interface EventListItem extends EventSummary {
