@@ -77,7 +77,8 @@ The kit's `compare_runs.py` was not used for a verdict; the estimator is in [ana
 
 ## Checks at the integrated commit
 
-- Full API suite: in progress at the time of this commit; see the next one.
+- Full API suite at `470548ec55`: **53,458 of 53,458 passed**. (The `pretest` step is not included: one of its files fails in any nested worktree, with or without these changes; see PERF-000, section 6.)
+- An earlier full run had 2 failures, both caused by this program, neither in product code. `testTimerLoggerReady`: a PERF-004 test mocked timers without waiting for the logger, now fixed; it was missed because PERF-004 had been accepted on related suites alone. `guardReachability`: documents were being edited while the suite ran.
 - Type check, and the doc-citation, citation-target, citation-symbol, test-registration, runner-flag and census checks: exit 0.
 - Structural benchmark: 9 of 9, twice, ledgers identical to each other; page, response and analytics hashes identical to the baseline.
 
