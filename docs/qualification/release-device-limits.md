@@ -142,7 +142,7 @@ give a FAIL:
 
 | Surface | Asks again |
 | --- | --- |
-| The other cards of Discovery (posts of events, trails, shared moments, emerging places, travellers), the pins of its map, an open detail sheet | on a return after 60 s, or not at all |
+| Travellers in Discovery, a search by name, the Gems list, the Gems of a guide or a destination page | on a return after 60 s, or not at all |
 | Chat request, on the phone of the person who received it | on a return to the page |
 | Shared card in a conversation | every 60 s, up to 15 min after failures |
 | Meetup card in a conversation | every 30 s |
@@ -150,8 +150,9 @@ give a FAIL:
 | People on the map; trip crew on the map | every 45 s; every 30 s |
 
 An open conversation (3 s and live events) and open comments (4 s) can meet it. So can the place cards of
-For You and of a category, the gems and picks of travelers, Compass's own list in For You and Compass
-Picks: every 3 s the phone asks for the cards in view whether they may stay
+For You and of a category, the gems and picks of travelers, the pins of these places on the map of
+Discovery, the open page of a place, the posts of events, trails, shared moments and emerging places,
+Compass's own list in For You and Compass Picks: every 3 s the phone asks for the cards in view whether they may stay
 (`travel-buddy-standalone/src/hooks/useCardRecheck.ts`). Before a run on these:
 
 - Use a server that knows the question. An older one answers with its whole list, and the card stays.
@@ -189,6 +190,9 @@ Picks: every 3 s the phone asks for the cards in view whether they may stay
 | Scrolling | Discovery | | | | | NOT RUN |
 | Scrolling | Compass | | | | | NOT RUN |
 | Withdrawn | Discovery card in view | | | | | NOT RUN |
+| Withdrawn | Pin on the map of Discovery | | | | | NOT RUN |
+| Withdrawn | Open page of a place | | | | | NOT RUN |
+| Withdrawn | Post of an event, trail, shared moment, emerging place | | | | | NOT RUN |
 | Withdrawn | Compass card in view | | | | | NOT RUN |
 | Withdrawn | Chat request, receiver | | | | | NOT RUN |
 | Withdrawn | Shared card in a conversation | | | | | NOT RUN |

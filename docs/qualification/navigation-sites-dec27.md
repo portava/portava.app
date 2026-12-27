@@ -116,16 +116,16 @@ Paths are under `travel-buddy-standalone/`. The numbers are the checker's own, f
 | The checker calls `stampShareUtils.ts:66` broken. It is right: `/passport/@name?stamp=…` opens the stamp | `src/services/__tests__/stampShare.test.ts` |
 | A Compass card in a chat showed an event without a way to open it. It has a button now, to the page the server names | `src/features/telegraph/__tests__/sharedCardTruth.component.test.tsx` |
 
-Still open: the device checks of line 313. A trip, circle or group chat opened by its id alone has no name (`chat-id-only` below).
+Still open: the device checks of line 313.
 
 ## The 30 findings of the manual review
 
-An earlier review of `216ba2797` read both ends of each link and confirmed 30 faults: 2 high, 20 medium and 8 low. Each was looked up again in this tree. **29 are repaired. One, `chat-id-only`, is repaired for chats between two people only.** The tests named here passed together on December 27; one result was only read. Nothing here was seen on a device.
+An earlier review of `216ba2797` read both ends of each link and confirmed 30 faults: 2 high, 20 medium and 8 low. Each was looked up again in this tree. **All 30 are repaired.** The tests named here passed on December 27; one result was only read. Nothing here was seen on a device.
 
 | Finding | Severity | Result | Now | Evidence |
 |---|---|---|---|---|
 | `protect-area` | High | Repaired | Protected places uses the live centre of the map | `mapActionDispatch.component.test.tsx` |
-| `chat-id-only` | High | **Partly** | The kind of chat and the other person come from the server. A trip, circle or group chat opened by its id alone, as from saved messages or message search, is still called "Chat" and has no bar to its trip or circle | `threadEntry.component.test.tsx`, for two people |
+| `chat-id-only` | High | Repaired | The kind of chat, its name and the trip, circle or event it belongs to come from the server, also when the chat is opened by its id alone | `threadEntry.component.test.tsx`, `conversationHeaderBelongsTo.test.ts`, `circleChatTitles.test.ts` |
 | `layover-alert` | Medium | Repaired | A tapped alert may carry its page as `url` | `useNotificationHandler.component.test.tsx` |
 | `event-reminder` | Medium | Repaired | As above | `useNotificationHandler.component.test.tsx` |
 | `trip-reminder` | Medium | Repaired | The reminder names its trip, and older ones are understood | `tripSharedContent.test.ts`, `useNotificationHandler.component.test.tsx` |
