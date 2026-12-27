@@ -33,8 +33,8 @@ const PROMISED_MS = 30_000;
 const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 /** An access token as the sign-in service makes them, without a real signature. */
 const accessToken = (user: string, session: string) => `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub: user, session_id: session, exp: Math.floor(Date.now() / 1000) + 3600 })}.unsigned`;
-const claims = (header: string | undefined) => {
-  try { return JSON.parse(Buffer.from(String(header).replace(/^Bearer /, "").split(".")[1]!, "base64url").toString("utf8")) as { sub?: string; session_id?: string }; } catch { return {}; }
+const claims = (header: string | undefined): { sub?: string; session_id?: string } => {
+  try { return JSON.parse(Buffer.from(String(header).replace(/^Bearer /, "").split(".")[1]!, "base64url").toString("utf8")); } catch { return {}; }
 };
 
 /** What the API and the app ask of the sign-in service, answered from the database. Everything else is handed on to PostgREST. */
