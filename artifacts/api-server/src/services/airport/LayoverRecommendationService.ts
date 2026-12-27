@@ -326,7 +326,7 @@ async function fetchDiscoveryPlaces(
       return [];
     }
     if (!found) return [];
-    const { rows: data, readable } = await placesOfOpenAuthors(db, viewerId, found as any[], "layover places", { suggested: true }); if (!readable) logger.warn({ city }, "who added the layover places could not be checked — theirs are left out");
+    const shown = await governDiscoveryPlaces(db, found as any[], (p) => p.id); if (!shown.readable) logger.warn({ city }, "whether the layover places are on hold could not be checked — they are left out"); const { rows: data, readable } = await placesOfOpenAuthors(db, viewerId, shown.rows, "layover places", { suggested: true }); if (!readable) logger.warn({ city }, "who added the layover places could not be checked — theirs are left out");
     // ONE port call per place. `landsideLeg` is the whole answer to "how long
     // does it take to get there": a figure only when a ROUTED provider produced
     // one, and otherwise the absence, carrying the port's own reason. On this
@@ -1231,7 +1231,7 @@ import { recommendationStamp, storedStatusProjector, recommendationStatusEnabled
 
 import { matchRead, readDisclosure, readValue, readDegraded, type LayoverRead } from "../layover/layoverRead.js";
 import { canPersistTravelProvenance } from "./LayoverTravelProvenanceSchema.js";
-import { loadObjectiveEvidence } from "./LayoverObjectiveEvidenceStore.js"; import { placesOfOpenAuthors } from "../../lib/discoveryCacheEligibility.js";
+import { loadObjectiveEvidence } from "./LayoverObjectiveEvidenceStore.js"; import { placesOfOpenAuthors } from "../../lib/discoveryCacheEligibility.js"; import { governDiscoveryPlaces } from "../../lib/discoveryPlaceGovernance.js";
 
 /** Keep an unreadable rollout flag distinct from a deliberate disabled value. */
 async function readLiveIntersectionFlag(db: SupabaseClient, sessionId: string): Promise<LayoverRead<boolean>> {
@@ -1247,17 +1247,17 @@ async function readLiveIntersectionFlag(db: SupabaseClient, sessionId: string): 
 
 /**
  * The stored ideas that may still be shown to `viewerId`. A generation asks who added a place
- * (`placesOfOpenAuthors`) and takes `active` places alone; a card it stored is served again long after,
- * so both are asked at each reading. An idea that names no place stays; one whose place is gone or taken
- * down does not. One read for all cards. `null`: places or authors unreadable, and nothing is served.
+ * (`placesOfOpenAuthors`) and takes `active` places alone that staff do not hold; a card it stored is served again
+ * long after, so all is asked at each reading. An idea that names no place stays; one whose place is gone, taken
+ * down or on hold does not. `null`: places, holds or authors unreadable, and nothing is served.
  */
 export async function ideasOfOpenAuthors<T extends { place_id?: string | null }>(db: SupabaseClient, viewerId: string, cards: readonly T[]): Promise<T[] | null> {
   const ids = [...new Set(cards.flatMap((card) => card.place_id ?? []))];
   if (ids.length === 0) return [...cards];
   const { data, error } = await db.from("discovery_places").select("id, submitted_by").in("id", ids).eq("status", "active");
   if (error) { logger.warn({ err: error }, "the places of stored layover ideas could not be read"); return null; }
-  const places = await placesOfOpenAuthors(db, viewerId, (data ?? []) as Array<{ id: string; submitted_by: string | null }>, "stored layover ideas", { suggested: true });
-  if (!places.readable) return null;
+  const shown = await governDiscoveryPlaces(db, (data ?? []) as Array<{ id: string; submitted_by: string | null }>, (place) => place.id); const places = await placesOfOpenAuthors(db, viewerId, shown.rows, "stored layover ideas", { suggested: true });
+  if (!places.readable || !shown.readable) return null;
   const open = new Set(places.rows.map((place) => place.id));
   return cards.filter((card) => !card.place_id || open.has(card.place_id));
 }

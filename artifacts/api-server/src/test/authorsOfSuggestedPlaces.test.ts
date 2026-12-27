@@ -302,6 +302,33 @@ describe("the stored ideas for a layover", () => {
     }
   });
 
+  /** Staff hold a place in `places`; the row in `discovery_places` keeps saying "active". The two are joined by the link or by the number in OpenStreetMap. */
+  const CANON = idOf("d", 40), hers = () => w.tables.discovery_places!.find((p) => p.id === HERS)!;
+  const canonical = (moderation_status: string) => { w.tables.places = [{ id: CANON, name: "Harbour hers", moderation_status, merged_into_place_id: null }]; };
+  const JOINED: Record<string, () => void> = {
+    "by its link": () => { hers().canonical_location_id = CANON; },
+    "by its number in OpenStreetMap": () => { hers().osm_id = "node/77"; w.add("external_place_references", { id: idOf("f", 70), provider: "osm", provider_place_id: "node/77", place_id: CANON }); },
+  };
+  for (const [how, join] of Object.entries(JOINED)) {
+    it(`a place that staff hold is suggested neither anew nor again, joined ${how}`, async () => {
+      world(); canonical("visible"); join();
+      assert.deepEqual(await layover(), titles, "control: not held");
+      canonical("withheld");
+      assert.deepEqual(await layover(), titles.slice(1), "anew");
+      world(); canonical("visible"); join();
+      assert.deepEqual(await stored(), titles, "control: not held");
+      world(); canonical("visible"); join(); await kept(); canonical("withheld");
+      const got = await read();
+      assert.ok(got.ok, JSON.stringify(got));
+      assert.deepEqual(got.recommendations.map((card) => card.title).filter((title) => title.startsWith("Harbour")).sort(), titles.slice(1), "again");
+    });
+  }
+  it("a hold that could not be read is not \"no hold\"", async () => {
+    world(); await kept(); w.readErrors.places = { code: "57014", message: "timeout" };
+    assert.equal((await read()).ok, false);
+    assert.deepEqual(await layover(), []);
+  });
+
   it("nor can one of them be put into a plan", async () => {
     const add = async (change: () => void) => {
       world(); w.add("feature_flags", ...["airport_mode_enabled", "layover_plans_enabled"].map((flag) => ({ flag, enabled: true })));
@@ -315,7 +342,7 @@ describe("the stored ideas for a layover", () => {
       return [r.status, r.body?.error, w.tables.layover_plan_stops!.length];
     };
     assert.deepEqual(await add(() => {}), [409, "conflict", 0], "control: the next question is with which snapshot the idea came, and none is named here");
-    for (const change of [block(BEN, ANNA), block(ANNA, BEN), mute, deactivated, suspended, takenDown]) assert.deepEqual(await add(() => change()), [404, "not_found", 0]);
+    for (const change of [block(BEN, ANNA), block(ANNA, BEN), mute, deactivated, suspended, takenDown, () => { canonical("withheld"); JOINED["by its link"]!(); }]) assert.deepEqual(await add(() => change()), [404, "not_found", 0]);
     assert.deepEqual(await add(() => { w.readErrors.blocks = { code: "57014", message: "timeout" }; }), [503, "degraded_unavailable", 0]);
   });
 });
