@@ -31,7 +31,7 @@ import { usePrivateSurfaceKey } from '../../hooks/usePrivateSurfaceKey.ts';
 import { runContactLoad } from './SafeReturnSetupSheet.contactLoad';
 import { showAlert } from '../../lib/showAlert.ts';
 import { NEED_HELP_EMERGENCY } from '../circle/needHelpCopy.ts';
-import { clockTime } from '../../lib/dateTime/dayTime.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
+import { clockTime } from '../../lib/dateTime/dayTime.ts'; import { spokenValue } from '../../lib/spokenValue.ts'; import { handleUnderName, primaryIdentityText } from '../../lib/displayIdentity.ts';
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 interface Props {
@@ -467,7 +467,7 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
                       {trustedContacts.map((c) => (
                         <Pressable
                           key={c.userId}
-                          accessibilityRole="checkbox" accessibilityLabel={c.displayName ?? c.handle ?? 'Traveler'} accessibilityValue={spokenValue(c.displayName && c.handle && `@${c.handle}`)}
+                          accessibilityRole="checkbox" accessibilityLabel={primaryIdentityText(c)} accessibilityValue={spokenValue(handleUnderName(c))}
                           accessibilityState={{checked:selectedContacts.has(c.userId), disabled:saving}} disabled={saving}
                           style={[styles.contactRow, selectedContacts.has(c.userId) && styles.contactRowActive]}
                           onPress={() => toggleContact(c.userId)}
@@ -476,8 +476,8 @@ function SetupForm({ onClose, onStarted, planItemId, tripId, planEndsAt, suggest
                             {selectedContacts.has(c.userId) && <Text style={styles.checkMark}>✓</Text>}
                           </View>
                           <View>
-                            <Text style={styles.contactName}>{c.displayName ?? c.handle ?? 'Traveler'}</Text>
-                            {c.handle ? <Text style={styles.contactHandle}>@{c.handle}</Text> : null}
+                            <Text style={styles.contactName}>{primaryIdentityText(c)}</Text>
+                            {handleUnderName(c) ? <Text style={styles.contactHandle}>{handleUnderName(c)}</Text> : null}
                           </View>
                         </Pressable>
                       ))}

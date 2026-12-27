@@ -82,12 +82,6 @@ jest.mock('../../hooks/useHighlightRingState.ts', () => ({
   useHighlightRingState: () => null,
 }));
 
-// NOTE: intentionally exhaustive — displayIdentity imports formatting utils with
-// locale deps; only the text shape matters for this test.
-jest.mock('../../lib/displayIdentity.ts', () => ({
-  primaryIdentityText: ({ username }: { username?: string | null }) => username ?? '',
-}));
-
 // ── HighlightRing — needs children pass-through ───────────────────────────────
 jest.mock('../HighlightRing.tsx', () => {
   const React = require('react');
@@ -167,6 +161,14 @@ describe('PulseFeedCard CircleCard — participant avatar tappability', () => {
     fireEvent.press(screen.getByTestId('identity-link-p-2'));
 
     expect(router.push).toHaveBeenCalledWith('/u/bob');
+  });
+
+  it('speaks a participant as @handle, and "Traveler" without one (291)', async () => {
+    await render(<PulseFeedCard item={makeCircleItem([
+      { id: 'p-1', name: null, avatarUrl: null, username: 'lab_ana' }, { id: 'p-2', name: null, avatarUrl: null, username: null },
+    ] as unknown as PulseFeedItem['participants'])} />);
+    expect(screen.getByTestId('identity-link-p-1').props.accessibilityLabel).toBe('@lab_ana');
+    expect(screen.getByTestId('identity-link-p-2').props.accessibilityLabel).toBe('Traveler');
   });
 
   it('does not navigate when the participant has no username', async () => {

@@ -803,7 +803,7 @@ function CircleCard({ item }: { item: PulseFeedItem }) {
       <View style={s.circleRow}>
         <View style={{ flexDirection: 'row' }}>
           {(item.participants ?? []).slice(0, 4).map((p, i) => (
-            <UserIdentityLink accessibilityLabel={p.username || 'Traveler'}
+            <UserIdentityLink accessibilityLabel={primaryIdentityText({ username: p.username })}
               key={p.id}
               userId={p.id}
               handle={p.username ?? null}

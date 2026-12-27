@@ -10,8 +10,9 @@ jest.mock('../../services/follows.ts', () => ({
   ...jest.requireActual('../../services/follows.ts'), followUser: jest.fn(), unfollowUser: jest.fn(),
 }));
 jest.mock('../../hooks/useHighlightRingState.ts', () => ({
-  ...jest.requireActual('../../hooks/useHighlightRingState.ts'), useHighlightRingState: () => null,
+  ...jest.requireActual('../../hooks/useHighlightRingState.ts'), useHighlightRingState: () => mockRing,
 }));
+let mockRing: { hasActive: boolean; allViewed: boolean } | null = null;
 jest.mock('../HighlightViewer.tsx', () => ({ ...jest.requireActual('../HighlightViewer.tsx'), HighlightViewer: () => null }));
 jest.mock('../SaveButton.tsx', () => ({ ...jest.requireActual('../SaveButton.tsx'), SaveButton: () => null }));
 jest.mock('../interaction/UserOverflowMenu.tsx', () => ({ ...jest.requireActual('../interaction/UserOverflowMenu.tsx'), UserOverflowMenu: () => null }));
@@ -40,6 +41,16 @@ it.each([undefined, null, true, { tier: 'trusted_traveler' }, { tier: 'unknown' 
   const ui = await render(<TravelerRow user={{ ...traveler, verified: true, identityBadge } as TravelerSearchResult} />);
   expect(ui.queryByTestId('verified-badge-id')).toBeNull();
   expect(ui.queryByTestId('verified-badge-id_selfie')).toBeNull();
+});
+
+it('the ring and the picture speak the person as the row names them (291)', async () => {
+  mockRing = { hasActive: true, allViewed: true };
+  try {
+    const ui = await render(<TravelerRow user={{ ...traveler, displayName: null, username: 'lab_ana' } as TravelerSearchResult} />);
+    expect(ui.getByText('@lab_ana')).toBeTruthy();
+    expect(ui.getByLabelText('Open highlights for @lab_ana')).toBeTruthy();
+    expect(ui.getByLabelText('Profile, @lab_ana')).toBeTruthy();
+  } finally { mockRing = null; }
 });
 
 it('a badge tap opens its criteria, not the profile', async () => {

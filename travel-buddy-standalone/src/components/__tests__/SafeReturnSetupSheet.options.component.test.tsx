@@ -91,7 +91,9 @@ test('a contact who shows no name is saved under their handle, so later screens 
   people = [{userId:'friend-id',displayName:null,handle:'ana_travels'}];
   await render(sheet());
   await press('Alert Trusted Circle');
-  await press('ana_travels');
+  expect(screen.getAllByText(/ana_travels/)).toHaveLength(1); // once, and spoken as it is seen (291)
+  expect(screen.getByRole('checkbox', {name:'@ana_travels'})).toBeTruthy();
+  await press('@ana_travels');
   await press('Start Safe Return');
   expect(drafts[0]).toMatchObject({contacts:[{contactUserId:'friend-id',contactName:'@ana_travels'}]});
 });
