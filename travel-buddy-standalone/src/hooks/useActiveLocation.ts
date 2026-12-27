@@ -312,24 +312,24 @@ export function useActiveLocation(): UseActiveLocationResult {
     };
   }, [begin]);
 
-  /** Sends what the server has not heard, unless it has something newer. `chosen` was decided just now and stands. */
+  /** Sends what the server has not heard, unless it has something newer. `chosen` was decided just now and stands. Answers whether the server could be asked. */
   const sendKept = useCallback(async (read: LocationRead, kept: UnsentLocation, chosen: UnsentLocation = {}) => {
-    if (nothingUnsent(kept)) return;
+    if (nothingUnsent(kept)) return false;
     const [permission, reading] = await Promise.all([checkLocationPermission(), loadLocationFromApi(read)]);
-    if (!reading) return;
+    if (!reading) return false;
     const unsent = { ...stillUnsent(kept, reading, permission), ...chosen };
     if (read.isCurrent() && kept.city && !unsent.city && !holdsCity(reading.row, kept.city.body)) {
       // Another phone chose later: its choice is shown here too, unless this one has been located since.
       const saved = restored(withUnsent(reading.row, unsent), permission);
       setLocationState(prev => (prev.source !== 'manual_city' && prev.source !== 'none' ? prev : saved ?? buildAccountChangeState(prev)));
     }
-    await sendUnsent(read, kept, unsent, reading, permission);
+    return sendUnsent(read, kept, unsent, reading, permission).then(() => true);
   }, []);
 
-  /** Kept before it is sent, so that neither a lost connection nor the end of the app loses it. */
+  /** Kept before it is sent, so that neither a lost connection nor the end of the app loses it. What was kept before waits while the server cannot be asked. */
   const record = useCallback(async (read: LocationRead, change: UnsentLocation, body: object) => {
     const kept = await keepUnsent(read.account, change);
-    if (kept.city && kept.withdrawnAt) return sendKept(read, kept, stillKept(kept, change));
+    if (kept.city && kept.withdrawnAt && await sendKept(read, kept, stillKept(kept, change))) return;
     await saveInTurn(read, now => { const heard = stillKept(now, change); return nothingUnsent(heard) ? null : { body, heard }; });
   }, [sendKept]);
 

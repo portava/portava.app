@@ -738,6 +738,7 @@ describe('what the server did not hear', () => {
       await act(async () => { pending.push(first.result.current.setManualCity(porto)); });
       await sending.held();
       await act(async () => { pending.push(screen.result.current.requestLocation()); });
+      await waitFor(async () => expect(await kept()).not.toContain('Porto')); // the position has replaced it
       await end(screen, first);
       await act(async () => { await new Promise(done => { setTimeout(done, 20); }); });
       await sending.release();
@@ -783,5 +784,46 @@ describe('what the server did not hear', () => {
     stored = { coords: fix, coordsPrecision: 'approximate', lastKnownAt: new Date(measured).toISOString(), updatedAt: ago(1) };
     await connected();
     await waitFor(() => expect(writes).toEqual([withdrawn]));
+  });
+
+  describe('a decision beside another one that is kept, while the server cannot be read', () => {
+    /** Only saving works. */
+    function noReading() {
+      const answer = jest.mocked(fetch).getMockImplementation()!;
+      jest.mocked(fetch).mockImplementation(async (url, options) => {
+        if (options?.method !== 'POST') throw new TypeError('Network request failed');
+        return answer(url, options);
+      });
+      return () => { jest.mocked(fetch).mockImplementation(answer); };
+    }
+
+    it('sends the city that was chosen just now, and keeps the withdrawal', async () => {
+      const hook = await withdrawOffline();
+      offline = false;
+      const readable = noReading();
+      await act(async () => { await hook.result.current.setManualCity(porto); });
+      expect(writes).toEqual([expect.objectContaining({ source: 'manual_city', manualCity: 'Porto' })]);
+      expect(writes[0]).not.toHaveProperty('coords');
+      expect(await kept()).toMatch(/^\{"withdrawnAt":\d+\}$/);
+      readable();
+      await connected();
+      await waitFor(() => expect(writes.slice(1)).toEqual([withdrawn]));
+    });
+
+    it('sends the withdrawal that was decided just now, and keeps the city', async () => {
+      await chooseOffline();
+      offline = false;
+      const readable = noReading();
+      perm.mockResolvedValue('denied');
+      await goAway();
+      await comeBack();
+      await waitFor(() => expect(writes).toEqual([withdrawn]));
+      expect(writes[0]).not.toHaveProperty('manualCity');
+      expect(await kept()).toContain('Porto');
+      expect(await kept()).not.toContain('withdrawnAt');
+      readable();
+      await connected();
+      await waitFor(() => expect(writes.slice(1)).toEqual([expect.objectContaining({ manualCity: 'Porto' })]));
+    });
   });
 });
