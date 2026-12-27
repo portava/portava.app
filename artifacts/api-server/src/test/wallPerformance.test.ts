@@ -229,7 +229,7 @@ function settle<T>(value: T): Promise<T> {
 }
 /** Which tables those calls hit. Printed only under WALL_BENCH_DIAG=1, so a
  *  failure can be attributed to a table without re-instrumenting anything. */
-const readTables: string[] = [], writeTables: string[] = []; // PERF-000: which of those calls were WRITES (insert/upsert/delete); a `.from()` is counted above either way
+const readTables: string[] = [], writeTables: string[] = [], writtenRows: Array<{ table: string; rows: unknown }> = []; // PERF-000: which of those calls were WRITES (insert/upsert/delete); a `.from()` is counted above either way
 
 /**
  * A table-routed fake with no latency. Filters are accepted and ignored (the
@@ -257,8 +257,8 @@ function corpusClient() {
       or: () => b, gte: () => b, lte: () => b, gt: () => b, lt: () => b, order: () => b,
       eq(col: string, val: any) { filters[col] = val; return b; },
       limit(n: number) { if (Number.isFinite(n)) cap = n; return b; },
-      insert: () => { writeTables.push(table); return Promise.resolve({ error: null }); },
-      upsert: () => { writeTables.push(table); return Promise.resolve({ error: null }); },
+      insert: (rows: unknown) => { writeTables.push(table); writtenRows.push({ table, rows }); return Promise.resolve({ error: null }); },
+      upsert: (rows: unknown) => { writeTables.push(table); writtenRows.push({ table, rows }); return Promise.resolve({ error: null }); },
       delete: () => { writeTables.push(table); return { eq: () => Promise.resolve({ error: null }) }; },
       maybeSingle() {
         if (table === "feature_flags") {
@@ -663,10 +663,12 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
   // item, depth 110) are left standing as they were and still hold.
   /** READS (not writes) for one 20-item first page on the uncached fake. Recorded 119. */
   const FIRST_PAGE_READS_ONLY_RATCHET = 125;
-  /** Serialized round trips for one 20-item first page with the flag-row cache warm. Recorded 35. */
-  const WARM_ROUND_TRIP_DEPTH_RATCHET = 37;
+  /** Serialized round trips for one 20-item first page with the flag-row cache warm. Recorded 31 (35 before the viewer's opening reads were issued together). */
+  const WARM_ROUND_TRIP_DEPTH_RATCHET = 33;
   /** Of those, the rounds the context-thread stage owns (depth with the stage on minus off). Recorded 8. */
   const CONTEXT_THREAD_STAGE_DEPTH_RATCHET = 9;
+  /** WRITE statements for one 20-item first page. Recorded 2 (150 before PERF-004: one per scored candidate). */
+  const FIRST_PAGE_WRITE_STATEMENTS_RATCHET = 2;
 
   const ledger: Record<string, unknown> = {};
   const tally = (xs: readonly string[]): Record<string, number> => {
@@ -688,6 +690,61 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
         .update(JSON.stringify(items.map((it) => (it?.ranking ? { ...it, ranking: { ...it.ranking, session: null } } : it))))
         .digest("hex"),
       hasCursor: typeof json?.nextCursor === "string",
+      envelope: envelopeRecord(json),
+    };
+  }
+  /**
+   * Everything the response says OUTSIDE `items`, so two pages compared by
+   * pageRecord are compared whole (the independent review of PERF-001 found
+   * that `items` alone would not notice a changed mode, live strip or cursor).
+   * Three things are fresh on every request and are kept only as "present and
+   * well-formed": the cursor's session and snapshot instant, and generatedAt.
+   */
+  function envelopeRecord(json: any) {
+    const { items: _items, nextCursor, generatedAt, ...rest } = (json ?? {}) as Record<string, unknown>;
+    let cursor: unknown = null;
+    if (typeof nextCursor === "string") {
+      try {
+        const c = JSON.parse(Buffer.from(nextCursor, "base64url").toString("utf8"));
+        cursor = {
+          version: c.version, offset: c.offset,
+          hasSession: typeof c.session === "string" && c.session.length > 0,
+          snapshotAtIsIso: typeof c.snapshotAt === "string" && !Number.isNaN(Date.parse(c.snapshotAt)),
+          otherKeys: Object.keys(c).filter((k) => !["session", "version", "offset", "snapshotAt"].includes(k)).sort(),
+        };
+      } catch { cursor = "UNREADABLE"; }
+    }
+    return {
+      keys: Object.keys(json ?? {}).sort(),
+      cursor,
+      generatedAtIsIso: typeof generatedAt === "string" && !Number.isNaN(Date.parse(generatedAt)),
+      restSha256: createHash("sha256").update(JSON.stringify(Object.entries(rest).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))).digest("hex"),
+    };
+  }
+  /**
+   * What one page WROTE to rank_events: how many statements carried how many
+   * rows, and the rows themselves as a hash two runs can be compared by. A
+   * change that sends the same rows in fewer statements keeps `rows`,
+   * `byEventType` and `rowsSha256` and lowers only `statements`. Left out of
+   * the hash because they are fresh per request: served_at (a clock reading)
+   * and session_id (a new uuid). The number of distinct sessions is kept; the
+   * number of distinct served_at values depends on how many milliseconds the
+   * scoring loop happened to cross, so it is printed and not put in the ledger,
+   * which stays byte-identical from run to run.
+   */
+  function rankEventsRecord() {
+    const statements = writtenRows.filter((w) => w.table === "rank_events");
+    const rows = statements.flatMap((w) => (Array.isArray(w.rows) ? w.rows : [w.rows]) as Array<Record<string, unknown>>);
+    if (process.env.WALL_BENCH_DIAG) console.log(`[perf004] rank_events: ${rows.length} rows in ${statements.length} statements carried ${new Set(rows.map((r) => r.served_at)).size} distinct served_at value(s)`);
+    const stable = rows.map((r) => JSON.stringify(Object.entries({ ...r, served_at: null, session_id: null }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))).sort();
+    return {
+      statements: statements.length, rows: rows.length,
+      largestStatement: statements.reduce((m, w) => Math.max(m, Array.isArray(w.rows) ? w.rows.length : 1), 0),
+      byEventType: tally(rows.map((r) => String(r.event_type))),
+      distinctItems: new Set(rows.map((r) => r.item_id)).size,
+      distinctSessions: new Set(rows.map((r) => r.session_id)).size,
+      columns: [...new Set(rows.flatMap((r) => Object.keys(r)))].sort(),
+      rowsSha256: createHash("sha256").update(JSON.stringify(stable)).digest("hex"),
     };
   }
   /** A few turns of the loop, so work dispatched but not awaited by the response is seen too. */
@@ -697,18 +754,39 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
       await new Promise<void>((r) => setTimeout(r, 0));
     }
   }
+  /**
+   * What the ledger leaves out because it is fresh per request is checked here
+   * instead: the page's cursor, its items and the rows it wrote name ONE session,
+   * and the instants are instants. Without this a wrong session leaves an
+   * identical ledger (independent review of PERF-004, T4).
+   */
+  function assertOneSession(json: any): void {
+    if (typeof json?.nextCursor !== "string" || json?.mode !== "for_you") return;
+    const c = JSON.parse(Buffer.from(json.nextCursor, "base64url").toString("utf8"));
+    assert.ok(typeof c.session === "string" && c.session.length > 0, "the cursor names no session");
+    assert.ok(Math.abs(Date.now() - Date.parse(c.snapshotAt)) < 120_000, `the cursor's snapshot ${c.snapshotAt} is not this request's`);
+    for (const it of json.items) assert.equal(it.ranking?.session, c.session, "an item carries another session than the cursor");
+    const rows = writtenRows.filter((w) => w.table === "rank_events").flatMap((w) => (Array.isArray(w.rows) ? w.rows : [w.rows]) as any[]);
+    assert.ok(rows.length > 0, "the page recorded no ranking rows");
+    for (const r of rows) {
+      assert.equal(r.session_id, c.session, "a ranking row carries another session than the page");
+      assert.equal(new Date(r.served_at).toISOString(), r.served_at, "served_at is not an instant");
+    }
+  }
   /** One zero-latency page: its calls, split, and whatever was still issued after the response. */
   async function countCalls(path: string) {
-    readCount = 0; readTables.length = 0; writeTables.length = 0;
+    readCount = 0; readTables.length = 0; writeTables.length = 0; writtenRows.length = 0;
     const res = await get(path);
     const atResponse = readCount;
     await drain();
+    assertOneSession(res.json);
     const calls = readCount;
     const writes = writeTables.length;
     return {
       status: res.status, page: pageRecord(res.json),
       calls, reads: calls - writes, writes, issuedAfterResponse: calls - atResponse,
       callsByTable: tally(readTables), writesByTable: tally(writeTables),
+      rankEvents: rankEventsRecord(),
     };
   }
   /** countRounds, for SEVERAL requests started together: the rounds until all have answered. */
@@ -777,6 +855,20 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
     // wrote nothing or read nothing means a counter came unwired.
     assert.ok(page.writes > 0, "no write was observed — the write counter is not wired to the fake");
     assert.ok(page.reads > 5, `only ${page.reads} reads observed — the read side is not wired to the page`);
+    assert.equal(page.rankEvents.statements, page.writesByTable.rank_events ?? 0, "the row recorder and the write counter disagree about rank_events");
+    assert.ok(page.rankEvents.rows >= page.rankEvents.statements && page.rankEvents.rows > 0, "no rank_events row was captured — the row recorder is not wired to the fake");
+    assert.equal(page.rankEvents.distinctSessions, 1, "one page's analytics rows must all carry that page's one session");
+    assert.deepStrictEqual(page.page.envelope.keys, ["generatedAt", "items", "liveForYou", "mode", "nextCursor"], "the response has a top-level field the page record does not know how to compare");
+    // PERF-004: the ranker scores the whole candidate pool for every page and
+    // records each candidate. Those rows travel 128 to a statement now, so the
+    // page writes 2 statements where it wrote 150 — and must still write every row.
+    assert.ok(
+      page.writes <= FIRST_PAGE_WRITE_STATEMENTS_RATCHET,
+      `one first page issued ${page.writes} write statements, over the recorded ratchet of ${FIRST_PAGE_WRITE_STATEMENTS_RATCHET} ` +
+        `(${JSON.stringify(page.writesByTable)}). The ranking analytics are going out one row to a statement again.`,
+    );
+    assert.equal(page.rankEvents.rows, POSTS, `the page recorded ${page.rankEvents.rows} analytics rows for a pool of ${POSTS} candidates — batching must not drop or repeat a row`);
+    assert.equal(page.rankEvents.distinctItems, POSTS, "an analytics row is repeated, or a candidate has none");
     assert.ok(
       page.calls <= FIRST_PAGE_READ_RATCHET,
       `${page.calls} calls here but the ratchet above holds ${FIRST_PAGE_READ_RATCHET} — the two counts disagree`,
@@ -813,7 +905,7 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
 
       ledger.flagCache = {
         cold: { calls: cold.calls, reads: cold.reads, writes: cold.writes, flagReads: coldFlags },
-        warm: { calls: warm.calls, reads: warm.reads, writes: warm.writes, flagReads: warmFlags },
+        warm: { calls: warm.calls, reads: warm.reads, writes: warm.writes, flagReads: warmFlags, page: warm.page, rankEvents: warm.rankEvents },
         concurrentMiss: { pages: K, flagReads: togetherFlags, flagReadsPerPage: togetherFlags / K, rounds: together.rounds },
       };
       console.log(
@@ -825,6 +917,8 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
       assert.equal(cold.status, 200);
       assert.equal(warm.status, 200);
       assert.equal(warm.page.itemsSha256, cold.page.itemsSha256, "a warm flag cache must not change what the page says");
+      assert.deepStrictEqual(warm.page.envelope, cold.page.envelope, "a warm flag cache must not change the response outside its items either");
+      assert.equal(warm.rankEvents.rowsSha256, cold.rankEvents.rowsSha256, "a warm flag cache must not change which analytics rows are written");
       // The cache is real only if it both FILLS and SERVES: a cold page must read
       // flags, and the page straight after it must read almost none. "Almost":
       // DiscoveryRankingService.loadRankingFlags reads its six ranking flags in
@@ -898,6 +992,14 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
       `with the flag cache warm the first page now waits on ${on.rounds} serialized round trips, over the ` +
         `recorded ratchet of ${WARM_ROUND_TRIP_DEPTH_RATCHET}. Re-run with WALL_BENCH_DIAG=1 for the round-by-round trace.`,
     );
+    // The request opens with five reads that take nothing from one another: the
+    // viewer's follow graph, trip membership, location and upcoming trips, and
+    // their Compass choices. They are one round, not five (PERF-003). The depth
+    // ratchet above has two rounds of slack, so this is asserted on its own.
+    const opening = String(tracedPage.trace[0] ?? "").split(" ").map((t) => t.replace(/×\d+$/, ""));
+    for (const table of ["user_follows", "trip_members", "profiles", "trips", "compass_user_preferences"]) {
+      assert.ok(opening.includes(table), `the first round no longer includes the ${table} read (it waits on: ${tracedPage.trace[0]}) — the request's opening reads are queued behind one another again`);
+    }
     assert.ok(
       on.rounds - off.rounds <= CONTEXT_THREAD_STAGE_DEPTH_RATCHET,
       `the context-thread stage now owns ${on.rounds - off.rounds} serialized round trips of a 20-item page, over the ` +

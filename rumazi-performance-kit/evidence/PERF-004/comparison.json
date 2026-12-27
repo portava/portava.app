@@ -1,0 +1,104 @@
+{
+  "evidence_class": "STRUCTURAL (in-memory fake client, seeded 150-post corpus; counts are exact, none is a latency)",
+  "baseline": "9ab87ed60e = PERF-001 + PERF-003 + the harness commit; wall-structural.baseline.ledger.run1..3.json, byte-identical",
+  "candidate": "9ab87ed60e + the PERF-004 change; wall-structural.candidate.ledger.run1..3.json, byte-identical",
+  "primary_metric_write_statements_per_first_page": {
+    "before": 150,
+    "after": 2,
+    "change_pct": -98.7
+  },
+  "calls_warm_flag_cache": {
+    "before": {
+      "calls": 224,
+      "reads": 74,
+      "writes": 150
+    },
+    "after": {
+      "calls": 76,
+      "reads": 74,
+      "writes": 2
+    }
+  },
+  "calls_flags_uncached": {
+    "before": {
+      "calls": 269,
+      "reads": 119,
+      "writes": 150,
+      "issuedAfterResponse": 0
+    },
+    "after": {
+      "calls": 121,
+      "reads": 119,
+      "writes": 2,
+      "issuedAfterResponse": 0
+    }
+  },
+  "rank_events": {
+    "before": {
+      "statements": 150,
+      "rows": 150,
+      "largestStatement": 1,
+      "byEventType": {
+        "ranking_item_scored": 150
+      },
+      "distinctItems": 150,
+      "distinctSessions": 1,
+      "rowsSha256": "39edf98a55f217386624b52a852ffd7c7264f5b917d3ed76876d8409f030e335"
+    },
+    "after": {
+      "statements": 2,
+      "rows": 150,
+      "largestStatement": 128,
+      "byEventType": {
+        "ranking_item_scored": 150
+      },
+      "distinctItems": 150,
+      "distinctSessions": 1,
+      "rowsSha256": "39edf98a55f217386624b52a852ffd7c7264f5b917d3ed76876d8409f030e335"
+    },
+    "columns_identical": true,
+    "rows_hash_identical": true
+  },
+  "unchanged": {
+    "items_hash": true,
+    "response_outside_items": true,
+    "thread_list": true,
+    "reads_by_table": true,
+    "serialized_read_depth_threads_on": true,
+    "serialized_read_depth_threads_off": true
+  },
+  "serialized_read_depth_5_20_40": {
+    "before": [
+      25,
+      31,
+      37
+    ],
+    "after": [
+      25,
+      31,
+      37
+    ]
+  },
+  "round_trace_difference": [
+    [
+      21,
+      "rank_events\u00d7150 hidden_gems posts blocks",
+      "rank_events\u00d72 hidden_gems posts blocks"
+    ]
+  ],
+  "eight_pages_started_together": {
+    "before": {
+      "pages": 8,
+      "flagReads": 160,
+      "flagReadsPerPage": 20,
+      "rounds": 39
+    },
+    "after": {
+      "pages": 8,
+      "flagReads": 160,
+      "flagReadsPerPage": 20,
+      "rounds": 39
+    }
+  },
+  "frozen_rule": "KEEP if write statements fall by at least 90% (150 -> 15 or fewer) with the rows written, the page and the read depth unchanged"
+}

@@ -158,11 +158,17 @@ function checkedRankEventsDb() {
         eq: () => q, in: () => q, gte: () => q, like: () => q,
         order: () => q, limit: () => q,
         maybeSingle: async () => ({ data: null, error: null }),
-        insert: (row: RankEventRow) => {
+        insert: (payload: RankEventRow | RankEventRow[]) => {
           if (table === "rank_events") {
-            const ok = (ADMITTED_SURFACES as readonly string[]).includes(row?.surface ?? "");
-            if (ok) accepted.push(row);
-            else rejected.push(row);
+            // One statement may carry many rows: For You batches its scored rows
+            // (PERF-004). Like the database, refuse the statement WHOLE if the
+            // CHECK refuses any row of it. `rejected` lists the rows the CHECK
+            // itself refused, once for every statement that carried them.
+            const rows = Array.isArray(payload) ? payload : [payload];
+            const refused = rows.filter((r) => !(ADMITTED_SURFACES as readonly string[]).includes(r?.surface ?? ""));
+            const ok = refused.length === 0, row = refused[0];
+            if (ok) accepted.push(...rows);
+            else rejected.push(...refused);
             const result = ok
               ? { data: null, error: null }
               : {

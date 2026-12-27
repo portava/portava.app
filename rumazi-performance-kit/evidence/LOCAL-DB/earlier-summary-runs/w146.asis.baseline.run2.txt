@@ -1,0 +1,11 @@
+# baseline  condition=asis  commit=9db5b67b7f  2026-12-26T15:20:12Z  load: 22.01 29.16 32.84
+[bench] GET /wall?mode=for_you (first page, 150-post corpus, REAL Postgres): n=20 min=114.1ms p50=179.0ms p95=244.3ms max=299.7ms mean=183.2ms
+[diag] rank_events=151 feature_flags=117 posts=24 hidden_gems=24 trips=22 passport_memories=20 profiles=7 places=5 blocks=5 user_follows=3 trip_members=2 events=2 auth=1 compass_user_preferences=1 wall_session_intents=1 passport_postcards=1 identity_verifications=1 user_mutes=1 post_hides=1 post_saves=1 creator_activity_scores=1 viewer_creator_fatigue=1
+[bench] GET /wall?mode=for_you: 392 real HTTP calls to the database edge
+[W146] measured: p50=179.0ms p95=244.3ms reads=392 corpus={"authUsers":25,"profiles":25,"places":30,"posts":150,"userFollows":24,"featureFlags":12}
+[W146] target=http://127.0.0.1:4000 loopback=true guard=not applicable (no project ref to allowlist) live=true
+ℹ tests 16
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0

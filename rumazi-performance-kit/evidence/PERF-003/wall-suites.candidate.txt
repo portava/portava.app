@@ -1,0 +1,3382 @@
+# Wall-related registered suites on PERF-001 + PERF-003: f79f234e18 + working tree  2026-12-26T15:10:38Z  load: 75.78 57.82 39.99
+# cmd: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy node --import tsx/esm --test <files below>
+# files: src/test/authHotPathCache.test.ts src/test/blockListFailOpenGuard.test.ts src/test/chosenVisibility.test.ts src/test/clientFeatureFlagsAllowlist.test.ts src/test/db/makePostPrivate.db.test.ts src/test/featureFlagAudit.test.ts src/test/featureFlagColumnGuard.test.ts src/test/featureFlagList.test.ts src/test/featureFlagsAdmin.test.ts src/test/hiddenGemPlacePosition.test.ts src/test/hiddenGemPlaceSignals.test.ts src/test/placeBestOfVisibility.test.ts src/test/postLocationModeRemainingReaders.test.ts src/test/rankLogInsertErrors.test.ts src/test/rankLogReadFailureVisibility.test.ts src/test/recommendationChoices.test.ts src/test/wallAutoplayContract.test.ts src/test/wallCandidateLoaders.test.ts src/test/wallCompassCluster.test.ts src/test/wallContextThread.test.ts src/test/wallContextThreadSaturation.test.ts src/test/wallDiscoveryInsertion.test.ts src/test/wallDiscoveryRoute.test.ts src/test/wallDiversity.test.ts src/test/wallEngagementLoop.test.ts src/test/wallFailureVsEmpty.test.ts src/test/wallFeedVariant.test.ts src/test/wallFollowGraphUnknown.test.ts src/test/wallFollowGraphWhole.test.ts src/test/wallFollowingCaughtUp.test.ts src/test/wallFollowingFeed.test.ts src/test/wallFollowingIntentSteer.test.ts src/test/wallForYouCursor.test.ts src/test/wallIntentResolutionTruthfulness.test.ts src/test/wallLiveForYou.test.ts src/test/wallLiveForYouKinds.test.ts src/test/wallLiveStripDedup.test.ts src/test/wallLiveStripRoute.test.ts src/test/wallMoments.test.ts src/test/wallMomentsRoute.test.ts src/test/wallOpportunityLoader.test.ts src/test/wallOpportunityRoute.test.ts src/test/wallOutcomeConsent.pglite.test.ts src/test/wallPerformance.test.ts src/test/wallProjection.test.ts src/test/wallPromotionDisclosure.test.ts src/test/wallPublishGate.test.ts src/test/wallQuickMedia.test.ts src/test/wallRankViewerSignals.test.ts src/test/wallRateLimits.test.ts src/test/wallReadCompleteness.test.ts src/test/wallRealWorldActions.test.ts src/test/wallRouteDegradation.test.ts src/test/wallSessionIntent.test.ts src/test/wallSessionIntentLiveDbStatus.test.ts src/test/wallTakedownRevalidate.test.ts src/test/wallTelemetryRoute.test.ts src/test/wallTruthClass.test.ts src/test/wallViewerContextOverlap.test.ts src/test/wallViewerLocationRead.test.ts 
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ verified-token cache — a hit skips the network
+  ✔ the second and third requireUser with the same token make no getUser call and no account-state read (3.763958ms)
+  ✔ protected commands recheck device revocation and restriction after an ordinary warm read (3.226375ms)
+  ✔ personal notification routes use current admission even with a warm account and verification (509.351375ms)
+  ✔ an open notification stream checks current access before each ordered batch (53.922459ms)
+  ✔ the mounted group, Trail, consent and private-session owners reject a revoked warm session before processing input (473.858792ms)
+  ✔ the raw token is never a key: the one key held is its sha256 (0.737209ms)
+  ✔ each hit hands back a fresh copy: a route that mutates its user does not change the next request's (0.378ms)
+  ✔ one cache serves all four getUser sites: optionalUser, optionalUserFromToken, getGatedUser, requireUserFromToken (0.413208ms)
+✔ verified-token cache — a hit skips the network (1066.059042ms)
+▶ verified-token cache — expiry: a token is never remembered past its own exp, nor longer than 30s
+  ✔ a token with no readable exp is verified on every request (0.179083ms)
+  ✔ a token with 5s or less left is verified on every request (0.162166ms)
+  ✔ a token with 20s left is remembered until 5s before its exp, then re-verified (3.687083ms)
+  ✔ a long-lived token is remembered for at most 30s (0.298458ms)
+✔ verified-token cache — expiry: a token is never remembered past its own exp, nor longer than 30s (4.47125ms)
+▶ verified-token cache — a failure is never remembered
+  ✔ a rejected token: 401 on every request, verified every time, and a later good answer is not shadowed (2.203042ms)
+  ✔ the auth service's banned refusal (user_banned): 403 account_restricted every time, verified every time (0.157042ms)
+  ✔ an Auth call that throws: anonymous where the site says so, re-attempted every time (0.161875ms)
+  ✔ an unreadable account state: 503 every time, read every time, never served from memory (0.184167ms)
+  ✔ a banned account: 403 every time and its state read every time (0.185167ms)
+  ✔ a suspended account: 403 every time and its state read every time (0.149333ms)
+  ✔ a deleted account: its state is read every time (only "active" is remembered) (0.147333ms)
+  ✔ a deactivated account: its state is read every time (only "active" is remembered) (0.141417ms)
+  ✔ a pending_deletion account: its state is read every time (only "active" is remembered) (0.127666ms)
+  ✔ a deleted account stays anonymous on optional auth on every request (0.132083ms)
+  ✔ a revoked device session: refused every time, never remembered (0.156084ms)
+✔ verified-token cache — a failure is never remembered (3.924709ms)
+▶ isolation — a double that is not opted in reads through every time, as every other suite relies on
+  ✔ no verification, account state or flag row is remembered for it (0.292ms)
+  ✔ _setTestClient / _setTestServiceClient empty every map, so no case inherits another's memory (0.11175ms)
+✔ isolation — a double that is not opted in reads through every time, as every other suite relies on (0.460958ms)
+▶ invalidation on this instance — the next request is answered fresh
+  ✔ device revocation (the API's sign-out) ends the remembered verification: the revoked session is refused on its next request (3.429208ms)
+  ✔ CROSS-INSTANCE BOUND — a revocation written elsewhere is seen within 30s, not before (0.262584ms)
+  ✔ a ban through applyAccountRestriction refuses the very next request on this instance (0.61975ms)
+  ✔ a suspension through applyAccountRestriction refuses the very next optional-auth request too (0.581542ms)
+  ✔ CROSS-INSTANCE BOUND — a ban written elsewhere is enforced within 30s, not before (0.194333ms)
+  ✔ a revoked session found on re-verification forgets the user's OTHER remembered tokens (the end-session path) (0.211625ms)
+  ✔ an invalidation that runs while a verification is in flight: the in-flight answer is not stored (3.725916ms)
+  ✔ account deletion invalidates after the tombstone and after the auth user is deleted (source pin) (2.999666ms)
+  ✔ bounded: past MAX_VERIFIED_TOKENS the OLDEST verification is evicted first (112.962ms)
+✔ invalidation on this instance — the next request is answered fresh (125.226959ms)
+▶ flag cache — remembered 15s, a failure never
+  ✔ a hit skips the read: isFlagEnabled, isKillSwitchEngaged and readFlagState share one read per 15s (0.368ms)
+  ✔ an absent row is remembered as absent (a real answer), and a kill switch with no row is not engaged (4.227583ms)
+  ✔ the kill switch ENGAGES on a read error, on every failed read — the error is never remembered (0.38025ms)
+  ✔ a read that THROWS engages the kill switch and is never remembered (0.16675ms)
+  ✔ getFlagRow hands back a fresh copy of the remembered metadata (0.146292ms)
+✔ flag cache — remembered 15s, a failure never (5.431583ms)
+▶ flag cache — busted by the admin PATCH routes
+  ✔ PATCH /admin/feature-flags/:flag: the next read on this instance sees the new value at once (5.080833ms)
+  ✔ PATCH /admin/feature-flags/:flag/metadata: the next getFlagRow sees the new document at once (2.144208ms)
+  ✔ a PATCH that FAILS still busts (an errored write may have committed): the next read goes to the database (1.211458ms)
+✔ flag cache — busted by the admin PATCH routes (9.256125ms)
+▶ flag cache — every flag write the API makes busts it (ratchet)
+  ✔ each production file that writes feature_flags calls invalidateFeatureFlagCache() at least once per write (333.565542ms)
+✔ flag cache — every flag write the API makes busts it (ratchet) (333.634292ms)
+▶ flag cache — the older per-client flag caches end on a flag write too
+  ✔ discoveryStopGate's 30s manual-stop read ends on invalidateFeatureFlagCache (1.159875ms)
+  ✔ the Telegraph outbox fan-out answer ends on invalidateFeatureFlagCache (0.21575ms)
+✔ flag cache — the older per-client flag caches end on a flag write too (1.445542ms)
+▶ getServiceClient — built once per process
+  ✔ the same object on every call, PostgREST-backed and cacheable (3.25575ms)
+  ✔ inside a request's audit scope the wrapper is stable, and still recognised as the service client (0.760791ms)
+  ✔ an injected double is returned instead, and is neither PostgREST-backed nor cacheable; clearing it builds a new client (0.446792ms)
+✔ getServiceClient — built once per process (4.5415ms)
+▶ D32-1 — a sensitive route checks now; an ordinary one keeps its 30 seconds
+  ✔ signed out elsewhere: the sensitive route refuses and forgets, so the ordinary route refuses too (0.531625ms)
+  ✔ restricted elsewhere: 403 at once (0.232042ms)
+  ✔ an account state that cannot be read: 503, and it forgets nobody and discards no check in progress (0.190917ms)
+  ✔ a successful check refreshes the memory: the next ordinary request asks nobody (0.148875ms)
+  ✔ no answer (AuthRetryableFetchError 0): 503 to try again, never 401, and the ordinary routes keep their seconds (0.154875ms)
+  ✔ no answer (AuthRetryableFetchError 503): 503 to try again, never 401, and the ordinary routes keep their seconds (0.122792ms)
+  ✔ no answer (AuthApiError 429): 503 to try again, never 401, and the ordinary routes keep their seconds (0.111417ms)
+  ✔ refuses an unverified safety request without signing out on 0 (0.169375ms)
+  ✔ refuses an unverified safety request without signing out on 503 (0.110584ms)
+  ✔ refuses an unverified safety request without signing out on 429 (21.491709ms)
+  ✔ refuses an unverified safety request without signing out on throws (0.382958ms)
+  ✔ requireUserFromToken with "current" gives the same answers as a sensitive route (0.77075ms)
+  ✔ a silent sign-in check refuses at four seconds and never caches a late answer (0.6425ms)
+  ✔ account state uses only the time left after token verification (0.318583ms)
+  ✔ only positive evidence counts as no answer (0.093041ms)
+✔ D32-1 — a sensitive route checks now; an ordinary one keeps its 30 seconds (25.784083ms)
+[10:10:48.037] [33mWARN[39m (18480): [36mdiscoveryStopGate: the Discovery stop is engaged — rollout flags (3455, 3456, §78, §85) read OFF[39m
+    [35mhalt[39m: "kill_switch_engaged"
+▶ the table, and the modules allowed to read it
+  ✔ is `blocks` — established from the migration, not assumed (1.062959ms)
+  ✔ sanctions exactly the three helpers plus the owning route (0.556542ms)
+✔ the table, and the modules allowed to read it (2.557ms)
+▶ R1 — a direct table read outside the helpers is caught
+  ✔ flags the read when it is written in a caller (1.318458ms)
+  ✔ does NOT flag the identical read inside a sanctioned helper (0.495291ms)
+  ✔ single quotes and backticks are the same read (0.106292ms)
+  ✔ a WRITE to blocks is not a read (0.0805ms)
+  ✔ prose ABOUT the defect is not a read — comments cannot trip the guard (0.080333ms)
+  ✔ a site carrying "block-read-ok: <reason>" is waived (0.139375ms)
+✔ R1 — a direct table read outside the helpers is caught (2.410542ms)
+▶ R2 — the three-state distinction must survive the call site
+  ✔ flags an answer flattened with `?? []` when no error is bound at all (0.317542ms)
+  ✔ flags `Boolean(data)` — the #469 shape verbatim (0.194333ms)
+  ✔ flags a count defaulted to zero when the error is never consulted (0.131583ms)
+  ✔ does NOT flag a coercion that comes AFTER the error is consulted (0.12325ms)
+  ✔ does NOT flag `blockErr || (blockCount ?? 0) > 0` — the error is tested first (0.177833ms)
+  ✔ does NOT flag a member-form error read, cast and all (0.667709ms)
+  ✔ an unrelated `?? []` in the same function is not attributed to the block read (0.1025ms)
+✔ R2 — the three-state distinction must survive the call site (1.867416ms)
+▶ R2b — ERROR-INERT: the failure is seen and answered permissively
+  ✔ flags a failure branch whose answer is an empty list (0.604916ms)
+  ✔ flags `if (error) return [];` and allows `if (error) return null;` (0.192ms)
+✔ R2b — ERROR-INERT: the failure is seen and answered permissively (0.837917ms)
+▶ R3 — emptiness only from a positive proof
+  ✔ flags a NON-ARRAY answer scored as whole — PR #530's defect exactly (0.140708ms)
+  ✔ ALLOWS the fixed predicate, which defers to an exact count of zero (0.098167ms)
+  ✔ ALLOWS a conclusion drawn from an exact count of zero (0.057625ms)
+  ✔ flags `Array.isArray(rows) ? rows : []` on a block answer (0.067875ms)
+  ✔ the non-array rule is scoped to files that read blocks (0.060667ms)
+✔ R3 — emptiness only from a positive proof (0.495791ms)
+▶ bindingAt — what the answer and the failure are called at a site
+  ✔ reads an object destructure, aliases and all (0.053125ms)
+  ✔ reads a Promise.all array destructure POSITIONALLY (0.055042ms)
+  ✔ reaches the array through a wrapper call, as PR #530 writes these reads (0.036625ms)
+✔ bindingAt — what the answer and the failure are called at a site (0.191833ms)
+▶ decide — the two-sided shrink-only ratchet
+  ✔ a file at its baselined count passes; above it, the excess is NEW (0.19875ms)
+  ✔ an unbaselined finding is NEW (0.03925ms)
+  ✔ a fixed site makes its entry STALE — the count must be lowered (0.064375ms)
+  ✔ fixing one rule cannot pay for introducing another in the same file (0.054791ms)
+✔ decide — the two-sided shrink-only ratchet (0.420083ms)
+▶ decide — the VACUITY refusal
+  ✔ refuses a scan that opened implausibly few files, even with no findings (0.057416ms)
+  ✔ refuses a scan that found no block reads, even with no findings (0.042708ms)
+  ✔ a healthy scan with no findings and no baseline is clean (0.032417ms)
+✔ decide — the VACUITY refusal (0.177459ms)
+▶ the guard is enforced against the real tree
+  ✔ the committed baseline matches the tree exactly, in both directions (6751.895875ms)
+  ✔ the subject has not vanished — 0 baseline entries, 0 sites, 18 read chains (6399.195334ms)
+  ✔ R2, R2b and R3 are held at the counts the baseline records (5580.788083ms)
+  ✔ the real checker exits 0 against the real tree (4856.902041ms)
+  ✔ the CLI refuses a vacuous scan rather than reporting success (168.3365ms)
+  ✔ the CLI fails on a NEW fail-open read introduced into the scanned tree (170.49ms)
+✔ the guard is enforced against the real tree (23928.74075ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+[sentry] SENTRY_DSN not set — Sentry reporting is disabled
+▶ Show my Buddy profile in recommendations
+  ✔ off: Compass suggests this Buddy nowhere (573.141042ms)
+  ✔ the wall says 'Buddy around' only for one who may be recommended (1.133959ms)
+  ✔ off: still in the marketplace list, on the own page, and for the other switches nothing changes (153.014917ms)
+✔ Show my Buddy profile in recommendations (728.15025ms)
+▶ those who are left out leave no hole
+  ✔ the shelves of the marketplace read on until they are full (237.1525ms)
+  ✔ so does what Pulse ranks (8.041708ms)
+✔ those who are left out leave no hole (245.357583ms)
+[10:10:51.707] [33mWARN[39m (18482): [36mdistributionStats: increment_distribution_stats rejected[39m
+    [35mfailures[39m: 2
+    [35mcount[39m: 2
+    err: {
+      "type": "Error"
+    }
+[10:10:51.830] [33mWARN[39m (18482): [36mdistributionStats: increment_distribution_stats rejected[39m
+    [35mfailures[39m: 1
+    [35mcount[39m: 1
+    err: {
+      "type": "Error"
+    }
+[10:10:51.930] [33mWARN[39m (18482): [36mdistributionStats: increment_distribution_stats rejected[39m
+    [35mfailures[39m: 2
+    [35mcount[39m: 2
+    err: {
+      "type": "Error"
+    }
+[10:10:51.946] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:51.949] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:51.951] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:51.954] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:51.956] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:51.957] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:51.957] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+▶ Recommend my events to others
+  ✔ off: not suggested anywhere (1942.702084ms)
+  ✔ off: the page, the search and somebody who goes still have it; the host sees their own (5.8365ms)
+  ✔ near a trip, an event they already go to stays, whoever switched it off (94.647667ms)
+  ✔ a home that is still in the cache does not show it any more (13.309ms)
+  ✔ an event whose host deleted the account is not offered from a cache either (10.134833ms)
+✔ Recommend my events to others (2067.0025ms)
+[10:10:54.329] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:54.330] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:54.330] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:54.331] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:54.335] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:54.338] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:54.338] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:54.339] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:54.342] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:54.342] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:54.362] [33mWARN[39m (18482): [36mdiscovery/suggest: type unreadable[39m
+    [35mroute[39m: "discoverySearch"
+    [35mtype[39m: "travelers"
+    [35mqLength[39m: 5
+    err: {
+      "type": "Error"
+    }
+[10:10:54.363] [33mWARN[39m (18482): [36mdiscovery/suggest: type unreadable[39m
+    [35mroute[39m: "discoverySearch"
+    [35mtype[39m: "buddies"
+    [35mqLength[39m: 5
+    err: {
+      "type": "Error"
+    }
+[10:10:54.363] [33mWARN[39m (18482): [36mdiscovery: refusing — the empty body below is a failure, not a result[39m
+    [35mroute[39m: "GET /discovery/suggest"
+    [35mrefusalClass[39m: "transient_db"
+    [35mcode[39m: "suggest_sources_unreadable"
+    [35mcoverage[39m: "partial"
+[10:10:54.365] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:54.498] [33mWARN[39m (18482): [36mdistributionStats: increment_distribution_stats rejected[39m
+    [35mfailures[39m: 2
+    [35mcount[39m: 2
+    err: {
+      "type": "Error"
+    }
+[10:10:54.518] [33mWARN[39m (18482): [36mdistributionStats: increment_distribution_stats rejected[39m
+    [35mfailures[39m: 1
+    [35mcount[39m: 1
+    err: {
+      "type": "Error"
+    }
+[10:10:54.525] [33mWARN[39m (18482): [36mdistributionStats: increment_distribution_stats rejected[39m
+    [35mfailures[39m: 2
+    [35mcount[39m: 2
+    err: {
+      "type": "Error"
+    }
+[10:10:54.530] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:54.531] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+▶ Recommend me for Trip Crew
+  ✔ off: not suggested as a companion (42.820875ms)
+✔ Recommend me for Trip Crew (42.915917ms)
+▶ a feed page that is still in the cache of somebody else
+  ✔ is not served once the Buddy or the lift in it was switched off (1.344625ms)
+✔ a feed page that is still in the cache of somebody else (1.385ms)
+▶ the two lifts
+  ✔ off: the item stays in the feed, without boost and without the place for newcomers; on again: both back (7.371417ms)
+  ✔ the ranker of Pulse and the Wall gives no activity boost, and changes nothing else (1.252375ms)
+  ✔ no reserved place in the feed, and none in Watch (0.53525ms)
+  ✔ the quiz ranks a featured Buddy or an ambassador by the match alone (99.225125ms)
+  ✔ the marketplace search ranks a new or featured Buddy without the extra points (3.241583ms)
+✔ the two lifts (111.787375ms)
+✔ a switch that is off counts, whatever the main switch says (0.687292ms)
+[10:10:54.537] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:54.538] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:54.541] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+[10:10:54.541] [33mWARN[39m (18482): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000a1"
+▶ CLIENT_FEATURE_FLAGS is exactly what the app reads
+  ✔ the scan has a subject: files, names, and FeatureFlagsContext's parent map (0.675667ms)
+  ✔ (a) every flag the app reads is served (0.753542ms)
+  ✔ (b) every reader argument resolves, or is declared (0.153084ms)
+  ✔ (c) nothing is served that the app does not read, and no declaration is stale (0.177333ms)
+  ✔ no hidden inert flag is listed, and no kill switch is listed without a reader (0.218292ms)
+  ✔ the guard fires: an app read of an unlisted name is reported (2.47775ms)
+✔ CLIENT_FEATURE_FLAGS is exactly what the app reads (3816.474958ms)
+▶ GET /api/feature-flags serves the client-facing set only
+  ✔ serves the client flags it has rows for, and nothing else (64.056667ms)
+  ✔ never serves a kill switch, a server-only gate, an unreleased flag or a hidden inert flag (19.335791ms)
+  ✔ keeps the Live Places derivation: a child whose parent is off is served false (128.467959ms)
+  ✔ whatever the table holds, every served key is a client flag (1.347708ms)
+✔ GET /api/feature-flags serves the client-facing set only (258.245042ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+﹣ "Make private" keeps a waiting post to its author (0.336417ms) # no pressed-state database: set LOCAL_DB_URL (scripts/local-db/up.sh) or LAYOVER_PGLITE_ROOT (a node_modules/@electric-sql with pglite + pglite-postgis)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ Feature flag audit log
+  ▶ PATCH /admin/feature-flags/:flag — successful toggle
+    ✔ writes an audit row with correct old_enabled / new_enabled / changed_by_user_id (137.5375ms)
+    ✔ returns the correct response shape with old/new enabled and changed_by_name (5.744459ms)
+    ✔ returns 400 when body is missing the enabled field (1.671541ms)
+    ✔ returns 400 when enabled is not a boolean (0.985333ms)
+  ✔ PATCH /admin/feature-flags/:flag — successful toggle (146.94625ms)
+  ▶ PATCH /admin/feature-flags/:flag — non-existent flag
+    ✔ returns 404 and writes NO audit row for an unknown flag (1.051875ms)
+    ✔ returns 403 when caller is not admin — no RPC, no audit row (0.726583ms)
+  ✔ PATCH /admin/feature-flags/:flag — non-existent flag (1.903084ms)
+  ▶ PATCH /admin/feature-flags/:flag — inert freeze_* flags are blocked
+    ✔ returns 400 not_operational for freeze_city and writes no audit row (1.964083ms)
+    ✔ returns 400 not_operational for freeze_event and writes no audit row (3.055459ms)
+    ✔ returns 400 not_operational for freeze_circle and writes no audit row (3.273041ms)
+    ✔ returns 400 not_operational for freeze_booking and writes no audit row (3.005583ms)
+    ✔ returns 400 not_operational for rent_buddy_allow_bookings_without_kyc and writes no audit row (2.318583ms)
+  ✔ PATCH /admin/feature-flags/:flag — inert freeze_* flags are blocked (13.996667ms)
+  ▶ GET /admin/feature-flags/:flag/history
+    ✔ returns rows newest-first (changed_at DESC) with changed_by_name resolved (159.204708ms)
+    ✔ respects the limit query param (2.568833ms)
+    ✔ returns empty history for a flag with no audit rows (1.260583ms)
+    ✔ defaults limit to 20 when not supplied (2.690416ms)
+    ✔ caps limit at 100 even when caller supplies a larger value (3.999541ms)
+    ✔ returns 403 when caller is not admin (1.792625ms)
+  ✔ GET /admin/feature-flags/:flag/history (171.903708ms)
+✔ Feature flag audit log (351.289542ms)
+✔ no source file queries feature_flags by the nonexistent `key` column (927.589333ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ GET /admin/feature-flags — last_change merge
+  ▶ flag with audit history
+    ✔ merges last_change block with correct fields (259.524292ms)
+    ✔ picks the most-recent audit entry when multiple exist for the same flag (10.726708ms)
+  ✔ flag with audit history (270.620083ms)
+  ▶ flag with no audit history
+    ✔ returns the flag without a last_change block (5.815667ms)
+  ✔ flag with no audit history (6.051625ms)
+  ▶ mixed flags — some with history, some without
+    ✔ only enriches flags that have a matching audit entry (4.462541ms)
+  ✔ mixed flags — some with history, some without (4.628875ms)
+  ▶ display-name resolution
+    ✔ resolves distinct actor IDs for different flags independently (2.968292ms)
+    ✔ sets changed_by_name to null when changed_by_user_id is null (4.969875ms)
+  ✔ display-name resolution (8.13375ms)
+  ▶ access control
+    ✔ returns 403 for non-admin callers (2.636875ms)
+  ✔ access control (3.153833ms)
+  ▶ HIDDEN_INERT_FLAGS — freeze_* flags excluded from the list
+    ✔ omits freeze_city/freeze_event/freeze_circle/freeze_booking even though the rows exist (5.648042ms)
+  ✔ HIDDEN_INERT_FLAGS — freeze_* flags excluded from the list (5.885542ms)
+  ▶ HIDDEN_INERT_FLAGS — the ten retired 2026-08-12
+    ✔ omits all ten from the admin list even when the rows still exist (9.149834ms)
+    ✔ refuses to toggle each of the ten with 400 not_operational (29.032209ms)
+    ✔ still allows toggling the wired sibling (1.982875ms)
+  ✔ HIDDEN_INERT_FLAGS — the ten retired 2026-08-12 (40.398125ms)
+  ▶ HIDDEN_INERT_FLAGS — the retired rent_buddy_allow_bookings_without_kyc (N-1)
+    ✔ is omitted from the admin list even when its row exists and reads TRUE; rent_buddy_enabled stays visible (5.309667ms)
+    ✔ PATCH {enabled: true} is refused with 400 not_operational (3.851917ms)
+    ✔ PATCH {enabled: false} is refused with 400 not_operational (4.1005ms)
+    ✔ PATCH …/metadata is refused with 400 not_operational (1.03575ms)
+    ✔ control: the real Rent-a-Buddy master flag stays toggleable (3.804959ms)
+  ✔ HIDDEN_INERT_FLAGS — the retired rent_buddy_allow_bookings_without_kyc (N-1) (18.970875ms)
+✔ GET /admin/feature-flags — last_change merge (361.859208ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ GET /admin/feature-flags
+  ✔ returns 200 with flags array for admin (128.396083ms)
+  ✔ returns 403 for non-admin users (2.123584ms)
+  ✔ returns empty array when no flags exist (1.772292ms)
+  ✔ returns 403 when no authorization header is present (1.649167ms)
+✔ GET /admin/feature-flags (139.808792ms)
+▶ PATCH /admin/feature-flags/:flag
+  ✔ returns 403 for non-admin users (9.5685ms)
+  ✔ returns 404 when flag does not exist (3.501083ms)
+  ✔ toggles a flag to true and returns the updated row (1.333459ms)
+  ✔ toggles a flag to false and returns the updated row (0.848042ms)
+  ✔ returns 400 when body is missing enabled field (1.669708ms)
+  ✔ returns 400 when enabled is not a boolean (128.336917ms)
+  ✔ toggles atomically via toggle_feature_flag_with_audit RPC with the right args (89.672958ms)
+  ✔ returns 503 server_not_configured when the audit RPC is missing (1.874709ms)
+✔ PATCH /admin/feature-flags/:flag (238.146459ms)
+▶ PATCH /admin/feature-flags/:flag/metadata
+  ✔ sets a valid mode and returns the stored document (3.538958ms)
+  ✔ REPLACES the document rather than merging into it (1.003167ms)
+  ✔ REFUSES a mode typo instead of storing it and silently serving legacy (1.263833ms)
+  ✔ refuses a missing mode key on a constrained flag (1.671916ms)
+  ✔ accepts arbitrary metadata on an UNCONSTRAINED flag (1.747292ms)
+  ✔ rejects a body that is not { metadata: object } (7.603833ms)
+  ✔ 404s an unknown flag rather than creating one (3.239792ms)
+  ✔ does not touch `enabled` (3.250083ms)
+  ✔ requires admin (2.972875ms)
+✔ PATCH /admin/feature-flags/:flag/metadata (31.319584ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ GET /posts/:id
+  ✔ CONTROL: without a gem, or with a public one, every place is named (294.905833ms)
+  ✔ protected: every place round the gem loses its name, not only the gem's own (8.758084ms)
+  ✔ approximate: every place round the gem loses its name, not only the gem's own (115.228416ms)
+  ✔ reveal_after_save: every place round the gem loses its name, not only the gem's own (65.544875ms)
+  ✔ reveal_after_acceptance: every place round the gem loses its name, not only the gem's own (9.734709ms)
+  ✔ the same when the gem is linked to no place: the link adds nothing (25.365ms)
+  ✔ a place without a position is still decided by its link (20.371667ms)
+  ✔ the author still has their own (11.567542ms)
+  ✔ gems that cannot be read withhold every place alike (61.231166ms)
+✔ GET /posts/:id (617.311542ms)
+▶ GET /media/:id
+  ✔ CONTROL: without a gem, or with a public one, every place is named (98.892583ms)
+  ✔ protected: every place round the gem loses its name, not only the gem's own (10.293959ms)
+  ✔ approximate: every place round the gem loses its name, not only the gem's own (9.834416ms)
+  ✔ reveal_after_save: every place round the gem loses its name, not only the gem's own (95.424416ms)
+  ✔ reveal_after_acceptance: every place round the gem loses its name, not only the gem's own (6.306125ms)
+  ✔ the same when the gem is linked to no place: the link adds nothing (90.20075ms)
+  ✔ a place without a position is still decided by its link (18.10075ms)
+  ✔ the author still has their own (15.267417ms)
+  ✔ gems that cannot be read withhold every place alike (9.642208ms)
+✔ GET /media/:id (354.463667ms)
+▶ the media projections
+  ✔ CONTROL: without a gem, or with a public one, every place is named (3.174958ms)
+  ✔ protected: every place round the gem loses its name, not only the gem's own (0.794209ms)
+  ✔ approximate: every place round the gem loses its name, not only the gem's own (0.674167ms)
+  ✔ reveal_after_save: every place round the gem loses its name, not only the gem's own (0.673792ms)
+  ✔ reveal_after_acceptance: every place round the gem loses its name, not only the gem's own (59.205834ms)
+  ✔ the same when the gem is linked to no place: the link adds nothing (7.303ms)
+  ✔ a place without a position is still decided by its link (19.938791ms)
+  ✔ the author still has their own (1.365583ms)
+  ✔ gems that cannot be read withhold every place alike (3.318333ms)
+✔ the media projections (96.783666ms)
+▶ a Wall post
+  ✔ CONTROL: without a gem, or with a public one, every place is named (2.745292ms)
+  ✔ protected: every place round the gem loses its name, not only the gem's own (0.823625ms)
+  ✔ approximate: every place round the gem loses its name, not only the gem's own (0.685167ms)
+  ✔ reveal_after_save: every place round the gem loses its name, not only the gem's own (0.654292ms)
+  ✔ reveal_after_acceptance: every place round the gem loses its name, not only the gem's own (0.639333ms)
+  ✔ the same when the gem is linked to no place: the link adds nothing (0.645458ms)
+  ✔ a place without a position is still decided by its link (0.660667ms)
+  ✔ the author still has their own (0.642875ms)
+  ✔ gems that cannot be read withhold every place alike (0.821917ms)
+✔ a Wall post (8.479625ms)
+▶ a Wall postcard
+  ✔ CONTROL: without a gem, or with a public one, every place is named (70.159958ms)
+  ✔ protected: every place round the gem loses its name, not only the gem's own (0.88425ms)
+  ✔ approximate: every place round the gem loses its name, not only the gem's own (0.856833ms)
+  ✔ reveal_after_save: every place round the gem loses its name, not only the gem's own (0.856125ms)
+  ✔ reveal_after_acceptance: every place round the gem loses its name, not only the gem's own (0.787166ms)
+  ✔ the same when the gem is linked to no place: the link adds nothing (0.8145ms)
+  ✔ a place without a position is still decided by its link (0.790208ms)
+  ✔ the author still has their own (0.85325ms)
+  ✔ gems that cannot be read withhold every place alike (0.870958ms)
+✔ a Wall postcard (77.023958ms)
+▶ a shared moment on the Wall
+  ✔ CONTROL: without a gem, or with a public one, every place is named (2.53325ms)
+  ✔ protected: every place round the gem loses its name, not only the gem's own (1.126084ms)
+  ✔ approximate: every place round the gem loses its name, not only the gem's own (0.826375ms)
+  ✔ reveal_after_save: every place round the gem loses its name, not only the gem's own (0.932667ms)
+  ✔ reveal_after_acceptance: every place round the gem loses its name, not only the gem's own (0.915959ms)
+  ✔ the same when the gem is linked to no place: the link adds nothing (0.967458ms)
+  ✔ a place without a position is still decided by its link (0.964791ms)
+  ✔ the author still has their own (0.948292ms)
+  ✔ gems that cannot be read withhold every place alike (1.010417ms)
+✔ a shared moment on the Wall (10.376584ms)
+▶ a memory
+  ✔ CONTROL: without a gem, or with a public one, every place is named (322.586541ms)
+  ✔ protected: every place round the gem loses its name, not only the gem's own (263.149ms)
+[10:10:48.897] [33mWARN[39m (18489): [36mmediaProjection: Hidden-Gem location protection lookup failed; coarsening every item[39m
+    err: {
+      "type": "Error"
+    }
+[10:10:48.899] [33mWARN[39m (18489): [36mmediaProjection: Hidden-Gem location protection lookup failed; coarsening every item[39m
+    err: {
+      "type": "Error"
+    }
+[10:10:48.899] [33mWARN[39m (18489): [36mmediaProjection: Hidden-Gem location protection lookup failed; coarsening every item[39m
+    err: {
+      "type": "Error"
+    }
+[10:10:48.900] [33mWARN[39m (18489): [36mmediaProjection: Hidden-Gem location protection lookup failed; coarsening every item[39m
+    err: {
+      "type": "Error"
+    }
+[10:10:48.900] [33mWARN[39m (18489): [36mmediaProjection: Hidden-Gem location protection lookup failed; coarsening every item[39m
+    err: {
+      "type": "Error"
+    }
+[10:10:48.908] [33mWARN[39m (18489): [36mposts: whether these places are near a hidden gem is unknown; they are withheld[39m
+    [35mcode[39m: "gem_places_unreadable"
+    err: {
+      "type": "Error"
+    }
+[10:10:48.908] [33mWARN[39m (18489): [36mposts: whether these places are near a hidden gem is unknown; they are withheld[39m
+    [35mcode[39m: "gem_places_unreadable"
+    err: {
+      "type": "Error"
+    }
+[10:10:48.908] [33mWARN[39m (18489): [36mposts: whether these places are near a hidden gem is unknown; they are withheld[39m
+    [35mcode[39m: "gem_places_unreadable"
+    err: {
+      "type": "Error"
+    }
+[10:10:48.908] [33mWARN[39m (18489): [36mposts: whether these places are near a hidden gem is unknown; they are withheld[39m
+    [35mcode[39m: "gem_places_unreadable"
+    err: {
+      "type": "Error"
+    }
+[10:10:48.908] [33mWARN[39m (18489): [36mposts: whether these places are near a hidden gem is unknown; they are withheld[39m
+    [35mcode[39m: "gem_places_unreadable"
+    err: {
+      "type": "Error"
+    }
+[10:10:48.985] [33mWARN[39m (18489): [36mposts: whether these places are near a hidden gem is unknown; they are withheld[39m
+    [35mcode[39m: "gem_places_unreadable"
+    err: {
+      "type": "Error"
+    }
+[10:10:48.985] [33mWARN[39m (18489): [36mposts: whether these places are near a hidden gem is unknown; they are withheld[39m
+    [35mcode[39m: "gem_places_unreadable"
+    err: {
+      "type": "Error"
+    }
+[10:10:48.985] [33mWARN[39m (18489): [36mposts: whether these places are near a hidden gem is unknown; they are withheld[39m
+    [35mcode[39m: "gem_places_unreadable"
+    err: {
+      "type": "Error"
+    }
+[10:10:48.985] [33mWARN[39m (18489): [36mposts: whether these places are near a hidden gem is unknown; they are withheld[39m
+    [35mcode[39m: "gem_places_unreadable"
+    err: {
+      "type": "Error"
+    }
+[10:10:48.985] [33mWARN[39m (18489): [36mposts: whether these places are near a hidden gem is unknown; they are withheld[39m
+    [35mcode[39m: "gem_places_unreadable"
+    err: {
+      "type": "Error"
+    }
+[10:10:48.995] [33mWARN[39m (18489): [36mposts: whether these places are near a hidden gem is unknown; they are withheld[39m
+    [35mcode[39m: "gem_places_unreadable"
+    err: {
+      "type": "Error"
+    }
+[10:10:48.995] [33mWARN[39m (18489): [36mposts: whether these places are near a hidden gem is unknown; they are withheld[39m
+    [35mcode[39m: "gem_places_unreadable"
+    err: {
+      "type": "Error"
+    }
+[10:10:48.995] [33mWARN[39m (18489): [36mposts: whether these places are near a hidden gem is unknown; they are withheld[39m
+    [35mcode[39m: "gem_places_unreadable"
+    err: {
+      "type": "Error"
+    }
+[10:10:48.996] [33mWARN[39m (18489): [36mposts: whether these places are near a hidden gem is unknown; they are withheld[39m
+    [35mcode[39m: "gem_places_unreadable"
+    err: {
+      "type": "Error"
+    }
+[10:10:48.996] [33mWARN[39m (18489): [36mposts: whether these places are near a hidden gem is unknown; they are withheld[39m
+    [35mcode[39m: "gem_places_unreadable"
+    err: {
+      "type": "Error"
+    }
+  ✔ approximate: every place round the gem loses its name, not only the gem's own (99.653166ms)
+  ✔ reveal_after_save: every place round the gem loses its name, not only the gem's own (132.867667ms)
+  ✔ reveal_after_acceptance: every place round the gem loses its name, not only the gem's own (103.826417ms)
+  ✔ the same when the gem is linked to no place: the link adds nothing (161.773167ms)
+  ✔ a place without a position is still decided by its link (112.482208ms)
+  ✔ the author still has their own (116.809709ms)
+  ✔ gems that cannot be read withhold every place alike (263.250833ms)
+✔ a memory (1576.890292ms)
+▶ loadGemPlaceContext
+  ✔ reads once for a page, however many rows it has (0.777084ms)
+  ✔ reads nothing for a page without places or positions (0.104333ms)
+  ✔ finds exactly the gems the cells find, on every latitude, across the date line and at the poles (7.6245ms)
+  ✔ an unreadable place read is an error, never a page without gems (3.755333ms)
+  ✔ a gem without any point is known by its link alone (0.310333ms)
+✔ loadGemPlaceContext (12.754125ms)
+[10:10:50.585] [33mWARN[39m (18489): [36mposts: whether these places are near a hidden gem is unknown; they are withheld[39m
+    [35mcode[39m: "gem_places_unreadable"
+    err: {
+      "type": "Error"
+    }
+▶ asking about a place, one after the other
+  ✔ a view request near a gem is answered as any other, twice, with the same reads; and is given to nobody (99.727542ms)
+  ✔ the limit for one person falls at the same request (502.330459ms)
+  ✔ visual-coverage: every place round the gem is one nobody has observed, whatever city is asked with it (153.571375ms)
+✔ asking about a place, one after the other (755.834125ms)
+▶ a memory near a gem
+  ✔ keeps its exact position from others whatever city its author wrote, or none (105.645625ms)
+  ✔ that names a location of the registry is asked where that is; a whole city is not a place (26.569084ms)
+✔ a memory near a gem (132.368625ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ near a protected gem: only its cell can be learned
+  ✔ protected: hundreds of answers are the same wherever in the cell the gem is (267.613458ms)
+  ✔ reveal_after_save: hundreds of answers are the same wherever in the cell the gem is (4.284625ms)
+  ✔ reveal_after_acceptance: hundreds of answers are the same wherever in the cell the gem is (3.453709ms)
+  ✔ the same for the centre of an approximate gem, and for its exact point when no centre is stored (13.102666ms)
+  ✔ a gem in another cell gives other answers, so the comparison above can fail (104.738416ms)
+✔ near a protected gem: only its cell can be learned (394.136458ms)
+▶ near a protected gem: nothing that was protected loses it
+  ✔ 300 m round an exact point: across cell edges, at the 180th meridian and at the poles (107.73825ms)
+  ✔ 1500 m round an approximate gem's centre, the same (103.895375ms)
+  ✔ it stays local: 10 km away nothing is protected, in every latitude where that is another cell (0.265041ms)
+  ✔ the linked place still decides, wherever the item says it is (0.319375ms)
+✔ near a protected gem: nothing that was protected loses it (212.431417ms)
+▶ over HTTP
+  ✔ GET /memories/:id: the moved memory gives the same answers for two gems of one cell (3519.192958ms)
+  ✔ visual-coverage: the place of a protected gem answers as a place nobody has observed (96.275291ms)
+  ✔ visual-coverage: the place of a approximate gem answers as a place nobody has observed (242.771667ms)
+  ✔ visual-coverage: the place of a reveal_after_save gem answers as a place nobody has observed (144.513667ms)
+  ✔ visual-coverage: the place of a reveal_after_acceptance gem answers as a place nobody has observed (302.939958ms)
+  ✔ visual-coverage: a place with a public gem, or none, still tells when it was last seen (2.688625ms)
+  ✔ visual-coverage: an unreadable gem check is an error to retry, the same for every place (2.887334ms)
+  ✔ POST view-requests: a protected place is answered as an ordinary one, and nobody is given the request (51.778041ms)
+  ✔ POST view-requests: a check that did not run is an error to retry, not a word about the place (2.465917ms)
+✔ over HTTP (4449.744958ms)
+▶ the Wall names a place as a gem only when the gem is public
+  ✔ a public gem is named, on the strip and under a post (4.79825ms)
+  ✔ sensitivity protected: named nowhere, by the query and by the rule on the row (4.84375ms)
+  ✔ sensitivity approximate: named nowhere, by the query and by the rule on the row (0.271667ms)
+  ✔ sensitivity reveal_after_save: named nowhere, by the query and by the rule on the row (0.420084ms)
+  ✔ sensitivity reveal_after_acceptance: named nowhere, by the query and by the rule on the row (0.197208ms)
+  ✔ sensitivity something_new: named nowhere, by the query and by the rule on the row (0.164917ms)
+  ✔ sensitivity null: named nowhere, by the query and by the rule on the row (0.172ms)
+  ✔ sensitivity undefined: named nowhere, by the query and by the rule on the row (0.149125ms)
+  ✔ visibility private: named nowhere, by the query and by the rule on the row (0.144375ms)
+  ✔ visibility circle_only: named nowhere, by the query and by the rule on the row (0.107ms)
+  ✔ visibility null: named nowhere, by the query and by the rule on the row (0.114958ms)
+  ✔ visibility undefined: named nowhere, by the query and by the rule on the row (0.112958ms)
+  ✔ a protected gem at the same place does not take the public gem's thread (0.097208ms)
+✔ the Wall names a place as a gem only when the gem is public (11.885625ms)
+{"event":"place_collections.contributor_prune_error","place_id":"e1000000-0000-4000-a000-0000000000aa","error":"sc.from(...).delete is not a function"}
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+{"event":"place_collections.tick_complete","claimed":1,"processed":1,"errors":0,"worker_id":"place-worker-41949cf0-6407-45ad-a450-ce2c33e8cae4"}
+▶ isPublicPlaceRailPost — the one rule the rails apply
+  ✔ admits a published public post (0.480334ms)
+  ✔ refuses private, trip_only and followers_only (0.092459ms)
+  ✔ fails CLOSED on a visibility tier it does not recognise (0.054916ms)
+  ✔ treats a legacy row with no visibility column as public (0.056916ms)
+  ✔ never admits a post through the author branch — the rail has no viewer (0.083709ms)
+  ✔ still composes with the delayed-publish gate (#397) — pending never serves (0.060583ms)
+✔ isPublicPlaceRailPost — the one rule the rails apply (1.424125ms)
+▶ getBestOf — restricted posts never reach a place's Best-Of rails
+  ✔ the query CARRIES visibility='public' alongside the publish gate (0.878292ms)
+  ✔ a private post fed PAST the query filter is still refused in memory (0.132584ms)
+  ✔ both gates compose: neither a pending nor a private post survives (0.137791ms)
+  ✔ a legacy row with no visibility column still serves (absent ⇒ public) (0.147417ms)
+✔ getBestOf — restricted posts never reach a place's Best-Of rails (1.437625ms)
+▶ placeCollectionsWorker — the cached rails carry the same gate
+  ✔ never bakes a private / trip_only / pending post into place_best_of (932.565667ms)
+✔ placeCollectionsWorker — the cached rails carry the same gate (932.622625ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ A. Compass feed page — the owner's location mode
+  ✔ A1. the hydrator SELECTs the mode and marks exactly the withheld posts; a none-mode item is the pre-§43 object, not even a symbol key more (13.331125ms)
+  ✔ A2. a non-owner's page: the withheld posts lose placeId and nothing else; the none-mode and released items are WHOLE (10.851042ms)
+  ✔ A2n. [both ways] a none-mode and a released delayed item are the pre-§43 FeedItems, WHOLE (2.830542ms)
+  ✔ A3o. [both ways] the owner's own withheld post keeps its placeId on their page (3.045708ms)
+  ✔ A3. the owner's own page keeps their withheld post's placeId; another author's stays withheld (1.888334ms)
+  ✔ A4. the strip runs AFTER ranking: the withheld place still earns its affinity boost, and the order is the unmarked order (5.937792ms)
+  ✔ A5. buildSection strips it too, and every withholding mode does (9.325417ms)
+  ✔ A6. compassPostPlaceForViewer hands back the very same object when nothing is withheld (0.52125ms)
+  ✔ A7. a future-dated post earns no more freshness than a brand-new one (the 2026-10-10 A4 saturation) (1.766375ms)
+✔ A. Compass feed page — the owner's location mode (51.358416ms)
+▶ E. lib/postPlaceDisclosure is mapPublicPost's decision plus the owner bypass
+  ✔ E1. postPlaceWithheldFrom ≡ (not the author) ∧ mapPublicPost(row) !== row, over every mode × status (3.423875ms)
+  ✔ E2. a mark with no known author is withheld from everyone (0.31925ms)
+✔ E. lib/postPlaceDisclosure is mapPublicPost's decision plus the owner bypass (3.88575ms)
+▶ B. The Wall — the owner's location mode at the response
+  ✔ B1. Following: a withheld post loses its place, its See-place action and its (place-anchored) thread; a none-mode item is WHOLE (193.056042ms)
+  ✔ B1n. [both ways] Following: the none-mode item is WHOLE — pinned field by field (3.218208ms)
+  ✔ B2o. [both ways] the owner's own withheld post is WHOLE on their For You page (19.631166ms)
+  ✔ B2. the owner sees their own withheld post whole (For You discovery path, where the Wall shows a viewer their own posts) (12.313416ms)
+  ✔ B3. a discovery insertion whose only explanation is its withheld place being a Hidden Gem is not shown; the others keep their order (338.266334ms)
+  ✔ B4. the Live strip is built as before, then loses the items about a place only withheld posts point at — on GET /wall and GET /wall/live (25.982ms)
+  ✔ B8. a followed author's POSTCARD (the postcard loader's own place ref) is withheld the same way; the loader SELECTs the mode (24.334125ms)
+  ✔ B8n. [both ways] a followed author's none-mode postcard is WHOLE (6.053459ms)
+  ✔ B5. a place a disclosed post also points at stays in the strip; the owner keeps their own; the mark never serialises (0.313959ms)
+  ✔ B6. the Wall's context thread counts only posts whose owner disclosed the place, and SELECTs the mode (0.786875ms)
+  ✔ B7. the Live strip's social_presence producer does the same (0.885166ms)
+  ✔ B9. census-media MD79 (lead ruling D-26f): a released 'Publish after I leave' post places its author here for 24 h after release, then no longer — both producers SELECT published_at (0.585875ms)
+✔ B. The Wall — the owner's location mode at the response (779.892584ms)
+▶ C. Place pages — a post whose owner withheld its place is not listed AT it
+  ✔ C1. the living payload (built once, cached for everyone): a non-owner gets the lists minus the withheld posts; the none-mode entries are WHOLE (13.505083ms)
+  ✔ C1n. [both ways] the living page's none-mode entries are WHOLE (3.362459ms)
+  ✔ C2o. [both ways] the owner gets their own withheld post back on the living page (2.009292ms)
+  ✔ C2. the owner gets their own withheld post back — from a fresh build and from the cache — and nobody else's (12.180416ms)
+{"event":"place_collections.tick_complete","claimed":1,"processed":1,"errors":0,"worker_id":"place-worker-c246be41-5d7b-430f-b27a-8e88313b7805"}
+  ✔ C3. a payload cached before §43 cannot say which entries to withhold, so it is rebuilt, not served (135.86675ms)
+  ✔ C4. livingPayloadForViewer drops only marked entries the viewer did not author, and removes the internal keys (0.366958ms)
+  ✔ C4b. the place's public rails (Best-Of, top contributors) admit exactly the stranger-readable posts whose owner did not withhold the place (0.327ms)
+  ✔ C8. the collections worker writes both public rails (place_best_of, place_top_contributors) without withheld posts, and SELECTs the mode (5.081875ms)
+  ✔ C5. the living timeline: after every cut, a non-owner loses the withheld posts; the owner keeps theirs; SELECT carries the mode (13.730708ms)
+  ✔ C5n. [both ways] the living timeline: none-mode entries WHOLE, and the owner keeps their own (6.037875ms)
+  ✔ C6. the Place Day feed: the sequence a non-owner can page through is the old sequence minus withheld posts; the owner's is unchanged (29.2715ms)
+  ✔ C6n. [both ways] the Place Day feed: a none-mode item is WHOLE, and the owner's sequence keeps their post (8.936042ms)
+  ✔ C7. a Place Day recap never copies another author's withheld post; the recap owner's own withheld post is still theirs to recap (19.793875ms)
+  ✔ C9. census-media MD79: the per-request timeline and Place Day feed show a released 'Publish after I leave' post for 24 h after release, then not; both SELECT published_at (10.970458ms)
+  ✔ C10. census-media MD79, FAIL CLOSED where the place decision outlives the request: the cached living payload, the persisted public rails and a Place Day recap never read published_at, so a released 'Publish after I leave' post is withheld there even inside its window (19.925875ms)
+  ✔ C7o. [both ways] the recap owner's own withheld post, and a none-mode post, are recapped (4.204666ms)
+✔ C. Place pages — a post whose owner withheld its place is not listed AT it (288.552167ms)
+▶ D. The public postcard wall — a postcard's copied venue follows its post's CURRENT mode
+  ✔ D1. a non-owner: the withheld, unknown-mode and orphaned postcards lose the venue; city and country stay; the none-mode card is WHOLE (25.186916ms)
+  ✔ D1n. [both ways] the none-mode and released postcards are WHOLE — a released 'After I leave' card loses only the venue (census-media MD79) (7.339042ms)
+  ✔ D2. the owner's own wall is unchanged (and costs no extra read) (4.912792ms)
+  ✔ D3. an unreadable posts read withholds every venue from a non-owner (fail closed) (5.564541ms)
+  ✔ D5. census-media MD79: a released 'Publish after I leave' postcard keeps its venue for 24 h after release, then loses it; the read SELECTs published_at (8.612083ms)
+  ✔ D4. the two helpers (0.291084ms)
+✔ D. The public postcard wall — a postcard's copied venue follows its post's CURRENT mode (55.306208ms)
+▶ B, continued. The Wall — a gem as the reason for a post
+  ✔ B3a. only a gem that is public in sensitivity and visibility is a reason to show a post at its exact place (44.816875ms)
+✔ B, continued. The Wall — a gem as the reason for a post (45.679917ms)
+▶ logImpression — a rejected insert is reported, not swallowed
+  ✔ REPORTS a PostgREST rejection, which does not throw (13.839291ms)
+  ✔ still does NOT throw — fire-and-forget is preserved (0.378375ms)
+  ✔ reports a THROWN failure too, and still does not rethrow (0.281417ms)
+✔ logImpression — a rejected insert is reported, not swallowed (15.08275ms)
+▶ logCompassImpression — same contract
+  ✔ reports a rejection and does not throw (0.27425ms)
+✔ logCompassImpression — same contract (0.336084ms)
+▶ DV-01 — the CREATOR_FATIGUE_ENABLED read failure is not swallowed
+  ✔ R1. REPORTS a PostgREST read rejection, which resolves rather than throwing (30.922333ms)
+  ✔ R2. does NOT poison the 60 s TTL cache with a fabricated 'disabled' — the next call re-reads (0.428584ms)
+  ✔ R3. the fire-and-forget fatigue RPC reports its rejection instead of discarding it (28.7925ms)
+✔ DV-01 — the CREATOR_FATIGUE_ENABLED read failure is not swallowed (60.872084ms)
+▶ DV-01 — lib/rankLog.ts does not claim to swallow errors it reports
+  ✔ R4. no 'swallowed silently' claim survives anywhere in the module (2.837667ms)
+✔ DV-01 — lib/rankLog.ts does not claim to swallow errors it reports (2.956625ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+[sentry] SENTRY_DSN not set — Sentry reporting is disabled
+▶ each choice, on every surface that recommends
+  ✔ a hidden category is gone, with the kinds of venue that belong to it, and comes back whole (4470.5875ms)
+  ✔ a muted topic is gone from texts and from tags (170.670125ms)
+  ✔ an excluded budget style is gone; without a known price an item stays (498.246541ms)
+  ✔ no alcohol, no clubs (451.780041ms)
+  ✔ verified users only: nobody else and nothing of theirs; Rumazi, places of nobody and one's own stay (249.472625ms)
+  ✔ safety, cautious: no low trust, no adult venues; everything else stays (362.166125ms)
+  ✔ safety, very safe: also only verified people, no bars and no clubs (368.517291ms)
+✔ each choice, on every surface that recommends (6573.686209ms)
+▶ when the choices or the authors cannot be read
+  ✔ the closed answer: nobody unverified, no bars (9.553208ms)
+  ✔ GET /compass/feed says that it could not check, and shows nothing (2.043875ms)
+  ✔ an author who cannot be checked is not shown (1.081625ms)
+✔ when the choices or the authors cannot be read (12.9215ms)
+▶ a change saved on another server
+  ✔ counts on the next request here, although the page is cached (93.216458ms)
+✔ a change saved on another server (93.330417ms)
+▶ feedback on a card
+  ✔ the card carries what to send, and hiding its category lowers no weight (12.708917ms)
+  ✔ without a category nothing is hidden: not every event (2.267666ms)
+  ✔ a hashtag and a topic go into the one list the page shows (2.862708ms)
+  ✔ no alcohol keeps what another phone saved in between (0.641583ms)
+✔ feedback on a card (18.610917ms)
+▶ the cards of an answer in the Compass chat
+  ✔ each carries what it offers to hide; hiding that takes it out of the next answer (3.684917ms)
+  ✔ hiding says what was hidden before, so that Undo leaves an older choice alone (158.677166ms)
+  ✔ cards and map rows carry it too; one's own offers nothing, because it is never left out (2.393708ms)
+[10:10:57.415] [33mWARN[39m (18530): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000c1"
+[10:10:57.417] [33mWARN[39m (18530): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000c1"
+[10:10:57.417] [33mWARN[39m (18530): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000c1"
+[10:10:57.417] [33mWARN[39m (18530): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000c1"
+[10:10:57.420] [33mWARN[39m (18530): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000c1"
+[10:10:57.422] [33mWARN[39m (18530): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000c1"
+[10:10:57.426] [33mWARN[39m (18530): [36mgetDisplayTrustScores: trust_profiles unreadable — reporting unavailable rather than an empty score map[39m
+    [35mservice[39m: "TrustScoreService"
+    [35mcount[39m: 1
+    err: {
+      "type": "Error"
+    }
+  ✔ POST /compass/ask sends it, and brings what they hid when the model says that they named it (523.246791ms)
+  ✔ what they hid still comes when they name it, and only then; other choices hold (2.941625ms)
+  ✔ a search that the choices leave empty says so, and never that nothing exists (1.731916ms)
+  ✔ settings that cannot be read: only what is safe, and the reason is told as it is (0.492084ms)
+✔ the cards of an answer in the Compass chat (706.033042ms)
+▶ languages
+  ✔ a chosen language ranks higher in the feed and hides nothing; without a choice the order is that of before (3.806292ms)
+  ✔ in Pulse and in the list of all posts it moves up (15.49475ms)
+  ✔ is about reading: the languages somebody speaks stay known (0.645334ms)
+✔ languages (20.05825ms)
+▶ how somebody travels
+  ✔ a style chosen here counts for the own ranking, and is not on the profile others see (1.75475ms)
+✔ how somebody travels (1.797042ms)
+▶ public meetups only
+  ✔ leaves out what is for friends or by invitation; what one joined or hosts stays (0.613542ms)
+[10:10:58.245] [33mWARN[39m (18530): [36mrecommendations: the choices could not be read, using the closed ones[39m
+    [35mviewerId[39m: "00000000-0000-4000-8000-0000000000c1"
+  ✔ the Events list of friends' events (66.906708ms)
+✔ public meetups only (67.659208ms)
+▶ the words of a category
+  ✔ one spelling, singular and plural, and the tab a venue is listed under (25.244833ms)
+  ✔ alcohol is not every bar and not every meal (0.655416ms)
+  ✔ a Buddy leaves when all that they offer was refused (0.33075ms)
+✔ the words of a category (26.33675ms)
+▶ the For You video feed
+  ✔ leaves out what was refused; the feed of follows and of saves is not asked (8.7835ms)
+✔ the For You video feed (8.865458ms)
+▶ the lists that are not Compass
+  ✔ Discovery, served from the cache that everybody shares; a place that is opened stays open (409.816667ms)
+  ✔ the live rail of Pulse (72.759541ms)
+  ✔ people to follow (276.552792ms)
+  ✔ For You on the Wall, and not its Following list (719.820125ms)
+  ✔ a post of For You on the Wall says what can be hidden from it; one's own and the Following list do not (12.677291ms)
+  ✔ a video of the For You feed says it as well, and one of Following does not (126.520708ms)
+  ✔ the crew tab of Pulse is the list of the people one follows, and stays whole (27.596459ms)
+  ✔ travellers and Buddies that Compass recommends (28.088208ms)
+✔ the lists that are not Compass (1674.240167ms)
+▶ a page is full while there is more
+  ✔ posts: older windows are read until it is, each post once, and the next page goes on (82.176833ms)
+  ✔ events: the app's fifty, page after page, none left out and none twice; without choices the list is read as before (284.440209ms)
+  ✔ events one answered, waits for or saved stay in every list; one they refused does not (36.470291ms)
+✔ a page is full while there is more (403.352584ms)
+▶ words that say something else
+  ✔ what a card offers to mute is found again: as it is written and as the server stores it (1.772625ms)
+  ✔ alcohol and clubs (1.062625ms)
+  ✔ tabs (25.331416ms)
+✔ words that say something else (28.307041ms)
+▶ what is said around the Wall
+  ✔ the live strip: no gem, no Buddy and no event that was refused (32.428334ms)
+  ✔ the threads under a post (3.776458ms)
+✔ what is said around the Wall (41.785083ms)
+▶ the lists that had been forgotten
+  ✔ the World of Media; the page of a place is opened and stays whole (14.747125ms)
+  ✔ gems for a layover and for the town of a trip (72.424292ms)
+  ✔ the shelves of Buddies (131.214125ms)
+✔ the lists that had been forgotten (218.619ms)
+▶ serverAutoplayHint — the server never vetoes and never forces
+  ✔ never returns false for a video (false would read as a veto downstream) (2.763666ms)
+  ✔ omits the field for a still image — autoplay has no meaning there (0.159417ms)
+✔ serverAutoplayHint — the server never vetoes and never forces (4.081084ms)
+▶ a real loader's video descriptor does not veto autoplay
+  ✔ loadQuickMediaItems emits a video whose autoplayEligible is not false (23.734541ms)
+  ✔ an image carries no autoplay note at all (0.322041ms)
+✔ a real loader's video descriptor does not veto autoplay (24.187083ms)
+▶ every loader routes autoplayEligible through the shared rule
+  ✔ WallCandidateLoaders never hand-rolls the value (3.370792ms)
+✔ every loader routes autoplayEligible through the shared rule (3.456875ms)
+loadViewerTripIds: trip_members read rejected (non-fatal): Error: boom
+    at Object.then (/Users/areyouok/build/portava.app/.claude/worktrees/perf-003/artifacts/api-server/src/test/wallCandidateLoaders.test.ts:83:55)
+loadViewerTripIds: trips ownership read rejected (non-fatal): Error: boom
+    at Object.then (/Users/areyouok/build/portava.app/.claude/worktrees/perf-003/artifacts/api-server/src/test/wallCandidateLoaders.test.ts:83:55)
+▶ loadPostcardCandidates (spec §10)
+  ✔ omits postcards with missing author eligibility and reports degraded truth (2.018875ms)
+  ✔ omits postcards with missing author eligibility and reports degraded truth (0.36175ms)
+  ✔ marks a rejected author-profile batch as degraded, never active (0.907583ms)
+  ✔ emits a post as a Postcard ONLY when a live passport_postcards row points at it (D2 ruling) (1.023167ms)
+  ✔ a hidden or tombstoned passport_postcards row does not resurrect the post as a Postcard (47.524708ms)
+  ✔ a Postcard whose post is not yet published is not served (D1 — delayed-publish gate) (0.378375ms)
+  ✔ the reads carry the canonical predicates (live postcard rows for followed authors; active + published posts) (0.320208ms)
+  ✔ returns empty when the viewer follows no one (no in-graph postcards) (0.074833ms)
+  ✔ degrades to empty when the read throws (fail-soft §34) (0.236709ms)
+  ✔ freezes to the For You snapshot: a postcard created after the horizon is excluded (D5) (0.597125ms)
+  ✔ Following slides the postcard window DOWN to the cursor: older postcards past the newest page stay reachable (§28) (0.312125ms)
+  ✔ postcards run the same visibility gate: a private one from another author is dropped (0.848958ms)
+✔ loadPostcardCandidates (spec §10) (55.386ms)
+▶ loadVideoMediaCandidates (spec §11)
+  ✔ populates DisplayMedia and classifies video vs photo (2.926333ms)
+  ✔ returns empty when the viewer follows no one (0.180584ms)
+  ✔ degrades to empty when the media read throws (fail-soft §34) (3.178375ms)
+✔ loadVideoMediaCandidates (spec §11) (6.375917ms)
+▶ loadSharedMomentCandidates (spec §12)
+  ✔ emits nothing when the Shared Moments capability is off (fail-closed) (0.335917ms)
+  ✔ surfaces an accepted moment with block-filtered coarse participants (0.396375ms)
+  ✔ drops a shared moment whose OWNER is suspended/banned (D4 — real status, not hardcoded 'active') (0.237208ms)
+  ✔ freezes to the For You snapshot: a Moment created after the horizon is excluded (D5) (0.264583ms)
+  ✔ Following slides the Moment window DOWN to the cursor (§28) (0.111667ms)
+  ✔ a moment owned by a blocked user is dropped by the gate (0.269ms)
+  ✔ degrades to empty when the membership read throws (fail-soft §34) (0.221833ms)
+✔ loadSharedMomentCandidates (spec §12) (1.947875ms)
+▶ mergeLoadedCandidates
+  ✔ keeps the richest projection per canonical object (postcard beats plain post) (0.175125ms)
+  ✔ prefers a media-populated projection over a media-less one of the same type (0.051875ms)
+  ✔ unions signals + places first-writer-wins and keeps distinct ids (0.085167ms)
+  ✔ a failing loader that returned empty leaves the base untouched (0.049042ms)
+  ✔ a merged mixed feed still gates + dedups through projectObjects (0.289708ms)
+✔ mergeLoadedCandidates (0.7205ms)
+▶ experienceAt — the second clock, from media_assets.captured_at (spec §16)
+  ✔ sets experienceAt to the cover asset's captured_at when it differs from publishedAt (0.193583ms)
+  ✔ prefers the COVER attachment's captured_at over a non-cover one (0.104291ms)
+  ✔ leaves experienceAt undefined when captured_at equals publishedAt (one clock, not two) (0.104625ms)
+  ✔ leaves experienceAt undefined when the asset carries no captured_at (honest absence) (0.087541ms)
+  ✔ leaves experienceAt undefined when there is no attachment at all (0.083541ms)
+✔ experienceAt — the second clock, from media_assets.captured_at (spec §16) (0.6385ms)
+[10:10:47.780] [33mWARN[39m (18674): [36mprofile batch read failed[39m
+    [35msvc[39m: "wallCandidateLoaders"
+    err: {
+      "type": "Error"
+    }
+[10:10:47.830] [33mWARN[39m (18674): [36mpostcard discriminator read failed — degrading to no postcards[39m
+    [35msvc[39m: "wallCandidateLoaders"
+    err: {
+      "type": "Error"
+    }
+[10:10:47.839] [33mWARN[39m (18674): [36mvideo/media candidate load failed — degrading to no media objects[39m
+    [35msvc[39m: "wallCandidateLoaders"
+    err: {
+      "type": "Error",
+      "code": "degraded_unavailable",
+      "status": 503
+    }
+[10:10:47.841] [33mWARN[39m (18674): [36mshared moment membership read failed — degrading to no moments[39m
+    [35msvc[39m: "wallCandidateLoaders"
+    err: {
+      "type": "Error"
+    }
+▶ §21 cluster — it forms only when the evidence is really there
+  ✔ two distinct, individually-eligible signals make a cluster (0.641667ms)
+  ✔ ONE signal is not a cluster (0.075375ms)
+  ✔ no signals at all is not a cluster (0.057417ms)
+  ✔ the SAME system twice is not a cluster — distinct kinds are required (0.061583ms)
+  ✔ navigation affordances are not social signals (0.058291ms)
+  ✔ no bare compass candidate ⇒ no cluster (the flag still governs) (0.0675ms)
+  ✔ a member below the confidence floor contributes nothing (0.072458ms)
+  ✔ a member past the freshness horizon contributes nothing (0.072167ms)
+  ✔ a member that is present but not contextually relevant contributes nothing (0.084042ms)
+  ✔ but a fact suppressed only for PRESENTATION reasons still counts as evidence (0.146166ms)
+  ✔ a SENSITIVE member is excluded, not aggregated (a protected Gem) (0.071791ms)
+  ✔ an UNAUTHORIZED member is excluded (0.053042ms)
+  ✔ a sensitive member cannot ride along inside an otherwise valid cluster (0.093791ms)
+  ✔ the label discloses only the KIND of each signal, never its content (0.090167ms)
+✔ §21 cluster — it forms only when the evidence is really there (2.340542ms)
+▶ §21 cluster — it interprets, and says so
+  ✔ is `inferred`, never an observation (0.099916ms)
+  ✔ offers to ask rather than asserting a conclusion (0.070584ms)
+  ✔ is bounded by its WEAKEST member's confidence and freshness (0.07575ms)
+  ✔ beats the bare Compass prompt but NEVER the observation it was built from (0.107084ms)
+  ✔ wins the slot when the concrete facts are only presentation-suppressed (0.056459ms)
+✔ §21 cluster — it interprets, and says so (0.59075ms)
+▶ shouldAttachContextThread — the §9 eligibility gate
+  ✔ returns true only when every condition holds (0.455625ms)
+  ✔ defaults to false — each condition independently suppresses the thread (0.124583ms)
+  ✔ honors the boundary values (>= and <=) (0.071917ms)
+✔ shouldAttachContextThread — the §9 eligibility gate (1.2255ms)
+▶ selectContextThread — at most one, highest utility
+  ✔ returns undefined with no candidates (0.141875ms)
+  ✔ picks the highest expected-utility survivor (0.110167ms)
+  ✔ suppresses a candidate that fails the gate (sensitive disclosure) (0.070042ms)
+  ✔ windowSaturated suppresses ALL candidates (spec §15 visualOverload) (0.077875ms)
+  ✔ de-duplicates a live fact already in the strip (0.072292ms)
+✔ selectContextThread — at most one, highest utility (0.650042ms)
+▶ readHiddenGemCandidate — disclosure policy (spec §20)
+  ✔ a public gem yields a non-sensitive, authorized candidate (11.817917ms)
+  ✔ a protected gem is marked sensitive + unauthorized (so the gate suppresses it) (1.71225ms)
+  ✔ names only columns hidden_gems actually has — an invented one kills the whole read (0.299666ms)
+  ✔ returns null (fail-soft) when the gem read errors (0.119333ms)
+✔ readHiddenGemCandidate — disclosure policy (spec §20) (14.118083ms)
+▶ readTripRelevanceCandidate — the viewer's own trip
+  ✔ builds a Save-to-Trip thread for a matching upcoming trip (0.323625ms)
+  ✔ no candidate when no trip matches the place city (0.171125ms)
+✔ readTripRelevanceCandidate — the viewer's own trip (0.546916ms)
+▶ readSocialPresenceCandidate — k-anonymity floor, public-content only
+  ✔ surfaces 'N people you follow were here' at/above the floor (65.391792ms)
+  ✔ suppressed below the k-anonymity floor (a single person's movement) (0.184958ms)
+  ✔ no candidate when the viewer follows nobody (0.102584ms)
+  ✔ counts only PUBLISHED public posts — a pending delayed-geotag post must not reveal presence (D1) (0.305459ms)
+✔ readSocialPresenceCandidate — k-anonymity floor, public-content only (66.124708ms)
+▶ buildContextThread — behind wall_context_threads_enabled
+  ✔ returns undefined when the flag is OFF (fail-closed) (0.290625ms)
+  ✔ returns undefined for an object with no place before any read (0.201958ms)
+✔ buildContextThread — behind wall_context_threads_enabled (0.590583ms)
+▶ map Context Thread (spec §22)
+  ✔ offers a map bridge only when the place is in the viewer's current city (0.1955ms)
+  ✔ no map bridge when the place is in a different city (spatial frame not relevant) (0.07425ms)
+  ✔ no map bridge when the viewer has no current city (0.064042ms)
+✔ map Context Thread (spec §22) (0.425375ms)
+▶ memory Context Thread (spec §8/§24 — Memory as a canonical input)
+  ✔ surfaces 'you've been here' from the viewer's OWN passport_memories for the place (0.2285ms)
+  ✔ no memory thread when the viewer has no memory at the place (0.083875ms)
+  ✔ fail-soft: a memory read error yields no candidate, never throws (0.084292ms)
+✔ memory Context Thread (spec §8/§24 — Memory as a canonical input) (0.4825ms)
+▶ compass Context Thread (spec §21 — opt-in per object)
+  ✔ offers Ask Compass only when the handoff flag is on (0.144542ms)
+  ✔ no compass thread when the handoff flag is off (Compass is never a permanent panel) (0.077125ms)
+✔ compass Context Thread (spec §21 — opt-in per object) (0.29675ms)
+▶ selection priority — the new bridges never outrank a live/social fact
+  ✔ a live_place fact beats a memory bridge for the single slot (0.120166ms)
+  ✔ a compass bridge is the lowest-priority survivor (loses a tie on kind priority) (0.088292ms)
+✔ selection priority — the new bridges never outrank a live/social fact (0.290209ms)
+▶ buddy context thread — requires BOTH the Wall flag and the RAB master
+  ✔ no candidate when the Wall RAB flag is off (0.274208ms)
+  ✔ no candidate when the RAB MASTER is off, even with the Wall flag on (0.197ms)
+  ✔ no candidate when the flag table is unreadable (fail-closed) (0.10375ms)
+  ✔ a candidate WHEN BOTH flags are on — the control for the assertions above (0.638208ms)
+  ✔ no candidate from a buddy who does not want to be recommended (0.840291ms)
+✔ buddy context thread — requires BOTH the Wall flag and the RAB master (2.211208ms)
+▶ attachContextThreads — skipping a saturated window does not change the page
+  ✔ a dense page at the default cap (2 per window of 6) (4.0925ms)
+  ✔ cap 0 — no thread may ever attach (0.8615ms)
+  ✔ cap 1 in the smallest window (2) — every other item (66.939417ms)
+  ✔ cap 1 at the default window (28.301791ms)
+  ✔ cap 3 at the default window (0.920125ms)
+  ✔ a sparse page — the window fills, empties and reopens (0.814792ms)
+  ✔ items with no place sit inside the window without filling it (0.553667ms)
+  ✔ an item that ARRIVES annotated counts toward the window and keeps its thread (0.543125ms)
+  ✔ a fact read from the database outranks the map bridge and fills the window the same way (7.305417ms)
+  ✔ a reader that is rejected by the database (trips answers { error }) (16.814625ms)
+  ✔ a reader whose connection throws (passport_memories) (3.786791ms)
+  ✔ the Compass bridge on — every placed item is eligible, the densest real case (0.616417ms)
+  ✔ with the flag off the items come back untouched and nothing is gathered (0.110125ms)
+✔ attachContextThreads — skipping a saturated window does not change the page (132.654334ms)
+▶ selectContextThread — a saturated window yields no thread, whatever the candidates
+  ✔ refuses every kind alone and all of them together (0.140666ms)
+  ✔ gatherContextThread itself returns nothing for a saturated window that an open one would fill (0.183334ms)
+✔ selectContextThread — a saturated window yields no thread, whatever the candidates (0.379833ms)
+▶ attachContextThreads — reads are issued for open windows only
+  ✔ no read mentions the place of an item whose window was full (0.467416ms)
+  ✔ an item read for and found to earn nothing does not close the window behind it (0.410959ms)
+  ✔ cap 0 reads the flag and nothing else (0.068459ms)
+✔ attachContextThreads — reads are issued for open windows only (0.994334ms)
+[10:10:48.135] [33mWARN[39m (18787): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:10:48.138] [33mWARN[39m (18787): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:10:48.138] [33mWARN[39m (18787): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:10:48.138] [33mWARN[39m (18787): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:10:48.138] [33mWARN[39m (18787): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:10:48.138] [33mWARN[39m (18787): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:10:48.138] [33mWARN[39m (18787): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:10:48.138] [33mWARN[39m (18787): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:10:48.138] [33mWARN[39m (18787): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:10:48.138] [33mWARN[39m (18787): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:10:48.138] [33mWARN[39m (18787): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+[10:10:48.138] [33mWARN[39m (18787): [36mcontextThread: memory read failed[39m
+    err: {
+      "type": "Error"
+    }
+▶ explainDiscovery — every insertion is socially explained (§13)
+  ✔ followed_by wins first (second-degree social proof) (0.569333ms)
+  ✔ trip relevance (real-world, forward-looking) (0.099083ms)
+  ✔ destination fit (current / preferred city) (0.062208ms)
+  ✔ interest fit (category matches viewer interest) (0.068458ms)
+  ✔ permitted hidden gem (0.065042ms)
+✔ explainDiscovery — every insertion is socially explained (§13) (1.493625ms)
+▶ explainDiscovery — popularity is the reason of LAST resort
+  ✔ a popular AND recent post with no social/real-world tie ⇒ missed (0.1335ms)
+  ✔ popularity NEVER overrides a real-world reason (trip beats missed) (0.059791ms)
+  ✔ popular but STALE ⇒ not 'missed' ⇒ dropped (popularity alone never earns insertion) (0.067125ms)
+  ✔ low-engagement recent post with no tie ⇒ dropped (0.064959ms)
+✔ explainDiscovery — popularity is the reason of LAST resort (0.4705ms)
+▶ explainDiscovery — never a naked directory listing (§13)
+  ✔ an unexplained outside-graph candidate returns null (caller drops it) (0.105ms)
+✔ explainDiscovery — never a naked directory listing (§13) (0.159209ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ Wall route — discovery insertion + context threads
+  ✔ discovery flag OFF ⇒ For You stays inside the follow graph (71.778542ms)
+  ✔ discovery flag ON ⇒ explained outside post inserted, unexplained dropped (3.984916ms)
+  ✔ context-thread flag ON ⇒ trip-relevant object carries a trip_relevance thread (3.526875ms)
+  ✔ context-thread flag OFF ⇒ no object carries a thread (2.311875ms)
+✔ Wall route — discovery insertion + context threads (231.30225ms)
+▶ Feed Diversity Controller — object-type spacing (no 5-in-a-row)
+  ✔ spaces videos so no window exceeds maxSameObjectTypeInWindow (0.764292ms)
+✔ Feed Diversity Controller — object-type spacing (no 5-in-a-row) (1.296417ms)
+▶ Feed Diversity Controller — actor flood defense
+  ✔ no window exceeds maxSameActorInWindow when actors are mixed (0.574583ms)
+✔ Feed Diversity Controller — actor flood defense (0.638833ms)
+▶ Feed Diversity Controller — disguised-Discovery-page defense
+  ✔ drops discovery insertions that break the social-object ratio (0.17275ms)
+  ✔ caps discovery insertions per window (0.103083ms)
+✔ Feed Diversity Controller — disguised-Discovery-page defense (0.364542ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ §41 return leg — a hide is read BACK, on the deployed store
+  ✔ reads the viewer's own wall hides (5.340375ms)
+  ✔ another viewer's hide is not this viewer's (0.139958ms)
+  ✔ a hide on another SURFACE does not suppress on the Wall (0.104875ms)
+  ✔ an impression is not a hide (0.123625ms)
+  ✔ a hide older than the window expires — one tap is not a permanent verdict (0.161625ms)
+  ✔ an unreadable engagement store costs a preference, never the feed (0.7865ms)
+  ✔ past the cap, the NEWEST hides are the ones read back (1.83475ms)
+✔ §41 return leg — a hide is read BACK, on the deployed store (9.126792ms)
+▶ §41 return leg — the suppression reaches the projection gate
+  ✔ a hidden object is DROPPED, not merely demoted (0.856333ms)
+  ✔ without the read-back the same object is shown (positive control) (0.167542ms)
+  ✔ suppressing everything yields a safe empty feed, never an error (0.107667ms)
+✔ §41 return leg — the suppression reaches the projection gate (1.268167ms)
+[10:10:52.744] [33mWARN[39m (18813): [36mwall: suppression read failed — nothing suppressed this request[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:10:52.744] [33mWARN[39m (18813): [36mwall: suppression read threw — nothing suppressed this request[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ Wall: a failed read is never served as an empty feed (§27/§34)
+  ✔ withholds content and caughtUp when author status is missing (31.077542ms)
+  ✔ withholds content and caughtUp when author status is null (2.209ms)
+filterEligibleMediaCandidates: profiles account_status read failed — suspended/banned gate could not be evaluated, failing closed to an empty feed {
+  creatorCount: 1,
+  code: '42501',
+  message: 'author eligibility unavailable'
+}
+  ✔ withholds content and caughtUp when author status is unreadable (3.059084ms)
+  ✔ CONTROL: a genuinely empty spine reports caughtUp and NO degradation (1.209167ms)
+  ✔ a rejected `posts` spine read is NOT reported as 'you're all caught up' (1.374291ms)
+  ✔ a rejected `user_follows` read is NOT reported as 'you're all caught up' (1.189833ms)
+  ✔ For You: a rejected `posts` spine read is reported, not served as a quiet feed (1.817708ms)
+  ✔ a failed SUPPLEMENTARY loader is reported while the spine still serves (§34) (1.861916ms)
+✔ Wall: a failed read is never served as an empty feed (§27/§34) (47.704792ms)
+▶ Wall live strip + quick media: empty by nature is not empty by failure
+  ✔ GET /wall/live CONTROL: nothing live right now carries NO degradation (2.029292ms)
+  ✔ GET /wall/live: the strip's place source failing is reported, not served as 'nothing live' (1.05575ms)
+  ✔ GET /wall/quick-media CONTROL: nobody posted today carries NO degradation (37.504583ms)
+  ✔ GET /wall/quick-media: an unreadable BLOCK list fails closed AND says so (0.981458ms)
+✔ Wall live strip + quick media: empty by nature is not empty by failure (41.767042ms)
+▶ loadCandidates: `followingReachedEnd` is never inferred from an unread graph
+  ✔ a viewer who genuinely follows nobody HAS reached the end (0.148084ms)
+  ✔ a viewer whose follow graph could NOT be read has reached the end of nothing (0.073459ms)
+✔ loadCandidates: `followingReachedEnd` is never inferred from an unread graph (0.279375ms)
+[10:10:52.776] [33mWARN[39m (18815): [36mwall: author profile batch read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error",
+      "code": "42501"
+    }
+[10:10:52.779] [33mWARN[39m (18815): [36mwall: candidate posts read failed — returning empty candidate set[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error",
+      "code": "42501"
+    }
+[10:10:52.780] [33mWARN[39m (18815): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error",
+      "code": "42501"
+    }
+[10:10:52.781] [33mWARN[39m (18815): [36mvideo/media candidate load failed — degrading to no media objects[39m
+    [35msvc[39m: "wallCandidateLoaders"
+    err: {
+      "type": "Error",
+      "code": "degraded_unavailable",
+      "status": 503
+    }
+[10:10:52.781] [33mWARN[39m (18815): [36mwall: candidate posts read failed — returning empty candidate set[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error",
+      "code": "42501"
+    }
+[10:10:52.784] [33mWARN[39m (18815): [36mpostcard discriminator read failed — degrading to no postcards[39m
+    [35msvc[39m: "wallCandidateLoaders"
+    err: {
+      "type": "Error",
+      "code": "42501"
+    }
+[10:10:52.788] [33mWARN[39m (18815): [36mwall: candidate posts read failed — returning empty candidate set[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error",
+      "code": "42501"
+    }
+[10:10:52.788] [33mWARN[39m (18815): [36mwall: live strip build failed — degrading to empty[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:10:52.826] [33mWARN[39m (18815): [36mquick media: block list unreadable — failing closed to an empty row[39m
+    [35msvc[39m: "wallCandidateLoaders"
+▶ the Wall's post_media read selects feed_url (W151, claim 1)
+  ✔ the postcard lane's post_media select names feed_url (14.572292ms)
+  ✔ the select is a static literal the offline column extractor resolves, and 0208 declares the column (131.304208ms)
+✔ the Wall's post_media read selects feed_url (W151, claim 1) (154.663625ms)
+▶ feed_url is projected as DisplayMedia.feedUrl (W151, claims 2 and 3)
+  ✔ a ready image's feed variant is carried, trimmed (0.532334ms)
+  ✔ NULL or blank feed_url projects null — none stored, never inferred (55.309916ms)
+  ✔ a video projects no feed variant (0.368833ms)
+✔ feed_url is projected as DisplayMedia.feedUrl (W151, claims 2 and 3) (56.391208ms)
+▶ the media lane carries the feed variant through Media v2's embed (W151, claims 4 and 5)
+  ✔ Media v2's post_media embed selects feed_url (0.138083ms)
+  ✔ an image whose post_media row stores a feed variant carries it; one that stores none carries null; no extra read (27.555833ms)
+  ✔ toMediaProjection adds feedUrl only where one is stored: otherwise the key is absent, as before (0.1915ms)
+✔ the media lane carries the feed variant through Media v2's embed (W151, claims 4 and 5) (28.06625ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ loadViewerContext — an unreadable follow graph is not 'follows nobody'
+  ✔ CONTROL: a readable graph is KNOWN and carries the follows (6.066333ms)
+  ✔ CONTROL: a viewer who genuinely follows nobody is still KNOWN (0.219292ms)
+  ✔ an unreadable user_follows is reported UNKNOWN, not empty-and-fine (0.954042ms)
+✔ loadViewerContext — an unreadable follow graph is not 'follows nobody' (11.376708ms)
+[10:10:53.218] [33mWARN[39m (18819): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "30000000-0000-4000-a000-000000000001"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error",
+      "code": "57P01"
+    }
+▶ GET /wall?mode=following — caughtUp is a claim, not a default
+  ✔ CONTROL: a viewer who genuinely follows nobody IS caught up (297.567625ms)
+  ✔ an unreadable user_follows returns an empty feed WITHOUT claiming caught up (2.289375ms)
+✔ GET /wall?mode=following — caughtUp is a claim, not a default (300.026417ms)
+[10:10:53.518] [33mWARN[39m (18819): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "30000000-0000-4000-a000-000000000001"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error",
+      "code": "57P01"
+    }
+[10:10:53.518] [33mWARN[39m (18819): [36mvideo/media candidate load failed — degrading to no media objects[39m
+    [35msvc[39m: "wallCandidateLoaders"
+    err: {
+      "type": "Error",
+      "code": "degraded_unavailable",
+      "status": 503
+    }
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ census-wall §19 — loadViewerContext reads the WHOLE follow graph
+  ✔ CONTROL: the fake really does cut a range-less read at 1,000 rows (1.577625ms)
+  ✔ a viewer following 1,234 people gets all 1,234, and the graph is KNOWN (17.755791ms)
+  ✔ exactly 1,000 follows (a FULL first page) is still read to the end and KNOWN (3.162625ms)
+  ✔ a graph LARGER than the bounded read is served as far as it was read, and NOT claimed known (18.800958ms)
+  ✔ a graph of exactly the bound is KNOWN (the bound is inclusive) (72.042625ms)
+  ✔ a LATER page that fails keeps what was read and marks the graph UNKNOWN (3.090208ms)
+  ✔ a FIRST page that fails is still UNKNOWN and empty (the existing contract) (0.294542ms)
+✔ census-wall §19 — loadViewerContext reads the WHOLE follow graph (117.588125ms)
+▶ census-wall §19 — the Following spine reads every followed author
+  ✔ CONTROL: a small graph behaves exactly as before — one read, true end (4.839167ms)
+  ✔ a post by followed author #650 reaches Following (it sat past the old 500-author slice) (0.808916ms)
+  ✔ two chunks that are each short but together over the window: newest kept, end NOT claimed (7.224041ms)
+  ✔ a followed set larger than the spine's bound never claims the end (1.05025ms)
+  ✔ one failed chunk fails the spine — it does not quietly drop that chunk's authors (0.988959ms)
+  ✔ every chunk's author list stays within the chunk size (0.806958ms)
+✔ census-wall §19 — the Following spine reads every followed author (16.093834ms)
+[10:10:52.863] [33mWARN[39m (18820): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "50000000-0000-4000-a000-000000000000"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:10:52.951] [33mWARN[39m (18820): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "50000000-0000-4000-a000-000000000000"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error",
+      "code": "57P01"
+    }
+[10:10:52.953] [33mWARN[39m (18820): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "50000000-0000-4000-a000-000000000000"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error",
+      "code": "57P01"
+    }
+[10:10:52.968] [33mWARN[39m (18820): [36mwall: candidate posts read failed — returning empty candidate set[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error",
+      "code": "57014"
+    }
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ Wall Following pagination — caughtUp honesty (D10)
+  ✔ does NOT report caughtUp on a mid-tail page past the 150-row cap (19.088208ms)
+  ✔ DOES report caughtUp on the genuine final page (40.411083ms)
+✔ Wall Following pagination — caughtUp honesty (D10) (76.554375ms)
+▶ FollowingFeedService
+  ✔ orders strictly by publishedAt DESC, tiebreak canonicalObjectId DESC (0.995833ms)
+  ✔ paginates without overlap and reports caughtUp only at the end (0.386541ms)
+  ✔ cursor is stable when new content is prepended (no drift of the tail) (0.17075ms)
+  ✔ dedupes repeated canonicalObjectId within a page (0.179708ms)
+  ✔ does not claim caughtUp on a mid-tail page when the fetch was capped (D10) (0.125375ms)
+  ✔ round-trips the cursor codec and rejects garbage (0.228041ms)
+✔ FollowingFeedService (5.345791ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ Wall session-intent steer is For You only (spec §5/§17)
+  ✔ For You echoes the stored intent AND steers to matching posts (121.123667ms)
+  ✔ Following IGNORES the intent — no echo, no filter, caughtUp honest (2.205209ms)
+  ✔ a session_intent QUERY PARAM is likewise ignored in Following (1.848959ms)
+✔ Wall session-intent steer is For You only (spec §5/§17) (161.863ms)
+[10:10:53.977] [33mWARN[39m (18865): [36mrankingAnalytics: rank_events insert threw[39m
+    [35meventType[39m: "ranking_item_scored"
+    [35msurface[39m: "wall"
+    err: {
+      "type": "TypeError"
+    }
+[10:10:53.977] [33mWARN[39m (18865): [36mrankingAnalytics: rank_events insert threw[39m
+    [35meventType[39m: "ranking_item_scored"
+    [35msurface[39m: "wall"
+    err: {
+      "type": "TypeError"
+    }
+▶ WallRankingService For You cursor
+  ✔ page 2 continues page 1 with no overlap and no reshuffle (22.267125ms)
+  ✔ re-fetching page 1 within the same session is byte-for-byte stable (0.422375ms)
+  ✔ a refresh (no cursor) starts a NEW rank session (0.2835ms)
+  ✔ de-duplicates canonicalObjectId across the ranked set (0.205042ms)
+  ✔ stamps per-item ranking metadata (session/version/rank) (0.157208ms)
+  ✔ cursor codec round-trips and rejects tampering (4.345583ms)
+  ✔ scores one session at ONE instant, not once per item (millisecond drift) (0.51575ms)
+  ✔ scores one session at its snapshot, not at the wall clock (0.262792ms)
+  ✔ a LATER snapshot ranks the same corpus differently (the instant is read) (2.731666ms)
+✔ WallRankingService For You cursor (32.081042ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ W71 — the Wall's four intent-resolution states are distinct and truthful
+  ✔ silence is reported as silence, not as a no-match (kills M3) (39.336125ms)
+  ✔ a healthy engine that matches nothing canonical says so (kills M1) (83.47075ms)
+  ✔ a healthy engine that resolves a canonical entity says resolved (kills M1) (3.018291ms)
+  ✔ an engine outage is never reported as a fact about the user (kills M2) (55.110375ms)
+  ✔ the four states are pairwise distinct — no two collapse (kills M1, M2, M3) (57.675ms)
+  ✔ an outage and a no-match are not merely different labels on the same object (kills M2) (12.972375ms)
+✔ W71 — the Wall's four intent-resolution states are distinct and truthful (252.397625ms)
+▶ W71 — the engine-side half, pinned rather than asserted
+  ✔ generateSuggestions does NOT throw on a total data-plane outage — it returns [] (0.900334ms)
+✔ W71 — the engine-side half, pinned rather than asserted (0.982541ms)
+▶ W71 — the shipping route hands the resolution to the client (kills M4)
+  ✔ POST /wall/session-intent echoes the resolution in its response body (1.087917ms)
+✔ W71 — the shipping route hands the resolution to the client (kills M4) (1.168208ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ LiveForYouService
+  ✔ returns live items for relevant subjects, bounded to ≤ 4 (1.865041ms)
+  ✔ dedupes against subjects already shown in the feed (0.631042ms)
+  ✔ excludes stale claims (belt-and-braces past-expiry filter) (0.315667ms)
+  ✔ degrades to an EMPTY strip when Live intelligence is not servable (0.157ms)
+  ✔ degrades to empty when no candidates are relevant (0.130792ms)
+  ✔ never throws when the read path errors — returns fewer/zero items (0.163667ms)
+✔ LiveForYouService (3.911458ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ buildLiveForYou — resolved (non-intel) kinds bind to actionFor
+  ✔ emits a resolved social_presence item with the see_who action (4.003167ms)
+  ✔ maps each resolved kind to its action (0.252541ms)
+  ✔ drops a resolved fact whose validUntil has passed (no stale live labels) (0.454875ms)
+  ✔ prefers a resolved fact over a bare place_state candidate for the same subject (0.100958ms)
+✔ buildLiveForYou — resolved (non-intel) kinds bind to actionFor (5.537ms)
+▶ social_presence producer — k-anonymity floor, viewer-relevant (spec §23)
+  ✔ ≥ 2 distinct followed authors at the place ⇒ one social_presence candidate (0.6285ms)
+  ✔ a single followed person is suppressed (never one person's movement) (0.11675ms)
+  ✔ no candidate when the viewer follows nobody (0.071667ms)
+  ✔ a 'pending_location_exit' post does not count toward the k-anonymity floor (0.119417ms)
+  ✔ a 'pending_delay' post does not count toward the k-anonymity floor (0.091833ms)
+  ✔ a 'pending_safety_review' post does not count toward the k-anonymity floor (0.114583ms)
+  ✔ the producer's query CARRIES post_status='published' (the DB-layer predicate) (0.169917ms)
+✔ social_presence producer — k-anonymity floor, viewer-relevant (spec §23) (1.526792ms)
+▶ buddy producer — behind BOTH RAB flags, city-area only (spec §19)
+  ✔ returns nothing when the Wall RAB flag is off (0.200542ms)
+  ✔ returns nothing when the RAB MASTER is off, even with the Wall flag on (0.192167ms)
+  ✔ returns nothing when the flag table is unreadable (fail-closed) (0.083125ms)
+  ✔ surfaces an available Buddy in the place's city when BOTH flags are on (0.20825ms)
+✔ buddy producer — behind BOTH RAB flags, city-area only (spec §19) (0.7675ms)
+▶ hidden_gem producer — disclosure policy (spec §20)
+  ✔ never surfaces a protected gem (0.179292ms)
+  ✔ does not surface a public gem with no confirmed evidence (fresh+qualified only) (0.643084ms)
+✔ hidden_gem producer — disclosure policy (spec §20) (0.868625ms)
+▶ event_state producer — time-valid, at the place, privacy-complete
+  ✔ an event on now at the place becomes one event_state candidate (1.279792ms)
+  ✔ says what its card can hide: its category and its tags as they are saved, and nothing for a fact without them (0.677833ms)
+  ✔ carries the §108 truth class of a SCHEDULE — predicted, never observed (0.205125ms)
+  ✔ carries the §2 `join` action, aimed at the CANONICAL event (38.530917ms)
+  ✔ an event starting soon is labelled as a start window, not as happening (0.39475ms)
+  ✔ an event that already ended is not a live state (0.227167ms)
+  ✔ an event too far away is not AT the place (0.192ms)
+  ✔ an event whose exact location the host hid is skipped, never approximated (1.117416ms)
+  ✔ an unreadable block set yields no event items, and nothing else is read (0.326916ms)
+  ✔ an unreadable events table says nothing rather than 'nothing is on' (0.193959ms)
+  ✔ a place with no canonical public coordinate is never probed (0.143334ms)
+  ✔ prefers the ongoing event over one starting later at the same place (0.489667ms)
+✔ event_state producer — time-valid, at the place, privacy-complete (44.07175ms)
+▶ trip_signal producer — trip-scoped, anchored on a saved stop
+  ✔ a still-scheduled item on an ended trip produces no live trip signal (24.431209ms)
+  ✔ a crew gathering near a saved stop becomes one trip_signal candidate (18.2175ms)
+  ✔ a stop saved from Discovery or Compass is the feed's place, through the table its id names (4.028375ms)
+  ✔ claims proximity only when both coordinates were known and checked (0.389792ms)
+  ✔ falls back to the saved stop's own coordinate when the canonical place has none (0.331209ms)
+  ✔ a milestone with a known coordinate far from the stop is not 'near' it (0.3405ms)
+  ✔ never surfaces a milestone the owner marked private-location (0.364083ms)
+  ✔ OD-TRIP-3: never surfaces a milestone whose privacy flag is NULL or unread (the column defaults TRUE) (0.5705ms)
+  ✔ census-trips §90 (TR116): never surfaces a public milestone on a plan scoped private / selected_participants / unread (1.289542ms)
+  ✔ never surfaces a removed or cancelled milestone (0.478334ms)
+  ✔ withholds a milestone whose visibility is not member-visible (fail-closed) (0.24475ms)
+  ✔ surfaces a meetup-sourced milestone whose meetup is still live (0.47125ms)
+  ✔ drops a meetup-sourced milestone whose meetup was cancelled (0.306083ms)
+  ✔ withholds ONLY the meetup-sourced milestones when the cross-check cannot be read (0.502875ms)
+  ✔ a trip the viewer does not belong to is never read (0.052125ms)
+  ✔ a feed place that is not a saved stop yields nothing (0.075875ms)
+  ✔ a milestone that has already finished is dropped (0.316875ms)
+  ✔ says "now" by isUnderWay alone: a train of ninety minutes is not "now" two hours later, nor is what nobody can place (3.949333ms)
+  ✔ an ongoing non-meeting_point milestone reads as a trip milestone, not a gathering (0.316625ms)
+✔ trip_signal producer — trip-scoped, anchored on a saved stop (57.01425ms)
+▶ both new kinds bind to actionFor and honour the strip bound
+  ✔ event_state maps to see_place and trip_signal to open_map (0.125792ms)
+✔ both new kinds bind to actionFor and honour the strip bound (0.157416ms)
+[10:10:55.535] [33mWARN[39m (18969): [36mtrip places: discovery_places unreadable — which catalog place these saves name is unknown[39m
+    [35mplaces[39m: 1
+    err: {
+      "type": "Error"
+    }
+[10:10:55.536] [33mWARN[39m (18969): [36mtrip places: discovery_places unreadable — which catalog place these saves name is unknown[39m
+    [35mplaces[39m: 1
+    err: {
+      "type": "Error"
+    }
+▶ threadDuplicatesLiveStrip — which thread kinds a strip item silences
+  ✔ a strip item of the SAME kind on the SAME place suppresses the thread (0.509833ms)
+  ✔ a strip item of a DIFFERENT kind does NOT suppress the thread (0.093375ms)
+  ✔ a strip item on a DIFFERENT place does not suppress the thread (0.086208ms)
+  ✔ kinds that are not live signals are never suppressed by the strip (0.085541ms)
+  ✔ is inert without a place id or without a strip (0.062292ms)
+✔ threadDuplicatesLiveStrip — which thread kinds a strip item silences (1.465417ms)
+▶ the candidate builders feed the §9 gate a real duplicatesLiveStrip
+  ✔ hidden_gem thread is suppressed by a hidden_gem strip item on the same place (1.192791ms)
+  ✔ trip_relevance thread is suppressed by a trip_signal strip item on the same place (0.280084ms)
+  ✔ social_presence thread is suppressed by a social_presence strip item on the same place (11.21525ms)
+  ✔ buddy thread is suppressed by a buddy strip item on the same place (0.530084ms)
+✔ the candidate builders feed the §9 gate a real duplicatesLiveStrip (13.425542ms)
+▶ routes/wall.ts hands attachContextThreads the strip's (subject, kind) pairs
+  ✔ builds liveStripSignals from the live strip and passes it through (0.723542ms)
+✔ routes/wall.ts hands attachContextThreads the strip's (subject, kind) pairs (0.794125ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ the strip coordinate privacy assertion
+  ✔ allows timestamp fractions that share coordinate digits (1.286375ms)
+  ✔ rejects nested coordinate fields even when their values differ from the corpus (14.227083ms)
+  ✔ rejects fixture coordinates in arbitrary numeric, string, array, and label fields (1.149209ms)
+✔ the strip coordinate privacy assertion (17.760458ms)
+▶ Live For You strip — the routes serve the full multi-kind set (§4/TABLE 0)
+  ✔ withholds an expired trip even when its saved stop and milestone remain (163.541458ms)
+  ✔ GET /wall/live serves trip_signal, event_state, social_presence and hidden_gem (8.155125ms)
+  ✔ GET /wall serves the same multi-kind strip alongside the feed (38.260958ms)
+  ✔ the buddy kind is wired too — it fills a slot once the higher priorities are absent (8.7875ms)
+  ✔ the buddy kind stays behind the Wall's RAB integration flag (5.045708ms)
+  ✔ the buddy kind stays behind the RAB MASTER too, even with the Wall flag on (5.084875ms)
+  ✔ no strip item carries a coordinate for anyone (§23) (8.033084ms)
+  ✔ a predicted/scheduled item is never labelled an observation (§37) (3.772791ms)
+✔ Live For You strip — the routes serve the full multi-kind set (§4/TABLE 0) (276.869375ms)
+▶ wall_live_for_you_enabled gates the strip's READS, not just its output
+  ✔ GET /wall pays for the producers when the flag is ON, and for none of them when it is OFF (19.287875ms)
+  ✔ GET /wall/live costs nothing but its flag reads when the flag is OFF (1.001667ms)
+✔ wall_live_for_you_enabled gates the strip's READS, not just its output (23.015875ms)
+▶ vocabulary
+  ✔ is §9's place-state transitions (0.769958ms)
+  ✔ reads no clock and no database (0.376958ms)
+✔ vocabulary (1.722125ms)
+▶ a moment is a change, not a snapshot (S73)
+  ✔ the same value projected again is NOT a transition (6.221333ms)
+  ✔ no recorded previous value is NOT a transition — a first reading is not a change (0.149333ms)
+  ✔ a changed value IS a transition, from the last differing value, dated when the current value became current (0.383334ms)
+  ✔ history order does not matter — the reader hands rows newest first (0.234833ms)
+  ✔ when no version yet carries the current value, the change is dated at the current observation (0.153ms)
+  ✔ one transition at most per claim type; other claim types' history is ignored (0.169833ms)
+✔ a moment is a change, not a snapshot (S73) (7.755833ms)
+▶ each kind from its own evidence
+  ✔ a safety activation ONLY from a served unsafe_density, and the clearing when it goes (0.330709ms)
+  ✔ trajectory: emerging is warming, building is building, peaking is peaking, declining is cooling, stable is no moment (0.334625ms)
+  ✔ vibe and queue changes (8.034042ms)
+  ✔ a claim type with no comparable scalar yields nothing (0.167292ms)
+✔ each kind from its own evidence (9.086875ms)
+▶ the WallMoment (S74)
+  ✔ carries subject, transition, occurred_at, relevance window, reason, truth class, freshness and expiry (0.391208ms)
+  ✔ the truth block is the evidencing envelope's — a sponsored change is inferred, a stale one stale (0.086917ms)
+  ✔ names no contributor, no coordinate and no count (0.115084ms)
+  ✔ buildWallMoments drops expired moments and orders newest change first (0.177125ms)
+✔ the WallMoment (S74) (0.846416ms)
+▶ GET /api/wall/moments
+  ✔ wall_moments_enabled ABSENT (production's state): feature_disabled, and nothing else is read (466.784125ms)
+  ✔ wall_moments_enabled FALSE: identical; wall_enabled FALSE with moments ON: still disabled — the master gate holds (124.643917ms)
+  ✔ unauthenticated is refused; a malformed subject list is invalid_payload (99.441ms)
+  ✔ ON: a changed value is a moment with its transition, occurred_at, truth and an attention route for this viewer (14.248834ms)
+  ✔ ON: an UNCHANGED value is not a moment (9.19025ms)
+  ✔ ON: a safety activation for a saved place is NOTIFY even in quiet hours; the moment the viewer has seen is IGNORE (106.472541ms)
+  ✔ ON: an urgent change for a saved place is NOTIFY when available and within budget; the budget is the hour's delivered notifications (2.960417ms)
+  ✔ ON: a sub-k previous version is never read — without an eligible previous there is no change on record (2.163709ms)
+  ✔ ON: the versions table missing is a per-subject REFUSAL, never 'no moments' (1.940583ms)
+  ✔ ON but the Live pilot CLOSED: every subject refused with live_intelligence_unavailable (1.627917ms)
+  ✔ ON with nothing served for a place (production's empty tables): no moments and no refusal — the read happened (1.589333ms)
+✔ GET /api/wall/moments (832.131459ms)
+▶ RAB opportunity producer — flags are fail-closed on either
+  ✔ both ON ⇒ a context-city buddy is surfaced (positive control) (41.466917ms)
+  ✔ wall_rab_integration_enabled OFF ⇒ nothing, even with the master ON (16.238167ms)
+  ✔ rent_buddy_enabled (RAB master) OFF ⇒ nothing, even with the Wall flag ON (17.30725ms)
+  ✔ a MISSING flag row reads as OFF (45.182958ms)
+  ✔ an unreadable flag table ⇒ nothing (never fail-open) (10.16125ms)
+✔ RAB opportunity producer — flags are fail-closed on either (131.68875ms)
+▶ RAB opportunity producer — consolidated booking gate + city restrictions
+  ✔ a city with NO rollout row is not bookable ⇒ the buddy is dropped (29.830791ms)
+  ✔ a waitlist-only city rollout ⇒ dropped (2.737042ms)
+  ✔ a DISABLED launch control for the city ⇒ dropped (location_unavailable) (3.822958ms)
+  ✔ an ENABLED launch control + verified viewer ⇒ still surfaced (gate not over-blocking) (2.714166ms)
+  ✔ launch controls configured but the buddy's row has no country ⇒ dropped (fail-closed) (0.693375ms)
+  ✔ an UNREADABLE city-restrictions table ⇒ dropped (fail-closed, never fail-open) (0.601833ms)
+  ✔ a buddy who blocked the viewer (either direction) ⇒ dropped (0.543ms)
+  ✔ a global booking kill switch ⇒ dropped (0.267833ms)
+✔ RAB opportunity producer — consolidated booking gate + city restrictions (48.897042ms)
+▶ RAB opportunity producer — matching, identity, media, privacy
+  ✔ never surfaces the viewer's own buddy profile, an expired horizon, or a risk hold (0.221666ms)
+  ✔ a buddy outside the viewer's context with no social tie is not surfaced (0.135917ms)
+  ✔ an upcoming trip city is context too (buddy_around) (0.5375ms)
+  ✔ a FOLLOWED buddy is a buddy_dispatch regardless of city (0.532375ms)
+  ✔ an ENGAGED buddy (a completed booking) is a buddy_dispatch regardless of city (0.51575ms)
+  ✔ a merely-declined booking is NOT engagement (0.12ms)
+  ✔ person identity is primary; the service identity is a role tag from the interest-matched category (0.480417ms)
+  ✔ falls back to the buddy's first category when no interest matches (0.45425ms)
+  ✔ carries buddy experience media as social content and the coarse area — never a coordinate (0.646ms)
+  ✔ caps at three opportunities per page (spec §19: sparingly) (1.544167ms)
+  ✔ a buddy read failure degrades to no opportunities (never throws) (0.876042ms)
+✔ RAB opportunity producer — matching, identity, media, privacy (6.227791ms)
+▶ RAB opportunity — projection
+  ✔ survives the Wall gate as a contextual_opportunity with a coarse book_buddy action (1.665375ms)
+  ✔ the Wall gate still drops a buddy blocked in either direction, even if the loader admitted them (0.584334ms)
+✔ RAB opportunity — projection (2.317625ms)
+▶ RAB opportunity producer — the two-sided identity rule reaches the Wall (owner 2026-10-04: no unverified bookings)
+  ✔ an UNVERIFIED viewer is shown no book_buddy opportunity: the gate it would meet on booking refuses first (0.390459ms)
+  ✔ an UNVERIFIED buddy is not surfaced to a verified viewer (0.334333ms)
+✔ RAB opportunity producer — the two-sided identity rule reaches the Wall (owner 2026-10-04: no unverified bookings) (0.767125ms)
+▶ RAB opportunity producer — P-1: identity coverage is checked for each buddy's service country
+  ✔ VN supported, TH excluded ⇒ only the VN buddy is surfaced (2.058875ms)
+  ✔ control: both markets supported ⇒ both buddies are surfaced (1.392208ms)
+  ✔ no coverage manifest mounted ⇒ nothing is surfaced (coverage unknown everywhere) (0.589583ms)
+✔ RAB opportunity producer — P-1: identity coverage is checked for each buddy's service country (4.112042ms)
+▶ RAB opportunity producer — a sandbox key and a buddy with no service country surface nothing
+  ✔ a certified Sumsub on a SANDBOX (sbx:) token ⇒ nothing is surfaced (operational is not booking-grade) (0.652708ms)
+  ✔ control: the same configuration on a permitted LIVE (prd:) token ⇒ the VN buddy is surfaced (0.982209ms)
+  ✔ a buddy whose service country is NULL is dropped (market unknown), while a VN buddy in the same city is surfaced (1.038625ms)
+✔ RAB opportunity producer — a sandbox key and a buddy with no service country surface nothing (2.733167ms)
+✔ a buddy who does not want to be recommended is no opportunity; unread choices show none (1.125667ms)
+[10:10:56.801] [33mWARN[39m (19010): [36mopportunity: buddy read failed — no opportunities[39m
+    [35msvc[39m: "wallCandidateLoaders"
+    err: {
+      "type": "Error"
+    }
+[10:10:56.805] [31mERROR[39m (19010): [36mBooking creation blocked: identity verification has no coverage for this market[39m
+    [35mgate[39m: "RentBuddyKycGate"
+    [35mprovider[39m: "sumsub"
+    [35mmarket[39m: "TH"
+    [35mstatus[39m: "unsupported"
+    [35mcode[39m: "market_excluded"
+    [35mreason[39m: "the identity provider's coverage list names TH as not supported at level id_selfie"
+    [35mrevision[39m: "p1-wall-test"
+[10:10:56.808] [31mERROR[39m (19010): [36mBooking creation blocked: identity verification has no coverage for this market[39m
+    [35mgate[39m: "RentBuddyKycGate"
+    [35mprovider[39m: "sumsub"
+    [35mmarket[39m: "VN"
+    [35mstatus[39m: "unknown"
+    [35mcode[39m: "coverage_source_absent"
+    [35mreason[39m: "the market-coverage manifest is not mounted (no coverage manifest at the configured location (IDENTITY_COVERAGE_MANIFEST or the conventional path))"
+[10:10:56.808] [31mERROR[39m (19010): [36mBooking creation blocked: identity verification has no coverage for this market[39m
+    [35mgate[39m: "RentBuddyKycGate"
+    [35mprovider[39m: "sumsub"
+    [35mmarket[39m: "TH"
+    [35mstatus[39m: "unknown"
+    [35mcode[39m: "coverage_source_absent"
+    [35mreason[39m: "the market-coverage manifest is not mounted (no coverage manifest at the configured location (IDENTITY_COVERAGE_MANIFEST or the conventional path))"
+[10:10:56.809] [31mERROR[39m (19010): [36mBooking creation blocked: identity verification is not operational[39m
+    [35mgate[39m: "RentBuddyKycGate"
+    [35mprovider[39m: "sumsub"
+    [35mreason[39m: "sumsub adapter configured"
+[10:10:56.810] [31mERROR[39m (19010): [36mBooking creation blocked: identity verification has no coverage for this market[39m
+    [35mgate[39m: "RentBuddyKycGate"
+    [35mprovider[39m: "sumsub"
+    [35mmarket[39m: null
+    [35mstatus[39m: "unknown"
+    [35mcode[39m: "market_not_supplied"
+    [35mreason[39m: "no market was supplied, so coverage could not be checked"
+    [35mrevision[39m: "wall-sbx-null-test"
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ Wall route — RAB opportunity producer wiring
+  ✔ For You with both flags ON carries a buddy_around opportunity with a coarse book_buddy action (38.774417ms)
+  ✔ Following never carries an opportunity (2.62575ms)
+  ✔ wall_rab_integration_enabled OFF ⇒ no opportunity (2.32ms)
+  ✔ rent_buddy_enabled (master) OFF ⇒ no opportunity (1.8425ms)
+✔ Wall route — RAB opportunity producer wiring (70.170375ms)
+✔ actual migrations: default-deny, grant binding, withdrawal and regrant, service-only authority (2790.383541ms)
+✔ trigger protects direct writers and old clients; ordinary events and expiry remain compatible (1962.282042ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ Wall first-page performance (spec §33 / TABLE 4)
+  ✔ the benchmark measures a REAL first page, not an error path (115.351833ms)
+[bench] GET /wall?mode=for_you (first page, 150-post corpus): n=20 min=5.8ms p50=11.5ms p95=71.9ms max=113.0ms mean=22.7ms
+[bench] headroom on this machine: p50 26x, p95 7x
+  ✔ For You first page stays inside the p50/p95 ceiling (574.922083ms)
+[bench] GET /wall?mode=following (first page, 150-post corpus): n=12 min=5.5ms p50=8.2ms p95=72.8ms max=72.8ms mean=17.2ms
+  ✔ Following first page stays inside the same ceiling (224.130333ms)
+[bench] GET /wall?mode=for_you: 269 supabase calls (ratchet 375)
+  ✔ one first page stays inside its recorded read ratchet (22.421833ms)
+[bench] supabase calls: limit=5 → 221, limit=40 → 317 (2.7/item, ratchet 9)
+  ✔ the per-item read slope stays at its recorded ratchet (31.511541ms)
+[bench] first page modelled at 4ms/round-trip: 301ms (cpu 77.0ms + 56 serialized round trips, counted; ratchet 110) — implies a per-round-trip budget of 8.9ms to hold 500ms. [119 calls released over the 56 rounds]
+  ✔ the first page's serialized round-trip depth stays inside its ratchet (1407.400208ms)
+[perf000] uncached fake: 269 calls = 119 reads + 150 writes (0 issued after the response); writes {"rank_events":150}; threads on 8/20 items
+  ✔ PERF-000: one first page, reads counted apart from writes (19.627ms)
+[perf000] flag cache: cold 244 calls (20 flag reads), warm 224 calls (1 flag reads); 8 pages together on an empty cache: 160 flag reads (20.0/page — 20 would mean no page shared another's read)
+  ✔ PERF-000: the flag-row cache, cold, warm and under concurrent identical misses (535.683209ms)
+[perf000] depth, flags warm: 20-item page 31 rounds with context threads, 23 without (the stage owns 8); by limit 5/20/40 on: 25/31/37, off: 23/23/23
+  ✔ PERF-000: serialized depth with the flag cache warm, context threads on and off (2633.434291ms)
+✔ Wall first-page performance (spec §33 / TABLE 4) (5630.349458ms)
+▶ WallProjectionService gate
+  ✔ refuses absent or null author status instead of treating it as active (0.9185ms)
+  ✔ projects a public post from a non-blocked author (19.643417ms)
+  ✔ drops a private post from another author but keeps the author's own (0.27625ms)
+  ✔ gates trip_only on accepted trip membership (0.253625ms)
+  ✔ excludes a blocked author in EITHER direction (0.263042ms)
+  ✔ author eligibility is an ALLOWLIST: only account_status 'active' passes (D3) (0.220625ms)
+  ✔ fails CLOSED: an unreadable blocks table drops every candidate (0.820208ms)
+  ✔ preserves the distinct object types and attaches see_place only with a place (31.983959ms)
+✔ WallProjectionService gate (55.218375ms)
+✔ current canonical place withholding removes a projected Wall object, including readable cached metadata (12.041875ms)
+✔ current private account policy overrides public post and stale follow metadata (18.894084ms)
+✔ canonical bans and current suspensions prevent post metadata even for its author (37.324958ms)
+✔ unreadable current author policy becomes a degraded projection instead of a healthy empty feed (0.190541ms)
+[10:10:54.803] [33mWARN[39m (19041): [36mwallProjection: blocks read failed — failing closed[39m
+    err: {
+      "type": "Error"
+    }
+▶ §37 — the two halves are derived from one input and cannot disagree
+  ✔ a class is promotional iff it has a disclosure label (0.4465ms)
+  ✔ every promotional class is refused an observation truth class, at EVERY coverage (0.152625ms)
+  ✔ a NON-promotional firsthand class still reaches an observation (0.058875ms)
+  ✔ returns null — not a word — for absent, empty and unrecognised classes (0.064042ms)
+✔ §37 — the two halves are derived from one input and cannot disagree (1.313375ms)
+▶ §37 — the disclosure is the CANONICAL vocabulary, not new wording
+  ✔ each label equals intelContracts.SOURCE_CLASS_LABELS for the same class (0.094084ms)
+  ✔ every promotional class is a real member of the canonical vocabulary (0.057542ms)
+  ✔ the set is exactly the self-asserting classes minus official_signed (0.463167ms)
+✔ §37 — the disclosure is the CANONICAL vocabulary, not new wording (0.733167ms)
+▶ §37 — every producer that derives a truth class also derives the label
+  ✔ the scan reads real source (guard against a vacuous pass) (1.117792ms)
+  ✔ each producer derives the disclosure from the SAME sourceClass expression (13.20375ms)
+  ✔ the disclosure is SPREAD, so a non-promotional item carries no key (0.670375ms)
+✔ §37 — every producer that derives a truth class also derives the label (15.134542ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ Wall route — delayed-publish gate + Postcard discriminator
+  ✔ for_you: the Post spine and the Postcard loader carry post_status='published' on the query (D1) (119.553291ms)
+  ✔ for_you: rows fed PAST the query filter are still refused in memory; absent post_status reads as published (D1) (31.476917ms)
+  ✔ for_you: rows fed PAST the query filter are still refused in memory; absent post_status reads as published — with discovery insertions ON (D1) (2.247917ms)
+  ✔ for_you: a post is a Postcard only via its live passport_postcards row — add_to_passport=true decides nothing (D2) (89.716125ms)
+  ✔ following: the Post spine and the Postcard loader carry post_status='published' on the query (D1) (115.514ms)
+  ✔ following: rows fed PAST the query filter are still refused in memory; absent post_status reads as published (D1) (1.771583ms)
+  ✔ following: rows fed PAST the query filter are still refused in memory; absent post_status reads as published — with discovery insertions ON (D1) (1.334625ms)
+  ✔ following: a post is a Postcard only via its live passport_postcards row — add_to_passport=true decides nothing (D2) (1.215417ms)
+✔ Wall route — delayed-publish gate + Postcard discriminator (403.491375ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ loadQuickMediaItems — the §18 data source
+  ✔ reports missing or unreadable author eligibility as degradation (4.21175ms)
+  ✔ returns a followed person's recent media published through a readable post, with the stored ref unsigned (0.418959ms)
+  ✔ excludes an owner the viewer blocked (0.220458ms)
+  ✔ excludes an owner who blocked the viewer (0.158542ms)
+  ✔ fails CLOSED to an empty row when the block list cannot be read (0.171417ms)
+  ✔ excludes media_assets.visibility = 'private' even when its post is public (0.167875ms)
+  ✔ excludes media older than 24 h even if the query fed it back (0.289ms)
+  ✔ excludes an asset inheriting from a private post, an unpublished post, and a non-active post (0.510708ms)
+  ✔ denies an asset nothing publishes (no attachment, no post_media) — even with visibility 'public' (0.183791ms)
+  ✔ resolves the publishing post through the legacy post_media path when no attachment exists (0.273083ms)
+  ✔ refuses a post that does not belong to the asset owner (0.317708ms)
+  ✔ admits trip_only inheritance only for an accepted trip member (0.836583ms)
+  ✔ excludes media from an account that is not active, and from someone not followed (0.245833ms)
+  ✔ excludes moderation-blocked and unready assets, and honours the limit (154.930625ms)
+✔ loadQuickMediaItems — the §18 data source (163.924667ms)
+▶ GET /wall/quick-media
+  ✔ is feature_disabled while the Wall is dark (72.854ms)
+  ✔ returns the items when the Wall is on (2.683292ms)
+  ✔ degrades to an empty row (200) when the source throws (1.495708ms)
+  ✔ rejects an unauthenticated caller (0.833375ms)
+✔ GET /wall/quick-media (94.152583ms)
+▶ census-wall §17 — Quick Media resolves a postcard link to the post that published it
+  ✔ a postcard link read FIRST no longer hides an asset its readable post publishes (0.198917ms)
+  ✔ a postcard-only link resolves through passport_postcards.post_id (0.14125ms)
+  ✔ the resolved post's own policy still decides: a private post's postcard stays hidden (0.111833ms)
+  ✔ an unresolvable postcard link publishes nothing (deny by default) (0.095375ms)
+✔ census-wall §17 — Quick Media resolves a postcard link to the post that published it (0.611084ms)
+[10:10:59.222] [33mWARN[39m (19109): [36mprofile batch read failed[39m
+    [35msvc[39m: "wallCandidateLoaders"
+    err: {
+      "type": "Error"
+    }
+[10:10:59.224] [33mWARN[39m (19109): [36mquick media: block list unreadable — failing closed to an empty row[39m
+    [35msvc[39m: "wallCandidateLoaders"
+[10:10:59.474] [33mWARN[39m (19109): [36mquick media: follow read failed — degrading to empty row[39m
+    [35msvc[39m: "wallCandidateLoaders"
+    err: {
+      "type": "Error"
+    }
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ buildForYouRankViewer — the §14 viewer signals reach the ranker
+  ✔ maps interests → travelStyles and preferred cities → preferredCities (0.809834ms)
+  ✔ carries an EMPTY set through when the viewer has no interests (no crash, honest floor) (0.086333ms)
+  ✔ interests DRIVE For You ordering — flipping the interest flips the winner (2.439625ms)
+✔ buildForYouRankViewer — the §14 viewer signals reach the ranker (3.90525ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ Wall §37 — mutation endpoints are rate-limited
+  ✔ POST /wall/impression answers 429 past its ceiling (71.126541ms)
+  ✔ POST /wall/action answers 429 past its ceiling (8.078542ms)
+  ✔ POST /wall/session-intent answers 429 past its ceiling (2.427833ms)
+  ✔ each endpoint has its OWN bucket — one flood cannot lock the others out (14.017333ms)
+  ✔ the three ceilings are distinct ids, so the buckets cannot collide (0.208041ms)
+✔ Wall §37 — mutation endpoints are rate-limited (106.027625ms)
+▶ Wall supplementary sources read beyond 500 follows
+  ✔ keeps a postcard from the last followed author with bounded query chunks (325.709625ms)
+  ✔ quick media keyset-pages follows and reads media for the last author (2.137291ms)
+  ✔ a failed later graph page is reported even when the earlier page is quiet (41.999834ms)
+✔ Wall supplementary sources read beyond 500 follows (370.462417ms)
+▶ Wall moment history gives every claim its own window
+  ✔ frequent crowd readings cannot starve a quieter vibe transition (0.431375ms)
+  ✔ one failed claim read refuses the comparison instead of calling its history empty (0.175042ms)
+✔ Wall moment history gives every claim its own window (0.706167ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ §2 save — a server-produced action over the canonical save store
+  ✔ a post-like object carries a `save` action (1.376667ms)
+  ✔ every post-like type carries it, and no other type does (1.080917ms)
+  ✔ the label and params report the SERVER's save state, not a guess (0.377209ms)
+  ✔ `viewerSaved` is projected for post-like objects — the bookmark is server truth (0.273458ms)
+  ✔ a type with no canonical save concept omits `viewerSaved` rather than asserting false (0.120833ms)
+  ✔ an unknown save state offers Save, never a false Saved (0.098708ms)
+✔ §2 save — a server-produced action over the canonical save store (4.03375ms)
+▶ §2 message — offered only where a canonical gate already admitted the viewer
+  ✔ a Buddy opportunity carries a `message` action aimed at the person (0.14625ms)
+  ✔ both Buddy kinds carry it (0.160958ms)
+  ✔ a plain social post does NOT carry it — the Wall never approximates canMessage (0.124417ms)
+  ✔ never offers the viewer a way to message themselves (0.12125ms)
+  ✔ an opportunity with no actor carries no message action (0.095125ms)
+✔ §2 message — offered only where a canonical gate already admitted the viewer (0.805458ms)
+▶ §2 join — the live strip's event item leads into the canonical event
+  ✔ a producer-supplied `join` action overrides the per-kind default (1.516167ms)
+  ✔ without a producer action the kind default still applies (nothing regressed) (0.109667ms)
+✔ §2 join — the live strip's event item leads into the canonical event (1.691375ms)
+▶ §40 #6 — the actions lead outward without forcing the transition
+  ✔ every action is a NAMED, optional affordance carrying a canonical target (0.679667ms)
+  ✔ a place-less social object stays a plain social object (§7) (0.113458ms)
+✔ §40 #6 — the actions lead outward without forcing the transition (0.849166ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ Wall route graceful degradation
+  ✔ returns a safe social feed when the live subsystem fails (For You) (82.182375ms)
+  ✔ Following mode returns eligible content chronologically (14.373ms)
+  ✔ GET /wall/live degrades to an empty strip when intel throws (2.066ms)
+  ✔ rejects unauthenticated requests (0.85375ms)
+  ✔ records an impression without failing the feed (6.002334ms)
+  ✔ gates every route behind wall_enabled (0.869833ms)
+✔ Wall route graceful degradation (226.011584ms)
+[10:11:01.747] [33mWARN[39m (19252): [36mwall: suppression read threw — nothing suppressed this request[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "TypeError"
+    }
+[10:11:01.750] [33mWARN[39m (19252): [36mliveForYou: social presence producer failed — no presence strip items[39m
+    err: {
+      "type": "TypeError"
+    }
+[10:11:01.763] [33mWARN[39m (19252): [36mliveForYou: event producer failed — no event strip items[39m
+    err: {
+      "type": "TypeError"
+    }
+[10:11:01.809] [33mWARN[39m (19252): [36mwall: suppression read threw — nothing suppressed this request[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "TypeError"
+    }
+[10:11:01.810] [33mWARN[39m (19252): [36mliveForYou: social presence producer failed — no presence strip items[39m
+    err: {
+      "type": "TypeError"
+    }
+[10:11:01.814] [33mWARN[39m (19252): [36mliveForYou: event producer failed — no event strip items[39m
+    err: {
+      "type": "TypeError"
+    }
+[10:11:01.818] [33mWARN[39m (19252): [36mliveForYou: social presence producer failed — no presence strip items[39m
+    err: {
+      "type": "TypeError"
+    }
+[10:11:01.818] [33mWARN[39m (19252): [36mliveForYou: event producer failed — no event strip items[39m
+    err: {
+      "type": "TypeError"
+    }
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ WallSessionIntentService.parseIntent
+  ✔ extracts mode phrases and keeps residual keywords (no entity resolution) (6.230584ms)
+  ✔ returns a keyword-only intent for a plain phrase (0.675875ms)
+  ✔ returns an empty intent for empty text (0.115167ms)
+✔ WallSessionIntentService.parseIntent (7.689166ms)
+▶ WallSessionIntentService persistence
+  ✔ sets, reads back, then clears the session intent (0.410375ms)
+  ✔ fail-soft: a store error returns false / null rather than throwing (2.808791ms)
+✔ WallSessionIntentService persistence (3.378667ms)
+▶ W71 — the Wall's half of the shared-input-engine contract (§17)
+  ✔ the recording harness actually observes the engine's query text (guard against a vacuous pass) (61.50875ms)
+  ✔ a misspelling typed into the Wall reaches the database ALREADY typo-normalized by the shared engine (3.147584ms)
+  ✔ the Wall itself owns no alias / typo table — normalization has exactly one home (2.242709ms)
+  ✔ the Wall has no source-specific text path: typed and dictated text are the same ingress (0.719959ms)
+✔ W71 — the Wall's half of the shared-input-engine contract (§17) (67.855292ms)
+[10:11:00.206] [33mWARN[39m (19261): [36mwallSessionIntent: setStoredIntent rejected[39m
+    err: {
+      "type": "Error"
+    }
+[10:11:00.206] [33mWARN[39m (19261): [36mwallSessionIntent: clearStoredIntent rejected[39m
+    err: {
+      "type": "Error"
+    }
+
+[W146] ================================================================
+[W146] The Wall's session-intent store was NOT verified against a database
+[W146] on this run.  Reason: SUPABASE_URL points at a loopback stub (http://127.0.0.1:9), not a database.
+[W146] What that leaves unproven: the one-row-per-user PRIMARY KEY, the
+[W146] foreign key to profiles that must REFUSE an orphan intent, and the
+[W146] deny-default grants. An in-memory fake agrees with all three
+[W146] whether or not the schema does.
+[W146] Run: pnpm --filter @workspace/api-server run test:wall-session-intent-live-db
+[W146] with credentials for the sanctioned CI project.
+[W146] ================================================================
+
+▶ W146 — live-database harness status
+  ✔ states plainly, on every run, whether the Wall store was verified against Postgres (2.24575ms)
+  ✔ the live suite exists, is allowlisted rather than lost, and has a script that runs it (8.058667ms)
+  ✔ a loopback stub is never mistaken for a database (0.436292ms)
+  ✔ the live suite's predicate has not drifted from this one (0.708083ms)
+✔ W146 — live-database harness status (12.67075ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ POST /wall/revalidate — takedowns reach the cached page (§31/§37)
+  ✔ re-admits an object that is still eligible (80.072375ms)
+  ✔ revokes cached public content when its author becomes private, restoring only for approved followers (8.717083ms)
+  ✔ canonical restriction and malformed account-state evidence revoke the cached projection (5.575542ms)
+  ✔ a MODERATION TAKEDOWN removes the id from the answer (0.95775ms)
+  ✔ a soft-deleted (tombstoned) object is not re-admitted (1.848833ms)
+  ✔ an object pulled back to unpublished is not re-admitted (1.956667ms)
+  ✔ an id that no longer exists at all is not re-admitted (1.079208ms)
+  ✔ a deactivated author's object is not re-admitted (§23 allowlist) (0.989709ms)
+  ✔ a block created since the page was cached removes the id (0.838ms)
+  ✔ a visibility tier the viewer has fallen out of removes the id (0.82725ms)
+  ✔ an object the viewer marked not-interested is not re-admitted (0.824875ms)
+  ✔ an unreadable posts table re-admits NOTHING (fails closed, not open) (0.72725ms)
+  ✔ an unreadable blocks table re-admits nothing (the block gate fails closed) (0.7715ms)
+  ✔ an unreadable author-status read re-admits nothing (a deactivated author cannot slip back in) (0.56075ms)
+  ✔ CONTROL: the same page with a readable, active author IS re-admitted (1.043584ms)
+  ✔ keeps the survivors of a mixed page and drops only the revoked (0.958083ms)
+  ✔ answers in the REQUESTED order, and never invents an id (0.711583ms)
+  ✔ rejects an empty or oversized id list (2.430708ms)
+  ✔ requires authentication (1.634708ms)
+✔ POST /wall/revalidate — takedowns reach the cached page (§31/§37) (127.206083ms)
+[10:11:02.307] [33mWARN[39m (19271): [36mwall: revalidate projection failed — nothing re-admitted[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.318] [33mWARN[39m (19271): [36mwall: revalidate read failed — nothing re-admitted[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error",
+      "code": "PGRST100"
+    }
+[10:11:02.319] [33mWARN[39m (19271): [36mwallProjection: blocks read failed — failing closed[39m
+    err: {
+      "type": "Error"
+    }
+[10:11:02.319] [33mWARN[39m (19271): [36mwall: revalidate author-status read failed — nothing re-admitted[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error",
+      "code": "PGRST100"
+    }
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+[sentry] SENTRY_DSN not set — Sentry reporting is disabled
+▶ wall/telemetry — registration
+  ✔ POST /wall/telemetry exists in the app's real route tree (10672.099166ms)
+  ✔ serves the exact path the client transport posts to (0.489583ms)
+✔ wall/telemetry — registration (10673.26525ms)
+▶ wall/telemetry — the §32 event set
+  ✔ matches WallAnalyticsEvent['type'] exactly (0.6585ms)
+  ✔ every allow-listed name is actually reachable through sanitizeWallEvent (0.608041ms)
+✔ wall/telemetry — the §32 event set (1.400375ms)
+▶ wall/telemetry — sanitizeWallEvent rebuilds rather than trusts
+  ✔ drops an unknown event type outright (0.133292ms)
+  ✔ does not let an extra field ride along on a known event (0.110416ms)
+  ✔ rejects a free-text real-world outcome (§32: coarse enum only) (0.085209ms)
+  ✔ rejects an out-of-union enum instead of storing it (0.0685ms)
+  ✔ bounds ids and counts so prose cannot be stored as an id (0.059292ms)
+✔ wall/telemetry — sanitizeWallEvent rebuilds rather than trusts (0.637584ms)
+▶ POST /api/wall/telemetry
+  ✔ accepts the batch-of-one envelope the client actually sends (125.09275ms)
+  ✔ stamps viewer_id from the bearer token, never from the body (5.716709ms)
+  ✔ never stores raw typed content, even when the client sends it (2.957417ms)
+  ✔ drops the unknown events in a mixed batch and keeps the rest (1.013834ms)
+  ✔ is dark until wall_enabled is pressed, and says so without erroring (1.176917ms)
+  ✔ answers 200 on a write failure so the client does not retry forever (1.919375ms)
+  ✔ refuses legacy outcomes without grant provenance while preserving ordinary events (2.012708ms)
+  ✔ uses atomic consent admission with the token actor and sanitized outcome (2.83825ms)
+  ✔ reports zero admitted outcomes on revocation, missing RPC, invalid receipt or storage failure (5.286ms)
+  ✔ requires authentication (1.729541ms)
+  ✔ rejects a malformed envelope (1.861833ms)
+  ✔ rate-limits at the ingest ceiling and sets Retry-After (§37) (5.500625ms)
+✔ POST /api/wall/telemetry (165.210583ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ deriveWallTruthClass — the §5.1 vocabulary, weakest class wins
+  ✔ a firsthand observation from one reporter is `observed` (0.624584ms)
+  ✔ independent corroboration lifts it to `corroborated` (0.10475ms)
+  ✔ a prediction or a historical pattern is `predicted` — never observed (0.070833ms)
+  ✔ hearsay is `inferred` (0.059708ms)
+  ✔ §37 — a SPONSORED or IMPORTED claim is never an observation, at any coverage (0.113ms)
+  ✔ an official update is an observation, but never independent consensus (0.0645ms)
+  ✔ an absent or unrecognised source class is `unknown`, never observed (0.067958ms)
+  ✔ PRECEDENCE: stale beats everything — a lapsed horizon cannot be an observation (0.056167ms)
+  ✔ PRECEDENCE: a material conflict beats corroboration (§10) (0.06725ms)
+  ✔ PRECEDENCE: coverage cannot promote a prediction (0.102708ms)
+  ✔ a minor conflict is not a material one and does not change the class (0.061292ms)
+✔ deriveWallTruthClass — the §5.1 vocabulary, weakest class wins (2.209792ms)
+▶ coverageFromBucket — `unknown` is a value, not an absence
+  ✔ passes the three canonical buckets through (0.259666ms)
+  ✔ a withheld / absent / unrecognised bucket is `unknown`, never `few` (0.086625ms)
+✔ coverageFromBucket — `unknown` is a value, not an absence (0.517041ms)
+▶ truthClassMayRenderAsObservation — the §108 boundary
+  ✔ only observed / corroborated / conflicting may read as a current fact (0.095583ms)
+  ✔ prediction, inference, staleness and unknown may not (0.099583ms)
+✔ truthClassMayRenderAsObservation — the §108 boundary (0.260209ms)
+▶ §108 — every Live For You item carries a truth class and coverage
+  ✔ an event SCHEDULE is predicted, and is not rendered as an observation (0.378334ms)
+  ✔ a trip PLAN is predicted too (0.07475ms)
+  ✔ a producer that states nothing gets `unknown` — never a silent `observed` (0.060167ms)
+  ✔ a corroborated social-presence fact keeps its class and coverage (0.053542ms)
+  ✔ EVERY item on a mixed strip carries both fields (0.150375ms)
+✔ §108 — every Live For You item carries a truth class and coverage (0.793834ms)
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ loadViewerContext — the same context whichever reads fail
+  ✔ follow graph ok · trip membership ok · location ok · upcoming trips ok (2.051ms)
+  ✔ follow graph ok · trip membership ok · location ok · upcoming trips error (1.014958ms)
+  ✔ follow graph ok · trip membership ok · location ok · upcoming trips throw (1.012667ms)
+  ✔ follow graph ok · trip membership ok · location error · upcoming trips ok (0.406208ms)
+  ✔ follow graph ok · trip membership ok · location error · upcoming trips error (0.291917ms)
+  ✔ follow graph ok · trip membership ok · location error · upcoming trips throw (0.31725ms)
+  ✔ follow graph ok · trip membership ok · location throw · upcoming trips ok (0.272292ms)
+  ✔ follow graph ok · trip membership ok · location throw · upcoming trips error (0.247041ms)
+  ✔ follow graph ok · trip membership ok · location throw · upcoming trips throw (0.190916ms)
+  ✔ follow graph ok · trip membership error · location ok · upcoming trips ok (0.227084ms)
+  ✔ follow graph ok · trip membership error · location ok · upcoming trips error (0.16775ms)
+  ✔ follow graph ok · trip membership error · location ok · upcoming trips throw (0.149417ms)
+  ✔ follow graph ok · trip membership error · location error · upcoming trips ok (0.166209ms)
+  ✔ follow graph ok · trip membership error · location error · upcoming trips error (16.849666ms)
+  ✔ follow graph ok · trip membership error · location error · upcoming trips throw (0.318375ms)
+  ✔ follow graph ok · trip membership error · location throw · upcoming trips ok (0.197417ms)
+  ✔ follow graph ok · trip membership error · location throw · upcoming trips error (5.109542ms)
+  ✔ follow graph ok · trip membership error · location throw · upcoming trips throw (18.1455ms)
+  ✔ follow graph ok · trip membership throw · location ok · upcoming trips ok (0.188167ms)
+  ✔ follow graph ok · trip membership throw · location ok · upcoming trips error (2.513125ms)
+  ✔ follow graph ok · trip membership throw · location ok · upcoming trips throw (0.171667ms)
+  ✔ follow graph ok · trip membership throw · location error · upcoming trips ok (0.182958ms)
+  ✔ follow graph ok · trip membership throw · location error · upcoming trips error (24.701583ms)
+  ✔ follow graph ok · trip membership throw · location error · upcoming trips throw (0.295375ms)
+  ✔ follow graph ok · trip membership throw · location throw · upcoming trips ok (0.231166ms)
+  ✔ follow graph ok · trip membership throw · location throw · upcoming trips error (0.203709ms)
+  ✔ follow graph ok · trip membership throw · location throw · upcoming trips throw (0.1975ms)
+  ✔ follow graph error · trip membership ok · location ok · upcoming trips ok (0.2015ms)
+  ✔ follow graph error · trip membership ok · location ok · upcoming trips error (0.199334ms)
+  ✔ follow graph error · trip membership ok · location ok · upcoming trips throw (0.169208ms)
+  ✔ follow graph error · trip membership ok · location error · upcoming trips ok (0.18925ms)
+  ✔ follow graph error · trip membership ok · location error · upcoming trips error (7.379875ms)
+  ✔ follow graph error · trip membership ok · location error · upcoming trips throw (0.386834ms)
+  ✔ follow graph error · trip membership ok · location throw · upcoming trips ok (0.221792ms)
+  ✔ follow graph error · trip membership ok · location throw · upcoming trips error (0.219916ms)
+  ✔ follow graph error · trip membership ok · location throw · upcoming trips throw (0.243917ms)
+  ✔ follow graph error · trip membership error · location ok · upcoming trips ok (0.192083ms)
+  ✔ follow graph error · trip membership error · location ok · upcoming trips error (0.192958ms)
+  ✔ follow graph error · trip membership error · location ok · upcoming trips throw (5.074291ms)
+  ✔ follow graph error · trip membership error · location error · upcoming trips ok (0.254459ms)
+  ✔ follow graph error · trip membership error · location error · upcoming trips error (0.324209ms)
+  ✔ follow graph error · trip membership error · location error · upcoming trips throw (4.788167ms)
+  ✔ follow graph error · trip membership error · location throw · upcoming trips ok (0.3845ms)
+  ✔ follow graph error · trip membership error · location throw · upcoming trips error (0.25925ms)
+  ✔ follow graph error · trip membership error · location throw · upcoming trips throw (0.208041ms)
+  ✔ follow graph error · trip membership throw · location ok · upcoming trips ok (0.291291ms)
+  ✔ follow graph error · trip membership throw · location ok · upcoming trips error (0.156708ms)
+  ✔ follow graph error · trip membership throw · location ok · upcoming trips throw (0.135375ms)
+  ✔ follow graph error · trip membership throw · location error · upcoming trips ok (0.110042ms)
+  ✔ follow graph error · trip membership throw · location error · upcoming trips error (0.105333ms)
+  ✔ follow graph error · trip membership throw · location error · upcoming trips throw (0.117416ms)
+  ✔ follow graph error · trip membership throw · location throw · upcoming trips ok (0.108917ms)
+  ✔ follow graph error · trip membership throw · location throw · upcoming trips error (0.105833ms)
+  ✔ follow graph error · trip membership throw · location throw · upcoming trips throw (0.11525ms)
+  ✔ follow graph throw · trip membership ok · location ok · upcoming trips ok (0.154625ms)
+  ✔ follow graph throw · trip membership ok · location ok · upcoming trips error (0.107083ms)
+  ✔ follow graph throw · trip membership ok · location ok · upcoming trips throw (0.108875ms)
+  ✔ follow graph throw · trip membership ok · location error · upcoming trips ok (0.0995ms)
+  ✔ follow graph throw · trip membership ok · location error · upcoming trips error (0.0985ms)
+  ✔ follow graph throw · trip membership ok · location error · upcoming trips throw (0.10025ms)
+  ✔ follow graph throw · trip membership ok · location throw · upcoming trips ok (0.108959ms)
+  ✔ follow graph throw · trip membership ok · location throw · upcoming trips error (0.11025ms)
+  ✔ follow graph throw · trip membership ok · location throw · upcoming trips throw (0.103625ms)
+  ✔ follow graph throw · trip membership error · location ok · upcoming trips ok (0.091416ms)
+  ✔ follow graph throw · trip membership error · location ok · upcoming trips error (0.091667ms)
+  ✔ follow graph throw · trip membership error · location ok · upcoming trips throw (0.095625ms)
+  ✔ follow graph throw · trip membership error · location error · upcoming trips ok (0.093625ms)
+  ✔ follow graph throw · trip membership error · location error · upcoming trips error (0.088708ms)
+  ✔ follow graph throw · trip membership error · location error · upcoming trips throw (0.098375ms)
+  ✔ follow graph throw · trip membership error · location throw · upcoming trips ok (0.097083ms)
+  ✔ follow graph throw · trip membership error · location throw · upcoming trips error (0.105333ms)
+  ✔ follow graph throw · trip membership error · location throw · upcoming trips throw (0.114583ms)
+  ✔ follow graph throw · trip membership throw · location ok · upcoming trips ok (0.102625ms)
+  ✔ follow graph throw · trip membership throw · location ok · upcoming trips error (0.1015ms)
+  ✔ follow graph throw · trip membership throw · location ok · upcoming trips throw (0.102708ms)
+  ✔ follow graph throw · trip membership throw · location error · upcoming trips ok (0.109625ms)
+  ✔ follow graph throw · trip membership throw · location error · upcoming trips error (0.0985ms)
+  ✔ follow graph throw · trip membership throw · location error · upcoming trips throw (0.105125ms)
+  ✔ follow graph throw · trip membership throw · location throw · upcoming trips ok (0.097959ms)
+  ✔ follow graph throw · trip membership throw · location throw · upcoming trips error (0.099209ms)
+  ✔ follow graph throw · trip membership throw · location throw · upcoming trips throw (0.1045ms)
+✔ loadViewerContext — the same context whichever reads fail (109.635916ms)
+[10:11:02.498] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.498] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.500] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.500] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.500] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.500] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.500] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.501] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.501] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.501] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.501] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.501] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.501] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.502] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.502] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.502] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.502] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.502] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.502] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.502] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.502] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.502] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.519] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.519] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.519] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.519] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.519] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.524] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.524] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.524] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.532] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.543] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.543] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.543] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.550] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.551] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.551] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.551] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.551] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.551] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.551] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.551] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.576] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.576] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.576] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.576] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.576] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.576] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.576] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.576] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.576] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.577] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.577] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.577] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.577] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.577] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.577] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.577] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.577] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.578] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.578] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.578] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.584] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.585] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.587] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.587] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.587] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.587] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.587] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.588] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.588] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.588] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.588] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.588] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.588] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.588] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.588] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.588] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.588] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.588] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.589] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.593] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.593] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.594] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.594] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.594] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.594] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.594] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.594] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.594] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.594] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.594] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.594] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.594] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.599] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.599] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.599] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.600] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.600] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.600] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.600] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.600] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.600] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.600] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.600] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.600] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.600] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.600] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.600] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.600] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.600] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: follow graph read failed — Following will not claim caughtUp[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.601] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.602] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: trip membership read failed — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.603] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: viewer location read failed; the Wall will not know the viewer's city[39m
+    [35mroute[39m: "wall"
+    [35mcode[39m: "XX000"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: upcoming trips read failed — no destination boost[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: viewer location read threw[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: upcoming trips read failed[39m
+    [35mroute[39m: "wall"
+    err: {
+      "type": "Error"
+    }
+[10:11:02.604] [33mWARN[39m (19294): [36mwall: follow graph read threw[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    [35mcode[39m: "wall_follow_graph_unknown"
+    err: {
+      "type": "Error"
+    }
+▶ loadViewerContext — the second-degree read waits for the whole follow graph
+  ✔ is not issued while the follow graph is still in flight, whatever else has answered (104.566ms)
+  ✔ is seeded with the complete set when the follow graph answers first and the others are slow (55.824459ms)
+  ✔ waits for the LAST page of a follow graph that takes two reads (79.662792ms)
+✔ loadViewerContext — the second-degree read waits for the whole follow graph (240.661917ms)
+▶ loadViewerContext — the four independent reads are in flight together
+  ✔ issues all four before any is answered, then the second-degree read: two round trips, not five (23.892708ms)
+  ✔ a read that throws does not hold the others back or stop them (27.374125ms)
+✔ loadViewerContext — the four independent reads are in flight together (51.465875ms)
+[10:11:02.869] [33mWARN[39m (19294): [36mwall: trip membership read threw — trip-only posts withheld this request[39m
+    [35mroute[39m: "wall"
+    [35mviewerId[39m: "viewer-1"
+    err: {
+      "type": "Error"
+    }
+[telegraph] OpenAI credentials not set — recommendations will be unavailable
+▶ the fake models PostgREST's select-list rejection
+  ✔ F1: an unknown select-list column fails the WHOLE read — no partial data (0.801666ms)
+  ✔ F2: the live profiles snapshot lacks current_country and has the three real columns (0.146ms)
+✔ the fake models PostgREST's select-list rejection (356.763334ms)
+▶ loadViewerContext: the viewer's location signals are actually read
+  ✔ T1: currentCity, preferredCities and interests all come back populated (0.916084ms)
+  ✔ T2: the profiles select list never names current_country (0.267709ms)
+  ✔ T3: currentCountry stays null — never substituted from a different column (0.168875ms)
+✔ loadViewerContext: the viewer's location signals are actually read (1.475166ms)
+▶ loadViewerContext: a failed or absent read degrades, never throws
+  ✔ T4: a schema error still yields a well-formed context AND is surfaced with its code (0.261167ms)
+  ✔ T5: a missing profile row yields a well-formed, empty context — silently (0.142417ms)
+  ✔ T6: collapse detector — the schema-error path and the missing-row path stay distinguishable (0.222333ms)
+✔ loadViewerContext: a failed or absent read degrades, never throws (0.739584ms)
+ℹ tests 1017
+ℹ suites 202
+ℹ pass 1017
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 32742.770125
+exit=0

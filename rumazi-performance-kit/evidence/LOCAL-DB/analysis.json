@@ -1,0 +1,539 @@
+{
+  "samples_per_run": 20,
+  "arms": {
+    "baseline": {
+      "rounds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "rank_events_rows_landed_by_one_page": [
+        150
+      ],
+      "commit": [
+        "9db5b67b7f"
+      ],
+      "reads_per_page": [
+        275
+      ],
+      "harness_cases_failed": [
+        "0"
+      ],
+      "run_p50_ms": [
+        121.9,
+        148.2,
+        147.7,
+        330.5,
+        350.8,
+        281.4,
+        187.8,
+        232.0,
+        187.3,
+        205.1,
+        187.4,
+        176.6
+      ],
+      "run_p95_ms": [
+        145.7,
+        231.5,
+        266.6,
+        424.8,
+        445.7,
+        370.3,
+        225.4,
+        261.4,
+        222.2,
+        268.9,
+        231.5,
+        217.1
+      ],
+      "host_load_1m_at_start": [
+        23.23,
+        24.01,
+        25.73,
+        28.33,
+        37.37,
+        42.45,
+        10.45,
+        14.53,
+        21.73,
+        29.6,
+        30.63,
+        28.26
+      ],
+      "pooled_n": 240,
+      "pooled_p50_ms": 206.1,
+      "pooled_p95_ms": 372.0,
+      "pooled_mean_ms": 221.1,
+      "pooled_min_ms": 102.1,
+      "pooled_max_ms": 458.7
+    },
+    "perf001": {
+      "rounds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "rank_events_rows_landed_by_one_page": [
+        150
+      ],
+      "commit": [
+        "1fd01879ec"
+      ],
+      "reads_per_page": [
+        227
+      ],
+      "harness_cases_failed": [
+        "0"
+      ],
+      "run_p50_ms": [
+        178.7,
+        136.3,
+        145.5,
+        120.2,
+        270.4,
+        180.5,
+        229.1,
+        176.3,
+        170.5,
+        157.1,
+        153.5,
+        157.7
+      ],
+      "run_p95_ms": [
+        237.7,
+        227.6,
+        213.5,
+        164.4,
+        319.1,
+        226.7,
+        359.1,
+        210.9,
+        207.8,
+        188.9,
+        178.6,
+        170.2
+      ],
+      "host_load_1m_at_start": [
+        22.72,
+        24.65,
+        23.52,
+        24.64,
+        43.3,
+        42.94,
+        9.76,
+        16.79,
+        17.0,
+        33.07,
+        30.22,
+        28.01
+      ],
+      "pooled_n": 240,
+      "pooled_p50_ms": 165.3,
+      "pooled_p95_ms": 271.3,
+      "pooled_mean_ms": 177.8,
+      "pooled_min_ms": 94.3,
+      "pooled_max_ms": 390.7
+    },
+    "perf003": {
+      "rounds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "rank_events_rows_landed_by_one_page": [
+        150
+      ],
+      "commit": [
+        "df55ccd590"
+      ],
+      "reads_per_page": [
+        227
+      ],
+      "harness_cases_failed": [
+        "0"
+      ],
+      "run_p50_ms": [
+        119.7,
+        139.9,
+        114.5,
+        315.4,
+        260.4,
+        175.4,
+        161.8,
+        168.2,
+        182.4,
+        151.6,
+        121.7,
+        160.8
+      ],
+      "run_p95_ms": [
+        171.4,
+        187.0,
+        166.9,
+        419.1,
+        363.1,
+        216.9,
+        201.3,
+        198.8,
+        207.2,
+        171.0,
+        147.4,
+        200.6
+      ],
+      "host_load_1m_at_start": [
+        22.81,
+        23.58,
+        25.08,
+        26.51,
+        35.71,
+        42.52,
+        15.02,
+        19.26,
+        20.47,
+        26.88,
+        28.59,
+        27.52
+      ],
+      "pooled_n": 240,
+      "pooled_p50_ms": 160.3,
+      "pooled_p95_ms": 322.7,
+      "pooled_mean_ms": 178.7,
+      "pooled_min_ms": 91.0,
+      "pooled_max_ms": 483.8
+    },
+    "perf004": {
+      "rounds": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "rank_events_rows_landed_by_one_page": [
+        150
+      ],
+      "commit": [
+        "c6f3ffa929"
+      ],
+      "reads_per_page": [
+        79
+      ],
+      "harness_cases_failed": [
+        "0"
+      ],
+      "run_p50_ms": [
+        81.7,
+        76.2,
+        68.4,
+        74.1,
+        76.2,
+        79.8
+      ],
+      "run_p95_ms": [
+        99.3,
+        89.4,
+        93.8,
+        77.9,
+        87.8,
+        91.7
+      ],
+      "host_load_1m_at_start": [
+        10.52,
+        17.96,
+        21.44,
+        29.83,
+        32.67,
+        27.84
+      ],
+      "pooled_n": 120,
+      "pooled_p50_ms": 76.3,
+      "pooled_p95_ms": 91.3,
+      "pooled_mean_ms": 78.0,
+      "pooled_min_ms": 60.7,
+      "pooled_max_ms": 133.7
+    }
+  },
+  "comparisons": {
+    "baseline->perf001": {
+      "baseline": "baseline",
+      "candidate": "perf001",
+      "rounds_used": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "paired_run_p50_difference_ms": [
+        -56.8,
+        11.9,
+        2.1,
+        210.3,
+        80.4,
+        100.9,
+        -41.3,
+        55.7,
+        16.8,
+        48.0,
+        33.9,
+        18.9
+      ],
+      "rounds_candidate_faster_at_p50": 10,
+      "rounds": 12,
+      "p50_ratio": {
+        "point": 0.802,
+        "ci95": [
+          0.648,
+          0.98
+        ]
+      },
+      "p95_ratio": {
+        "point": 0.729,
+        "ci95": [
+          0.604,
+          0.977
+        ]
+      },
+      "mean_ratio": {
+        "point": 0.804,
+        "ci95": [
+          0.663,
+          0.969
+        ]
+      }
+    },
+    "perf001->perf003": {
+      "baseline": "perf001",
+      "candidate": "perf003",
+      "rounds_used": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "paired_run_p50_difference_ms": [
+        58.9,
+        -3.6,
+        31.0,
+        -195.2,
+        10.0,
+        5.1,
+        67.4,
+        8.1,
+        -11.9,
+        5.6,
+        31.7,
+        -3.2
+      ],
+      "rounds_candidate_faster_at_p50": 8,
+      "rounds": 12,
+      "p50_ratio": {
+        "point": 0.969,
+        "ci95": [
+          0.848,
+          1.135
+        ]
+      },
+      "p95_ratio": {
+        "point": 1.19,
+        "ci95": [
+          0.777,
+          1.714
+        ]
+      },
+      "mean_ratio": {
+        "point": 1.005,
+        "ci95": [
+          0.842,
+          1.265
+        ]
+      }
+    },
+    "perf003->perf004": {
+      "baseline": "perf003",
+      "candidate": "perf004",
+      "rounds_used": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "paired_run_p50_difference_ms": [
+        80.0,
+        92.0,
+        114.1,
+        77.4,
+        45.5,
+        81.1
+      ],
+      "rounds_candidate_faster_at_p50": 6,
+      "rounds": 6,
+      "p50_ratio": {
+        "point": 0.48,
+        "ci95": [
+          0.442,
+          0.56
+        ]
+      },
+      "p95_ratio": {
+        "point": 0.442,
+        "ci95": [
+          0.433,
+          0.499
+        ]
+      },
+      "mean_ratio": {
+        "point": 0.491,
+        "ci95": [
+          0.451,
+          0.54
+        ]
+      }
+    },
+    "baseline->perf003": {
+      "baseline": "baseline",
+      "candidate": "perf003",
+      "rounds_used": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "paired_run_p50_difference_ms": [
+        2.1,
+        8.3,
+        33.1,
+        15.1,
+        90.3,
+        106.0,
+        26.0,
+        63.8,
+        4.8,
+        53.6,
+        65.6,
+        15.8
+      ],
+      "rounds_candidate_faster_at_p50": 12,
+      "rounds": 12,
+      "p50_ratio": {
+        "point": 0.778,
+        "ci95": [
+          0.698,
+          0.899
+        ]
+      },
+      "p95_ratio": {
+        "point": 0.868,
+        "ci95": [
+          0.633,
+          1.033
+        ]
+      },
+      "mean_ratio": {
+        "point": 0.808,
+        "ci95": [
+          0.733,
+          0.885
+        ]
+      }
+    },
+    "baseline->perf004": {
+      "baseline": "baseline",
+      "candidate": "perf004",
+      "rounds_used": [
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "paired_run_p50_difference_ms": [
+        106.1,
+        155.8,
+        118.9,
+        131.0,
+        111.1,
+        96.8
+      ],
+      "rounds_candidate_faster_at_p50": 6,
+      "rounds": 6,
+      "p50_ratio": {
+        "point": 0.393,
+        "ci95": [
+          0.348,
+          0.435
+        ]
+      },
+      "p95_ratio": {
+        "point": 0.367,
+        "ci95": [
+          0.335,
+          0.431
+        ]
+      },
+      "mean_ratio": {
+        "point": 0.392,
+        "ci95": [
+          0.359,
+          0.426
+        ]
+      }
+    }
+  },
+  "method": "ratio = candidate / baseline of pooled samples; 95% interval from 10,000 resamples of ROUNDS with the arms of a round kept together (seed 20261226). An interval wholly below 1 is a resolved reduction."
+}
