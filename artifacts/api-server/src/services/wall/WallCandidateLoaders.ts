@@ -175,8 +175,8 @@ interface AuthorProfile {
   accountStatus: string | null;
 }
 
-/** Profile status is authorization evidence. Missing/unreadable evidence is
- * not an active author; callers omit affected candidates and report degradation. */
+/** Profile status is authorization evidence, and so is a suspension or a ban, which account_status never holds ("restricted" here). Missing/unreadable
+ * evidence is not an active author; callers omit affected candidates and report degradation. */
 async function batchProfiles(sc: any, ids: string[], viewerId: string): Promise<Map<string, AuthorProfile> & { failed: boolean }> {
   const out = Object.assign(new Map<string, AuthorProfile>(), { failed: false });
   const unique = [...new Set(ids)].filter(Boolean);
@@ -185,13 +185,13 @@ async function batchProfiles(sc: any, ids: string[], viewerId: string): Promise<
     // Every author, in as many reads as their ids need.
     const rows = rowsOrThrow(await readByIds(unique, (part) => sc
       .from("profiles").select("id, display_name, username, avatar_url, account_status").in("id", part),
-    )); const named = rows.length ? await nameVisibilitySet(sc, unique) : new Set<string>(); // the name only of somebody who shows it; of the others the handle
-    for (const row of rows) { const p = sanitizeIdentity(row, named, viewerId);
+    )); const [named, accounts] = rows.length ? await Promise.all([nameVisibilitySet(sc, unique), refusedOwners(sc, viewerId, unique, logger, "wall")]) : [new Set<string>(), new Map<string, OwnerRefusal>()]; // the name only of somebody who shows it; of the others the handle
+    for (const row of rows) { const p = sanitizeIdentity(row, named, viewerId), refusal = accounts.get(String(p.id));
       out.set(String(p.id), {
         displayName: String(p.display_name ?? p.username ?? "Traveler"),
         handle: p.username ?? null,
         avatarUrl: p.avatar_url ?? null,
-        accountStatus: typeof p.account_status === 'string' ? p.account_status : null,
+        accountStatus: refusal === "owner_unreadable" || typeof p.account_status !== 'string' ? null : refusal && p.account_status === 'active' ? 'restricted' : p.account_status,
       });
     }
   } catch (err) {
@@ -1469,4 +1469,4 @@ async function resolvePostcardLinksToPosts(
 }
 
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
-import { gemPlaceTest, postRowForViewer, withPostPlaceMark } from "../../lib/postPlaceDisclosure.js"; import { wallPublishedAtForViewer } from "../../lib/postLocationDisclosureLifetime.js";
+import { gemPlaceTest, postRowForViewer, withPostPlaceMark } from "../../lib/postPlaceDisclosure.js"; import { wallPublishedAtForViewer } from "../../lib/postLocationDisclosureLifetime.js"; import { refusedOwners, type OwnerRefusal } from "../../lib/contentOwnerAccounts.js";

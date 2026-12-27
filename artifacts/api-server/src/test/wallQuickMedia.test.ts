@@ -453,3 +453,21 @@ describe("census-wall §17 — Quick Media resolves a postcard link to the post 
     assert.equal(items.length, 0);
   });
 });
+
+// A suspension or a ban stands in user_account_states; account_status stays "active".
+describe("Quick Media and a suspended or banned person", () => {
+  const over = (days: number) => new Date(Date.now() - days * 24 * H).toISOString();
+  for (const [what, user_account_states, shown, failed] of [
+    ["suspended", [{ state: "suspended", expires_at: null }], 0, false],
+    ["suspended until tomorrow", [{ state: "suspended", expires_at: over(-1) }], 0, false],
+    ["banned", [{ state: "banned", expires_at: null }], 0, false],
+    ["suspended until yesterday", [{ state: "suspended", expires_at: over(1) }], 1, false],
+    ["never restricted", [], 1, false],
+    ["restrictions that did not come back", null, 0, true],
+  ] as Array<[string, unknown, number, boolean]>) {
+    it(`${what}: ${shown ? "in the row" : "not in the row"}`, async () => {
+      const row = await loadQuickMediaRow(fakeClient({ ...HAPPY, profiles: [{ ...PROFILES_DEFAULT[0], user_account_states }] }), VIEWER, { nowMs: NOW });
+      assert.deepEqual([row.items.length, row.failed], [shown, failed]);
+    });
+  }
+});
