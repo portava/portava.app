@@ -174,6 +174,30 @@ describe("§10.2 — freshness reaches the client, and the decision is made once
   });
 });
 
+describe("a presence row says whose it is, by the rule of the crew map (291)", () => {
+  const tables = {
+    trips: [{ id: TRIP_ID, owner_id: OWNER_ID }], trip_members: crew,
+    trip_presence_current: [presence({ user_id: MATE_ID }), presence({ user_id: GHOST_ID }), presence({ user_id: OTHER_ID })],
+    profiles: [[OWNER_ID, "owner"], [MATE_ID, "lab_ana"], [GHOST_ID, "ben"], [OTHER_ID, "gone"]].map(([id, handle]) => (
+      { id, handle, name: `Real ${handle}`, display_name: `Real ${handle}`, account_status: "active", user_account_states: [] })),
+    profile_privacy_settings: [{ user_id: MATE_ID, show_real_name: false }, { user_id: GHOST_ID, show_real_name: true }],
+  };
+  const who = (body: any) => body.presence.map((p: any) => [p.userId, p.name, p.handle]);
+
+  it("the handle always, the real name only of somebody who shows it, and nobody who is not seen", async () => {
+    install(tables);
+    const r = await get();
+    assert.deepEqual(who(r.body), [[MATE_ID, null, "lab_ana"], [GHOST_ID, "Real ben", "ben"]]);
+    assert.ok(!JSON.stringify(r.body).includes("Real lab_ana") && !JSON.stringify(r.body).includes("gone"));
+  });
+
+  it("an unreadable privacy setting shows no real name", async () => {
+    install(tables, ["profile_privacy_settings"]);
+    const r = await get();
+    assert.deepEqual(who(r.body), [[MATE_ID, null, "lab_ana"], [GHOST_ID, null, "ben"]]);
+  });
+});
+
 describe("§10 — never observed is not the same as reporting 'unknown'", () => {
   it("a crew member with no row is in noPresence, not given an unknown state", async () => {
     install({

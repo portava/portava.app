@@ -59,7 +59,7 @@ import {
 import type { TripPlanItem } from '../../../types/models.ts';
 import type { BookmarkedPlace } from '../../../services/discoveryBookmarks.ts';
 import type { CrewMemberCard, CrewStatusLabel } from '../crew/tripCrewLocation.ts';
-import { presenceFreshnessState, presenceIsCurrent, presenceLine } from '../crew/presence.ts';
+import { presenceFreshnessState, presenceIsCurrent, presenceLine } from '../crew/presence.ts'; import { primaryIdentityText } from '../../../lib/displayIdentity.ts';
 import type { FullRoutePlan } from '../../../services/routePlan.ts';
 import type { SafeReturnSession } from '../../../services/safeReturn.ts';
 import type { CompassRecommendation } from '../../../services/compass.ts';
@@ -145,7 +145,7 @@ export function composeCrewPositions(
     if (!presenceIsCurrent(c)) continue;
     const member: TripCrewMember = {
       id: c.userId,
-      displayName: c.name ?? c.handle ?? 'Crew member',
+      displayName: primaryIdentityText(c, 'Crew member'),
       lat,
       lng,
       privacyClass: 'precise_temporary',

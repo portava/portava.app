@@ -15,7 +15,7 @@ import {
 import {
   Navigation, EyeOff, RefreshCw, Users, Info, MapPin,
 } from 'lucide-react-native';
-import { color, space, radius, type as t, shadow, icon, dot} from '../../../theme/tokens.ts'; import { knownIdentityText } from '../../../lib/identityLine.ts';
+import { color, space, radius, type as t, shadow, icon, dot} from '../../../theme/tokens.ts';
 import { useBlockedIds } from '../../../context/BlockedIdsContext.tsx';
 import { CrewMemberCard } from './CrewMemberCard.tsx'; import { MenuFocusList, MenuFocusHost } from '../../../components/interaction/MenuFocusScope.tsx';
 import { CrewCallCard } from './CrewCallCard.tsx';
@@ -27,7 +27,7 @@ import type { CrewMemberCard as CrewMemberCardType } from './tripCrewLocation.ts
 import { usePrivateSurfaceKey } from '../../../hooks/usePrivateSurfaceKey.ts';
 import { crewPresenceBuckets } from './presence.ts';
 import { TripNearbyCard } from './TripNearbyCard.tsx';
-import { clockTime } from '../../../lib/dateTime/dayTime.ts';
+import { clockTime } from '../../../lib/dateTime/dayTime.ts'; import { primaryIdentityText } from '../../../lib/displayIdentity.ts';
 
 interface Props {
   tripId: string;
@@ -190,7 +190,7 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
   </>) : (
     <>
       {own?.map(share => {
-        const names = share.allowedMemberIds?.map(id => knownIdentityText(visibleMembers.find(m => m.userId === id)) ?? 'Crew member'), alone = names?.length === 0;
+        const names = share.allowedMemberIds?.map(id => primaryIdentityText(visibleMembers.find(m => m.userId === id), 'Crew member')), alone = names?.length === 0;
         return (
           <View key={share.sessionId}>
             <Text style={s.controlLabel}>Temporary location sharing</Text>

@@ -71,6 +71,15 @@ describe('TripCrewPresenceCard', () => {
     expect(await findByText(/seen 2h ago/)).toBeTruthy();
   });
 
+  it('says whose row it is from the answer, as @handle without a shown name; an older server\'s row stays "Crew member" (291)', async () => {
+    const view = await render(<TripCrewPresenceCard tripId={TRIP_ID} load={loader(board([
+      entry({ userId: ALICE, name: null, handle: 'lab_ana' }), entry({ userId: BOB, name: 'Ben', handle: 'ben' }), entry({ userId: CARA }),
+    ]))} />);
+    expect(await view.findByText('@lab_ana')).toBeTruthy();
+    expect(view.getByText('Ben')).toBeTruthy();
+    expect(view.getAllByText('Crew member')).toHaveLength(1);
+  });
+
   it('says that the crew does not see it while Settings hide the person, and nothing when the server does not say', async () => {
     const answers: [boolean | undefined, number][] = [[true, 1], [false, 0], [undefined, 0]];
     for (const [sharingPaused, lines] of answers) {

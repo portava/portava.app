@@ -46,7 +46,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, Pressable, StyleSheet } from 'react-native';
 import { Radio, CloudOff, EyeOff } from 'lucide-react-native';
 
-import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts'; import { errorCopy } from '../../../lib/errorCopy.ts';
+import { color, space, radius, type as t, shadow } from '../../../theme/tokens.ts'; import { errorCopy } from '../../../lib/errorCopy.ts'; import { primaryIdentityText } from '../../../lib/displayIdentity.ts';
 import {
   fetchTripPresence, freshnessLabel, setMyPresence, clearMyPresence, commandWasApplied,
   type PresenceRead, type PresenceEntry, type PresenceState,
@@ -215,7 +215,7 @@ export function TripCrewPresenceCard({
   }
 
   const { presence, noPresence } = read.board;
-  const nameOf = (id: string) => names[id] ?? 'Crew member';
+  const nameOf = (e: PresenceEntry) => names[e.userId] ?? primaryIdentityText(e, 'Crew member');
 
   // Current first, then stale, each group in observation order. A stale row
   // must never sort above a live one and be read as the freshest thing here.
@@ -232,7 +232,7 @@ export function TripCrewPresenceCard({
         <Text style={s.detail}>This trip has no crew to show yet.</Text>
       )}
 
-      {sorted.map((e) => <PresenceRow key={e.userId} entry={e} name={nameOf(e.userId)} />)}
+      {sorted.map((e) => <PresenceRow key={e.userId} entry={e} name={nameOf(e)} />)}
 
       <View style={s.controls} testID="trip-presence-controls">
         {OFFERED.map((o) => (

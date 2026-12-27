@@ -50,7 +50,7 @@ import { Router } from "express";
 import { requireUser, requireTripMember, sendError } from "../lib/http.js";
 import { getServiceClient } from "../lib/supabase.js"; import { isOnlyTheRecord, sharersInView } from "../domain/trips/services/TripCrewSharingStanding.js";
 import { logger } from "../lib/logger.js";
-import { asyncHandler } from "../lib/asyncHandler.js"; import { whoLetsOthersSee } from "../services/location/locationSharingAllowed.js";
+import { asyncHandler } from "../lib/asyncHandler.js"; import { whoLetsOthersSee } from "../services/location/locationSharingAllowed.js"; import { nameVisibilitySet, presentedName, resolveHandle } from "../lib/publicIdentity.js";
 
 const router = Router();
 const log = logger.child({ mod: "tripPresence" });
@@ -160,6 +160,15 @@ router.get("/trips/:tripId/presence", asyncHandler(async (req, res) => {
   const observed = new Set(rows.map((r) => r.user_id));
   const noPresence = accepted.filter((id) => !observed.has(id));
 
+  // Who the rows are about, as the crew map names them. Only for the rows that may be seen, so nobody across a block.
+  // Unread, both are null and the client says "Crew member": the presence itself is known.
+  const ids = [...observed];
+  const [{ data: profiles, error: profErr }, named] = ids.length === 0 ? [{ data: [], error: null }, new Set<string>()] : await Promise.all([
+    sc.from("profiles").select("id, handle, username, name, display_name").in("id", ids), nameVisibilitySet(sc, ids),
+  ]);
+  if (profErr) log.warn({ err: profErr.message, tripId }, "presence: names unread");
+  const people = new Map((profErr ? [] : (profiles ?? []) as Array<Record<string, any>>).map((p) => [p.id as string, p]));
+
   res.json({
     tripId,
     /** Server clock at read time. A client computing its own staleness against
@@ -167,6 +176,9 @@ router.get("/trips/:tripId/presence", asyncHandler(async (req, res) => {
     asOf: new Date().toISOString(),
     presence: rows.map((r) => ({
       userId: r.user_id,
+      /** null unless they show their real name; then the client says @handle. */
+      name: presentedName(people.get(r.user_id), r.user_id === user.id || named.has(r.user_id)),
+      handle: resolveHandle(people.get(r.user_id)),
       state: r.presence_state,
       visibility: r.visibility,
       /** §10.3 provenance. Null when the row predates 2767's `source` column —

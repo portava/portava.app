@@ -317,6 +317,11 @@ test('composeCrewPositions draws ONLY a live-shared, current, coordinate-bearing
   assert.equal(pins[1].presenceLabel, 'Recent · 20m ago');
 });
 
+test('a pin of somebody without a shown name says @handle, and "Crew member" only without a handle (291)', () => {
+  const pins = composeCrewPositions([sharing({ userId: 'u1', name: null, handle: 'lab_ana' }), sharing({ userId: 'u2', name: null, handle: null })], NOW_MS);
+  assert.deepEqual(pins.map((p) => p.displayName), ['@lab_ana', 'Crew member']);
+});
+
 test('composeTripMap puts the permitted positions in source.crew and keeps every shown member in crewAreas', () => {
   const crew: CrewMemberCard[] = [
     sharing({ userId: 'pinned', areaLabel: 'Riverside' }),
