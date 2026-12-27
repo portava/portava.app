@@ -82,7 +82,7 @@ function get(p: string): Promise<{ status: number; body: any }> {
 
 const profile = (id: string, over: Record<string, unknown>) => ({
   // A neutral name, so each case below trips the screen through the ONE field it is about.
-  id, user_id: `buddy-${id}`, display_name: "Local buddy", city: "Taoyuan", status: "active", review_count: 1,
+  id, user_id: `buddy-${id}`, display_name: "Local buddy", city: "Taoyuan", status: "active", admin_status: "active", risk_hold: false, review_count: 1,
   verified: true, buddy_level: "trusted", categories: ["layover"], tagline: null, bio: null, ...over,
 });
 

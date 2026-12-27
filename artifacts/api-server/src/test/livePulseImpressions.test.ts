@@ -552,7 +552,7 @@ const FULL_RAIL: FakeState = {
   // different, so a test asserting one cannot accidentally pass on the other.
   rent_buddy_profiles: [{
     id: BUDDY_PROFILE_ID, user_id: BOB_ID, city: "Manila",
-    bio: "Local guide", admin_status: "active",
+    bio: "Local guide", admin_status: "active", status: "active", risk_hold: false,
   }],
   // sensitivity_level is NOT NULL on hidden_gems, and the Live Pulse gem rails
   // run every row through HiddenGemPrivacyGuard.mayDiscloseGemIdentity, which
@@ -845,7 +845,7 @@ describe("Live Pulse serve telemetry — rank_events rows", () => {
       ...FULL_RAIL,
       rent_buddy_profiles: [{
         id: BUDDY_PROFILE_ID, user_id: null, city: "Manila",
-        bio: "Local guide", admin_status: "active",
+        bio: "Local guide", admin_status: "active", status: "active", risk_hold: false,
       }],
     };
     const { body, rows } = await serve(noUserId, FULL_RAIL_PATH);

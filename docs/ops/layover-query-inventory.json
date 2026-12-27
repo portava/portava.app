@@ -12582,6 +12582,24 @@
       "kind": "filter",
       "method": "eq",
       "table": "rent_buddy_profiles",
+      "name": "risk_hold"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 3649,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "rent_buddy_profiles",
+      "name": "admin_status"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 3649,
+      "via": null,
+      "kind": "filter",
+      "method": "eq",
+      "table": "rent_buddy_profiles",
       "name": "status"
     },
     {
@@ -23627,6 +23645,14 @@
       "line": 2022,
       "table": "layover_sessions",
       "column": "status",
+      "literal": "active",
+      "op": "eq"
+    },
+    {
+      "file": "src/routes/airport.ts",
+      "line": 3649,
+      "table": "rent_buddy_profiles",
+      "column": "admin_status",
       "literal": "active",
       "op": "eq"
     },

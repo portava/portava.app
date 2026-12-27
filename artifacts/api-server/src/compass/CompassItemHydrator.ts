@@ -150,7 +150,7 @@ async function fetchBuddies(db: SupabaseClient, profile: CompassProfile): Promis
     const { data } = await db
       .from("rent_buddy_profiles")
       .select("user_id, status, verified, verified_at, city, categories, profiles!user_id(id, created_at)")
-      .eq("status", "active")
+      .eq("status", "active").eq("admin_status", "active").eq("risk_hold", false) // a stopped offer stays 'active' in `status` (lib/buddyOfferAudience.ts)
       .ilike("city", profile.currentCity)
       .limit(MAX_BUDDIES);
 
@@ -466,7 +466,7 @@ export async function hydrateCompassItems(
 // census-media §43 — appended at the tail so no cited line above moves; ESM hoists imports.
 import { postPlaceMark, postPlaceWithheldFrom, postRowForViewer, postTownWithheldFrom } from "../lib/postPlaceDisclosure.js"; import { onlySuggestable, withoutLift, type About } from "../lib/chosenVisibility.js";
 // `feedback` on every item: what POST /compass/feedback expects back as `category` and `hashtag`.
-import { choiceSlug } from "../lib/compassChoices.js";
+import { choiceSlug } from "../lib/compassChoices.js"; import { isLiveOffer } from "../lib/buddyOfferAudience.js";
 import { budgetStyleOf, writtenHashtags } from "../lib/recommendationChoices.js"; import { filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
 
 /**
@@ -488,8 +488,8 @@ export async function currentCompassSources(
     events: () => db.from("events").select("id,host_id,state,visibility,starts_at,ends_at,title,description,city,show_exact_location,location_lat,location_lng,location_name,cover_url"),
     discovery_places: () => db.from("discovery_places").select("id,submitted_by,status,name,city,category,lat,lng,neighborhood,blurb,header_image_url,image_url"),
     hidden_gems: () => db.from("hidden_gems").select("id,submitted_by,status,sensitivity_level,visibility,moderation_status,name,city"),
-    rent_buddy_profiles: () => db.from("rent_buddy_profiles").select("user_id,status,verified,city"),
-    buddy_profiles: () => db.from("buddy_profiles").select("user_id,status,verified,display_name,tagline,city,average_rating"),
+    rent_buddy_profiles: () => db.from("rent_buddy_profiles").select("user_id,status,admin_status,risk_hold,verified,city"),
+    buddy_profiles: () => db.from("buddy_profiles").select("user_id,status,admin_status,risk_hold,verified,display_name,tagline,city,average_rating"),
     notifications: () => db.from("notifications").select("id,user_id,read_at,body,event_type"),
   };
   type Source = keyof typeof tables;
@@ -524,7 +524,7 @@ export async function currentCompassSources(
             (r.show_exact_location === false ? null : r.location_lng ?? null) === data.lng);
           break;
         case "buddy":
-          add("rent_buddy_profiles", item.id, r => r.status === "active" && author(r.user_id) && !!r.verified === item.isVerified);
+          add("rent_buddy_profiles", item.id, r => isLiveOffer(r) && author(r.user_id) && !!r.verified === item.isVerified);
           break;
         case "place":
           add("discovery_places", data.id, r => r.status === "active" && author(r.submitted_by) && r.name === data.name &&
@@ -559,7 +559,7 @@ export async function currentCompassSources(
             r.name === p.name && r.city === p.city && r.category === p.category);
           break;
         case "top_buddies":
-          for (const b of rows) suggested.push({ type: "buddy", personId: b.user_id }), add("buddy_profiles",b.user_id,r => r.status === "active" && r.verified === true &&
+          for (const b of rows) suggested.push({ type: "buddy", personId: b.user_id }), add("buddy_profiles",b.user_id,r => isLiveOffer(r) && r.verified === true &&
             r.display_name === b.display_name && r.tagline === b.tagline && r.city === b.city && r.average_rating === b.average_rating);
           break;
         case "notification_preview":

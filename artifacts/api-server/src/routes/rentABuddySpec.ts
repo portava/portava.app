@@ -1,7 +1,7 @@
 import { bookingChangeRefusal } from "../lib/bookingChangeRefusal.js";
 import { Router } from "express";
 import { asyncHandler } from "../lib/asyncHandler.js";
-import { requireUser, sendError } from "../lib/http.js";
+import { optionalUser, requireUser, sendError } from "../lib/http.js"; import { offerAudience } from "../lib/buddyOfferAudience.js";
 import { refuseOthersBuddyMedia } from "../lib/buddyProfileMedia.js"; import { isAdmin, requireAdmin } from "../lib/requireAdmin.js"; import { alertOnDistress, storable } from "../lib/rentBuddyDistress.js"; import { leaveOutOwnCases, logOwnCasesNobodyReads, ownCasesOr500, refusedOwnDecision, refusedOwnRow, refusedOwnBuddy } from "../lib/adminOwnCases.js";
 import { getServiceClient } from "../lib/supabase.js";
 // requireRentBuddyEnabled is the lane's ONE master-switch guard, defined in
@@ -40,7 +40,7 @@ function sc(fallback?: any) {
 router.get("/rent-a-buddy/buddies/:buddyId/services", asyncHandler(async (req, res) => {
   const serviceClient = sc();
   if (!serviceClient) return res.json({ services: [] });
-
+  const audience = await offerAudience(serviceClient as any, req.params.buddyId as string, (await optionalUser(req))?.user.id ?? null); if (audience === "unavailable") return sendError(res, "degraded_unavailable", "The services could not be loaded. Please try again."); if (audience === "closed") return res.json({ services: [] });
   const { data, error } = await serviceClient
     .from("buddy_services")
     .select("*")
@@ -63,7 +63,7 @@ router.get("/rent-a-buddy/buddies/:buddyId/availability-exceptions", asyncHandle
   if (!auth) return;
   const serviceClient = sc();
   if (!serviceClient) return res.json({ exceptions: [] });
-
+  const audience = await offerAudience(serviceClient as any, req.params.buddyId as string, auth.user.id); if (audience === "unavailable") return sendError(res, "degraded_unavailable", "The days could not be loaded. Please try again."); if (audience === "closed") return res.json({ exceptions: [] });
   const { from, to } = req.query as Record<string, string | undefined>;
   let query = serviceClient
     .from("buddy_availability_exceptions")

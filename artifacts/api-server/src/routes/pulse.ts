@@ -538,7 +538,7 @@ router.get("/pulse", async (req, res) => {
         // (profiles.trust_score is the base score; the override wins for buddies).
         // Approved buddies are gated by admin_status = 'active'.
         .select("id, user_id, city, trust_score_override")
-        .eq("admin_status", "active")
+        .eq("status", "active").eq("admin_status", "active").eq("risk_hold", false)
         .neq("user_id", user.id)
         .limit(10 * 4);
       if (viewerCity) bQ = bQ.ilike("city", `%${viewerCity}%`);
@@ -1859,7 +1859,7 @@ router.get("/pulse/live", async (req, res) => {
       const { data: availableBuddies } = await sc
         .from("rent_buddy_profiles")
         .select("id, user_id, city, bio, categories")
-        .eq("admin_status", "active")
+        .eq("status", "active").eq("admin_status", "active").eq("risk_hold", false)
         .ilike("city", `%${buddyCity}%`)
         .neq("user_id", user.id)
         .limit(12);

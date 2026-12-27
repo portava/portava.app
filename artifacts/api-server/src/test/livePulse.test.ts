@@ -1301,7 +1301,7 @@ describe("GET /api/pulse/live", () => {
       rent_buddy_profiles: [{
         id:                buddyProfileId,
         user_id:           buddyUserId,
-        admin_status:      "active",
+        admin_status:      "active", status: "active", risk_hold: false,
         city:              "Manila",
         bio:               "Local guide",
       }],
@@ -1318,7 +1318,7 @@ describe("GET /api/pulse/live", () => {
       rent_buddy_profiles: [{
         id:                "ba000000-0000-0000-0000-000000000002",
         user_id:           ALICE_ID, // caller is Alice
-        admin_status:      "active",
+        admin_status:      "active", status: "active", risk_hold: false,
         city:              "Manila",
         bio:               "Own profile",
       }],
@@ -1333,7 +1333,7 @@ describe("GET /api/pulse/live", () => {
       rent_buddy_profiles: [{
         id:                "ba000000-0000-0000-0000-000000000003",
         user_id:           BOB_ID,
-        moderation_status: "approved",
+        moderation_status: "approved", admin_status: "active", status: "active", risk_hold: false,
         city:              "Manila",
         bio:               "Guide",
       }],

@@ -1,0 +1,150 @@
+/**
+ * A Buddy whose offer was stopped (by a critical report, by the word check, by an administrator, or who was never
+ * accepted) is recommended and shown to nobody new, and cannot be booked. A critical report and the word check leave
+ * `status` at 'active', so whoever asked only that kept offering them.
+ *
+ * The Buddy, administrators and whoever has booked them still see the page.
+ */
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { at, day, idOf, person, readersWorld, serveRoutes, type ReadersWorld, type Row, type Routes } from "./helpers/readersWorld.js";
+
+const ANNA = person(1), BEN = person(2), GUEST = person(3), STAFF = person(4), REVIEWER = person(5);
+const OFFER = idOf("b", 1), PACKAGE = idOf("b", 2), BOOKING = idOf("b", 3), DAY = idOf("b", 4);
+const WORDS = "The nights nobody talks about";
+
+const STOPPED: Record<string, Row> = {
+  "stopped for safety": { admin_status: "disabled", risk_hold: true },
+  "held": { risk_hold: true },
+  "suspended": { status: "suspended", admin_status: "disabled" },
+  "never accepted": { status: "rejected", admin_status: "limited" },
+};
+
+let routes: Routes, w: ReadersWorld;
+before(async () => { routes = await serveRoutes(["compass", "rentABuddy", "rentABuddyMarketplace", "rentABuddySpec", "pulse"]); });
+after(() => routes.close());
+
+function world(offer: Row = {}): void {
+  w = readersWorld({ anna: ANNA, ben: BEN, guest: GUEST, staff: STAFF }, ["COMPASS_ENABLED", "COMPASS_FEED_ENABLED", "rent_buddy_enabled", "RENT_BUDDY_PACKAGES_ENABLED"]);
+  w.profile(STAFF).role = "admin";
+  w.add("user_location_state", ...[BEN, GUEST].map((user_id) => ({ user_id, city: "Oslo", country: "Norway", source: "gps", permission_status: "granted", manual_city: null, manual_country: null, last_known_at: at(-0.2), lat: 59.92, lng: 10.73 })));
+  const row = {
+    id: OFFER, user_id: ANNA, display_name: "Anna in Oslo", tagline: WORDS, bio: WORDS, languages: ["en"], city: "Oslo", country: "Norway", categories: ["city_guide"],
+    hourly_rate_usd: 30, status: "active", admin_status: "active", risk_hold: false, verified: true, verified_at: "2026-01-02T00:00:00Z", verification_status: "verified",
+    average_rating: 5, review_count: 3, completed_count: 3, gallery_urls: [], cover_photo_url: null, vibe_tags: [], safety_badges: [], buddy_level: "new", category_approvals: {},
+    featured: false, available_now: true, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z", profiles: { id: ANNA, created_at: "2025-01-01T00:00:00Z", verification_level: "id" }, ...offer,
+  };
+  w.add("rent_buddy_profiles", row);
+  w.add("buddy_profiles", { ...row });
+  w.add("rent_buddy_packages", { id: PACKAGE, buddy_id: OFFER, title: WORDS, description: "By the river", category: "city_guide", duration_h: 3, price_usd: 90, max_group: 1, is_active: true, admin_review_status: "approved", created_at: at(-9), buddy: row, stops: [] });
+  w.add("rent_buddy_addons", { id: idOf("b", 5), buddy_id: OFFER, title: WORDS, description: "Twenty pictures", price_usd: 15, is_active: true, admin_approved: true, created_at: at(-9) });
+  w.add("buddy_services", { id: idOf("b", 6), buddy_id: OFFER, title: WORDS, category: "city_guide", is_active: true, approved: true, created_at: at(-9) });
+  w.add("rent_buddy_availability", { id: DAY, buddy_id: OFFER, date: day(3), is_available: true, time_slots: ["18:00"], notes: "after the clinic" });
+  w.add("buddy_availability_exceptions", { id: idOf("b", 7), buddy_id: OFFER, exception_date: day(4), end_date: day(5), exception_type: "vacation", reason: null, created_at: at(-9), updated_at: at(-9) });
+  w.add("rent_buddy_reviews", { id: idOf("b", 8), booking_id: idOf("b", 9), reviewer_id: REVIEWER, reviewee_id: ANNA, role: "traveler", is_public: true, rating: 5, body: WORDS, photos: [], blind_until: at(-9), moderation_status: "approved", created_at: at(-9), updated_at: at(-9) });
+  w.add("rent_buddy_bookings", { id: BOOKING, buddy_id: OFFER, traveler_id: GUEST, package_id: PACKAGE, status: "confirmed", booking_date: day(2), city: "Oslo", category: "city_guide", created_at: at(-50) });
+}
+
+const get = (who: string | null, path: string) => routes.call(who, path);
+/** What each place gives: true when it offers or describes Anna. */
+const PLACES: Record<string, (who: string | null) => Promise<boolean>> = {
+  "the list": async (who) => (await get(who, "/api/buddies?city=Oslo")).text.includes(OFFER),
+  "the page": async (who) => (await get(who, `/api/rent-a-buddy/buddies/${OFFER}`)).text.includes(WORDS),
+  "by person": async (who) => (await get(who, `/api/rent-a-buddy/by-user/${ANNA}`)).text.includes(WORDS),
+  "days": async (who) => (await get(who, `/api/rent-a-buddy/buddies/${OFFER}/availability`)).text.includes(DAY),
+  "blocked days": async (who) => (await get(who, `/api/rent-a-buddy/buddies/${OFFER}/blocked-dates`)).text.includes("vacation"),
+  "reviews": async (who) => (await get(who, `/api/rent-a-buddy/buddies/${OFFER}/reviews`)).text.includes(WORDS),
+  "services": async (who) => (await get(who, `/api/rent-a-buddy/buddies/${OFFER}/services`)).text.includes(WORDS),
+};
+const SIGNED_IN: typeof PLACES = {
+  ...PLACES,
+  "packages": async (who) => (await get(who, `/api/rent-a-buddy/buddies/${OFFER}/packages`)).text.includes(WORDS),
+  "one package": async (who) => (await get(who, `/api/rent-a-buddy/packages/${PACKAGE}`)).text.includes(WORDS),
+  "add-ons": async (who) => (await get(who, `/api/rent-a-buddy/buddies/${OFFER}/addons`)).text.includes(WORDS),
+  "exceptions": async (who) => (await get(who, `/api/rent-a-buddy/buddies/${OFFER}/availability-exceptions`)).text.includes("vacation"),
+  "book again": async (who) => (await routes.call(who, `/api/rent-a-buddy/buddies/${OFFER}/book-again`, "POST", {})).status === 200,
+  "Compass": async (who) => (await get(who, "/api/compass/feed")).text.includes(ANNA),
+  "the start page of Compass": async (who) => (await get(who, "/api/compass/frontload")).text.includes(WORDS),
+};
+async function given(who: string | null, places = who ? SIGNED_IN : PLACES): Promise<string[]> {
+  const out: string[] = [];
+  for (const [name, ask] of Object.entries(places)) if (await ask(who)) out.push(name);
+  return out;
+}
+
+describe("a Buddy's offer that was stopped", () => {
+  it("a live offer is in every place (control)", async () => {
+    world();
+    assert.deepEqual(await given("ben"), Object.keys(SIGNED_IN));
+    assert.deepEqual(await given(null), Object.keys(PLACES));
+  });
+
+  for (const [name, state] of Object.entries(STOPPED)) {
+    it(`${name}: no place offers or describes it to anybody new`, async () => {
+      world(state);
+      assert.deepEqual(await given("ben"), []);
+      assert.deepEqual(await given(null), []);
+    });
+  }
+
+  it("the Buddy, an administrator and whoever booked them still see the page", async () => {
+    world(STOPPED["stopped for safety"]);
+    for (const who of ["anna", "staff", "guest"]) assert.ok(await PLACES["the page"]!(who), who);
+    assert.ok(await SIGNED_IN["one package"]!("guest"), "the package they booked");
+    assert.equal(await SIGNED_IN["book again"]!("guest"), false, "but not again");
+  });
+
+  it("nor can it be booked through one of its packages", async () => {
+    const book = () => routes.call("ben", `/api/rent-a-buddy/packages/${PACKAGE}/book`, "POST", { bookingDate: day(5), groupSize: 1, paymentMode: "full_in_app" });
+    for (const state of Object.values(STOPPED)) {
+      world(state);
+      w.add("identity_verifications", ...[ANNA, BEN].map((user_id, n) => ({ id: idOf("c", n), user_id, provider: "mock", provider_mode: "local_mock", status: "verified", is_over_18: true, selfie_match: true, document_country: "NO", verified_at: at(-99), expires_at: at(9999), created_at: at(-99) })));
+      const { status, body } = await book();
+      assert.deepEqual([status, body?.message], [400, "Buddy is not available."]);
+      assert.equal(w.tables.rent_buddy_bookings!.length, 1, "nothing stored");
+    }
+  });
+
+  it("a package nobody approved, or that is switched off, is read by its Buddy alone", async () => {
+    for (const change of [{ admin_review_status: "pending" }, { admin_review_status: "disabled", is_active: false }]) {
+      world();
+      Object.assign(w.tables.rent_buddy_packages![0]!, change);
+      assert.equal((await get("ben", `/api/rent-a-buddy/packages/${PACKAGE}`)).status, 404);
+      assert.equal((await get("anna", `/api/rent-a-buddy/packages/${PACKAGE}`)).status, 200);
+    }
+  });
+
+  it("a block parts the two in every place, whoever set it", async () => {
+    for (const [from, to] of [[ANNA, BEN], [BEN, ANNA]] as const) {
+      world();
+      w.block(from, to);
+      assert.deepEqual(await given("ben"), []);
+    }
+    const list = (await get("ben", "/api/buddies?city=Oslo")).body;
+    assert.deepEqual([list.total, list.buddies.length], [0, 0], "nor does the number tell of them");
+  });
+
+  it("an offer that could not be read is an error, not a page without a Buddy", async () => {
+    world();
+    w.readErrors.blocks = { code: "57014", message: "canceling statement due to statement timeout" };
+    for (const path of ["buddies?city=Oslo", `rent-a-buddy/buddies/${OFFER}`, `rent-a-buddy/buddies/${OFFER}/packages`, `rent-a-buddy/buddies/${OFFER}/reviews`]) {
+      assert.equal((await get("ben", `/api/${path}`)).status, 503, path);
+    }
+  });
+
+  it("the page keeps the Buddy's own note on a day, and who reviewed them under which booking, to those it concerns", async () => {
+    world();
+    const seen = await get("ben", `/api/rent-a-buddy/buddies/${OFFER}`);
+    assert.ok(!seen.text.includes("after the clinic"));
+    assert.ok(!seen.text.includes(REVIEWER) && !seen.text.includes(idOf("b", 9)));
+    assert.ok((await get("anna", `/api/rent-a-buddy/buddies/${OFFER}`)).text.includes("after the clinic"), "their own");
+  });
+
+  it("Compass names one Buddy once in its section for Buddies", async () => {
+    world();
+    const sections = (await get("ben", "/api/compass/feed")).body.sections as any[];
+    const buddies = sections.find((s) => [s.name, s.section, s.key, s.id].includes("rent_a_buddy"));
+    assert.ok(buddies, "the section is there");
+    assert.equal(JSON.stringify(buddies).split(`"id":"${ANNA}"`).length - 1, 1);
+  });
+});

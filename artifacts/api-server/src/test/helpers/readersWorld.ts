@@ -8,6 +8,7 @@ import { _setTestClient, _clearTestClient } from "../../lib/http.js";
 import { _markPostgrestBackedForTest } from "../../lib/supabase.js";
 import { _resetRateLimit } from "../../lib/rateLimit.js";
 import { globalErrorHandler } from "../../lib/errorEnvelope.js";
+import { clearL1Cache } from "../../compass/CompassCacheEngine.js";
 import { invalidateFlagsCache } from "../../compass/flags.js";
 import { ownedFilesWorld, type OwnedFilesWorld } from "./ownedFilesWorld.js";
 
@@ -33,6 +34,7 @@ export interface ReadersWorld extends OwnedFilesWorld {
 export function readersWorld(people: Record<string, string>, flags: string[] = []): ReadersWorld {
   _resetRateLimit();
   invalidateFlagsCache();
+  clearL1Cache(); // else a list Compass kept for the world before is served in this one
   const w = ownedFilesWorld() as ReadersWorld;
   w.functions = {};
   _markPostgrestBackedForTest(w.client);

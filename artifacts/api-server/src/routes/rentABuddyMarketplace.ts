@@ -1746,7 +1746,7 @@ router.get("/rent-a-buddy/buddies/:buddyId/packages", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const svc = sc() ?? auth.client;
-
+  const audience = await offerAudience(svc as any, req.params.buddyId, auth.user.id); if (audience === "unavailable") return sendError(res, "degraded_unavailable", "The packages could not be loaded. Please try again."); if (audience === "closed") { res.json({ packages: [] }); return; }
   const { data, error } = await svc
     .from("rent_buddy_packages")
     .select("*")
@@ -1769,7 +1769,7 @@ router.get("/rent-a-buddy/packages/:packageId", async (req, res) => {
     .eq("id", req.params.packageId)
     .maybeSingle();
 
-  if (error || !data) return sendError(res, 'not_found', "Package not found.");
+  if (error || !data || !await packageOpenTo(svc, data, auth.user.id)) return sendError(res, 'not_found', "Package not found.");
   res.json({ pkg: { ...mapPackage(data), stops: (data as any).stops ?? [] } });
 });
 
@@ -1807,7 +1807,7 @@ router.post("/rent-a-buddy/packages/:packageId/book", async (req, res) => {
   if (groupSize > (p.max_group ?? 1)) return sendError(res, 'invalid_payload', `Max group size for this package is ${p.max_group}.`);
 
   const buddy = p.buddy;
-  if (!buddy || buddy.status !== "active") return sendError(res, 'invalid_payload', "Buddy is not available.");
+  if (!isLiveOffer(buddy)) return sendError(res, 'invalid_payload', "Buddy is not available."); // stopped for safety too, as in POST /rent-a-buddy/bookings
   // SILENT GATE — FAIL DIRECTION: ALWAYS-DENY. `group_approved` is
   // `boolean DEFAULT false NOT NULL` and has no writer anywhere: not in src/,
   // not in a migration, not in a trigger, and `rb_adjust_buddy_counter` is
@@ -1924,7 +1924,7 @@ router.get("/rent-a-buddy/buddies/:buddyId/addons", async (req, res) => {
   const auth = await requireUser(req, res);
   if (!auth) return;
   const svc = sc() ?? auth.client;
-
+  const audience = await offerAudience(svc as any, req.params.buddyId, auth.user.id); if (audience === "unavailable") return sendError(res, "degraded_unavailable", "The add-ons could not be loaded. Please try again."); if (audience === "closed") { res.json({ addons: [] }); return; }
   const { data, error } = await svc
     .from("rent_buddy_addons")
     .select("*")
@@ -2169,14 +2169,14 @@ router.get("/rent-a-buddy/me/saved-buddies", async (req, res) => {
   // mapper's happening not to emit them kept them off the wire.
   const { data, error } = await svc
     .from("rent_buddy_saved")
-    .select(`*, buddy:rent_buddy_profiles(${BUDDY_PUBLIC_COLUMNS})`)
+    .select(`*, buddy:rent_buddy_profiles(${BUDDY_PUBLIC_COLUMNS}, admin_status, risk_hold)`)
     .eq("user_id", auth.user.id)
     .order("updated_at", { ascending: false });
 
   if (error) return sendError(res, 'db_error', error.message);
 
   const visible = withoutBlocked(
-    (data as any[]) ?? [],
+    ((data as any[]) ?? []).filter((row) => isLiveOffer(row.buddy)), // an offer that was stopped has no card either; it stays saved
     blockedSet,
     (row: any) => row.buddy?.user_id,
   );
@@ -2206,7 +2206,7 @@ router.post("/rent-a-buddy/buddies/:buddyId/book-again", async (req, res) => {
     .eq("status", "active")
     .maybeSingle();
 
-  if (!buddyRow) return sendError(res, 'not_found', "Buddy not found or unavailable.");
+  if (!isLiveOffer(buddyRow as any) || !["anybody", "buddy"].includes(await offerAudience(svc as any, buddyId, auth.user.id))) return sendError(res, 'not_found', "Buddy not found or unavailable.");
 
   const { category, durationH, bookingDate, notes } = req.body ?? {};
   const bud = buddyRow as any;
@@ -3224,6 +3224,17 @@ async function shelf(svc: Parameters<typeof onlySuggestable>[0], viewerId: strin
   const all = withoutBlocked((rows as any[] | null) ?? [], blocked, (r) => r.user_id);
   const open = choices ? await keepRecommendations(svc, viewerId, all, recommendedBuddy, { choices }) : all;
   return (await onlySuggestable(svc, viewerId, open, (r) => ({ type: "buddy", personId: r.user_id }))).slice(0, limit);
+}
+
+import { isLiveOffer, offerAudience } from "../lib/buddyOfferAudience.js";
+/** One package by its id: while the offer is open to the reader and staff approved the package; the Buddy, administrators and whoever booked it always. */
+async function packageOpenTo(svc: any, pkg: any, viewerId: string): Promise<boolean> {
+  const audience = await offerAudience(svc, pkg.buddy_id, viewerId);
+  if (audience === "buddy" || audience === "admin") return true;
+  if (audience === "anybody" && pkg.is_active === true && pkg.admin_review_status === "approved") return true;
+  if (audience !== "anybody" && audience !== "guest") return false;
+  const { data: booked, error } = await svc.from("rent_buddy_bookings").select("id").eq("package_id", pkg.id).eq("traveler_id", viewerId).limit(1);
+  return !error && !!booked?.length;
 }
 
 /** "Show my Buddy profile more often" off: ranked as if not featured and no ambassador (whose level below that is elite). */

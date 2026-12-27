@@ -260,7 +260,7 @@ function assignSections(
 
     if (item.type === "user" || item.type === "buddy") {
       push("people_you_may_vibe_with", r);
-      if (item.type === "buddy") push("rent_a_buddy", r);
+      if (item.type === "buddy" && item.buddyStatus !== "active") push("rent_a_buddy", r); // an active one is in there already (above)
     }
 
     if (item.type === "suggestion") push("hidden_gems", r);

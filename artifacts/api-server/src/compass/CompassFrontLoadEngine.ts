@@ -495,7 +495,7 @@ async function loadTier2(
       const { data: raw } = await db
         .from("buddy_profiles")
         .select("user_id, display_name, tagline, city, average_rating, categories")
-        .eq("status", "active")
+        .eq("status", "active").eq("admin_status", "active").eq("risk_hold", false) // not one that was stopped (lib/buddyOfferAudience.ts)
         .eq("verified", true)
         .order("average_rating", { ascending: false })
         .limit(10);

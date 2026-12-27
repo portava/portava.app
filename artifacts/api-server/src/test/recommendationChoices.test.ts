@@ -544,7 +544,7 @@ describe("the lists that are not Compass", () => {
     const { default: pulse } = await import("../routes/pulse.js");
     flag("hidden_gems_enabled");
     db.tables.hidden_gems![0]!.category = "bar"; db.tables.hidden_gems = db.tables.hidden_gems!.slice(0, 2);
-    db.tables.rent_buddy_profiles = [{ id: "b-una", user_id: UNA, city: "Rome", admin_status: "active", categories: [] }, { id: "b-vera", user_id: VERA, city: "Rome", admin_status: "active", categories: [] }];
+    db.tables.rent_buddy_profiles = [{ id: "b-una", user_id: UNA, city: "Rome", status: "active", admin_status: "active", risk_hold: false, categories: [] }, { id: "b-vera", user_id: VERA, city: "Rome", status: "active", admin_status: "active", risk_hold: false, categories: [] }];
     const ids = async () => (await served([pulse], "/pulse/live?context=currentCity&citySlug=rome")).items.map((one: any) => one.item_id);
     await proveList(ids, GEMS.cheap, GEMS.mid, NIGHT, DAY);
     await proveList(ids, "b-una", "b-vera", VERIFIED, ANYBODY);
@@ -599,7 +599,7 @@ describe("the lists that are not Compass", () => {
   });
 
   it("travellers and Buddies that Compass recommends", async () => {
-    db.tables.rent_buddy_profiles = [UNA, VERA].map((id) => ({ id: `b-${id.slice(-2)}`, user_id: id, city: "Rome", status: "active", admin_status: "active", verified: true, categories: ["food"], languages: [] }));
+    db.tables.rent_buddy_profiles = [UNA, VERA].map((id) => ({ id: `b-${id.slice(-2)}`, user_id: id, city: "Rome", status: "active", admin_status: "active", risk_hold: false, verified: true, categories: ["food"], languages: [] }));
     const ids = async () => (await http("/compass/recommendations?surface=buddy")).recommendations.map((one: any) => one.data.userId);
     await proveList(ids, UNA, VERA, VERIFIED, ANYBODY);
   });
@@ -697,7 +697,7 @@ describe("what is said around the Wall", () => {
   beforeEach(() => {
     db.tables.feature_flags!.push(...["rent_buddy_enabled", "wall_context_threads_enabled"].map((flag) => ({ flag, enabled: true })));
     db.tables.places = [{ id: PLACE, name: "Piazza", city: "Rome", latitude: 41.9, longitude: 12.5, status: "active", merged_into_place_id: null }];
-    db.tables.rent_buddy_profiles = [{ id: "b", user_id: VERA, city: "Rome", status: "active", admin_status: "active", available_now: true, categories: ["nightlife"] }];
+    db.tables.rent_buddy_profiles = [{ id: "b", user_id: VERA, city: "Rome", status: "active", admin_status: "active", risk_hold: false, available_now: true, categories: ["nightlife"] }];
     Object.assign(db.tables.hidden_gems![0]!, { category: "bar", canonical_place_id: PLACE, verification_level: "gps_verified", updated_at: soon(-1), save_count: 1, visit_count: 9 });
     db.tables.hidden_gems = [db.tables.hidden_gems![0]!];
     db.tables.hidden_gem_verifications = [VERA, UNA, LOW].map((who) => ({ gem_id: GEMS.cheap, user_id: who, result: "approved", created_at: soon(-2) }));
@@ -776,7 +776,7 @@ describe("the lists that had been forgotten", () => {
 
   it("the shelves of Buddies", async () => {
     const { default: shelves } = await import("../routes/rentABuddyMarketplace.js");
-    db.tables.rent_buddy_profiles = [UNA, VERA].map((who) => ({ id: `b-${who.slice(-2)}`, user_id: who, city: "Rome", status: "active", admin_status: "active", available_now: true, categories: ["food"], languages: [] }));
+    db.tables.rent_buddy_profiles = [UNA, VERA].map((who) => ({ id: `b-${who.slice(-2)}`, user_id: who, city: "Rome", status: "active", admin_status: "active", risk_hold: false, available_now: true, categories: ["food"], languages: [] }));
     const shown = async () => JSON.stringify((await served([shelves], "/rent-a-buddy/sections?city=Rome")).sections);
     assert.ok((await shown()).includes("b-a2"));
     await save({ verified_users_only: true });

@@ -5049,8 +5049,8 @@ describe("toPublicBuddyReview", () => {
   it("maps the reviewee onto buddyId, and the rest of the declared shape", () => {
     const v = toPublicBuddyReview(ROW);
     assert.equal(v.buddyId, ROW.reviewee_id);
-    assert.equal(v.reviewerId, ROW.reviewer_id);
-    assert.equal(v.bookingId, ROW.booking_id);
+    assert.equal(v.reviewerId, null); // everybody reads this list, also without an account: it used to say who had booked the Buddy,
+    assert.equal(v.bookingId, null); // and under which booking, while the page shows only the stars, the words and the day
     assert.equal(v.rating, ROW.rating);
     assert.equal(v.body, ROW.body);
     assert.deepEqual(v.photos, ROW.photos);

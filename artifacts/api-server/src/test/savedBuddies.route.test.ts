@@ -13,7 +13,7 @@ import buddyRouter from "../routes/rentABuddy.js";
 
 const id = (n: number) => `a0000000-0000-4000-8000-00000000000${n}`;
 const [ME, KIND, BLOCKED_ME, BLOCKED] = [1, 2, 3, 4].map(id);
-const card = (n: number, user_id: string) => ({ id: id(n), user_id, display_name: `Buddy ${n}`, categories: [], status: "active", legal_name: "Never sent" });
+const card = (n: number, user_id: string) => ({ id: id(n), user_id, display_name: `Buddy ${n}`, categories: [], status: "active", admin_status: "active", risk_hold: false, legal_name: "Never sent" });
 const seed = () => ({
   profiles: [ME, KIND, BLOCKED_ME, BLOCKED].map((x) => ({ id: x, handle: x, role: "user", account_status: "active" })),
   feature_flags: [{ flag: "rent_buddy_enabled", enabled: true }],

@@ -1193,8 +1193,8 @@ router.get("/buddies", async (req, res) => {
   } = req.query as Record<string, string | undefined>;
 
   const page = Math.max(1, parseInt(rawPage ?? "1", 10) || 1);
-  const perPage = Math.min(100, Math.max(1, parseInt(rawPerPage ?? "20", 10) || 20));
-
+  const perPage = Math.min(100, Math.max(1, parseInt(rawPerPage ?? "20", 10) || 20)); const reader = (await optionalUser(req))?.user.id, parted = reader ? await fetchBlockedSet(serviceClient as any, reader) : new Set<string>();
+  if (!parted) return sendError(res, "degraded_unavailable", "The list could not be loaded. Please try again."); // a block parts the two here as in search
   // If availableDate is supplied, pre-fetch buddy IDs available on that date
   let buddyIdsFilter: string[] | null = null;
   if (availableDate && /^\d{4}-\d{2}-\d{2}$/.test(availableDate)) {
@@ -1264,7 +1264,7 @@ router.get("/buddies", async (req, res) => {
     if (featured === "true")     qb = qb.eq("featured", true);
     // Use verification_status enum (migration 0109) — avoids legacy boolean divergence.
     if (verified === "true")     qb = qb.eq("verification_status", "verified");
-    if (buddyIdsFilter !== null) qb = qb.in("id", buddyIdsFilter);
+    if (buddyIdsFilter !== null) qb = qb.in("id", buddyIdsFilter); qb = qb.eq("risk_hold", false); // not one that was stopped for safety (lib/buddyOfferAudience.ts)
     // Free-text search across display_name, tagline, bio, city.
     if (q) {
       const safe = q.replace(/[%_,.'"\s]+/g, " ").trim().slice(0, 120);
@@ -1305,8 +1305,8 @@ router.get("/buddies", async (req, res) => {
   );
   if (error) return sendError(res, "db_error", error.message);
 
-  for (const id of await withoutLift(serviceClient, likelyLifted(data ?? []))) unlifted.add(id); // Apply weighted scoring across the full fetched pool, THEN paginate.
-  const scored = (data ?? [] as Record<string, unknown>[]).sort(
+  const shown = ((data ?? []) as Record<string, unknown>[]).filter((p) => !parted.has(p.user_id as string)); for (const id of await withoutLift(serviceClient, likelyLifted(shown))) unlifted.add(id); // Apply weighted scoring across the full fetched pool, THEN paginate.
+  const scored = shown.sort(
     (a: Record<string, unknown>, b: Record<string, unknown>) => scoreProfile(b) - scoreProfile(a),
   );
   const pageStart = (page - 1) * perPage;
@@ -1314,7 +1314,7 @@ router.get("/buddies", async (req, res) => {
 
   return res.json({
     buddies: pageData.map((p: Record<string, unknown>) => ({ ...mapProfile(stripBuddyPrivateFields(p, false)), ...identityBadgeField(badges, p.user_id) })), // census-trust TV-2c
-    total: totalCount ?? 0,
+    total: Math.max(0, (totalCount ?? 0) - ((data ?? []).length - shown.length)),
     page,
     perPage,
     // totalPages is based on scored.length (the pool we can actually serve weighted) so
@@ -1352,9 +1352,9 @@ router.get("/rent-a-buddy/buddies/:buddyId", async (req, res) => {
   ]);
 
   // Whom a block parts finds no page here, as in search: it carries a name, photos and reviews. Unreadable is not "not there".
-  const parted = profileRes.error ? null : userId ? await fetchBlockedSet(serviceClient as any, userId) : new Set<string>();
-  if (!parted) return sendError(res, "degraded_unavailable", "This profile could not be loaded. Please try again.");
-  if (parted.has((profileRes.data as any)?.user_id)) return res.json({ buddy: null, packages: [], addons: [], reviews: [], availability: [], savedByMe: false });
+  const audience = profileRes.error ? "unavailable" : await offerAudience(serviceClient as any, buddyId, userId); // nor a stranger the page of an offer that was stopped
+  if (audience === "unavailable") return sendError(res, "degraded_unavailable", "This profile could not be loaded. Please try again.");
+  if (audience === "closed") return res.json({ buddy: null, packages: [], addons: [], reviews: [], availability: [], savedByMe: false });
 
   // reviewee_id references profiles.id (user_id), not rent_buddy_profiles.id
   const buddyUserIdForReviews: string = profileRes.data ? (profileRes.data as any).user_id : "";
@@ -1463,7 +1463,7 @@ router.get("/rent-a-buddy/buddies/:buddyId", async (req, res) => {
     reviews: ((reviewsRes.data ?? []) as any[]).map(toPublicBuddyReview), // the sibling /reviews route's allowlist: never private_admin_note or moderation_status to a profile viewer (D-B-RESNOTE)
     availability: (availRes.data ?? []).map((av: any) => ({
       id: av.id, buddyId: av.buddy_id, date: av.date,
-      timeSlots: av.time_slots ?? [], isAvailable: av.is_available, notes: av.notes,
+      timeSlots: av.time_slots ?? [], isAvailable: av.is_available, notes: audience === "buddy" ? av.notes : null, // written for themselves
     })),
     savedByMe,
   });
@@ -1486,8 +1486,8 @@ router.get("/rent-a-buddy/by-user/:userId", async (req, res) => {
     .maybeSingle();
 
   if (error || !data) return res.json({ buddy: null });
-  const viewer = (await optionalUser(req))?.user.id;
-  if (viewer && await isBlockedBetween(serviceClient, viewer, userId)) return res.json({ buddy: null });
+  const viewer = (await optionalUser(req))?.user.id ?? null;
+  if (["closed", "unavailable"].includes(await offerAudience(serviceClient as any, (data as any).id, viewer))) return res.json({ buddy: null });
 
   return res.json({ buddy: mapProfile(data) });
 });
@@ -1497,7 +1497,7 @@ router.get("/rent-a-buddy/buddies/:buddyId/availability", async (req, res) => {
   if (!serviceClient) return res.json({ availability: [] });
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
-  const { buddyId } = req.params;
+  const { buddyId } = req.params; if (!await offerOpen(req, res, serviceClient, { availability: [] })) return;
   const month = (req.query.month as string) ?? "";
   let query = serviceClient.from("rent_buddy_availability").select("*").eq("buddy_id", buddyId);
   if (month) query = query.like("date", `${month}%`);
@@ -1520,7 +1520,7 @@ router.get("/rent-a-buddy/buddies/:buddyId/blocked-dates", async (req, res) => {
   if (!serviceClient) return res.json({ blocked: [] });
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
-  const { buddyId } = req.params;
+  const { buddyId } = req.params; if (!await offerOpen(req, res, serviceClient, { blocked: [] })) return;
   const today = new Date().toISOString().slice(0, 10);
 
   // Upcoming exceptions: single-day rows on/after today, or ranges that end on/after today.
@@ -1558,8 +1558,8 @@ router.get("/rent-a-buddy/buddies/:buddyId/blocked-dates", async (req, res) => {
 export function toPublicBuddyReview(r: any) {
   return {
     id: r.id,
-    bookingId: r.booking_id,
-    reviewerId: r.reviewer_id,
+    bookingId: null, // whose booking it was, and which, is between the two of them: the keys stay for the app's type, which reads neither
+    reviewerId: null,
     buddyId: r.reviewee_id,
     rating: r.rating,
     body: r.body ?? null,
@@ -1575,7 +1575,7 @@ router.get("/rent-a-buddy/buddies/:buddyId/reviews", async (req, res) => {
   if (!serviceClient) return res.json({ reviews: [], total: 0 });
   if (!await requireRentBuddyEnabled(serviceClient, res)) return;
 
-  const { buddyId } = req.params;
+  const { buddyId } = req.params; if (!await offerOpen(req, res, serviceClient, { reviews: [], total: 0 })) return;
   const page = Math.max(1, Number(req.query.page) || 1);
   const limit = 10;
 
@@ -9996,7 +9996,15 @@ async function wasReadAsOff(serviceClient: any, log: RouteLog): Promise<boolean>
   if (error) log?.error?.({ err: error }, "safety alert: the switch of Rent a Buddy could not be read — the alert is stored all the same");
   return !error && !read.data?.enabled;
 }
-import { within } from "../lib/boundedReads.js";
+import { within } from "../lib/boundedReads.js"; import { offerAudience } from "../lib/buddyOfferAudience.js";
+/** For what hangs on the page of an offer (days, reviews): answers `nothing` where the page itself is closed, and false. */
+async function offerOpen(req: Request, res: Response, serviceClient: any, nothing: object): Promise<boolean> {
+  const audience = await offerAudience(serviceClient, req.params.buddyId as string, (await optionalUser(req))?.user.id ?? null);
+  if (audience === "unavailable") sendError(res, "degraded_unavailable", "This profile could not be loaded. Please try again.");
+  else if (audience === "closed") res.json(nothing);
+  else return true;
+  return false;
+}
 
 /** "Show my Buddy profile more often" off: no lift in the search for being featured or new. Asked only of those who would get one. */
 function likelyLifted(rows: any[]) {

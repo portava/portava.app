@@ -3653,7 +3653,7 @@ router.get("/airport/sessions/:id/buddies", async (req, res) => {
         "hourly_rate_usd, average_rating, review_count, verified, " +
         "cover_photo_url, buddy_level, available_now, bio",
       )
-      .eq("status", "active")
+      .eq("status", "active").eq("admin_status", "active").eq("risk_hold", false) // not one that was stopped (lib/buddyOfferAudience.ts)
       .ilike("city", `%${city}%`)
       .order("review_count", { ascending: false })
       .limit(12 * 5); // twelve are used, once those who do not want to be recommended are out
