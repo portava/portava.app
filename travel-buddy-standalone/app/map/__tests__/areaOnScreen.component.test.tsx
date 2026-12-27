@@ -83,7 +83,7 @@ jest.mock('../../../src/context/LocationContext', () => ({
 // NOTE: intentional stub — sheet reads AsyncStorage at import; not under test.
 jest.mock('../../../src/components/map/MapFilterSheet', () => ({
   MapFilterSheet: () => null,
-  loadEnabledLayers: jest.fn().mockResolvedValue(['events']),
+  loadEnabledLayers: jest.fn().mockResolvedValue(['events', 'gems']),
 }));
 // NOTE: intentional stub — sheet reads AsyncStorage at import; not under test.
 jest.mock('../../../src/components/map/LayersSheet', () => ({ LayersSheet: () => null, loadLayerPreferences: async () => ({}) }));
@@ -108,10 +108,10 @@ jest.mock('../../../src/components/discovery/TravelerPreviewCard', () => ({ Trav
 
 type Asked = { city: string | null };
 type Pick = (place: object, view: object | null) => void;
-const mockBar: { props?: Asked } = {};
-// NOTE: intentional stub — only says which city it would ask with.
-jest.mock('../../../src/components/map/AskCompassBar', () => ({ AskCompassBar: (props: Asked) => { mockBar.props = props; return null; } }));
-const mockSearch: { props?: Asked & { lat: number | null; lng: number | null } } = {};
+const mockBar: { props?: Asked & { onResults: (found: object[], query: string) => void } } = {};
+// NOTE: intentional stub — only says which city it would ask with, and hands the page an answer.
+jest.mock('../../../src/components/map/AskCompassBar', () => ({ AskCompassBar: (props: typeof mockBar.props) => { mockBar.props = props; return null; } }));
+const mockSearch: { props?: Asked & { lat: number | null; lng: number | null; onSelect: (result: object, frame: object) => void } } = {};
 jest.mock('../../../src/components/map/MapSearchSheet', () => ({
   ...jest.requireActual('../../../src/components/map/MapSearchSheet'),
   MapSearchSheet: (props: typeof mockSearch.props) => { mockSearch.props = props; return null; },
@@ -119,7 +119,7 @@ jest.mock('../../../src/components/map/MapSearchSheet', () => ({
 const mockPicker: { props?: { onPick: Pick } } = {};
 // NOTE: intentional stub — the picker asks its providers; the page is only told the choice.
 jest.mock('../../../src/components/map/MapCityPicker', () => ({ MapCityPicker: (props: { onPick: Pick }) => { mockPicker.props = props; return null; } }));
-type Card = { onMapRetry?: () => void; mapPartlyRead?: boolean };
+type Card = { onMapRetry?: () => void; mapPartlyRead?: boolean; onIndexChange?: (index: number) => void };
 const mockCard: { props?: Card } = {};
 // NOTE: intentional stub — only says what the card of nearby places was given.
 jest.mock('../../../src/components/map/MapCarousel', () => {
@@ -143,20 +143,37 @@ jest.mock('../../../src/hooks/useMapEntities', () => ({
 
 type Point = { lat: number; lng: number };
 /** The map came to rest here. */
-const settle = (at: Point, userInteraction = false) => act(async () => {
+const settle = (at: Point, userInteraction = false, zoom = 11) => act(async () => {
   jest.advanceTimersByTime(1000);
-  mockMap.settled!({ nativeEvent: { center: [at.lng, at.lat], zoom: 11, bearing: 0, userInteraction } });
+  mockMap.settled!({ nativeEvent: { center: [at.lng, at.lat], zoom, bearing: 0, userInteraction } });
 });
 const bangkok = { type: 'city', name: 'Bangkok', city: 'Bangkok', displayName: 'Bangkok, Thailand' };
 const viewOf = (at: Point) => ({ center: [at.lng, at.lat], zoom: 11, duration: 700 });
 const pick = (place: object, view: object | null) => act(async () => { mockPicker.props!.onPick(place, view); });
 const header = (name: string | null) => (name ? `Current area: ${name}. Change city or area` : 'Choose a city or area');
-/** The header and everything that asks by city have the same answer. */
-const expectArea = (name: string | null) => {
+/** The header and everything that asks by city have the same answer; only a country or a region stands in the header alone. */
+const expectArea = (name: string | null, asked = name) => {
   expect(screen.getByLabelText(header(name))).toBeTruthy();
-  expect(mockBar.props!.city || null).toBe(name);
-  expect(mockSearch.props!.city ?? null).toBe(name);
-  expect(mockRead.props!.city ?? null).toBe(name);
+  expect(mockBar.props!.city || null).toBe(asked);
+  expect(mockSearch.props!.city ?? null).toBe(asked);
+  expect(mockRead.props!.city ?? null).toBe(asked);
+};
+const search = (at: Point) => act(async () => {
+  mockSearch.props!.onSelect({ id: 'p1', type: 'place' }, { kind: 'center', center: at, zoom: 15 });
+});
+const ask = (query: string) => act(async () => { mockBar.props!.onResults([], query); });
+/** The next lookup answers when the test says so. */
+const lookup = () => {
+  let answer!: (value: unknown) => void;
+  mockFetch.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+  return (at: Point) => act(async () => { answer({ ok: true, json: async () => [{ lat: String(at.lat), lon: String(at.lng), display_name: 'x' }] }); });
+};
+/** Where the page sent the map. */
+const goes = () => mockEaseTo.mock.calls.map(([to]) => ({ lat: to.center[1], lng: to.center[0] }));
+/** The first position of the phone. */
+const arrive = async (view: Awaited<ReturnType<typeof render>>) => {
+  Object.assign(mockWhere, { at: MANILA, city: 'Manila' });
+  await view.rerender(<FullScreenMapScreen />);
 };
 const mockFetch = jest.fn();
 const realFetch = global.fetch;
@@ -277,10 +294,6 @@ describe('a choice without a position', () => {
 });
 
 describe('the position of the phone comes after a choice on the world map', () => {
-  const arrive = async (view: Awaited<ReturnType<typeof render>>) => {
-    Object.assign(mockWhere, { at: MANILA, city: 'Manila' });
-    await view.rerender(<FullScreenMapScreen />);
-  };
   const lookedUp = { ...bangkok, displayName: 'Bangkok' };
 
   it('does not take the map from the city, on its way there', async () => {
@@ -314,7 +327,226 @@ describe('the position of the phone comes after a choice on the world map', () =
   });
 });
 
+const BOTH_BUTTONS = ['Recenter map', 'Center map on my location'];
+
+describe('a country or a region that is chosen', () => {
+  const PHILIPPINES = { lat: 12.75, lng: 122.73 };
+  const CEBU = { lat: 10.3, lng: 123.9 };
+  const philippines = { type: 'country', name: 'Philippines', city: null, displayName: 'Philippines' };
+  const choosePhilippines = async () => {
+    await pick(philippines, { ...viewOf(PHILIPPINES), zoom: 4 });
+    await settle(PHILIPPINES, false, 4);
+  };
+  beforeEach(() => { Object.assign(mockWhere, { at: MANILA, city: 'Manila' }); });
+
+  it('stands in the header while the map shows it, and is not asked with as a city', async () => {
+    await render(<FullScreenMapScreen />);
+    await choosePhilippines();
+    expectArea('Philippines', null);
+  });
+
+  it.each(BOTH_BUTTONS)('ends with "%s"', async (button) => {
+    await render(<FullScreenMapScreen />);
+    await choosePhilippines();
+    await fireEvent.press(screen.getByLabelText(button));
+    await settle(MANILA, false, 14);
+    expectArea('Manila');
+    await settle(PHILIPPINES, true, 4);
+    expectArea(null);
+  });
+
+  it.each([
+    ['a search result', () => search(CEBU)],
+    ['an answer of Compass', async () => { const answer = lookup(); await ask('Cebu'); await answer(CEBU); }],
+  ])('ends with %s', async (_, go) => {
+    await render(<FullScreenMapScreen />);
+    await choosePhilippines();
+    await go();
+    await settle(CEBU);
+    expectArea(null);
+    await settle(PHILIPPINES, true, 4);
+    expectArea(null);
+  });
+
+  it('is not named for a neighbour that the map shows from close by', async () => {
+    const SINGAPORE = { lat: 1.35, lng: 103.82 };
+    await render(<FullScreenMapScreen />);
+    await pick({ ...philippines, name: 'Singapore', city: 'Singapore', displayName: 'Singapore' }, viewOf(SINGAPORE));
+    await settle(SINGAPORE);
+    expectArea('Singapore', null);
+    await settle({ lat: 3.14, lng: 101.69 }, true); // Kuala Lumpur
+    expectArea(null);
+  });
+
+  it('is known as one, too, when somebody only typed it', async () => {
+    mockFetch.mockResolvedValue({ ok: true, json: async () => [{ lat: '12.75', lon: '122.73', display_name: 'Philippines', addresstype: 'country' }] });
+    await render(<FullScreenMapScreen />);
+    await pick({ type: 'city', name: 'Pilipinas', city: 'Pilipinas', displayName: 'Pilipinas' }, null);
+    expect(mockEaseTo).toHaveBeenCalledWith({ ...viewOf(PHILIPPINES), zoom: 4 });
+    await settle(PHILIPPINES, false, 4);
+    expectArea('Pilipinas', null);
+  });
+
+  it('the same for a region', async () => {
+    await render(<FullScreenMapScreen />);
+    await pick({ ...philippines, type: 'region', name: 'Central Visayas' }, viewOf(CEBU));
+    await settle(CEBU);
+    expectArea('Central Visayas', null);
+    await settle({ lat: 11.3, lng: 123.9 }, true);
+    expectArea(null);
+  });
+});
+
+describe('a move that the traveler asks for ends what they asked for before', () => {
+  const typed = { type: 'city', name: 'Bangkokk', city: 'Bangkokk', displayName: 'Bangkokk' };
+  const tokyo = { ...typed, name: 'Tokyo', city: 'Tokyo' };
+
+  it.each(BOTH_BUTTONS)('"%s" leaves the place of a link that had no position', async (button) => {
+    mockParams.current = { title: 'Rooftop bar', focusId: 'e1' };
+    Object.assign(mockWhere, { at: MANILA, city: 'Manila' });
+    await render(<FullScreenMapScreen />);
+    await settle(BANGKOK);
+    await fireEvent.press(screen.getByLabelText(button));
+    await settle(MANILA);
+    expectArea('Manila');
+  });
+
+  it.each(BOTH_BUTTONS)('"%s" calls off a city that is still being looked up', async (button) => {
+    Object.assign(mockWhere, { at: MANILA, city: 'Manila' });
+    await render(<FullScreenMapScreen />);
+    const answer = lookup();
+    await pick(typed, null);
+    await fireEvent.press(screen.getByLabelText(button));
+    await answer(BANGKOK);
+    expect(goes()).toEqual([MANILA]);
+    await settle(MANILA);
+    expectArea('Manila');
+    expect(screen.queryByTestId('map-city-not-found')).toBeNull();
+  });
+
+  it('so does another card of what is nearby', async () => {
+    await render(<FullScreenMapScreen />);
+    const answer = lookup();
+    await pick(typed, null);
+    await act(async () => { mockCard.props!.onIndexChange!(0); });
+    await answer(BANGKOK);
+    expect(goes()).toEqual([]);
+  });
+
+  it('a late answer of Compass does not take the map from a city that was chosen after it', async () => {
+    await render(<FullScreenMapScreen />);
+    const answer = lookup();
+    await ask('beaches in Bangkok');
+    await pick(tokyo, viewOf(TOKYO));
+    await answer(BANGKOK);
+    expect(goes()).toEqual([TOKYO]);
+    await settle(TOKYO);
+    expectArea('Tokyo');
+  });
+
+  it('a position that came during a lookup stays away from the search result that followed', async () => {
+    const view = await render(<FullScreenMapScreen />);
+    const answer = lookup();
+    await pick(typed, null);
+    await arrive(view);
+    await search(TOKYO);
+    await answer(BANGKOK);
+    expect(goes()).toEqual([TOKYO]);
+  });
+
+  it('a search result inside the chosen city leaves its name, which the map still shows', async () => {
+    const near = { lat: 13.8, lng: 100.55 };
+    await render(<FullScreenMapScreen />);
+    await pick(bangkok, viewOf(BANGKOK));
+    await settle(BANGKOK);
+    await search(near);
+    await settle(near);
+    expectArea('Bangkok');
+  });
+
+  it('of two cities that are both on the screen the nearer one is named', async () => {
+    const QUEZON = { lat: 14.68, lng: 121.05 };
+    Object.assign(mockWhere, { at: MANILA, city: 'Manila' });
+    await render(<FullScreenMapScreen />);
+    await pick({ ...bangkok, name: 'Quezon City', city: 'Quezon City' }, viewOf(QUEZON));
+    await settle(QUEZON);
+    expectArea('Quezon City');
+    await search(MANILA);
+    await settle(MANILA);
+    expectArea('Manila');
+  });
+
+  it('another link on the open map goes to its own place and ends the chosen city', async () => {
+    const view = await render(<FullScreenMapScreen />);
+    await pick(bangkok, viewOf(BANGKOK));
+    await settle(BANGKOK);
+    mockEaseTo.mockClear();
+    mockParams.current = { title: 'Tokyo', lat: '35.68', lng: '139.76' };
+    await view.rerender(<FullScreenMapScreen />);
+    expect(goes()).toEqual([TOKYO]);
+    await settle(TOKYO);
+    expectArea('Tokyo');
+  });
+
+  it('a lookup without an answer counts as not found after a few seconds, says so, and the position has its turn', async () => {
+    const view = await render(<FullScreenMapScreen />);
+    const answer = lookup();
+    await pick(typed, null);
+    await arrive(view);
+    await act(async () => { jest.advanceTimersByTime(3000); });
+    expect(goes()).toEqual([]);
+    await act(async () => { jest.advanceTimersByTime(4000); });
+    expect(screen.getByText('Could not find “Bangkokk”.')).toBeTruthy();
+    expect(goes()).toEqual([MANILA]);
+    expect((mockFetch.mock.calls[0][1] as { signal: AbortSignal }).signal.aborted).toBe(true);
+    await answer(BANGKOK);
+    expect(goes()).toEqual([MANILA]); // that was too late
+  });
+});
+
+describe('"Show my location" on a map that stands somewhere already', () => {
+  const chooseThenAsk = async () => {
+    const view = await render(<FullScreenMapScreen />);
+    await pick(bangkok, viewOf(BANGKOK));
+    await settle(BANGKOK);
+    mockEaseTo.mockClear();
+    await fireEvent.press(screen.getByLabelText('Show my location'));
+    return view;
+  };
+
+  it('brings the map to the position when that comes, once, and ends the chosen city', async () => {
+    const view = await chooseThenAsk();
+    await arrive(view);
+    expect(goes()).toEqual([MANILA]);
+    await settle(MANILA);
+    expectArea('Manila');
+    mockWhere.at = { lat: 14.61, lng: 120.98 };
+    await view.rerender(<FullScreenMapScreen />);
+    expect(goes()).toEqual([MANILA]);
+  });
+
+  it.each([
+    ['a hand', () => settle(TOKYO, true), []],
+    ['a search result', () => search(TOKYO), [TOKYO]],
+    ['a new choice', () => pick({ ...bangkok, name: 'Tokyo', city: 'Tokyo' }, viewOf(TOKYO)), [TOKYO]],
+  ])('does not when %s has moved the map meanwhile', async (_, move, moves) => {
+    const view = await chooseThenAsk();
+    await move();
+    await arrive(view);
+    expect(goes()).toEqual(moves);
+  });
+});
+
 describe('the card of a map that was not read', () => {
+  it('does not hear of a part when nothing that was asked for was read', async () => {
+    Object.assign(mockWhere, { at: MANILA, city: 'Manila' });
+    mockParams.current = { mode: 'circle', entityTypes: 'friends' };
+    mockRead.unread = ['friends'];
+    await render(<FullScreenMapScreen />);
+    expect(mockCard.props!.onMapRetry).toBeDefined();
+    expect(mockCard.props!.mapPartlyRead).toBe(false);
+  });
+
   it.each(['', 'circle'])('hears of it in mode "%s"', async (mode) => {
     Object.assign(mockWhere, { at: MANILA, city: 'Manila' });
     mockParams.current = mode ? { mode, entityTypes: 'friends' } : {};

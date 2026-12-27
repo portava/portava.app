@@ -180,7 +180,7 @@ export interface DiscoveryMapViewProps { children?: React.ReactNode;
    * Omitted ⇒ no pan dispatch, which every non-shell surface (ForYouTab,
    * DiscoveryCategoryTab, LayoverMapCard) wants — they have no state machine.
    */
-  onUserPan?: () => void;
+  onUserPan?: () => void; /** "Centre on me" was tapped here; called before the map moves. */ onRecenter?: () => void;
   /**
    * §25 long-press. Fired for a press-and-hold anywhere on the base map.
    *
@@ -299,7 +299,7 @@ export function DiscoveryMapView({
   filterRowOffset,
   onCameraChange,
   onCameraUnsettled,
-  onUserPan,
+  onUserPan, onRecenter,
   onLongPressMap,
 }: DiscoveryMapViewProps) {
   // Lazy initialiser reads the module-level memory cache synchronously so
@@ -558,7 +558,7 @@ export function DiscoveryMapView({
     reportLongPress(lat, lng, screenX, screenY);
   };
 
-  const recenterOnMe = () => { mapStore?.dispatchMapEvent({ type: 'RECENTER' }); // §30, as in MapTopControls: the pan is over, the camera is the machine's again
+  const recenterOnMe = () => { onRecenter?.(); mapStore?.dispatchMapEvent({ type: 'RECENTER' }); // §30, as in MapTopControls: the pan is over, the camera is the machine's again
     if (hasUser && cameraRef.current) { const now = live?.get().fix;
       cameraRef.current.easeTo({
         center: now ? [now.lng, now.lat] : [userLng as number, userLat as number],
