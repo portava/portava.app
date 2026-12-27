@@ -159,6 +159,7 @@ describe("v2 migration checks on the service client", () => {
     }
   });
   const reviewedRequests: [string, string[]][] = [
+    ['4263', ['event_menu_private_hides?select=event&viewer=eq.x&event=in.(a,b)']],
     ['4302', ['compass_served_recommendations?select=first_visible_at,revoked_at']],
     ['4345', ['compass_served_recommendations?select=first_visible_at,revoked_at']],
     ['4202', ['rent_buddy_bookings?select=rab_accepted_version','rent_buddy_bookings?select=rab_quote_retired',
