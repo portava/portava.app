@@ -15,7 +15,11 @@ These suites check it: [the scan at the deadline and one millisecond before it](
 
 The owner still has to confirm the last two rules.
 
-The two-worker exercise in the table below ran on the code of December 17. It is now [a suite of its own](../../artifacts/api-server/src/test/db/safeReturnWorkerRestart.db.test.ts): it kills an API process during a start, between a claimed alert and its sending, and after the alert was stored or sent, then restarts it beside a second one. Each start keeps one receipt and one event, and the traveler and the contact each get one notice and one push.
+The two-worker exercise in the table below ran on the code of December 17. It is now [a suite of its own](../../artifacts/api-server/src/test/db/safeReturnWorkerRestart.db.test.ts): it kills an API process during a start or a missed check-in, then restarts it beside a second one. Each start keeps one receipt and one event. When the process dies before it asks the push provider, or after it has recorded the push as sent, the traveler and the contact each get one notice and one push.
+
+Between those two moments a safety push can be sent twice. If the process dies after the provider took the push and before the result is stored, nobody can tell whether it arrived. The push queue then sends it again, by owner decision G, which accepts a duplicate for safety alerts only. Case K1 of [the notification suite](../../artifacts/api-server/src/test/db/notificationCutover.db.test.ts) shows it with a contact's alert. The notice itself is still stored once.
+
+The restart suite does not check how a miss enters the history. A process can also die between storing a miss and writing its `check_in_missed` event. The retry of the traveler's alert then writes that event, once for each miss. [The recovery tests](../../artifacts/api-server/src/test/safeReturnExpirySweepVisibility.test.ts) cover this.
 
 ## Evidence for the change
 
