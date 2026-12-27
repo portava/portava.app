@@ -13,16 +13,16 @@
  *     person is only that default, and does not take the place away again.
  *   - `no_location`, `exact_hidden` and the blur near a stay are never the
  *     default, so they always hold.
- *   - Nothing stored, or a word nobody knows: the setting of today decides, and
- *     somebody whose sharing is off or paused shows no place.
+ *   - Nothing stored, or a word nobody knows: the setting of today decides.
+ *   - While sharing is off or paused nobody else is told a place, of older posts
+ *     either. That lasts as long as the pause does: nothing is stored for it.
  *   - What cannot be read shows no place.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { locationModeInUse, visibilityInUse, VISIBILITY_WORDS, type VisibilityWord } from "./locationPreferenceWords.js";
 import { withPrivateCopy } from "./locationPrivateCopy.js";
 import { logger } from "./logger.js";
-import { narrowerWord, PLACE_WORD, wordHidesTown } from "./postPlaceWord.js";
-import type { LocationPrivacyMode } from "./postSchemas.js";
+import { narrowerWord, PLACE_WORD } from "./postPlaceWord.js";
 import { readByIds } from "./idParts.js";
 
 export interface TagRow { post_id?: unknown; location_visibility?: unknown; hotel_blur_applied?: unknown }
@@ -31,12 +31,9 @@ export interface PlacedPostRow { id?: unknown; author_id?: unknown; location_pri
 
 /** The limit from one post's tags and its author's setting; null: the composer's choice stands. */
 export function wordInForce(tags: readonly TagRow[], setting: SettingRow | null | undefined): VisibilityWord | null {
+  if (setting != null && (setting.sharing_paused === true || locationModeInUse(setting.location_mode) === "off")) return "no_location";
   const chosen = visibilityInUse(setting?.pulse_visibility);
   const known = tags.filter((tag) => (VISIBILITY_WORDS as readonly unknown[]).includes(tag.location_visibility));
-  if (known.length === 0) {
-    const off = setting != null && (setting.sharing_paused === true || locationModeInUse(setting.location_mode) === "off");
-    return off ? "no_location" : chosen;
-  }
   let word = chosen;
   const limit = (by: VisibilityWord) => { word = word ? narrowerWord(word, by) : by; };
   for (const tag of known) {
@@ -128,21 +125,4 @@ export async function withPlaceWords<T extends PlacedPostRow>(db: SupabaseClient
 /** What a person's settings allow for a post they are making now; null: the composer decides. Unreadable: no place. */
 export async function wordForNewPost(db: SupabaseClient | null, authorId: string): Promise<VisibilityWord | null> {
   return (await readPlaceWords(db, [{ id: "new", author_id: authorId, pulse_geo_tags: null }])).get("new") ?? null;
-}
-
-/**
- * The mode a new post is stored with. When the author's settings show no place
- * at all, a post that is out at once is stored as `hidden`: also the readers
- * inside the database then leave it out of every list by town, and it earns no
- * stamp of its town. The columns of the place stay in the author's own post, as
- * for every hidden post; others are never given them.
- *
- * A post that waits keeps its mode, which says when it goes out; its word is read
- * at every place that shows it. `asked` is a word sent for this one post: it can
- * only narrow.
- */
-export async function modeOfNewPost(db: SupabaseClient | null, authorId: string, mode: LocationPrivacyMode, placed: boolean, asked?: VisibilityWord | null): Promise<LocationPrivacyMode> {
-  if (!placed || mode === "hidden" || mode.startsWith("delayed_")) return mode;
-  if (wordHidesTown(asked) || wordHidesTown(await wordForNewPost(db, authorId))) return "hidden";
-  return mode === "none" && asked && asked !== "venue_tagged" ? "city_only" : mode;
 }

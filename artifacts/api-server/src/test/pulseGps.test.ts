@@ -2,9 +2,9 @@
  * Pulse GPS privacy + access-control contract tests
  *
  * Proves the required behaviors the code reviewer asked for:
- *   1. PulseGeoTagService: locationMode=off writes no_location tag
+ *   1. PulseGeoTagService: with locationMode=off nobody else is told the place, for as long as it is off
  *   2. PulseGeoTagService: hotel blur near private stay caps visibility to neighborhood
- *   3. PulseGeoTagService: sharingPaused writes no_location tag
+ *   3. PulseGeoTagService: sharingPaused, the same
  *   4. Geofence route: invited member (role≠'member') cannot read geofence (403)
  *   5. Pulse feed: GET /posts never includes user_gps_lat/lng in response columns
  *
@@ -16,6 +16,7 @@ import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import { writePulseGeoTag } from "../services/location/PulseGeoTagService";
+import { wordInForce } from "../lib/postPlaceWordRead.js";
 
 // ── Fake DB helpers ───────────────────────────────────────────────────────────
 
@@ -84,10 +85,13 @@ function makeFakeDb(opts: {
 // ── 1. PulseGeoTagService: off mode ──────────────────────────────────────────
 
 describe("PulseGeoTagService — off mode", () => {
-  it("locationMode=off writes no_location tag (sharing never active)", async () => {
+  // This case and the next asked for a stored `no_location`. That hid the place for good, also after sharing was
+  // resumed. The place is now withheld where the post is read, which is what they check.
+  it("locationMode=off: no place while it is off, and nothing stored that outlasts it", async () => {
     let captured: { table: string; row: any } | null = null;
+    const prefs = { location_mode: "off", sharing_paused: false, pulse_visibility: null, hotel_blur_enabled: true };
     const db = makeFakeDb({
-      prefs: { location_mode: "off", sharing_paused: false, pulse_visibility: null, hotel_blur_enabled: true },
+      prefs,
       insertCapture: (t, r) => { captured = { table: t, row: r }; },
     });
 
@@ -99,8 +103,9 @@ describe("PulseGeoTagService — off mode", () => {
 
     assert.ok(captured, "pulse_geo_tags insert should be called");
     assert.equal((captured as any).table, "pulse_geo_tags", "insert must target pulse_geo_tags");
-    assert.equal((captured as any).row.location_visibility, "no_location",
+    assert.equal(wordInForce([(captured as any).row], prefs), "no_location",
       "off mode must produce no_location visibility");
+    assert.equal(wordInForce([(captured as any).row], { ...prefs, location_mode: "nearby" }), null, "on again: as the composer said");
     assert.equal((captured as any).row.hotel_blur_applied, false,
       "hotel_blur_applied must be false for off mode");
   });
@@ -109,10 +114,11 @@ describe("PulseGeoTagService — off mode", () => {
 // ── 2. PulseGeoTagService: sharingPaused ─────────────────────────────────────
 
 describe("PulseGeoTagService — sharingPaused mode", () => {
-  it("sharingPaused=true writes no_location tag regardless of locationMode", async () => {
+  it("sharingPaused=true: no place while it is paused, regardless of locationMode, and nothing stored that outlasts it", async () => {
     let captured: any = null;
+    const prefs = { location_mode: "nearby", sharing_paused: true, pulse_visibility: null, hotel_blur_enabled: true };
     const db = makeFakeDb({
-      prefs: { location_mode: "nearby", sharing_paused: true, pulse_visibility: null, hotel_blur_enabled: true },
+      prefs,
       insertCapture: (_t, r) => { captured = r; },
     });
 
@@ -122,8 +128,10 @@ describe("PulseGeoTagService — sharingPaused mode", () => {
       locationCity: "Cebu", locationCountry: "PH",
     });
 
-    assert.equal(captured?.location_visibility, "no_location",
+    assert.ok(captured, "insert should be called");
+    assert.equal(wordInForce([captured], prefs), "no_location",
       "paused sharing must produce no_location visibility");
+    assert.equal(wordInForce([captured], { ...prefs, sharing_paused: false }), null, "resumed: as the composer said");
   });
 });
 

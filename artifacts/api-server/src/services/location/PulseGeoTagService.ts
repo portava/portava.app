@@ -2,10 +2,12 @@
  * PulseGeoTagService
  *
  * Writes a `pulse_geo_tags` row when a Pulse post is created.
- * Enforces three privacy rules in order:
- *   1. `locationMode = off`  → `location_visibility = no_location`  (skip tag or minimal row)
- *   2. `sharingPaused = true` → same as off
- *   3. Near private stay + hotelBlurEnabled → cap visibility to `neighborhood`
+ *   1. The word is the one the person chose, for this post or for all of them.
+ *   2. Near private stay + hotelBlurEnabled → cap visibility to `neighborhood`
+ *   3. `locationMode = off` and `sharingPaused` are NOT stored: they end again, and
+ *      every reader asks for them (lib/postPlaceWordRead.ts). The tag says what
+ *      holds when sharing is on. No client can read the words of a tag: 3363
+ *      leaves them its id, its post, its author and its time.
  *
  * PRIVACY: exact coordinates are NEVER stored in pulse_geo_tags.
  * Only public-safe text labels (city, district, country, venue_name) are written.
@@ -16,8 +18,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   loadPreferences,
   effectivePulseVisibility,
-  isSharingActive,
-  type PulseVisibility,
+  type PulseVisibility, type UserLocationPreferences,
 } from "./LocationPermissionService";
 import { checkNearPrivateStay } from "./GeoZoneService";
 import { logger as rootLogger } from "../../lib/logger";
@@ -43,6 +44,8 @@ export interface PulseGeoTagInput {
    * it can never increase it above what the preferences allow.
    */
   locationVisibilityOverride?: PulseVisibility | null;
+  /** The settings that the post was stored by (lib/newPostPlace.ts); null: they were unreadable, so no word is stored. */
+  settings?: UserLocationPreferences | null;
 }
 
 
@@ -65,10 +68,12 @@ export async function writePulseGeoTag(
     //
     // `prefs.degraded` means these are NOT the user's stored settings — the
     // preferences row could not be read and loadPreferences fell back CLOSED.
-    // The fallback already forces `isSharingActive()` false, so the branch
-    // below writes the no_location stub; this log is what makes the reason
-    // visible to an operator instead of the post merely looking un-tagged.
-    const prefs = await loadPreferences(db, userId);
+    // The branch below then writes the no_location stub; this log is what makes the
+    // reason visible to an operator instead of the post merely looking un-tagged.
+    // Only a post that shows no place comes here without its settings: for any
+    // other one the route has read them, or refused (lib/newPostPlace.ts).
+    if (input.settings === null) return;
+    const prefs = input.settings ?? await loadPreferences(db, userId);
     if (prefs.degraded) {
       logger.error(
         { postId, userId, reason: prefs.degradedReason },
@@ -76,9 +81,9 @@ export async function writePulseGeoTag(
       );
     }
 
-    // 2. If sharing is off (mode=off or paused), write a no_location stub and return.
-    //    This means the post exists but carries no discoverable location context.
-    if (!isSharingActive(prefs)) {
+    // 2. Settings that nobody could read: a no_location stub. The post exists but
+    //    carries no discoverable location context.
+    if (prefs.degraded) {
       const { error: stubError } = await db.from("pulse_geo_tags").insert({
         post_id:             postId,
         user_id:             userId,
@@ -90,7 +95,8 @@ export async function writePulseGeoTag(
     }
 
     // 3. Compute the effective visibility from mode + explicit preference
-    let visibility: PulseVisibility = effectivePulseVisibility(prefs);
+    //    as it holds when sharing is on ("off" has no word of its own then: the town).
+    let visibility: PulseVisibility = effectivePulseVisibility({ ...prefs, sharingPaused: false, locationMode: prefs.locationMode === "off" ? "city_only" : prefs.locationMode });
 
     // Per-post override: pick the LESS precise of (pref default, per-post override).
     // Users can reduce precision at posting time; they cannot exceed their mode default.

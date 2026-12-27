@@ -71,7 +71,7 @@ export async function tellMentioned(
   try {
     const tagged = await processTagging({
       db: sc, authorId: ctx.authorId, sourceType: "post", sourceId: row.id, content: await handleText(sc, row.id, ctx.content!, ctx.refs),
-      ...(postTownWithheld(row) ? {} : { city: ctx.city ?? null, country: ctx.country ?? null }), logger: log as never, resume: true,
+      ...(await hidesItsTown(sc, row) ? {} : { city: ctx.city ?? null, country: ctx.country ?? null }), logger: log as never, resume: true,
     });
     if (tagged.length === 0 || ctx.notify === false) return;
     const { data: told, error } = await sc.from("notifications").select("user_id")
@@ -161,3 +161,5 @@ import { FIRST_POSTCARD_STAMP_LOCATION_TEXT, placelessAward } from "../services/
 // A post whose author hid the place (mode `hidden`) names its town in none of this: it earns no stamp of the
 // town and no milestone of its places, and its hashtags do not count for the town (owner decision 2026-12-26).
 import { postTownWithheld } from "./postSchemas.js"; import { withPlaceWords } from "./postPlaceWordRead.js";
+// The same while its author's sharing is paused or off, and with a "Pulse posts" word that shows no town.
+export const hidesItsTown = async (sc: SupabaseClient, post: any): Promise<boolean> => postTownWithheld((await withPlaceWords<any>(sc, [post], null))[0]);

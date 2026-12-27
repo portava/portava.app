@@ -11,7 +11,7 @@ import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine";
 const postsLogger = rootLogger.child({ route: "posts" });
 import { nameVisibilitySet, sanitizeIdentity, presentedName } from "../lib/publicIdentity";
 import { recordTrustEvent } from "../services/trust/TrustEventService.js";
-import { carriesPlace, decisionNeeded, leftAfterMeters, newPostMode, waitingColumns, wordsWithoutGem } from "../lib/delayedPosting.js"; import { afterRelease, awardVerifiedCity, tellMentioned } from "../lib/postReleaseEffects.js"; import { hiddenByModerator } from "../lib/postRejection.js"; import { decidePostReadable, isPostPublished, needsTripMembershipCheck, needsFollowerCheck } from "../lib/postVisibility.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
+import { carriesPlace, decisionNeeded, leftAfterMeters, newPostMode, waitingColumns, wordsWithoutGem } from "../lib/delayedPosting.js"; import { hidesItsTown, afterRelease, awardVerifiedCity, tellMentioned } from "../lib/postReleaseEffects.js"; import { hiddenByModerator } from "../lib/postRejection.js"; import { decidePostReadable, isPostPublished, needsTripMembershipCheck, needsFollowerCheck } from "../lib/postVisibility.js"; import { isExcluded, readPairExclusion } from "../lib/exclusionSet.js";
 import {
   requireUser,
   sendError,
@@ -27,9 +27,9 @@ import {
   // defaultPrivacyMode is asked by lib/delayedPosting
   geofenceRadius,
   safeLocationLabel,
-  mapPublicPost, postTownWithheld,
+  mapPublicPost,
   type LocationPrivacyMode,
-} from "../lib/postSchemas"; import { postMediaForViewer } from "../lib/postPlaceDisclosure.js"; import { modeOfNewPost, withPlaceWords } from "../lib/postPlaceWordRead.js";
+} from "../lib/postSchemas"; import { postMediaForViewer } from "../lib/postPlaceDisclosure.js"; import { withPlaceWords } from "../lib/postPlaceWordRead.js"; import { placeOfNewPost, PLACE_SETTINGS_UNREAD } from "../lib/newPostPlace.js";
 import { verifyLocation, shouldCreatePostcard } from "../lib/locationVerify";
 import {
   loadGemPlaceContext,
@@ -663,7 +663,7 @@ router.post("/posts", async (req, res) => {
 
   const uploadPlan = planPostMediaUploads(mediaUrls ?? [], user.id, mediaType ?? null); if (!uploadPlan.ok) { sendError(res, uploadPlan.code, uploadPlan.message); return; } const moderatedKeys = await moderatedUploadKeys(flagSc, uploadPlan.uploads); if (moderatedKeys === null) { sendError(res, "degraded_unavailable", POST_MEDIA_UNREADABLE_MESSAGE); return; } if (uploadPlan.uploads.some((u) => moderatedKeys.has(u.path))) { sendError(res, "conflict", POST_MEDIA_HELD_MESSAGE); return; } // ── Delayed geotag: compute sensitivity / privacy mode / geofence radius ── (and, before it, 2026-10-24 video playback part B: uploads become post_media rows per 2083/2098; a key that is not the author's or carries a moderation verdict is refused before anything is written)
   const sens = sensitivityLevel(venueName ?? null); const vantageDecision = await decidePerspectiveVantageWrite(flagSc, perspectiveVantage ?? null, category ?? null); if (!vantageDecision.ok) { sendError(res, vantageDecision.code, vantageDecision.message); return; } // §12 vantage: refused while media_perspective_vantage_enabled is off, and outside the category's §12 groups (census-media §36)
-  const { mode: askedMode, waits, at: watchedAt } = await newPostMode(flagSc!, user.id, parsed.data), privacyMode = await modeOfNewPost(flagSc, user.id, askedMode, carriesPlace(parsed.data) && !waits, locationVisibility); // also "Use delayed posting by default", lib/delayedPosting, and "Pulse posts" on the location settings page, lib/postPlaceWordRead
+  const { mode: askedMode, waits, at: watchedAt } = await newPostMode(flagSc!, user.id, parsed.data), place = await placeOfNewPost(flagSc!, user.id, { mode: askedMode, placed: carriesPlace(parsed.data), waits, asked: locationVisibility }); if (!place) { sendError(res, "degraded_unavailable", PLACE_SETTINGS_UNREAD); return; } const privacyMode = place.mode; // also "Use delayed posting by default", lib/delayedPosting, and "Pulse posts" on the location settings page, lib/newPostPlace
   const radius = leftAfterMeters(parsed.data.locationKind, sens, geofenceRadiusMeters) + roundedPointSlackMeters(locationLat ?? watchedAt?.lat, locationLng ?? watchedAt?.lng); // a point GET /places/reverse rounded: without the slack the fence can already leave its author outside, and "after I leave" would publish while they are there
   const publicLabel = safeLocationLabel(locationName ?? null, locationCity ?? null, locationCountry ?? null, privacyMode, sens);
 
@@ -832,9 +832,9 @@ router.post("/posts", async (req, res) => {
 
       // GPS-verified city stamp: earned only when stamp_eligible=true AND a city name is present. Others see it on the passport,
       // and it names the town to everybody, so only a post that everybody may see earns it, and one that hides its town never does.
-      if (verdict.stampEligible && locationCity && tellsOthers && !postTownWithheld(data as any)) {
+      if (verdict.stampEligible && locationCity && tellsOthers) {
         const sc = getServiceClient();
-        if (sc && visibility === 'public') await awardVerifiedCity(sc, { userId: user.id, postId: (data as any).id, postcardId: postcard.id, city: locationCity, country: locationCountry ?? null }, req.log);
+        if (sc && !(await hidesItsTown(sc, data)) && visibility === 'public') await awardVerifiedCity(sc, { userId: user.id, postId: (data as any).id, postcardId: postcard.id, city: locationCity, country: locationCountry ?? null }, req.log);
       }
 
       // Fire-and-forget: award first_postcard stamp on a user's first passport postcard.
@@ -884,7 +884,7 @@ router.post("/posts", async (req, res) => {
         locationCity:              locationCity ?? null,
         locationCountry:           locationCountry ?? null,
         venueName:                 locationName ?? null,
-        locationVisibilityOverride: (locationVisibility ?? null) as any,
+        locationVisibilityOverride: (locationVisibility ?? null) as any, settings: place.settings,
       }).catch((err) => {
         req.log.warn({ err }, "pulse_geo_tag write failed (non-fatal)");
       });

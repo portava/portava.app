@@ -180,6 +180,11 @@ describe("which word holds for a post", () => {
     assert.equal(wordInForce([tagOf("neighborhood", { hotel_blur_applied: true })], null), "neighborhood", "near a stay");
     assert.equal(wordInForce([tagOf("city_only", { hotel_blur_applied: true })], null), "city_only", "near a stay");
   });
+  it("while sharing is paused or off no place, whatever is stored", () => {
+    for (const away of [{ sharing_paused: true }, { location_mode: "off" }]) for (const word of WORDS) {
+      assert.equal(wordInForce([tagOf(word)], setting({ ...away, pulse_visibility: "venue_tagged" })), "no_location", word);
+    }
+  });
   it("without a stored word, or with one nobody knows, the setting of today", () => {
     for (const tags of [[], [tagOf("a_word_from_later")]]) {
       assert.equal(wordInForce(tags, setting({ sharing_paused: true })), "no_location");
