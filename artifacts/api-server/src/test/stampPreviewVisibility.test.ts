@@ -399,7 +399,12 @@ describe("personalized stamps", () => {
       const write = await call(STAMP_PUBLIC, patch);
       assert.equal(write.status, 200);
       assert.deepEqual(await write.json(), { id: STAMP_PUBLIC, personalStyle, styleVersion: 1 });
-      const read = (await (await call(STAMP_PUBLIC)).json()).stamp;
+      const response = await call(STAMP_PUBLIC);
+      assert.equal(response.status, 200);
+      const body: unknown = await response.json();
+      assert.ok(body && typeof body === "object" && "stamp" in body);
+      const read = body.stamp;
+      assert.ok(read && typeof read === "object" && "userId" in read && "styleVersion" in read && "personalStyle" in read);
       assert.equal(read.userId, ALICE);
       assert.equal(read.styleVersion, 1);
       assert.deepEqual(read.personalStyle, personalStyle);
