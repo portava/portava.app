@@ -82,10 +82,10 @@ export function returnReminderWords(rung: DueReminder["rung"], airportCode: stri
     : { title: `Head back to ${where} now`, body: `It is your return time (${hour}). Go to the airport now to make your flight.` };
 }
 
-type Certified = { state: "live"; deadlineMs: number; airportCode: string | null; hour: string } | { state: "over" } | { state: "unknown" };
+export type Certified = { state: "live"; deadlineMs: number; airportCode: string | null; hour: string } | { state: "over" } | { state: "unknown" };
 
 /** The return time as the layover's own page certifies it, read now. */
-async function certifiedReturn(db: SupabaseClient, layoverId: string, userId: string, nowMs: number): Promise<Certified> {
+export async function certifiedReturn(db: SupabaseClient, layoverId: string, userId: string, nowMs: number): Promise<Certified> {
   try {
     const owned = await getSession(db, layoverId, userId);
     if (!owned.ok) return { state: "unknown" };

@@ -165,7 +165,7 @@ async function emitReturnWarning(
   w: LayoverReturnWarningPayload,
 ): Promise<LayoverOpportunityOutcome> {
   try { const dedupNotBefore = await returnWarningSupersededSince(db, userId, sessionId, w.sourceId); // V-L99 D1: an older same-action row is a duplicate only if nothing about this session was said after it
-    const leftOut = await phonesLeftOutByTimedReminder(db, userId, w.sourceId, dedupNotBefore); if (leftOut === "none") return { emitted: false, reason: "duplicate_or_refused" }; /* roadmap 342: the server's timed reminder has already told every phone this */ const { row, refusal } = await new NotificationService(db).createDetailed({
+    const leftOut = await phonesLeftOutByTimedReminder(db, userId, sessionId, w.sourceId, dedupNotBefore); if (leftOut === "none") return { emitted: false, reason: "duplicate_or_refused" }; /* roadmap 342: the server's timed reminder has already told every phone this */ const { row, refusal } = await new NotificationService(db).createDetailed({
       userId,
       eventType: w.eventType,
       title: w.title,
@@ -325,21 +325,26 @@ export async function returnWarningSupersededSince(
  *   all    no timed reminder of this action stands: every phone is warned, as before
  *   some   it was sent, and there are phones it left out: only those are warned
  *   none   it was sent, and it left out no phone
- * "Stands": its push was handed over, and nothing else was said about this
- * layover since. Whatever cannot be read answers `all`: a phone may then be told
- * twice, and none is left without the warning.
+ * "Stands": its push was handed over, nothing else was said about this layover
+ * since, and it was for the return time that holds now. A flight can move without
+ * a notice, and a reminder for another return time says nothing about this one.
+ * Whatever cannot be read answers `all`: a phone may then be told twice, and none
+ * is left without the warning.
  */
 async function phonesLeftOutByTimedReminder(
-  db: SupabaseClient, userId: string, sourceId: string, supersededSince: string | null | "unknown",
+  db: SupabaseClient, userId: string, sessionId: string, sourceId: string, supersededSince: string | null | "unknown",
 ): Promise<"all" | "some" | "none"> {
   try {
     if (supersededSince === "unknown") return "all";
-    const timed = await db.from("notifications").select("id, source_type, created_at")
+    const timed = await db.from("notifications").select("id, source_type, created_at, metadata")
       .eq("user_id", userId).eq("source_type", TIMED_REMINDER_SOURCE_TYPE).eq("source_id", sourceId)
       .order("created_at", { ascending: false }).limit(1);
-    const last = timed.error ? null : (timed.data as Array<{ id: string; source_type?: string; created_at: string }> | null)?.[0];
+    const last = timed.error ? null : (timed.data as Array<{ id: string; source_type?: string; created_at: string; metadata?: { layoverReminder?: { deadline?: unknown } } | null }> | null)?.[0];
     if (!last || last.source_type !== TIMED_REMINDER_SOURCE_TYPE) return "all";
     if (supersededSince !== null && Date.parse(last.created_at) <= Date.parse(supersededSince)) return "all";
+    const now = await certifiedReturn(db, sessionId, userId, Date.now());
+    const apart = now.state === "live" ? Math.abs(now.deadlineMs - Date.parse(String(last.metadata?.layoverReminder?.deadline))) : NaN;
+    if (!(apart < REMINDER_MATERIAL_DRIFT_MIN * 60_000)) return "all";
     const pushed = await db.from("notification_delivery_attempts").select("status")
       .eq("notification_id", last.id).eq("channel", "push").in("status", ["sent", "delivered", "accepted_unconfirmed"]).limit(1);
     if (pushed.error || !pushed.data?.length) return "all";
@@ -351,4 +356,4 @@ async function phonesLeftOutByTimedReminder(
     return "all";
   }
 }
-import { TIMED_REMINDER_SOURCE_TYPE } from "./LayoverReturnEscalation.js";
+import { REMINDER_MATERIAL_DRIFT_MIN, TIMED_REMINDER_SOURCE_TYPE } from "./LayoverReturnEscalation.js"; import { certifiedReturn } from "./LayoverReturnReminders.js";

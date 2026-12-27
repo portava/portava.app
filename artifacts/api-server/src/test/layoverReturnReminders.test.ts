@@ -309,6 +309,24 @@ describe("a warning after a changed flight, once the timed one has gone out", ()
     at(w.deadline + 2 * MIN); await warn(w);
     assert.deepEqual(to(), [NEW_PHONE]);
   });
+  it("goes to every phone when the timed one was for a return time that a flight change without a notice has replaced", async () => {
+    const w = await world(); at(w.deadline); assert.equal(await send(w), "sent"); pushed = [];
+    flight(w, 120); // by the flight's own sync: it writes no notice
+    at(w.deadline + 30 * MIN); flight(w, -105);
+    assert.equal(await deadlineOf(w.db), w.deadline + 15 * MIN);
+    await warn(w);
+    assert.equal(plain(w).length, 1);
+    assert.deepEqual(to(), [NEW_PHONE]);
+  });
+  it("goes to every phone when the present return time cannot be read, and is not repeated for one that moved by less than five minutes", async () => {
+    const unread = await world(); at(unread.deadline); await send(unread); pushed = [];
+    unread.failures["airport_profiles:select"] = { message: "connection reset" };
+    at(unread.deadline + MIN); await warn(unread);
+    assert.deepEqual(to(), [NEW_PHONE]);
+    const near = await world(); at(near.deadline); await send(near); pushed = [];
+    flight(near, 4); at(near.deadline + MIN); await warn(near);
+    assert.deepEqual([plain(near), pushed], [[], []]);
+  });
   it("without any timed one it goes to every phone, as before", async () => {
     const w = await world({ phones: [phone(NEW_PHONE, true), phone(OLD_PHONE, null)] });
     at(w.deadline); await warn(w);
