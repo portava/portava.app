@@ -1,4 +1,5 @@
-// One API process per attempt in tripContinuity.http.db.test. All inputs
+// One API process per attempt in tripContinuity.http.db.test, and the one that
+// is killed in releasedAppJoinRequests.http.db.test. All inputs
 // arrive over the parent test's IPC channel and refer to its local fixture.
 import assert from 'node:assert/strict';
 import {createClient} from '@supabase/supabase-js';
@@ -7,6 +8,7 @@ import {_setTestClient} from '../../lib/http.ts';
 import {_setTestServiceClient} from '../../lib/supabase.ts';
 import trips from '../../routes/trips.ts';
 import requests from '../../routes/requests.ts';
+import tripsExpansion from '../../routes/trips-expansion.ts';
 import {assertDisposableLocalBenchmarkTarget} from '../helpers/liveWallCorpus.ts';
 
 assert.ok(process.send, 'Requires the local invitation test harness');
@@ -43,7 +45,7 @@ process.once('message', ({origin,service,actor,drop}: {origin:string;service:str
     }
     next();
   });
-  app.use('/api',trips,requests);
+  app.use('/api',trips,requests,tripsExpansion);
   const server=app.listen(0,'127.0.0.1',()=>{
     const bound=server.address();
     assert.ok(bound && typeof bound==='object');

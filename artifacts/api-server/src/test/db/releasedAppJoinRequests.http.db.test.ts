@@ -15,9 +15,10 @@
  */
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import type { Server } from "node:http";
+import http, { type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import express from "express";
 
@@ -29,7 +30,7 @@ import requests from "../../routes/requests.js";
 import tripsExpansion from "../../routes/trips-expansion.js";
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
-import { gatewayClient, localGateway, type Gateway } from "./roamLocalGateway.ts";
+import { gatewayClient, localGateway, stopped, type Gateway } from "./roamLocalGateway.ts";
 
 type Json = Record<string, any>;
 interface Answer { status: number; body: any }
@@ -115,6 +116,8 @@ describe("the released app's join requests and invitations, answered by today's 
     VALUES ($1,'Night market','Lisbon','public',true,'planning') RETURNING id`, [owner]);
   const seat = (id: string, who: string) => w.root.all<{ role: string; status: string }>("SELECT role, status FROM public.trip_members WHERE trip_id=$1 AND user_id=$2", [id, who]);
   const asked = (id: string, who: string) => w.root.all<{ id: string; status: string }>("SELECT id, status FROM public.trip_join_requests WHERE trip_id=$1 AND user_id=$2", [id, who]);
+  /** Since when an approval holds this open request, or null. */
+  const mark = (request: string) => w.root.one<Date | null>("SELECT reviewed_at FROM public.trip_join_requests WHERE id=$1", [request]);
   /** The notices of one person. The routes store them after they answered, so the first one is waited for. */
   async function told(who: string) {
     for (let n = 0; ; n++) {
@@ -216,6 +219,127 @@ describe("the released app's join requests and invitations, answered by today's 
       assert.equal(approved.state, "done", JSON.stringify(approved));
       assert.deepEqual(await then, { state: "refused", reason: "invalid_state_transition", detail: "Request is already approved" });
       assert.deepEqual([(await seat(p.id, p.guest)).length, await asked(p.id, p.guest), await told(p.guest)], [1, [{ id: p.request, status: "approved" }], ["trip.join_approved"]]);
+    });
+
+    for (const late of ["refuse", "withdraw"] as const) it(`a ${late === "refuse" ? "decline" : "withdrawal"} that comes while an approval is giving the seat is refused, and everybody is told the same`, async () => {
+      const p = await pending();
+      const lock = await w.hold("SELECT 1 FROM public.trips WHERE id=$1 FOR UPDATE", [p.id]); // the seat needs the trip
+      let first: ReturnType<ReturnType<typeof released>["approve"]>;
+      try {
+        first = released(p.owner).approve(p.id, p.request);
+        await waiting(1);
+        // A decline that is confirmed notes that on the trip, and would wait for it here.
+        const then = released(late === "refuse" ? p.owner : p.guest)[late](p.id, p.request), waits = new Promise((r) => setTimeout(r, 5_000, "it is not refused"));
+        assert.deepEqual(await Promise.race([then, waits]),
+          { state: "refused", reason: "invalid_state_transition", detail: "Request is already being approved" });
+      } finally { await lock.release(); }
+      const approved = await first;
+      assert.equal(approved.state, "done", JSON.stringify(approved));
+      assert.deepEqual([(await seat(p.id, p.guest)).length, await asked(p.id, p.guest), await told(p.guest)], [1, [{ id: p.request, status: "approved" }], ["trip.join_approved"]]);
+    });
+
+    it("an approval that comes while another one is giving the seat ends in one seat and one notice", async () => {
+      const p = await pending(), second = await person("second");
+      await w.root.all("INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES ($1,$2,'co_host','accepted')", [p.id, second]);
+      const lock = await w.hold("SELECT 1 FROM public.trips WHERE id=$1 FOR UPDATE", [p.id]);
+      let both: Array<ReturnType<ReturnType<typeof released>["approve"]>>;
+      try {
+        both = [released(p.owner).approve(p.id, p.request)];
+        await waiting(1);
+        both.push(released(second).approve(p.id, p.request));
+        await waiting(2);
+      } finally { await lock.release(); }
+      const answers = await Promise.all(both);
+      assert.ok(answers.some((a) => a.state === "done"), JSON.stringify(answers));
+      // With the kernel the later one hears that the person is on the trip already.
+      for (const a of answers) assert.ok(a.state === "done" || (on && a.state === "refused" && a.reason === "TRIP_PARTICIPANT_ALREADY_EXISTS"), JSON.stringify(answers));
+      assert.deepEqual([await seat(p.id, p.guest), await asked(p.id, p.guest), await told(p.guest)], [[{ role: "member", status: "accepted" }], [{ id: p.request, status: "approved" }], ["trip.join_approved"]]);
+    });
+
+    it("a seat that is refused opens the request again: it can be withdrawn, and approved when there is room", async () => {
+      for (const then of ["withdraw", "approve"] as const) {
+        const p = await pending();
+        await w.root.all("UPDATE public.trips SET max_members=1 WHERE id=$1", [p.id]);
+        if (await w.root.one("SELECT count(*)::int FROM public.trip_members WHERE trip_id=$1", [p.id]) === 0) await w.root.all("INSERT INTO public.trip_members(trip_id,user_id,role,status) VALUES ($1,$2,'owner','accepted')", [p.id, p.owner]);
+        const full = await released(p.owner).approve(p.id, p.request);
+        assert.equal(full.state, "refused", JSON.stringify(full));
+        assert.deepEqual([await seat(p.id, p.guest), await asked(p.id, p.guest), await mark(p.request)], [[], [{ id: p.request, status: "pending" }], null]);
+        await w.root.all("UPDATE public.trips SET max_members=NULL WHERE id=$1", [p.id]);
+        const done = then === "withdraw" ? await released(p.guest).withdraw(p.id, p.request) : await released(p.owner).approve(p.id, p.request);
+        assert.equal(done.state, "done", JSON.stringify(done));
+        assert.equal((await seat(p.id, p.guest)).length, then === "approve" ? 1 : 0);
+      }
+    });
+
+    /** The host's approval runs in an API process of its own, which is killed at the seat: before the database hears of it, or after it was stored. */
+    async function killedAtTheSeat(p: Pending, when: "before" | "after", key: string) {
+      let reached!: () => void;
+      const at = new Promise<void>((r) => { reached = r; });
+      const between = http.createServer((req, res) => void (async () => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) chunks.push(chunk as Buffer);
+        const path = new URL(req.url!, "http://127.0.0.1").pathname;
+        const isSeat = req.method === "POST" && (path === "/rpc/trip_kernel_execute" || path === "/trip_members");
+        if (isSeat && when === "before") return reached();
+        const headers = Object.fromEntries(Object.entries(req.headers).filter(([k]) => !["host", "connection", "content-length", "accept-encoding"].includes(k))) as Record<string, string>;
+        const answer = await fetch(`${gateway.origin}${req.url}`, { method: req.method, headers, redirect: "error", ...(chunks.length ? { body: Buffer.concat(chunks) } : {}) });
+        const body = Buffer.from(await answer.arrayBuffer());
+        if (isSeat) return reached();
+        const type = answer.headers.get("content-type"), range = answer.headers.get("content-range");
+        res.writeHead(answer.status, { ...(type ? { "content-type": type } : {}), ...(range ? { "content-range": range } : {}) });
+        res.end(body);
+      })().catch(() => res.destroy()));
+      between.listen(0, "127.0.0.1");
+      await once(between, "listening");
+      const origin = `http://127.0.0.1:${(between.address() as AddressInfo).port}`;
+      const child = fork(new URL("./tripInvitationApiProcess.ts", import.meta.url), [], { execArgv: ["--import", "tsx/esm"], stdio: ["ignore", "ignore", "inherit", "ipc"],
+        env: { PATH: process.env["PATH"], HOME: process.env["HOME"], TMPDIR: process.env["TMPDIR"], NODE_ENV: "test", LOG_LEVEL: "silent", SUPABASE_URL: "http://127.0.0.1:9", SUPABASE_SERVICE_ROLE_KEY: "dummy", TRIP_INVITATION_LOCAL_ORIGIN: origin } });
+      try {
+        const ready = once(child, "message"), gone = once(child, "exit").then(() => assert.fail("the API process ended on its own"));
+        gone.catch(() => {});
+        child.send({ origin, service: gateway.service, actor: p.owner, drop: false });
+        const { port } = ((await Promise.race([ready, gone])) as [{ port: number }])[0];
+        const lost = assert.rejects(fetch(`http://127.0.0.1:${port}/api/trips/${p.id}/join-requests/${p.request}/approve`, { method: "POST", headers: { Authorization: `Bearer ${p.owner}`, "Idempotency-Key": key } }), "no answer reached the host");
+        await Promise.race([at, gone]);
+        await stopped(child, "SIGKILL");
+        await lost;
+      } finally {
+        await stopped(child, "SIGKILL");
+        between.closeAllConnections();
+        await new Promise((r) => between.close(r));
+      }
+    }
+    const longAgo = (request: string) => w.root.all("UPDATE public.trip_join_requests SET reviewed_at=now()-interval '11 minutes' WHERE id=$1", [request]);
+
+    for (const when of ["before", "after"] as const) it(`an approval whose process is killed ${when} the seat is stored is finished by the next one, with the same key or another`, async () => {
+      for (const again of ["the same key", "another key"]) {
+        const p = await pending(), key = `join-approve:${p.request}:killed`;
+        await killedAtTheSeat(p, when, key);
+        assert.deepEqual([(await seat(p.id, p.guest)).length, await asked(p.id, p.guest)], [when === "after" ? 1 : 0, [{ id: p.request, status: "pending" }]]);
+        assert.deepEqual((await released(p.owner).queue()).map((r) => r.id), [p.request], "the host still sees it");
+        const detail = when === "after" ? "Request is already approved" : "Request is already being approved";
+        assert.deepEqual(await released(p.guest).withdraw(p.id, p.request), { state: "refused", reason: "invalid_state_transition", detail });
+        assert.deepEqual(await released(p.owner).refuse(p.id, p.request), { state: "refused", reason: "invalid_state_transition", detail });
+        const done = again === "the same key" ? await released(p.owner).approve(p.id, p.request, key) : await released(p.owner).approve(p.id, p.request);
+        assert.equal(done.state, "done", JSON.stringify(done));
+        assert.deepEqual([await seat(p.id, p.guest), await asked(p.id, p.guest), await told(p.guest), await released(p.owner).queue()],
+          [[{ role: "member", status: "accepted" }], [{ id: p.request, status: "approved" }], ["trip.join_approved"], []]);
+      }
+    });
+
+    it("an approval that was killed long ago holds nobody: without a seat the request can be withdrawn or declined, with one it is approved", async () => {
+      for (const act of ["withdraw", "refuse"] as const) {
+        const none = await pending();
+        await killedAtTheSeat(none, "before", `join-approve:${none.request}:killed`);
+        await longAgo(none.request);
+        assert.equal((await released(act === "refuse" ? none.owner : none.guest)[act](none.id, none.request)).state, "done");
+        assert.deepEqual([await seat(none.id, none.guest), (await asked(none.id, none.guest))[0]!.status], [[], act === "refuse" ? "declined" : "cancelled"]);
+        const seated = await pending();
+        await killedAtTheSeat(seated, "after", `join-approve:${seated.request}:killed`);
+        await longAgo(seated.request);
+        assert.deepEqual(await released(act === "refuse" ? seated.owner : seated.guest)[act](seated.id, seated.request), { state: "refused", reason: "invalid_state_transition", detail: "Request is already approved" });
+        assert.equal((await seat(seated.id, seated.guest)).length, 1);
+      }
     });
 
     it("a trip invitation is accepted, declined or cancelled without a revision or a key", async () => {

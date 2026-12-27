@@ -1098,18 +1098,18 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
   // the kernel re-checks `host` (owner or accepted co_host; 2500 — under 2450
   // alone a co_host approver is refused TRIP_AUTH_NOT_OWNER). Off => the
   // direct upsert below, exactly as before.
-  const kernelApprove = await tripKernel();
-  let kernelApproved = false;
-  if (kernelApprove) {
-    const env = readCommandEnvelope(req);
-    if (!env.ok) { sendError(res, "invalid_payload", env.message); return; }
-    const { data: existingRow, error: existingErr } = await kernelApprove
-      .from("trip_members").select("role, status, permissions").eq("trip_id", tripId).eq("user_id", requestedUserId).maybeSingle();
-    if (existingErr) { sendError(res, "db_error", existingErr.message); return; } if (refuseInactiveMembership(res, existingRow)) return;
+  const kernelApprove = await tripKernel(), env = kernelApprove ? readCommandEnvelope(req) : null;
+  if (env && !env.ok) { sendError(res, "invalid_payload", env.message); return; }
+  const readSeat = () => sc.from("trip_members").select("role, status, permissions").eq("trip_id", tripId).eq("user_id", requestedUserId).maybeSingle();
+  let { data: existingRow, error: existingErr } = await readSeat();
+  if (existingErr) { if (!kernelApprove) throw readUnavailable("trip_members", existingErr); sendError(res, "db_error", existingErr.message); return; } if (refuseInactiveMembership(res, existingRow)) return; // the upsert below would restore an ended membership
+  const claim = await claimForApproval(res, sc, req_, user.id); if (!claim) return; // from here on nothing else answers this request: see the foot of this file
+  if (claim.resumed) { ({ data: existingRow, error: existingErr } = await readSeat()); if (existingErr) throw readUnavailable("trip_members", existingErr); if (refuseInactiveMembership(res, existingRow)) return; }
+  let seated = claim.resumed && !!existingRow && (existingRow as any).role !== "invited"; // the approval that stopped had given the seat already
+  if (!seated && Date.now() > claim.seatBy) { sendError(res, "degraded_unavailable", "The approval took too long. Please try again."); return; }
+  if (!seated && kernelApprove && env) {
     const r = await executeTripCommand(kernelApprove, {
-      commandId: crypto.randomUUID(),
-      tripId,
-      actorUserId: user.id,
+      commandId: crypto.randomUUID(), tripId, actorUserId: user.id,
       expectedTripVersion: env.expectedTripVersion,
       idempotencyKey: env.idempotencyKey,
       type: existingRow ? "SET_PARTICIPANT_ROLE" : "ADD_PARTICIPANT",
@@ -1117,18 +1117,18 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
         ? { user_id: requestedUserId, role: "member" }
         : { user_id: requestedUserId, role: "member", status: "accepted", joined_at: new Date().toISOString() },
     });
-    if (!r.ok) { sendKernelRejection(res, r, req.log); return; }
+    if (!r.ok) { if (r.reason !== "TRIP_KERNEL_UNAVAILABLE") await reopenRefused(sc, requestId, claim); sendKernelRejection(res, r, req.log); return; }
     setTripVersionHeader(res, r.version);
-    kernelApproved = true;
+    seated = true;
   }
 
-  if (!kernelApproved) { const { data: seat, error: seatErr } = await sc.from("trip_members").select("role, status, permissions").eq("trip_id", tripId).eq("user_id", requestedUserId).maybeSingle(); if (seatErr) throw readUnavailable("trip_members", seatErr); if (refuseInactiveMembership(res, seat)) return; } // the upsert below would restore an ended membership
+  // Without the kernel, and only when nobody is seated yet:
   // trip-kernel:legacy-path — the flag-off twin of ADD_PARTICIPANT / SET_PARTICIPANT_ROLE above.
-  const { error: memErr } = kernelApproved ? { error: null } : await sc
+  const { error: memErr } = seated ? { error: null } : await sc
     .from("trip_members")
     .upsert({ trip_id: tripId, user_id: requestedUserId, role: "member", status: "accepted", joined_at: new Date().toISOString() },
              { onConflict: "trip_id,user_id" });
-  if (memErr) { sendError(res, "db_error", memErr.message); return; }
+  if (memErr) { if (certainlyNotStored(memErr)) await reopenRefused(sc, requestId, claim); sendError(res, "db_error", memErr.message); return; }
 
   // The member row above is committed by this point, so a request that stays
   // 'pending' here is the WORST outcome this route has: the user IS on the trip
@@ -1138,10 +1138,10 @@ router.post("/trips/:tripId/join-requests/:requestId/approve", async (req, res) 
   const { data: approvedRows, error: approvedErr } = await sc
     .from("trip_join_requests")
     .update({ status: "approved", reviewed_by: user.id, reviewed_at: new Date().toISOString() })
-    .eq("id", requestId)
+    .eq("id", requestId).eq("status", "pending")
     .select("id");
   if (approvedErr) { sendError(res, "db_error", approvedErr.message); return; }
-  if ((approvedRows ?? []).length === 0) { sendError(res, "not_found", "Join request not found"); return; }
+  if ((approvedRows ?? []).length === 0) { await answerSeatedMeanwhile(res, sc, requestId, requestedUserId); return; }
 
   await logActivity(sc, tripId, user.id, "join_request_approved", { userId: requestedUserId });
 
@@ -1202,7 +1202,7 @@ router.post("/trips/:tripId/join-requests/:requestId/decline", async (req, res) 
 
   const { data: req_, error: req_Err } = await sc
     .from("trip_join_requests")
-    .select("status, user_id")
+    .select("status, user_id, reviewed_at")
     .eq("id", requestId)
     .eq("trip_id", tripId)
     .maybeSingle();
@@ -1212,16 +1212,16 @@ router.post("/trips/:tripId/join-requests/:requestId/decline", async (req, res) 
   if ((req_ as any).status !== "pending") {
     sendError(res, "invalid_state_transition", `Request is already ${(req_ as any).status}`);
     return;
-  }
+  } if (await refuseWhileApproving(res, sc, tripId, req_)) return;
 
   // A decline that did not land leaves the request 'pending' while the requester
   // is told (and pushed) that it was declined — and the route would say so on a
   // hard DB failure too, since `.error` was never bound and a bodyless UPDATE
   // reports no affected-row count.
-  const { data: declinedRows, error: declinedErr } = await sc
+  const { data: declinedRows, error: declinedErr } = await stillAsRead(sc
     .from("trip_join_requests")
     .update({ status: "declined", reviewed_by: user.id, reviewed_at: new Date().toISOString() })
-    .eq("id", requestId).eq("status", "pending")
+    .eq("id", requestId).eq("status", "pending"), req_)
     .select("id");
   if (declinedErr) { sendError(res, "db_error", declinedErr.message); return; }
   if ((declinedRows ?? []).length === 0) { await refuseAnsweredRequest(res, sc, requestId); return; }
@@ -1290,15 +1290,15 @@ router.post("/trips/:tripId/join-requests/:requestId/cancel", async (req, res) =
   if ((req_ as any).status !== "pending") {
     sendError(res, "invalid_state_transition", `Request is already ${(req_ as any).status}`);
     return;
-  }
+  } if (await refuseWhileApproving(res, sc, tripId, req_)) return;
 
   // Same shape: {status:"cancelled"} was answered for a write whose outcome the
   // route never asked about. A request that is still 'pending' after this keeps
   // notifying the owner about someone who withdrew.
-  const { data: cancelledRows, error: cancelledErr } = await sc
+  const { data: cancelledRows, error: cancelledErr } = await stillAsRead(sc
     .from("trip_join_requests")
     .update({ status: "cancelled" })
-    .eq("id", requestId).eq("status", "pending")
+    .eq("id", requestId).eq("status", "pending"), req_)
     .select("id");
   if (cancelledErr) { sendError(res, "db_error", cancelledErr.message); return; }
   if ((cancelledRows ?? []).length === 0) { await refuseAnsweredRequest(res, sc, requestId); return; }
@@ -3463,10 +3463,86 @@ async function refuseEndedOwnMembership(res: Response, sc: any, tripId: string, 
 
 /** A decline or withdrawal that wrote nothing: another answer was stored after this one read the request, and it stands. */
 async function refuseAnsweredRequest(res: Response, sc: any, requestId: string): Promise<void> {
+  // An approval that came first is mostly done in a moment, and then its answer is the one to tell. A held one is not waited for.
+  const until = Date.now() + 2_000;
+  const read = () => sc.from("trip_join_requests").select("status, reviewed_at").eq("id", requestId).maybeSingle();
+  let { data, error } = await read(); const held = !!data?.reviewed_at;
+  while (!error && data?.status === "pending" && data.reviewed_at && Date.now() < until) { await new Promise((r) => setTimeout(r, 100)); ({ data, error } = await read()); }
+  if (error) throw readUnavailable("trip_join_requests", error);
+  if (!data || (data.status === "pending" && !held && !data.reviewed_at)) { sendError(res, "not_found", "Join request not found"); return; }
+  sendError(res, "invalid_state_transition", data.status !== "pending" ? `Request is already ${data.status}` : data.reviewed_at ? BEING_APPROVED : "The approval did not go through. Please try again.");
+}
+
+// ── One answer to a request to join ──────────────────────────────────────────
+// An approval is two writes: the seat, which with the trip kernel is a command of its own, and the answer on the
+// request. A decline or a withdrawal that was confirmed between the two left a member whose request read declined or
+// cancelled, and told two people different things. So the approval first marks the open request with its own
+// `reviewed_at`. The request stays `pending` and in the host's list, and while the mark is there:
+//   a decline or a withdrawal      is refused (refuseWhileApproving), also one that had read the request before the mark
+//                                  (stillAsRead: its update matches only the mark it read);
+//   an approval                    puts its own mark in place of the old one and goes on. That finishes an approval whose
+//                                  process ended after the mark or after the seat: a seat that is there is not given twice;
+//   a seat that is refused         takes the mark away, but only when no other approval can still be on its way to the seat,
+//                                  and only when the database is known to have refused. Otherwise the mark stays.
+// An open request without a mark has no `reviewed_at`: asking again after a withdrawal clears it.
+//
+// What this rests on, for want of a transaction over both writes: an approval does not start with the seat later than
+// SEAT_WITHIN_MS after its mark, and that write is over APPROVAL_OVER_MS after the mark. After that an approval that
+// left no seat holds nobody back.
+const SEAT_WITHIN_MS = 60_000;
+const APPROVAL_OVER_MS = 10 * 60_000;
+const BEING_APPROVED = "Request is already being approved";
+
+interface OpenRequest { id: string; user_id: string; reviewed_at?: string | null }
+/** `resumed`: another approval had marked the request. `sole`: none but this one can still give the seat. */
+interface ApprovalClaim { mark: string; resumed: boolean; sole: boolean; seatBy: number }
+
+const approvalIsOver = (mark: string) => Date.now() - Date.parse(mark) >= APPROVAL_OVER_MS;
+
+/** An update of the request as it was read: with the same mark, or still without one. */
+function stillAsRead(update: any, request: any): any {
+  return request.reviewed_at ? update.eq("reviewed_at", request.reviewed_at) : update.is("reviewed_at", null);
+}
+
+/** Mark the open request for this approval. Null when it has answered: another answer or another approval came first. */
+async function claimForApproval(res: Response, sc: any, request: OpenRequest, approver: string): Promise<ApprovalClaim | null> {
+  const start = Date.now(), before = request.reviewed_at ?? null;
+  const mark = new Date(before ? Math.max(start, Date.parse(before) + 1) : start).toISOString(); // never the same as the one it replaces
+  const { data, error } = await stillAsRead(sc.from("trip_join_requests").update({ reviewed_by: approver, reviewed_at: mark })
+    .eq("id", request.id).eq("status", "pending"), request).select("id");
+  if (error) { sendError(res, "db_error", error.message); return null; }
+  if ((data ?? []).length === 0) { await refuseAnsweredRequest(res, sc, request.id); return null; }
+  return { mark, resumed: before !== null, sole: before === null || approvalIsOver(before), seatBy: start + SEAT_WITHIN_MS };
+}
+
+/** The seat was refused: the request is open again for any answer. A failure leaves the mark, and the next approval goes on from it. */
+async function reopenRefused(sc: any, requestId: string, claim: ApprovalClaim): Promise<void> {
+  if (!claim.sole) return;
+  const { error } = await sc.from("trip_join_requests").update({ reviewed_by: null, reviewed_at: null })
+    .eq("id", requestId).eq("status", "pending").eq("reviewed_at", claim.mark).select("id");
+  if (error) logger.warn({ err: error, requestId }, "join request: the seat was refused and the request stays marked as being approved");
+}
+
+/** The database refused the statement and said why. A lost connection (class 08), a server that stopped (class 57) or no code at all does not say that. */
+const certainlyNotStored = (error: { code?: string }): boolean => /^(?!08|57)[0-9A-Z]{5}$/.test(error.code ?? "");
+
+/** A decline or a withdrawal of a request that an approval has marked. True when it is refused, and answered. */
+async function refuseWhileApproving(res: Response, sc: any, tripId: string, request: any): Promise<boolean> {
+  if (!request.reviewed_at) return false;
+  const { data: seat, error } = await sc.from("trip_members").select("role, status, permissions").eq("trip_id", tripId).eq("user_id", request.user_id).maybeSingle();
+  if (error) throw readUnavailable("trip_members", error);
+  if (seat && seat.role !== "invited" && isAcceptedStatus(seat) && !isOnlyTheRecord(seat)) { sendError(res, "invalid_state_transition", "Request is already approved"); return true; }
+  if (approvalIsOver(request.reviewed_at)) return false;
+  sendError(res, "invalid_state_transition", BEING_APPROVED);
+  return true;
+}
+
+/** The person has the seat, and the request was closed by somebody else meanwhile: by a second approval, or by accepting an invitation. */
+async function answerSeatedMeanwhile(res: Response, sc: any, requestId: string, userId: string): Promise<void> {
   const { data, error } = await sc.from("trip_join_requests").select("status").eq("id", requestId).maybeSingle();
   if (error) throw readUnavailable("trip_join_requests", error);
-  if (!data || data.status === "pending") { sendError(res, "not_found", "Join request not found"); return; }
-  sendError(res, "invalid_state_transition", `Request is already ${data.status}`);
+  if (data?.status === "approved") { res.json({ status: "approved", requestId, userId }); return; }
+  await refuseAnsweredRequest(res, sc, requestId);
 }
 
 import { readByIds, readFirstByIds } from "../lib/idParts.js";
