@@ -1,4 +1,4 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '@react-native-async-storage/async-storage'; import { readLayoverCopy } from './layoverOfflineStorage.ts';
 
 export interface OfflineExperiencePlan {
   id: string; version: number; phase: 'selected' | 'executing'; stopIds: string[]; createdAt: string;
@@ -56,7 +56,7 @@ export function parseOfflineExperience(value: unknown): OfflineExperiencePlan | 
       abortThreshold: { leaveBy: a.leaveBy, returnDeadline: a.returnDeadline, conditions: [...a.conditions] }, itinerary } };
 }
 export async function readCachedExperience(sessionId: string): Promise<OfflineExperiencePlan | null> {
-  try { const raw = await AsyncStorage.getItem(experienceCacheKey(sessionId)); return raw ? parseOfflineExperience(JSON.parse(raw)) : null; }
+  try { const raw = await readLayoverCopy(experienceCacheKey(sessionId)); return raw ? parseOfflineExperience(JSON.parse(raw)) : null; }
   catch { return null; }
 }
 /** Before starting: prove the exact reviewed contract survives a storage round trip. Never extend server expiry. */

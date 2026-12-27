@@ -299,7 +299,7 @@ export async function cacheCertifiedPlan(
 export async function readCachedPlan(sessionId: string): Promise<CachedLayoverPlan | null> {
   let raw: string | null;
   try {
-    raw = await AsyncStorage.getItem(cachedPlanKey(sessionId));
+    raw = await readLayoverCopy(cachedPlanKey(sessionId));
   } catch {
     return null;
   }
@@ -459,7 +459,7 @@ export async function cacheCrewProximity(sessionId: string, read: CrewLocationRe
  */
 export async function readCachedCrewProximity(sessionId: string, nowMs: number = Date.now()): Promise<CachedCrewProximity | null> {
   let raw: string | null;
-  try { raw = await AsyncStorage.getItem(cachedCrewProximityKey(sessionId)); } catch { return null; }
+  try { raw = await readLayoverCopy(cachedCrewProximityKey(sessionId)); } catch { return null; }
   if (!raw) return null;
   let rec: Record<string, unknown>;
   try { const p = JSON.parse(raw); if (!p || typeof p !== 'object') return null; rec = p as Record<string, unknown>; } catch { return null; }
@@ -513,11 +513,11 @@ export async function cacheAbortReturnRoute(sessionId: string, route: AbortRetur
   } catch { return false; }
 }
 
-import { routedMapForStorage, type RoutedMapData } from './layoverRoutedMap.ts'; import { airportTopologyOf } from './layoverAirportGeometry.ts';
+import { routedMapForStorage, type RoutedMapData } from './layoverRoutedMap.ts'; import { airportTopologyOf } from './layoverAirportGeometry.ts'; import { readLayoverCopy } from './layoverOfflineStorage.ts';
 /** Also survives an abort without a selected plan; no airport/stop metadata is invented to make a plan record. */
 export async function readCachedAbortReturnRoute(sessionId: string): Promise<AbortReturnRoute | null> {
   try {
-    const bytes = await AsyncStorage.getItem(`layover.return-route.v1.${sessionId}`);
+    const bytes = await readLayoverCopy(`layover.return-route.v1.${sessionId}`);
     if (!bytes) return null;
     const value: unknown = JSON.parse(bytes);
     if (!value || typeof value !== 'object' || (value as Record<string, unknown>).sessionId !== sessionId) return null;

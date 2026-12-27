@@ -37,7 +37,7 @@
  * server remembers, and keeping it would show a state the next report will
  * not start from.
  */
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '@react-native-async-storage/async-storage'; import { readLayoverCopy } from '../lib/layoverOfflineStorage.ts';
 import { freshToken } from './apiToken.ts';
 import type { LayoverCertification, SafeReturnPosture } from './layover.ts';
 
@@ -344,7 +344,7 @@ export async function rememberDisruption(sessionId: string, answer: DisruptionAn
 export async function readRememberedDisruption(sessionId: string): Promise<RememberedDisruption | null> {
   let raw: string | null;
   try {
-    raw = await AsyncStorage.getItem(rememberedDisruptionKey(sessionId));
+    raw = await readLayoverCopy(rememberedDisruptionKey(sessionId));
   } catch {
     return null;
   }

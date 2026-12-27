@@ -92,7 +92,7 @@ import { KeyboardSafeScrollView } from '../../src/components/ui/KeyboardSafeView
  */
 const UNREACHABLE_COPY = "We couldn't reach Rumazi. Check your connection and try again.";
 
-export default function LayoverDashboardScreen() {
+export default function LayoverDashboardScreen() { return <ViewerLayover key={useAccountKey()} />; } function ViewerLayover() { // one person's layover: only another account or signing out starts it again, never a token, a block or a lost connection
   const { id, constraints: constraintsAtStart } = useLocalSearchParams<{ id: string; constraints?: string }>(); // `constraints`: what the start sheet learned about the answers it sent (`not_stored` | `unsaved`) — see LayoverModeSheet
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -598,7 +598,7 @@ export default function LayoverDashboardScreen() {
   const handleTelegraph = useCallback(async () => {
     if (!id || !overview) return;
     const msg = `On a layover in ${city ?? 'town'} with about ${Math.round(overview.window.usableMinutes / 60)}h to spare — any quick tips?`;
-    const res = await sendLayoverTelegraph(id, msg);
+    const res = await sendLayoverTelegraph(id, msg); if (account.current !== layoverAccountRevision()) return; // nothing opens for whoever signed in meanwhile
     if (!res) {
       showToast('Telegraph is unavailable right now');
     } else if (res.posted && overview.session.tripId) {
@@ -633,7 +633,7 @@ export default function LayoverDashboardScreen() {
     try {
       const result = await endLayoverSession(id, { outcome: choice.outcome, passportStamp: choice.passportStamp });
       if (result.ok) {
-        await cancelScheduledNotification(notifIdRef.current); await cancelReturnAlerts(id); const memory = choice.keepMemory === true && result.outcome === 'completed' ? await createMemoryFromLayover(id) : null; // census L275 — only a layover the SERVER recorded as completed
+        await cancelScheduledNotification(notifIdRef.current); await cancelReturnAlerts(id); if (account.current !== layoverAccountRevision()) return; const memory = choice.keepMemory === true && result.outcome === 'completed' ? await createMemoryFromLayover(id) : null; // census L275 — only a layover the SERVER recorded as completed
         const endToast = endLayoverToast(Boolean(choice.passportStamp && result.passportStamp && !result.passportStamp.written), memory);
         if (endToast) showToast(endToast);
         // ↑ census L19/L162 (the stamp) and L275 (the Memory): ONE sentence from both of the server's answers.
@@ -1255,7 +1255,7 @@ import { LayoverAnswerChangesCard } from '../../src/components/layover/LayoverAn
 import { LayoverReentryCard } from '../../src/components/layover/LayoverReentryCard.tsx'; import { LayoverJourneyCard } from '../../src/components/layover/LayoverJourneyCard.tsx'; import { useFlightWarning } from '../../src/components/layover/LayoverFlightWarning.tsx'; import { useLayoverJourney } from '../../src/features/trips/layover/useLayoverJourney.ts';
 import { candidateFeasibilityByRecId } from '../../src/components/layover/layoverServedContract.ts';
 
-import { clearLayoverOfflineStorage, layoverAccountRevision } from '../../src/lib/layoverOfflineStorage.ts';
+import { clearLayoverOfflineStorage, layoverAccountRevision } from '../../src/lib/layoverOfflineStorage.ts'; import { useAccountKey } from '../../src/hooks/useAccountKey.ts';
 
 // Persist the same certified schedule on pull, resume, polling and disruption.
 // Keep the server's timestamps. Never attach geometry from a different answer.

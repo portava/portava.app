@@ -12,8 +12,23 @@ let accountRevision = 0;
 /** Capture before starting a request. Sign-out invalidates pending writes before the first storage await. */
 export function layoverAccountRevision() { return accountRevision; }
 
-export async function clearLayoverOfflineStorage(sessionId?: string): Promise<boolean> {
+let erasing: Promise<unknown> = Promise.resolve();
+/**
+ * One of the copies above, once nothing is being erased any more. The layover's page starts again as soon as the account
+ * changes, which is before the storage has answered: without a connection it showed the earlier person's return time.
+ */
+export async function readLayoverCopy(key: string): Promise<string | null> {
+  await erasing;
+  return AsyncStorage.getItem(key);
+}
+
+export function clearLayoverOfflineStorage(sessionId?: string): Promise<boolean> {
   if (sessionId === undefined) accountRevision++;
+  const done = erase(sessionId);
+  erasing = Promise.all([erasing, done]);
+  return done;
+}
+async function erase(sessionId?: string): Promise<boolean> {
   const { viewer } = currentDiscoveryScope(); // SessionContext has set it: the account that signed in, or nobody, whom no record names
   try {
     if (sessionId !== undefined) {
