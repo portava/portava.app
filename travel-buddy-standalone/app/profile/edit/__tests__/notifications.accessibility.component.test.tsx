@@ -100,3 +100,11 @@ it('never takes an open time draft into another account', async () => {
   expect(screen.getByLabelText('Quiet hours start, hours').props.value).toBe('23');
   expect(mockSave).not.toHaveBeenCalled();
 });
+
+it('says the time of the quiet hours with their row, not only "Start", and what a category is about', async () => {
+  await render(<NotificationsScreen />);
+  const spoken = (name: string) => screen.getByRole('button', {name}).props.accessibilityValue?.text;
+  expect(spoken('Start')).toMatch(/^10:15.PM$/);
+  expect(spoken('End')).toMatch(/^7:00.AM$/);
+  expect(screen.getByText(spoken('Trips'))).toBeTruthy();
+});

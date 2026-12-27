@@ -634,7 +634,7 @@ function MemberAvatar({ u, currentUserId }: { u: User; currentUserId?: string | 
   return (
     <>
       <Pressable accessible={false} style={cr.avatarWrap} onPress={() => router.push(`/profile/${u.handle}`)}>
-        <HighlightRing size={48} hasActive allViewed={ringState.allViewed} onPress={() => setViewerOpen(true)}>
+        <HighlightRing size={48} hasActive allViewed={ringState.allViewed} onPress={() => setViewerOpen(true)} accessibilityLabel={`Open highlights for ${u.name}`}>
           {img}
         </HighlightRing>
       </Pressable>

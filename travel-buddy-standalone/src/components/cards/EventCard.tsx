@@ -119,7 +119,7 @@ export function EventCard({
           style={({ pressed }) => [{ gap: 4 }, pressed && { opacity: layout.pressedOpacity }]}
           onPress={onPress}
           accessibilityRole="button"
-          accessibilityLabel={`${title}${location ? `, ${location}` : ''}`}
+          accessibilityLabel={`${title}${location ? `, ${location}` : ''}`} accessibilityValue={{ text: [category, eventWhen(startsAt, timezone), `${maxAttendees ? `${goingCount}/${maxAttendees}` : goingCount} going`].filter(Boolean).join(', ') }}
         >
           {category ? (
             <Text style={styles.category} numberOfLines={1}>{category}</Text>

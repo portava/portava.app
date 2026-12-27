@@ -38,7 +38,7 @@ export function NotificationCard({ notification, onPress, actionLabel, onAction 
         onPress={onPress}
         disabled={!onPress}
         accessibilityRole={onPress ? 'button' : 'text'}
-        accessibilityLabel={notification.title}
+        accessibilityLabel={notification.title} accessibilityValue={{ text: `${isUnread ? 'Unread, ' : ''}${formatTimeAgo(notification.createdAt)}` }}
         accessibilityHint={notification.body}
       >
         {/* Unread dot */}

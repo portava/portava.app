@@ -211,7 +211,7 @@ export function TripsTab({
             style={tr.featured}
             onPress={() => router.push(`/trip/${featured!.id}` as any)}
             accessibilityRole="button"
-            accessibilityLabel={`${featuredBucket === 'ongoing' ? 'Ongoing' : 'Upcoming'} trip: ${featured!.title || featured!.destinationCity}`}
+            accessibilityLabel={`${featuredBucket === 'ongoing' ? 'Ongoing' : 'Upcoming'} trip: ${featured!.title || featured!.destinationCity}`} accessibilityValue={fmtRange(featured!) ? { text: fmtRange(featured!) } : undefined}
           >
             {featured!.coverMediaType === 'video' && featured!.coverUrl ? (
               <VideoThumbnail posterUri={featured!.coverUrl} style={tr.featuredImg} />
@@ -261,7 +261,7 @@ export function TripsTab({
                   style={tr.timelineRow}
                   onPress={() => router.push(`/trip/${trip.id}` as any)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Trip: ${trip.title || trip.destinationCity}`}
+                  accessibilityLabel={`Trip: ${trip.title || trip.destinationCity}`} accessibilityValue={fmtRange(trip) ? { text: fmtRange(trip) } : undefined}
                 >
                   <View style={tr.timelineDot} />
                   <Text style={tr.timelineText} numberOfLines={1}>

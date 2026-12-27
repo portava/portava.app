@@ -25,6 +25,9 @@ import { TelegraphFeedbackMenu } from '../../TelegraphFeedbackMenu.tsx';
 import EventsListScreen from '../../../../app/events/list.tsx';
 import EventsTab from '../../../../app/(tabs)/events.tsx';
 import GemsScreen from '../../../../app/gems/index.tsx';
+import { codeWords } from '../../../lib/codeWords.ts';
+import { gemPriceWords } from '../../../lib/gemWords.ts';
+import { gemConfidenceIndicator, gemStateLabel } from '../../../lib/gems/gemStateDisplay.ts';
 
 jest.mock('../../../services/compass.ts', () => ({
   ...jest.requireActual('../../../services/compass.ts'), patchCompassPreferences: jest.fn(), fetchCompassHome: jest.fn(), postCompassFrontloadEvent: async () => undefined,
@@ -170,6 +173,16 @@ it('the page of gems', async () => {
   (listGems as jest.Mock).mockResolvedValue([gem('a', 'Neon', 'nightlife'), gem('b', 'Well', 'viewpoint')]);
   await show(<GemsScreen />);
   await proves('Neon', 'Hide this category (nightlife)', HIDE('nightlife'), 'Well');
+});
+
+it('a card on the page of gems says the words it shows, not the codes behind them', async () => {
+  (listGems as jest.Mock).mockResolvedValue([{ id: 'a', name: 'Neon', category: 'local_secret', city: 'Rome', country: 'IT', neighborhood: 'Monti', description: 'Up the stairs', lat: 1, lng: 1, coordsPrecision: 'exact', vibeTags: ['quiet'],
+    sensitivityLevel: 'public', verificationLevel: 'community', status: 'active', submittedBy: 'x', imageUrl: null, saveCount: 7, visitCount: 0, priceRange: 'very_cheap', gemState: 'overcrowding_risk', gemConfidence: { score: 0.9, band: 'verified_current' } }]);
+  await show(<GemsScreen />);
+  const card = await screen.findByRole('button', { name: /^Neon/ });
+  const spoken: string = card.props.accessibilityLabel;
+  expect(spoken).not.toContain('_');
+  for (const text of ['Up the stairs', 'Monti, Rome', '#quiet', '7 saved', codeWords('local_secret'), gemPriceWords('very_cheap'), gemStateLabel('overcrowding_risk')!, gemConfidenceIndicator({ score: 0.9, band: 'verified_current' })!.label]) expect(spoken).toContain(text);
 });
 
 it('a card of City Pulse: the category of the event, not the one it is drawn with', async () => {

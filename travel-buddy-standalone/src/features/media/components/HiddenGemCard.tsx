@@ -54,7 +54,7 @@ export function HiddenGemCard({ gem, variant = 'row', onOpen }: HiddenGemCardPro
       ]}
       onPress={onOpen ? () => onOpen(gem) : undefined}
       accessibilityRole="button"
-      accessibilityLabel={`${copy.title}. ${copy.stateLabel}.`}
+      accessibilityLabel={`${[copy.title, copy.area, copy.stateLabel, copy.observationLabel, copy.confidenceLabel, copy.note].filter(Boolean).join('. ')}.`}
     >
       {variant === 'tile' ? (
         gem.imageUrl ? (

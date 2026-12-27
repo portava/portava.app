@@ -74,7 +74,7 @@ export function HighlightRing({
       style={StyleSheet.absoluteFill}
       accessible
       accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? (hasActive ? 'Open highlights' : 'Open profile')}
+      accessibilityLabel={accessibilityLabel ?? (hasActive ? 'Open highlights' : 'Open profile')} accessibilityValue={hasActive ? { text: allViewed ? 'All viewed' : 'New highlights' } : undefined}
       accessibilityActions={[{ name: 'activate' }]}
       onAccessibilityAction={({ nativeEvent }) => {
         if (nativeEvent.actionName === 'activate') onPress();

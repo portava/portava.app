@@ -203,7 +203,7 @@ function ViewerSettings() {
               title="Download your data"
               subtitle="A copy of your profile, posts, trips, follows and settings, as a file"
               onPress={handleDownloadData}
-              disabled={exporting}
+              disabled={exporting} accessibilityState={{ busy: exporting }}
               right={exporting ? <ActivityIndicator size="small" color={PP.ink} /> : undefined}
               chevron={!exporting}
               testID="account-download-data"

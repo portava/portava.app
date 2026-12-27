@@ -338,7 +338,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
           <>
             <SettingsDivider />
             <SettingsRow
-              title="Start"
+              title="Start" valueText={showClock(prefs.quietStart, 'numeric')}
               disabled={saving}
               onPress={() => setEditingTime('start')}
               right={
@@ -350,7 +350,7 @@ function NotificationSettings({ settings }: { settings: ReturnType<typeof useNot
             />
             <SettingsDivider />
             <SettingsRow
-              title="End"
+              title="End" valueText={showClock(prefs.quietEnd, 'numeric')}
               disabled={saving}
               onPress={() => setEditingTime('end')}
               right={

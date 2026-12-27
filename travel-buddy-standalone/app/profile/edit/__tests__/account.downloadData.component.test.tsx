@@ -107,6 +107,7 @@ describe('Account — Download your data', () => {
     await act(async () => { fireEvent.press(row); });
     await act(async () => { fireEvent.press(screen.getByTestId('account-download-data')); });
     expect(mockDownload).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Download your data', busy: true, disabled: true })).toBeTruthy(); // the spinner alone is silent
     await act(async () => { finish({ ok: true, sections: 39, complete: true }); });
   });
 

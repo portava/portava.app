@@ -380,7 +380,7 @@ function ViewerConnected({userId}: {userId:string | null}) {
         subtitle="Incoming messages will be translated into your chosen language."
       >
         <SettingsRow
-          title="Preferred language"
+          title="Preferred language" accessibilityState={{ busy: langBusy }}
           subtitle={languageUnread ? 'Could not be loaded. Tap to try again.' : languageLabel(preferredLanguage ?? null)}
           onPress={() => { if (languageUnread) reloadLanguage(); else setLangPickerVisible(true); }}
           right={langBusy ? <ActivityIndicator size="small" color={PP.inkMuted} /> : undefined}

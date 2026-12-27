@@ -23,7 +23,7 @@ import { getCurrentGps } from '../../src/services/location';
 import { verificationBadge, sensitivityLabel, type HiddenGem, type GemCategory } from '../../src/services/hiddenGems';
 import { GemStateBadge } from '../../src/components/gems/GemStateBadge';
 import { codeWords } from '../../src/lib/codeWords.ts';
-import { gemPriceWords } from '../../src/lib/gemWords.ts';
+import { gemPriceWords } from '../../src/lib/gemWords.ts'; import { gemConfidenceIndicator, gemStateLabel } from '../../src/lib/gems/gemStateDisplay.ts';
 import { DarkPage } from '../../src/components/ui/DarkPage.tsx';
 import { useNavBarScrollHandler } from '../../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../../src/hooks/useNavBarCollapse';
@@ -55,7 +55,7 @@ function GemCard({ gem, onPress, suggested = false }: { gem: HiddenGem; onPress:
 
   return (
     <VisibleRecommendation item={gem.id} token={gem.recommendationId}>
-    <TouchableOpacity accessibilityRole="button" accessibilityLabel={[gem.name, gem.category, isProtected && 'Protected', `${gem.neighborhood ? `${gem.neighborhood}, ` : ''}${gem.city}${isApproximate ? ' (approx)' : ''}`, gem.description, verificationBadge(gem.verificationLevel), gem.priceRange].filter(Boolean).join('. ')} style={styles.card} onPress={onPress} activeOpacity={0.8}>
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={[gem.name, codeWords(gem.category), isProtected && 'Protected', gemStateLabel(gem.gemState), gemConfidenceIndicator(gem.gemConfidence)?.label, `${gem.neighborhood ? `${gem.neighborhood}, ` : ''}${gem.city}${isApproximate ? ' (approx)' : ''}`, gem.description, verificationBadge(gem.verificationLevel), gem.priceRange && gemPriceWords(gem.priceRange), `${gem.saveCount} saved`, ...gem.vibeTags.slice(0, 5).map((tag) => `#${tag}`)].filter(Boolean).join('. ')} style={styles.card} onPress={onPress} activeOpacity={0.8}>
       {gem.imageUrl ? (
         <CachedImage
           source={{ uri: gem.imageUrl }}

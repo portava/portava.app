@@ -40,7 +40,7 @@ function NearbyUserChip({ user }: { user: NearbyUser }) {
       <Pressable
         style={mp.chip}
         accessibilityRole={ringState?.hasActive ? 'button' : 'text'}
-        accessibilityLabel={ringState?.hasActive ? `Open highlights for ${user.name}` : user.name}
+        accessibilityLabel={ringState?.hasActive ? `Open highlights for ${user.name}` : user.name} accessibilityValue={ringState?.hasActive ? { text: ringState.allViewed ? 'All viewed' : 'New highlights' } : undefined}
         disabled={!ringState?.hasActive}
         onPress={() => { if (ringState?.hasActive) setViewerOpen(true); }}
       >

@@ -176,7 +176,7 @@ export function SettingsDivider() {
 
 export function SettingsRow({
   icon, title, subtitle, onPress, right, chevron = true, danger, disabled, testID,
-  accessibilityRole: arole, accessibilityState: astate, accessibilityLabel: alabel,
+  accessibilityRole: arole, accessibilityState: astate, accessibilityLabel: alabel, valueText,
 }: {
   icon?: React.ReactNode;
   title: string;
@@ -189,8 +189,8 @@ export function SettingsRow({
   disabled?: boolean;
   testID?: string;
   accessibilityRole?: 'button' | 'radio' | 'checkbox' | 'link' | 'menuitem' | 'none';
-  accessibilityState?: { checked?: boolean; selected?: boolean; disabled?: boolean; expanded?: boolean };
-  accessibilityLabel?: string;
+  accessibilityState?: { checked?: boolean; selected?: boolean; disabled?: boolean; expanded?: boolean; busy?: boolean };
+  accessibilityLabel?: string; /** Spoken after the title when `right` shows a value: the title alone is the name, so the row's own texts are silent. */ valueText?: string;
 }) {
   const body = (
     <>
@@ -213,7 +213,7 @@ export function SettingsRow({
       disabled={disabled}
       accessibilityRole={arole ?? 'button'}
       accessibilityLabel={alabel ?? title}
-      accessibilityState={astate}
+      accessibilityState={astate} accessibilityValue={valueText || (subtitle && !alabel) ? { text: valueText || subtitle } : undefined}
       testID={testID}
     >
       {body}

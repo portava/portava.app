@@ -201,6 +201,19 @@ it('Connected Features: an unread language is read again, and "same as message s
   expect(screen.queryByText('Translation language')).toBeNull();
 });
 
+it('Connected Features: the language row says its language, and that a new one is being saved', async () => {
+  readTag.mockResolvedValue({ ok: true, data: { tagPermission: 'nobody' } });
+  let saved: (value: unknown) => void = () => {};
+  mockLanguage.updateLanguage.mockReturnValue(new Promise((resolve) => { saved = resolve; }));
+  await render(<Connected />);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Preferred language', value: { text: 'Same as message settings' }, busy: false }));
+  const french = await screen.findByRole('button', { name: 'French' });
+  await act(async () => { void french.props.onClick({ nativeEvent: {}, persist() {}, stopPropagation() {} }); }); // not awaited: the answer is still out
+  expect(screen.getByRole('button', { name: 'Preferred language', busy: true })).toBeTruthy();
+  await act(async () => { saved({ ok: true }); });
+  expect(screen.getByRole('button', { name: 'Preferred language', busy: false })).toBeTruthy();
+});
+
 describe('Connected Features, who can tag you', () => {
   it('shows no choice as chosen after a failed read, and the saved one after a retry', async () => {
     readTag.mockResolvedValueOnce({ ok: false, error: 'offline' });
