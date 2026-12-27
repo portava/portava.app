@@ -79,7 +79,7 @@ it("each guard checks an object the later file creates and its rollback removes"
 });
 
 /** Scripts that no other script waits for. Each is undone and restored on its own below. */
-const ALONE = [4324, 4345, 4346, 4352, 4371, 4375, 4379, 4380, 4381, 4382, 4384, 4433];
+const ALONE = [4324, 4345, 4346, 4349, 4352, 4371, 4375, 4379, 4380, 4381, 4382, 4384, 4433];
 
 // These scripts undo the whole file. A receipt left behind tells the planner that the protection is still there.
 // 4336 and 4341 only pause: their objects stay, and applying the file again is not the way back. They keep their receipt.
@@ -333,6 +333,46 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
     assert.deepEqual(await emerging(earlier), expected);
     assert.deepEqual(await emerging(installed), expected);
   });
+
+  it("the 4349 rollback brings back both original comparisons, and applied again it closes the helper and the command history", () => undone(async () => {
+    const helper = "public.trail_review_binding_matches(uuid,jsonb,jsonb)";
+    /** Both files name the digest each owner must have before they change it: the originals in the migration, the installed ones here. */
+    const digests = (sql: string) => {
+      const found = [...sql.matchAll(/\('(public\.[^']+)'::regprocedure,\s*'([0-9a-f]{64})'/g)].map((m) => [m[1]!, m[2]!] as const);
+      assert.deepEqual(found.map(([fn]) => fn), ["public.trail_request_current(public.trail_itinerary_requests,bigint)", "public.open_trail_itinerary(uuid,uuid,uuid,jsonb)"]);
+      return found.map(([, digest]) => digest);
+    };
+    const original = digests(migration(4349)), changed = digests(rollback(4349));
+    const owners = () => w.root.all<{ body: string; rest: string }>(`SELECT encode(sha256(convert_to(prosrc,'UTF8')),'hex') body,
+        concat_ws('|',pg_get_userbyid(proowner),prosecdef,provolatile,proconfig,proacl) rest
+      FROM unnest(ARRAY['public.trail_request_current(public.trail_itinerary_requests,bigint)','public.open_trail_itinerary(uuid,uuid,uuid,jsonb)'])
+        WITH ORDINALITY f(fn,n) JOIN pg_proc ON oid=fn::regprocedure ORDER BY n`);
+    const usable = () => w.root.all(`SELECT r AS role, has_function_privilege(r,$1::regprocedure,'EXECUTE') AS helper,
+        has_any_column_privilege(r,'public.trip_command_receipts','SELECT') AS receipts, has_any_column_privilege(r,'public.trip_events','SELECT') AS events
+      FROM unnest(ARRAY['anon','authenticated']) r`, [helper]);
+    const closed = ["anon", "authenticated"].map((role) => ({ role, helper: false, receipts: false, events: false }));
+    const definition = () => w.root.one<string>(`SELECT concat_ws('|',pg_get_functiondef(oid),pg_get_userbyid(proowner),proacl) FROM pg_proc WHERE oid=$1::regprocedure`, [helper]);
+
+    const installed = await owners(), complete = await definition();
+    assert.deepEqual(installed.map((o) => o.body), changed);
+    assert.match(complete, /SECURITY DEFINER\s+SET search_path TO 'pg_catalog'/);
+    assert.deepEqual(await usable(), closed);
+
+    await w.script(statements(4349));
+    const back = await owners();
+    assert.deepEqual(back.map((o) => o.body), original, "both owners compare for equality again");
+    assert.deepEqual(back.map((o) => o.rest), installed.map((o) => o.rest), "owner, rights, search path and grants stay");
+    assert.equal(await exists("trail_review_binding_matches(uuid,jsonb,jsonb)"), false);
+    // A second run finds the originals, not what it undoes, and changes nothing.
+    await w.root.all("SAVEPOINT s");
+    await assert.rejects(w.script(statements(4349)), /4349 unexpected owner/);
+    await w.root.all("ROLLBACK TO SAVEPOINT s");
+
+    await w.script(inside(migration(4349))[1]);
+    assert.deepEqual(await owners(), installed);
+    assert.equal(await definition(), complete);
+    assert.deepEqual(await usable(), closed);
+  }));
 
   it("the 4341 resume opens the reviewed function, and refuses a changed or exposed one", async () => {
     const SIGNALS = "public.event_menu_qualified_signals(uuid[],bigint,bigint)";
