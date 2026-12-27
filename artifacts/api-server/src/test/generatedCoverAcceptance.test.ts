@@ -316,3 +316,27 @@ describe("saving a cover records that a person chose it", () => {
     assert.deepEqual([event.cover_url, event.header_image_source], [null, null], "without a cover there is nothing to protect");
   });
 });
+
+describe("who may generate for an item", () => {
+  const ask = (kind: Kind, id: string, token = "host") =>
+    call("POST", "/visuals/generate", { entityType: kind, entityId: id, purpose: kind === "trip" ? "trip_cover" : `${kind}_header` }, token);
+
+  it("an item that cannot be read is a retryable answer, not a refusal", async () => {
+    for (const kind of ["event", "trip"] as const) {
+      const row = item(kind);
+      w.readErrors[TABLE[kind]] = DOWN;
+      const r = await ask(kind, row.id);
+      assert.deepEqual([r.status, r.body.error, r.body.retryable], [503, "degraded_unavailable", true], kind);
+      assert.ok(!JSON.stringify(r.body).includes(DOWN.message));
+    }
+  });
+
+  it("somebody else's item, a missing one and an id that names nothing stay refused", async () => {
+    const event = item("event"), trip = item("trip");
+    assert.equal((await ask("event", event.id, "next")).status, 403);
+    assert.equal((await ask("trip", trip.id, "next")).status, 403);
+    assert.equal((await ask("event", randomUUID())).status, 403);
+    w.readErrors["events not-an-id"] = { code: "22P02", message: "invalid input syntax for type uuid" };
+    assert.equal((await ask("event", "not-an-id")).status, 403);
+  });
+});

@@ -66,11 +66,11 @@ async function canEditEntity(
   // that cannot be read throws, which is a 503 for everybody else. Before, it
   // read as "no administrator" and was answered with a 403.
   if (entityType === "event") {
-    const { data } = await sc.from("events").select("host_id").eq("id", entityId).maybeSingle();
+    const { data, error } = await sc.from("events").select("host_id").eq("id", entityId).maybeSingle(); refuseUnread(error);
     if (data?.host_id === userId) return true;
   }
   if (entityType === "trip") {
-    const { data } = await sc.from("trips").select("owner_id").eq("id", entityId).maybeSingle();
+    const { data, error } = await sc.from("trips").select("owner_id").eq("id", entityId).maybeSingle(); refuseUnread(error);
     if (data?.owner_id === userId) return true;
   }
   // Places and other reference entities are admin-managed only.
@@ -327,3 +327,8 @@ router.delete(
 );
 
 export default router;
+
+/** An item that could not be read says nothing about who may edit it: 503, retryable (lib/errorEnvelope.ts). 22P02: the id is not a uuid, so it names nothing. */
+function refuseUnread(error: { code?: string } | null): void {
+  if (error && error.code !== "22P02") throw Object.assign(new Error("Could not check who may edit this item. Please try again."), { status: 503, code: "degraded_unavailable" });
+}
