@@ -15,6 +15,7 @@ import { act, render, screen } from '@testing-library/react-native';
 import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { APP_ROOT, rootStack, type Options } from './rootStack.ts';
+import { backWhenAlone } from '../../src/components/ui/RouteBackButton.tsx';
 
 const { screenOptions, screens } = rootStack();
 
@@ -108,7 +109,7 @@ describe("the phone's own title bar", () => {
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           <Stack.Screen name="(tabs)">{() => null}</Stack.Screen>
           <Stack.Screen name="intel/trail" options={screens.get('intel/trail')}>{() => null}</Stack.Screen>
-          <Stack.Screen name="roam/calendar" options={screens.get('roam/calendar')} component={Page} />
+          <Stack.Screen name="roam/calendar" options={{ ...screens.get('roam/calendar'), headerLeft: backWhenAlone('/(tabs)/media') }} component={Page} />
         </Stack.Navigator>
       </NavigationContainer>,
     );
@@ -118,6 +119,24 @@ describe("the phone's own title bar", () => {
     expect(drawn(/^RNS(Modal)?Screen$/).filter(p => p.screenId).at(-1)).toMatchObject({ screenId: expect.stringMatching(/^roam/), stackPresentation: 'modal' });
     expect(drawn(/^RNSScreenStackHeaderConfig$/).at(-1)).toMatchObject({ title: 'Roam calendar', hidden: false });
     expect(built).toBe(1);
+  });
+
+  it('has our Back when a link opened the page first, and only its own when a page lies below', async () => {
+    expect(screens.get('roam/calendar')).toHaveProperty('headerLeft');
+    const open = (first: string) => render(
+      <NavigationContainer ref={nav}>
+        <Stack.Navigator initialRouteName={first} screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="(tabs)">{() => null}</Stack.Screen>
+          <Stack.Screen name="roam/calendar" options={{ title: 'Roam calendar', headerShown: true, headerLeft: backWhenAlone('/(tabs)/media') }}>{() => null}</Stack.Screen>
+        </Stack.Navigator>
+      </NavigationContainer>,
+    );
+    const alone = await open('roam/calendar');
+    expect(screen.getAllByRole('button', { name: 'Back' })).toHaveLength(1);
+    await alone.unmount();
+    await open('(tabs)');
+    await act(async () => { nav.navigate('roam/calendar'); });
+    expect(screen.queryAllByRole('button', { name: 'Back' })).toHaveLength(0); // the phone draws that one
   });
 });
 

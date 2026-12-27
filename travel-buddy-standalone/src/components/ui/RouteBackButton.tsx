@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text } from 'react-native';
 import { router } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
 import { color } from '../../theme/tokens.ts';
@@ -46,3 +46,10 @@ type ParentPage = '/(tabs)/trips' | '/settings' | '/saved' | '/stamps' | '/gems'
   | '/admin/console' | '/admin/stamps' | '/admin/portava-posts' | '/admin/trust-reviews' | '/admin/content-reports'
   | '/(rent-a-buddy)/' | '/(rent-a-buddy)/admin' | '/(rent-a-buddy)/become' | '/(rent-a-buddy)/marketplace' | '/(rent-a-buddy)/my-bookings'
   | '/(rent-a-buddy)/buddy-dashboard' | '/(rent-a-buddy)/buddy-dashboard/requests-inbox';
+
+/**
+ * For a page with the system's header. That header draws its own Back only while a page lies below, so a page that a
+ * notice or a link opened first had none. On the web any `headerLeft` takes the place of its Back.
+ */
+export const backWhenAlone = (fallback: ReturnRoute) => ({ canGoBack }: { canGoBack?: boolean }) =>
+  (canGoBack && Platform.OS !== 'web' ? null : <RouteBackButton fallback={fallback} />);

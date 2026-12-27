@@ -66,3 +66,24 @@ test('every Back button of the app leads somewhere when no page is below', () =>
   const gone = Object.entries(REVIEWED).filter(([file, [count]]) => (left.get(file)?.length ?? 0) < count).map(([file]) => file);
   assert.deepEqual(gone, [], 'Fewer are left there: lower the number, or take the file off the list.');
 });
+
+/** Pages of the root whose system header has no Back of ours. With no page below, that header draws none. */
+export function headersWithoutBack(layout: string, page: (name: string) => string): string[] {
+  const source = ts.createSourceFile('app/_layout.tsx', layout, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX), found: string[] = [];
+  (function visit(n: ts.Node) {
+    if (ts.isJsxSelfClosingElement(n) && n.tagName.getText() === 'Stack.Screen' && /headerShown: true/.test(n.getText())) {
+      const name = /name="([^"]+)"/.exec(n.getText())?.[1] ?? '?';
+      if (!/\bheaderLeft\b|\bmediaReturnHeader\(/.test(n.getText() + page(name))) found.push(name);
+    }
+    ts.forEachChild(n, visit);
+  })(source);
+  return found;
+}
+
+test('a page with the system header has a way back when nothing lies below it', () => {
+  const screen = (options: string) => headersWithoutBack(`<Stack><Stack.Screen name="roam/x" options={{ ${options} }} /></Stack>`, () => '');
+  assert.deepEqual([screen('headerShown: true'), screen("headerShown: true, headerLeft: backWhenAlone('/')"), screen('headerShown: false')], [['roam/x'], [], []]);
+  const sources = appSources(), layout = sources.get('app/_layout.tsx')!;
+  assert.ok((layout.match(/headerShown: true/g) ?? []).length >= 10, 'the pages are still found');
+  assert.deepEqual(headersWithoutBack(layout, (name) => sources.get(`app/${name}.tsx`) ?? ''), [], "Give it headerLeft: backWhenAlone('/the/page/it/belongs/to').");
+});

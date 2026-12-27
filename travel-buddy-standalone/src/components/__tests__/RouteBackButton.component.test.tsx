@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react-native';
+import { Platform } from 'react-native';
 import { router } from 'expo-router';
 import PlaceLayout from '../../../app/place/_layout.tsx';
 import World from '../../../app/media-world/index.tsx';
@@ -9,6 +10,7 @@ import MediaMap from '../../../app/media-map/index.tsx';
 import Timeline from '../../../app/media-timeline/index.tsx';
 import Activity from '../../../app/roam/activity.tsx';
 import Communities from '../../../app/roam/communities.tsx';
+import { backWhenAlone } from '../ui/RouteBackButton.tsx';
 
 jest.mock('expo-router', () => {
   const header = (options: { headerShown?: boolean; headerLeft?: () => React.ReactNode }) =>
@@ -74,3 +76,18 @@ for (const Route of [Activity, Communities]) {
     } finally { mockEnabled = false; }
   });
 }
+
+it('a system header gets a Back of ours only when it draws none itself', async () => {
+  const left = backWhenAlone('/(tabs)/trips'), shown = async (canGoBack: boolean) => {
+    const view = await render(<>{left({ canGoBack })}</>), found = screen.queryByRole('button', { name: 'Back' });
+    if (found && !canGoBack) await fireEvent.press(found);
+    await view.unmount();
+    return !!found;
+  };
+  jest.clearAllMocks();
+  (router.canGoBack as jest.Mock).mockReturnValue(false);
+  expect([await shown(true), await shown(false)]).toEqual([false, true]);
+  expect(router.replace).toHaveBeenCalledWith('/(tabs)/trips');
+  const os = jest.replaceProperty(Platform, 'OS', 'web');
+  try { expect(await shown(true)).toBe(true); } finally { os.restore(); }
+});
