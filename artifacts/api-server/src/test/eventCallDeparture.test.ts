@@ -84,6 +84,7 @@ describe("the sweep and the join signal ask whether the event is still open to a
       ["blocked", (w) => { w.block(ANA, BEN); }, [ANA, CAM, DAN]],
       ["no longer a moderator", (w) => { w.tables.event_roles = []; }, [ANA, BEN, CAM]],
       ["cancelled", (w) => { w.tables.events![0]!.state = "cancelled"; }, [ANA, DAN]],
+      ["postponed", (w) => { w.tables.events![0]!.state = "draft"; }, [ANA, DAN]],
       ["gone", (w) => { w.tables.events = []; }, []],
     ];
     for (const [what, change, stay] of changes) {
@@ -165,15 +166,17 @@ describe("the change of the event ends the seat in its call", () => {
     });
   }
 
-  it("cancelled by a moderator of the platform: only the staff of the event stay", async () => {
-    const l = live();
-    eventCallEffects.rooms = () => l.rooms;
-    const done = await applyEventModeration(l.w.sc, null, { id: EVENT, state: "open", title: "Dinner" }, {
-      changes: {}, stateDecision: { allowed: true, from: "open", to: "cancelled" }, now: at(0), activityAction: "admin_cancel",
-      writeActivity: async () => ({ data: [{ id: "log" }], error: null }), writeAudit: async () => ({ error: null }),
+  for (const [what, to, activityAction] of [["cancelled", "cancelled", "admin_cancel"], ["put back to a draft", "draft", "admin_restore"], ["archived", "archived", "admin_remove"]] as const) {
+    it(`${what} by a moderator of the platform: only the staff of the event stay`, async () => {
+      const l = live();
+      eventCallEffects.rooms = () => l.rooms;
+      const done = await applyEventModeration(l.w.sc, null, { id: EVENT, state: "open", title: "Dinner" }, {
+        changes: {}, stateDecision: { allowed: true, from: "open", to }, now: at(0), activityAction,
+        writeActivity: async () => ({ data: [{ id: "log" }], error: null }), writeAudit: async () => ({ error: null }),
+      });
+      assert.deepEqual([done.outcome, l.w.tables.events![0]!.state, names(l)], ["applied", to, [ANA, DAN]]);
     });
-    assert.deepEqual([done.outcome, names(l)], ["applied", [ANA, DAN]]);
-  });
+  }
 
   it("somebody who left the call may still be connected on another device", async () => {
     const l = live();
@@ -224,7 +227,7 @@ describe("the change of the event ends the seat in its call", () => {
     assert.deepEqual([l.w.tables.call_sessions![0]!.status, names(l)], ["ended", []]);
   });
 
-  for (const [what, method, path] of [["cancelled", "POST", "/cancel"], ["deleted", "DELETE", ""], ["archived", "POST", "/archive"]] as const) {
+  for (const [what, method, path] of [["cancelled", "POST", "/cancel"], ["postponed", "POST", "/postpone"], ["deleted", "DELETE", ""], ["archived", "POST", "/archive"]] as const) {
     it(`${what}: only the staff of the event stay`, async () => {
       const l = live();
       const r = await request(l, ANA, method, path, {});
