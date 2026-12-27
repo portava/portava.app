@@ -24,7 +24,7 @@ import { recordPassportEvent } from "../../lib/passportTelemetry.js";
 import { recordStampVerifiedTrustEvent } from "../trust/TrustEventService.js";
 import { isPresenceStamp } from "./nonPresenceStampAwards.js";
 
-import { achievementSourceVerification } from "./stampPresenceView.js";
+import { achievementSourceVerification } from "./stampPresenceView.js"; import { newStampVisibility } from "./stampDefaultVisibility.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -454,7 +454,7 @@ async function _awardStampCore(
   // made before giving up. On the next call to awardStamp with the same input the
   // recovery path above (skipToStampInsert) will attempt the insert again, so no
   // stamp is permanently lost.
-  const STAMP_INSERT_MAX_ATTEMPTS = 3;
+  const STAMP_INSERT_MAX_ATTEMPTS = 3; const visibility = await newStampVisibility(sc, userId, definition);
   let stampRow: any = null;
   let stampErr: any = null;
   for (let attempt = 0; attempt < STAMP_INSERT_MAX_ATTEMPTS; attempt++) {
@@ -474,7 +474,7 @@ async function _awardStampCore(
         lat:                 lat ?? null,
         lng:                 lng ?? null,
         metadata:            metadata ?? null,
-        visibility:          definition.visibility_default ?? "public",
+        visibility,
         display_on_passport: true,
         is_revoked:          false,
         awarded_by_admin_id: adminId ?? null,
@@ -1247,7 +1247,7 @@ export async function recalculateForUser(
       source_id:           event.source_id,
       catalog_id:          catalogId,
       metadata:            null,
-      visibility:          definition.visibility_default ?? "public",
+      visibility:          await newStampVisibility(sc, userId, definition),
       display_on_passport: true,
       is_revoked:          false,
       awarded_by_admin_id: event.admin_id,

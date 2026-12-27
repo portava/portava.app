@@ -434,7 +434,7 @@ export default function PrivacyVisibilityScreen() {
 
           <SettingsSection
             title="Default stamp visibility"
-            subtitle="Stamps you earn default to this visibility (city stamps are always public)."
+            subtitle="Stamps you earn default to this visibility (city stamps are always public). Achievement stamps can't be shared with only your circle or trip crew, so those two choices keep them private."
           >
             <View style={st.chipWrap}>
               <ChipGrid
