@@ -31,6 +31,8 @@ import http from "node:http";
 import express from "express";
 import { _setTestClient } from "../lib/http.js";
 import sharedMomentsRouter from "../routes/sharedMoments.js";
+import { globalErrorHandler } from "../lib/errorEnvelope.js";
+import { seesMoment } from "../lib/places/sharedMoments.js";
 
 const OWNER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const INVITEE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -165,6 +167,7 @@ async function startApp(state: FakeState, failTables = new Set<string>()) {
   app.use(express.json());
   app.use((req: any, _r: any, next: any) => { req.log = { error: () => {}, info: () => {}, warn: () => {} }; next(); });
   app.use("/api", sharedMomentsRouter);
+  app.use(globalErrorHandler); // as in app.ts
   return new Promise<{ baseUrl: string; close: () => Promise<void> }>((resolve, reject) => {
     const srv = http.createServer(app);
     srv.listen(0, "127.0.0.1", () => {
@@ -410,5 +413,43 @@ describe("GET /shared-moments/suggestions/mine — a Moment behind a block is no
       const { status, body } = await suggested(state(), table);
       assert.deepEqual([status, body.error], [503, "degraded_unavailable"], table);
     }
+  });
+});
+
+describe("a membership that could not be read is not \"you are not in this Moment\"", () => {
+  const at = `/api/shared-moments/${M_OPEN}`;
+  const doors: Array<[string, string, string, unknown?]> = [
+    ["GET", at, "invitee"], ["GET", `${at}/feed`, "invitee"], ["GET", `${at}/contributions`, "invitee"], ["GET", `${at}/contributable-posts`, "invitee"],
+    ["GET", `${at}/requests`, "owner"], ["POST", `${at}/leave`, "invitee"], ["POST", `${at}/contributions`, "invitee", { postId: POST_PUBLIC }],
+    ["POST", `${at}/invites`, "owner", { userId: STRANGER }], ["PATCH", at, "owner", { title: "Market evening" }],
+    ["POST", `${at}/requests/${REQUESTER}/respond`, "owner", { response: "accept" }],
+    ["POST", `${at}/contributions/${POST_PUBLIC}/approve`, "owner"], ["DELETE", `${at}/contributions/${POST_PUBLIC}`, "owner"],
+  ];
+  for (const [method, path, who, body] of doors) {
+    it(`${method} ${path.replace(at, "/:id")} says that it could not be checked`, () => withApp(async (base, state) => {
+      const answer = await call(base, method, path, who, body);
+      assert.deepEqual([answer.status, answer.body.error, answer.body.retryable], [503, "degraded_unavailable", true]);
+      assert.deepEqual(state, baseState(), "and changes nothing");
+    }, baseState(), new Set(["shared_moment_memberships"])));
+  }
+
+  it("whoever is not a member is still told so", () => withApp(async (base) => {
+    const answer = await call(base, "GET", at, "stranger");
+    assert.deepEqual([answer.status, answer.body.error], [403, "not_member"]);
+  }));
+
+  it("a report of a Moment is told that it could not be checked, too", async () => {
+    const seen = await seesMoment(makeClient(baseState(), new Set(["shared_moment_memberships"])), INVITEE, M_OPEN);
+    assert.deepEqual(seen, { ok: false, reason: "unreadable", table: "shared_moment_memberships", error: { message: "shared_moment_memberships unreadable" } });
+  });
+
+  it("a change that was stored is answered as stored, with the role that was read before it", async () => {
+    const state = baseState(), fail = new Set<string>(), moment = state.shared_moments!.find((m) => m.id === M_OPEN)!;
+    let title = moment.title;
+    Object.defineProperty(moment, "title", { enumerable: true, get: () => title, set: (to) => { title = to; fail.add("shared_moment_memberships"); } });
+    await withApp(async (base) => {
+      const answer = await call(base, "PATCH", at, "owner", { title: "Market evening" });
+      assert.deepEqual([answer.status, answer.body.moment.title, answer.body.moment.role], [200, "Market evening", "owner"]);
+    }, state, fail);
   });
 });

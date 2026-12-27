@@ -52,7 +52,7 @@ function getMoment(sc: any, id: string) {
 }
 async function ownerOrManager(sc: any, momentId: string, userId: string) {
   const role = await momentRole(sc, momentId, userId);
-  return role === "owner" || role === "manager";
+  return role === "owner" || role === "manager" ? role : null;
 }
 
 router.get("/shared-moments", asyncHandler(async (req, res) => {
@@ -215,7 +215,7 @@ router.patch("/shared-moments/:id", asyncHandler(async (req, res) => {
   const ctx = await guard(req, res); if (!ctx) return;
   const params = idParams.safeParse(req.params);
   const parsed = z.object({ title: z.string().trim().min(1).max(140).optional(), description: z.string().trim().max(1000).nullable().optional(), status: z.enum(["active", "archived"]).optional() }).refine((v) => Object.keys(v).length > 0).safeParse(req.body);
-  if (!params.success || !parsed.success || !(await ownerOrManager(ctx.sc, params.data.id, ctx.userId))) { sendError(res, "forbidden"); return; }
+  const role = params.success && parsed.success ? await ownerOrManager(ctx.sc, params.data.id, ctx.userId) : null; if (!params.success || !parsed.success || !role) { sendError(res, "forbidden"); return; }
   const updates: {
     title?: string;
     description?: string | null;
@@ -230,7 +230,7 @@ router.patch("/shared-moments/:id", asyncHandler(async (req, res) => {
   const { data, error } = await ctx.sc.from("shared_moments").update(updates).eq("id", params.data.id).in("status", ["active", "archived"]).select("*").maybeSingle(); // not one that was taken down in between
   if (error || !data) { sendError(res, error ? "db_error" : "not_found", error?.message); return; }
   await appendMomentAudit(ctx.sc, params.data.id, ctx.userId, parsed.data.status === "archived" ? "archived" : "updated");
-  res.json({ moment: mapMoment(data, await momentRole(ctx.sc, params.data.id, ctx.userId)) });
+  res.json({ moment: mapMoment(data, role) });
 }));
 
 router.post("/shared-moments/:id/contributions", asyncHandler(async (req, res) => {

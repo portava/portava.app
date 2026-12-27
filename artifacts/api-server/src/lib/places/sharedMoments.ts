@@ -7,8 +7,8 @@ export async function areSharedMomentsEnabled(sc: any): Promise<boolean> {
 }
 
 export async function momentRole(sc: any, momentId: string, userId: string): Promise<MomentRole | null> {
-  const { data } = await sc.from("shared_moment_memberships")
-    .select("role, status, shared_moments(status)").eq("moment_id", momentId).eq("user_id", userId).maybeSingle();
+  const { data, error } = await sc.from("shared_moment_memberships")
+    .select("role, status, shared_moments(status)").eq("moment_id", momentId).eq("user_id", userId).maybeSingle(); if (error) throw new MomentAccessUnavailableError(error);
   return (data as any)?.status === "accepted" && !isRemovedMoment((data as any).shared_moments) ? (data as any).role as MomentRole : null;
 }
 
@@ -65,7 +65,27 @@ export async function previewMomentFor(sc: any, viewerId: string, momentId: stri
  */
 export async function seesMoment(sc: any, viewerId: string, momentId: string): Promise<{ ok: true } | Exclude<MomentPreview, { ok: true }>> {
   if (!(await areSharedMomentsEnabled(sc))) return { ok: false, reason: "missing" };
-  return (await momentRole(sc, momentId, viewerId)) ? { ok: true } : previewMomentFor(sc, viewerId, momentId);
+  try {
+    if (await momentRole(sc, momentId, viewerId)) return { ok: true };
+  } catch (err) {
+    if (!(err instanceof MomentAccessUnavailableError)) throw err;
+    return { ok: false, reason: "unreadable", table: "shared_moment_memberships", error: err.readError };
+  }
+  return previewMomentFor(sc, viewerId, momentId);
+}
+
+/**
+ * momentRole could not read the membership. "You are not a member" is a claim about a person, and a read that failed
+ * does not support it. Thrown, as TripAccessUnavailableError (lib/http.ts) and EventAccessUnavailableError
+ * (lib/eventViewAccess.ts) are: lib/errorEnvelope.ts answers 503 `degraded_unavailable`, and the client may try again.
+ */
+export class MomentAccessUnavailableError extends Error {
+  readonly status: number = 503;
+  readonly code = "degraded_unavailable";
+  constructor(readonly readError: { message?: string } | null) {
+    super(`the membership of a shared moment could not be read — refusing to answer: ${readError?.message ?? "no reason given"}`);
+    this.name = "MomentAccessUnavailableError";
+  }
 }
 
 import { fetchBlockedSet } from "../blocks.js";
