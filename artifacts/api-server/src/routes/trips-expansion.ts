@@ -7,7 +7,7 @@
  * Mounted alongside the existing trips router via routes/index.ts.
  */
 import { Router, type Response } from "express"; import { isAcceptedStatus, isEndedMembership } from "../domain/trips/invariants/tripMembership.js";
-import { governDiscoveryPlaces } from "../lib/discoveryPlaceGovernance.js";
+import { governDiscoveryPlaces } from "../lib/discoveryPlaceGovernance.js"; import { placesOfOpenAuthors } from "../lib/discoveryCacheEligibility.js";
 import { isBlockedBetween } from "../lib/blockGuard.js"; import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from "../lib/exclusionSet.js"; import { identityWithheldAcrossBlocks } from "../services/telegraph/identityAcrossBlocks.js";
 import { z } from "zod";
 import crypto from "node:crypto";
@@ -1892,7 +1892,7 @@ router.get("/trips/:tripId/nearby-places", async (req, res) => {
   // Return discovery places matching the destination city
   const { data: places, error: placesErr } = await sc
     .from("discovery_places")
-    .select("id, name, category, lat, lng, city, image_url, rating")
+    .select("id, name, category, lat, lng, city, image_url, rating, submitted_by")
     .eq("status", "active")
     .ilike("city", `%${t.destination_city}%`)
     .order("rating", { ascending: false })
@@ -1900,10 +1900,10 @@ router.get("/trips/:tripId/nearby-places", async (req, res) => {
   if (placesErr) throw readUnavailable("discovery_places", placesErr);
   const governedPlaces = await governDiscoveryPlaces(sc, places ?? [], (place: any) => place.id);
   if (!governedPlaces.readable) throw readUnavailable("places", new Error("Place visibility could not be checked"));
-
+  const open = await placesOfOpenAuthors(sc, user.id, governedPlaces.rows as any[], "places near a trip", { suggested: true }); if (!open.readable) throw readUnavailable("places", new Error("Who added the places could not be checked"));
   // Live discovery_places has image_url (not cover_url) and no country column —
   // preserve the response shape the client expects.
-  const shapedPlaces = governedPlaces.rows.map((p: any) => ({
+  const shapedPlaces = open.rows.map(({ submitted_by: _addedBy, ...p }: any) => ({ // who added it is not told
     ...p,
     cover_url: p.image_url ?? null,
     country: t.destination_country ?? null,

@@ -38,7 +38,7 @@
  * unit-testable without standing up the route, and so the route's line numbers
  * move as little as possible — a census elsewhere in this repo cites them.
  */
-import { fetchBlockedSet } from "./blocks.js";
+import { fetchBlockedSet } from "./blocks.js"; import { askOwners } from "./contentOwnerAccounts.js";
 import { readMuteExclusions } from "./exclusionSet.js"; // census-telegraph T220c: withMutedAuthors reads the mute list through its definition of record (on this blank line, so no cited line moves)
 /**
  * Order-independent digest of a viewer's block set, used to decide whether a
@@ -497,4 +497,29 @@ export function discoverySearchCentre(lat: number | null, lng: number | null) {
   if (lat === null || lng === null || !Number.isFinite(lat) || !Number.isFinite(lng)
     || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
   return { lat: Math.round(lat * 100) / 100, lng: Math.round(lng * 100) / 100 };
+}
+
+/**
+ * The places of a list that this reader may be shown, by who added them: nobody
+ * in a block with the reader, and nobody whose account is closed. When the app
+ * picks the places (`suggested`), nobody the reader muted either; a place they
+ * look for by its name stays. A place nobody is named on, and their own, stay.
+ *
+ * `readable: false`: a question could not be asked. Then only the places that
+ * need no answer are left, and the list must not pass for the whole one.
+ */
+export async function placesOfOpenAuthors<T extends { submitted_by?: string | null }>(
+  sc: any, viewerId: string, rows: readonly T[], where: string, { suggested }: { suggested: boolean },
+): Promise<{ rows: T[]; readable: boolean }> {
+  const authorOf = (row: T) => (row.submitted_by && row.submitted_by !== viewerId ? row.submitted_by : null);
+  const authors = rows.flatMap((row) => authorOf(row) ?? []);
+  if (authors.length === 0) return { rows: [...rows], readable: true };
+  const [excluded, accounts] = await Promise.all([
+    fetchBlockedSet(sc, viewerId).then((blocked) => (suggested ? withMutedAuthors(sc, viewerId, blocked) : blocked)),
+    askOwners(sc, viewerId, authors, undefined, where),
+  ]);
+  return {
+    rows: rows.filter((row) => { const author = authorOf(row); return !author || (excluded !== null && !excluded.has(author) && accounts.isOpen(author)); }),
+    readable: excluded !== null && !accounts.unreadable,
+  };
 }

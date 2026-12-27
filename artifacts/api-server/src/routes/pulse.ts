@@ -2,7 +2,7 @@ import { isAcceptedStatus } from "../domain/trips/invariants/tripMembership.js";
 import { AWAITING_BUDDY_STATUSES } from "../lib/rentBuddyBookingStatus.js";
 import { tripHasEnded, tripExpiryInstant } from "../domain/trips/invariants/tripStatus.js";
 import { randomUUID } from 'node:crypto';
-import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
+import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js'; import { placesOfOpenAuthors } from '../lib/discoveryCacheEligibility.js';
 import { enrichPostSpans } from './postEntityMentions.js';
 import { rankCandidates } from '../lib/portavaRank';
 import { logImpression, buildLivePulseServeRows, logLivePulseServe, selectServedImpressions } from '../lib/rankLog';
@@ -902,7 +902,7 @@ router.get("/pulse", async (req, res) => {
       const cityBase = cityParam.split(",")[0]?.trim() ?? cityParam;
       const { data: nearbyPlaces } = await sc
         .from("discovery_places")
-        .select("id, name, city, category, place_type, blurb, image_url, rating, lat, lng, neighborhood")
+        .select("id, name, city, category, place_type, blurb, image_url, rating, lat, lng, neighborhood, submitted_by")
         .or(`city.ilike.%${cityBase}%`)
         .eq("status", "active")
         .order("saved_count", { ascending: false })
@@ -921,7 +921,7 @@ router.get("/pulse", async (req, res) => {
 
       const governedPlaces = await governDiscoveryPlaces(sc, await keepRecommendations(sc, user.id, (nearbyPlaces ?? []) as any[], (place) => ({ kind: "place", title: place.name, labels: [place.category, place.place_type] }), { choices, authorsOf: (some) => placeSubmitters(sc, some) }), (place: any) => place.id);
       if (!governedPlaces.readable) throw new Error('Place visibility could not be checked');
-      const mapped = governedPlaces.rows.map((p: any) => {
+      const open = await placesOfOpenAuthors(sc, user.id, governedPlaces.rows as any[], "pulse place cards", { suggested: true }); if (!open.readable) pulseFailed.note("place_cards"); const mapped = open.rows.map((p: any) => {
         const pLat = p.lat != null ? parseFloat(String(p.lat)) : null;
         const pLng = p.lng != null ? parseFloat(String(p.lng)) : null;
         const distanceKm =

@@ -1,0 +1,154 @@
+/**
+ * Lists that show what somebody added or wrote, and forgot a question that the other lists ask: is that person in a block with
+ * the reader, did the reader mute them, is their account closed? One place, trip, circle, event and post by ANNA, read by BEN.
+ *
+ * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
+ *      node --import tsx/esm --test src/test/authorsOfSuggestedPlaces.test.ts
+ */
+import { after, before, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { at, day, idOf, person, readersWorld, serveRoutes, type ReadersWorld, type Routes } from "./helpers/readersWorld.js";
+import { rankSharedMomentsForViewer } from "../lib/discoveryCandidates/outputKinds.js";
+import { generateRecommendations } from "../services/airport/LayoverRecommendationService.js";
+
+const ANNA = person(1), BEN = person(2), CARL = person(3);
+const HERS = idOf("d", 1), NOBODYS = idOf("d", 2), HIS = idOf("d", 3), TRIP = idOf("e", 1), OWN_TRIP = idOf("e", 2), CIRCLE = idOf("e", 3), EVENT = idOf("e", 4), POST = idOf("b", 1), MOMENT = idOf("b", 2), TAG = idOf("c", 1);
+const AIRPORT = {
+  id: idOf("c", 2), iataCode: "LIS", name: "Lisbon Airport", city: "Lisbon", country: "Portugal", countryCode: "PT", timezone: "Europe/Lisbon", lat: 38.77, lng: -9.13,
+  domesticBufferMin: 60, domesticBufferMax: 90, internationalBufferMin: 120, internationalBufferMax: 180, immigrationExtraMin: 30, checkedBagsExtraMin: 15, trafficExtraMin: 20, verified: false,
+};
+const session = (userId: string) => ({
+  id: idOf("c", 3), userId, airportId: AIRPORT.id, tripId: null, arrivalTime: at(0), departureTime: at(12), boardingTime: null, layoverMinutes: 720, flightType: "international", immigrationRequired: false, checkedBags: false,
+  loungeAccess: false, wantsToLeave: true, comfortLevel: "moderate", vibeChips: [], manualAirportName: null, manualCity: null, manualCountry: null, manualIata: null, canonicalCityId: null, shareCityStatus: false, returnReminderAt: null,
+  status: "active", createdAt: at(0), updatedAt: at(0),
+});
+let w: ReadersWorld, routes: Routes;
+before(async () => { routes = await serveRoutes(["pulse", "trips-expansion", "tags", "hashtags"]); });
+after(() => routes.close());
+
+function world() {
+  w = readersWorld({ anna: ANNA, ben: BEN, carl: CARL }, ["shared_moments_enabled", "live_places_enabled", "place_days_enabled", "external_places_enabled"]);
+  for (const table of ["blocks", "user_mutes", "places", "external_place_references", "trip_members", "circles", "circle_memberships", "events", "event_rsvps", "event_roles", "posts", "post_media", "tags", "post_entity_mentions", "user_follows",
+    "compass_user_profiles", "profile_privacy_settings", "layover_recommendations", "layover_events", "shared_moments", "shared_moment_memberships"]) w.tables[table] ??= [];
+  const place = (id: string, submitted_by: string | null, name: string) => ({
+    id, submitted_by, name, city: "Lisbon", category: "food", place_type: "cafe", blurb: "Ask for the corner table", image_url: null, rating: 4, lat: 38.72, lng: -9.14, neighborhood: null, verified: true,
+    status: "active", saved_count: 1, osm_id: null, canonical_location_id: null, created_at: at(-90),
+  });
+  w.add("discovery_places", place(HERS, ANNA, "Harbour hers"), place(NOBODYS, null, "Harbour nobodys"), place(HIS, BEN, "Harbour his"));
+  w.add("trips",
+    { id: TRIP, owner_id: ANNA, title: "Harbour trip", visibility: "public", status: "planning", destination_city: "Lisbon", destination_country: "Portugal", show_destination_city: true, end_date: day(9), timezone: null },
+    { id: OWN_TRIP, owner_id: BEN, title: "Own trip", visibility: "private", status: "planning", destination_city: "Lisbon", destination_country: "Portugal", show_destination_city: true, end_date: day(9), timezone: null });
+  w.add("circles", { id: CIRCLE, owner_id: ANNA, name: "Harbour circle", visibility: "public" });
+  w.add("events", { id: EVENT, host_id: ANNA, title: "Harbour dinner", visibility: "public", state: "open", location_name: null, location_lat: null, location_lng: null, starts_at: at(30), ends_at: at(33), circle_id: null, trip_id: null, verified_only: false, trust_score_min: null, age_min: null, age_max: null });
+  w.add("posts", { id: POST, author_id: ANNA, content: "Harbour post #harbour", visibility: "public", status: "active", post_status: "published", published_at: at(-20), created_at: at(-20), media_urls: [], like_count: 0, comment_count: 0, location_privacy_mode: "show_now" });
+  w.add("hashtags", { id: TAG, slug: "harbour", name: "harbour", is_blocked: false });
+  for (const [n, [source_type, source_id]] of ([["post", POST], ["profile", ANNA], ["discovery_place", HERS], ["discovery_place", NOBODYS], ["trip", TRIP], ["circle", CIRCLE], ["event", EVENT]] as const).entries())
+    w.add("hashtag_usage", { id: idOf("f", n + 1), hashtag_id: TAG, source_type, source_id, created_at: at(-n - 1) });
+  const shared_moments = { id: MOMENT, owner_id: ANNA, title: "Harbour lights", description: null, status: "active", join_policy: "invite_only", city: null, place_id: null, created_at: at(-9), updated_at: at(-9) };
+  w.add("shared_moments", shared_moments);
+  for (const [user_id, role] of [[ANNA, "owner"], [BEN, "member"]]) w.add("shared_moment_memberships", { moment_id: MOMENT, user_id, role, status: "accepted", created_at: at(-9), updated_at: at(-9), shared_moments });
+}
+
+type List = () => Promise<string[]>;
+const list = (path: string, key: string, one: (x: any) => string = (x) => x.id): List => async () => {
+  const r = await routes.call("ben", path);
+  assert.equal(r.status, 200, `${path}: ${r.text}`);
+  return r.body[key].map(one).sort();
+};
+const nearby = list(`/api/trips/${OWN_TRIP}/nearby-places`, "places");
+const cards = list("/api/pulse?city=Lisbon", "placeCards", (x) => x.placeId);
+const mention = (type: string) => async () => { const r = await routes.call("ben", `/api/tags/suggestions?q=${type === "user" ? "an" : "harbour"}`); assert.equal(r.status, 200, r.text); return r.body.suggestions.filter((s: any) => s.type === type).map((s: any) => s.id).sort(); };
+const tagged = (tab: string) => list(`/api/hashtags/harbour/feed?tab=${tab}`, "items");
+const layover: List = async () => {
+  const made = await generateRecommendations(w.client as any, AIRPORT as any, session(BEN) as any);
+  assert.ok(made.ok, JSON.stringify(made));
+  return made.recommendations.map((card: any) => card.title).filter((title: string) => title.startsWith("Harbour")).sort();
+};
+const moments: List = async () => {
+  const r = await rankSharedMomentsForViewer(w.client, { userId: BEN, city: null, followedIds: [], interests: [] } as any, { enabled: true });
+  assert.ok(r.status === "ranked" || r.status === "empty", JSON.stringify(r));
+  return r.items.map((m) => m.id);
+};
+
+const block = (from: string, to: string) => () => w.block(from, to);
+const mute = () => w.add("user_mutes", { id: idOf("f", 90), muter_id: BEN, muted_id: ANNA, created_at: at(-1) });
+const muteOfAnother = () => w.add("user_mutes", { id: idOf("f", 91), muter_id: CARL, muted_id: ANNA, created_at: at(-1) });
+const deactivated = () => { w.profile(ANNA).account_status = "deactivated"; };
+const suspended = () => { w.profile(ANNA).user_account_states = [{ state: "suspended", expires_at: at(50) }]; };
+
+/** `open`: what BEN gets while nothing is wrong. `left`: what is left when ANNA's things are closed to him. */
+const holds = async (told: List, open: string[], left: string[], muted: string[]) => {
+  const sorted = (x: string[]) => [...x].sort();
+  world(); assert.deepEqual(await told(), sorted(open), "control");
+  world(); muteOfAnother(); assert.deepEqual(await told(), sorted(open), "somebody else's mute changes nothing");
+  for (const [why, change] of Object.entries({ "the reader blocked": block(BEN, ANNA), "the reader is blocked": block(ANNA, BEN), "a closed account": deactivated, "a suspended account": suspended })) {
+    world(); change(); assert.deepEqual(await told(), sorted(left), why);
+  }
+  world(); mute(); assert.deepEqual(await told(), sorted(muted), "muted");
+};
+
+describe("places that the app suggests", () => {
+  const all = [HERS, NOBODYS, HIS], without = [NOBODYS, HIS], titles = ["Harbour hers", "Harbour his", "Harbour nobodys"];
+  it("the place cards of Pulse", () => holds(cards, all, without, without));
+  it("the places near a trip", () => holds(nearby, all, without, without));
+  it("the places for a layover", () => holds(layover, titles, titles.slice(1), titles.slice(1)));
+  it("a place somebody types in a mention stays when they are only muted", () => holds(mention("place"), all, without, all));
+
+  it("the places near a trip do not say who added them", async () => {
+    world();
+    const r = await routes.call("ben", `/api/trips/${OWN_TRIP}/nearby-places`);
+    assert.ok(!r.text.includes("submitted_by") && !r.text.includes(ANNA), r.text);
+  });
+
+  it("a question that could not be asked closes the places somebody added and is said", async () => {
+    for (const table of ["blocks", "user_mutes"]) {
+      world(); w.tables.discovery_places = w.tables.discovery_places!.filter((p) => p.id !== HIS); w.readErrors[table] = { code: "57014", message: "timeout" };
+      assert.equal((await routes.call("ben", `/api/trips/${OWN_TRIP}/nearby-places`)).status, 503, table);
+      assert.deepEqual(await layover(), ["Harbour nobodys"], table);
+    }
+    world(); w.readErrors.user_mutes = { code: "57014", message: "timeout" };
+    const r = await routes.call("ben", "/api/pulse?city=Lisbon");
+    assert.equal(r.status, 200, r.text);
+    assert.deepEqual(r.body.placeCards.map((c: any) => c.placeId).sort(), [NOBODYS, HIS].sort());
+    assert.deepEqual(r.body.failedSources, ["place_cards"]);
+  });
+});
+
+describe("the mention picker", () => {
+  it("still finds a person who is only muted, and nobody whose account is closed", () => holds(mention("user"), [ANNA], [], [ANNA]));
+  it("offers neither the person nor the place when blocks cannot be read", async () => {
+    world(); w.readErrors.blocks = { code: "57014", message: "timeout" };
+    assert.deepEqual(await mention("user")(), []);
+    assert.deepEqual(await mention("place")(), [NOBODYS, HIS].sort());
+  });
+});
+
+describe("the page of a hashtag", () => {
+  for (const [tab, id] of [["recent", POST], ["top", POST], ["people", ANNA], ["trips", TRIP], ["circles", CIRCLE], ["events", EVENT]] as const) it(tab, () => holds(tagged(tab), [id], [], []));
+  it("places", () => holds(tagged("places"), [HERS, NOBODYS], [NOBODYS], [NOBODYS]));
+
+  it("keeps a trip and a circle that the reader is in, muted or not", async () => {
+    world(); mute(); w.add("trip_members", { trip_id: TRIP, user_id: BEN, status: "accepted", role: "member" }); w.add("circle_memberships", { user_id: ANNA, other_id: BEN, created_at: at(-9) });
+    assert.deepEqual([await tagged("trips")(), await tagged("circles")()], [[TRIP], [CIRCLE]]);
+  });
+
+  it("goes on after a page whose things were left out", async () => {
+    world(); mute();
+    const r = await routes.call("ben", "/api/hashtags/harbour/feed?tab=people&limit=1");
+    assert.deepEqual([r.body.items, r.body.hasMore], [[], true]);
+  });
+
+  it("answers that it could not load, never that there is nothing", async () => {
+    world(); w.readErrors.user_mutes = { code: "57014", message: "timeout" };
+    for (const tab of ["recent", "people", "places", "trips", "circles", "events"]) assert.equal((await routes.call("ben", `/api/hashtags/harbour/feed?tab=${tab}`)).status, 503, tab);
+  });
+});
+
+describe("shared moments that Discovery recommends", () => {
+  it("leave with their owner", () => holds(moments, [MOMENT], [], []));
+  it("are unavailable, not empty, when the mutes cannot be read", async () => {
+    world(); w.readErrors.user_mutes = { code: "57014", message: "timeout" };
+    const r = await rankSharedMomentsForViewer(w.client, { userId: BEN, city: null, followedIds: [], interests: [] } as any, { enabled: true });
+    assert.deepEqual([r.status, r.unavailable], ["unavailable", "user_mutes"]);
+  });
+});

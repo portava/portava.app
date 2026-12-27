@@ -22,7 +22,7 @@ import { resolveMediaForPosts } from "../lib/postMediaResolve.js"; import { post
  *   POST  /api/admin/hashtags/merge               — merge source → target
  *   PATCH /api/admin/hashtags/:slug               — rename / patch flags
  */
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { isUuid } from '../lib/followDecisions.js';
 import { requireUser, sendError, tripIdsThatStand } from '../lib/http.js';
@@ -30,7 +30,7 @@ import { getServiceClient } from '../lib/supabase.js';
 import { nameVisibilitySet } from '../lib/publicIdentity.js';
 
 import { requireAdmin } from "../lib/requireAdmin.js"; import { timezoneForCoords } from "../lib/inputAssistance/geoResolver.js";
-import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from '../lib/exclusionSet.js'; import { filterCurrentPostAuthors } from '../lib/postAuthorAudience.js';
+import { readBlockExclusions, isExcluded, sendExclusionsUnavailable } from '../lib/exclusionSet.js'; import { filterCurrentPostAuthors } from '../lib/postAuthorAudience.js'; import { readMuteExclusions, type ExclusionSet } from '../lib/exclusionSet.js'; import { askOwners } from '../lib/contentOwnerAccounts.js';
 
 const router = Router();
 type HashtagParams = { slug: string; hashtagId?: string };
@@ -581,7 +581,7 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
     sendExclusionsUnavailable(req, res, feedBlockedSet, 'hashtags/feed');
     return;
   }
-
+  const muted = await readMuteExclusions(sc, user.id); if (!muted.ok) { req.log.error({ reason: muted.reason }, 'hashtag feed: the mutes could not be read'); sendError(res, 'degraded_unavailable', 'Could not check who you muted. Please try again.'); return; }
   // Dispatch per tab type — fetch the underlying entities for each source_type
   if (tab === 'top' || tab === 'recent') {
     // Posts: public-only + exclude blocked authors (RLS-equivalent visibility guard)
@@ -598,7 +598,7 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
     const { data: posts, error: postsErr } = await postsQ;
     if (postsErr) { req.log.error({ err: postsErr }, 'hashtag feed posts failed'); sendError(res, 'db_error', postsErr.message); return; }
 
-    const visiblePosts = await filterCurrentPostAuthors(sc, user.id, ((posts ?? []) as any[]).filter((p: any) => !isExcluded(feedBlockedSet, p.author_id) && !(scope !== 'global' && postTownWithheld(p))), { throwOnUnavailable: true }).catch(() => null); if (visiblePosts === null) { sendError(res, 'degraded_unavailable', 'Could not check who may see these posts.'); return; } // a post that hides its town is not listed by it, and one of a private or closed account only to whoever may read it
+    const visiblePosts = await filterCurrentPostAuthors(sc, user.id, ((posts ?? []) as any[]).filter((p: any) => !isExcluded(feedBlockedSet, p.author_id) && !isExcluded(muted, p.author_id) && !(scope !== 'global' && postTownWithheld(p))), { throwOnUnavailable: true }).catch(() => null); if (visiblePosts === null) { sendError(res, 'degraded_unavailable', 'Could not check who may see these posts.'); return; } // a post that hides its town is not listed by it, and one of a private or closed account only to whoever may read it
 
     const authorIds = [...new Set(visiblePosts.map((p: any) => p.author_id))];
     let profileMap: Record<string, any> = {};
@@ -642,7 +642,7 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
     // Exclude blocked/blocking profiles
     const { data: profiles } = await sc
       .from('profiles').select('id, handle, name, avatar_url').in('id', sourceIds);
-    const visiblePeople = (profiles ?? []).filter((p: any) => !isExcluded(feedBlockedSet, p.id));
+    const visiblePeople = await openToReader(res, sc, user.id, muted, (profiles ?? []).filter((p: any) => !isExcluded(feedBlockedSet, p.id)), (p: any) => p.id); if (!visiblePeople) return;
     // Universal display-name rule: real name only when the subject opted in.
     const allowedPeopleNames = await nameVisibilitySet(sc, visiblePeople.map((p: any) => p.id as string));
     const items = visiblePeople
@@ -653,7 +653,7 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
         name: (p.id === user.id || allowedPeopleNames.has(p.id)) ? (p.name ?? null) : null,
         avatarUrl: p.avatar_url ?? null,
       }));
-    res.status(200).json({ items, posts: [], hasMore: items.length === limit, nextCursor, tab, scope });
+    res.status(200).json({ items, posts: [], hasMore: sourceIds.length === limit, nextCursor, tab, scope });
 
   } else if (tab === 'places') {
     try {
@@ -662,13 +662,13 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
         .from('discovery_places').select('id, name, city, place_type, image_url, submitted_by').in('id', sourceIds).eq('status', 'active');
       const governedPlaces = await governDiscoveryPlaces(sc, places ?? [], (place: any) => place.id);
       if (!governedPlaces.readable) throw new Error('Place visibility could not be checked');
-      const items = governedPlaces.rows
-        .filter((p: any) => !isExcluded(feedBlockedSet, p.submitted_by))
-        .map((p: any) => ({
+      const items = (await openToReader(res, sc, user.id, muted,
+        governedPlaces.rows.filter((p: any) => !isExcluded(feedBlockedSet, p.submitted_by)), (p: any) => p.submitted_by))
+        ?.map((p: any) => ({
           id: p.id, type: 'place', name: p.name, city: p.city ?? null,
           placeType: p.place_type ?? null, imageUrl: p.image_url ?? null,
         }));
-      res.status(200).json({ items, posts: [], hasMore: items.length === limit, nextCursor, tab, scope });
+      if (items) res.status(200).json({ items, posts: [], hasMore: sourceIds.length === limit, nextCursor, tab, scope });
     } catch { res.status(200).json({ items: [], posts: [], hasMore: false, nextCursor: null, tab, scope }); }
 
   } else if (tab === 'trips') {
@@ -680,15 +680,15 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
 
       const { data: trips } = await sc
         .from('trips').select('id, title, destination_city, status, owner_id, visibility').in('id', sourceIds);
-      const items = (trips ?? [])
+      const items = (await openToReader(res, sc, user.id, muted, (trips ?? [])
         .filter((t: any) =>
           !isExcluded(feedBlockedSet, t.owner_id) &&
           (t.visibility === 'public' || t.owner_id === user.id || viewerTripIds.has(t.id))
-        )
-        .map((t: any) => ({
+        ), (t: any) => t.owner_id, (t: any) => viewerTripIds.has(t.id)))
+        ?.map((t: any) => ({
           id: t.id, type: 'trip', name: t.title, destination: t.destination_city ?? null, status: t.status,
         }));
-      res.status(200).json({ items, posts: [], hasMore: items.length === limit, nextCursor, tab, scope });
+      if (items) res.status(200).json({ items, posts: [], hasMore: sourceIds.length === limit, nextCursor, tab, scope });
     } catch { res.status(200).json({ items: [], posts: [], hasMore: false, nextCursor: null, tab, scope }); }
 
   } else if (tab === 'circles') {
@@ -704,13 +704,13 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
           .from('circle_memberships').select('user_id').eq('other_id', user.id).in('user_id', ownerIds);
         viewerCircleOwnerIds = new Set((memberRows ?? []).map((r: any) => r.user_id as string));
       }
-      const items = (circles ?? [])
+      const items = (await openToReader(res, sc, user.id, muted, (circles ?? [])
         .filter((c: any) =>
           !isExcluded(feedBlockedSet, c.owner_id) &&
           (c.visibility === 'public' || c.owner_id === user.id || viewerCircleOwnerIds.has(c.owner_id))
-        )
-        .map((c: any) => ({ id: c.id, type: 'circle', name: c.name }));
-      res.status(200).json({ items, posts: [], hasMore: items.length === limit, nextCursor, tab, scope });
+        ), (c: any) => c.owner_id, (c: any) => viewerCircleOwnerIds.has(c.owner_id)))
+        ?.map((c: any) => ({ id: c.id, type: 'circle', name: c.name }));
+      if (items) res.status(200).json({ items, posts: [], hasMore: sourceIds.length === limit, nextCursor, tab, scope });
     } catch { res.status(200).json({ items: [], posts: [], hasMore: false, nextCursor: null, tab, scope }); }
 
   } else if (tab === 'events') {
@@ -718,13 +718,13 @@ router.get<HashtagParams>(['/hashtags/:slug/feed', '/hashtags/:slug/by-id/:hasht
       // Events are public by nature; filter out those by blocked organizers
       const { data: events } = await sc
         .from('events').select('id, title, location_name, starts_at, ends_at, host_id, location_lat, location_lng').in('id', sourceIds).not('host_id', 'is', null); // without a host an event is offered to nobody new
-      const items = (events ?? [])
-        .filter((e: any) => !isExcluded(feedBlockedSet, e.host_id))
-        .map((e: any) => ({
+      const items = (await openToReader(res, sc, user.id, muted, (events ?? [])
+        .filter((e: any) => !isExcluded(feedBlockedSet, e.host_id)), (e: any) => e.host_id))
+        ?.map((e: any) => ({
           id: e.id, type: 'event', name: e.title, location: e.location_name ?? null,
           startAt: e.starts_at ?? null, endAt: e.ends_at ?? null, timezone: timezoneForCoords(e.location_lat, e.location_lng),
         }));
-      res.status(200).json({ items, posts: [], hasMore: items.length === limit, nextCursor, tab, scope });
+      if (items) res.status(200).json({ items, posts: [], hasMore: sourceIds.length === limit, nextCursor, tab, scope });
     } catch { res.status(200).json({ items: [], posts: [], hasMore: false, nextCursor: null, tab, scope }); }
 
   } else {
@@ -1094,4 +1094,18 @@ async function usagesThatNameTheirTown<Usage extends { source_type: string; sour
   const { data, error } = await sc.from('posts').select('id, location_privacy_mode').in('id', postIds);
   const named = new Set(error ? [] : ((data ?? []) as any[]).filter((post) => !postTownWithheld(post)).map((post) => String(post.id)));
   return usages.filter((use) => use.source_type !== 'post' || named.has(use.source_id));
+}
+
+/**
+ * The rows a hashtag's list may show this reader: nothing of a person they
+ * muted or whose account is closed, unless the reader takes part in it. Null:
+ * the accounts could not be read, and that was answered here.
+ */
+async function openToReader<Row>(
+  res: Response, sc: any, readerId: string, muted: ExclusionSet, rows: Row[], personOf: (row: Row) => string | null, takesPart: (row: Row) => boolean = () => false,
+): Promise<Row[] | null> {
+  const theirs = (row: Row) => { const person = personOf(row); return person && person !== readerId && !takesPart(row) ? person : null; };
+  const accounts = await askOwners(sc, readerId, rows.flatMap((row) => theirs(row) ?? []), undefined, 'hashtags/feed');
+  if (accounts.unreadable) { sendError(res, 'degraded_unavailable', 'Could not check these accounts. Please try again.'); return null; }
+  return rows.filter((row) => { const person = theirs(row); return !person || (!isExcluded(muted, person) && accounts.isOpen(person)); });
 }

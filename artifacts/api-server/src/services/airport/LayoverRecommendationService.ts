@@ -269,7 +269,7 @@ function insideAirportCandidates(session: LayoverSession): Array<{
  */
 async function fetchDiscoveryPlaces(
   db: SupabaseClient,
-  city: string,
+  city: string, viewerId: string,
   vibeChips: string[],
   /**
    * Where the traveller starts from, when the airport has a usable coordinate.
@@ -313,20 +313,20 @@ async function fetchDiscoveryPlaces(
       // far is it?" from `place_type` alone and never read a coordinate at all.
       // Reading them does not by itself produce a travel time — see below — but
       // a producer that never asks for the position cannot ever have one.
-      .select("id, name, place_type, category, neighborhood, blurb, verified, canonical_location_id, lat, lng")
+      .select("id, name, place_type, category, neighborhood, blurb, verified, canonical_location_id, lat, lng, submitted_by")
       .ilike("city", `%${city}%`)
       .eq("status", "active")
       .limit(limit);
 
-    const { data, error } = await query;
+    const { data: found, error } = await query;
     if (error) {
       // supabase-js RESOLVES on a DB error. Unchecked, a failed read is
       // indistinguishable from "no places in this city" (spec Appendix C2).
       logger.warn({ err: error, city }, "discovery_places read failed — landside candidates omitted");
       return [];
     }
-    if (!data) return [];
-
+    if (!found) return [];
+    const { rows: data, readable } = await placesOfOpenAuthors(db, viewerId, found as any[], "layover places", { suggested: true }); if (!readable) logger.warn({ city }, "who added the layover places could not be checked — theirs are left out");
     // ONE port call per place. `landsideLeg` is the whole answer to "how long
     // does it take to get there": a figure only when a ROUTED provider produced
     // one, and otherwise the absence, carrying the port's own reason. On this
@@ -500,7 +500,7 @@ export async function generateRecommendations(
   //    airport's data maturity as well as on the traveller's usable minutes.
   const tod = timeOfDayContext(airport, session, nowMs);
   let discoveryCandidates = session.wantsToLeave && usableMinutes >= 90 && landside.allowed && certified.verdict !== "no" && landsideStatusOf(certified) !== "closed"
-    ? await withLayoverRoutesBudget(session, () => fetchDiscoveryPlaces(db, city, session.vibeChips, airportPoint(airport), new Date(nowMs), opts.travelTimeProvider ?? LAYOVER_DEFERRED_LEG_PROVIDER)) // L260: read WITHOUT routing; the survivors of the cheap filters are routed below
+    ? await withLayoverRoutesBudget(session, () => fetchDiscoveryPlaces(db, city, session.userId, session.vibeChips, airportPoint(airport), new Date(nowMs), opts.travelTimeProvider ?? LAYOVER_DEFERRED_LEG_PROVIDER)) // L260: read WITHOUT routing; the survivors of the cheap filters are routed below
     : [];
   if (!tod.coversEvening) {
     // Daytime-only window: nightlife cards would be dishonest.
@@ -1231,7 +1231,7 @@ import { recommendationStamp, storedStatusProjector, recommendationStatusEnabled
 
 import { matchRead, readDisclosure, readValue, readDegraded, type LayoverRead } from "../layover/layoverRead.js";
 import { canPersistTravelProvenance } from "./LayoverTravelProvenanceSchema.js";
-import { loadObjectiveEvidence } from "./LayoverObjectiveEvidenceStore.js";
+import { loadObjectiveEvidence } from "./LayoverObjectiveEvidenceStore.js"; import { placesOfOpenAuthors } from "../../lib/discoveryCacheEligibility.js";
 
 /** Keep an unreadable rollout flag distinct from a deliberate disabled value. */
 async function readLiveIntersectionFlag(db: SupabaseClient, sessionId: string): Promise<LayoverRead<boolean>> {

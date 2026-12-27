@@ -7,7 +7,7 @@
  * DELETE /api/admin/tags/:id          — admin: remove a tag row
  */
 import { Router } from 'express';
-import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
+import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js'; import { placesOfOpenAuthors } from '../lib/discoveryCacheEligibility.js'; import { refusedOwners } from '../lib/contentOwnerAccounts.js';
 import { BROWSE_STATES, visibleMentionEvents } from './events.js';
 import { z } from 'zod';
 import { requireUser, sendError, tripIdsThatStand } from '../lib/http.js'; import { tripHasEnded } from '../domain/trips/invariants/tripStatus.js';
@@ -267,7 +267,7 @@ router.get('/tags/suggestions', async (req, res) => {
     return;
   }
 
-  const profiles = ((rows ?? []) as any[]).filter((p) => !isExcluded(blockedSet, p.id));
+  const reachable = ((rows ?? []) as any[]).filter((p) => !isExcluded(blockedSet, p.id)); const closed = await refusedOwners(sc, user.id, reachable.map((p) => p.id), req.log, 'tags/suggestions'); const profiles = reachable.filter((p) => !closed.has(p.id)); // somebody muted stays: they are looked for by name
   const visibleIds = profiles.map((p: any) => p.id);
 
   // ── Relationship sets (ranking: crew > circle > mutual > any-follow > other) ──
@@ -393,13 +393,13 @@ router.get('/tags/suggestions', async (req, res) => {
     try {
       const { data: placeRows } = await sc
         .from('discovery_places')
-        .select('id, name, city, place_type')
+        .select('id, name, city, place_type, submitted_by')
         .ilike('name', `%${qLike}%`)
         .eq('status', 'active')
         .limit(10);
       const governedPlaces = await governDiscoveryPlaces(sc, placeRows ?? [], (place: any) => place.id);
       if (!governedPlaces.readable) throw new Error('Place visibility could not be checked');
-      for (const p of governedPlaces.rows as any[]) {
+      const open = await placesOfOpenAuthors(sc, user.id, governedPlaces.rows as any[], 'tags/suggestions places', { suggested: false }); if (!open.readable) req.log.warn('tags/suggestions: who added the places could not be checked — omitting theirs'); for (const p of open.rows) {
         entitySuggestions.push({
           id: p.id, type: 'place',
           name: p.name, city: p.city ?? null, placeType: p.place_type ?? null,

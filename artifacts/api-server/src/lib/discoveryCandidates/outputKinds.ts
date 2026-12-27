@@ -45,7 +45,7 @@ import { inertModifiers } from "../discoveryModifiers.js";
 import { listTrails, type TrailRow } from "../../services/trails/TrailService.js";
 import { loadSharedMomentCandidates } from "../../services/wall/WallCandidateLoaders.js";
 import { fetchBlockedSet } from "../blocks.js";
-import { inactiveSubmitterIds, submitterInGoodStanding } from "../discoveryCacheEligibility.js";
+import { withMutedAuthors } from "../discoveryCacheEligibility.js"; import { askOwners } from "../contentOwnerAccounts.js";
 import { loadPipelineFlags, PIPELINE_FLAGS_OFF } from "./pipelineFlags.js";
 import { cityPrefixOf, momentumPlaceIds, IN_LIST_CAP, type RetrievalContext, type MomentumClaim } from "./retrievals.js";
 import { materialiseCandidates, type MaterialisedPlace } from "./materialize.js";
@@ -128,15 +128,15 @@ export async function rankSharedMomentsForViewer(
   if (!(await flagOn(sc, nowMs, opts.enabled))) return { kind: "shared_moments", status: "flag_off", rankedBy: "none", items: [] };
   const loaded = await loadSharedMomentCandidates(sc, viewer.userId);
   if (loaded.failed) return { kind: "shared_moments", status: "unavailable", rankedBy: "none", items: [], unavailable: "shared_moment_memberships" };
-  // The Wall gate's two rules for a moment, applied here too: an owner not in
-  // good standing drops it, and a block in either direction drops it. An
-  // unreadable block set drops every moment (fail closed, Wall spec §23).
-  const blocked = loaded.candidates.length > 0 ? await fetchBlockedSet(sc, viewer.userId) : new Set<string>();
-  if (blocked === null) return { kind: "shared_moments", status: "unavailable", rankedBy: "none", items: [], unavailable: "blocks" };
-  const inactive = await inactiveSubmitterIds(sc, loaded.candidates.map((candidate) => candidate.authorId));
-  if (inactive === null) return { kind: "shared_moments", status: "unavailable", rankedBy: "none", items: [], unavailable: "profiles.standing" };
+  // An owner whose account is closed drops a moment, and so does a block in
+  // either direction, as on the Wall, or an owner the viewer muted: this is a
+  // list of suggestions. Any of them unread drops every moment (fail closed).
+  const some = loaded.candidates.length > 0, blocks = some ? await fetchBlockedSet(sc, viewer.userId) : new Set<string>(), blocked = some ? await withMutedAuthors(sc, viewer.userId, blocks) : blocks;
+  if (blocked === null) return { kind: "shared_moments", status: "unavailable", rankedBy: "none", items: [], unavailable: blocks === null ? "blocks" : "user_mutes" };
+  const owners = await askOwners(sc, viewer.userId, loaded.candidates.map((candidate) => candidate.authorId), undefined, "recommended shared moments");
+  if (owners.unreadable) return { kind: "shared_moments", status: "unavailable", rankedBy: "none", items: [], unavailable: "profiles.standing" };
   const rows = loaded.candidates
-    .filter((c) => c.objectType === "shared_moment" && (c.authorAccountStatus ?? "active") === "active" && submitterInGoodStanding(c.authorId, inactive) && !c.isDeleted && !blocked.has(c.authorId))
+    .filter((c) => c.objectType === "shared_moment" && (c.authorAccountStatus ?? "active") === "active" && owners.isOpen(c.authorId) && !c.isDeleted && !blocked.has(c.authorId))
     .map((c) => {
       const city = loaded.signals.get(c.canonicalObjectId)?.city ?? null;
       const item: RankableMoment = { id: c.canonicalObjectId, ownerId: c.authorId, title: c.text ?? null, city, publishedAt: c.publishedAt };
