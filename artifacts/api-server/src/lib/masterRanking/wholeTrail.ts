@@ -12,7 +12,7 @@ import { asyncHandler } from '../asyncHandler.js';
 import { sessionIdFromAccessToken } from '../deviceSessionGate.js';
 import { requireUser, sendError } from '../http.js';
 import { getServiceClient } from '../supabase.js';
-import { participantFields } from './groupReview.js';
+import { participantFields } from './groupReview.js'; import { withShownNames } from './trailPersonNames.js';
 import { authorizedFareProducer } from './publish.js';
 import { evaluateReviewedTrip, shadowReplanReviewedTrip } from './tripsHandoff.js';
 import type { MasterRankingShadow } from './shadow.js';
@@ -74,7 +74,7 @@ async function read(fn: string, args: Record<string, unknown>) {
   if (!db) throw new Error('Trips storage unavailable');
   const { data, error } = await db.rpc(fn, args);
   if (error) throw new Error('Trips storage unavailable');
-  return data;
+  return withShownNames(db, data, args.actor);
 }
 const notWithdrawn: Record<WithdrawalRefusal, string> = {
   // 4385: the claimed capture may still land, so this withdrawal cannot be confirmed yet.
