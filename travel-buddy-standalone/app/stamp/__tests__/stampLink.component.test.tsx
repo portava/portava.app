@@ -107,6 +107,17 @@ it('retains a functioning header after a retry and respects non-owner access', a
   expect(router.back).toHaveBeenCalledTimes(1);
 });
 
+it.each(['page', 'sheet'])('the Passport switch of the %s keeps its name and value while it is saved, and says it is busy', async where => {
+  request.mockResolvedValueOnce(response({ stamp }));
+  await render(where === 'page' ? <StampLink /> : <StampDetailModal visible isOwner stamp={mapStamp(stamp as never)} onClose={jest.fn()} />);
+  const passport = () => screen.getByRole('switch', { name: 'Show on Passport' });
+  await screen.findByText('Show on Passport');
+  request.mockImplementation(() => new Promise(() => {}));
+  await act(async () => { void fireEvent(passport(), 'valueChange', false); });
+  expect(passport().props.value).toBe(true);
+  expect(passport().props).toMatchObject({ disabled: true, accessibilityState: { busy: true } });
+});
+
 it('removes owner content and controls when switching accounts on the same link', async () => {
   request.mockResolvedValueOnce(response({ stamp }));
   await render(<StampLink />);

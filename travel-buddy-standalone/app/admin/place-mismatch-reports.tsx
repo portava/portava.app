@@ -107,7 +107,7 @@ function ReportRow({ item, tab, onAccept, onReject, actioning }: RowProps) {
       {tab === 'pending' && (
         <View style={s.actions}>
           {busy ? (
-            <ActivityIndicator size="small" color="#3B82F6" />
+            <ActivityIndicator accessibilityLabel="Saving the decision" size="small" color="#3B82F6" />
           ) : (
             <>
               <Pressable accessibilityRole="button"

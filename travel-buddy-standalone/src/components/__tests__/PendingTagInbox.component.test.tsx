@@ -12,7 +12,7 @@
  */
 import React from 'react';
 import { Alert } from 'react-native';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { PendingTagInbox } from '../PendingTagInbox.tsx';
 import { approvePendingTag, declinePendingTag, type PendingTag } from '../../services/tagging.ts';
 
@@ -50,7 +50,7 @@ describe('B — the inbox', () => {
     expect(screen.getByTestId('pending-tag-decline-t2')).toBeTruthy();
   });
 
-  it('B2 Approve: the approve call, then the tag leaves', async () => {
+  it('B2 Approve:the approve call, then the tag leaves', async () => {
     approve.mockResolvedValue({ ok: true });
     const onAnswered = jest.fn();
     await render(<PendingTagInbox tags={TAGS} onAnswered={onAnswered} />);
@@ -84,5 +84,13 @@ describe('B — the inbox', () => {
     await render(<PendingTagInbox tags={[]} onAnswered={() => {}} />);
     expect(screen.getByTestId('pending-tag-inbox-empty')).toBeTruthy();
     expect(screen.queryByText('Approve')).toBeNull();
+  });
+
+  it('B6 what takes the place of the two answers while one is sent has a name', async () => {
+    approve.mockReturnValue(new Promise(() => {}));
+    await render(<PendingTagInbox tags={TAGS} onAnswered={() => {}} />);
+    await act(async () => { void fireEvent.press(screen.getByTestId('pending-tag-approve-t1')); });
+    expect(screen.queryByTestId('pending-tag-approve-t1')).toBeNull();
+    expect(screen.getByLabelText('Sending your answer')).toBeTruthy();
   });
 });

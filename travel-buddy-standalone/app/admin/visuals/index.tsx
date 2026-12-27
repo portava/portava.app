@@ -137,17 +137,17 @@ function KillSwitchRow({
         <Text style={sc.ksLabel}>{label}</Text>
         <Text style={sc.ksSub}>{flagKey}</Text>
       </View>
-      {busy ? (
+      {busy && (
         <ActivityIndicator size="small" color={color.signal ?? color.ink} />
-      ) : (
-        <Switch
-          accessibilityLabel={label}
-          value={value}
-          onValueChange={handleChange}
-          trackColor={{ true: '#10B981', false: color.haze }}
-          thumbColor="#fff"
-        />
       )}
+      <Switch
+        accessibilityLabel={label}
+        value={value}
+        disabled={busy} accessibilityState={{ busy }}
+        onValueChange={handleChange}
+        trackColor={{ true: '#10B981', false: color.haze }}
+        thumbColor="#fff"
+      />
     </View>
   );
 }

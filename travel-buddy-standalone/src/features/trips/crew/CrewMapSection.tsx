@@ -246,16 +246,16 @@ function CurrentCrew({ tripId, refreshKey = 0, stopOnly = false }: Props & { sto
               <Text style={s.controlSub}>Hide your location from the crew map</Text>
             </View>
           </View>
-          {saving ? (
+          {saving && (
             <ActivityIndicator size="small" color={color.signal} />
-          ) : (
-            <Switch
-              accessibilityLabel="Ghost Mode"
-              value={ghostMode}
-              onValueChange={value => { void sharing.save({ ghostModeEnabled: value }); }}
-              trackColor={{ true: color.signal }}
-            />
           )}
+          <Switch
+            accessibilityLabel="Ghost Mode"
+            value={ghostMode}
+            disabled={saving} accessibilityState={{ busy: saving }}
+            onValueChange={value => { void sharing.save({ ghostModeEnabled: value }); }}
+            trackColor={{ true: color.signal }}
+          />
         </View>
 
         <View style={s.divider} />

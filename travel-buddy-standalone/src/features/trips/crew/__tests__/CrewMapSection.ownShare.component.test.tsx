@@ -106,6 +106,19 @@ it('loads a running share and keeps saved preferences when a change fails', asyn
   expect(screen.getByRole('button', { name: 'Nearby' }).props.accessibilityState.selected).toBe(true);
 });
 
+it('Ghost Mode keeps its name and value while it is saved, and says it is busy', async () => {
+  await render(<CrewMapSection tripId="trip" />);
+  const ghostMode = () => screen.getByRole('switch', { name: 'Ghost Mode' });
+  await screen.findByText('Ghost Mode');
+  const release = hold('POST ghost-mode/disable');
+  await act(async () => { void fireEvent(ghostMode(), 'valueChange', false); });
+  expect(ghostMode().props.value).toBe(true);
+  expect(ghostMode().props).toMatchObject({ disabled: true, accessibilityState: { busy: true } });
+  await act(async () => { release(); });
+  await waitFor(() => expect(ghostMode().props.value).toBe(false));
+  expect(ghostMode().props).toMatchObject({ disabled: false, accessibilityState: { busy: false } });
+});
+
 it('a failed preference read cannot invent privacy settings or prevent stopping a share', async () => {
   active = unreadable = true;
   await render(<CrewMapSection tripId="trip" />);

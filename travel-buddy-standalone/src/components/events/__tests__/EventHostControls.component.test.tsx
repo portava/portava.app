@@ -129,6 +129,15 @@ describe('EventCohostsPanel', () => {
     expect(view.queryByText('No co-hosts yet')).toBeNull();
   });
 
+  test('what takes the place of a button while the change is sent says what is going on, and with whom', async () => {
+    mockApi.getEventCohosts.mockResolvedValue({ ok: true, data: { cohosts: [] } });
+    mockApi.addEventCohost.mockReturnValue(new Promise(() => {}));
+    const view = await render(<EventCohostsPanel event={event} />);
+    await waitFor(() => expect(view.getByLabelText('Make @bo a co-host')).toBeTruthy());
+    await act(async () => { void fireEvent.press(view.getByLabelText('Make @bo a co-host')); });
+    expect(view.getByLabelText('Adding @bo')).toBeTruthy();
+  });
+
   test('the host adds a co-host from people going (not themselves) and removes one', async () => {
     mockApi.getEventCohosts
       .mockResolvedValueOnce({ ok: true, data: { cohosts: [] } })

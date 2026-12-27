@@ -160,7 +160,7 @@ export default function ArchivedHighlightsScreen() {
                   </Text>
                 </View>
                 {busyId === h.id ? (
-                  <ActivityIndicator size="small" color={color.signal} />
+                  <ActivityIndicator accessibilityLabel="Restoring this highlight" size="small" color={color.signal} />
                 ) : (
                   <Pressable
                     onPress={() => void restore(h.id)}

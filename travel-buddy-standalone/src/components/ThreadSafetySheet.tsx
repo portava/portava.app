@@ -190,17 +190,17 @@ export function ThreadSafetySheet({
                 <Text style={sh.rowSub}>{isMuted ? 'Re-enable push alerts for this chat' : 'Silence push alerts for this chat'}</Text>
               </View>
             </View>
-            {mutingBusy ? (
+            {mutingBusy && (
               <ActivityIndicator size="small" color={color.signal} />
-            ) : (
-              <Switch
-                accessibilityLabel="Mute notifications"
-                value={isMuted}
-                onValueChange={handleToggleMute}
-                trackColor={{ false: color.haze, true: color.signal }}
-                thumbColor={color.onInk}
-              />
             )}
+            <Switch
+              accessibilityLabel="Mute notifications"
+              value={isMuted}
+              disabled={mutingBusy} accessibilityState={{ busy: mutingBusy }}
+              onValueChange={handleToggleMute}
+              trackColor={{ false: color.haze, true: color.signal }}
+              thumbColor={color.onInk}
+            />
           </View>
 
           {/* Verify safety number — E2EE 1:1 DM only */}

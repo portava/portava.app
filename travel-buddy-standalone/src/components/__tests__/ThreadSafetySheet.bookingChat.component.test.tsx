@@ -4,7 +4,7 @@
  * the conversation instead would hold the person who created it responsible.
  */
 import React from 'react';
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 
 // NOTE: intentional stub — needs native crypto and is not under test here.
 jest.mock('../../screens/SafetyNumberScreen', () => ({ SafetyNumberScreen: () => null }));
@@ -30,6 +30,14 @@ describe('ThreadSafetySheet — Buddy booking chat', () => {
       expect(mockReport).toHaveBeenLastCalledWith(expect.objectContaining({ visible: true, subjectType: 'user', subjectId: 'user-mira' }));
     });
   }
+
+  it('the mute switch keeps its name while it is saved, and says it is busy', async () => {
+    const r = await render(<ThreadSafetySheet {...props} threadType="direct" onToggleMute={() => new Promise(() => {})} />);
+    const mute = () => r.getByRole('switch', { name: 'Mute notifications' });
+    await act(async () => { void fireEvent(mute(), 'valueChange', true); });
+    expect(mute().props.value).toBe(false);
+    expect(mute().props).toMatchObject({ disabled: true, accessibilityState: { busy: true } });
+  });
 
   it('a trip chat has no Block, and its report stays about the conversation', async () => {
     const r = await render(<ThreadSafetySheet {...props} threadType="trip" />);

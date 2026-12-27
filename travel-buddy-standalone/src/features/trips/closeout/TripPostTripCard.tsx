@@ -116,7 +116,7 @@ export function TripPostTripCard({ tripId, loadMemory = fetchMemoryCandidates, l
                       <Text style={s.link}>Kept as a memory{c.realized!.mediaCount > 0 ? ` · ${c.realized!.mediaCount} photo${c.realized!.mediaCount === 1 ? '' : 's'}` : ''} — open</Text>
                     </Pressable>
                   ) : st === 'keepable' ? (
-                    k === 'pending' ? <ActivityIndicator size="small" color={color.signal} style={{ alignSelf: 'flex-start' }} />
+                    k === 'pending' ? <ActivityIndicator accessibilityLabel="Keeping as a memory" size="small" color={color.signal} style={{ alignSelf: 'flex-start' }} />
                     : k && k.ok ? (
                       <View style={s.inline} testID={`trip-posttrip-kept-${c.id}`}>
                         <CheckCircle2 size={12} color={color.success} />

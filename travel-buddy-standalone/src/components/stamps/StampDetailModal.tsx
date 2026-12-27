@@ -259,18 +259,18 @@ export function StampDetailModal({ stamp, isOwner, visible, onClose, onStampUpda
                     <Text style={styles.toggleLabel}>Show on Passport</Text>
                     <Text style={styles.toggleSub}>Display this stamp on your public profile</Text>
                   </View>
-                  {pending?.key === 'displayOnPassport' ? (
+                  {pending?.key === 'displayOnPassport' && (
                     <ActivityIndicator size="small" color={color.signal} />
-                  ) : (
-                    <Switch
-                      accessibilityLabel="Show on Passport"
-                      value={stamp.displayOnPassport}
-                      disabled={locked}
-                      onValueChange={value => change({ key: 'displayOnPassport', value })}
-                      trackColor={{ false: color.haze, true: color.signal }}
-                      thumbColor="#fff"
-                    />
                   )}
+                  <Switch
+                    accessibilityLabel="Show on Passport"
+                    accessibilityState={{ busy: pending?.key === 'displayOnPassport' }}
+                    value={stamp.displayOnPassport}
+                    disabled={locked}
+                    onValueChange={value => change({ key: 'displayOnPassport', value })}
+                    trackColor={{ false: color.haze, true: color.signal }}
+                    thumbColor="#fff"
+                  />
                 </View>
               </>
             )}

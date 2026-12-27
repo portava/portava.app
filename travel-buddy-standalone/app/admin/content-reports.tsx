@@ -133,7 +133,7 @@ function ContentQueue({ operator }: ReportQueueProps) {
                 {ACTIONABLE_STATUSES.has(r.status) && (
                   <View style={s.rowActions}>
                     {actioningId === r.id ? (
-                      <ActivityIndicator size="small" color="#3B82F6" />
+                      <ActivityIndicator accessibilityLabel="Saving the decision" size="small" color="#3B82F6" />
                     ) : (
                       <>
                         <Pressable accessibilityRole="button" style={s.resolveBtn} onPress={() => ask(r, 'resolve')} testID={`resolve-report-${r.id}`}>

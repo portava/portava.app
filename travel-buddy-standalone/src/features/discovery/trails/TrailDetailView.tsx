@@ -184,7 +184,7 @@ function TrailDetailContent({
         </> : null}
         {underReview ? null : <View style={[ds.chips, { paddingHorizontal: 0 }]}>
           {following === undefined ? (
-            <ActivityIndicator size="small" color={color.signal} />
+            <ActivityIndicator accessibilityLabel="Checking whether you follow this Trail" size="small" color={color.signal} />
           ) : following === 'unknown' ? (
             <Text style={ds.detail} testID="trail-follow-unknown">Whether you follow this Trail couldn't be checked.</Text>
           ) : (
