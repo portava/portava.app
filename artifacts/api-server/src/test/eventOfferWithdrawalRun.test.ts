@@ -206,7 +206,7 @@ describe("a capacity edit, the claim and the push in one run (A20)", () => {
     assert.deepEqual(claims, [[]], "the claim ran and found nothing");
     assert.deepEqual(await holders(), [["w1", "live"], ["w2", null]]);
     assert.deepEqual(await notices(), []);
-    assert.deepEqual(sent, []);
+    assert.equal(sent.length, 0);
   });
 
   it("A20 no token — a holder with no phone keeps the in-app notice and gets no push; a holder with one, in the same cut, is still pushed", async () => {
@@ -216,7 +216,7 @@ describe("a capacity edit, the claim and the push in one run (A20)", () => {
     assert.deepEqual(claims[0]!.map((c) => [NAMES[c.holder], c.outcome]), [["w2", "claimed"]]);
     assert.deepEqual(await holders(), [["w1", "live"], ["w2", null]]);
     assert.deepEqual(await notices(), [["w2", "claimed"]]);
-    assert.deepEqual(sent, []);
+    assert.equal(sent.length, 0);
     assert.deepEqual(incomplete(), [], "having no phone is not a failure");
 
     claims = []; claimsAsked = 0;
