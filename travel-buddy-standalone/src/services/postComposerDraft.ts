@@ -26,6 +26,8 @@ export interface PostComposerDraft {
         mediaType?: string;
     };
     publicationOperation?: string;
+    /** Written by a composer that offers "Trip only" and says who will see the post. Drafts of the older app do not have it. */
+    audienceAsked?: boolean;
 }
 export function isPostComposerDraft(value: unknown): value is PostComposerDraft {
     if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -46,3 +48,7 @@ export function isPostComposerDraft(value: unknown): value is PostComposerDraft 
         ['none', 'hidden', 'city_only', 'delayed_until_exit', 'delayed_until_time', 'trusted_circle_only', 'neighborhood_only'].includes(d.locationPrivacyMode) && (d.scheduledTime === null || typeof d.scheduledTime === 'string' && Number.isFinite(Date.parse(d.scheduledTime)));
 }
 export const postComposerNonempty = (d: PostComposerDraft) => !!d.text.trim() || !!d.media || !!d.placeName.trim();
+/** The older app saved each trip draft as public and told its author that it would not be in the public feeds. So that
+ * "public" was not chosen: the draft comes back for the people on the trip. A private one stays private. */
+export const restoreTripDraft = (d: PostComposerDraft): PostComposerDraft =>
+    d.audienceAsked ? d : { ...d, vis: d.vis === 'public' ? 'trip_only' : d.vis, audienceAsked: true };

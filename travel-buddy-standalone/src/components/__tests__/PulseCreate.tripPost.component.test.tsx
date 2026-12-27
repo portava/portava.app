@@ -49,6 +49,8 @@ jest.mock('../../services/media.ts', () => ({
   validateMedia: jest.fn(() => ({ ok: true })),
 }));
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { composerDraftKey } from '../../services/localComposerDraft.ts';
 import { UnifiedPostComposer } from '../PulseCreate.tsx';
 
 async function postUpdate(view: Awaited<ReturnType<typeof render>>) {
@@ -170,4 +172,47 @@ it('retains the same selection and publication key when retrying a post after re
       entityMentions: payload.entityMentions });
     expect(suggestions).toHaveBeenCalledTimes(1);
   } finally { suggestions.mockRestore(); }
+});
+
+// The app before "Trip only" saved every trip draft as public, under a note that said it would not be in the public feeds.
+describe('a trip draft that is still on the phone', () => {
+  const key = (tripId: string) => composerDraftKey('draft-owner', `post:${tripId}::`);
+  const older = { selectedType: 'post_update', selectedCategory: 'tip', text: 'Ferry at 9', placeName: '', media: null, vis: 'public', selectedPlace: null,
+    addToPassport: false, filterId: 'original', filterIntensity: 100, locationPrivacyMode: 'none', scheduledTime: null };
+  const reopen = async (tripId: string) => {
+    const view = await render(<UnifiedPostComposer onClose={() => {}} tripId={tripId} />);
+    await waitFor(() => expect(view.getByPlaceholderText('Share a tip, story, or update…').props.value).toBe('Ferry at 9'));
+    return view;
+  };
+  const send = async (view: Awaited<ReturnType<typeof render>>) => {
+    await act(async () => { fireEvent.press(view.getAllByText('Post Update').slice(-1)[0]!); });
+    await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+    return mockCreate.mock.calls[0]![0];
+  };
+  beforeEach(() => mockCreate.mockClear());
+
+  it('from the older app keeps its words and is for the people on the trip', async () => {
+    const publication = '44444444-4444-4444-8444-000000000001';
+    await AsyncStorage.setItem(key('trip-old'), JSON.stringify({ ...older, publicationOperation: publication }));
+    const view = await reopen('trip-old');
+    expect(view.getByLabelText('Visibility, Trip only').props.accessibilityState).toMatchObject({ selected: true });
+    // Still the same publication: if the older app's request did arrive, the server answers with that post and makes no second one.
+    expect(await send(view)).toMatchObject({ tripId: 'trip-old', content: 'Ferry at 9', visibility: 'trip_only', composerPublicationOperationId: publication });
+  });
+
+  it('control: from the older app and private stays private', async () => {
+    await AsyncStorage.setItem(key('trip-own'), JSON.stringify({ ...older, vis: 'private' }));
+    expect(await send(await reopen('trip-own'))).toMatchObject({ visibility: 'private' });
+  });
+
+  it.each([['a new draft', null], ['a draft of the older app', older]])('stays public when its author has chosen that: %s', async (_what, saved) => {
+    if (saved) await AsyncStorage.setItem(key('trip-chosen'), JSON.stringify(saved));
+    const first = await render(<UnifiedPostComposer onClose={() => {}} tripId="trip-chosen" />);
+    if (!saved) await fireEvent.press(first.getByText('Post Update'));
+    await fireEvent.changeText(await first.findByPlaceholderText('Share a tip, story, or update…'), 'Ferry at 9');
+    await fireEvent.press(first.getByLabelText('Visibility, Private'));
+    await fireEvent.press(first.getByLabelText('Visibility, Public'));
+    await first.unmount();
+    expect(await send(await reopen('trip-chosen'))).toMatchObject({ visibility: 'public' });
+  });
 });

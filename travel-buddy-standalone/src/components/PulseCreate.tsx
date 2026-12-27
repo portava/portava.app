@@ -4,7 +4,7 @@ import { captureMessagingOwnerRequest } from '../services/messagingOwnerRequest.
 import { preserveDraftAsset, discardDraftAsset, restoreDraftAsset, releaseDraftPreview } from '../services/composerDraftAsset.ts';
 import { retryComposerUploadCleanup } from '../services/composerUploadCleanup.ts';
 import { newClientEventId } from '../services/clientEventId.ts';
-import { isPostComposerDraft, postComposerNonempty, type PostComposerDraft } from '../services/postComposerDraft.ts';
+import { isPostComposerDraft, postComposerNonempty, restoreTripDraft, type PostComposerDraft } from '../services/postComposerDraft.ts';
 import { usePrivateSurfaceKey } from '../hooks/usePrivateSurfaceKey.ts';
 import { useRecordingStampDraft } from '../features/capture-stamps/useRecordingStampDraft.ts';
 import { WritingAssistControl } from '../platform/input-assistance/compass/WritingAssistControl.tsx';
@@ -212,9 +212,9 @@ function PostDraft({
   const [initial] = useState<PostComposerDraft>(() => ({ selectedType: initialText ? 'post_update' : null,
     selectedCategory: initialText ? resolveDefaultCategory('post_update') : null, text: initialText, placeName: '',
     media: null, vis: tripId ? 'trip_only' : 'public', selectedPlace: initialPlace, addToPassport: false, filterId: 'original', filterIntensity: 100,
-    locationPrivacyMode: 'none', scheduledTime: null }));
+    locationPrivacyMode: 'none', scheduledTime: null, audienceAsked: true }));
   const draft = useLocalComposerDraft({ accountId: owner?.ownerId === userId ? userId : null, composer: `post:${tripId ?? ''}:${initialPlace?.id ?? ''}:${initialBucket ?? ''}`,
-    initial, validate: isPostComposerDraft, nonempty: postComposerNonempty, onLeave: () => record('left_with_unsent') });
+    initial, validate: isPostComposerDraft, nonempty: postComposerNonempty, restore: tripId ? restoreTripDraft : undefined, onLeave: () => record('left_with_unsent') });
   const { selectedCategory, text, placeName, media, vis, selectedPlace, addToPassport, filterId, filterIntensity, locationPrivacyMode } = draft.value;
   const selectedType = draft.value.selectedType as PostTypeId | null;
   const scheduledTime = draft.value.scheduledTime ? new Date(draft.value.scheduledTime) : null;
