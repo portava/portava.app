@@ -179,7 +179,7 @@ export function requiredCiTestFiles(scripts, workflow) {
 export function requiredLocalDatabaseTestFiles(scripts, workflow, runner, files) {
   if (scripts["test:db-local"] !== "bash scripts/local-db/up.sh && bash scripts/local-db/run-tests.sh") throw new Error("Required SQL command changed");
   requiredSQLJob(workflow);
-  if (createHash("sha256").update(runner).digest("hex") !== "fb4fd696cf5e527a976459131a060f83b2fece026a59e71b1f6d46112e30f019") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
+  if (createHash("sha256").update(runner).digest("hex") !== "9f17a95cffa6f24b518889f0dc460f3753c067d2f70bc0b5b8ccf4e11622d400") throw new Error("Required SQL runner changed; review full discovery, serialization and no-skip assertions");
   requireEveryShard(workflow);
   if (!files.length || files.some(file => !/^src\/test\/db\/[A-Za-z0-9_.-]+\.db\.test\.ts$/.test(file))) throw new Error("Required SQL file inventory is invalid");
   return new Set(files);
@@ -321,6 +321,7 @@ export function requiredDatabaseTestFiles(scripts, workflow, dbRunner, raceRunne
     "src/test/db/accountDeletionRelease.db.test.ts",
     "src/test/db/eventMenuSchemaReload.http.db.test.ts",
     "src/test/db/roamOldAppRequests.http.db.test.ts",
+    "src/test/db/rabUnquotedWriteDeadline.db.test.ts",
   ];
   const races = [
     "src/test/trailPartyFundingRace.test.ts",
