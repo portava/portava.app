@@ -663,10 +663,10 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
   // item, depth 110) are left standing as they were and still hold.
   /** READS (not writes) for one 20-item first page on the uncached fake. Recorded 119. */
   const FIRST_PAGE_READS_ONLY_RATCHET = 125;
-  /** Serialized round trips for one 20-item first page with the flag-row cache warm. Recorded 31 (35 before the viewer's opening reads were issued together). */
-  const WARM_ROUND_TRIP_DEPTH_RATCHET = 33;
-  /** Of those, the rounds the context-thread stage owns (depth with the stage on minus off). Recorded 8. */
-  const CONTEXT_THREAD_STAGE_DEPTH_RATCHET = 9;
+  /** Serialized round trips for one 20-item first page with the flag-row cache warm. Recorded 23 (35 before the viewer's opening reads were issued together, 31 before the candidate load's were and context items were gathered two at a time). */
+  const WARM_ROUND_TRIP_DEPTH_RATCHET = 23;
+  /** Of those, the rounds the context-thread stage owns (depth with the stage on minus off). Recorded 4 (8 before PERF-002 A). */
+  const CONTEXT_THREAD_STAGE_DEPTH_RATCHET = 4;
   /** WRITE statements for one 20-item first page. Recorded 2 (150 before PERF-004: one per scored candidate). */
   const FIRST_PAGE_WRITE_STATEMENTS_RATCHET = 2;
 
@@ -884,6 +884,8 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
 
   /** Flag reads one first page still issues with the flag-row cache warm (see the case below). */
   const WARM_FLAG_READS_RATCHET = 1;
+  /** Flag reads eight first pages issue when started together on an empty cache. */
+  const CONCURRENT_MISS_FLAG_READS_RATCHET = 24;
 
   it("PERF-000: the flag-row cache, cold, warm and under concurrent identical misses", async () => {
     const restore = useCachingClient();
@@ -930,6 +932,12 @@ describe("Wall first-page performance (spec §33 / TABLE 4)", () => {
       assert.ok(
         warmFlags <= WARM_FLAG_READS_RATCHET,
         `a warm flag cache still issued ${warmFlags} flag reads, over the recorded ${WARM_FLAG_READS_RATCHET} — a flag read has left the cached helper`,
+      );
+      // PERF-005: pages that miss together share the read. Recorded 24 for eight
+      // pages (160 before): 16 rows read once, plus the uncached ranking query a page.
+      assert.ok(
+        togetherFlags <= CONCURRENT_MISS_FLAG_READS_RATCHET,
+        `${K} pages together on an empty cache issued ${togetherFlags} flag reads, over the recorded ratchet of ${CONCURRENT_MISS_FLAG_READS_RATCHET} — simultaneous misses are no longer shared`,
       );
     } finally {
       restore();

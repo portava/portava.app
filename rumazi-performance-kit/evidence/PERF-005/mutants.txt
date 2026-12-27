@@ -1,0 +1,20 @@
+M0-unmutated: ℹ pass 17 ℹ fail 0 ℹ cancelled 0 
+M1-never-wait: ℹ pass 8 ℹ fail 7 ℹ cancelled 2 
+M2-unbounded-wait: ℹ pass 15 ℹ fail 2 ℹ cancelled 0 
+M3-settle-before-storing: ℹ pass 8 ℹ fail 7 ℹ cancelled 2 
+M4-generation-not-in-key: ℹ pass 14 ℹ fail 3 ℹ cancelled 0 
+M5-timeout-keeps-entry (after adding a case for it): ℹ pass 16 ℹ fail 1 
+M6-late-old-read-drops-new: ℹ pass 16 ℹ fail 1 ℹ cancelled 0 
+M7-entry-kept-after-settle: ℹ pass 15 ℹ fail 2 ℹ cancelled 0 
+M8-stale-generation-stored: ℹ pass 15 ℹ fail 2 ℹ cancelled 0 
+M9-waiter-fails-with-leader-flags: ℹ pass 13 ℹ fail 4 ℹ cancelled 0 
+M10-waiter-fails-with-leader-scopes: ℹ pass 14 ℹ fail 3 ℹ cancelled 0 
+M11-columns-ignored: ℹ pass 16 ℹ fail 1 ℹ cancelled 0 
+
+After the independent review (22 cases; the unmodified code passes 22 of 22)
+R1 generation taken before the wait         FAILS  a waiter already waiting when the write lands ...
+R2 timer not cleared                        FAILS  a wait that ends early leaves no timer behind
+R3 clearing the memory keeps the read       FAILS  clearing the memory also lets go of the read in flight
+R4 scope memory not asked before waiting    FAILS  a caller the memory can answer does not wait ...
+R5 a timeout deletes a newer read's entry   FAILS  a wait that runs out on an older read ...
+R6 a waiter waits a second time             FAILS  the shared read errors: every waiter reads for itself ...

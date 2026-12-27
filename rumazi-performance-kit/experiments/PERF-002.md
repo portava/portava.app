@@ -1,6 +1,6 @@
 # PERF-002 — gather context facts for several items at once, and read the viewer's trips once
 
-Status: **A NOT KEPT (2026-12-26): it fails its frozen rule. B not attempted.** Everything down to "Rollback" was committed in `1c5f108f13`, before any product code for it changed, and has not been edited since except this line. The result follows it.
+Status: **A HELD (2026-12-26): on top of PERF-005 it is faster and the page is unchanged, but it breaks one frozen limit (reads in flight). The owner decides. B not attempted.** Everything down to "Rollback" was committed in `1c5f108f13`, before any product code for it changed, and has not been edited since except this line. The first attempt and the re-run follow it.
 
 ## Why this is next: what the trace shows after PERF-001, PERF-003 and PERF-004
 
@@ -118,3 +118,33 @@ With PERF-005 in place, A can be re-run against this card unchanged.
 Evidence: `rumazi-performance-kit/evidence/PERF-002/` — the patch, the differential output with the per-table count of extra reads, and the benchmark ledger taken with the patch applied.
 
 What the benchmark could not see: its corpus never reaches the live-label reader, so reads were "unchanged" there. The frozen rule's differential run is what caught this; a benchmark-only rule would have passed it.
+
+---
+
+# Re-run of A on top of PERF-005 (2026-12-26)
+
+The shelved patch, unmodified (`6608db461e`), with cold misses now shared. The card's rules were not touched.
+
+| Frozen requirement | Result | Met |
+|---|---|---|
+| Serialized read depth falls | 5 / 20 / 40 items: 25 / 31 / 37 → **24 / 27 / 30** | yes |
+| Same reads as the ordered loop, 400 seeded pages | identical (was 149 pages with one more) | yes, in the frozen run; see 2 below |
+| Same page, response, analytics rows, threads | identical; reviewer: 3,000 further random pages, identical | yes |
+| At most `cap × 4` = **8** reads in flight | reviewer measured **13 to 14** (7 to 8 before) | **no** |
+
+Latency (LOCAL-DB second series, 8 interleaved rounds, against PERF-005): p50 ratio 0.90 [0.87, 0.95] on loopback and 0.83 [0.81, 0.92] with 10 ms added to each database answer. Both resolved.
+
+## Independent review
+
+Page output could not be refuted: same items gathered, same threads, privacy withholding still applied afterwards, no shared mutable state found. Two claims were false:
+
+1. **Major. Reads in flight reach 13 to 14, not 8.** The card assumed one gather is at most four reads. It is not: a flag or snapshot read, the Buddy flag and profile, and three gem aggregates can overlap. At most two *gathers* run at once, which about doubles the old peak. The benchmark showed 8 because its corpus reaches four readers. This is load on the connection pool per page, and it was not measured under concurrent users.
+2. **Major. "Exactly the same reads" holds only while a cold shared read settles within PERF-005's 250 ms.** Slower than that, on an eight-item page with cold memories: up to 5 extra flag reads and 1 extra promoted-scope read. The page is the same. The frozen differential could not see it because its client answers at once.
+3. Minor. Isolation of a gather that throws was untested. A case was added; removing the `try/catch` now fails it.
+4. Nit. The random generator uses window sizes 1, 2, 3, 6, 10, 0 and the default, not every size from 2 to 8 as the protocol says. The exhaustive rule test covers 2 to 8.
+
+Checks here: saturation suite 25 of 25, benchmark 9 of 9 three times with identical ledgers, type check and citation checks exit 0. Not run: the wider related suites and the full API suite with A in place.
+
+## Decision
+
+**A: HELD on `claude/perf-002-a-after-005`, not integrated.** It breaks a limit frozen before the result, and it stands on PERF-005, which is held too. The limit is not reworded. Accepting it means accepting about 14 reads in flight per page where the card promised 8. If accepted, first add a test that counts reads in flight and run the full suite.

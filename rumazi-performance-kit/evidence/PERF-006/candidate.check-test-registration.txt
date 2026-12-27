@@ -1,0 +1,5 @@
+✅ check-test-registration: 2779 test file(s) on disk under src/
+     2746 registered  → 2593 in npm test; 153 in separately required CI gates
+     33 not registered → NEVER RUN (allowlisted)
+     2746 + 33 = 2779
+   allowlist has 151 entr(y/ies): 33 actually exclude, 118 are redundant (also registered, so they run).

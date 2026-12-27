@@ -1,0 +1,8 @@
+cap-read-as-window: ℹ pass 5 ℹ fail 19 
+ignores-preannotated: ℹ pass 22 ℹ fail 2 
+limit-3 (after pinning the bound to 2): ℹ pass 23 ℹ fail 1 
+never-pairs: ℹ pass 23 ℹ fail 1 
+none: ℹ pass 24 ℹ fail 0 
+optimistic: ℹ pass 17 ℹ fail 7 
+pushed-out-of-order: ℹ pass 11 ℹ fail 13 
+run-one-too-long: ℹ pass 17 ℹ fail 7 

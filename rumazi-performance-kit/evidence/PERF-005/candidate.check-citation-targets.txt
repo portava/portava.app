@@ -1,0 +1,27 @@
+check:citation-targets — 2723 single-line unanchored citation(s) judged, 116 land on nothing (ceiling 116)
+    26  docs/architecture/census-telegraph.md
+    17  docs/architecture/census-trips.md
+    11  docs/architecture/census-layover.md
+    11  docs/architecture/census-media.md
+    10  docs/architecture/census-discovery.md
+     8  docs/architecture/census-input-intelligence.md
+     7  docs/architecture/census-map.md
+     5  docs/architecture/wall-certification.md
+     3  docs/discovery/phase-minus-1-repository-proof.md
+     3  docs/architecture/census-highlights-memories.md
+     3  docs/architecture/passport-certification.md
+     2  docs/architecture/census-sensing.md
+     2  docs/architecture/census-wall.md
+     2  docs/architecture/cross-cutting-obligations.md
+     1  docs/discovery/query-paths.md
+     1  docs/architecture/08_Portava_Revenue_Model.md
+     1  docs/architecture/11_API_Specification.md
+     1  docs/architecture/blocker-ledger.md
+     1  docs/architecture/census-trust.md
+     1  docs/architecture/intel-spine-liveness.md
+
+  DOES NOT COVER: whether a citation that lands on real code lands on the
+  RIGHT real code. This is a FLOOR on the stale-pointer problem, not a measure
+  of it — the general case needs the claim read, and no script can do that.
+✓ at the ceiling: 116 / 116.
+exit 0

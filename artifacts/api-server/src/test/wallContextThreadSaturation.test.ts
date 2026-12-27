@@ -35,7 +35,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { attachContextThreads, type AttachContextThreadsOptions, type ProjectViewerContext } from "../services/wall/WallProjectionService.js";
+import { _internal, attachContextThreads, type AttachContextThreadsOptions, type ProjectViewerContext } from "../services/wall/WallProjectionService.js";
 import {
   gatherContextThread,
   selectContextThread,
@@ -566,3 +566,78 @@ describe("attachContextThreads — 400 seeded random pages against the every-ite
     if (process.env.WALL_BENCH_DIAG) console.log(`[fuzz] 400 pages: ${withThreads} threads ${JSON.stringify(kinds)}, ${clusterThreads} cluster, ${pagesWithFewerReads} pages saved reads, ${stageOff} with the stage off`);
   });
 });
+
+// ── 5. Items gathered together (PERF-002 A) ──────────────────────────────────
+
+describe("attachContextThreads — gathering certain items together", () => {
+  it("400 random pages: exactly the reads of the one-at-a-time loop, and never more than two items at once", async () => {
+    /** The loop as it stood before PERF-002: one item at a time, a full window skipped. */
+    const oneAtATime = async (sc: any, items: WallProjection[], v: ProjectViewerContext, opts: AttachContextThreadsOptions = {}) => {
+      const cap = Math.max(0, opts.maxContextThreadsInWindow ?? 2), size = Math.max(2, opts.windowSize ?? 6);
+      const out: WallProjection[] = [];
+      for (const it of items) {
+        const full = out.slice(Math.max(0, out.length - (size - 1))).filter((w) => !!w.contextThread).length >= cap;
+        const [done] = full ? [it] : await gatherForEveryItem(sc, [it], v, { ...opts, maxContextThreadsInWindow: Number.POSITIVE_INFINITY });
+        out.push(done!);
+      }
+      return out;
+    };
+    let compared = 0;
+    for (let seed = 1; seed <= 400; seed++) {
+      const s = randomPage(seed);
+      if (!s.db.feature_flags!.some((f) => f.flag === "wall_context_threads_enabled" && f.enabled)) continue;
+      const run = async (attach: any) => {
+        _clearPromotedScopeCache();
+        const c = fuzzClient(s.db, s.fail);
+        const v: any = { ...s.viewerBase, ...(s.choices ? { asked: { db: c.sc, viewerId: VIEWER_ID, choices: s.choices } } : {}) };
+        const out = await attach(c.sc, s.items, v, s.opts);
+        return { out, reads: c.calls.map((x) => x.sig).sort() };
+      };
+      const got = await run(attachContextThreads), want = await run(oneAtATime);
+      assert.deepStrictEqual(got.out, want.out, `seed ${seed}`);
+      // The service's own first read is the flag that opens the stage.
+      const stage = got.reads.findIndex((r) => r.includes("wall_context_threads_enabled"));
+      assert.ok(stage >= 0);
+      got.reads.splice(stage, 1);
+      assert.deepEqual(got.reads, want.reads, `seed ${seed}: not the reads the one-at-a-time loop issues`);
+      compared += 1;
+    }
+    assert.ok(compared > 350);
+  });
+
+  it("an item whose gather throws stays on the page without a thread, and its partner keeps its own", async () => {
+    const good = pairedPage();
+    const want = await attachContextThreads(fuzzClient(good.db, good.fail).sc, good.items, good.viewer, good.opts);
+    assert.ok(want[1]!.contextThread, "the partner earns no thread, so this proves nothing");
+    const broken = Object.defineProperty({ ...good.items[0]! }, "place", { enumerable: false, get() { throw new Error("unreadable place"); } });
+    const got = await attachContextThreads(fuzzClient(good.db, good.fail).sc, [broken, good.items[1]!], good.viewer, good.opts);
+    assert.equal(got.length, 2);
+    assert.equal(got[0], broken);
+    assert.deepStrictEqual(got[1], want[1]);
+  });
+
+  it("an item joins a run only if its window is open under EVERY outcome of the items before it", () => {
+    const { contextGatherRun } = _internal;
+    const bits = (n: number, len: number) => Array.from({ length: len }, (_, i) => Boolean(n & (1 << i)));
+    let pairs = 0, alone = 0;
+    for (let len = 0; len <= 8; len++) for (let n = 0; n < 1 << len; n++) for (let cap = 0; cap <= 4; cap++) for (let size = 2; size <= 8; size++) {
+      const placed = bits(n, len);
+      const full = (marks: boolean[]) => marks.slice(Math.max(0, marks.length - (size - 1))).filter(Boolean).length >= cap;
+      const run = contextGatherRun(placed, 10, cap, size);
+      assert.ok(run <= 2, "more than two items gathered at once: the stage's reads in flight are no longer bounded by two gathers");
+      assert.equal(run === 0, full(placed), "a full window was gathered for, or an open one was not");
+      for (let k = 1; k < run; k++) for (let o = 0; o < 1 << k; o++) assert.equal(full([...placed, ...bits(o, k)]), false, "an item was gathered that might have been refused");
+      if (run === 1) { alone += 1; assert.ok(full([...placed, true]), "an item that was certain waited anyway"); }
+      if (run === 2) pairs += 1;
+    }
+    assert.ok(pairs > 500 && alone > 500, `barely exercised: ${pairs} pairs, ${alone} alone`);
+    assert.equal(contextGatherRun([], 1, 2, 6), 1, "past the end of the page");
+    assert.equal(contextGatherRun([], 0, 2, 6), 0);
+  });
+});
+
+/** Two items gathered together, each of which earns a memory thread. */
+function pairedPage() {
+  const db = { feature_flags: FLAG_ON, passport_memories: [memory(0), memory(1)] };
+  return { db: db as Record<string, any[]>, fail: { error: new Set<string>(), throws: new Set<string>() }, items: [item(0), item(1)], viewer: viewer(), opts: {} as AttachContextThreadsOptions };
+}
