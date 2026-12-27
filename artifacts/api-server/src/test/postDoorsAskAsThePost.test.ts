@@ -201,6 +201,12 @@ describe("the page of its picture in Media", () => {
       world({ ...post, ...picture });
       assert.deepEqual([(await ask("author", "GET", `/posts/${POST}`)).status, (await ask("author", "GET", `/media/${POST}`)).status], [200, 200]);
     });
+    it(`a ${post.visibility} post opens for its author also while nobody's trips can be read`, async () => {
+      world({ post_reference_id: null, ...post, ...picture });
+      w.tables.feature_flags!.push({ flag: "roam_v2_for_you_enabled", enabled: true }); // the trips come from roam_viewer_trips now, which this database does not answer
+      assert.equal((await ask("author", "GET", `/media/${POST}`)).status, 200);
+      if (post.visibility === "trip_only") assert.ok((await ask("crew", "GET", `/media/${POST}`)).status >= 500, "control: for the crew the trips decide, and unread is not open");
+    });
   }
 });
 

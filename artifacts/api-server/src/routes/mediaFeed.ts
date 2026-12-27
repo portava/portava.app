@@ -2144,8 +2144,8 @@ router.get("/media/:id", asyncHandler(async (req, res) => {
   const opens = await readPostAccess(sc, user.id, row as any); // the question of the post's own page: the crew of a trip need not follow the author, and nobody opens the post of a suspended account
   if (opens === "closed") { sendError(res, "not_found", "Media item not found"); return; } if (opens === "unreadable") { sendError(res, "degraded_unavailable", "Could not check whether you can see this item. Please try again."); return; }
   const singleItemFeedType = viewerFollowsAuthor || authorId === user.id || (row as any).visibility === "trip_only" ? "following" : "for_you"; // one's own item opens whatever its audience, and nobody follows themselves
-  // The visibility gate fails closed on a trip_only item when viewerTripIds is absent.
-  const singleItemViewerTripIds = singleItemFeedType === "following"
+  // The visibility gate fails closed on a trip_only item when viewerTripIds is absent. It does not ask for one's own item, so a failing trip read must not close that.
+  const singleItemViewerTripIds = singleItemFeedType === "following" && authorId !== user.id
     ? await loadViewerTripIds(sc, user.id)
     : undefined;
 
