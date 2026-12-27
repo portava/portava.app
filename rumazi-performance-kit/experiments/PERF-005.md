@@ -1,6 +1,6 @@
 # PERF-005 — callers that miss together wait for one read
 
-Status: HELD — one clause of the frozen rule is not met; everything else is. The owner decides (see Result). The plan below is unchanged since it was committed before any product code.
+Status: ACCEPTED BY THE OWNER WITH A DEVIATION (2026-12-26): one clause of the frozen rule is not met; see the end. The plan below is unchanged since it was committed before any product code.
 
 ## Why now
 
@@ -80,3 +80,7 @@ No blocker, and the safety claims could not be refuted: no failed read is shared
 6. Six of its mutants survived. Six tests or assertions were added; all six now fail (`evidence/PERF-005/mutants.txt`).
 
 Not covered by the reviewer, run here in the real worktree: `authHotPathCache` (admin PATCH invalidation included), live-claim and context suites, 129 of 129; 231 related suites, 5,488 tests, no failure. Not run: the full API suite.
+
+## Owner's acceptance (2026-12-26)
+
+The owner accepted this change with the deviation above and it was merged into `claude/perf-program-20261226`. The frozen rule still reads as it did; it was not met, and was waived.

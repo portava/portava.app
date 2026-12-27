@@ -1,6 +1,6 @@
 # PERF-006 — the candidate load stops waiting for reads it does not need
 
-Status: **HELD (2026-12-26): faster, same page, but clause 5 of the frozen rule is not met. The owner decides.** Everything down to "Rollback" was committed in `f83c286620`, before any product code for it changed, and has not been edited since except this line.
+Status: **ACCEPTED BY THE OWNER WITH A DEVIATION (2026-12-26): one clause of the frozen rule is not met; see the end.** Everything down to "Rollback" was committed in `f83c286620`, before any product code for it changed, and has not been edited since except this line.
 
 ## Why now
 
@@ -87,3 +87,7 @@ No blocker; the result could not be made to differ from the old loader's.
 4. Nit: the depth ratchet left slack. Now 27, the recorded value.
 
 All 17 mutants fail (`evidence/PERF-006/mutants.txt`). One census document quoted a changed line; the quote was updated, and the reviewer confirmed its sentence is still true.
+
+## Owner's acceptance (2026-12-26)
+
+The owner accepted this change with the deviation above and it was merged into `claude/perf-program-20261226`. The frozen rule still reads as it did; it was not met, and was waived.

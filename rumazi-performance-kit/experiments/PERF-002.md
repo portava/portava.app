@@ -1,6 +1,6 @@
 # PERF-002 — gather context facts for several items at once, and read the viewer's trips once
 
-Status: **A HELD (2026-12-26): on top of PERF-005 it is faster and the page is unchanged, but it breaks one frozen limit (reads in flight). The owner decides. B not attempted.** Everything down to "Rollback" was committed in `1c5f108f13`, before any product code for it changed, and has not been edited since except this line. The first attempt and the re-run follow it.
+Status: **A ACCEPTED BY THE OWNER WITH A DEVIATION (2026-12-26): one clause of the frozen rule is not met; see the end. B not attempted.** Everything down to "Rollback" was committed in `1c5f108f13`, before any product code for it changed, and has not been edited since except this line. The first attempt and the re-run follow it.
 
 ## Why this is next: what the trace shows after PERF-001, PERF-003 and PERF-004
 
@@ -148,3 +148,9 @@ Checks here: saturation suite 25 of 25, benchmark 9 of 9 three times with identi
 ## Decision
 
 **A: HELD on `claude/perf-002-a-after-005`, not integrated.** It breaks a limit frozen before the result, and it stands on PERF-005, which is held too. The limit is not reworded. Accepting it means accepting about 14 reads in flight per page where the card promised 8. If accepted, first add a test that counts reads in flight and run the full suite.
+
+## Owner's acceptance (2026-12-26)
+
+The owner accepted this change with the deviation above and it was merged into `claude/perf-program-20261226`. The frozen rule still reads as it did; it was not met, and was waived.
+
+**Correction.** The deviation was put to the owner as 13 to 14 reads in flight. The test this card asked for on acceptance found **16**, exactly double the 8 of one gather, and no more over 6,000 random pages with random latencies. The owner was told after the merge. The test now fails above 16.

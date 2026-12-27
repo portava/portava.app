@@ -209,3 +209,25 @@ Reproduce: `second-series/series.sh`, then `python3 second-series/analyze.py sec
 # Third series — everything accepted, together
 
 Protocol, committed before any sample of it was taken. Versions: `perf-000-baseline`, PERF-004 (integrated before the owner's acceptance), and the program branch with PERF-005, PERF-002 A and PERF-006 merged. Eight interleaved rounds, both conditions, order rotated, same runner and estimator. Primary pairs: baseline → now, and PERF-004 → now.
+
+## Results of the third series
+
+All 48 runs passed 16 of 16. 160 samples per version and condition.
+
+| Condition | Version | p50 ms | p95 ms |
+|---|---|---|---|
+| loopback | Original | 106.4 | 121.1 |
+| loopback | PERF-001+003+004 | 51.1 | 80.0 |
+| loopback | All accepted changes | 41.9 | 49.1 |
+| delay10 | Original | 739.6 | 771.6 |
+| delay10 | PERF-001+003+004 | 506.8 | 524.5 |
+| delay10 | All accepted changes | 381.8 | 400.3 |
+
+| Condition | Pair | Rounds faster | p50 ratio [95%] | p95 ratio [95%] |
+|---|---|---|---|---|
+| loopback | Original → all | 8/8 | 0.39 [0.37, 0.41] | 0.41 [0.38, 0.42] |
+| loopback | PERF-001+003+004 → all | 8/8 | 0.82 [0.77, 0.88] | 0.61 [0.55, 0.87] |
+| delay10 | Original → all | 8/8 | 0.52 [0.50, 0.54] | 0.52 [0.50, 0.53] |
+| delay10 | PERF-001+003+004 → all | 8/8 | 0.75 [0.74, 0.77] | 0.76 [0.75, 0.77] |
+
+Same limits as before: one shared machine, one user at a time, a chosen delay. Not production, not load.

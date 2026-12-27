@@ -1,0 +1,13 @@
+# now.loopback  condition=warmflags  commit=2e89b5db21  round=2  2026-12-27T03:32:27Z  load: 2.39 3.67 8.19
+[bench] GET /wall?mode=for_you (first page, 150-post corpus, REAL Postgres): n=20 min=37.7ms p50=44.4ms p95=49.0ms max=50.8ms mean=44.1ms
+[samples] [43.13,44.91,48.31,49.04,38.13,47.47,41.28,44.37,37.75,43.06,43.07,47.77,46.03,39.36,44.36,50.84,46.87,37.88,45.94,42.86]
+[diag] posts=12 hidden_gems=12 trips=10 passport_memories=8 profiles=6 places=5 blocks=5 user_follows=3 rank_events=3 trip_members=2 events=2 auth=1 compass_user_preferences=1 wall_session_intents=1 passport_postcards=1 identity_verifications=1 user_mutes=1 post_hides=1 post_saves=1 feature_flags=1 creator_activity_scores=1 viewer_creator_fatigue=1
+[bench] GET /wall?mode=for_you: 79 real HTTP calls to the database edge
+[W146] measured: p50=44.4ms p95=49.0ms reads=79 corpus={"authUsers":25,"profiles":25,"places":30,"posts":150,"userFollows":24,"featureFlags":12}
+[rows] rank_events rows landed by one page: 150
+[W146] target=http://127.0.0.1:4000 loopback=true guard=not applicable (no project ref to allowlist) live=true
+ℹ tests 16
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
