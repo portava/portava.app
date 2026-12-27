@@ -258,12 +258,14 @@ describe("what the server works out from a post for everybody", () => {
       assert.equal(cities.some((city) => JSON.stringify(city).includes(TOWN)), counts, word);
     }
   });
-  it("nor is it evidence for a stamp of its town", async () => {
-    for (const word of WORDS) {
-      const { ids, unread } = await postsThatHideTheirTown(chosen(word) as any, [POST]);
-      assert.deepEqual([ids.has(POST), unread], [TOLD[word].length === 0, false], word);
+  // This case used to ask that a word takes the post away as evidence. That was the defect: it removed towns from the
+  // author's OWN Passport. What others see of such a stamp is tested in stampReaderPresenceEvidence.
+  it("but it stays the author's evidence for a stamp of its town, unless the post itself hides the place", async () => {
+    for (const word of WORDS) for (const mode of ["none", "hidden"]) {
+      const { ids, unread } = await postsThatHideTheirTown(chosen(word, { location_privacy_mode: mode }) as any, [POST]);
+      assert.deepEqual([ids.has(POST), unread], [mode === "hidden", false], `${word}, ${mode}`);
     }
-    const db = chosen("venue_tagged"); db.unreadable.add("location_preferences");
+    const db = chosen("venue_tagged"); db.unreadable.add("posts");
     const unknown = await postsThatHideTheirTown(db as any, [POST]);
     assert.deepEqual([unknown.ids.has(POST), unknown.unread], [true, true], "unreadable is told apart from hidden");
   });
@@ -288,7 +290,7 @@ describe("every reader that hands out a post with a place asks for the word", ()
     "lib/eventPostsDiscovery.ts", "lib/popularCities.ts", "lib/places/placeCollections.ts", "lib/places/placeCollectionsWorker.ts", "lib/places/placeLivingCommunity.ts",
     "lib/places/placeLivingDedup.ts", "lib/places/postPlace.ts", "lib/postReleaseEffects.ts", "lib/delayedPostPublisher.ts",
     "services/media/MediaProjectionService.ts", "services/trails/TrailService.ts", "services/wall/WallCandidateLoaders.ts", "services/wall/LiveForYouService.ts",
-    "services/wall/ContextThreadService.ts", "services/passport/stampOccurrenceEvidence.ts",
+    "services/wall/ContextThreadService.ts", "services/passport/stampPresenceView.ts",
     "compass/CompassItemHydrator.ts", "compass/CompassFrontLoadEngine.ts", "compass/CompassFallbackFeedBuilder.ts", "compass/CompassCardRecheck.ts",
   ];
   for (const file of READERS) it(file, () => {

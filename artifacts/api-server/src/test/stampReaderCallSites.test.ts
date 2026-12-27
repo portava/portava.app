@@ -94,7 +94,7 @@ const REGISTRY: readonly ReadSite[] = [
     file: "services/passport/UnifiedStampService.ts",
     select: /"id, user_id, stamp_definition_id, source_type, source_id, city, country, earned_at, is_revoked, visibility, catalog_id, "/,
     verdict: "gated", mustSelect: GATED,
-    guard: /const view = await readStampPresenceView\(sc, data as any\[\]\); const rows = withPresencePlaces\(view, data as any\[\], \["city", "country"\]\);/,
+    guard: /const view = await readStampPresenceView\(sc, data as any\[\], undefined, audience\); const rows = withPresencePlaces\(view, data as any\[\], \["city", "country"\]\);/,
     why: "the unified shelf (§29 projection, yearbook, /stamps/me/unified): place withheld, place-scoped art withheld, a withheld place dedupes by id, and a viewer other than the owner never sees an unevidenced presence claim (isUnifiedStampVisible)",
   },
   {
@@ -116,7 +116,7 @@ const REGISTRY: readonly ReadSite[] = [
     select: /^(OWNER_STAMP_COLS|PUBLIC_STAMP_COLS|colSet) \+ ", stamp_definitions\(slug, /,
     count: 8,
     verdict: "gated",
-    guard: /const view = await readStampPresenceView\(sc as any, rows\);\n\s*const kept = rows\.filter/,
+    guard: /const view = await readStampPresenceView\(sc as any, rows, undefined, opts\.shownTo === undefined \? undefined : \{ shownTo: opts\.shownTo \}\);\n\s*const kept = rows\.filter/,
     why: "GET /stamps/me, /stamps/user/:id (owner + public), /stamps/profile/:username, /stamps/recent, /stamps/city/:city, /stamps/country/:country, /stamps/:stampId — all through formatStamps: place and place art withheld; city/country feeds and ?city=/?country= keep only evidenced stamps; reads for someone else drop unevidenced presence claims",
   },
   {
@@ -291,7 +291,7 @@ const REGISTRY: readonly ReadSite[] = [
     file: "services/telegraph/shareables.ts",
     select: /"id, user_id, stamp_definition_id, title_override, city, country, visibility, display_on_passport, is_revoked, earned_at, source_type, source_id, stamp_definitions\(slug\)",/,
     verdict: "gated", mustSelect: GATED,
-    guard: /const presence = await readStampPresenceView\(client, \[r as StampPresenceRow\]\);[^\n]*if \(v === "unverifiable"\) return \{ state: UNAVAILABLE\("unknown"\)[^\n]*if \(!presence\.presenceClaimHolds\(r as StampPresenceRow\)\) return \{ state: UNAVAILABLE\("not_found"\)[^\n]*const place = presence\.place\(/,
+    guard: /const presence = await readStampPresenceView\(client, \[r as StampPresenceRow\], undefined, \{ shownTo: viewerId \}\);[^\n]*if \(v === "unverifiable"\) return \{ state: UNAVAILABLE\("unknown"\)[^\n]*if \(!presence\.presenceClaimHolds\(r as StampPresenceRow\)\) return \{ state: UNAVAILABLE\("not_found"\)[^\n]*const place = presence\.place\(/,
     why: "Telegraph STAMP share card (shown to a conversation): an unevidenced presence stamp is not_found (its name claims the occurrence), unreadable evidence is unknown (never shown), and the subtitle is the evidenced place only — `[place.city, place.country]` (wave 5 lane 7; was the one open reader)",
   },
 ];
@@ -486,10 +486,10 @@ describe("H4 (wave 5): every stamp read site is enumerated and classified", () =
     const direct = (src.match(/\bformatStamp\(/g) ?? []).length;
     assert.equal(direct, 2, "formatStamp is called only by its definition and by formatStamps");
     assert.equal((src.match(/await formatStamps\(sc, /g) ?? []).length, 9, "nine serving sites (me, user owner, user public, profile, recent, city, country, stamp owner, stamp public)");
-    assert.equal((src.match(/formatStamps\(sc, visible, \{ placeKeyed: true \}\)/g) ?? []).length, 2, "the city and country feeds keep only evidenced stamps");
+    assert.equal((src.match(/formatStamps\(sc, visible, \{ placeKeyed: true, shownTo: auth\.user\.id \}\)/g) ?? []).length, 2, "the city and country feeds keep only evidenced stamps");
     assert.match(src, /formatStamps\(sc, rows, \{ placeKeyed, ownerId: user\.id \}\)/, "GET /stamps/me with ?city=/?country=");
-    assert.match(src, /formatStamps\(sc, visible, \{ thirdParty: true \}\)/, "the public recent feed");
-    assert.match(src, /formatStamps\(sc, \[publicStamp\], \{ thirdParty: true \}\)/, "a single stamp for someone else");
+    assert.match(src, /formatStamps\(sc, visible, \{ thirdParty: true, shownTo: auth\.user\.id \}\)/, "the public recent feed");
+    assert.match(src, /formatStamps\(sc, \[publicStamp\], \{ thirdParty: true, shownTo: callerId \}\)/, "a single stamp for someone else");
   });
 
   it("the one caller that hands buildStats a caller's RLS client also hands it the service client for the evidence", () => {
@@ -497,6 +497,31 @@ describe("H4 (wave 5): every stamp read site is enumerated and classified", () =
     assert.match(route, /buildStats\(client, user\.id, \{ evidenceClient: sc \}\)/);
     const map = found.get("services/passport/PassportMapService.ts")!.src;
     assert.match(map, /readStampPresenceView\(opts\.evidenceClient \?\? db, rows, logger\)/);
+  });
+
+  // What the author of a post shows of its place ("Pulse posts", a pause of sharing) is for others only. So every reader
+  // either says who looks, or stands here as one for the owner or as a calculation. A new reader has to choose.
+  const FOR_NOBODY_ELSE: Readonly<Record<string, string>> = {
+    "lib/stamps/criteria/metrics.ts": "calculation: what the owner earns",
+    "compass/CompassGraphEngine.ts": "calculation: the graph, built and replayed",
+    "compass/CompassStructuredContext.ts": "the owner's own assistant",
+    "domain/trips/projections/TripPostTripProjections.ts": "the owner's stamps of a trip; none is earned with a post",
+    "routes/stampAdmire.ts": "a notice to the owner",
+    "services/passport/PassportMapService.ts": "numbers only",
+    "services/passport/PassportJourneyService.ts": "only stamps earned with a trip are kept",
+  };
+  it("every reader for somebody else says who looks, and the readers for the owner ask nobody's settings", () => {
+    const silent = new Set<string>(), named = new Map<string, string[]>();
+    for (const [file, { src }] of found) for (const call of src.matchAll(/(?:await |=> )readStampPresenceView\((?:[^()]|\([^()]*\))*\)/g)) {
+      const who = /shownTo|audience/.exec(call[0]);
+      if (who) named.set(file, [...(named.get(file) ?? []), call[0]]); else silent.add(file);
+    }
+    assert.deepEqual([...silent].sort(), Object.keys(FOR_NOBODY_ELSE).sort());
+    assert.deepEqual([...named.keys()].sort(), ["routes/passport.ts", "routes/stampShowcase.ts", "routes/stamps.ts", "routes/wellKnownShare.ts", "services/passport/SharedContextService.ts", "services/passport/UnifiedStampService.ts", "services/telegraph/shareables.ts"]);
+    const read = (file: string) => fs.readFileSync(path.join(SRC, file), "utf8");
+    assert.match(read("services/passport/PassportProjectionService.ts"), /buildUnifiedStamps\(sc, userId, isSelf \? undefined : \{ shownTo: viewerId \}\)/);
+    assert.match(read("services/passport/PassportYearbookService.ts"), /buildUnifiedStamps\(sc, userId, perms\.isSelf \? undefined : \{ shownTo: perms\.viewerId \}\)/);
+    for (const call of read("routes/stamps.ts").match(/formatStamps\(sc, [^;]*?\{[^}]*\}\)/g) ?? []) assert.ok(/thirdParty|placeKeyed: true/.test(call) === /shownTo/.test(call), call);
   });
 
   it("the open set is empty, and may only shrink (the Telegraph STAMP card was the last, wave 5 lane 7)", () => {

@@ -136,18 +136,19 @@ export function evidencePairOf(row: { user_id?: unknown; source_type?: unknown; 
  * Those of these posts whose author hid the place (mode `hidden`). No stamp may
  * rest on one: it would tell the town (owner decision 2026-12-26). New stamps are
  * not given for such a post (lib/postReleaseEffects); this keeps the place of an
- * older one back. What cannot be read is reported, and counts as hidden.
+ * older one back. What cannot be read is reported, and counts as hidden. Only the
+ * post's own mode counts: the author's settings, or a pause of their sharing, are
+ * about what OTHERS are told (stampPresenceView), and take no evidence away.
  */
 export async function postsThatHideTheirTown(sc: SupabaseClient, postIds: readonly string[]): Promise<{ ids: ReadonlySet<string>; unread: boolean }> {
   const ids = new Set<string>();
   let unread = false;
   for (let i = 0; i < postIds.length; i += EVIDENCE_CHUNK) {
     const chunk = postIds.slice(i, i + EVIDENCE_CHUNK);
-    const res = await Promise.resolve(sc.from("posts").select("id, author_id, location_privacy_mode").in("id", chunk))
-      .then(async (read) => (read.error || !Array.isArray(read.data) ? read : { data: await withPlaceWords(sc, read.data, null, { orThrow: true }), error: null }))
+    const res = await Promise.resolve(sc.from("posts").select("id, location_privacy_mode").in("id", chunk))
       .catch((err: unknown) => ({ data: null, error: { message: String(err) } })); if (res.error || !Array.isArray(res.data)) { unread = true; for (const id of chunk) ids.add(id); continue; }
     for (const post of res.data as Row[]) if (postTownWithheld(post)) ids.add(String(post.id));
   }
   return { ids, unread };
 }
-import { postTownWithheld } from "../../lib/postSchemas.js"; import { withPlaceWords } from "../../lib/postPlaceWordRead.js";
+import { postTownWithheld } from "../../lib/postSchemas.js";

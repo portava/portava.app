@@ -1101,7 +1101,7 @@ async function fetchPublicStampPreview(
     if (data.is_revoked) return null;
     // Crawlers are anonymous: only public stamps may be previewed.
     if (data.visibility && data.visibility !== "public") return null;
-    { const view = await readStampPresenceView(sc, [data]); if (!view.presenceClaimHolds(data)) return null; if (!view.mayShowPlace(data)) { data = { ...data, city: null, country: null }; if (data.catalog_id) { const { data: cat, error: catErr } = await sc.from("universal_stamp_catalog").select("city, country").eq("id", data.catalog_id).maybeSingle(); if (catErr || !cat || cat.city || cat.country) data = { ...data, catalog_id: null }; } } } // H4 (stampPresenceView.ts): the preview names a place, and shows place art, only for an evidenced presence stamp
+    { const view = await readStampPresenceView(sc, [data], undefined, { shownTo: null }); if (!view.presenceClaimHolds(data)) return null; if (!view.mayShowPlace(data)) { data = { ...data, city: null, country: null }; if (data.catalog_id) { const { data: cat, error: catErr } = await sc.from("universal_stamp_catalog").select("city, country").eq("id", data.catalog_id).maybeSingle(); if (catErr || !cat || cat.city || cat.country) data = { ...data, catalog_id: null }; } } } // H4 (stampPresenceView.ts): the preview names a place, and shows place art, only for an evidenced presence stamp
     const def = data.stamp_definitions ?? null;
     const label =
       data.title_override ??

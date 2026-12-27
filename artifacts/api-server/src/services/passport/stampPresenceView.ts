@@ -54,6 +54,7 @@
  * in `unreadable`; it is never read as "evidenced", and never as "nobody".
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readByIds } from "../../lib/idParts.js"; import { withPlaceWords, type PlacedPostRow } from "../../lib/postPlaceWordRead.js"; import { postTownWithheld } from "../../lib/postSchemas.js";
 import { isPresenceStamp } from "./nonPresenceStampAwards.js";
 import { evidenceKey, evidencePairOf, readOccurrenceEvidence, type EvidencePair } from "./stampOccurrenceEvidence.js";
 
@@ -91,8 +92,7 @@ function isPresenceRow(row: StampPresenceRow): boolean {
 
 export interface StampPresenceView {
   verdict(row: StampPresenceRow): StampPlaceVerdict;
-  /** True only for `evidenced`. */
-  mayShowPlace(row: StampPresenceRow): boolean;
+  mayShowPlace(row: StampPresenceRow): boolean; // `evidenced`, and not kept from the person it is shown to
   /**
    * False for a PRESENCE stamp whose evidence is absent or unreadable: its very
    * name ("First trip completed", "City Explorer") claims an occurrence nobody
@@ -147,14 +147,14 @@ export function stampPresenceVerdict(
   return "unevidenced";
 }
 
-function makeView(evidence: { present: ReadonlySet<string>; unverifiable: ReadonlySet<string> }, unreadable: string[]): StampPresenceView {
+function makeView(evidence: { present: ReadonlySet<string>; unverifiable: ReadonlySet<string> }, unreadable: string[], kept: ReadonlySet<string> = new Set()): StampPresenceView {
   const verdict = (row: StampPresenceRow) => stampPresenceVerdict(row, evidence);
+  const mayShowPlace = (row: StampPresenceRow) => verdict(row) === "evidenced" && !kept.has(evidenceKey(evidencePairOf(row)!));
   return {
-    verdict,
-    mayShowPlace: (row) => verdict(row) === "evidenced",
+    verdict, mayShowPlace,
     presenceClaimHolds: (row) => { const v = verdict(row); return v === "evidenced" || v === "not_presence"; },
     place(row) {
-      if (verdict(row) !== "evidenced") return { city: null, country: null };
+      if (!mayShowPlace(row)) return { city: null, country: null };
       return {
         city: typeof row.city === "string" && row.city ? row.city : null,
         country: typeof row.country === "string" && row.country ? row.country : null,
@@ -170,11 +170,18 @@ function makeView(evidence: { present: ReadonlySet<string>; unverifiable: Readon
  *
  * Never throws: a read that throws is an unreadable table, and its rows'
  * places are withheld.
+ *
+ * `audience`: EVERY reader that hands stamps to somebody other than their owner
+ * says whom (`shownTo`, null for a page without sign-in). A stamp earned with a
+ * post then names its town only where that post may ("Pulse posts" in the location
+ * settings, a pause of sharing). The stamp itself stays: it is earned. Without it
+ * the reader serves the owner, or calculates.
  */
 export async function readStampPresenceView(
   sc: SupabaseClient | null | undefined,
   rows: ReadonlyArray<StampPresenceRow>,
   log?: { warn?: (o: object, m: string) => void },
+  audience?: StampAudience,
 ): Promise<StampPresenceView> {
   const pairs: EvidencePair[] = [];
   const seen = new Set<string>();
@@ -194,7 +201,7 @@ export async function readStampPresenceView(
     if (ev.unreadable.length > 0) {
       log?.warn?.({ unreadable: ev.unreadable, pairs: pairs.length }, "stamps: occurrence evidence unreadable — those stamps' places are withheld, not shown");
     }
-    return makeView(ev, ev.unreadable);
+    return makeView(ev, ev.unreadable, audience ? await townsKeptFrom(sc, pairs.filter((p) => ev.present.has(evidenceKey(p))), audience) : undefined);
   } catch (err) {
     log?.warn?.({ err: String((err as Error)?.message ?? err) }, "stamps: occurrence evidence read threw — places withheld");
     return makeView({ present: new Set(), unverifiable: new Set(pairs.map(evidenceKey)) }, ["threw"]);
@@ -218,4 +225,18 @@ export function withPresencePlaces<R extends StampPresenceRow & Record<string, u
     for (const f of fields) if (f in out) out[f] = null;
     return out as R;
   });
+}
+
+/** Who gets to see the stamps; null: anybody, without a sign-in. */
+export interface StampAudience { shownTo: string | null }
+
+/** The stamps, by evidence key, whose post tells this person no town. What cannot be read tells none. */
+async function townsKeptFrom(sc: SupabaseClient, pairs: readonly EvidencePair[], { shownTo }: StampAudience): Promise<ReadonlySet<string>> {
+  const theirs = pairs.filter((p) => p.source === "posts" && p.userId !== shownTo);
+  if (theirs.length === 0) return new Set();
+  const read = await readByIds<PlacedPostRow>([...new Set(theirs.map((p) => p.sourceId))], (part) => sc.from("posts").select("id, author_id, location_privacy_mode").in("id", part)).catch(() => null);
+  if (!read || read.error || !Array.isArray(read.data)) return new Set(theirs.map(evidenceKey));
+  const post = new Map(read.data.map((row) => [String(row.id), row])); // one that is gone: the settings of its author still hold
+  const rows = await withPlaceWords(sc, theirs.map((p) => ({ location_privacy_mode: null, ...post.get(p.sourceId), id: p.sourceId, author_id: p.userId }) as PlacedPostRow), shownTo);
+  return new Set(theirs.filter((_, at) => postTownWithheld(rows[at]!)).map(evidenceKey));
 }

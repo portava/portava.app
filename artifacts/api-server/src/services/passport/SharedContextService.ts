@@ -145,7 +145,7 @@ async function loadFollowingSet(sc: SupabaseClient, userId: string): Promise<Set
  * `=== true`, not truthiness: an embed that came back without the column reads
  * `undefined`, and absent must mean "not presence".
  */
-async function loadStampCities(sc: SupabaseClient, userId: string): Promise<Set<string>> {
+async function loadStampCities(sc: SupabaseClient, userId: string, shownTo: string): Promise<Set<string>> {
   try {
     const { data } = await sc
       .from("user_stamps")
@@ -153,7 +153,7 @@ async function loadStampCities(sc: SupabaseClient, userId: string): Promise<Set<
       .eq("user_id", userId)
       .eq("is_revoked", false);
     const out = new Set<string>();
-    const view = await readStampPresenceView(sc, (data as any[]) ?? []); for (const r of ((data as any[]) ?? [])) { if (!view.mayShowPlace(r)) continue; // H4 (wave 5): "places you have both been" needs the occurrence evidence each stamp's source names
+    const view = await readStampPresenceView(sc, (data as any[]) ?? [], undefined, { shownTo }); for (const r of ((data as any[]) ?? [])) { if (!view.mayShowPlace(r)) continue; // H4 (wave 5): "places you have both been" needs the occurrence evidence each stamp's source names
       // PostgREST returns an embedded to-one either as an object or as a
       // single-element array; handle both, as buildStats does.
       const def = Array.isArray(r.stamp_definitions) ? r.stamp_definitions[0] : r.stamp_definitions;
@@ -282,8 +282,8 @@ export async function buildSharedContext(
       loadActiveQuickStatus(sc, viewerId),
       perms.canSeeMutuals ? loadFollowingSet(sc, ownerId) : Promise.resolve(new Set<string>()),
       perms.canSeeMutuals ? loadFollowingSet(sc, viewerId) : Promise.resolve(new Set<string>()),
-      loadStampCities(sc, ownerId),
-      loadStampCities(sc, viewerId),
+      loadStampCities(sc, ownerId, viewerId),
+      loadStampCities(sc, viewerId, viewerId),
       perms.canSeeTrips ? loadTripIds(sc, ownerId) : Promise.resolve(new Set<string>()),
       perms.canSeeTrips ? loadTripIds(sc, viewerId) : Promise.resolve(new Set<string>()),
       // TABLE 24 / §22 — the OWNER's location opt-outs, via the one canonical

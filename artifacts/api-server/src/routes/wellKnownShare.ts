@@ -575,7 +575,7 @@ const ENTITY_SPECS: EntitySpec[] = [
           .maybeSingle();
         name = clamp(def?.name, 60);
       }
-      const view = await readStampPresenceView(sc, [data as any]); if (!view.presenceClaimHolds(data as any)) return null; const placed = view.place(data as any); const where = joinPlace(placed.city, placed.country); // H4: "a stamp earned in <place>" only with occurrence evidence, and no public page for an unevidenced presence claim (stampPresenceView.ts)
+      const view = await readStampPresenceView(sc, [data as any], undefined, { shownTo: null }); if (!view.presenceClaimHolds(data as any)) return null; const placed = view.place(data as any); const where = joinPlace(placed.city, placed.country); // H4: "a stamp earned in <place>" only with occurrence evidence, and no public page for an unevidenced presence claim (stampPresenceView.ts)
       if (!name) name = where;
       return {
         title: `${name || "Stamp"} · ${APP_NAME} Passport`,

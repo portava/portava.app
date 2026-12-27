@@ -2163,7 +2163,7 @@ export async function buildPassportProjection(
     // confident zero: a thrown client and a failed query are the same
     // not-knowing, and neither is "this traveller has taken no trips".
     countUserTrips(sc, userId).catch(() => ({ count: null, unavailable: true as const })),
-    buildUnifiedStamps(sc, userId).catch(
+    buildUnifiedStamps(sc, userId, isSelf ? undefined : { shownTo: viewerId }).catch(
       () => ({ stamps: [] as UnifiedStamp[], count: 0, readFailed: true } as any),
     ),
     loadQuickStatus(sc, userId),

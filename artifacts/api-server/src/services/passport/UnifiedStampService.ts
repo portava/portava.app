@@ -26,7 +26,7 @@ import {
   type CallerContext,
   type VisibilityTier,
   type StampV2VisibilityTier,
-} from "./PassportPrivacyGuard.js"; import { achievementVerification, readStampPresenceView, withPresencePlaces } from "./stampPresenceView.js";
+} from "./PassportPrivacyGuard.js"; import { achievementVerification, readStampPresenceView, withPresencePlaces, type StampAudience } from "./stampPresenceView.js";
 
 export const UNIFIED_FLAG = "stamp_unified_view_enabled";
 
@@ -189,7 +189,7 @@ interface HalfRead {
 }
 
 /** Read v2 achievement stamps (non-revoked), with definition + composited art. */
-async function readV2(sc: any, userId: string): Promise<HalfRead> {
+async function readV2(sc: any, userId: string, audience?: StampAudience): Promise<HalfRead> {
   try {
     const { data, error } = await sc
       .from("user_stamps")
@@ -201,7 +201,7 @@ async function readV2(sc: any, userId: string): Promise<HalfRead> {
       .eq("is_revoked", false);
     if (error || !Array.isArray(data)) return { stamps: [], readFailed: true };
 
-    const view = await readStampPresenceView(sc, data as any[]); const rows = withPresencePlaces(view, data as any[], ["city", "country"]); // H4: a v2 stamp's place only with occurrence evidence
+    const view = await readStampPresenceView(sc, data as any[], undefined, audience); const rows = withPresencePlaces(view, data as any[], ["city", "country"]); // H4: a v2 stamp's place only with occurrence evidence
     // Resolve composited artwork for the catalog ids in one batch.
     const catalogIds = [...new Set(rows.map((r) => r.catalog_id).filter((x): x is string => typeof x === "string"))];
     const artMap = await readArtwork(sc, catalogIds); for (const r of rows) if (!view.mayShowPlace(r) && typeof r.catalog_id === "string" && artMap.placeScoped?.has(r.catalog_id)) r.catalog_id = null; // H4: no place-scoped art for a withheld place
@@ -315,10 +315,10 @@ export interface UnifiedStampResult {
 
 /**
  * Merge v1 + v2 into one deduplicated collection. v2 (richer) wins ties.
- * Sorted newest-first by earnedAt.
+ * Sorted newest-first by earnedAt. `audience`: for whom, when not for the owner.
  */
-export async function buildUnifiedStamps(sc: any, userId: string): Promise<UnifiedStampResult> {
-  const [v2r, v1r] = await Promise.all([readV2(sc, userId), readV1(sc, userId)]);
+export async function buildUnifiedStamps(sc: any, userId: string, audience?: StampAudience): Promise<UnifiedStampResult> {
+  const [v2r, v1r] = await Promise.all([readV2(sc, userId, audience), readV1(sc, userId)]);
   const v2 = v2r.stamps;
   const v1 = v1r.stamps;
 

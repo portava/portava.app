@@ -491,7 +491,7 @@ router.get("/stamps/user/:userId", async (req, res) => {
   const { data, error } = await query;
   if (error) { sendError(res, "db_error", error.message); return; }
 
-  res.json({ stamps: await formatStamps(sc, data ?? [], { thirdParty: true }) }); // H4: another person's stamps never include an unevidenced presence claim
+  res.json({ stamps: await formatStamps(sc, data ?? [], { thirdParty: true, shownTo: callerId }) }); // H4: another person's stamps never include an unevidenced presence claim
 });
 
 // ── GET /stamps/profile/:username ─────────────────────────────────────────────
@@ -579,7 +579,7 @@ router.get("/stamps/profile/:username", async (req, res) => {
     callerCtx,
   ) as any[];
 
-  const stamps = await formatStamps(sc, filtered, { thirdParty: callerCtx !== "owner", ownerId: callerId }); // H4: another person's stamps never include an unevidenced presence claim
+  const stamps = await formatStamps(sc, filtered, { thirdParty: callerCtx !== "owner", ownerId: callerId, shownTo: callerId }); // H4: another person's stamps never include an unevidenced presence claim
   res.json({ stamps });
 });
 
@@ -604,7 +604,7 @@ router.get("/stamps/recent", async (req, res) => {
 
   if (error) { sendError(res, "db_error", error.message); return; }
   const visible = await filterFeedByOwnerPrivacy(sc, auth.user.id, (data ?? []) as any[]);
-  res.json({ stamps: await formatStamps(sc, visible, { thirdParty: true }) }); // H4: the public feed never includes an unevidenced presence claim
+  res.json({ stamps: await formatStamps(sc, visible, { thirdParty: true, shownTo: auth.user.id }) }); // H4: the public feed never includes an unevidenced presence claim
 });
 
 // ── GET /stamps/city/:city ────────────────────────────────────────────────────
@@ -628,7 +628,7 @@ router.get("/stamps/city/:city", async (req, res) => {
 
   if (error) { sendError(res, "db_error", error.message); return; }
   const visible = await filterFeedByOwnerPrivacy(sc, auth.user.id, (data ?? []) as any[]);
-  res.json({ stamps: await formatStamps(sc, visible, { placeKeyed: true }) }); // H4: "stamps in <city>" lists only evidenced presence stamps
+  res.json({ stamps: await formatStamps(sc, visible, { placeKeyed: true, shownTo: auth.user.id }) }); // H4: "stamps in <city>" lists only evidenced presence stamps
 });
 
 // ── GET /stamps/country/:country ──────────────────────────────────────────────
@@ -652,7 +652,7 @@ router.get("/stamps/country/:country", async (req, res) => {
 
   if (error) { sendError(res, "db_error", error.message); return; }
   const visible = await filterFeedByOwnerPrivacy(sc, auth.user.id, (data ?? []) as any[]);
-  res.json({ stamps: await formatStamps(sc, visible, { placeKeyed: true }) }); // H4: "stamps in <country>" lists only evidenced presence stamps
+  res.json({ stamps: await formatStamps(sc, visible, { placeKeyed: true, shownTo: auth.user.id }) }); // H4: "stamps in <country>" lists only evidenced presence stamps
 });
 
 // ── GET /stamps/:stampId ──────────────────────────────────────────────────────
@@ -711,7 +711,7 @@ router.get("/stamps/:stampId", async (req, res) => {
 
   // Non-owner: strip metadata from response (same as PUBLIC_STAMP_COLS exclusion)
   const { metadata: _stripped, ...publicStamp } = stamp;
-  const [formattedPublic] = await formatStamps(sc, [publicStamp], { thirdParty: true }); if (!formattedPublic) { sendError(res, "not_found", "Stamp not found"); return; } // H4: an unevidenced presence claim is not shown to someone else
+  const [formattedPublic] = await formatStamps(sc, [publicStamp], { thirdParty: true, shownTo: callerId }); if (!formattedPublic) { sendError(res, "not_found", "Stamp not found"); return; } // H4: an unevidenced presence claim is not shown to someone else
   res.json({ stamp: formattedPublic });
 });
 
@@ -1104,9 +1104,9 @@ function formatStamp(row: any, artworkMap?: Map<string, CatalogArtwork>) {
 async function formatStamps(
   sc: ReturnType<typeof getServiceClient>,
   rows: any[],
-  opts: { placeKeyed?: boolean; thirdParty?: boolean; ownerId?: string | null } = {},
+  opts: { placeKeyed?: boolean; thirdParty?: boolean; ownerId?: string | null; shownTo?: string | null } = {}, // `shownTo`: whoever is not reading their own list (StampAudience)
 ): Promise<ReturnType<typeof formatStamp>[]> {
-  const view = await readStampPresenceView(sc as any, rows);
+  const view = await readStampPresenceView(sc as any, rows, undefined, opts.shownTo === undefined ? undefined : { shownTo: opts.shownTo });
   const kept = rows.filter((r) => (opts.placeKeyed ? view.mayShowPlace(r) : true) && (opts.thirdParty ? view.presenceClaimHolds(r) : true));
   const placed = withPresencePlaces(view, kept, ["city", "country"]);
   const artworkMap = await buildCatalogArtworkMap(sc, placed);

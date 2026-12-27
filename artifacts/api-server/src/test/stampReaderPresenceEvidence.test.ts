@@ -483,3 +483,92 @@ describe("HTTP readers — routes/stamps.ts, the showcase, the public share page
     assert.ok(got.some((l: string) => /Kyoto/.test(String(l))), "POSITIVE CONTROL");
   });
 });
+
+// ── 4. "Pulse posts" in the location settings ────────────────────────────────
+//
+// The stamp from s-gps was earned with a post. What its author lets others read
+// of the place of their posts is about OTHERS: it never takes the evidence away,
+// and the author's own Passport stays as it is.
+
+describe("a stamp earned with a post, and what its author shows of the place of their posts", () => {
+  const HELD: Array<[string, Row]> = [
+    ["No location", { location_mode: "nearby", sharing_paused: false, pulse_visibility: "nobody" }],
+    ["Exact hidden", { location_mode: "nearby", sharing_paused: false, pulse_visibility: "exact_hidden" }],
+    ["sharing paused", { location_mode: "nearby", sharing_paused: true, pulse_visibility: "everyone" }],
+    ["sharing off", { location_mode: "off", sharing_paused: false, pulse_visibility: "everyone" }],
+  ];
+  const SHOWN: Row = { location_mode: "nearby", sharing_paused: false, pulse_visibility: "city_only" };
+  /** Posts from before the word was stored with a post: the setting of today decides. */
+  const withSetting = (setting: Row, opts: Parameters<typeof makePassportDb>[1] = {}, extra: Row = {}) => world({
+    posts: [{ id: P_GPS, author_id: OWNER, location_privacy_mode: "none", post_status: "published" }],
+    pulse_geo_tags: [], location_preferences: [{ user_id: OWNER, ...setting }], ...extra,
+  }, opts);
+
+  it("their own Passport keeps the stamp, its town and the counts", async () => {
+    for (const [name, setting] of HELD) {
+      const db = withSetting(setting) as any;
+      const stats = await buildStats(db, OWNER);
+      assert.deepEqual([stats.cities, stats.countries, stats.readFailed], [2, 2, false], name);
+      const shelf = (await buildUnifiedStamps(db, OWNER)).stamps.filter((s) => s.source === "v2_achievement");
+      assert.deepEqual(shelf.map((s) => s.city).filter(Boolean).sort(), PLACES_SHOWN, name);
+      assert.equal(await resolveMetric(db, OWNER, "cities_visited", { context: {} }), 2, `${name}: and what is earned with it`);
+      assert.equal((await readStampPresenceView(db, stampRows())).verdict(stampRows()[3]), "evidenced", name);
+    }
+  });
+
+  it("settings that cannot be read take nothing out of their own Passport either", async () => {
+    const db = withSetting(SHOWN, { failReads: { location_preferences: { message: "timeout" }, pulse_geo_tags: { message: "timeout" } } }) as any;
+    const stats = await buildStats(db, OWNER);
+    assert.deepEqual([stats.cities, stats.readFailed], [2, false]);
+  });
+
+  it("somebody else sees the stamp without its town; and with it where the town may be shown", async () => {
+    const seen = async (db: unknown) => { const view = await readStampPresenceView(db as any, stampRows(), undefined, { shownTo: VIEWER }); return stampRows().map((r) => [view.presenceClaimHolds(r), view.place(r).city]); };
+    const all = [[true, null], [false, null], [true, "Kyoto"], [true, "Bangkok"], [false, null]];
+    const without = all.map((one) => (one[1] === "Bangkok" ? [true, null] : one));
+    for (const [name, setting] of HELD) assert.deepEqual(await seen(withSetting(setting)), without, name);
+    assert.deepEqual(await seen(withSetting(SHOWN)), all, "a town that may be shown");
+    assert.deepEqual(await seen(withSetting(SHOWN, { failReads: { location_preferences: { message: "timeout" } } })), without, "unreadable: no town");
+    const own = await readStampPresenceView(withSetting(HELD[0]![1]) as any, stampRows(), undefined, { shownTo: OWNER });
+    assert.equal(own.place(stampRows()[3]).city, "Bangkok", "the author among the people who look");
+  });
+
+  it("the shelf for somebody else, and the towns two people share", async () => {
+    for (const [name, setting] of HELD) {
+      const shelf = (await buildUnifiedStamps(withSetting(setting) as any, OWNER, { shownTo: VIEWER })).stamps;
+      assert.ok(shelf.some((s) => s.userStampId === S.gps), name);
+      assert.equal(JSON.stringify(shelf).includes("Bangkok"), false, name);
+      const both = { user_stamps: [...stampRows(OWNER), ...stampRows(VIEWER)], profiles: [{ id: OWNER }, { id: VIEWER }],
+        plan_checkins: [...evidence(OWNER).plan_checkins, ...evidence(VIEWER).plan_checkins], passport_postcards: [...evidence(OWNER).passport_postcards, ...evidence(VIEWER).passport_postcards] };
+      const fact = (await buildSharedContext(withSetting(setting, {}, both) as any, OWNER, VIEWER)).facts.find((f) => f.key === "shared_cities");
+      assert.equal(fact?.magnitude, 1, `${name}: Kyoto only`);
+    }
+  });
+
+  it("over the routes: the owner's pages name the town, the pages for others do not", async () => {
+    const app = express();
+    app.use(express.json());
+    app.use((r: any, _res: any, next: any) => { r.log = { error() {}, warn() {}, info() {}, debug() {} }; next(); });
+    app.use("/api", stampShowcaseRouter, stampsRouter);
+    app.use(wellKnownShareRouter);
+    app.use(passportRouter);
+    const server = http.createServer(app);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
+    const read = async (path: string, who: string) => (await fetch(`http://127.0.0.1:${(server.address() as any).port}${path}`, { headers: { Authorization: `Bearer ${who}`, connection: "close" } })).text();
+    const OTHERS = [`/api/stamps/user/${OWNER}`, "/api/stamps/profile/owner", "/api/stamps/recent", "/api/stamps/country/Thailand", `/api/stamps/${S.gps}`, "/api/users/owner/stamp-showcase", `/stamp/${S.gps}`, `/users/owner/stamps/${S.gps}/preview`];
+    try {
+      for (const [name, setting] of [...HELD, ["City only", SHOWN] as [string, Row]]) {
+        const db = withSetting(setting, {}, {
+          profiles: [OWNER, VIEWER].map((id) => ({ id, username: id === OWNER ? "owner" : "viewer", handle: id === OWNER ? "owner" : "viewer", passport_visibility: "public", account_status: "active" })),
+          feature_flags: ["stamp_system_v2_enabled", "stamp_showcase_enabled"].map((flag) => ({ flag, enabled: true })), stamp_definitions: DEFINITIONS, blocks: [], user_friendships: [],
+          user_stamp_showcase: Object.values(S).map((id, rank) => ({ user_id: OWNER, user_stamp_id: id, rank })),
+        }) as any;
+        const client = { from: (t: string) => db.from(t), storage: { from: () => ({ createSignedUrls: async () => ({ data: [], error: null }) }) },
+          auth: { getUser: async (token: string) => ({ data: { user: { id: token } }, error: null }) } };
+        _setTestClient(client as any, true); _setTestServiceClient(client as any);
+        for (const path of ["/api/stamps/me", "/api/stamps/showcase", `/api/stamps/${S.gps}`]) assert.match(await read(path, OWNER), /Bangkok/, `${name}: ${path}, their own`);
+        for (const path of OTHERS) assert.equal(/Bangkok/.test(await read(path, VIEWER)), setting === SHOWN, `${name}: ${path}`);
+      }
+    } finally { server.close(); }
+  });
+});
