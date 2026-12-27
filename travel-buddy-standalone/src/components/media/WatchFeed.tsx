@@ -71,7 +71,7 @@ const e = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: color.ink,
     gap: 12,
-    paddingHorizontal: 40,
+    paddingHorizontal: 24,
   },
   title: {
     ...t.heading,
