@@ -32,7 +32,7 @@ describe("B2-RECS-B persisted executable experiences through the actual API", { 
     for (const c of eligible) {
       assert.equal(c.contract.snapshotId, active.active_snapshot_id); assert.ok(c.contract.departBy); assert.equal(c.contract.failureModes.length, 0); assert.ok(c.contract.itinerary.length > 0);
     }
-    const persisted = await getRecommendations(db.client, sid); assert.ok(persisted.ok); if (!persisted.ok) return;
+    const persisted = await getRecommendations(db.client, sid, owner.id); assert.ok(persisted.ok); if (!persisted.ok) return;
     assert.deepEqual(persisted.recommendations.map(c => c.contract), cards.map(c => c.contract));
   });
   it("compile selects current cards, orders airside experiences and keeps the same citation", async () => {

@@ -3847,6 +3847,15 @@
     },
     {
       "file": "src/services/airport/LayoverRecommendationService.ts",
+      "line": 305,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "discovery_places",
+      "name": "submitted_by"
+    },
+    {
+      "file": "src/services/airport/LayoverRecommendationService.ts",
       "line": 739,
       "via": null,
       "kind": "table",
@@ -3961,6 +3970,33 @@
       "method": "select",
       "table": "feature_flags",
       "name": "enabled"
+    },
+    {
+      "file": "src/services/airport/LayoverRecommendationService.ts",
+      "line": 1257,
+      "via": null,
+      "kind": "table",
+      "method": "from",
+      "table": "discovery_places",
+      "name": "discovery_places"
+    },
+    {
+      "file": "src/services/airport/LayoverRecommendationService.ts",
+      "line": 1257,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "discovery_places",
+      "name": "id"
+    },
+    {
+      "file": "src/services/airport/LayoverRecommendationService.ts",
+      "line": 1257,
+      "via": null,
+      "kind": "select",
+      "method": "select",
+      "table": "discovery_places",
+      "name": "submitted_by"
     },
     {
       "file": "src/services/airport/LayoverReplanService.ts",
@@ -15987,6 +16023,15 @@
       "name": "flag"
     },
     {
+      "file": "src/services/airport/LayoverRecommendationService.ts",
+      "line": 1257,
+      "via": null,
+      "kind": "filter",
+      "method": "in",
+      "table": "discovery_places",
+      "name": "id"
+    },
+    {
       "file": "src/services/airport/LayoverReplanService.ts",
       "line": 698,
       "via": null,
@@ -22843,7 +22888,7 @@
       "via": null,
       "table": "discovery_places",
       "variants": [
-        "id, name, place_type, category, neighborhood, blurb, verified, canonical_location_id, lat, lng"
+        "id, name, place_type, category, neighborhood, blurb, verified, canonical_location_id, lat, lng, submitted_by"
       ]
     },
     {
@@ -22889,6 +22934,15 @@
       "table": "feature_flags",
       "variants": [
         "enabled"
+      ]
+    },
+    {
+      "file": "src/services/airport/LayoverRecommendationService.ts",
+      "line": 1257,
+      "via": null,
+      "table": "discovery_places",
+      "variants": [
+        "id, submitted_by"
       ]
     },
     {

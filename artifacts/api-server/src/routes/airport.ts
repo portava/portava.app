@@ -1029,7 +1029,7 @@ router.get("/airport/sessions/:id/recommendations", async (req, res) => {
   // Both reads now answer "could not look" separately from "nothing to show",
   // and this route refuses on the former. "There is nothing to do on your
   // layover" is a claim about a city, not a description of a failed query.
-  const stored = await getRecommendations(sc, session.id);
+  const stored = await getRecommendations(sc, session.id, user.id);
   if (!stored.ok) {
     sendError(res, "degraded_unavailable", "Layover ideas could not be loaded. Please try again.");
     return;
@@ -2480,7 +2480,7 @@ router.post("/airport/sessions/:id/stops/from-recommendation", async (req, res) 
     .maybeSingle();
   if (recError) { sendError(res, "db_error", recError.message); return; }
   if (!rec) { sendError(res, "not_found", "Recommendation not found for this session"); return; }
-
+  const open = await ideasOfOpenAuthors(sc, user.id, [rec as { place_id?: string | null }]); if (!open) { sendError(res, "degraded_unavailable", "This idea could not be checked. Please try again."); return; } if (open.length === 0) { sendError(res, "not_found", "Recommendation not found for this session"); return; } // nor may it name the place of somebody the list leaves out
   // `existing.length` is BOTH the cap check and the new row's stop_order, so an
   // unreadable read would bypass the 12-stop limit and write a duplicate order.
   const existing = await stopsOr503(sc, res, session.id);
@@ -5125,7 +5125,7 @@ import { mapBudgetChipsField } from "../services/airport/layoverMapBudget.js";
 
 // census-layover L296 (App C5) — imported at the TAIL so no cited line above moves; ESM hoists it.
 import {
-  checkRecommendationPairing,
+  checkRecommendationPairing, ideasOfOpenAuthors,
   storedRecommendationPairing,
   RECOMMENDATION_EXPIRED_MESSAGE,
 } from "../services/airport/LayoverRecommendationService.js";
@@ -5453,7 +5453,7 @@ export async function layoverCompassDoorAnswer(
     ...input, userId, base, requestRecheck: async () => { if (replanAction) return; const proposal = await proposeCompassReplan(sc, userId, session.id, snapshotIdFor(session.id, base.certification.inputHash)); if (proposal.ok) replanAction = proposal.action; },
     sources: {
       recommendations: async () => {
-        const read = await getRecommendations(sc, session.id);
+        const read = await getRecommendations(sc, session.id, userId);
         if (!read.ok) return { ok: false, reason: "layover_recommendations_unreadable" };
         // census L43: after a confirmed re-entry, the same airport-side list the card shows.
         const shown = restrictToCertifiedLandside(applyLandsideSuppression(read.recommendations, await landsideSuppressionFor(sc, session.id, nowMs)), input.snapshot?.certifiedRecord ?? input.certifiedRecord ?? await certifiedLandsideRecord(sc, airport, session, nowMs)); // L48/L77/L243 (LAYOVER 165 B2-CURATE): the assistant's tool reads STORED cards, so it applies the certified landside gate too

@@ -928,7 +928,7 @@ export const USER_HIDDEN_RECOMMENDATION_STATUS = "hidden" as const;
 
 /**
  * Fetch persisted recommendations for a session, as the session's owner sees
- * them.
+ * them today: `ideasOfOpenAuthors` (foot of file) asks about the author of each place again.
  *
  * Excludes admin-hidden rows. Admin and service inspection paths deliberately
  * do NOT go through here — `GET /admin/airport/reports` queries
@@ -941,7 +941,7 @@ export type RecommendationsRead =
 
 export async function getRecommendations(
   db: SupabaseClient,
-  sessionId: string,
+  sessionId: string, viewerId: string,
 ): Promise<RecommendationsRead> {
   {
     const { data, error } = await db
@@ -972,7 +972,7 @@ export async function getRecommendations(
     // window" rather than a band that would be a claim about an older one. The
     // route regenerates whenever `layover_safety_engine_enabled` is on, so the
     // banded path is the one a traveller actually gets there.
-    const servedOf = await storedStatusProjector(db, sessionId, (data ?? []) as Array<Record<string, unknown>>); return { ok: true, pairingCards: (data ?? []).map((row: any) => [recommendationRowKey(row), recommendationCardDigest(row)] as [string, string]), recommendations: (data ?? []).map((row: any) => ({ ...sanitizeRecommendation({
+    const ideas = await ideasOfOpenAuthors(db, viewerId, data ?? []); if (!ideas) return { ok: false, message: "the authors of the suggested places are unreadable" }; const servedOf = await storedStatusProjector(db, sessionId, ideas as Array<Record<string, unknown>>); return { ok: true, pairingCards: ideas.map((row: any) => [recommendationRowKey(row), recommendationCardDigest(row)] as [string, string]), recommendations: ideas.map((row: any) => ({ ...sanitizeRecommendation({
       id:             row.id,
       recType:        row.rec_type,
       title:          row.title,
@@ -1243,4 +1243,21 @@ async function readLiveIntersectionFlag(db: SupabaseClient, sessionId: string): 
     logger.warn({ err, sessionId }, "layover live flag read threw");
     return readDegraded(false, ["live_flag_unreadable"]);
   }
+}
+
+/**
+ * The stored ideas that may still be shown to `viewerId`. A generation asks who added a place
+ * (`placesOfOpenAuthors`); a card it stored is served again long after, so the same is asked at each
+ * reading. An idea that names no place stays; one whose place is gone does not. One read of the
+ * places for all cards. `null`: the places or their authors could not be read, and nothing is served.
+ */
+export async function ideasOfOpenAuthors<T extends { place_id?: string | null }>(db: SupabaseClient, viewerId: string, cards: readonly T[]): Promise<T[] | null> {
+  const ids = [...new Set(cards.flatMap((card) => card.place_id ?? []))];
+  if (ids.length === 0) return [...cards];
+  const { data, error } = await db.from("discovery_places").select("id, submitted_by").in("id", ids);
+  if (error) { logger.warn({ err: error }, "the places of stored layover ideas could not be read"); return null; }
+  const places = await placesOfOpenAuthors(db, viewerId, (data ?? []) as Array<{ id: string; submitted_by: string | null }>, "stored layover ideas", { suggested: true });
+  if (!places.readable) return null;
+  const open = new Set(places.rows.map((place) => place.id));
+  return cards.filter((card) => !card.place_id || open.has(card.place_id));
 }

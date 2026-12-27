@@ -63,7 +63,7 @@ export async function loadCompilationCandidates(db: SupabaseClient, userId: stri
   const evaluation = await evaluate(db, userId, sessionId, { nowMs, loaded });
   if (!evaluation.ok) return evaluation;
   if (!evaluation.storage.stored) return { ok: false, reason: "snapshot_unavailable" };
-  const stored = await getRecommendations(db, sessionId);
+  const stored = await getRecommendations(db, sessionId, userId);
   if (!stored.ok) return { ok: false, reason: "candidates_unreadable" };
   const selected: CertifiedRecommendation[] = [];
   for (const id of candidateIds) {

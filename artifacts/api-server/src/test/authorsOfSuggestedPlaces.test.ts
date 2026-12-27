@@ -9,7 +9,7 @@ import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { at, day, idOf, person, readersWorld, serveRoutes, type ReadersWorld, type Routes } from "./helpers/readersWorld.js";
 import { rankSharedMomentsForViewer } from "../lib/discoveryCandidates/outputKinds.js";
-import { generateRecommendations } from "../services/airport/LayoverRecommendationService.js";
+import { generateRecommendations, getRecommendations } from "../services/airport/LayoverRecommendationService.js";
 
 const ANNA = person(1), BEN = person(2), CARL = person(3);
 const HERS = idOf("d", 1), NOBODYS = idOf("d", 2), HIS = idOf("d", 3), TRIP = idOf("e", 1), OWN_TRIP = idOf("e", 2), CIRCLE = idOf("e", 3), EVENT = idOf("e", 4), POST = idOf("b", 1), MOMENT = idOf("b", 2), TAG = idOf("c", 1);
@@ -23,7 +23,7 @@ const session = (userId: string) => ({
   status: "active", createdAt: at(0), updatedAt: at(0),
 });
 let w: ReadersWorld, routes: Routes;
-before(async () => { routes = await serveRoutes(["pulse", "trips-expansion", "tags", "hashtags"]); });
+before(async () => { routes = await serveRoutes(["pulse", "trips-expansion", "tags", "hashtags", "airport"]); });
 after(() => routes.close());
 
 function world() {
@@ -141,6 +141,60 @@ describe("the page of a hashtag", () => {
   it("answers that it could not load, never that there is nothing", async () => {
     world(); w.readErrors.user_mutes = { code: "57014", message: "timeout" };
     for (const tab of ["recent", "people", "places", "trips", "circles", "events"]) assert.equal((await routes.call("ben", `/api/hashtags/harbour/feed?tab=${tab}`)).status, 503, tab);
+  });
+});
+
+/** Ideas for a layover are kept and served again: what became of the author since then counts, not what was true when they were made. */
+describe("the stored ideas for a layover", () => {
+  const titles = ["Harbour hers", "Harbour his", "Harbour nobodys"];
+  /** Makes and keeps the ideas in the world as it was before anything happened between ANNA and BEN. */
+  const kept = async () => {
+    const { blocks, user_mutes } = w.tables, anna = { ...w.profile(ANNA) };
+    w.tables.blocks = []; w.tables.user_mutes = []; Object.assign(w.profile(ANNA), { account_status: "active", user_account_states: [] });
+    assert.deepEqual(await layover(), titles, "the ideas that are kept");
+    for (const [n, row] of w.tables.layover_recommendations!.entries()) { row.id ??= idOf("f", 100 + n); row.status ??= "active"; } // the defaults of the table
+    Object.assign(w.tables, { blocks, user_mutes }); Object.assign(w.profile(ANNA), anna);
+  };
+  const read = () => getRecommendations(w.client as any, session(BEN).id, BEN);
+  const stored: List = async () => {
+    await kept();
+    const got = await read();
+    assert.ok(got.ok, JSON.stringify(got));
+    assert.equal(got.pairingCards.length, got.recommendations.length, "the cards and their pairing go together");
+    assert.ok(got.recommendations.some((card) => card.insideAirport), "what names no place stays");
+    return got.recommendations.map((card) => card.title).filter((title) => title.startsWith("Harbour")).sort();
+  };
+
+  it("leave out the place of somebody who is blocked, muted or closed by now", () => holds(stored, titles, titles.slice(1), titles.slice(1)));
+
+  it("are a failed read, not a list, when a question could not be asked", async () => {
+    for (const table of ["blocks", "user_mutes", "profiles", "discovery_places"]) {
+      world(); await kept(); w.readErrors[table] = { code: "57014", message: "timeout" };
+      assert.equal((await read()).ok, false, table);
+    }
+  });
+
+  it("a place that is gone is not suggested", async () => {
+    world(); await kept(); w.tables.discovery_places = w.tables.discovery_places!.filter((p) => p.id !== HERS);
+    const got = await read();
+    assert.ok(got.ok); assert.ok(!got.recommendations.some((card) => card.title === "Harbour hers"));
+  });
+
+  it("nor can one of them be put into a plan", async () => {
+    const add = async (change: () => void) => {
+      world(); w.add("feature_flags", ...["airport_mode_enabled", "layover_plans_enabled"].map((flag) => ({ flag, enabled: true })));
+      w.tables.layover_plan_stops = [];
+      w.add("layover_sessions", { id: session(BEN).id, user_id: BEN, airport_id: AIRPORT.id, trip_id: null, arrival_time: at(0), departure_time: at(12), boarding_time: null, layover_minutes: 720, flight_type: "international", immigration_required: false, checked_bags: false,
+        lounge_access: false, wants_to_leave: true, comfort_level: "moderate", vibe_chips: [], status: "active", created_at: at(0), updated_at: at(0) });
+      await kept(); change();
+      const card = w.tables.layover_recommendations!.find((row) => row.title === "Harbour hers")!;
+      Object.assign(card, { inside_airport: true, activity_time_min: 45 }); // the way into the city and an idea without a duration are other questions of this route
+      const r = await routes.call("ben", `/api/airport/sessions/${session(BEN).id}/stops/from-recommendation`, "POST", { recommendationId: card.id });
+      return [r.status, r.body?.error, w.tables.layover_plan_stops!.length];
+    };
+    assert.deepEqual(await add(() => {}), [409, "conflict", 0], "control: the next question is with which snapshot the idea came, and none is named here");
+    for (const change of [block(BEN, ANNA), block(ANNA, BEN), mute, deactivated, suspended]) assert.deepEqual(await add(change), [404, "not_found", 0]);
+    assert.deepEqual(await add(() => { w.readErrors.blocks = { code: "57014", message: "timeout" }; }), [503, "degraded_unavailable", 0]);
   });
 });
 
