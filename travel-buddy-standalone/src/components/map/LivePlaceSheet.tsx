@@ -61,7 +61,7 @@ import {
   type LivePlaceContext,
   type LivePlaceDetail,
   type LivePlaceViewModel,
-} from '../../features/map/place/livePlaceModel.ts'; import { mapPinShare } from '../../services/shareAdapters.ts';
+} from '../../features/map/place/livePlaceModel.ts'; import { SheetHandle } from './SheetHandle.tsx'; import { mapPinShare } from '../../services/shareAdapters.ts';
 
 // ── §32 snap points ───────────────────────────────────────────────────────────
 
@@ -493,11 +493,11 @@ export function LivePlaceSheet({
         />
       </Animated.View>
 
-      <Animated.View style={[s.sheet, { height: sheetH, transform: [{ translateY }] }]}>
+      <Animated.View testID="live-place-sheet" onAccessibilityEscape={handleClose} style={[s.sheet, { height: sheetH, transform: [{ translateY }] }]}>
         {/* Drag region — the PanResponder lives here so the ScrollView below
             keeps its own gestures at Full. */}
-        <View {...pan.panHandlers} style={s.dragRegion}>
-          <View style={s.handle} />
+        <View {...pan.panHandlers} testID="live-place-drag" style={s.dragRegion}>
+          <SheetHandle snap={snap} onSnap={animateTo} color={dark.textFaint} />
         </View>
 
         <Pressable accessibilityRole="button" style={s.closeBtn} onPress={handleClose} hitSlop={8} accessibilityLabel="Close">
@@ -529,7 +529,7 @@ export function LivePlaceSheet({
             </View>
           ) : null}
 
-          <View style={s.body}>
+          <View style={[s.body, !vm.heroPhotoUrl && s.bodyAlone]}>
             {/* ── Name · type · distance ── */}
             <Text style={s.title} numberOfLines={2}>
               {vm.title}
@@ -691,8 +691,8 @@ const s = StyleSheet.create({
     borderColor: dark.hairline,
     overflow: 'hidden',
   },
-  dragRegion: { paddingTop: 8, paddingBottom: 6, alignItems: 'center' },
-  handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: dark.hairline },
+  dragRegion: { alignItems: 'center' }, // as high as its button
+  bodyAlone: { paddingTop: 0 }, // without a picture the name begins right below the handle: little can be seen at Peek
   hideBtn: { right: 50 }, /* beside the close button */ closeBtn: {
     position: 'absolute',
     right: 12,
