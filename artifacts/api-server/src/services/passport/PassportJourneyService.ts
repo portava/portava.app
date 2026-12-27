@@ -18,7 +18,7 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadMemories } from "./PassportMemoryService.js";
-import { filterMemories, loadOwnerFieldVisibility, type CallerContext } from "./PassportPrivacyGuard.js";
+import { filterMemories, isVisibleV2, loadOwnerFieldVisibility, type CallerContext } from "./PassportPrivacyGuard.js"; import { loadCollectionVisibility } from "./PassportProjectionService.js";
 import { fetchBlockedSet } from "../../lib/blocks.js";
 import { nameVisibilitySet, sanitizeIdentity } from "../../lib/publicIdentity.js";
 import { tripsWithoutDates } from "../../lib/privacy/absenceDisclosure.js"; import { openTrips } from "../../domain/trips/policies/tripView.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js"; import { retainedAccessOf } from "../../lib/tripRetainedRecordGuard.js"; import { mayDiscloseGemIdentity } from "../hiddenGems/HiddenGemPrivacyGuard.js"; import { readStampPresenceView, withPresencePlaces } from "./stampPresenceView.js";
@@ -295,16 +295,16 @@ function memoriesByTrip(memories: any[]): Map<string, JourneyMemory[]> {
 }
 
 /** Group stamps by trip via source_id (source_type='trips'). */
-async function stampsByTrip(sc: SupabaseClient, userId: string): Promise<Map<string, JourneyStamp[]>> {
+async function stampsByTrip(sc: SupabaseClient, userId: string, caller: CallerContext): Promise<Map<string, JourneyStamp[]>> {
   const map = new Map<string, JourneyStamp[]>();
   try {
     const { data } = await sc
       .from("user_stamps")
-      .select("user_id, source_type, source_id, city, country, earned_at, is_revoked, stamp_definitions(slug, name)")
+      .select("user_id, source_type, source_id, city, country, earned_at, is_revoked, visibility, stamp_definitions(slug, name)")
       .eq("user_id", userId)
       .eq("is_revoked", false);
     const view = await readStampPresenceView(sc, (data as any[]) ?? []); for (const r of withPresencePlaces(view, ((data as any[]) ?? []).filter((x) => view.presenceClaimHolds(x)), ["city", "country"])) { // H4 (stampPresenceView.ts): a journey names a stamp's place only with occurrence evidence, and drops a presence stamp whose evidence does not hold
-      if (norm(r.source_type) !== "trips" || !r.source_id) continue;
+      if (norm(r.source_type) !== "trips" || !r.source_id || !isVisibleV2(r.visibility, caller)) continue; // each stamp by the choice made for it
       const arr = map.get(r.source_id) ?? [];
       arr.push({
         name: r.stamp_definitions?.name ?? null,
@@ -366,11 +366,11 @@ function projectTrip(
     status: String(trip.status),
     memoryCount: memories.length,
     stampCount: stamps.length,
-    memories,
-    stamps,
+    memories: showDates ? memories : memories.map((m) => ({ ...m, earnedAt: null })), // what hangs on it does not tell the days either
+    stamps: showDates ? stamps : stamps.map((s) => ({ ...s, earnedAt: null })),
     people,
-    events,
-    recommendations,
+    events: showDates ? events : events.map((e) => ({ ...e, startsAt: null, endsAt: null })),
+    recommendations: showDates ? recommendations : recommendations.map((r) => ({ ...r, createdAt: null })),
     featured: false,
   };
 }
@@ -770,7 +770,7 @@ async function loadAttachments(
   stamps: Map<string, JourneyStamp[]>,
   perms: JourneyPermissions,
 ): Promise<JourneyAttachments> {
-  const [people, events, recommendations] = await Promise.all([
+  const shelves = await loadCollectionVisibility(sc, ownerId, effectiveCallerCtx(perms)); const [people, events, recommendations] = await Promise.all([ // a shelf that is closed on the passport is closed here
     loadTripPeople(sc, ownerId, visible.filter((t) => t.crew_withheld !== true).map((t) => t.id), perms.viewerId ?? null),
     loadTripEvents(sc, ownerId, visible, perms),
     loadTripRecommendations(sc, ownerId, visible, perms),
@@ -779,8 +779,8 @@ async function loadAttachments(
     // §29 step 9: gate EACH memory by its own visibility before it is attached to
     // a trip — a public trip must not leak its private/circle_only/trip_crew
     // memories.
-    memories: memoriesByTrip(filterMemories(allMemories as any[], effectiveCallerCtx(perms)) as any[]),
-    stamps,
+    memories: shelves.memories ? memoriesByTrip(filterMemories(allMemories as any[], effectiveCallerCtx(perms)) as any[]) : new Map(),
+    stamps: shelves.stamps ? stamps : new Map(),
     people,
     events,
     recommendations,
@@ -801,7 +801,7 @@ export async function buildJourneys(
   const [trips, allMemories, stampMap] = await Promise.all([
     loadUserTrips(sc, userId),
     loadMemories(sc, userId).catch(() => [] as any[]),
-    stampsByTrip(sc, userId),
+    stampsByTrip(sc, userId, effectiveCallerCtx(perms)),
   ]);
 
   const visible = await visibleTrips(sc, userId, trips, perms);
@@ -840,7 +840,7 @@ export async function buildFeaturedJourney(
   const [trips, allMemories, stampMap] = await Promise.all([
     loadUserTrips(sc, userId),
     loadMemories(sc, userId).catch(() => [] as any[]),
-    stampsByTrip(sc, userId),
+    stampsByTrip(sc, userId, effectiveCallerCtx(perms)),
   ]);
   const visible = await visibleTrips(sc, userId, trips, perms);
   if (visible.length === 0) return null;
