@@ -2373,7 +2373,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * Resolve the media kind AND enforce access control:
  *   - The item must be active (status = 'active').
  *   - Neither party may have blocked the other.
- *   - Private posts are only visible to the author or approved followers.
+ *   - A post opens for whom its own page (GET /posts/:postId) opens.
  *
  * Returns the resolved kind, or null when the item is not found / not accessible.
  */
@@ -2401,12 +2401,12 @@ async function verifyMediaAccess(
     const pair = await readPairExclusion(sc, viewerUserId, authorId);
     if (!pair.ok) return "unreadable"; if (isExcluded(pair, authorId)) return null; // §47: still refused when unread — as "could not check", not "not found"
 
-    // Visibility check — a private post requires follow or ownership.
-    // ("friends" used to be tested here too. `posts.visibility` is the enum
-    // `post_visibility` — public | trip_only | private | followers_only — so no
-    // row can ever hold it and the branch could never fire. Removed with the
-    // PATCH schema that was the only thing trying to write it.)
-    if (visibility === "private" && authorId !== viewerUserId) {
+    // Visibility check, as on the post's own page (lib/postVisibility.ts): a private
+    // post is its author's alone, one for followers needs a follow. It used to be a
+    // follow for "private" and nothing for "followers_only", so a follower read the
+    // comments of a private post, and everybody those of a post for followers.
+    if (visibility === "private" && authorId !== viewerUserId) return null;
+    if (visibility === "followers_only" && authorId !== viewerUserId) {
       const { data: followRow, error: followErr } = await sc
         .from("user_follows")
         .select("follower_id")
@@ -2427,15 +2427,15 @@ async function verifyMediaAccess(
     // lib/privacyFilter, which both media feeds apply and this resolver did not.
     // Without it, a stranger holding the id could read a private account's
     // comments and register likes/saves/shares/reactions against its media.
-    // Uses the SHARED helper rather than a second hand-rolled follow lookup, so
-    // there is one implementation of the rule. Costs nothing on the owner's own
-    // item (the helper short-circuits) and one profiles read otherwise.
-    const accountVisible = await excludePrivateAuthorPosts(
-      [{ author_id: authorId }],
-      viewerUserId,
-      sc,
-    );
-    if (accountVisible.length === 0) return null;
+    // Uses the SHARED helper of the post's page rather than a second hand-rolled
+    // lookup, so there is one implementation of the rule. It also refuses the posts
+    // of an account that is closed or suspended. One profiles read, and none for
+    // one's own item.
+    if (authorId !== viewerUserId) {
+      try {
+        if ((await filterCurrentPostAuthors(sc, viewerUserId, [{ author_id: authorId }], { throwOnUnavailable: true })).length === 0) return null;
+      } catch { return "unreadable"; }
+    }
 
     return { kind: "post", authorId };
   }

@@ -11,7 +11,7 @@
  * Access control for POST /stamps (post entity type):
  *   1. Post must exist and be status=active.
  *   2. No block between caller and post author in either direction.
- *   3. private visibility → 403; trip_only → caller must be accepted member.
+ *   3. private visibility → 403; otherwise whom the post's own page opens for.
  *
  * DELETE /stamps allows idempotent removal regardless of current entity
  * visibility — same contract as the deprecated unlike endpoints.
@@ -22,7 +22,7 @@ import { z } from "zod";
 import { asyncHandler } from "../lib/asyncHandler.js";
 import { requireUser, sendError, isLiveTripMember } from "../lib/http.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js"; import { withoutBlockedMembers } from "../lib/circleMembers.js";
 import { getServiceClient } from "../lib/supabase.js"; import { isBlockedBetween } from "../lib/blockGuard.js"; import { readEventViewAccess } from "../lib/eventViewAccess.js"; import { gemRefusal, GEM_DOOR_COLUMNS } from "../services/hiddenGems/gemDoor.js";
-import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js"; import { acceptedCrewOfTrip } from "../services/memory/memoryReadPolicy.js"; import { isPostPublished } from "../lib/postVisibility.js";
+import { linkOutcomeSignal } from "../compass/CompassOutcomeEngine.js"; import { acceptedCrewOfTrip } from "../services/memory/memoryReadPolicy.js"; import { isPostPublished } from "../lib/postVisibility.js"; import { readPostAccess, type AskedPost } from "../lib/postReadAccess.js";
 import {
   stampEntity,
   unstampEntity,
@@ -102,7 +102,7 @@ async function verifyPostStampAccess(
     }
   }
 
-  return true;
+  return opensAsThePost(sc, userId, post as AskedPost, "Post not found", res);
 }
 
 /**
@@ -125,8 +125,6 @@ async function verifyMediaStampAccess(
 
   if (postRow && (postRow as any).status === "active") {
     const authorId: string = (postRow as any).author_id;
-    const visibility: string = (postRow as any).visibility ?? "public";
-    const tripId: string | null = (postRow as any).trip_id ?? null;
 
     // Self-stamp guard — authors cannot stamp their own media (preserve legacy behavior).
     if (authorId === userId) {
@@ -147,29 +145,11 @@ async function verifyMediaStampAccess(
       return false;
     }
 
-    // Visibility — private/friends posts require a follow relationship.
-    if (visibility === "private" || visibility === "friends") {
-      const { data: followRow } = await sc
-        .from("user_follows")
-        .select("follower_id")
-        .eq("follower_id", userId)
-        .eq("following_id", authorId)
-        .maybeSingle();
-      if (!followRow) {
-        sendError(res, "not_found", "Media item not found");
-        return false;
-      }
-    }
-
-    // trip_only media requires a current place on the trip.
-    if (visibility === "trip_only") {
-      if (!tripId || !(await isLiveTripMember(sc, tripId, userId))) {
-        sendError(res, "not_found", "Media item not found");
-        return false;
-      }
-    }
-
-    return true;
+    // Everything else as on the post's own page: a private post is its author's
+    // alone (a follower could stamp it here), one for followers needs a follow (it
+    // needed nothing), one for a trip a current place on it, and a private, closed
+    // or suspended account closes its posts.
+    return opensAsThePost(sc, userId, postRow as AskedPost, "Media item not found", res);
   }
 
   // ── Fallback: hidden gems ────────────────────────────────────────────────────
@@ -206,6 +186,26 @@ async function gemStampAllowed(
     sendError(res, "degraded_unavailable", "We could not check this gem right now. Please try again shortly.");
   }
   return false;
+}
+
+/**
+ * A post is stamped by whom its own page opens for (lib/postReadAccess.ts).
+ * Answers and returns false otherwise.
+ */
+async function opensAsThePost(
+  sc: NonNullable<ReturnType<typeof getServiceClient>>,
+  userId: string,
+  post: AskedPost,
+  absent: string,
+  res: any,
+): Promise<boolean> {
+  const read = await readPostAccess(sc, userId, post);
+  if (read === "unreadable") {
+    sendError(res, "degraded_unavailable", "We could not check this post right now. Please try again shortly.");
+  } else if (read === "closed") {
+    sendError(res, "not_found", absent);
+  }
+  return read === "open";
 }
 
 /** Shared block check — returns true if no block exists in either direction. */

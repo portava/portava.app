@@ -623,12 +623,13 @@ describe("BLOCKS-POSTS: post detail and comment-list authorization over HTTP", (
       assert.equal(database.reads.filter((read) => read.table === "trip_members").length, 1);
     });
 
-    it("preserves the existing trip-author engagement restriction", async () => {
+    // Writing there still needs a place on the trip: test/postDoorsAskAsThePost.test.ts.
+    it("shows an author what is under their own post, also after they left the trip", async () => {
       Object.assign(database.tables.posts[0], { visibility: "trip_only", trip_id: tripId });
       database.tables.trips[0].owner_id = commenterId;
-      assert.equal((await request("/comments", postId, "author")).status, 403);
-      assert.ok(!database.reads.some((read) => read.table === "posts_comments"));
+      assert.equal((await request("/comments", postId, "author")).status, 200);
     });
+
 
     it("refuses a trip-only post without a trip id", async () => {
       Object.assign(database.tables.posts[0], { visibility: "trip_only", trip_id: null });
@@ -654,11 +655,11 @@ describe("BLOCKS-POSTS: post detail and comment-list authorization over HTTP", (
     });
   }
 
-  it("keeps an author's private detail readable without a block lookup", async () => {
+  it("keeps an author's private detail, and the comments under it, readable without a block lookup", async () => {
     database.tables.posts[0].visibility = "private";
     throwFrom = "blocks";
     assert.equal((await request("", postId, "author")).status, 200);
-    assert.equal((await request("/comments", postId, "author")).status, 403);
+    assert.equal((await request("/comments", postId, "author")).status, 200); // 403 before: they could open the post and not what others had written under it
   });
 
   it("keeps unpublished detail author-only", async () => {

@@ -18,7 +18,7 @@ import { isBlockedBetween } from '../lib/blockGuard.js'; import { retainedAccess
 import { asyncHandler } from '../lib/asyncHandler.js'; import { withoutBlockedMembers } from '../lib/circleMembers.js'; import { EventAccessUnavailableError, readEventViewAccess } from '../lib/eventViewAccess.js';
 import { createAuthorizedTranslationService } from '../services/platformTranslation.js';
 import { languageDisplayName, TRANSLATION_ENABLED } from '../lib/translation.js';
-import { decidePostReadable } from '../lib/postVisibility.js';
+import { decidePostReadable } from '../lib/postVisibility.js'; import { filterCurrentPostAuthors } from '../lib/postAuthorAudience.js';
 import {
   type ContentEntityType,
   type TranslatedFields,
@@ -69,7 +69,7 @@ async function authorizePost(
   // denies exactly that and nothing else. It used to read `{ count }` only:
   // supabase-js resolves on a DB error with `count: null`, `?? 0` made that
   // zero, and a blocked viewer got the author's post translated for them.
-  if (await isBlockedBetween(sc, viewerId, (post as any).author_id)) return null;
+  if (await isBlockedBetween(sc, viewerId, (post as any).author_id)) return null; if ((post as any).author_id !== viewerId && !(await filterCurrentPostAuthors(sc, viewerId, [post as any])).length) return null; // a private, closed or suspended account
 
   // Private post: only the author
   if (visibility === 'private') {

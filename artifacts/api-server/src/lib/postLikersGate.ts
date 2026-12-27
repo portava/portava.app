@@ -24,7 +24,7 @@
  *   4. A block in EITHER direction → the post's 404 — POST /posts/:postId/like's
  *      refusal, byte for byte. `isBlockedBetween` (lib/blockGuard) answers
  *      "blocked" when the read fails or throws, so an unreadable block state
- *      refuses too, with the same answer a missing post gets.
+ *      refuses too. So does an account that is private to the viewer or closed.
  *   5. `decidePostReadable` (lib/postVisibility — the function GET /posts/:postId
  *      calls), with the accepted trip membership and the follow resolved only
  *      when the tier needs them. Refused → the post's 404. A membership or
@@ -59,7 +59,7 @@
  */
 import type { Request, Response } from "express";
 import { sendError, isLiveTripMember, TripAccessUnavailableError } from "./http.js";
-import { isBlockedBetween } from "./blockGuard.js";
+import { isBlockedBetween } from "./blockGuard.js"; import { filterCurrentPostAuthors } from "./postAuthorAudience.js";
 import { decidePostReadable, isPostPublished, needsFollowerCheck, needsTripMembershipCheck } from "./postVisibility.js";
 
 /**
@@ -92,7 +92,7 @@ export async function decidePostLikersAccess(sc: any, viewerId: string, postId: 
 
   if (row.author_id === viewerId) return true;
   if (!isPostPublished(row)) return POST_NOT_FOUND;
-  if (await isBlockedBetween(sc, viewerId, row.author_id)) return POST_NOT_FOUND;
+  if (await isBlockedBetween(sc, viewerId, row.author_id)) return POST_NOT_FOUND; if (!(await filterCurrentPostAuthors(sc, viewerId, [row])).length) return POST_NOT_FOUND;
 
   let viewerIsTripMember = false;
   if (needsTripMembershipCheck(row, viewerId)) {

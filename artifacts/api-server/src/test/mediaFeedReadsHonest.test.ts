@@ -61,7 +61,7 @@
  * Further arms
  *   MA7  POST /media/:gem/save keeps hidden_gems.save_count in step and answers the count
  *   MA8  POST /media/:gem/save with the count unread: saveCount null, named, cache KEPT
- *   MA9  a private post with the follow read failing: 503, never 404
+ *   MA9  a post for followers with the follow read failing: 503, never 404
  *   MA10 a gem id with the hidden_gems read failing: 503, never 404
  *   MA11 DELETE /media/:id on a gem with the hidden_gems read failing: 503, never 404
  *   MD4  grid: blocks unread → an empty grid that NAMES blocks
@@ -646,9 +646,9 @@ describe("further arms (census-media §47)", () => {
     assert.equal(db.tables.hidden_gems.find((g) => g.id === GEM)!.save_count, 50);
   });
 
-  it("MA9 — a private post with the follow read failing: 503, never 404", async () => {
+  it("MA9 — a post for followers with the follow read failing: 503, never 404", async () => {
     const spec = seed({ failReads: { user_follows: true } });
-    spec.tables.posts = [videoPost(P1, { visibility: "private" })];
+    spec.tables.posts = [videoPost(P1, { visibility: "followers_only" })]; // it was "private", which opened for followers here and nowhere else
     use(spec);
     const r = await call("POST", `/media/${P1}/save`);
     assert.equal(r.status, 503, JSON.stringify(r.body));

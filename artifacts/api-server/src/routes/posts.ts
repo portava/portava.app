@@ -2445,17 +2445,17 @@ async function checkEngagePermission(
   userId: string,
   userClient: any, place: "current" | "or_record" = "current",
 ): Promise<boolean> { if (post.author_id !== userId && !isPostPublished(post)) { sendError(res, "not_found", "Post not found"); return false; } // GET's rule: only its author has a post that is not out. A route that takes something of one's own back does not read post_status, so that stays possible
+  if (post.author_id === userId && place === "or_record") return true; // what is under one's own post stays readable, whoever else may open it
   if (post.visibility === "private") {
-    sendError(res, "forbidden", "Cannot engage with a private post");
-    return false;
+    sendError(res, "forbidden", "Cannot engage with a private post"); return false;
   }
   if (post.visibility === "trip_only") {
     if (!post.trip_id || !(await (place === "current" ? isLiveTripMember : isAcceptedTripMember)(userClient, post.trip_id, userId))) {
-      sendError(res, "forbidden", "Only accepted trip members can engage with this post");
-      return false;
+      sendError(res, "forbidden", "Only accepted trip members can engage with this post"); return false;
     }
   }
-  return true;
+  // Without an author the route takes something of one's own back. Everything else asks what the post's own page asks.
+  return !post.author_id || opensAsThePost(res, post as AskedPost, userId);
 }
 
 // Compat wrapper — proxies to content_stamps until mobile clients are migrated.
@@ -2788,7 +2788,6 @@ router.post("/posts/:postId/comments", async (req, res) => {
 
   const { data: post, error: postReadErr } = await sc.from("posts").select("id, author_id, visibility, trip_id, post_status, comments_setting, sharing_disabled").eq("id", postId).eq("status", "active").maybeSingle();
   if (postReadErr) { req.log.error({ err: postReadErr }, "comment create: post read failed"); sendError(res, "db_error", postReadErr.message); return; } if (!post) { sendError(res, "not_found", "Post not found"); return; } // census-media §47
-  if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
   // Enforce comments_setting (fail-open if column not yet migrated)
   const commentsSetting = (post as any).comments_setting ?? "everyone";
@@ -2802,6 +2801,7 @@ router.post("/posts/:postId/comments", async (req, res) => {
     // non-list (a null head count with no error used to read as "no block").
     if (blocked) { sendError(res, "blocked_user", "Cannot comment on this post"); return; }
   }
+  if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
   // Post owner can always comment on their own post
   if (callerId !== authorId && commentsSetting !== "everyone") {
@@ -3471,6 +3471,16 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
 
   const { data: post, error: postReadErr } = await sc.from("posts").select("id, author_id, visibility, trip_id, post_status, comments_setting").eq("id", postId).eq("status", "active").maybeSingle();
   if (postReadErr) { req.log.error({ err: postReadErr }, "reply create: post read failed"); sendError(res, "db_error", postReadErr.message); return; } if (!post) { sendError(res, "not_found", "Post not found"); return; } // census-media §47
+  const callerId = user.id;
+  const authorId = (post as any).author_id as string;
+
+  // Block check: fail-closed count query (avoids maybeSingle multi-row error)
+  if (callerId !== authorId) {
+    const blocked = isExcluded(await readPairExclusion(sc, callerId, authorId), authorId); // census-telegraph T220: the shared pair read
+    // TRUE for a block either way and for every failure — returned, thrown,
+    // non-list (a null head count with no error used to read as "no block").
+    if (blocked) { sendError(res, "blocked_user", "Cannot comment on this post"); return; }
+  }
   if (!(await checkEngagePermission(res, post as any, user.id, client))) return;
 
   // Verify parent comment belongs to the post and is a root comment (one-level depth guard).
@@ -3486,16 +3496,6 @@ router.post("/posts/:postId/comments/:commentId/replies", async (req, res) => {
 
   // Enforce comments_setting (same rules as top-level comments)
   const commentsSetting = (post as any).comments_setting ?? "everyone";
-  const callerId = user.id;
-  const authorId = (post as any).author_id as string;
-
-  // Block check: fail-closed count query (avoids maybeSingle multi-row error)
-  if (callerId !== authorId) {
-    const blocked = isExcluded(await readPairExclusion(sc, callerId, authorId), authorId); // census-telegraph T220: the shared pair read
-    // TRUE for a block either way and for every failure — returned, thrown,
-    // non-list (a null head count with no error used to read as "no block").
-    if (blocked) { sendError(res, "blocked_user", "Cannot comment on this post"); return; }
-  }
 
   if (callerId !== authorId && commentsSetting !== "everyone") {
     if (commentsSetting === "disabled") { sendError(res, "comments_disabled", "Comments are disabled on this post"); return; }
@@ -3867,6 +3867,15 @@ async function undoUnlinkedPost(sc: SupabaseClient, post: { id: string }, claime
 }
 
 import { isExactObjectPath } from "../lib/mediaUrl.js";
+
+import { readPostAccess, type AskedPost } from "../lib/postReadAccess.js";
+/** What hangs on a post opens for whom the post itself opens (lib/postReadAccess.ts). Answers and returns false otherwise. */
+async function opensAsThePost(res: any, post: AskedPost, userId: string): Promise<boolean> {
+  const read = await readPostAccess(getServiceClient(), userId, post);
+  if (read === "unreadable") sendError(res, "degraded_unavailable", "Could not check whether you can open this post. Please try again.");
+  if (read === "closed") sendError(res, "not_found", "Post not found");
+  return read === "open";
+}
 
 // Declared below so that no cited line above moves; ESM hoists imports.
 import { choicesForRecommendations, keepRecommendations, liftLanguages, readUntilEnough, recommendedPost, removesNothing } from "../lib/recommendationChoices.js"; import { refuseRetainedTripWrite } from "../lib/tripRetainedRecordGuard.js";
