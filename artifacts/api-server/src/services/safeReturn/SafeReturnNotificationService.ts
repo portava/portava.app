@@ -481,7 +481,7 @@ export async function notifyTripCrew(
           .from("trip_members")
           .select("user_id, status, permissions")
           .eq("trip_id", session.tripId)
-          .in("role", ["owner", "member"])
+          .neq("role", "invited") // stored as accepted; a co-host and a viewer are on the trip like everybody else
           .neq("user_id", session.userId);
 
     if (membersErr) {

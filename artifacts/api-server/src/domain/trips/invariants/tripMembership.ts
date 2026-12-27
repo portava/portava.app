@@ -5,8 +5,8 @@
  * A Portava "Trip Crew" is a trip plus its accepted members: the trip's owner
  * (trips.owner_id) and the trip_members rows of whoever takes part in it now, in
  * any role (takesPartInTrip, at the foot): not a pending invite, not somebody who
- * left, and not only the record of a trip that ended. isAcceptedTripMember still
- * asks for the role 'owner' or 'member'. It is a role+status check,
+ * left, and not only the record of a trip that ended. readAcceptedTripMembership
+ * alone counts such a record as well (see there). It is a role+status check,
  * deliberately independent of the trips.status lifecycle (which is not a
  * reliable "is this trip active right now" signal today).
  *
@@ -77,8 +77,8 @@ export interface MembershipRead {
  * `false` costs: "15 people each asserting their own solo trip would read as 15
  * independent groups — a SPLIT, i.e. the exact leak the crew signal exists to
  * prevent". An unreadable `trip_members` did precisely that to a real crew, and
- * silently, because the caller had no way to see the difference.
- */
+ * silently, because the caller had no way to see the difference. Holding only the record of an ended trip counts here: Safe
+ * Return asks, and a call for help keeps its place. */
 export async function readAcceptedTripMembership(sc: any, tripId: string, userId: string): Promise<MembershipRead> {
   if (!sc || !tripId || !userId) return { readable: false, member: false };
   try {
@@ -91,13 +91,13 @@ export async function readAcceptedTripMembership(sc: any, tripId: string, userId
       .select("role, status")
       .eq("trip_id", tripId)
       .eq("user_id", userId)
-      .in("role", ["owner", "member"])
       .maybeSingle();
-    // Status compared in JS, not filtered in PostgREST: coalesce-on-a-nullable
-    // column is awkward to express as a filter and easy to get subtly wrong,
-    // and this read returns at most one row.
+    // Role and status compared in JS, not filtered in PostgREST: coalesce-on-a-
+    // nullable column is awkward to express as a filter and easy to get subtly
+    // wrong, and this read returns at most one row. An unanswered invitation is
+    // stored as accepted; every other role is a place on the trip.
     if (memberErr) return { readable: false, member: false };
-    return { readable: true, member: Boolean(member) && isAcceptedStatus(member) };
+    return { readable: true, member: Boolean(member) && isAcceptedStatus(member) && (member as any).role !== "invited" };
   } catch {
     return { readable: false, member: false };
   }

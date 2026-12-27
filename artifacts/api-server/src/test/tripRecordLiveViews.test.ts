@@ -1123,6 +1123,33 @@ describe("the meeting points, the closing and the missed check-in of a trip", ()
     for (const who of ["crew", "restored"] as const) { assert.match(alertOf(who)!, /an unknown area/); assert.doesNotMatch(alertOf(who)!, /Porto/); }
   });
 
+  it("every role on the trip is told that somebody did not check in, and is told of, with the place", async () => {
+    const seat = w.tables.trip_members!.find((m) => m.user_id === PEOPLE.crew)!;
+    const keepsPlace = async (who: Person) => (await safeReturnAlertWithoutPlace(w.client, SESSION, PEOPLE[who])) === null;
+    for (const role of ["member", "co_host", "viewer"]) {
+      seat.role = role;
+      const outcome = await notifyTripCrew(w.client, missed("organizer"));
+      assert.equal(outcome.delivered, 1, `${role}: is told, ${JSON.stringify(outcome)}`);
+      assert.match(alertOf("crew")!, /Porto/, `${role}: with the place`);
+      assert.equal(await keepsPlace("crew"), true, `${role}: also when the alert is sent again later`);
+      await notifyTripCrew(w.client, missed("crew"));
+      assert.match(alertOf("organizer")!, /Porto/, `${role}: the crew is told where they were last`);
+      await notifyHost(w.client, missed("crew"));
+      assert.match(alertOf("organizer")!, /Porto/, `${role}: and so is the host`);
+      assert.equal(await keepsPlace("organizer"), true, `${role}: also when that alert is sent again later`);
+    }
+    seat.role = "invited"; // stored as accepted
+    assert.equal((await notifyTripCrew(w.client, missed("organizer"))).attempted, 0, "an unanswered invitation is no place on the trip");
+    await notifyHost(w.client, missed("crew"));
+    assert.doesNotMatch(alertOf("organizer")!, /Porto/, "nor does the trip's host learn where somebody is who was only invited");
+  });
+
+  it("somebody with only a record who does not check in is still looked for: the crew gets the place, as before", async () => {
+    await notifyTripCrew(w.client, missed("restored"));
+    assert.match(alertOf("crew")!, /Porto/);
+    assert.equal(await safeReturnAlertWithoutPlace(w.client, SESSION, PEOPLE.crew), null);
+  });
+
   it("a host with only a record is still told that somebody did not check in, and not where they were last", async () => {
     const host = async () => { const outcome = await notifyHost(w.client, missed("crew")); assert.equal(outcome.delivered, 1, JSON.stringify(outcome)); return alertOf("organizer")!; };
     assert.match(await host(), /Porto/);
