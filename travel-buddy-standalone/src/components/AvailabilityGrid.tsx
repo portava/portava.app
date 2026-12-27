@@ -18,7 +18,7 @@ import { closeThenNavigate } from '../lib/deferredNavigate.ts';
 import { localTodayKey } from '../utils/localDate.ts';
 import { CalendarPlus, X } from 'lucide-react-native';
 import { type MemberAvailability, type Weekday } from '../services/availability.ts';
-import { color, space, radius, type as t } from '../theme/tokens.ts'; import { spokenValue } from '../lib/spokenValue.ts'; import { primaryIdentityText } from '../lib/displayIdentity.ts'; import { knownIdentityText } from '../lib/identityLine.ts';
+import { color, space, radius, type as t } from '../theme/tokens.ts'; import { spokenValue } from '../lib/spokenValue.ts'; import { primaryIdentityText } from '../lib/displayIdentity.ts';
 
 // ── Layout constants ──────────────────────────────────────────────────────────
 
@@ -245,7 +245,7 @@ export function AvailabilityGrid({
                   style={[g.nameTxt, isMe && g.nameTxtMe]}
                   numberOfLines={1}
                 >
-                  {isMe ? 'You ✏️' : (knownIdentityText(m) ?? '…')}
+                  {isMe ? 'You ✏️' : primaryIdentityText(m, '…')}
                 </Text>
               </Pressable>
             );

@@ -13,7 +13,7 @@ import { ProfileSkeleton } from '../src/components/loading/ProfileSkeleton';
 import { EmptyState } from '../src/components/ui/EmptyState';
 import { ErrorState } from '../src/components/ui/ErrorState';
 import { searchUsers, getSuggestedTravelers, clearSuggestionsSeen, followUser, unfollowUser, type TravelerSearchResult } from '../src/services/follows';
-import { color, space, radius, type as t } from '../src/theme/tokens';
+import { color, space, radius, type as t } from '../src/theme/tokens'; import { primaryIdentityText } from '../src/lib/displayIdentity.ts';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { PlainBottomFiller } from '../src/hooks/useBottomInset'; import { useInputAccountEpoch } from '../src/platform/input-assistance/hooks/useInputAccountEpoch'; import { currentDiscoveryScope } from '../src/services/discoveryViewerScope';
 
@@ -296,7 +296,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
                 return (
                   <ProfileCard
                     id={item.id}
-                    displayName={item.displayName ?? item.username ?? 'Traveler'}
+                    displayName={primaryIdentityText(item)}
                     handle={item.username}
                     avatarUrl={item.avatarUrl}
                     isVerified={item.verified}
@@ -369,7 +369,7 @@ function FindTravelers({ epoch }: { epoch: number }) {
               return (
                 <ProfileCard
                   id={item.id}
-                  displayName={item.displayName ?? item.username ?? 'Traveler'}
+                  displayName={primaryIdentityText(item)}
                   handle={item.username}
                   avatarUrl={item.avatarUrl}
                   isVerified={item.verified}

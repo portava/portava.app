@@ -12,7 +12,7 @@ import { Avatar } from '../src/components/ui/Avatar';
 import { OfficialBadge } from '../src/components/OfficialBadge';
 import { color, space, radius, type as t } from '../src/theme/tokens';
 import { useSession } from '../src/context/SessionContext';
-import { identityHandle, identityRealName } from '../src/lib/displayIdentity';
+import { identityHandle, primaryIdentityText, handleUnderName } from '../src/lib/displayIdentity';
 import { navigateToProfile } from '../src/lib/navigateToProfile';
 import { getMyFollowing, getUserFollowing } from '../src/services/follows';
 import type { FollowUser } from '../src/services/follows';
@@ -93,7 +93,7 @@ function FollowingList({userId,title}: {userId?: string;title?: string}) {
           ListFooterComponent={<NavBarFiller />}
           renderItem={({ item }) => {
             const handle = identityHandle({ handle: item.handle });
-            const shown = identityRealName(item) ?? handle;
+            const shown = primaryIdentityText(item, ''), beside = handleUnderName(item);
             const content = (
               <>
                 <Avatar
@@ -105,12 +105,12 @@ function FollowingList({userId,title}: {userId?: string;title?: string}) {
                 <View style={{ flex: 1 }}>
                   <View style={s.nameRow}>
                     <Text style={s.name} numberOfLines={1}>
-                      {shown ?? 'Unknown'}
+                      {shown || 'Unknown'}
                     </Text>
                     {item.isOfficial ? <OfficialBadge size="sm" /> : null}
                   </View>
-                  {handle ? (
-                    <Text style={s.handle} numberOfLines={1}>@{handle}</Text>
+                  {beside ? (
+                    <Text style={s.handle} numberOfLines={1}>{beside}</Text>
                   ) : null}
                 </View>
               </>

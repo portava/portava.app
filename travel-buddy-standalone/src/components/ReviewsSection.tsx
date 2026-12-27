@@ -35,7 +35,7 @@ import {
   type ReviewEntityType,
 } from '../services/reviews.ts';
 import { useSession } from '../context/SessionContext.tsx';
-import { VerifiedBadge } from './trust/VerifiedBadge.tsx'; /* census-trust TV-2c */ import { ReviewPhotos } from './ReviewPhotos.tsx';
+import { VerifiedBadge } from './trust/VerifiedBadge.tsx'; /* census-trust TV-2c */ import { ReviewPhotos } from './ReviewPhotos.tsx'; import { primaryIdentityText } from '../lib/displayIdentity.ts';
 
 // ── Star display ──────────────────────────────────────────────────────────────
 
@@ -82,7 +82,7 @@ function ReviewCard({ review, currentUserId, onReport }: {
             style={s.reviewerRow}
           >
             <Text style={[s.reviewerName, authorTappable && s.reviewerNameTappable]}>
-              {review.reviewer.displayName ?? review.reviewer.handle ?? 'Traveler'}
+              {primaryIdentityText(review.reviewer)}
             </Text>
             <VerifiedBadge badge={review.reviewer.identityBadge} size={12} />
           </UserIdentityLink>

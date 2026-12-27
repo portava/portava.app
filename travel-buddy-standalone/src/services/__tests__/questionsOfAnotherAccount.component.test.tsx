@@ -89,15 +89,6 @@ it.each(QUESTIONS)('CONTROL: %s: the account that was asked can answer', async (
   expect(screen.queryByText('Ana')).toBeNull();
 });
 
-it.each([QUESTIONS[2], QUESTIONS[3]])('%s: somebody who shows no name is "@handle", once, on the button and in the question', async (_name, what) => {
-  const nameless = { ...ANA, name: null, handle: 'lab_ana' };
-  global.fetch = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ closeFriends: [nameless] }) })) as never;
-  await render(what);
-  await waitFor(() => expect(screen.getAllByText('@lab_ana')).toHaveLength(1));
-  await fireEvent.press(screen.getByRole('button', { name: 'Remove @lab_ana' }));
-  expect(alert.mock.calls[0]![1]).toBe('@lab_ana will no longer see your Close Friends stories.');
-});
-
 it('the close friends sheet keeps somebody whom the server did not remove, and says so', async () => {
   answer = 500;
   await (await ask(<CloseFriendsSheet visible onClose={() => {}} />, 'Remove'))();

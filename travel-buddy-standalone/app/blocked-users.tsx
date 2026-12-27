@@ -17,7 +17,7 @@ import { color, space, radius, type as t } from '../src/theme/tokens';
 import { getBlockList, unblockUser } from '../src/services/blocks';
 import type { BlockedUser } from '../src/services/blocks'; import { forThisAccount } from '../src/services/forThisAccount.ts';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy.ts';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { primaryIdentityText, handleUnderName } from '../src/lib/displayIdentity.ts';
 
 export default function BlockedUsersScreen() {
   const [users, setUsers] = useState<BlockedUser[]>([]);
@@ -41,7 +41,7 @@ export default function BlockedUsersScreen() {
   function confirmUnblock(user: BlockedUser) {
     Alert.alert(
       'Unblock user',
-      `Unblock ${user.name ?? user.handle ?? 'this user'}? They will be able to follow you and send messages again.`,
+      `Unblock ${primaryIdentityText(user, 'this user')}? They will be able to follow you and send messages again.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -90,16 +90,16 @@ export default function BlockedUsersScreen() {
             <View style={s.row}>
               <Avatar
                 uri={item.avatarUrl}
-                name={item.name ?? item.handle}
+                name={primaryIdentityText(item, '')}
                 size={44}
                 style={s.avatarBox}
               />
               <View style={{ flex: 1 }}>
                 <Text style={s.name} numberOfLines={1}>
-                  {item.name ?? item.handle ?? 'Unknown'}
+                  {primaryIdentityText(item, 'Unknown')}
                 </Text>
-                {item.handle ? (
-                  <Text style={s.handle} numberOfLines={1}>@{item.handle}</Text>
+                {handleUnderName(item) ? (
+                  <Text style={s.handle} numberOfLines={1}>{handleUnderName(item)}</Text>
                 ) : null}
               </View>
               <Pressable

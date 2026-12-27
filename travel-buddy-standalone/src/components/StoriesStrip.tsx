@@ -8,7 +8,7 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
-import { color, radius, space, type as t, icon } from '../theme/tokens.ts';
+import { color, radius, space, type as t, icon } from '../theme/tokens.ts'; import { primaryIdentityText } from '../lib/displayIdentity.ts';
 import { HighlightRing } from './HighlightRing.tsx';
 import { useSession } from '../context/SessionContext.tsx';
 import { getStoriesFeed, type StoryFeedUser, type Story } from '../services/stories.ts';
@@ -104,7 +104,7 @@ export function StoriesStrip({ onTapUser, onTapSelf, style }: Props) {
                 style={s.avatarCircle}
               />
             </HighlightRing>
-            <Text style={s.label} numberOfLines={1}>{item.name ?? item.handle ?? 'Traveler'}</Text>
+            <Text style={s.label} numberOfLines={1}>{primaryIdentityText({ name: item.name, handle: item.handle })}</Text>
           </Pressable>
         );
       }}

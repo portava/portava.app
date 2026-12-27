@@ -5,7 +5,7 @@ import { AppHeader } from '../src/components/ui/AppHeader';
 import { ErrorState } from '../src/components/ui/ErrorState';
 import { Avatar } from '../src/components/ui/Avatar';
 import { getRestrictList, unrestrictUser, type RestrictedUser } from '../src/services/restrict';
-import { color, space, radius, type as t } from '../src/theme/tokens';
+import { color, space, radius, type as t } from '../src/theme/tokens'; import { primaryIdentityText, handleUnderName } from '../src/lib/displayIdentity.ts';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
 
@@ -64,12 +64,12 @@ export default function RestrictedUsersScreen() {
               <View style={s.row}>
                 <Avatar
                   uri={item.avatarUrl}
-                  name={item.name ?? item.handle}
+                  name={primaryIdentityText(item, '')}
                   size={40}
                 />
                 <View style={{ flex: 1 }}>
-                  <Text style={s.name} numberOfLines={1}>{item.name ?? item.handle ?? 'Unknown'}</Text>
-                  {item.handle ? <Text style={s.handle}>@{item.handle}</Text> : null}
+                  <Text style={s.name} numberOfLines={1}>{primaryIdentityText(item, 'Unknown')}</Text>
+                  {handleUnderName(item) ? <Text style={s.handle}>{handleUnderName(item)}</Text> : null}
                 </View>
                 <Pressable accessibilityRole="button" accessibilityLabel="Unrestrict" accessibilityState={{ busy: unrestricting === item.id }}
                   style={[s.actionBtn, unrestricting === item.id && { opacity: 0.5 }]}

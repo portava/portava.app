@@ -18,4 +18,5 @@ it('names a member by the handle on the line and on the button that opens the pr
   await view.rerender(grid('2030-06-01'));
   expect(screen.getByLabelText('View profile, @lab_ana')).toBeTruthy();
   expect(screen.getByLabelText('View profile, Ben')).toBeTruthy();
+  expect(screen.queryByText('lab_ana')).toBeNull();
 });

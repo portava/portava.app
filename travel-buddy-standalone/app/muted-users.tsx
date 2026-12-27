@@ -12,7 +12,7 @@ import { color, space, radius, type as t } from '../src/theme/tokens';
 import { getMuteList, unmuteUser } from '../src/services/mutes';
 import type { MutedUser } from '../src/services/mutes'; import { forThisAccount } from '../src/services/forThisAccount.ts';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy.ts';
+import { NavBarFiller } from '../src/hooks/useNavBarCollapse'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { primaryIdentityText, handleUnderName } from '../src/lib/displayIdentity.ts';
 
 function muteTypeLabel(types: string[]): string {
   if (!types || types.length === 0) return '';
@@ -41,7 +41,7 @@ export default function MutedUsersScreen() {
   function confirmUnmute(user: MutedUser) {
     Alert.alert(
       'Unmute user',
-      `Unmute ${user.name ?? user.handle ?? 'this user'}? They will be able to reach you again based on your privacy settings.`,
+      `Unmute ${primaryIdentityText(user, 'this user')}? They will be able to reach you again based on your privacy settings.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -93,15 +93,15 @@ export default function MutedUsersScreen() {
             <View style={s.row}>
               <Avatar
                 uri={item.avatarUrl}
-                name={item.name ?? item.handle}
+                name={primaryIdentityText(item, '')}
                 size={44}
               />
               <View style={s.info}>
                 <Text style={s.name} numberOfLines={1}>
-                  {item.name ?? item.handle ?? 'Unknown'}
+                  {primaryIdentityText(item, 'Unknown')}
                 </Text>
-                {item.handle ? (
-                  <Text style={s.handle} numberOfLines={1}>@{item.handle}</Text>
+                {handleUnderName(item) ? (
+                  <Text style={s.handle} numberOfLines={1}>{handleUnderName(item)}</Text>
                 ) : null}
                 {item.muteTypes && item.muteTypes.length > 0 ? (
                   <Text style={s.muteType} numberOfLines={1}>

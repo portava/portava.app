@@ -8,7 +8,7 @@ import { UserCheck } from 'lucide-react-native';
 import { AppHeader } from '../src/components/ui/AppHeader';
 import { ErrorState } from '../src/components/ui/ErrorState';
 import { Avatar } from '../src/components/ui/Avatar';
-import { color, space, radius, type as t } from '../src/theme/tokens';
+import { color, space, radius, type as t } from '../src/theme/tokens'; import { primaryIdentityText, handleUnderName } from '../src/lib/displayIdentity.ts';
 import {
   getMyFollowRequests,
   respondToFollowRequest,
@@ -84,16 +84,16 @@ export default function FollowRequestsScreen() {
                 >
                   <Avatar
                     uri={item.avatarUrl}
-                    name={item.name ?? item.handle}
+                    name={primaryIdentityText(item, '')}
                     size={44}
                     style={s.avatarBox}
                   />
                   <View style={{ flex: 1 }}>
                     <Text style={s.name} numberOfLines={1}>
-                      {item.name ?? item.handle ?? 'Unknown'}
+                      {primaryIdentityText(item, 'Unknown')}
                     </Text>
-                    {item.handle ? (
-                      <Text style={s.handle} numberOfLines={1}>@{item.handle}</Text>
+                    {handleUnderName(item) ? (
+                      <Text style={s.handle} numberOfLines={1}>{handleUnderName(item)}</Text>
                     ) : null}
                   </View>
                 </Pressable>
@@ -102,7 +102,7 @@ export default function FollowRequestsScreen() {
                     style={[s.btn, s.acceptBtn, isResponding && s.btnDisabled]}
                     onPress={() => handleRespond(item, 'accept')}
                     disabled={isResponding}
-                    accessibilityLabel={`Accept follow request from ${item.handle ?? item.name}`}
+                    accessibilityLabel={`Accept follow request from ${primaryIdentityText(item, 'Unknown')}`}
                   >
                     {isResponding ? (
                       <ActivityIndicator size="small" color="#fff" />
@@ -114,7 +114,7 @@ export default function FollowRequestsScreen() {
                     style={[s.btn, s.declineBtn, isResponding && s.btnDisabled]}
                     onPress={() => handleRespond(item, 'decline')}
                     disabled={isResponding}
-                    accessibilityLabel={`Decline follow request from ${item.handle ?? item.name}`}
+                    accessibilityLabel={`Decline follow request from ${primaryIdentityText(item, 'Unknown')}`}
                   >
                     <Text style={s.declineText}>Decline</Text>
                   </Pressable>

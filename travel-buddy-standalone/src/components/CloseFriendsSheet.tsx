@@ -10,7 +10,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { forThisAccount } from '../services/forThisAccount.ts';
 import { X, Heart, Search } from 'lucide-react-native';
 import { color, radius, space, type as t, avatar } from '../theme/tokens.ts';
-import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { errorCopy } from '../lib/errorCopy.ts'; import { primaryIdentityText, secondaryIdentityText } from '../lib/displayIdentity.ts';
+import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx'; import { errorCopy } from '../lib/errorCopy.ts'; import { primaryIdentityText, handleUnderName } from '../lib/displayIdentity.ts';
 import {
   getCloseFriends, addCloseFriend, removeCloseFriend,
   type CloseFriend,
@@ -127,7 +127,7 @@ export function CloseFriendsSheet({ visible, onClose }: Props) {
                 <View style={s.avatar} />
                 <View style={{ flex: 1 }}>
                   <Text style={s.friendName}>{primaryIdentityText(item)}</Text>
-                  {secondaryIdentityText(item) ? <Text style={s.friendHandle}>{secondaryIdentityText(item)}</Text> : null}
+                  {handleUnderName(item) ? <Text style={s.friendHandle}>{handleUnderName(item)}</Text> : null}
                 </View>
                 <Pressable
                   accessibilityRole="button" accessibilityLabel={`Remove ${primaryIdentityText(item)}`}

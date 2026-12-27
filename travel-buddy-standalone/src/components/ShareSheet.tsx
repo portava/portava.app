@@ -47,7 +47,7 @@ import {
   Star,
 } from 'lucide-react-native';
 import { PortavaShareIcon } from './icons/PortavaShareIcon.tsx';
-import { closeThenNavigate } from '../lib/deferredNavigate.ts';
+import { closeThenNavigate } from '../lib/deferredNavigate.ts'; import { primaryIdentityText, handleUnderName } from '../lib/displayIdentity.ts';
 import { canonicalUrl, canonicalOrigin } from '../constants/canonicalUrl.ts'; import { withLink } from '../lib/shareLink.ts';
 import { color, space, radius, shadow, avatar, icon } from '../theme/tokens.ts';
 import { PortavaSheet } from './ui/PortavaSheet.tsx';
@@ -816,15 +816,15 @@ function UserResultRow({
   user: TravelerSearchResult;
   onPress: () => void;
 }) {
-  const handle = user.username ? `@${user.username}` : null;
-  const displayName = user.displayName ?? handle ?? 'Unknown';
+  const handle = handleUnderName(user); // beside a shown name only
+  const displayName = primaryIdentityText(user, 'Unknown');
 
   return (
     <Pressable accessibilityRole="button" style={s.threadRow} onPress={onPress}>
       <Avatar uri={user.avatarUrl} name={displayName} kind="person" size={36} />
       <View style={{ flex: 1 }}>
         <Text style={s.threadName} numberOfLines={1}>{displayName}</Text>
-        {handle && handle !== displayName ? <Text style={s.threadSub} numberOfLines={1}>{handle}</Text> : null}
+        {handle ? <Text style={s.threadSub} numberOfLines={1}>{handle}</Text> : null}
       </View>
       <View style={s.startChatBadge}>
         <Text style={s.startChatText}>Send</Text>

@@ -109,7 +109,8 @@ describe('mutual follows — the name opt-in', () => {
     await screen.findByText('@quiet.one');
     expect(screen.queryByText(HIDDEN)).toBeNull();
     expect(screen.queryByLabelText(HIDDEN)).toBeNull();
-    expect(screen.getByText('quiet.one')).toBeTruthy();
+    expect(screen.getAllByText('@quiet.one')).toHaveLength(1);
+    expect(screen.queryByText('quiet.one')).toBeNull(); // the handle is not a name
     expect(screen.getByText('Olive Open')).toBeTruthy();
   });
 
@@ -117,7 +118,7 @@ describe('mutual follows — the name opt-in', () => {
     await render(<CircleSection targetUserId="target" />);
     await screen.findByText('2 people you both know');
     expect(screen.queryByLabelText(HIDDEN)).toBeNull();
-    expect(screen.getByLabelText('quiet.one, person')).toBeTruthy();
+    expect(screen.getByLabelText('@quiet.one, person')).toBeTruthy();
     expect(screen.getByLabelText('Olive Open, person')).toBeTruthy();
   });
 

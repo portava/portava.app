@@ -29,7 +29,7 @@ import {
   PlusCircle,
   Search,
 } from 'lucide-react-native';
-import { closeThenNavigate } from '../lib/deferredNavigate.ts';
+import { closeThenNavigate } from '../lib/deferredNavigate.ts'; import { primaryIdentityText, handleUnderName } from '../lib/displayIdentity.ts';
 import { color, space, radius, type as t, avatar, icon } from '../theme/tokens.ts';
 import { KeyboardSafeScrollView } from './ui/KeyboardSafeView.tsx';
 import { getMyThreads, openDirectThread } from '../services/messaging.ts'; import { ChatsNotLoaded } from './ChatsNotLoaded.tsx';
@@ -109,15 +109,15 @@ function UserResultRow({
   user: TravelerSearchResult;
   onPress: () => void;
 }) {
-  const handle = user.username ? `@${user.username}` : null;
-  const displayName = user.displayName ?? handle ?? 'Unknown';
+  const handle = handleUnderName(user); // beside a shown name only
+  const displayName = primaryIdentityText(user, 'Unknown');
 
   return (
     <Pressable accessibilityRole="button" style={s.threadRow} onPress={onPress}>
       <Avatar uri={user.avatarUrl} name={displayName} size={36} />
       <View style={{ flex: 1 }}>
         <Text style={s.threadName} numberOfLines={1}>{displayName}</Text>
-        {handle && handle !== displayName ? <Text style={s.threadSub} numberOfLines={1}>{handle}</Text> : null}
+        {handle ? <Text style={s.threadSub} numberOfLines={1}>{handle}</Text> : null}
       </View>
       <View style={s.startChatBadge}>
         <Text style={s.startChatText}>Send</Text>

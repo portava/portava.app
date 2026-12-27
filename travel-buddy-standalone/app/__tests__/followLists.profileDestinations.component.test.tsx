@@ -150,8 +150,9 @@ describe.each(LISTS)('%s — profile destinations', (_label, Screen, readName, u
     read.mockResolvedValue(ok({ ...MIRA, name: null }));
     await render(<Screen />);
     await screen.findByText('@mira');
-    expect(screen.getByText('mira')).toBeTruthy();
-    await fireEvent.press(screen.getByText('mira'));
+    expect(screen.getAllByText('@mira')).toHaveLength(1);
+    expect(screen.queryByText('mira')).toBeNull(); // the handle is not a name
+    await fireEvent.press(screen.getByText('@mira'));
     expect(mockPush.mock.calls).toEqual([['/u/mira']]);
   });
 });

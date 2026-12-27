@@ -27,7 +27,7 @@ import { UserNameButton } from '../src/components/interaction/UserNameButton';
 import { UserOverflowMenu } from '../src/components/interaction/UserOverflowMenu'; import { MenuFocusList, MenuFocusHost } from '../src/components/interaction/MenuFocusScope.tsx';
 import { useBlockedIds } from '../src/context/BlockedIdsContext';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
-import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel'; import { JoinedCirclesPanel } from '../src/components/circle/JoinedCirclesPanel'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { primaryIdentityText, secondaryIdentityText } from '../src/lib/displayIdentity.ts';
+import { usePlainBottomInset } from '../src/hooks/useBottomInset'; import { MyCircleMembersPanel } from '../src/components/circle/MyCircleMembersPanel'; import { JoinedCirclesPanel } from '../src/components/circle/JoinedCirclesPanel'; import { errorCopy } from '../src/lib/errorCopy.ts'; import { primaryIdentityText, handleUnderName } from '../src/lib/displayIdentity.ts';
 
 
 function CircleUserRow({
@@ -45,7 +45,7 @@ function CircleUserRow({
   }, [blocked, u.id, tripId]);
   if (blocked) return null;
 
-  const displayName = primaryIdentityText(u), handleLine = secondaryIdentityText(u);
+  const displayName = primaryIdentityText(u), beside = handleUnderName(u);
   const status = guests.sent.includes(u.id) ? 'Invited ✓'
     : guests.invited.some(m => m.id === u.id) ? 'Pending'
     : guests.members.some(m => m.id === u.id) ? 'On trip' : null;
@@ -68,7 +68,7 @@ function CircleUserRow({
         </HighlightRing>
         <View style={{ flex: 1 }}>
           <UserNameButton userId={u.id} handle={u.handle} displayName={displayName} style={styles.name} />
-          {handleLine ? <Text style={styles.handle}>{handleLine}</Text> : null}
+          {beside ? <Text style={styles.handle}>{beside}</Text> : null}
           {reason ? <Text style={styles.reason}>{reason}</Text> : null}
         </View>
         {tripId ? (

@@ -6,7 +6,7 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet, PixelRatio } from 'react-native';
 import { ShieldCheck } from 'lucide-react-native';
 import { AvatarImage } from '../ui/DisplayMediaImage.tsx';
-import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts'; import { spokenValue } from '../../lib/spokenValue.ts';
+import { color, space, radius, shadow, typography, layout } from '../../theme/tokens.ts'; import { spokenValue } from '../../lib/spokenValue.ts'; import { handleUnderName } from '../../lib/displayIdentity.ts';
 
 export interface ProfileCardProps {
   id: string;
@@ -32,6 +32,7 @@ export function ProfileCard({
   displayName, handle, avatarUrl, avatarPriority, trustScore, isVerified, bio,
   isFollowing, isPrivate, requestPending, onPress, onFollow, onRequest,
 }: ProfileCardProps) {
+  const beside = handleUnderName({ displayName, handle }); // null when the name shown already is the @handle
   return (
     <View style={styles.card}>
       <View style={styles.topRow}>
@@ -39,7 +40,7 @@ export function ProfileCard({
           style={({ pressed }) => [styles.topRow, { flex: 1 }, pressed && { opacity: layout.pressedOpacity }]}
           onPress={onPress}
           accessibilityRole="button"
-          accessibilityLabel={`${displayName}${handle ? ` @${handle}` : ''}`} accessibilityValue={spokenValue([isVerified && 'Verified', trustScore != null && `Trust score: ${trustScore}`].filter(Boolean).join(', '))}
+          accessibilityLabel={`${displayName}${beside ? ` ${beside}` : ''}`} accessibilityValue={spokenValue([isVerified && 'Verified', trustScore != null && `Trust score: ${trustScore}`].filter(Boolean).join(', '))}
         >
           <AvatarImage
             uri={avatarUrl ?? undefined}
@@ -56,8 +57,8 @@ export function ProfileCard({
                 <ShieldCheck size={14} color={color.success} />
               ) : null}
             </View>
-            {handle ? (
-              <Text style={styles.handle} numberOfLines={1}>@{handle}</Text>
+            {beside ? (
+              <Text style={styles.handle} numberOfLines={1}>{beside}</Text>
             ) : null}
             {trustScore != null ? (
               <Text style={styles.trust}>Trust score: {trustScore}</Text>

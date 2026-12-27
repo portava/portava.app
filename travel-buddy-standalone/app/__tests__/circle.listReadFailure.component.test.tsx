@@ -6,6 +6,7 @@
  *   C2  a failed Followers read shows on the Followers tab only;
  *   C3  a real empty circle still shows the empty state;
  *   C4  an age limit that could not be read is not offered as "off": nothing can be saved over it.
+ *   C5  somebody who does not show a real name is "@handle" once; a shown name keeps the handle beneath it.
  *
  * Run with: pnpm test:component
  */
@@ -57,7 +58,7 @@ jest.mock('../../src/context/SessionContext', () => ({
   useSession: () => ({ userId: 'me', isAuthed: true, configured: true }),
 }));
 // NOTE: intentionally exhaustive — no one is blocked.
-jest.mock('../../src/context/BlockedIdsContext', () => ({ useBlockedIds: () => ({ blockedIds: new Set(), isBlocked: () => false }) }));
+jest.mock('../../src/context/BlockedIdsContext', () => ({ useBlockedIds: () => ({ blockedIds: new Set(), blockerIds: new Set(), isBlocked: () => false }) }));
 // NOTE: intentional stub — header chrome is not under test.
 jest.mock('../../src/components/ui/AppHeader', () => ({ AppHeader: () => null }));
 // NOTE: intentional stub — availability UI is not under test.
@@ -77,7 +78,7 @@ jest.mock('../../src/components/interaction/UserAvatarButton', () => ({ UserAvat
 // NOTE: intentional stub — the row's interactive name/avatar/menu are not under test.
 jest.mock('../../src/components/interaction/UserNameButton', () => {
   const { Text } = jest.requireActual('react-native');
-  return { UserNameButton: ({ name, handle }: { name?: string; handle?: string }) => <Text>{name ?? handle}</Text> };
+  return { UserNameButton: ({ displayName, handle }: { displayName?: string; handle?: string }) => <Text>{displayName ?? handle}</Text> };
 });
 // NOTE: intentional stub — the row's interactive name/avatar/menu are not under test.
 jest.mock('../../src/components/interaction/UserOverflowMenu', () => ({ UserOverflowMenu: () => null }));
@@ -156,5 +157,17 @@ describe('Circle — a failed list read is not an empty circle', () => {
     expect(save).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByText('Save'));
     expect(save.mock.calls).toEqual([[{ ageLimitEnabled: true, minAge: 21, maxAge: null }]]);
+  });
+
+  it('C5: a person without a shown name is the @handle, once', async () => {
+    mockFollowing.mockResolvedValue({ ok: true, data: [
+      { id: 'u-1', name: null, handle: 'lab_ana', avatarUrl: null }, { id: 'u-2', name: 'Ben Ode', handle: 'ben', avatarUrl: null },
+    ] });
+    mockFollowers.mockResolvedValue(EMPTY);
+    await render(<CircleScreen />);
+    expect(await screen.findAllByText('@lab_ana')).toHaveLength(1);
+    expect(screen.queryByText('lab_ana')).toBeNull();
+    expect(screen.getByText('Ben Ode')).toBeTruthy();
+    expect(screen.getByText('@ben')).toBeTruthy();
   });
 });
