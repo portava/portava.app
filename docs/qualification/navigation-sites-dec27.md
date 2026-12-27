@@ -85,8 +85,8 @@ Paths are under `travel-buddy-standalone/`. The numbers are the checker's own, f
 | S1099 `src/components/map/MapEntityPreviewCard.tsx:359` | A map object | Not shown | As S1096 | None | None |
 | S1101 `src/components/map/MapEntityPreviewCard.tsx:446` | A map object | Not shown | As S1096 | None | None |
 | S1102 `src/components/map/MapEntityPreviewCard.tsx:589` | A map object | Not shown | As S1096 | None | None |
-| S1169 `src/components/place/PlaceCard.tsx:244` | The place's website | **Fixed** | As S0604 | Outside | Yes |
-| S1170 `src/components/place/PlaceCard.tsx:258` | The place's website | **Fixed** | As S0604 | Outside | Yes |
+| S1169 `src/components/place/PlaceCard.tsx:219` | The place's website | **Fixed** | As S0604 | Outside | Yes |
+| S1170 `src/components/place/PlaceCard.tsx:233` | The place's website | **Fixed** | As S0604 | Outside | Yes |
 | S1173 `src/components/place/PlaceInfoSection.tsx:195` | The place's website | **Fixed** | As S0604 | Outside | Yes |
 | S1176 `src/components/place/living/LivingDestinationPage.tsx:540` | Directions | Correct | The server builds the address of the maps app | Outside | Yes |
 | S1178 `src/components/place/living/LivingDestinationPage.tsx:714` | The place's website | **Fixed** | As S0604 | Outside | Yes |

@@ -241,6 +241,9 @@ Format: `- [lane] file:line — what is wrong, and what the user sees.`
   (`artifacts/api-server/src/lib/locationPreferenceWords.ts`). The proposal adds the words and corrects three column
   defaults (`artifacts/api-server/src/test/db/proposals/location_preference_words.sql`). It has no number yet. Open with
   the owner: what happens with rows that got "share with my trusted circle" from the old default.
+- Trip decisions: the table `trip_decisions` refuses the kind `route_chain`, so that explanation is gone after a restart. The
+  server logs the refusal. The proposal adds the word
+  (`artifacts/api-server/src/test/db/proposals/trip_decisions_route_chain.sql`). It has no number yet.
 - [telegraph] `travel-buddy-standalone/src/features/telegraph/voice/voiceApi.ts`
   — a voice upload that succeeds followed by a send that fails leaves the
   uploaded audio object in `post-media`, unreferenced by any message. This is
