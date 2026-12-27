@@ -2,7 +2,8 @@
  * A memory may name a trip only when its maker is on that trip, and the
  * assistant's answers about a trip tell only memories of people who are on it or
  * were. Rows stored before this rule are left out by the read itself. A memory
- * of somebody who left was made while they were on the trip, so it stays.
+ * of somebody who left was made while they were on the trip, so it stays. The
+ * graph of what people experienced says "during this trip" by the same rule.
  *
  * Run: SUPABASE_URL=http://127.0.0.1:9 SUPABASE_SERVICE_ROLE_KEY=dummy \
  *      node --import tsx/esm --test src/test/tripForeignMemories.test.ts
@@ -11,6 +12,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { day, freshWorld, openDoors, person, seatRow, thing, tripRow, RECORD, type Doors, type Row } from "./helpers/tripDoorsWorld.js";
 import { executeMemoryCompassTool } from "../compass/MemoryCompassTools.js";
+import { buildGraphFromSources, reconcileEdgeSupport } from "../compass/CompassGraphEngine.js";
 
 const PEOPLE = { host: person(1), crew: person(2), invited: person(3), stranger: person(4), record: person(5), left: person(6), removed: person(7), declined: person(8) };
 type Who = keyof typeof PEOPLE;
@@ -113,5 +115,59 @@ describe("the assistant, asked about a trip", () => {
     at.w.tables.memory_tags = [{ memory_id: thing(101), tagged_user_id: PEOPLE.crew, status: "approved" }];
     const r = await executeMemoryCompassTool(at.w.client, PEOPLE.crew, "memory_search", { query: "pier", tripId: at.trip.id }) as Row;
     assert.equal(r.authorized, false, JSON.stringify(r));
+  });
+});
+
+describe("the graph of what people experienced", () => {
+  const EVERYBODY = Object.keys(PEOPLE) as Who[];
+  const graphWorld = () => {
+    const at = world();
+    at.w.tables.memories = EVERYBODY.map((who, n) => memory(at, who, n, { location_city: "Lima" }));
+    Object.assign(at.w.tables, { compass_graph_nodes: [], compass_graph_edges: [], memory_corrections: [], memory_controls: [] });
+    return at;
+  };
+  const whose = (key: string) => EVERYBODY[Number(key.slice(-3)) - 100]!;
+  const edges = (at: World, type: string) => at.w.tables.compass_graph_edges!.filter((e) => e.edge_type === type && e.src_type === "experience").map((e) => whose(e.src_key)).sort();
+  const withTrip = (at: World) => at.w.tables.compass_graph_nodes!.filter((n) => n.node_type === "experience" && n.attrs.has_trip).map((n) => whose(n.node_key)).sort();
+  const sorted = (who: readonly string[]) => [...who].sort();
+
+  it("a memory happened during a trip only when its maker is on it or was; it keeps its city either way", async () => {
+    const at = graphWorld();
+    await buildGraphFromSources(at.w.client);
+    assert.deepEqual(edges(at, "in_city"), sorted(EVERYBODY));
+    assert.deepEqual({ during: edges(at, "during_trip"), named: withTrip(at) }, { during: sorted(EVER_ON_IT), named: sorted(EVER_ON_IT) });
+  });
+  it("such an edge from before is taken off, and those of the trip's people stay", async () => {
+    const at = graphWorld();
+    await buildGraphFromSources(at.w.client);
+    at.w.tables.compass_graph_edges = EVERYBODY.map((who, n) => ({ id: thing(300 + n), src_type: "experience", src_key: thing(100 + n), dst_type: "trip", dst_key: at.trip.id, edge_type: "during_trip", weight: 1 }));
+    const report = await reconcileEdgeSupport(at.w.client, { decay: null });
+    assert.equal(report.undecided, 0, JSON.stringify(report));
+    assert.deepEqual(edges(at, "during_trip"), sorted(EVER_ON_IT));
+  });
+  it("while it cannot be read who is on the trip, nothing is written of any memory and nothing is taken off", async () => {
+    for (const table of ["trip_members", "trips"]) {
+      const at = graphWorld();
+      at.w.readErrors[table] = { code: "57014", message: "canceling statement due to statement timeout" };
+      await buildGraphFromSources(at.w.client);
+      assert.deepEqual(edges(at, "in_city"), [], table);
+      at.w.tables.compass_graph_edges = [{ id: thing(300), src_type: "experience", src_key: thing(103), dst_type: "trip", dst_key: at.trip.id, edge_type: "during_trip", weight: 1 }];
+      await reconcileEdgeSupport(at.w.client, { decay: null });
+      assert.deepEqual(edges(at, "during_trip"), ["stranger"], table);
+    }
+  });
+  it("however many people name however many trips, each is asked about their own", async () => {
+    const at = graphWorld(), many = 130;
+    at.w.tables.memories = [];
+    for (let n = 0; n < many; n++) {
+      const trip = tripRow({ id: thing(1000 + n), owner_id: PEOPLE.host, destination_city: "Lima" });
+      at.w.tables.trips!.push(trip);
+      at.w.tables.trip_members!.push(seatRow(trip, person(2000 + n)));
+      at.w.tables.memories!.push(memory(at, "crew", 100 + n, { id: thing(100_000 + n), owner_id: person(2000 + n), trip_id: trip.id, location_city: "Lima" }), // on it
+        memory(at, "crew", 100 + n, { id: thing(200_000 + n), owner_id: person(2000 + n), trip_id: thing(1000 + ((n + 1) % many)), location_city: "Lima" })); // on another one
+    }
+    await buildGraphFromSources(at.w.client);
+    const during = at.w.tables.compass_graph_edges!.filter((e) => e.edge_type === "during_trip").map((e) => e.src_key).sort();
+    assert.deepEqual(during, Array.from({ length: many }, (_, n) => thing(100_000 + n)));
   });
 });

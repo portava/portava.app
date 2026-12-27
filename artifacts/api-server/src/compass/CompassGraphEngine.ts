@@ -41,7 +41,7 @@ import { canonicalCityKey } from "../lib/canonicalLocations.js";
 import { isFlagEnabled } from "../lib/featureFlags.js";
 import { mayPublishRhythm } from "../lib/compassRhythmGate.js";
 import { logger as rootLogger } from "../lib/logger.js"; import { cityConfidenceWindowedCorpus } from "./cityConfidenceWindowedReads.js"; import { tripGraphSourceRows, toTripGraphSourceFact } from "../domain/trips/projections/TripGraphSourceProjection.js"; // CT-02
-import { guardMemoryRows, excludedMemories } from "../services/memory/memoryReaderGuard.js"; import { readStampPresenceView, type StampPresenceView } from "../services/passport/stampPresenceView.js"; // census H10 H48 H49 H73 H92 H188 H210 (RECON-W A1): the owner's per-Memory controls — and H4 (wave 5): a `visited` edge needs the occurrence evidence its stamp's source names
+import { guardMemoryRows, excludedMemories } from "../services/memory/memoryReaderGuard.js"; import { withoutForeignTrips } from "../services/memory/memoryReadPolicy.js"; import { readStampPresenceView, type StampPresenceView } from "../services/passport/stampPresenceView.js"; // census H10 H48 H49 H73 H92 H188 H210 (RECON-W A1): the owner's per-Memory controls — and H4 (wave 5): a `visited` edge needs the occurrence evidence its stamp's source names
 import { readMemoryPrecisionGate, precisionColumnSelectable, precisionClampApplies, type MemoryPrecisionGate } from "../lib/memoryPrecisionGate.js"; import { publicationPrecision } from "../lib/memoryLocationPrecision.js"; import { memoryPlaceLabelsForNonOwner } from "./memoryPlaceLabels.js"; // §10 on the graph's Memory reads (census-compass §47)  // census-discovery §85 H-P21-4
 
 const logger = rootLogger.child({ service: "CompassGraphEngine" });
@@ -687,7 +687,7 @@ export async function graphMemoryUse(db: SupabaseClient, rows: any[]): Promise<a
     logger.warn({ detail: guarded.detail }, "compass graph: Memory owner controls unreadable — no Memory-derived fact written this pass");
     return null;
   }
-  return guarded.rows;
+  return withoutForeignTrips(db, guarded.rows); // a Memory is of a trip only when its owner is on it or was; null as above
 }
 
 // ── Batch builders (existing data → graph) ────────────────────────────────────

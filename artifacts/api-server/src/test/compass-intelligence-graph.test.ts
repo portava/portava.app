@@ -611,7 +611,7 @@ describe("graph substrate — circle and experience kinds (2290)", () => {
   const friEvening = "2026-07-24T11:00:00Z"; // Fri 19:00 in Cebu
 
   function seedCircleAndExperienceData(store: Record<string, Row[]>) {
-    store.circles = [
+    store.trip_members = [{ trip_id: "trip-1", user_id: USER_ID, role: "owner", status: "accepted" }]; store.circles = [
       { id: CIRCLE_ID, owner_id: USER_ID, name: "Secret Supper Club", description: "members only", city: "Cebu City", visibility: "private", created_at: friEvening },
     ];
     store.events = [

@@ -254,7 +254,7 @@ export async function acceptedCrewOfTrip(
   const ids = new Set<string>(), everOn = new Set<string>();
   const rowUsers = new Set<string>();
   for (const r of (rows.data ?? []) as any[]) {
-    rowUsers.add(r.user_id as string); if (ACCEPTED_TRIP_ROLES.has(r.role) && ["accepted", "left", "removed"].includes(r.status ?? "accepted")) everOn.add(r.user_id as string); // somebody who left keeps the role they had
+    rowUsers.add(r.user_id as string); if (wasEverOnTrip(r)) everOn.add(r.user_id as string); // somebody who left keeps the role they had
     if (isAcceptedMembershipRow(r) && (options.withRecordHolders || retainedAccessOf(r) !== "retained_record_only")) ids.add(r.user_id as string);
   }
   const ownerId = (trip.data as any)?.owner_id as string | null | undefined;
@@ -452,4 +452,34 @@ import { refusedOwners, type AskedOwners } from "../../lib/contentOwnerAccounts.
 export async function canOpenMemory(sc: any, memory: any, viewerId: string): Promise<boolean> {
   if (memory.owner_id === viewerId) return true;
   return !(await isBlocked(sc, viewerId, memory.owner_id)) && canReadMemory(sc, memory, viewerId, "single");
+}
+
+/** On the trip now, or once: whose Memories are of it. An invitation and a declined one never were. */
+function wasEverOnTrip(r: { role?: string | null; status?: string | null }): boolean {
+  return ACCEPTED_TRIP_ROLES.has(r.role ?? "") && ["accepted", "left", "removed"].includes(r.status ?? "accepted");
+}
+
+/** So many people on so many trips are at most 900 rows: one read holds them all (ROWS_PER_READ). */
+const SEATS_AT_ONCE = 30;
+
+/**
+ * These Memories, without the trip on those whose maker never was on it (`everOn` of acceptedCrewOfTrip): anybody could
+ * once name any trip. Null when it could not be read.
+ */
+export async function withoutForeignTrips<T extends { owner_id?: string | null; trip_id?: string | null }>(sc: any, memories: readonly T[]): Promise<T[] | null> {
+  const seatOf = (m: T) => `${m.trip_id} ${m.owner_id}`;
+  const asked = [...new Map(memories.filter((m) => m.trip_id && m.owner_id).map((m) => [seatOf(m), m])).values()];
+  const theirs = new Set<string>();
+  for (let at = 0; at < asked.length; at += SEATS_AT_ONCE) {
+    const part = asked.slice(at, at + SEATS_AT_ONCE), trips = [...new Set(part.map((m) => m.trip_id))], people = [...new Set(part.map((m) => m.owner_id))];
+    const [organized, seats] = await Promise.all([
+      sc.from("trips").select("id, owner_id").in("id", trips),
+      sc.from("trip_members").select("trip_id, user_id, role, status").in("trip_id", trips).in("user_id", people),
+    ]);
+    const error = organized.error ?? seats.error;
+    if (error) { logger.warn({ err: error }, "memories: who is or was on their trips could not be read"); return null; }
+    for (const t of (organized.data ?? []) as any[]) theirs.add(`${t.id} ${t.owner_id}`);
+    for (const r of ((seats.data ?? []) as any[]).filter(wasEverOnTrip)) theirs.add(`${r.trip_id} ${r.user_id}`);
+  }
+  return memories.map((m) => (!m.trip_id || theirs.has(seatOf(m)) ? m : { ...m, trip_id: null }));
 }

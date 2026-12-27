@@ -205,7 +205,7 @@ function hasEdge(store: Store, pred: (e: Row) => boolean): boolean {
 async function scratch(src: Store): Promise<Store> {
   const fresh: Store = {};
   // feature_flags too: §10's precision gate decides what a Memory contributes (census-compass §47).
-  for (const t of [...SOURCE_TABLES, "feature_flags", "plan_checkins", "passport_stamps", "passport_postcards"]) fresh[t] = (src[t] ?? []).map((r) => ({ ...r })); // H4, wave 5: and the occurrence evidence a visited edge needs (stampPresenceView.ts)
+  for (const t of [...SOURCE_TABLES, "trip_members", "feature_flags", "plan_checkins", "passport_stamps", "passport_postcards"]) fresh[t] = (src[t] ?? []).map((r) => ({ ...r })); // H4, wave 5: and the occurrence evidence a visited edge needs (stampPresenceView.ts)
   await engine.rebuildIntelligenceGraph(makeDb(fresh).db);
   return fresh;
 }
@@ -545,7 +545,7 @@ describe("§47 — a Memory reaches the world graph only as far as its owner's l
     const s = sources();
     if (gate !== null) s.feature_flags = [{ flag: GATE, enabled: gate }];
     const m1 = s.memories!.find((r) => r.id === "m-1")!;
-    m1.location_lat = 9.8481; m1.location_lng = 126.0458; m1.trip_id = "t-3"; m1.event_id = "ev-2"; // L6b F3: an event is a venue fact
+    m1.location_lat = 9.8481; m1.location_lng = 126.0458; m1.trip_id = "t-3"; m1.event_id = "ev-2"; s.trip_members = [{ trip_id: "t-3", user_id: C, role: "member", status: "accepted" }]; // L6b F3: an event is a venue fact; C travels on B's trip
     if (rung !== null) m1.location_precision = rung;
     for (const r of s.memories!) if (r.id !== "m-1") r.location_precision = "exact";
     return s;
