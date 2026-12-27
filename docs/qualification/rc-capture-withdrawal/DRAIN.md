@@ -2,22 +2,36 @@
 
 ## Release hold for shared payments (22 December)
 
-Do not install the current 4395. The owner approved these rules for its revision.
+**The hold stands. Only the owner lifts it.**
 
-- Block repeat payment for the same activity across the trip, including a replacement offered to another traveler. Permit a split only when each payer explicitly accepts their share of the same obligation. Continue to require every share to be held before capture.
-- Keep the payment identity across date changes. Give a separately agreed occurrence its own identity. Test case and whitespace changes as well as a reschedule.
-- Pause withdrawal when another share is being charged or has been charged. Surface the case for reconciliation, keep it visible after fare expiry and prevent a fresh charge while it is unresolved.
+It was written about the 4395 with SHA-256 `9b66ba376a3b…` (19 December, `23f1a2a962`). Never install that one, or any other draft from before 24 December.
+The file in this tree is its revision, `dfa4f749da37…` (24 December, `7a6a957ea5`). Step 6 has the whole checksum. The hold covers this one too, until the table below is done and the owner says yes.
 
-Require concurrent database tests, a rollback and reapply rehearsal, refreshed SQL and function hashes, a new target comparison and green CI on the revised commit before release. The backup restore and drain requirements still apply.
+The owner approved these rules for the revision. The revised file has all three, and `trailPaymentCancellation.db.test.ts` tests them in the cases named here:
+
+- Block repeat payment for the same activity across the trip, including a replacement offered to another traveler. Permit a split only when each payer explicitly accepts their share of the same obligation. Continue to require every share to be held before capture. (K31, K39)
+- Keep the payment identity across date changes. Give a separately agreed occurrence its own identity. Test case and whitespace changes as well as a reschedule. (K40)
+- Pause withdrawal when another share is being charged or has been charged. Surface the case for reconciliation, keep it visible after fare expiry and prevent a fresh charge while it is unresolved. (K41, K42, K44)
+
+| Asked for before a release | State on 27 December |
+| --- | --- |
+| Concurrent database tests | Passed for this checksum on one computer, on PostgreSQL 17: [results of 23 and 24 December](../claude-erasure-reconciliation/README.md#results-with-the-4395-that-counts-an-unclaimed-credit). |
+| Rollback and reapply | Done for this checksum on one computer: 4411, 4403 and 4395 came off and went back on, with and without payments on record (same results). The steps of this page were [carried out too](#why-the-api-has-to-stop-and-why-not-at-once). |
+| New SQL and function checksums | Partly. The API's register, the check after an installation and [verify-target.sql](../migration-crosswalk-dec18/verify-target.sql) know this file. The [83-file plan](../migration-crosswalk-dec18/dec21-plan.csv) still has the checksum of 19 December. The other 82 files are as planned. |
+| New comparison with the target | Open. |
+| Green CI on the revised commit | Open. No hosted run of this checksum is on record. |
+| Backup restore and drain | Rehearsed with invented data only. Open for a real backup. |
+
+**Look first which 4395 the target has.** This file refuses to install where one is on already (`payment cancellation is already installed`). A list of the production schema on the local branch `codex/stamps-local-production-snapshot-20261227` (`7bad28b036`, 27 December) has all 18 functions and all new columns of the draft at `874efd6442` (19 December, `4548f1d1db2d…`), and nothing that only later drafts added. Names do not prove the text, and nobody read production for this page. If that draft is there, it has to come off first with its own rollback, the one at `874efd6442`. The rollback in this tree expects other definitions and refuses. That way was not rehearsed and needs the owner's yes.
 
 ### Account deletion depends on the shared payment revision
 
-Keep the revised 4395 and its matching 4403 together during qualification.
+Keep the revised 4395, 4403 and 4411 together. This tree has all three, and its 4403 is the unchanged one: the case below is held by 4411.
+The rest of this section compared drafts of 22 December.
 On a disposable PostgreSQL 17 database, the proposed 4395 at `a8f9ec57f`
 with the previous 4403 reported an open case for a captured share after
 the operator cancelled the other hold. The deletion check incorrectly
-returned false for that payer (K45). This comparison concerns the proposed
-payment rules. The approved 83 files remain unchanged.
+returned false for that payer (K45).
 
 With the 4403 proposal from `41df61bf0`, the same synthetic case blocked
 the captured payer's deletion claim, cleared the other payer after cancellation
@@ -29,6 +43,8 @@ then restoring it after 4395. Repeat on the combined candidate before rollout.
 The combined rehearsal also includes 4411. Stop deletion workers and undo 4411 before 4403, then undo 4395. Restore 4395, 4403 and 4411 in that order. Earlier isolated results do not qualify this combination.
 
 ## Isolated rollback check for the proposed revision
+
+This was an earlier draft of the revision, not the file in this tree. The numbers of columns below are of that day: the present rollback keeps [more](#rolling-back-4395).
 
 On 22 December, a disposable PostgreSQL 17 rehearsal of 4395 at SHA-256 `514afd683e13ca7041ee4af65d1ac0a956be46a7225eb79273e43c607371ce77` reproduced all 25,709 catalog entries after rollback and reapplication.
 
@@ -148,7 +164,7 @@ It read the flag each time, so the 15 seconds are from reading the code.
    ```
 
    It prints `387c78fdb0b2aa787ebc26dc7ebdb8d71b10b0d8ed5f3693e8681601af707d8b` for 4385 and
-   `dfa4f749da37ab70317ed44824b1930185dfe0280f94943422e6b17d59ee2de0` for this proposed 4395. The preflight
+   `dfa4f749da37ab70317ed44824b1930185dfe0280f94943422e6b17d59ee2de0` for the revised 4395 in this tree. The preflight
    does not read these rows. Without 4395's, go back to step 5. For 4385's, otherwise start nothing yet:
    - **Nothing is printed, and the preflight says `4385 is installed`.** It was installed without
      the applier, which now refuses it (`the withdrawal fence is already installed`). With
