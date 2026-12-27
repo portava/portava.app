@@ -687,11 +687,11 @@ export async function resolveInteractionPermissions(
     // erring wide is an off-app-payment caution shown to a pair who may have no
     // booking; the cost of erring narrow is withholding it from a pair who do.
     buddyPages(sc, "user_id", [viewerId, targetUserId]).then(({ pages, error }): PromiseLike<any> | { data: null; error: any } => {
-      const between = bookingsBetween(pages, viewerId, targetUserId);
-      if (error || !between) return { data: null, error }; // unread: the warning stays; neither is a Buddy: there is no booking
+      const theirs = [...pages.keys()];
+      if (error || !theirs.length) return { data: null, error }; // unread: the warning stays; neither is a Buddy: there is no booking
       return sc.from("rent_buddy_bookings")
         .select("id")
-        .or(between)
+        .in("buddy_id", theirs).in("traveler_id", [viewerId, targetUserId]) // nobody books their own page
         .in("status", ["requested", "pending", "confirmed", "scheduled"])
         .limit(1)
         .maybeSingle();
@@ -923,4 +923,4 @@ export function protectiveOnly(v: InteractionPermissions, degradedReads: readonl
   return out as unknown as InteractionPermissions;
 }
 
-import { circleWithConsent } from "../lib/messagingPermissions.js"; import { bookingsBetween, buddyPages } from "../lib/buddyPages.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";
+import { circleWithConsent } from "../lib/messagingPermissions.js"; import { buddyPages } from "../lib/buddyPages.js"; import { retainedAccessOf } from "../lib/tripRetainedRecordGuard.js";

@@ -65,7 +65,7 @@ import { isFlagEnabled } from "../../lib/featureFlags.js";
 import { LOCATE_FRIENDS_CREW_PRESENCE } from "../../lib/capability/registry.js";
 import { resolveCapability } from "../../lib/capability/schemaCapability.js"; import { tripHasEnded } from "../../domain/trips/invariants/tripStatus.js"; import { tripsWithoutDates } from "../../lib/privacy/absenceDisclosure.js"; import { openTrips } from "../../domain/trips/policies/tripView.js";
 import { logger as rootLogger } from "../../lib/logger.js"; import { readPairDirections } from "../../lib/exclusionSet.js"; import { ownerAvailabilityWithheld } from "../telegraph/availabilityInvisibility.js"; // lead ruling P-T1
-import { THREAD_ALLOWED_STATUSES, isOneOf } from "../../lib/rentBuddyBookingStatus.js"; import { bookingsBetween, buddyPages } from "../../lib/buddyPages.js";
+import { THREAD_ALLOWED_STATUSES, isOneOf } from "../../lib/rentBuddyBookingStatus.js"; import { buddyPages } from "../../lib/buddyPages.js";
 
 // The TABLE 24 owner field opt-outs now live in PassportPrivacyGuard so the
 // projection and Shared Context share ONE reader. Re-exported for callers that
@@ -593,12 +593,12 @@ export async function resolveBuddyRole(
   viewerId: string,
 ): Promise<"provider" | "customer" | null> {
   const { pages, error: pageError } = await buddyPages(sc, "user_id", [ownerId, viewerId]);
-  const between = bookingsBetween(pages, ownerId, viewerId);
-  if (!pageError && !between) return null; // neither of them is a Buddy
+  const theirs = [...pages.keys()];
+  if (!pageError && !theirs.length) return null; // neither of them is a Buddy
   const { data, error } = pageError ? { data: null, error: pageError } : await sc
     .from("rent_buddy_bookings")
     .select("buddy_id, traveler_id, status")
-    .or(between!);
+    .in("buddy_id", theirs).in("traveler_id", [ownerId, viewerId]); // nobody books their own page
   if (error) {
     rootLogger.warn(
       { table: pageError ? "rent_buddy_profiles" : "rent_buddy_bookings", op: "select", code: (error as any).code ?? null, message: error.message },

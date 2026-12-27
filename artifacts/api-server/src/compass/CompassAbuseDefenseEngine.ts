@@ -584,7 +584,7 @@ async function detectBookingLoops(
     if (userId) {
       const own = await buddyPages(db, "user_id", [userId]);
       if (own.error) return failed("booking_loop", own.error.message);
-      q.or([`traveler_id.eq.${userId}`, ...[...own.pages.keys()].map((page) => `buddy_id.eq.${page}`)].join(","));
+      const pages = [...own.pages.keys()]; if (pages.length) q.or(`traveler_id.eq.${userId},buddy_id.in.(${pages.join(",")})`); else q.eq("traveler_id", userId);
     }
 
     const { data, error } = await q;

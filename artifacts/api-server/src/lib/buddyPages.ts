@@ -18,9 +18,3 @@ export async function buddyPages(
   }
   return { pages, error: null };
 }
-
-/** The filter for the bookings between two people, whichever of them is the Buddy. Null when neither has a page: there is none. */
-export function bookingsBetween(pages: ReadonlyMap<string, string>, a: string, b: string): string | null {
-  const sides = [...pages].flatMap(([page, who]) => who === a ? [`and(buddy_id.eq.${page},traveler_id.eq.${b})`] : who === b ? [`and(buddy_id.eq.${page},traveler_id.eq.${a})`] : []);
-  return sides.length ? sides.join(",") : null;
-}
