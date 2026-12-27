@@ -289,7 +289,7 @@ const buddyQuoteColumns = [
   "rent_buddy_bookings.rab_quote_retired",
   "rent_buddy_bookings.rab_quote_version",
   "rent_buddy_bookings.rab_starts_at",
-] as const; const placeInUse = ["discovery_menu_visits.place_id", "event_menu_contexts.id", "event_menu_contexts.origin", "event_menu_source_terms.place_id"] as const; // asked before a post's place is deleted (lib/places/postPlace)
+] as const; const groupCallSeats = ["admit_group_call()", "call_participants.join_id", "call_participants.join_id_required", "end_empty_group_call()"] as const; /* the seats in the voice room of an event that ends (lib/calls/eventCallDeparture) */ const placeInUse = ["discovery_menu_visits.place_id", "event_menu_contexts.id", "event_menu_contexts.origin", "event_menu_source_terms.place_id"] as const; // asked before a post's place is deleted (lib/places/postPlace)
 const dependencies: Record<string, readonly string[]> = {
   telegraph_idempotent_send_enabled: [
     "notification_dispatch_pending",
@@ -349,7 +349,7 @@ const dependencies: Record<string, readonly string[]> = {
     "event_menu_kernel_add()",
     "trip_invitation_response_once()",
   ],
-  trip_kernel_enabled: [ ...placeInUse, ...entityMentions,
+  trip_kernel_enabled: [ ...placeInUse, ...entityMentions, ...groupCallSeats,
     "event_menu_kernel_add()",
     "trip_invitation_response_once()",
     "event_menu_legacy_add()",
