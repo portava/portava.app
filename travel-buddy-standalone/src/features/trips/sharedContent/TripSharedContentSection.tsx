@@ -247,7 +247,7 @@ function ChecklistsTab({ tripId, client }: { tripId: string; client: typeof api 
             ))}
             <View style={s.formRow}>
               <TextInput value={newItem[c.id] ?? ''} onChangeText={(v) => setNewItem((m) => ({ ...m, [c.id]: v }))} accessibilityLabel={`New item for ${c.title}`} placeholder="Add an item" placeholderTextColor={color.mute} style={[s.input, { flex: 1 }]} testID={`shared-checklist-item-input-${c.id}`} />
-              <Pressable hitSlop={{ top: 11, right: 6, bottom: 11, left: 8 }} accessibilityLabel={`Add item to ${c.title}`} onPress={() => void addItem(c)} style={s.smallBtn} testID={`shared-checklist-item-add-${c.id}`} accessibilityRole="button"><Plus size={14} color={color.ink} /></Pressable>
+              <Pressable hitSlop={{ top: 4, right: 6, bottom: 16, left: 8 }} accessibilityLabel={`Add item to ${c.title}`} onPress={() => void addItem(c)} style={s.smallBtn} testID={`shared-checklist-item-add-${c.id}`} accessibilityRole="button"><Plus size={14} color={color.ink} /></Pressable>
             </View>
           </View>
         ))}
