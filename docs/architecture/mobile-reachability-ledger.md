@@ -201,7 +201,7 @@ The sender uses `startLiveShare` and `stopLiveShare` in
 `travel-buddy-standalone/src/services/safeReturn.ts:258#startLiveShare` and
 `travel-buddy-standalone/src/services/safeReturn.ts:420#stopLiveShare`.
 The full card and expanded banner share one session list in
-`travel-buddy-standalone/src/components/safeReturn/ActiveSafeReturnCard.tsx:437#SessionShares`.
+`travel-buddy-standalone/src/components/safeReturn/ActiveSafeReturnCard.tsx:439#SessionShares`.
 The list restores individual stop buttons via
 `travel-buddy-standalone/src/services/safeReturn.ts:511#getSenderShares`.
 Reopening the screen and an unconfirmed start or stop trigger a read.
