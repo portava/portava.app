@@ -300,6 +300,28 @@ describe("Live during activity", () => {
     assert.equal(await reads(40, "nearby"), 0);
     assert.deepEqual([await reads(1, "live_during_activity"), await reads(40, "live_during_activity")], [6, 6]);
   });
+
+  it("reads the circles and the blocks of a page of people at once, not for each of them", async () => {
+    const id = (kind: number, i: number) => `00000000-0000-4000-8000-${String(kind * 1000 + i).padStart(12, "0")}`;
+    // Each goes to the event of another host, for the circle of another owner. The first left that circle, the second and the third are across a block.
+    const atCircleEvents = async (n: number) => {
+      const all = Array.from({ length: n }, (_, i) => ({ who: id(1, i), host: id(2, i), owner: id(3, i), event_id: `event-${i}` }));
+      const db = makeWorld({
+        event_rsvps: all.map((o) => ({ event_id: o.event_id, user_id: o.who, status: "going", events: { ...event, id: o.event_id, host_id: o.host, visibility: "circle", circle_id: o.owner } })),
+        event_attendees: all.map((o) => ({ event_id: o.event_id, user_id: o.who })),
+        circle_memberships: all.slice(1).map((o) => ({ user_id: o.owner, other_id: o.who })),
+        blocks: [{ blocker_id: all[1]!.host, blocked_id: all[1]!.who }, { blocker_id: all[2]!.who, blocked_id: all[2]!.owner }],
+      });
+      const from = db.from, asked: string[] = [];
+      db.from = ((name: string) => { asked.push(name); return from(name); }) as typeof db.from;
+      const found = await peopleInActivity(db as any, all.map((o) => o.who));
+      assert.deepEqual([...found].sort(), all.slice(3).map((o) => o.who), `${n} people`);
+      return asked;
+    };
+    const [few, many] = [await atCircleEvents(5), await atCircleEvents(40)];
+    assert.deepEqual([many.length, many.filter((name) => name === "blocks").length, many.filter((name) => name === "circle_memberships").length], [12, 4, 1], many.join(" "));
+    assert.equal(few.length, many.length);
+  });
 });
 
 it("hides whoever chose Circle or Trip members for Discovery as the page says: from people search and with their availability", async () => {

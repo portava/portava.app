@@ -205,10 +205,10 @@ async function readBlockExclusionsOnce(sc: any, viewerId: string, among: readonl
     const ids = new Set<string>();
     for (let i = 0; i < among.length; i += BLOCK_AMONG_CHUNK) {
       const chunk = among.slice(i, i + BLOCK_AMONG_CHUNK) as string[];
-      const [out, inb] = await Promise.all([
-        sc.from("blocks").select("blocked_id").eq("blocker_id", viewerId).in("blocked_id", chunk),
-        sc.from("blocks").select("blocker_id").eq("blocked_id", viewerId).in("blocker_id", chunk),
-      ]);
+      const [out, inb] = await Promise.all([SIDES.outgoing, SIDES.incoming].map(({ self, other }) =>
+        // The rows the viewer wrote, and those that name them.
+        sc.from("blocks").select(other).eq(self, viewerId).in(other, chunk),
+      ));
       const outIds = counterParties(out, "blocked_id");
       if (!Array.isArray(outIds)) return outIds;
       const inbIds = counterParties(inb, "blocker_id");
@@ -696,4 +696,78 @@ export async function countRestrictRows(sc: any, userId: string): Promise<BlockR
   } catch (err) {
     return exclusionsUnavailable(err);
   }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// MANY PAIRS AT ONCE — a page of people, each beside somebody else
+// ════════════════════════════════════════════════════════════════════════════
+
+export type PairBlocks = { readonly ok: true; readonly between: (a: string, b: string) => boolean } | Unreadable;
+
+const pairKey = (a: string, b: string) => [a.toLowerCase(), b.toLowerCase()].sort().join(" ");
+
+/** The pairs in parts that each name at most BLOCK_AMONG_CHUNK ids, because the ids travel in the address of the read. */
+export function partsOfPairs<T>(pairs: readonly T[], idsOf: (pair: T) => readonly [string, string]): T[][] {
+  const parts: T[][] = [];
+  let named = new Set<string>();
+  for (const pair of pairs) {
+    const added = idsOf(pair).filter((id) => !named.has(id));
+    if (parts.length === 0 || named.size + added.length > BLOCK_AMONG_CHUNK) { parts.push([]); named = new Set(idsOf(pair)); }
+    else for (const id of added) named.add(id);
+    parts.at(-1)!.push(pair);
+  }
+  return parts;
+}
+
+/**
+ * Two lists of ids match at most one row for each combination. Only where that can be more rows than PostgREST gives at
+ * once (1,000) must the answer carry its count, to tell whether it was cut.
+ */
+export const countIfMany = (a: readonly string[], b: readonly string[]): { count: "exact" } | undefined => (a.length * b.length > 900 ? { count: "exact" } : undefined);
+export const answerWasCut = (res: { data: unknown[]; count?: unknown }, asked: { count: "exact" } | undefined): boolean => asked !== undefined && res.count !== res.data.length;
+
+/**
+ * Whether a block stands between the two of each of these pairs, in either direction: two reads for up to 75 pairs,
+ * whoever they are, not two for each. A part whose answer was cut is asked again in halves. `between` is only for the
+ * pairs that were asked.
+ *
+ * NEVER REJECTS: a returned error, a thrown read, an answer that is not a row list and a row without its two people are
+ * `ok: false`, for all the pairs.
+ */
+export async function readPairBlocks(sc: any, pairs: ReadonlyArray<readonly [string, string]>): Promise<PairBlocks> {
+  if (pairs.length === 0) return { ok: true, between: () => false };
+  if (!sc) return exclusionsUnavailable("no client");
+  try {
+    const found = await Promise.all(partsOfPairs(pairs, (pair) => pair).map((part) => pairBlocksOnce(sc, part)));
+    const across = new Set<string>();
+    for (const one of found) {
+      if (!Array.isArray(one)) return one;
+      for (const key of one) across.add(key);
+    }
+    return { ok: true, between: (a, b) => across.has(pairKey(a, b)) };
+  } catch (err) {
+    return exclusionsUnavailable(err);
+  }
+}
+
+async function pairBlocksOnce(sc: any, part: ReadonlyArray<readonly [string, string]>): Promise<string[] | Unreadable> {
+  const [a, b] = [[...new Set(part.map((pair) => pair[0]))], [...new Set(part.map((pair) => pair[1]))]], counted = countIfMany(a, b);
+  const answers = await Promise.all([[a, b], [b, a]].map(([blockers, blocked]) =>
+    sc.from("blocks").select("blocker_id, blocked_id", counted).in("blocker_id", blockers).in("blocked_id", blocked)));
+  const keys: string[] = [];
+  for (const res of answers) {
+    if (res?.error) return exclusionsUnavailable(res.error);
+    if (!Array.isArray(res?.data)) return exclusionsUnavailable(NOT_ROWS);
+    if (answerWasCut(res, counted)) {
+      const half = Math.ceil(part.length / 2);
+      const halves = await Promise.all([pairBlocksOnce(sc, part.slice(0, half)), pairBlocksOnce(sc, part.slice(half))]);
+      return halves.find((one): one is Unreadable => !Array.isArray(one)) ?? (halves as string[][]).flat();
+    }
+    for (const row of res.data as any[]) {
+      const [blocker, blocked] = [idOf(row?.blocker_id), idOf(row?.blocked_id)];
+      if (blocker === null || blocked === null) return exclusionsUnavailable(NO_COUNTERPARTY);
+      keys.push(pairKey(blocker, blocked));
+    }
+  }
+  return keys;
 }

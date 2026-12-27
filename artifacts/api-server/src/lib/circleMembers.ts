@@ -9,7 +9,7 @@
  *
  * A block between two members of somebody else's circle changes nothing here.
  */
-import { readBlockExclusions } from "./exclusionSet.js";
+import { answerWasCut, countIfMany, partsOfPairs, readPairBlocks } from "./exclusionSet.js";
 
 type Reader = { from: (table: string) => any };
 type Pair = { ownerId: string; personId: string };
@@ -23,39 +23,25 @@ const keyOf = (p: Pair) => `${same(p.ownerId)} ${same(p.personId)}`;
 /** Between which of these owners and persons a block stands, in either direction. An owner is never across one from themselves. */
 export async function blocksWithOwners(sc: Reader, asked: readonly Pair[]): Promise<{ ok: true; between: (ownerId: string, personId: string) => boolean } | Unreadable> {
   const pairs = asked.filter((p) => same(p.ownerId) !== same(p.personId));
-  const found = new Set<string>();
-  // One person in several circles, or the people of one circle: one read of the blocks for each, not one for each row.
-  const onePerson = new Set(pairs.map((p) => same(p.personId))).size === 1;
-  const [centreOf, otherOf] = onePerson ? [(p: Pair) => p.personId, (p: Pair) => p.ownerId] : [(p: Pair) => p.ownerId, (p: Pair) => p.personId];
-  for (const centre of new Set(pairs.map(centreOf))) {
-    const around = pairs.filter((p) => centreOf(p) === centre);
-    const blocks = await readBlockExclusions(sc, centre, { among: [...new Set(around.map(otherOf))] });
-    if (!blocks.ok) return unreadable(blocks.reason);
-    const across = new Set([...blocks.ids].map(same));
-    for (const p of around) if (across.has(same(otherOf(p)))) found.add(keyOf(p));
-  }
-  return { ok: true, between: (ownerId, personId) => found.has(keyOf({ ownerId, personId })) };
+  if (pairs.length === 0) return { ok: true, between: () => false };
+  const blocks = await readPairBlocks(sc, pairs.map((p) => [p.ownerId, p.personId]));
+  return blocks.ok ? { ok: true, between: (ownerId, personId) => same(ownerId) !== same(personId) && blocks.between(ownerId, personId) } : unreadable(blocks.reason);
 }
 
-/** Counterparts per read of the memberships: their ids travel in the address, and an answer stays below the row cap. */
-const PER_READ = 150;
-
-/** Who of these persons is in which of these circles now: its owner, or a member with no block between the two. */
+/** Who of these persons is in which of these circles now: its owner, or a member with no block between the two. One read for up to 75 pairs. */
 export async function membersOfCircles(sc: Reader, asked: readonly Pair[]): Promise<{ ok: true; has: (ownerId: string, personId: string) => boolean } | Unreadable> {
   const pairs = asked.filter((p) => same(p.ownerId) !== same(p.personId));
-  const found = new Set<string>();
-  const onePerson = new Set(pairs.map((p) => same(p.personId))).size === 1;
-  const sides = (p: Pair) => (onePerson ? [p.personId, p.ownerId] : [p.ownerId, p.personId]) as [string, string];
-  for (const id of new Set(pairs.map((p) => sides(p)[0]))) {
-    const others = [...new Set(pairs.filter((p) => sides(p)[0] === id).map((p) => sides(p)[1]))];
-    for (let i = 0; i < others.length; i += PER_READ) {
-      const some = others.slice(i, i + PER_READ);
-      const { data, error } = await (onePerson
-        ? withoutBlockedMembers<{ data: any; error: unknown }>(sc, {}, sc.from("circle_memberships").select("user_id, other_id").eq("other_id", id).in("user_id", some))
-        : withoutBlockedMembers<{ data: any; error: unknown }>(sc, {}, sc.from("circle_memberships").select("user_id, other_id").eq("user_id", id).in("other_id", some)));
-      if (error || !Array.isArray(data)) return unreadable(error ?? "no list of members");
-      for (const r of data) found.add(keyOf({ ownerId: String(r.user_id), personId: String(r.other_id) }));
-    }
+  const found = new Set<string>(), parts = partsOfPairs(pairs, (p) => [p.ownerId, p.personId]);
+  while (parts.length > 0) {
+    const part = parts.shift()!, wanted = new Set(part.map(keyOf)), rowKey = (r: any) => keyOf({ ownerId: String(r.user_id), personId: String(r.other_id) });
+    const [owners, persons] = [[...new Set(part.map((p) => p.ownerId))], [...new Set(part.map((p) => p.personId))]], counted = countIfMany(owners, persons);
+    const answer = await sc.from("circle_memberships").select("user_id, other_id", counted).in("user_id", owners).in("other_id", persons);
+    if (answer.error || !Array.isArray(answer.data)) return unreadable(answer.error ?? "no list of members");
+    if (answerWasCut(answer, counted)) { parts.push(part.slice(0, part.length >> 1), part.slice(part.length >> 1)); continue; }
+    // Two lists of ids also match people in circles that nobody asked about: their blocks need no reading.
+    const { data, error } = await withoutBlockedMembers<{ data: any; error: unknown }>(sc, {}, Promise.resolve({ data: answer.data.filter((r: any) => wanted.has(rowKey(r))), error: null }));
+    if (error || !Array.isArray(data)) return unreadable(error ?? "no list of members");
+    for (const r of data) found.add(rowKey(r));
   }
   return { ok: true, has: (ownerId, personId) => same(ownerId) === same(personId) || found.has(keyOf({ ownerId, personId })) };
 }

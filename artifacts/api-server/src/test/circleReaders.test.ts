@@ -31,7 +31,7 @@ import { runLiveCheck } from "../compass/CompassLiveEngine.js";
 import { runSense } from "../compass/CompassSenseEngine.js";
 import { getWhosAround } from "../compass/CompassSocialEngine.js";
 import { executeCompassTool } from "../compass/CompassTools.js";
-import { withoutBlockedMembers } from "../lib/circleMembers.js";
+import { membersOfCircles, withoutBlockedMembers } from "../lib/circleMembers.js";
 import { retrieveCircleContext } from "../lib/discoveryCandidates/retrievals.js";
 import { openPlace } from "../lib/eventListWindow.js";
 import { readEventViewAccess, savedEventIds } from "../lib/eventViewAccess.js";
@@ -137,6 +137,51 @@ describe("the rule", () => {
     w.tables.circle_memberships!.push({ user_id: DAN, other_id: BEN }, { user_id: CAM, other_id: BEN });
     assert.deepEqual((await rows(w, { memberId: BEN }, (q) => q.eq("other_id", BEN))).data.map((r: Row) => r.user_id), [ANA, CAM]);
     assert.equal(w.counts.get("blocks:select"), 2);
+  });
+
+  describe("many people, each asked about another circle", () => {
+    const id = (kind: number, i: number) => `00000000-0000-4000-8000-${String(kind * 1000 + i).padStart(12, "0")}`;
+    const pairs = Array.from({ length: 60 }, (_, i) => ({ ownerId: id(1, i), personId: id(2, i) }));
+    /** The two tables, with the row cap of the database and the exact count; `asked` holds the table of every read. */
+    const database = (blocks: Row[], { cap = 1000, down = "", more = [] as Row[] } = {}) => {
+      const tables: Record<string, Row[]> = { circle_memberships: [...pairs.slice(1).map((p) => ({ user_id: p.ownerId, other_id: p.personId })), ...more], blocks }, asked: string[] = [];
+      const sc = { from: (table: string) => {
+        asked.push(table);
+        let rows = tables[table]!;
+        const q: any = {
+          select: () => q, in: (column: string, ids: string[]) => { rows = rows.filter((row) => ids.includes(row[column])); return q; },
+          then: (done: any, failed: any) => Promise.resolve(table === down ? { data: null, count: null, error: { message: "down" } } : { data: rows.slice(0, cap), count: rows.length, error: null }).then(done, failed),
+        };
+        return q;
+      } };
+      return { sc, asked };
+    };
+    const inside = async (sc: any) => { const read = await membersOfCircles(sc, pairs); return read.ok && pairs.filter((p) => read.has(p.ownerId, p.personId)).map((p) => pairs.indexOf(p)); };
+    const from2 = pairs.map((_, i) => i).slice(3);
+    const across = [{ blocker_id: pairs[1]!.ownerId, blocked_id: pairs[1]!.personId }, { blocker_id: pairs[2]!.personId, blocked_id: pairs[2]!.ownerId }];
+
+    it("is one read of the memberships and one of the blocks in each direction", async () => {
+      const { sc, asked } = database(across);
+      assert.deepEqual(await inside(sc), from2);
+      assert.deepEqual(asked, ["circle_memberships", "blocks", "blocks"]);
+    });
+    it("a member of a circle that nobody asked about is not mixed in, nor is a block between two others", async () => {
+      const more = [{ user_id: pairs[0]!.ownerId, other_id: pairs[5]!.personId }], other = { blocker_id: pairs[4]!.ownerId, blocked_id: pairs[5]!.personId };
+      const { sc } = database([...across, other], { more });
+      assert.deepEqual(await inside(sc), from2);
+      const read = await membersOfCircles(sc, pairs);
+      assert.equal(read.ok && read.has(pairs[0]!.ownerId, pairs[5]!.personId), false);
+    });
+    it("an answer that the database cut short is asked again in parts, never taken as whole", async () => {
+      // Every owner blocked twenty people of the other circles: more rows than one answer holds, and the ones that count stand last.
+      const others = pairs.flatMap((p, i) => Array.from({ length: 20 }, (_, n) => ({ blocker_id: p.ownerId, blocked_id: pairs[(i + n + 5) % 60]!.personId })));
+      const { sc, asked } = database([...others, ...across]);
+      assert.deepEqual(await inside(sc), from2);
+      assert.equal(asked.filter((table) => table === "blocks").length, 6, "the two directions, and then each half of the pairs");
+    });
+    it("a table that cannot be read is a failed read", async () => {
+      for (const down of ["circle_memberships", "blocks"]) assert.equal(await inside(database(across, { down }).sc), false, down);
+    });
   });
 });
 
@@ -1167,7 +1212,7 @@ describe("the list of the readers", () => {
     "lib/circleLocationsRead.ts": [1, 0, "the viewer's own circle; asks the viewer's blocks itself", "readCircleLocations"],
     "lib/circleStanding.ts": [3, 0, "writes a membership and ends it", "membershipOf", "enterCircle", "leaveCircle"],
     "lib/discoveryCandidates/retrievals.ts": [1, 1],
-    "lib/circleMembers.ts": [2, 2],
+    "lib/circleMembers.ts": [1, 1, "a cut answer is asked again first, and the whole one is then given to the gate", "membersOfCircles"],
     "lib/eventViewAccess.ts": [3, 3],
     "lib/meetupTripAccess.ts": [2, 1, "one list is read whole first and then given to the gate; the other asks the block with the owner itself", "peopleOfCircleMeetup", "inTheCircle"],
     "lib/messagingPermissions.ts": [2, 0, "between two people, after the block of the two", "canMessage", "circleWithConsent"],

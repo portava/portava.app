@@ -19,10 +19,9 @@ import { EARLIEST_SHIFT_MS, endClocks, hourClocks, instantOn, LATEST_SHIFT_MS, s
 import { baseZonesOf, readZonesOfTrips } from "../server/trips/planItemTimes.js";
 import { membersOfCircles } from "./circleMembers.js";
 import { eventIsOver, HOURS_WITHOUT_AN_END } from "./eventListWindow.js";
-import { isExcluded, readPairDirections } from "./exclusionSet.js";
+import { readPairBlocks } from "./exclusionSet.js";
 import { logger as rootLogger } from "./logger.js";
 import { readMeetupTripPeople } from "./meetupTripAccess.js";
-import { coalescingClient } from "../services/telegraph/coalescedReads.js";
 
 const logger = rootLogger.child({ service: "locationActivity" });
 type Row = Record<string, any>;
@@ -123,19 +122,11 @@ async function meetupsOf(db: SupabaseClient, ids: string[], now: Date): Promise<
     .map(({ personId, meetup }) => ({ personId, ownerId: meetup.creator_id, tripId: meetup.trip_id }));
 }
 
-/** Pairs whose blocks go into one read: coalescedReads folds no more than 900 combinations, 30 people by 30. */
-const PAIRS_PER_READ = 15;
-
 /** Of these parts, those with no block between the person and whoever runs it, in either direction. Unread blocks: only what is their own. */
 async function withoutBlocks(db: SupabaseClient, parts: Part[]): Promise<Part[]> {
-  const clear = new Set<string>(), keyOf = (p: Part) => `${p.personId} ${p.ownerId}`, own = (p: Part) => p.ownerId === null || p.ownerId === p.personId;
-  const pairs = [...new Map(parts.filter((p) => !own(p)).map((p) => [keyOf(p), p])).values()], reader = coalescingClient(db);
-  for (let i = 0; i < pairs.length; i += PAIRS_PER_READ) {
-    await Promise.all(pairs.slice(i, i + PAIRS_PER_READ).map(async (p) => {
-      if (!isExcluded(await readPairDirections(reader, p.personId, p.ownerId!), p.ownerId)) clear.add(keyOf(p));
-    }));
-  }
-  return parts.filter((p) => own(p) || clear.has(keyOf(p)));
+  const own = (p: Part) => p.ownerId === null || p.ownerId === p.personId;
+  const blocks = await readPairBlocks(db, parts.flatMap((p) => (own(p) ? [] : [[p.personId, p.ownerId!] as const])));
+  return parts.filter((p) => own(p) || (blocks.ok && !blocks.between(p.personId, p.ownerId!)));
 }
 
 /** Of these people, those with a trip, an event or a meetup running now. */
