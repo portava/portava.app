@@ -312,4 +312,19 @@ describe('the card without results', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Retry loading the map' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
+  it('says that a part is missing when the rest was read, and keeps the filters', async () => {
+    const onRetry = jest.fn(), onFilters = jest.fn();
+    await render(
+      <MapStoreProvider>
+        <MapCarousel entities={[]} activeIndex={0} onIndexChange={jest.fn()} onFiltersPress={onFilters} onMapRetry={onRetry} mapPartlyRead />
+      </MapStoreProvider>,
+    );
+    expect(screen.queryByText("Couldn't load the map")).toBeNull();
+    expect(screen.queryByText('No results nearby')).toBeNull();
+    expect(screen.getByText('Not everything was loaded')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Retry loading the map' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Adjust filters' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(onFilters).toHaveBeenCalledTimes(1);
+  });
 });

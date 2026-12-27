@@ -713,17 +713,17 @@ function StampCardBody({ payload }: { payload: PassportCountryPayload }) {
 
 // ── Empty state card ──────────────────────────────────────────────────────────
 
-/** `onChooseCity`: no place is known, so nothing was looked for, and no filter is to blame. */ function EmptyCard({ onFiltersPress, onChooseCity }: { onFiltersPress?: () => void; onChooseCity?: () => void }) {
+/** `onChooseCity`: no place is known, so nothing was looked for, and no filter is to blame. */ function EmptyCard({ onFiltersPress, onChooseCity, onMapRetry }: { onFiltersPress?: () => void; onChooseCity?: () => void; /** A part of the map could not be read. */ onMapRetry?: () => void }) {
   return (
     <View style={[cs.card, cs.emptyCard]} accessibilityRole="text">
       {onChooseCity ? <MapPin size={22} color={color.mute} /> : <SlidersHorizontal size={22} color={color.mute} />}
-      <Text style={cs.emptyTitle}>{onChooseCity ? 'No place chosen yet' : 'No results nearby'}</Text>
-      <Text style={cs.emptyBody}>{onChooseCity ? 'Choose a city, or zoom in on the map, to see what is there.' : 'Try adjusting your filters to see more entities on the map.'}</Text>
-      {(onChooseCity ?? onFiltersPress) && (
+      <Text style={cs.emptyTitle}>{onChooseCity ? 'No place chosen yet' : onMapRetry ? 'Not everything was loaded' : 'No results nearby'}</Text>
+      <Text style={cs.emptyBody}>{onChooseCity ? 'Choose a city, or zoom in on the map, to see what is there.' : onMapRetry ? 'What was loaded shows nothing here. Try again, or adjust your filters.' : 'Try adjusting your filters to see more entities on the map.'}</Text>
+      <View style={{ flexDirection: 'row', gap: space.sm }}>{onMapRetry && !onChooseCity ? <Pressable accessibilityRole="button" accessibilityLabel="Retry loading the map" style={cs.emptyBtn} onPress={onMapRetry}><Text style={cs.emptyBtnText}>Try again</Text></Pressable> : null}{(onChooseCity ?? onFiltersPress) && (
         <Pressable accessibilityRole="button" style={cs.emptyBtn} onPress={onChooseCity ?? onFiltersPress}>
           <Text style={cs.emptyBtnText}>{onChooseCity ? 'Choose a city' : 'Adjust filters'}</Text>
         </Pressable>
-      )}
+      )}</View>
     </View>
   );
 }
@@ -1062,7 +1062,7 @@ interface MapCarouselProps {
   entities: MapEntity[];
   activeIndex: number;
   onIndexChange: (index: number) => void;
-  onFiltersPress?: () => void; /** Given while no place is known: the empty card then asks for one. */ onChooseCity?: () => void; /** Given while something on the map could not be read: an empty list is then no answer. */ onMapRetry?: () => void;
+  onFiltersPress?: () => void; /** Given while no place is known: the empty card then asks for one. */ onChooseCity?: () => void; /** Given while something on the map could not be read: an empty list is then no answer. */ onMapRetry?: () => void; /** Only a part of it: the rest was read. */ mapPartlyRead?: boolean;
   /** Passport mode: true while the getPassportMap fetch is in-flight. */
   passportLoading?: boolean;
   /** Passport mode: non-null when getPassportMap returned ok:false. */
@@ -1104,7 +1104,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
       entities,
       activeIndex,
       onIndexChange,
-      onFiltersPress, onChooseCity, onMapRetry,
+      onFiltersPress, onChooseCity, onMapRetry, mapPartlyRead,
       passportLoading,
       passportError,
       onPassportRetry,
@@ -1302,7 +1302,7 @@ export const MapCarousel = forwardRef<MapCarouselRef, MapCarouselProps>(
         if (placesLoading)   return <PlacesLoadingCard />;
         if (placesError)     return <PlacesErrorCard onRetry={onPlacesRetry} />;
         if (placesEmpty)     return <PlacesEmptyCard onRetry={onPlacesRetry} />;
-        if (onMapRetry && !onChooseCity) return <PlacesErrorCard what="the map" onRetry={onMapRetry} />; return <EmptyCard onFiltersPress={onFiltersPress} onChooseCity={onChooseCity} />;
+        if (onMapRetry && !onChooseCity && !mapPartlyRead) return <PlacesErrorCard what="the map" onRetry={onMapRetry} />; return <EmptyCard onFiltersPress={onFiltersPress} onChooseCity={onChooseCity} onMapRetry={onMapRetry} />;
       }
       return (
         <AnimatedFlatList testID="map-card-strip" keyboardShouldPersistTaps="handled"
