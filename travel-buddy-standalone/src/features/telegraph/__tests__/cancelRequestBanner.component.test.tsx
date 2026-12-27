@@ -645,7 +645,7 @@ describe('a held cancellation while the world moves on (parent rendering)', () =
       await emit('request.accepted');
       expect(banner(view)).toEqual(NO_BANNER);
       await release(reply, answer);
-      expect(titles()).toEqual(['Cancel request?']);
+      expect(titles()).toEqual(['Cancel request?', 'Request closed']); // silence here looked like a cancellation that worked
       expect(mockRead).toHaveBeenCalledTimes(2);
     } else {
       await release(reply, answer);
@@ -656,6 +656,24 @@ describe('a held cancellation while the world moves on (parent rendering)', () =
     }
     expect(titles()).not.toContain('Already answered');
     expect(banner(view)).toEqual(NO_BANNER);
+    expect(mockCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['on this page', false, ['Cancel request?', 'Already accepted']],
+    ['unless the page has closed', true, ['Cancel request?']],
+  ])('their acceptance takes the banner away while the cancellation is on its way: "Already accepted" is said %s', async (_label, leaves, said) => {
+    const view = await mount();
+    const reply = hold();
+    mockCancel.mockReturnValueOnce(reply.promise);
+    await confirmCancel(view);
+    server.pending = null;
+    await emit('request.accepted');
+    expect(banner(view)).toEqual(NO_BANNER);
+    if (leaves) await view.unmount();
+    await release(reply, { ok: false, data: null, errorKind: 'invalid_payload', message: 'Request is already accepted', reason: 'already_accepted' });
+    expect(titles()).toEqual(said);
+    expect(mockRead).toHaveBeenCalledTimes(2);
     expect(mockCancel).toHaveBeenCalledTimes(1);
   });
 });

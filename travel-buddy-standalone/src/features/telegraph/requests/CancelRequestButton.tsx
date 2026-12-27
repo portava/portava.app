@@ -61,9 +61,12 @@ export function CancelRequestButton({ requestId, refreshing = false, onCancelled
       running.current = key;
       setBusy(true);
       const result = await cancelMessageRequest(requestId).catch(() => null);
+      // Their acceptance, read first, takes the banner away with this button. The refusal is still said while the
+      // page is open; only the banner that is still there asks for another read.
+      const next = owner.isCurrent() && isCurrent?.() !== false ? say(result) : undefined;
       if (running.current !== key) return;
       try {
-        if (owner.isCurrent() && isCurrent?.() !== false) await reread(result);
+        await next?.();
       } catch {
         // The request page owns the read error and its explicit Retry action.
       } finally {
@@ -73,26 +76,27 @@ export function CancelRequestButton({ requestId, refreshing = false, onCancelled
         }
       }
     }
-    function reread(result: Awaited<ReturnType<typeof cancelMessageRequest>> | null) {
+    /** Says what the server refused, and returns the read that a banner still on the page needs. */
+    function say(result: Awaited<ReturnType<typeof cancelMessageRequest>> | null) {
       if (result?.ok && result.data?.requestId === requestId && result.data.status === 'cancelled') {
-        return onCancelled();
+        return onCancelled;
       }
       if (wasAlreadyAccepted(result)) {
         showAlert(ALREADY_ACCEPTED_TITLE, 'They accepted your request before it was cancelled.');
-        return onCancelled();
+        return onCancelled;
       }
       if (result && !result.ok && result.errorKind === 'invalid_payload'
         && /^Request is already (accepted|declined)$/.test(result.message ?? '')) {
         showAlert('Already answered', 'They responded to your request before it was cancelled.');
-        return onCancelled();
+        return onCancelled;
       }
       if (result && !result.ok && result.errorKind === 'invalid_payload'
         && ['Request is no longer pending','Request is already cancelled'].includes(result.message ?? '')) {
         showAlert('Request closed', 'This request is no longer pending.');
-        return onCancelled();
+        return onCancelled;
       }
       showAlert('Cancellation not confirmed', 'Check the latest request status before trying again.');
-      return onRecheck?.();
+      return onRecheck;
     }
     Alert.alert('Cancel request?', 'Your message request will be withdrawn from their requests.', [
       { text: 'Keep waiting', style: 'cancel', onPress: () => { if (prompt.current === question) prompt.current = null; } },

@@ -133,19 +133,42 @@ it('retires the confirmation when a different request takes its place', async ()
   await pressPrompt('Cancel request');
   expect(mockCancel).not.toHaveBeenCalled();
 });
-it('ignores a repeated confirmation and a response arriving after unmount', async () => {
+// The rule changed (owner, 2026-12-27): the banner goes when their acceptance is read first, and dropping the answer then
+// looked like a cancellation that worked. What the server refused is said; there is no banner left to read again for.
+it.each([
+  ['a cancellation needs no word', { ok: true, data: { status: 'cancelled', requestId: 'req-7' } }, []],
+  ['an acceptance is said', { ok: false, data: null, errorKind: 'invalid_payload', message: 'Request is already accepted', reason: 'already_accepted' }, ['Already accepted']],
+  ['a lost answer is said', { ok: false, data: null, errorKind: 'network_unreachable' }, ['Cancellation not confirmed']],
+])('ignores a repeated confirmation, and when the banner has gone before the answer: %s', async (_what, answer, said) => {
   const reply = hold();
   mockCancel.mockReturnValue(reply.promise);
-  const onCancelled = jest.fn();
-  const view = await render(<CancelRequestButton requestId="req-7" onCancelled={onCancelled} />);
+  const onCancelled = jest.fn(), onRecheck = jest.fn();
+  const view = await render(<CancelRequestButton requestId="req-7" onCancelled={onCancelled} onRecheck={onRecheck} />);
   await confirm();
   await pressPrompt('Cancel request');
   await view.unmount();
   // Released inside act() so the control's continuation has really run before
   // the assertions (one `await Promise.resolve()` did not get that far).
-  await release(reply, {ok:true,data:{status:'cancelled',requestId:'req-7'}});
+  await release(reply, answer);
   expect(mockCancel).toHaveBeenCalledTimes(1);
   expect(onCancelled).not.toHaveBeenCalled();
+  expect(onRecheck).not.toHaveBeenCalled();
+  expect(titles()).toEqual(['Cancel request?', ...said]);
+});
+
+it('says nothing when the whole page has gone, or somebody else has signed in, before the answer', async () => {
+  for (const leave of ['page', 'account']) {
+    const reply = hold();
+    mockCancel.mockReturnValueOnce(reply.promise);
+    let current = true;
+    const view = await render(<CancelRequestButton requestId="req-7" onCancelled={jest.fn()} isCurrent={() => current} />);
+    alertSpy.mockClear();
+    await confirm();
+    await view.unmount();
+    if (leave === 'page') current = false; else seedObservedOwnerSession('me-1', 'new-login');
+    await release(reply, { ok: false, data: null, errorKind: 'invalid_payload', message: 'Request is already accepted', reason: 'already_accepted' });
+    expect(titles()).toEqual(['Cancel request?']);
+  }
 });
 
 it('ignores a confirmation when the signed-in session changed behind the prompt', async () => {
