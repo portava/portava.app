@@ -629,23 +629,23 @@ router.post("/posts", async (req, res) => {
     return;
   }
   const { content, mediaUrls, tripId, visibility, composerUploadOperationId, composerPublicationOperationId } = parsed.data;
-  const replayPublication = async (row: any) => {
+  const answerReplay = async (row: any): Promise<void> => {
     const original = await withPostMediaOne(flagSc, row);
     const refs = parsed.data.entityMentions ?? [];
     // A retry that omits a saved entity span must not notify the matching @handle.
     const sameLinks = row.content === content && ((!refs.length && !content.includes('@')) || await savedMentionReceipt(client, row.id, refs).catch(() => false));
     if (sameLinks) await tellMentioned(flagSc!, row, { authorId: user.id, content, refs, city: parsed.data.locationCity, country: parsed.data.locationCountry }, req.log);
-    return refs.length ? { ...original, entityMentionsSaved: sameLinks } : original;
-  };
+    else if (refs.length && row.content === content && !(await noteUnsavedNames(client, row, refs)) && !isOut(row)) { sendError(res, 'degraded_unavailable', LINKS_UNFINISHED_MESSAGE); return; } // the first request stopped before its links were saved
+    res.status(201).json(refs.length ? { ...original, entityMentionsSaved: sameLinks } : original); };
   if (composerPublicationOperationId) {
     const previous = await flagSc!.from('posts').select(POST_COLUMNS).eq('author_id', user.id).eq('composer_publication_operation_id', composerPublicationOperationId).maybeSingle();
     if (previous.error) { sendError(res, 'db_error', 'Could not verify this publication.'); return; }
-    if (previous.data) { res.status(201).json(await replayPublication(previous.data)); return; }
+    if (previous.data) { await answerReplay(previous.data); return; }
   }
   if (composerUploadOperationId) {
     const previous = await flagSc!.from('posts').select(POST_COLUMNS).eq('author_id', user.id).eq('composer_upload_operation_id', composerUploadOperationId).maybeSingle();
     if (previous.error) { sendError(res, 'db_error', 'Could not verify this publication.'); return; }
-    if (previous.data) { res.status(201).json(await replayPublication(previous.data)); return; }
+    if (previous.data) { await answerReplay(previous.data); return; }
     const intent = await flagSc!.from('composer_upload_intents').select('storage_paths,state').eq('id', composerUploadOperationId).eq('owner_id', user.id).maybeSingle();
     const row = intent.data as unknown as { storage_paths?: string[]; state?: string } | null;
     if (intent.error || !['ready','published'].includes(row?.state ?? '') || !mediaUrls?.length || mediaUrls.some(url => !row?.storage_paths?.some(path => url === `post-media/${path}`))) { sendError(res, 'conflict', 'Draft upload is not ready.'); return; }
@@ -779,7 +779,7 @@ router.post("/posts", async (req, res) => {
     sendError(res, "db_error", error.message);
     return;
   }
-  if (replayed) { res.status(201).json(await replayPublication(data)); return; }
+  if (replayed) { await answerReplay(data); return; }
   if (!composerUploadOperationId) { const rowsWrite = await insertUploadRows(flagSc, String((data as any).id), user.id, uploadPlan.uploads, { durationSeconds: mediaDurationSeconds ?? null }); if (!rowsWrite.ok) { req.log.error({ err: rowsWrite.error, postId: (data as any).id }, "post create: post_media write failed; removing the post"); const { error: undoErr } = await flagSc!.from("posts").delete().eq("id", (data as any).id); if (undoErr) req.log.error({ err: undoErr, postId: (data as any).id, flag: "post_without_uploaded_media" }, "post create: compensation failed; a post exists without its uploaded media"); sendError(res, "db_error", "We couldn't attach your photos and videos. Please try again."); return; } } { const msc = getServiceClient(); if (msc) void recordPostMediaAttachments(msc, { postId: String((data as any).id), authorId: user.id, mediaUrls: mediaUrls ?? [] }); } // §6.1 post→asset link, gated inside (census-media §20)
   if (composerUploadOperationId) void import('./composerUploads.js').then(({ activatePublishedComposerMedia }) => activatePublishedComposerMedia(flagSc!, user.id, composerUploadOperationId));
   // Compass activity ingestion — fire-and-forget
@@ -895,7 +895,7 @@ router.post("/posts", async (req, res) => {
   let entityMentionsSaved: boolean | undefined;
   if (refs?.length) {
     entityMentionsSaved = await savePostMentions(client, (data as any).id, refs).catch(() => false);
-    if (!entityMentionsSaved) req.log.warn('Post published without selected links');
+    if (!entityMentionsSaved) { req.log.warn('Post saved without selected links'); if (!(await noteUnsavedNames(client, data as any, refs)) && !isOut(data as any)) { await undoUnlinkedPost(client, data as any, !!composerUploadOperationId, req, res); return; } }
   }
 
   // Mentions, hashtags and the notices of them. A post that waits cannot be opened yet, so nobody is told before it
@@ -2307,7 +2307,7 @@ router.patch("/posts/:postId", async (req, res) => {
   }
 
   const patch: Record<string, unknown> = { updated_by: user.id };
-  if (parsed.data.content !== undefined) patch.content = parsed.data.content;
+  if (parsed.data.content !== undefined) { if (parsed.data.content !== existing.content && !(await noteRetiringNames(client, existing as any))) { sendError(res, 'degraded_unavailable', CAPTION_NOT_CHANGED_MESSAGE); return; } patch.content = parsed.data.content; }
   if (parsed.data.mediaUrls !== undefined) { const mediaHold = await postMediaModerationHold(getServiceClient(), parsed.data.mediaUrls); if (mediaHold.state !== "clear") { sendError(res, mediaHold.state === "held" ? "conflict" : "degraded_unavailable", mediaHold.state === "held" ? POST_MEDIA_HELD_MESSAGE : POST_MEDIA_UNREADABLE_MESSAGE); return; } const editPlan = planPostMediaUploads(parsed.data.mediaUrls, user.id); if (!editPlan.ok) { sendError(res, editPlan.code, editPlan.message); return; } if (editPlan.uploads.length > 0) { sendError(res, "invalid_payload", EDIT_CANNOT_ADD_UPLOADS_MESSAGE); return; } patch.media_urls = parsed.data.mediaUrls; } // 2026-10-24: after the hold, an edit may carry external references only — uploads are rows, attached at create (2083); census-media MD269 (a), lead ruling D-82: an edit cannot put held media into a post either
   if (parsed.data.visibility !== undefined) patch.visibility = parsed.data.visibility;
   if (parsed.data.status !== undefined) { if (parsed.data.status === "active") { const held = await hiddenByModerator(client, existing as any); if (held) { sendError(res, held === "unreadable" ? "degraded_unavailable" : "forbidden", held === "unreadable" ? "Could not check this post. Please try again." : "A moderator hid this post."); return; } } patch.status = parsed.data.status; }
@@ -3847,7 +3847,24 @@ async function commentTypingEligible(sc: SupabaseClient, post: { author_id: stri
   return false;
 }
 
-import { checkPostMentions, enrichPostSpans, savePostMentions, savedMentionReceipt, userTagText } from './postEntityMentions.js';
+import { checkPostMentions, enrichPostSpans, noteRetiringNames, noteUnsavedNames, savePostMentions, savedMentionReceipt } from './postEntityMentions.js';
+
+const LINKS_UNFINISHED_MESSAGE = 'Your post is saved, but its event and place links are not finished. Send it again.';
+const CAPTION_NOT_CHANGED_MESSAGE = 'We could not check the event and place links of this post. Nothing was changed. Please try again.';
+/** Others may see it, so whoever it mentions has been told, with the links as they were sent. */
+const isOut = (post: { post_status?: string | null; visibility?: string | null }) => (post.post_status ?? 'published') === 'published' && post.visibility !== 'private';
+
+/**
+ * A post that is not out yet, and of which neither the links nor their names could be
+ * stored, must not stay: when it goes out, "@harbor night" would be read as the person
+ * @harbor. One that has claimed an upload cannot be made twice, so it is finished when
+ * it is sent again (answerReplay).
+ */
+async function undoUnlinkedPost(sc: SupabaseClient, post: { id: string }, claimedUpload: boolean, req: Request, res: Response): Promise<void> {
+  const gone = claimedUpload ? false : !(await sc.from('posts').delete().eq('id', post.id)).error;
+  if (!gone) req.log.error({ postId: post.id, flag: 'post_without_its_links' }, 'post create: a post that is not out is stored without its links');
+  sendError(res, 'degraded_unavailable', gone ? 'We could not save the event and place links, so nothing was posted. Please try again.' : LINKS_UNFINISHED_MESSAGE);
+}
 
 import { isExactObjectPath } from "../lib/mediaUrl.js";
 

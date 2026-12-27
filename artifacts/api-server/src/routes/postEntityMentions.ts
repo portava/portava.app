@@ -5,7 +5,7 @@ import { postPlaceWithheld, type CreatePostInput } from '../lib/postSchemas.js';
 import { governDiscoveryPlaces } from '../lib/discoveryPlaceGovernance.js';
 import { readBlockExclusions } from '../lib/exclusionSet.js';
 import { isKillSwitchEngaged } from '../lib/featureFlags.js';
-import { BROWSE_STATES, visibleMentionEvents } from './events.js';
+import { BROWSE_STATES, visibleMentionEvents } from './events.js'; import { isTableAbsentError } from '../lib/tableAbsence.js';
 
 type Mention = NonNullable<CreatePostInput['entityMentions']>[number];
 type Post = { id: string; content?: string | null; author_id?: string; location_privacy_mode?: string | null };
@@ -95,6 +95,59 @@ export function userTagText(content: string, refs?: Mention[]) {
   let text = content;
   for (const m of refs ?? []) {
     text = text.slice(0, m.startChar) + ' '.repeat(m.endChar - m.startChar) + text.slice(m.endChar);
+  }
+  return text;
+}
+
+// A post can lose its links before it is out: they could not be saved, or an edit
+// of the caption retired them (4375). Its text alone would then name the person
+// @harbor instead of "@harbor night". So the names are noted with the post, and
+// nobody is taken for one of them. The links themselves stay away.
+type NotedPost = { id: string; author_id: string; content?: string | null };
+
+async function noteNames(sc: SupabaseClient, post: NotedPost, spans: { startChar: number; endChar: number }[]): Promise<boolean> {
+  const names = spans.map(m => (post.content ?? '').slice(m.startChar, m.endChar)).filter(name => name.startsWith('@'));
+  const { error } = await sc.from('delayed_post_location_events').insert({
+    post_id: post.id, user_id: post.author_id, event_type: 'privacy_changed', metadata: { entity_names: names },
+  });
+  return !error;
+}
+
+async function notedNames(sc: SupabaseClient, postId: string): Promise<string[]> {
+  const { data, error } = await sc.from('delayed_post_location_events').select('metadata').eq('post_id', postId)
+    .eq('event_type', 'privacy_changed').not('metadata->entity_names', 'is', null).order('created_at', { ascending: false }).limit(1);
+  if (error) throw error;
+  const names = (data?.[0]?.metadata as { entity_names?: unknown } | null | undefined)?.entity_names;
+  return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : [];
+}
+
+/** After links could not be saved. False: neither they nor their names are known to be stored. */
+export async function noteUnsavedNames(sc: SupabaseClient, post: NotedPost, refs: Mention[]): Promise<boolean> {
+  try {
+    const links = await sc.from('post_entity_mentions').select('post_id,start_char').eq('post_id', post.id).limit(1);
+    if (links.error) return false;
+    return !!links.data?.length || (await notedNames(sc, post.id)).length > 0 || await noteNames(sc, post, refs);
+  } catch { return false; }
+}
+
+/** Before a caption changes. False: what it links could not be read or noted, so it must not change now. */
+export async function noteRetiringNames(sc: SupabaseClient, post: NotedPost): Promise<boolean> {
+  if (!post.content?.includes('@')) return true;
+  try {
+    const { data, error } = await sc.from('post_entity_mentions').select('start_char,end_char').eq('post_id', post.id);
+    if (error) return isTableAbsentError(error) || error.code === 'SCHEMA_MISSING'; // without the table there are no links
+    return !data?.length || await noteNames(sc, post, data.map(row => ({ startChar: row.start_char, endChar: row.end_char })));
+  } catch { return false; }
+}
+
+/** What the handle and hashtag parser reads of a post. Throws when it cannot be known which names were linked. */
+export async function handleText(sc: SupabaseClient, postId: string, content: string, refs?: Mention[]): Promise<string> {
+  if (refs?.length || !content.includes('@')) return userTagText(content, refs);
+  let text = content;
+  // Each name as often as it was linked, the longest first. One that is a single word is not the start of a longer handle.
+  for (const name of (await notedNames(sc, postId)).sort((a, b) => b.length - a.length)) {
+    const literal = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    text = text.replace(new RegExp(/^@\w+$/.test(name) ? literal + '(?!\\w)' : literal, 'i'), found => ' '.repeat(found.length));
   }
   return text;
 }

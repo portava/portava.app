@@ -15,7 +15,7 @@ import { awardStamp } from "../services/passport/StampAwardEngine.js";
 import { NotificationService } from "../services/notifications/NotificationService.js";
 import { NotificationRouter } from "../services/notifications/NotificationRouter.js";
 import { processTagging } from "../services/tagging/TaggingService.js";
-import { userTagText } from "../routes/postEntityMentions.js"; import { returnPassportCopy } from "./authorRelease.js";
+import { handleText, type userTagText } from "../routes/postEntityMentions.js"; import { returnPassportCopy } from "./authorRelease.js";
 
 type Log = { warn?: (o: object, m: string) => void; error?: (o: object, m: string) => void };
 interface Visit { userId: string; postId: string; postcardId: string; city: string; country: string | null }
@@ -70,7 +70,7 @@ export async function tellMentioned(
   if (!(ctx.content ?? "").trim() || row.content !== ctx.content) return; // edited since: the retry no longer describes it
   try {
     const tagged = await processTagging({
-      db: sc, authorId: ctx.authorId, sourceType: "post", sourceId: row.id, content: userTagText(ctx.content!, ctx.refs),
+      db: sc, authorId: ctx.authorId, sourceType: "post", sourceId: row.id, content: await handleText(sc, row.id, ctx.content!, ctx.refs),
       ...(postTownWithheld(row) ? {} : { city: ctx.city ?? null, country: ctx.country ?? null }), logger: log as never, resume: true,
     });
     if (tagged.length === 0 || ctx.notify === false) return;
@@ -97,11 +97,11 @@ export async function tellMentioned(
 /** For whoever took a post out of waiting: only the one whose write did it. Never throws. */
 export async function afterRelease(sc: SupabaseClient, postId: string, log: Log): Promise<void> {
   try {
-    const [found, cards, links] = await Promise.all([
+    const [found, cards] = await Promise.all([
       sc.from("posts").select("id, author_id, status, post_status, visibility, category, media_count, media_urls, content, created_at, location_city, location_country, location_privacy_mode, postcard_draft_state" as never).eq("id", postId).maybeSingle(),
       sc.from("passport_postcards").select("id, stamp_eligible, stamp_revoked").eq("post_id", postId).maybeSingle(),
-      sc.from("post_entity_mentions").select("start_char, end_char").eq("post_id", postId),
     ]);
+    // The links are read after the caption (below): an edit notes their names before it retires them, so one that comes in between has left a note.
     if (found.error) throw found.error;
     const post = found.data as any, card = cards.data as any;
     if (!post || post.status !== "active" || post.post_status !== "published" || post.visibility === "private") return; await returnPassportCopy(sc, post, log); // a private one: when it is opened. The copy: of a post that was cancelled, and posted again
@@ -110,6 +110,7 @@ export async function afterRelease(sc: SupabaseClient, postId: string, log: Log)
       if ((post.visibility ?? "public") === "public") await awardVerifiedCity(sc, { userId: post.author_id, postId, postcardId: card.id, city: post.location_city, country: post.location_country ?? null }, log);
     }
     await awardPosting(sc, post, !!card, log);
+    const links = await sc.from("post_entity_mentions").select("start_char, end_char").eq("post_id", postId);
     // An unread link could be taken for the handle of a person who is called like the place.
     // Without the table (4375) no post could be published with a link: there are none.
     if (links.error && !isTableAbsentError(links.error) && links.error.code !== "SCHEMA_MISSING") throw links.error;
