@@ -205,9 +205,10 @@ export function CachedImage({
 
   const privateSource = !!uri && isPrivateMediaRefOf(uri);
   if (!uri || failed || !resolvedSource || (privateSource && !hydrated[uri])) {
+    const wide = StyleSheet.flatten(sizedStyle as StyleProp<ViewStyle>)?.width; // a caption does not fit a small picture
     return (
       <View style={sizedStyle as any} testID={testID}>
-        <MediaFallback style={{ flex: 1 }} label={fallbackLabel} {...(fallbackBg !== undefined ? { bg: fallbackBg } : {})} />
+        <MediaFallback style={{ flex: 1 }} label={fallbackLabel ?? (typeof wide === 'number' && wide < 64 ? '' : undefined)} {...(fallbackBg !== undefined ? { bg: fallbackBg } : {})} />
       </View>
     );
   }

@@ -418,7 +418,7 @@ export function ActorByline({
       onPress={handle ? () => router.push(`/u/${encodeURIComponent(handle)}` as never) : undefined}>
       <View style={s.avatar}>
         {avatarImageUri(actor?.avatarUrl) ? (
-          <CachedImage source={{ uri: avatarImageUri(actor?.avatarUrl) ?? undefined }} style={s.avatarImg} />
+          <CachedImage source={{ uri: avatarImageUri(actor?.avatarUrl) ?? undefined }} style={s.avatarImg} fallbackLabel="" />
         ) : (
           <Text style={s.avatarInitials}>{initialsOf(name)}</Text>
         )}

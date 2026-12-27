@@ -29,6 +29,7 @@ import { ImageRetryButton } from './ImagePressable.tsx';
 import { Image as ExpoImage } from 'expo-image';
 import type { ImageContentFit } from 'expo-image';
 import { color, radius, space, type as t, icon } from '../../theme/tokens.ts';
+import { readableOn } from '../../theme/readableOn.ts';
 import { type IdentityInput, fallbackInitials } from '../../utils/identity.ts';
 import { imageHydrationRef, resolveDisplayMedia } from '../../lib/displayMedia.ts'; import { avatarImageUri } from '../../lib/avatarImageUri.ts'; // PRIV-FIX-3 (census-telegraph §97)
 import { hydrateMediaUrls, useHydratedMedia } from '../../services/mediaUrl.ts';
@@ -97,10 +98,12 @@ interface FallbackProps {
 
 export function MediaFallback({ icon, label, style, bg }: FallbackProps) {
   const text = label ?? DEFAULT_FALLBACK_LABEL;
+  const box = [fb.wrap, bg ? { backgroundColor: bg } : undefined, style];
+  const ground = StyleSheet.flatten(box).backgroundColor;
   return (
-    <View style={[fb.wrap, bg ? { backgroundColor: bg } : undefined, style]}>
+    <View style={box}>
       {icon ?? <View style={fb.dot} />}
-      {text ? <Text style={fb.label} numberOfLines={2}>{text}</Text> : null}
+      {text ? <Text style={[fb.label, { color: readableOn(typeof ground === 'string' ? ground : color.haze) }]} numberOfLines={2}>{text}</Text> : null}
     </View>
   );
 }

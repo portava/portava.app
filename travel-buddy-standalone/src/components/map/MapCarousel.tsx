@@ -621,6 +621,7 @@ function PlaceCardBody({ place }: { place: DiscoveryPlace }) {
             fallback={
               <MediaFallback
                 icon={<Text style={cs.placeEmoji}>{fallbackDesc.emoji}</Text>}
+                label=""
                 bg={fallbackDesc.color + '33'}
                 style={cs.iconImg}
               />

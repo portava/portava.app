@@ -62,7 +62,7 @@ export function QuickMediaRow({
         >
           <View style={[s.ring, entry.isSelf && s.ringSelf]}>
             {avatarImageUri(entry.avatarUrl) ? (
-              <CachedImage source={{ uri: avatarImageUri(entry.avatarUrl) ?? undefined }} style={s.avatarImg} />
+              <CachedImage source={{ uri: avatarImageUri(entry.avatarUrl) ?? undefined }} style={s.avatarImg} fallbackLabel="" />
             ) : (
               <Text style={s.initials}>{entry.isSelf ? '+' : initialsOf(entry.label)}</Text>
             )}
