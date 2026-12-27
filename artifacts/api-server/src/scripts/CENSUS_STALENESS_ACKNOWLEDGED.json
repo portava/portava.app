@@ -1022,12 +1022,13 @@
         "reason": "2026-11-12 screenshot acceptance repair: explicit photo-cache eviction also removes this place identity's versioned provider-resolution rows. Provider lookup now requires exact normalized venue name plus nearby coordinates; uncertain or legacy unverified cache entries yield no place photograph, and rollout does not delete owner data. The optional source-type display read is limited to 400ms and cannot change stored taxonomy. These are bounded correctness repairs with focused tests, not a census re-measurement: NO ROW MOVES, no grade increase and no production adoption or latency claim."
       },
       "review20261216": "Candidate 6fe9fddd2, docs/qualification/census-review-20261216.md. DV-40 and section 21.2. The signed recommendation remains the source of the item ID. Rejecting the wrong viewer or kind changes feedback acceptance, leaving issuance and exposure counting untouched. The Search test still asserts partial and empty responses separately and now exercises retirement of stale suggestions.",
+      "review20261227WallPerf": "2026-12-27 PR #861, Wall performance. The only change to package.json registers five test files in the single-line test script: four Wall suites and sharedMissReads. No suite is removed or reordered and no other field differs. Outside this census's counted files, the same PR lets callers that miss the same feature flag together wait up to 250 ms for one read; Discovery reads flags through that module, so its read timing can change, while flag values, defaults, cache lifetimes and failure handling do not. NO ROW MOVES.",
       "reviewedBlobs": {
         "artifacts/api-server/src/test/discoveryLiveRankRoute.test.ts": "62eb0b0c7775e05fc2dd09fe29d769eb8112fb8e",
         "artifacts/api-server/src/compass/CompassFeedbackEngine.ts": "a9c4e31dfa00139e828c8912c6d867afbc0ef48a",
         "travel-buddy-standalone/app/__tests__/search.refusal.component.test.tsx": "f674043cf636445866cbacfadacb1dcc08732c5b",
         "travel-buddy-standalone/app/profile/edit/connected.tsx": "1c5620a0f67b1e8032fce1682b9d7b496f8e2448",
-        "artifacts/api-server/package.json": "13dbd93e0fbed66b3822b7d3557611c2590ea343",
+        "artifacts/api-server/package.json": "522fa3cecfbbd2cfb34424d1fee0d2f1cc97bc7a",
         "travel-buddy-standalone/app/search.tsx": "87dcc306673170d2d6d5cf8277e7cbc660e36f83",
         "artifacts/api-server/src/routes/compass.ts": "ec61560b49a472effae857ed6297685a4866b5df",
         "artifacts/api-server/src/routes/discovery.ts": "b99aaad96bb6443b88c90e574ecba99ce7bc844a",
