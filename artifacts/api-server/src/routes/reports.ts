@@ -283,7 +283,7 @@ router.get("/me/reports", async (req, res) => {
     .from("reports")
     .select("id, target_type, target_id, reason_code, reason_detail, severity, status, created_at", { count: "exact" })
     .eq("reporter_id", user.id)
-    .order("created_at", { ascending: false })
+    .order("created_at", { ascending: false }).order("id", { ascending: false }) // the id decides between reports of one moment: a page may not repeat or pass over one
     .range(offset, offset + limit - 1);
 
   if (error) { req.log.error({ err: error }, "me/reports fetch failed"); sendError(res, "db_error", error.message); return; } const total = exactListCount(count, data, offset); // never `count ?? 0` (wave 5): a count-less answer read as "you have filed no reports"
