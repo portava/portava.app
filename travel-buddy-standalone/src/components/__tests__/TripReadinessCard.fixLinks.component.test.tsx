@@ -118,6 +118,15 @@ describe('TripReadinessCard — the missing rows lead somewhere', () => {
     expect(screen.getAllByText('Fix →')).toHaveLength(2);
   });
 
+  it('F4: a critical row without any reference leads to its category too, and one that could not be checked does not', async () => {
+    serve(critical('entry', 'Visa required', null), critical('entry', 'Entry rules could not be checked', { officialSourceUrl: 'https://example.gov' }, 'unknown'));
+    const onFix = jest.fn();
+    await mount({ onFix });
+    await fireEvent.press(screen.getByRole('button', { name: /^Visa required/ }));
+    expect(onFix).toHaveBeenCalledWith('entry');
+    expect(screen.getAllByText('Fix →')).toHaveLength(1);
+  });
+
   it('F4: a critical row that leads nowhere does not say Fix and is not a button', async () => {
     serve(DEADLINE, critical('entry', 'Travel passports could not be checked', null, 'unknown'));
     await mount({ onFix: jest.fn(), unavailable: { reservations: 'Optional — reservations cannot be added in the app yet.' } });

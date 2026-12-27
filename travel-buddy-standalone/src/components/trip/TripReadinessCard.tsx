@@ -96,7 +96,7 @@ function StatusIcon({ status }: { status: ItemStatus | null }) {
 }
 
 function CriticalItemRow({ item, onFix }: { item: ReadinessItem; onFix?: () => void }) {
-  const ref = item.actionRef, href = (ref?.href ?? ref?.path ?? ref?.route) as string | undefined, hasTap = !!(href || (ref && onFix));
+  const ref = item.actionRef as Record<string, unknown> | null; const href = ref?.href ?? ref?.path ?? ref?.route; const hasTap = typeof href === 'string' || !!onFix; // the server names dates, a source or a booking there, not a screen: then "Fix" leads to the category
   const content = (
     <View style={s.criticalRow}>
       <ShieldAlert size={14} color={color.warn} />
@@ -114,9 +114,9 @@ function CriticalItemRow({ item, onFix }: { item: ReadinessItem; onFix?: () => v
     return (
       <Pressable accessibilityRole="button"
         onPress={() => {
-          // The server names an official source or a reservation, not a page: that
-          // opens the place on this trip where the category is looked after.
-          if (href) router.push(href as any); else onFix?.();
+          // A screen that is named wins; otherwise the page goes to where this category is added.
+          if (typeof href === 'string') router.push(href as any);
+          else onFix?.();
         }}
       >
         {content}
@@ -258,7 +258,7 @@ export function TripReadinessCard({ tripId, refresh = false, onSummary, onFix, u
       {summary.criticalItems.length > 0 && (
         <View style={s.criticalSection}>
           {summary.criticalItems.map((item, i) => (
-            <CriticalItemRow key={`${item.category}-${i}`} item={item} onFix={onFix && !unavailable?.[item.category.toLowerCase()] ? () => onFix(item.category.toLowerCase()) : undefined} />
+            <CriticalItemRow key={`${item.category}-${i}`} item={item} onFix={onFix && !unavailable?.[item.category.toLowerCase()] && item.status !== 'unknown' ? () => onFix(item.category.toLowerCase()) : undefined} />
           ))}
         </View>
       )}
