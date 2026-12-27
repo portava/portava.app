@@ -60,7 +60,8 @@ describe("a post that is released without its location", { skip: PRESSED_SKIP_RE
        INSERT INTO public.user_location_state(user_id, city, country, source, permission_status) VALUES (${lit(stranger.id)}, ${lit(TOWN)}, ${lit(COUNTRY)}, 'gps', 'granted');
        INSERT INTO public.user_follows(follower_id, following_id) VALUES (${lit(follower.id)}, ${lit(author.id)}), (${lit(stranger.id)}, ${lit(friend.id)});
        INSERT INTO public.trips(id, owner_id, title, destination_city, destination_country) VALUES (${lit(tripId)}, ${lit(author.id)}, 'Synthetic trip', 'Elsewhere', 'Nowhere');
-       INSERT INTO public.trip_members(trip_id, user_id, role, status) VALUES (${lit(tripId)}, ${lit(crew.id)}, 'member', 'accepted') ON CONFLICT DO NOTHING`,
+       INSERT INTO public.trip_members(trip_id, user_id, role, status) VALUES (${lit(tripId)}, ${lit(crew.id)}, 'member', 'accepted') ON CONFLICT DO NOTHING;
+       INSERT INTO public.hashtags(slug, name, usage_count) VALUES ('lanternfestival', 'lanternfestival', 1000000) ON CONFLICT (slug) DO NOTHING`, // used more, but nowhere in the town
     );
     await db.setFlags({ wall_enabled: true, wall_discovery_insertions_enabled: true, airport_mode_enabled: true, airport_pulse_enabled: true, COMPASS_ENABLED: true, COMPASS_FEED_ENABLED: true, COMPASS_FALLBACK_MODE_ENABLED: false });
     _setTestClient(db.client, true);
@@ -174,7 +175,9 @@ describe("a post that is released without its location", { skip: PRESSED_SKIP_RE
     ["posts with a known town", a.stranger, () => "/pulse?tab=city"],
     ["the airport", a.stranger, () => `/airport/pulse?city=${TOWN}`],
     ["the hashtag in the town", a.stranger, () => `/hashtags/${TAG}/feed?scope=city&city=${TOWN}`],
-    ["the photos of the town", a.stranger, () => `/media/world?city=${TOWN}`, (world) => world.totalPerspectives > 0],
+    ["the hashtags that are popular in the town", a.stranger, () => `/hashtags/trending?scope=city&city_id=${TOWN}`, (list) => list.scope === "city" && list.trending.some((one: any) => one.slug === TAG)],
+    ["the hashtags that are suggested first in the town", a.stranger, () => `/hashtags/suggestions?q=lantern&city=${TOWN}`, (list) => list.suggestions[0].slug === TAG],
+    ["the photos of the town",a.stranger, () => `/media/world?city=${TOWN}`, (world) => world.totalPerspectives > 0],
     ["the photos of the town, searched", a.stranger, () => `/media/search?city=${TOWN}`],
     ["the map of the town", a.stranger, () => `/media/map?city=${TOWN}`, (map) => map.totalPerspectives > 0],
     ["what Compass loads first about the town", a.stranger, () => "/compass/frontload", (first) => first.tier1.find((part: any) => part.type === "city_pulse_preview").data.some((one: any) => one.content.includes(CAPTION))],
@@ -332,5 +335,29 @@ describe("a post that is released without its location", { skip: PRESSED_SKIP_RE
     await db.exec(`UPDATE public.posts SET location_privacy_mode = 'city_only' WHERE id = ${lit(id)}`);
     const told = await thatName(PAGES, id);
     for (const page of ["the stamps by id", "the hashtag"]) assert.ok(told.includes(page), page);
+  });
+
+  it("the hashtag of a trip counts for the town of the trip only for whoever may see that town", async () => {
+    const where = "Elsewhere", rare = "lanterntrip", people = { owner: author, crew, stranger };
+    await db.exec(`INSERT INTO public.hashtags(slug, name, usage_count) VALUES (${lit(rare)}, ${lit(rare)}, 1);
+      INSERT INTO public.hashtag_usage(hashtag_id, source_type, source_id, author_id, city) SELECT id, 'trip', ${lit(tripId)}, ${lit(author.id)}, ${lit(where)} FROM public.hashtags WHERE slug = ${lit(rare)}`);
+    const DOORS: [path: string, tells: (answer: any) => boolean][] = [
+      [`/hashtags/${rare}`, (head) => head.topCity === where],
+      [`/hashtags/${rare}/feed?tab=trips&scope=city&city=${where}&limit=1`, (page) => page.items.length > 0 || page.hasMore || page.nextCursor !== null],
+      [`/hashtags/trending?scope=city&city_id=${where}`, (list) => list.scope === "city" && list.trending.some((one: any) => one.slug === rare)],
+      [`/hashtags/suggestions?q=lantern&city=${where}`, (list) => list.suggestions[0].slug === rare],
+    ];
+    try {
+      for (const [visibility, shown, told] of [["public", true, ["owner", "crew", "stranger"]], ["public", false, ["owner", "crew"]], ["private", true, ["owner", "crew"]]] as const) {
+        await db.exec(`UPDATE public.trips SET visibility = ${lit(visibility)}, show_destination_city = ${shown} WHERE id = ${lit(tripId)}`);
+        for (const [path, tells] of DOORS) {
+          const by: string[] = [];
+          for (const [name, who] of Object.entries(people)) if (tells(await call(who, "GET", path, undefined, 200))) by.push(name);
+          assert.deepEqual(by, told, `${path}, ${visibility}, town ${shown ? "shown" : "not shown"}`);
+        }
+      }
+    } finally {
+      await db.exec(`UPDATE public.trips SET visibility = 'private', show_destination_city = true WHERE id = ${lit(tripId)}; DELETE FROM public.hashtags WHERE slug = ${lit(rare)}`);
+    }
   });
 });
