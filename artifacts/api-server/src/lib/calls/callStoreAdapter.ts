@@ -163,7 +163,7 @@ export function makeCallStore(sc: SupabaseClient): CallStoreEx {
     },
 
     async getSession(callId) {
-      const { data } = await sc.from("call_sessions").select(SESSION_COLS).eq("id", callId).maybeSingle();
+      const { data, error } = await sc.from("call_sessions").select(SESSION_COLS).eq("id", callId).maybeSingle(); if (error) throw new RoomReadUnavailable();
       return data ? mapSessionRow(data) : null;
     },
 

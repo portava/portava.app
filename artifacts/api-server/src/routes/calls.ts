@@ -479,20 +479,20 @@ router.post("/calls/:callId/accept", async (req, res) => {
   });
   if (!verdict.allowed) return sendDeny(res, verdict.reason);
 
-  const nowIso = new Date(nowMsAccept).toISOString();
+  const nowIso = new Date(nowMsAccept).toISOString(); let accepted = false;
   if (session.status === "ringing") {
     const result = transition(session, { type: "ACCEPT" }, nowIso);
     if (result.ok) {
       const applied = await store.applyTransition(session.id, "ringing", result.status, result.patch);
       if (applied) {
-        session.status = result.status;
+        session.status = result.status; accepted = true;
         session.connectedAt = result.patch.connectedAt ?? nowIso;
         emitCallAnalytics("answered", session);
         publishCallEvent("call.accepted", [auth.user.id, ...otherIds], session);
       }
     }
   }
-  const fresh = await store.getSession(session.id);
+  const fresh = await readChanged(store, session.id, accepted ? session : null);
   if (!fresh || isTerminal(fresh.status)) return sendDeny(res, "room_terminated");
   await store.setParticipantStatus(session.id, auth.user.id, "joined");
 
@@ -519,8 +519,8 @@ router.post("/calls/:callId/decline", async (req, res) => {
 
   const nowIso = new Date().toISOString();
   await store.setParticipantStatus(session.id, auth.user.id, "declined");
-  await applyEvent(store, d.roomAdmin(), session, { type: "DECLINE" }, nowIso);
-  const fresh = (await store.getSession(session.id)) ?? session;
+  const applied = await applyEvent(store, d.roomAdmin(), session, { type: "DECLINE" }, nowIso);
+  const fresh = (await readChanged(store, session.id, knownAfter(session, "DECLINE", applied, nowIso))) ?? session;
   publishCallEvent("call.declined", [auth.user.id, ...otherIds], fresh);
   emitCallAnalytics("declined", fresh);
   res.json({ status: fresh.status });
@@ -559,9 +559,9 @@ router.post("/calls/:callId/end", async (req, res) => {
 
   const nowIso = new Date(nowMs).toISOString();
   const wasRinging = session.status === "ringing";
-  await applyEvent(store, d.roomAdmin(), session, { type: "END" }, nowIso);
+  const known = knownAfter(session, "END", await applyEvent(store, d.roomAdmin(), session, { type: "END" }, nowIso), nowIso);
   await store.markParticipantLeft(session.id, auth.user.id, nowIso);
-  const fresh = (await store.getSession(session.id)) ?? session;
+  const fresh = (await readChanged(store, session.id, known)) ?? session;
   publishCallEvent(
     wasRinging && fresh.status === "canceled" ? "call.canceled" : "call.ended",
     [auth.user.id, ...otherIds],
@@ -639,7 +639,7 @@ router.post("/calls/:callId/leave", async (req, res) => {
   }
   await store.markParticipantLeft(session.id, auth.user.id, nowIso, isDirect ? undefined : observed?.joinId ?? null);
   const applied = await applyEvent(store, d.roomAdmin(), session, { type: "END" }, nowIso, !isDirect);
-  const fresh = await store.getSession(session.id);
+  const fresh = await readChanged(store, session.id, knownAfter(session, "END", applied, nowIso) ?? session); // not ended: others are still in it, and this person has left
   if (!fresh) return sendDeny(res, "degraded_unavailable");
   if (applied && isTerminal(fresh.status)) {
     publishCallEvent("call.ended", loaded.participants.map((p) => p.userId), fresh);
@@ -884,6 +884,22 @@ router.get("/calls/:callId", async (req, res) => {
 });
 
 export default router;
+
+/** What this request itself knows of the call after its change. Null when somebody else moved the call first: then only a read can tell. */
+function knownAfter(session: StoredCallSession, type: "DECLINE" | "END", applied: boolean, nowIso: string): StoredCallSession | null {
+  if (!applied) return isTerminal(session.status) ? session : null;
+  const { status, patch } = transition(session, { type }, nowIso);
+  return { ...session, status, endedAt: patch.endedAt ?? session.endedAt };
+}
+
+/** The call as it is stored after a change. A change that was stored is not reported as failed because only this read failed. */
+async function readChanged(store: CallStoreEx, callId: string, known: StoredCallSession | null): Promise<StoredCallSession | null> {
+  try { return await store.getSession(callId); } catch (err) {
+    if (!known) throw err;
+    logger.warn({ err, callId }, "call changed, but it could not be read again; answered from the change");
+    return known;
+  }
+}
 
 /** D28-4: nobody was admitted to the room this request opened, so close it. A room somebody else has joined since stays open. */
 async function endUnadmittedRoom(store: CallStoreEx, session: StoredCallSession, starterId: string): Promise<void> {

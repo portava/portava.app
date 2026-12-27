@@ -21,6 +21,7 @@ import { _setTestPushDeps, deliverIncomingCallPush } from "../lib/calls/callSign
 import type { CallParticipant } from "../lib/calls/callTypes.js";
 import { CALL_CONFIG } from "../lib/calls/callTypes.js";
 import { _resetRateLimit } from "../lib/rateLimit.js";
+import { makeCallStore } from "../lib/calls/callStoreAdapter.js"; import { globalErrorHandler } from "../lib/errorEnvelope.js";
 import { makeCallGateway } from "../lib/calls/callGatewayAdapter.js"; import { world } from "./helpers/circleWorld.js";
 
 // ── Test server ───────────────────────────────────────────────────────────────
@@ -321,7 +322,7 @@ before(() => new Promise<void>((resolve) => {
     next();
   });
   // Mirrors production: routes/index.ts mounts routers under app.use("/api").
-  app.use("/api", callsRouter);
+  app.use("/api", callsRouter); app.use(globalErrorHandler);
   server = app.listen(0, "127.0.0.1", () => {
     base = `http://127.0.0.1:${(server.address() as any).port}`;
     resolve();
@@ -2169,6 +2170,81 @@ describe("block landing mid-ring", () => {
     assert.equal(again.status, 403);
     assert.equal(again.body.reason, "room_terminated");
   });
+});
+
+describe("a call that could not be read", () => {
+  const CALL = "aabbccdd-1001-2002-3003-aabbccdd2001", PATH = `/api/calls/${CALL}`;
+  type Seats = Array<[string, string]>;
+  const DIRECT: Seats = [[CALLER_ID, "joined"], [CALLEE_ID, "ringing"]], GROUP: Seats = [[CALLER_ID, "joined"], [CALLEE_ID, "joined"]];
+
+  /** One call in a small database, read and written by the real store. `failing` numbers the reads of the call that fail. */
+  function stored(status: string, seats: Seats, failing: number[], meanwhile?: string) {
+    const contextType = seats === DIRECT ? "telegraph_dm" : "trip_crew", now = new Date().toISOString();
+    let changes = 0;
+    const w = world({
+      fail: (op) => {
+        if (op.table !== "call_sessions") return false;
+        if (op.kind === "update" && meanwhile && changes++ === 0) w.tables.call_sessions![0]!.status = meanwhile; // somebody else is first
+        return op.kind === "select" && failing.includes(op.n);
+      },
+      rpc: (_name, args) => {
+        const alone = !w.tables.call_participants!.some((p) => p.status === "joined");
+        if (alone) Object.assign(w.tables.call_sessions![0]!, { status: "ended", ended_at: args.p_ended });
+        return { data: alone, error: null };
+      },
+    });
+    w.tables.call_sessions = [{ id: CALL, call_type: seats === DIRECT ? "voice" : "group_voice", context_type: contextType, context_id: "x", thread_id: THREAD_ID, room_name: "room", started_by: CALLER_ID, status, started_at: now, connected_at: null, ended_at: null }];
+    w.tables.call_participants = seats.map(([user_id, seat]) => ({ call_id: CALL, user_id, role: "participant", status: seat, join_id: null, join_id_required: false }));
+    wireDeps();
+    store = makeCallStore(w.sc) as unknown as typeof store;
+    wireDepsKeepStore({});
+    return w;
+  }
+  beforeEach(() => { _setTestClient(makeFakeAuthClient(), true); _setTestServiceClient(makeFakeAuthClient()); });
+
+  for (const [action, method, path, token, status, seats] of [
+    ["accept", "POST", "/accept", CALLEE_TOKEN, "ringing", DIRECT], ["decline", "POST", "/decline", CALLEE_TOKEN, "ringing", DIRECT],
+    ["end", "POST", "/end", CALLER_TOKEN, "active", DIRECT], ["join", "POST", "/join", CALLER_TOKEN, "active", DIRECT],
+    ["leave", "POST", "/leave", CALLER_TOKEN, "active", GROUP], ["open", "GET", "", CALLER_TOKEN, "active", DIRECT],
+    ["mute", "POST", `/participants/${CALLEE_ID}/mute`, CALLER_TOKEN, "active", GROUP],
+  ] as const) {
+    it(`${action}: a failed read is a 503 to try again, not "no such call", and changes nothing`, async () => {
+      const w = stored(status, seats, [1]);
+      const r = await req(method, `${PATH}${path}`, method === "GET" ? undefined : {}, token);
+      assert.deepEqual([r.status, r.body.error, r.body.retryable], [503, "degraded_unavailable", true], JSON.stringify(r.body));
+      assert.deepEqual([w.writes, w.tables.call_sessions![0]!.status, mintedTokens], [[], status, []]);
+    });
+  }
+
+  it("a call that does not exist is still not found", async () => {
+    const w = stored("active", DIRECT, []);
+    w.tables.call_sessions = [];
+    for (const action of ["accept", "end", "join"]) {
+      const r = await req("POST", `${PATH}/${action}`, {}, CALLEE_TOKEN);
+      assert.deepEqual([r.status, r.body.reason], [404, "context_not_found"], action);
+    }
+  });
+
+  for (const [action, token, before, seats, after] of [
+    ["accept", CALLEE_TOKEN, "ringing", DIRECT, "active"], ["decline", CALLEE_TOKEN, "ringing", DIRECT, "declined"],
+    ["end", CALLER_TOKEN, "ringing", DIRECT, "canceled"], ["end", CALLER_TOKEN, "active", DIRECT, "ended"],
+    ["leave", CALLER_TOKEN, "active", GROUP, "active"], ["leave", CALLER_TOKEN, "active", [[CALLER_ID, "joined"], [CALLEE_ID, "left"]] as Seats, "ended"],
+  ] as const) {
+    it(`${action} of a call that is ${before}: the change stands when only the read after it fails (${after})`, async () => {
+      const w = stored(before, seats, [2]);
+      const r = await req("POST", `${PATH}/${action}`, {}, token);
+      assert.deepEqual([r.status, action === "accept" ? r.body.session?.status : r.body.status, w.tables.call_sessions![0]!.status], [200, after, after], JSON.stringify(r.body));
+      if (action === "accept") assert.equal(r.body.token, "test-token");
+    });
+  }
+
+  for (const [action, token, meanwhile] of [["accept", CALLEE_TOKEN, "canceled"], ["decline", CALLEE_TOKEN, "active"], ["end", CALLER_TOKEN, "active"]] as const) {
+    it(`${action}: when somebody else was first and the read after it fails, nothing is claimed`, async () => {
+      stored("ringing", DIRECT, [2], meanwhile);
+      const r = await req("POST", `${PATH}/${action}`, {}, token);
+      assert.deepEqual([r.status, r.body.error, r.body.retryable], [503, "degraded_unavailable", true], JSON.stringify(r.body));
+    });
+  }
 });
 
 describe("event room control receipts", () => {

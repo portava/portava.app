@@ -123,7 +123,7 @@ export async function runCallSweep(opts: {
   if (result.missed > 0 || result.capped > 0 || result.ghosted > 0) {
     logger.info(result, "call sweep applied transitions");
     for (const s of open) {
-      const fresh = await store.getSession(s.id);
+      const fresh = await store.getSession(s.id).catch((err) => { logger.warn({ err, callId: s.id }, "call sweep: a call could not be read again, so a missed one is not counted"); return null; });
       if (fresh?.status === "missed") emitCallAnalytics("missed", fresh);
     }
   }
