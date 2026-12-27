@@ -1,25 +1,39 @@
 import { randomUUID } from "node:crypto";
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, gate, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
 import { age } from "./bookingDecisionsWorld.ts";
+import { migration, rollback } from "./proposalFixtures.ts";
+import { pairWorld, pause } from "./trailPairWorld.ts";
 
 type Json = Record<string, any>;
 const MINUTE = 60;
 
-describe("Proposed standalone Roam expiry in an isolated clone", { skip: !HAVE_DB }, () => {
+describe("4434: unsent Roam requests run out, in an isolated clone", { skip: !HAVE_DB }, () => {
   let w: World, r: RoamWorld;
   let queued: Stop;
   before(async () => {
     w = await bookingOwnerWorld("expiry_roam");
     r = await roamWorld(w);
+    // One job from before 4434: the clone is taken back, and 4434 is installed over it.
+    await pause(w);
+    await w.root.all(rollback(4434));
+    await pause(w, false);
     queued = await r.stop();
-    await w.root.all(readFileSync(new URL("./fixtures/bookingRoamExpiryRehearsal.sql", import.meta.url), "utf8"));
+    await refusedInstall(/Pause the Roam owner/);
+    await pause(w);
+    const lease = "UPDATE public.roam_core_jobs SET lease=$2,due=clock_timestamp()+$3::interval WHERE operation=$1";
+    await w.root.all(lease, [queued.operation, randomUUID(), "30 seconds"]);
+    await refusedInstall(/A worker still holds an unsent request/);
+    await w.root.all(lease, [queued.operation, null, "0 seconds"]);
+    await w.root.all(migration(4434));
+    await refusedInstall(/roam_core_claim is not the 4283 body/);
+    await pause(w, false);
   });
+  const refusedInstall = async (why: RegExp) => { await assert.rejects(w.root.all(migration(4434)), why); await w.root.all("ROLLBACK"); };
   afterEach(async () => { await w?.sweep(); });
   after(async () => { await w?.close(); });
 
@@ -307,6 +321,23 @@ describe("Proposed standalone Roam expiry in an isolated clone", { skip: !HAVE_D
     assert.notEqual((await accept()).outcome, "approved");
     assert.equal((await s.action(s.booker, "consent", { checkpoint: current })).myConsent, true);
     assert.equal((await accept()).outcome, "approved");
+  });
+
+  it("co-host decision: an unsent paired stop goes on once everyone approved the new hosts, with its Buddy booking kept", async () => {
+    const x = await pairWorld(w, r), { pairs: [p] } = await x.trail(), hosts = cohosts(p!.s);
+    assert.equal((await x.enqueue(p!)).registered, true);
+    const old = await x.operation(p!), [before] = await x.row(p!);
+    await hosts.add(p!.s.outsider);
+    const d = await p!.s.durable();
+    assert.deepEqual([d.consented, d.delegations, await p!.s.request()], [[], 0, null]);
+    assert.ok((await x.enqueue(p!, randomUUID())).error, "nobody has approved the new hosts");
+    const checkpoint = await hosts.checkpoint();
+    for (const who of p!.s.people) assert.equal((await p!.s.action(who, "consent", { checkpoint })).myConsent, true);
+    const id = randomUUID();
+    assert.equal((await x.enqueue(p!, id)).registered, true);
+    const [after] = await x.row(p!);
+    assert.deepEqual([after!.id, after!.rab, after!.stop], [id, before!.rab, before!.stop]);
+    assert.notEqual(after!.roam, old.operation);
   });
 
   it("co-host decision: a co-host who joins after the party was admitted makes the party confirm again", async () => {

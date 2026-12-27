@@ -19,7 +19,7 @@ import { randomUUID } from "node:crypto";
 
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
-import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
+import { before4434, roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
 import { buddyWorld, type BuddyWorld } from "./bookingOwnerBuddyWorld.ts";
 import { age, attempt, attempts, coordinatorPermission } from "./bookingDecisionsWorld.ts";
 
@@ -206,26 +206,45 @@ describe("owner decisions of 2026-12-22, Roam: what the database already keeps",
     await withdrawnLate(s);
   });
 
-  it("decision 2 follow-up: a permission that expired and is given again does not revive the earlier job", async () => {
+  /** The permission runs out and is given again before any worker has looked at the job. */
+  async function permissionLapsedAndBack() {
     const s = await r.stop();
-    const expiresIn = (seconds: number) =>
-      w.root.all("UPDATE public.roam_trip_coordinators SET expires_at=clock_timestamp()+make_interval(secs=>$2::double precision) WHERE trip=$1", [s.trip, seconds]);
-    // The permission runs out and is given again before any worker has looked at the job.
-    await expiresIn(-1);
-    await expiresIn(1200);
-    assert.deepEqual(await drain(s), ["needs_review"]);
+    for (const seconds of [-1, 1200])
+      await w.root.all("UPDATE public.roam_trip_coordinators SET expires_at=clock_timestamp()+make_interval(secs=>$2::double precision) WHERE trip=$1", [s.trip, seconds]);
+    return s;
+  }
+  async function closedUnsent(s: Stop) {
     assert.equal(await s.request(), null);
-    let d = await s.durable();
+    const d = await s.durable();
     assert.deepEqual([d.jobs.map((j) => j.state), d.parties, d.linkReceipt], [["needs_review"], [], null]);
-    // Under the new permission the booker reviews and hands over again: a new operation, one request.
+  }
+  /** Under the new permission the booker reviews and hands over again: a new operation, one request. */
+  async function handedOverAgain(s: Stop) {
     const fresh = await s.enqueue();
     assert.equal(fresh.state, "queued");
     assert.notEqual(fresh.operation, s.operation);
     assert.deepEqual(await drain(s), ["submitted"]);
-    d = await s.durable();
+    const d = await s.durable();
     assert.deepEqual(Object.fromEntries(d.jobs.map((j) => [j.operation, j.state])), { [s.operation]: "needs_review", [fresh.operation]: "submitted" });
     assert.equal(await requestsMade(s), 1);
+  }
+  it("decision 2 follow-up: a permission that was ended and is given again does not revive the earlier job, and everyone approves again", async () => {
+    const s = await permissionLapsedAndBack();
+    // 4434 closed the job when the permission ended. No worker has to find it.
+    await closedUnsent(s);
+    assert.deepEqual(await drain(s), []);
+    assert.deepEqual((await s.durable()).consented, []);
+    assert.deepEqual(await s.enqueue(), { error: "party_review_required" });
+    for (const who of s.people) assert.equal((await consentAgain(s, who)).myConsent, true);
+    await handedOverAgain(s);
   });
+
+  it("CONTROL: before 4434 the job of an ended permission waits for a worker to close it, and the approvals stay", () => before4434(w, async () => {
+    const s = await permissionLapsedAndBack();
+    assert.deepEqual(await drain(s), ["needs_review"]);
+    await closedUnsent(s);
+    await handedOverAgain(s);
+  }));
 
   it("decision 4, jobs queued at installation: the grant has to end with the job, or approving again returns the closed job", async () => {
     const close = (s: Stop) => w.root.all("UPDATE public.roam_core_jobs SET state='needs_review',lease=NULL WHERE operation=$1 AND state='queued' RETURNING 1", [s.operation]);

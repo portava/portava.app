@@ -1,7 +1,7 @@
 -- PROPOSAL for review. Removes bookingCoordinatorCycleProposal.sql, and nothing else. Loaded only into
 -- disposable databases by bookingCoordinatorCycle.db.test.ts.
 --
--- Run it BEFORE bookingRecoveryRollbackProposal.sql, which does not know this layer.
+-- Run it BEFORE that of 4434, which does not know this layer.
 -- It gives no approval back: whatever a coordinator change ended stays ended, and notices stay in the
 -- members' lists. The record of earlier cycles goes, so an approval sent before a change counts again
 -- if it arrives after this rollback. Drain the API and the

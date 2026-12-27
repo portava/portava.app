@@ -1,13 +1,10 @@
 /**
- * A change of co-hosts on an outing that already has parties, under the PROPOSED
- * fixtures/bookingRoamExpiryRehearsal.sql in an isolated clone.
- * Nothing here is installed behaviour: every test depends on the proposal. The guarantees the
- * installed owner already gives after a moved meeting are in bookingReconfirmRegression.db.test.ts.
+ * A change of co-hosts on an outing that already has parties, under 4434, in an
+ * isolated clone. The guarantees the owner already gave after a moved meeting are in bookingReconfirmRegression.db.test.ts.
  */
 import { randomUUID } from "node:crypto";
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
@@ -15,14 +12,12 @@ import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts
 import { reconfirmWorld, type ReconfirmWorld } from "./bookingReconfirmWorld.ts";
 
 type Json = Record<string, any>;
-const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.sql`, import.meta.url), "utf8");
 
-describe("PROPOSED: a change of co-hosts makes an admitted party confirm again", { skip: !HAVE_DB }, () => {
+describe("4434: a change of co-hosts makes an admitted party confirm again", { skip: !HAVE_DB }, () => {
   let w: World, r: RoamWorld, x: ReconfirmWorld;
   before(async () => {
     w = await bookingOwnerWorld("admitted_reconfirm");
     r = await roamWorld(w);
-    await w.root.all(fixture("bookingRoamExpiryRehearsal"));
     x = reconfirmWorld(w, r);
   });
   afterEach(async () => { await w?.sweep(); });

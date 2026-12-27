@@ -169,8 +169,6 @@ it("keeps the archive and internal transition private", { skip: !HAVE_DB }, () =
 
 const pairedExpiry = readFileSync(new URL("./fixtures/bookingPairedExpiryRehearsal.sql", import.meta.url), "utf8");
 
-const standalone = readFileSync(new URL("./fixtures/bookingRoamExpiryRehearsal.sql", import.meta.url), "utf8");
-
 function rehearsal(change = "", age?: string, revoke = "") {
   // Seed the two native owners exactly as in the existing retirement tests.
   // The transaction restores the installed definitions even on a failed assertion.
@@ -179,7 +177,6 @@ function rehearsal(change = "", age?: string, revoke = "") {
     UPDATE trail_mixed_recoveries SET enqueued_at=clock_timestamp()-interval '${age}' WHERE id='${next.id}';
     ALTER TABLE trail_mixed_recoveries ENABLE TRIGGER trail_pair_clock;`;
   return exec(`BEGIN;
-    ${standalone}
     ${age === undefined ? "" : pairedExpiry}
     SET LOCAL session_replication_role=replica;
     INSERT INTO trip_plan_items(id,trip_id,title) VALUES ('${stop}','${trip}','Museum');

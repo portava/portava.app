@@ -1,16 +1,16 @@
 /**
  * The booking-recovery change as a whole, in one throwaway clone: the release as it is, the forward
- * change installed over existing bookings and interrupted operations, the PROPOSED rollback
- * (fixtures/bookingRecoveryRollbackProposal.sql), and the forward change installed again.
+ * change (4433 and 4434) installed over existing bookings and interrupted operations, its rollbacks, and
+ * the forward change installed again. The clone is first taken back to the time before 4433.
  *
- * The Buddy and Roam rehearsals include the full co-host change.
  * The steps share one database and run in order. A step that fails leaves the later ones meaningless.
  */
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { after, afterEach, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { bodyOf, fixture, guardOf, md5, migration, rollback as undo } from "./proposalFixtures.ts";
+import { bodyOf, guardOf, md5, migration, rollback } from "./proposalFixtures.ts";
+import { pause } from "./trailPairWorld.ts";
 
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
@@ -20,23 +20,23 @@ import { reconfirmWorld, type ReconfirmWorld } from "./bookingReconfirmWorld.ts"
 import { age } from "./bookingDecisionsWorld.ts";
 
 type Json = Record<string, any>;
-it("the recovery rollback requires the exact installed co-host review body", () => {
-  const body = bodyOf(fixture("bookingRoamExpiryRehearsal"), "roam_review_changed_hosts");
-  const expected = guardOf(fixture("bookingRecoveryRollbackProposal"));
+it("the rollback of 4434 requires the exact installed co-host review body, and brings 4283's claim back", () => {
+  const body = bodyOf(migration(4434), "roam_review_changed_hosts");
+  const expected = guardOf(rollback(4434));
+  assert.equal(guardOf(migration(4434)), md5(bodyOf(rollback(4434), "roam_core_claim")));
   assert.equal(md5(body), expected);
   assert.notEqual(md5(body + " "), expected);
 });
 
-const FORWARD = [migration(4433), fixture("bookingRoamExpiryRehearsal")];
-const REFUSED = /booking_recovery_rollback_refused/;
+const LEASED = /A worker still holds an unsent request/, UNRECORDED = /A sent request is not recorded on its job yet/;
 
-describe("PROPOSED: booking recovery installed, rolled back and installed again", { skip: !HAVE_DB }, () => {
+describe("4433 and 4434: booking recovery installed, rolled back and installed again", { skip: !HAVE_DB }, () => {
   let w: World, r: RoamWorld, b: BuddyWorld, x: ReconfirmWorld;
   // What the steps hand to one another.
   let claimBefore: Json, admitted: Stop, staleJob: Stop, lapsed: { a: Appointment; op: string };
   before(async () => {
     w = await bookingOwnerWorld("recovery_rollback");
-    await w.root.all(undo(4433));
+    await rollBack();
     r = await roamWorld(w);
     b = await buddyWorld(w);
     x = reconfirmWorld(w, r);
@@ -44,18 +44,20 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
   afterEach(async () => { await w?.sweep(); });
   after(async () => { try { await b?.stopApi(); } finally { await w?.close(); } });
 
-  const forward = async () => { for (const sql of FORWARD) await w.root.all(sql); };
+  const paused = async (steps: string[]) => {
+    await pause(w);
+    try { for (const sql of steps) await w.root.all(sql); } catch (e) { await w.root.all("ROLLBACK"); throw e; } finally { await pause(w, false); }
+  };
+  const forward = () => paused([migration(4433), migration(4434)]);
   const reinstallHostFunction = async () => {
-    const sql = fixture("bookingRoamExpiryRehearsal");
+    const sql = migration(4434).replace("CREATE FUNCTION public.roam_review_changed_hosts", "CREATE OR REPLACE FUNCTION public.roam_review_changed_hosts");
     const start = sql.indexOf("CREATE OR REPLACE FUNCTION public.roam_review_changed_hosts");
     const end = sql.indexOf("CREATE TRIGGER roam_review_changed_hosts", start);
     assert.ok(start >= 0 && end > start);
     await w.root.all(sql.slice(start, end));
   };
-  /** The script is its own transaction; after a refusal the session has to leave the failed one. */
-  const rollback = async () => {
-    try { await w.root.all(fixture("bookingRecoveryRollbackProposal")); } catch (e) { await w.root.all("ROLLBACK"); throw e; }
-  };
+  /** Each script is its own transaction; after a refusal the session has to leave the failed one. */
+  const rollBack = () => paused([rollback(4434), rollback(4433)]);
   /** Which of the forward change's objects exist, and the claim function's text and grants. */
   const installed = () => w.root.one<Json>(`SELECT jsonb_build_object(
     'functions', (SELECT count(*)::int FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN ('roam_review_changed_hosts','roam_close_expired_review',
@@ -106,8 +108,9 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
     const before = await admitted.durable();
     await forward();
     assert.deepEqual(await installed(), { functions: 8, triggers: 7, reason: true, column: true });
-    // Installing a second time changes nothing in the proposal's own layer.
-    await reinstallHostFunction();
+    // Installing a second time is refused and changes nothing.
+    await assert.rejects(paused([migration(4433)]), /4433 is installed here/);
+    await assert.rejects(paused([migration(4434)]), /roam_core_claim is not the 4283 body/);
     const f = await x.facts(admitted), now = await admitted.durable();
     assert.deepEqual([f.state, f.outingCheckpoint, f.seats], ["approved", 1, 2]);
     assert.deepEqual([now.linkReceipt, now.requests, now.jobs], [before.linkReceipt, before.requests, before.jobs]);
@@ -131,11 +134,11 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
     const leased = await r.stop();
     await r.killedAt(leased, "roam_core_claim", "after");
     assert.deepEqual((await leased.durable()).jobs.map((j) => [j.state, j.leased]), [["queued", true]]);
-    await assert.rejects(rollback(), REFUSED);
+    await assert.rejects(rollBack(), LEASED);
     assert.deepEqual(await installed(), { functions: 8, triggers: 7, reason: true, column: true });
     // Fed to plain psql, which goes on after an error, the refusal still stops everything: the script is its own transaction.
-    const plain = spawnSync("psql", ["-X", "-q", "-At", w.url], { input: fixture("bookingRecoveryRollbackProposal"), encoding: "utf8", timeout: 60_000 });
-    assert.match(plain.stderr, /booking_recovery_rollback_refused/);
+    const plain = spawnSync("psql", ["-X", "-q", "-At", w.url], { input: rollback(4434), encoding: "utf8", timeout: 60_000 });
+    assert.match(plain.stderr, /Pause the Roam owner before rollback/);
     assert.deepEqual(await installed(), { functions: 8, triggers: 7, reason: true, column: true });
     // The worker is gone for good and its lease runs out. The job it held is still queued.
     await leased.leaseDue();
@@ -145,7 +148,7 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
     assert.equal((await sent.request())?.outcome.outcome, "pending");
     await sent.leaseDue();
     assert.deepEqual(await jobs(sent), ["queued"]);
-    await assert.rejects(rollback(), REFUSED);
+    await assert.rejects(rollBack(), UNRECORDED);
     assert.deepEqual(await installed(), { functions: 8, triggers: 7, reason: true, column: true });
     assert.deepEqual([await jobs(leased), await jobs(sent)], [["queued"], ["queued"]]);
     // One worker pass reconciles it on its receipt. Nothing is requested twice.
@@ -155,9 +158,9 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
     staleJob = leased;
   });
 
-  it("5. the rollback refuses when the co-host function is not the proposed one", async () => {
+  it("5. the rollback refuses when the co-host function is not the installed one", async () => {
     await w.root.all(`CREATE OR REPLACE FUNCTION public.roam_review_changed_hosts() RETURNS trigger LANGUAGE plpgsql AS $$ /* admitted_party_reconfirmation */ BEGIN RETURN NEW; END $$`);
-    await assert.rejects(rollback(), REFUSED);
+    await assert.rejects(rollBack(), /is not the 4434 body/);
     assert.deepEqual(await installed(), { functions: 8, triggers: 7, reason: true, column: true });
     await reinstallHostFunction();
   });
@@ -165,7 +168,7 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
   it("6. rollback: the objects go, the claim is as it was, and nothing that ended or ran out comes back", async () => {
     const overdue = await heldAndLapsed(660), inside = await heldAndLapsed(300);
     const party = await x.facts(admitted), consented = (await admitted.durable()).consented;
-    await rollback();
+    await rollBack();
     assert.deepEqual(await installed(), { functions: 0, triggers: 0, reason: false, column: false });
     assert.deepEqual(await claim(), claimBefore);
     // The job a dead worker left queued is closed for review, not handed back to the old rules.
@@ -197,7 +200,7 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
     await x.once(staleJob);
   });
 
-  it("8. install again: the same two fixtures apply, a job queued meanwhile is closed, and the new rules hold", async () => {
+  it("8. install again: the same two files apply, a job queued meanwhile is closed, and the new rules hold", async () => {
     const meanwhile = await r.stop(), party = await r.stop();
     await x.admit(party);
     await forward();
@@ -211,7 +214,7 @@ describe("PROPOSED: booking recovery installed, rolled back and installed again"
     assert.equal(await x.dispatch(meanwhile), "submitted");
     await x.once(meanwhile);
     // And it rolls back a second time.
-    await rollback();
+    await rollBack();
     assert.deepEqual(await installed(), { functions: 0, triggers: 0, reason: false, column: false });
     assert.deepEqual(await claim(), claimBefore);
   });

@@ -1,5 +1,5 @@
 -- PROPOSAL for review. No migration number, loaded only into disposable databases by
--- bookingCoordinatorCycle.db.test.ts. Install it after bookingRoamExpiryRehearsal.sql and, where
+-- bookingCoordinatorCycle.db.test.ts. Install it after 4434_roam_unsent_expiry.sql and, where
 -- pairs are used, bookingPairedExpiryRehearsal.sql. Those decide when approvals end. This layer
 -- records it, tells the members, and refuses an approval that was given for an earlier coordinator.
 --
@@ -7,7 +7,7 @@
 -- be stored without a coordinator and count for whoever appears later. A withdrawal or a stop deletion
 -- takes its locks in the opposite order, so it or this installation could end in a deadlock (40P01).
 --
--- bookingCoordinatorCycleRollbackProposal.sql removes it, and runs before bookingRecoveryRollbackProposal.sql.
+-- bookingCoordinatorCycleRollbackProposal.sql removes it, and runs before the rollback of 4434.
 BEGIN;
 SET LOCAL lock_timeout='10s';
 LOCK TABLE public.roam_trip_coordinators, public.roam_trip_links IN SHARE ROW EXCLUSIVE MODE;

@@ -11,6 +11,8 @@ import { readFileSync } from "node:fs";
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, gate, type Session, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
+import { migration, rollback } from "./proposalFixtures.ts";
+import { pause as roamPause } from "./trailPairWorld.ts";
 
 type Json = Record<string, any>;
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.sql`, import.meta.url), "utf8");
@@ -24,7 +26,7 @@ describe("PROPOSED: approvals belong to one coordinator cycle", { skip: !HAVE_DB
   before(async () => {
     w = await bookingOwnerWorld("coordinator_cycle");
     r = await roamWorld(w);
-    for (const name of ["bookingRoamExpiryRehearsal", "bookingPairedExpiryRehearsal", LAYER]) await w.root.all(fixture(name));
+    for (const name of ["bookingPairedExpiryRehearsal", LAYER]) await w.root.all(fixture(name));
   });
   afterEach(async () => { await w?.sweep(); });
   after(async () => { await w?.close(); });
@@ -531,7 +533,6 @@ describe("PROPOSED: the coordinator cycle layer is installed and rolled back on 
       +(SELECT count(*) FROM pg_trigger WHERE tgname IN ('aa_roam_coordinator_turn','zz_roam_coordinator_cycle','roam_dismiss_retired_notice','roam_dismiss_deleted_notice',
         'roam_dismiss_stop_notice','roam_dismiss_recorded_notice'))::int
       +(to_regclass('public.roam_approval_cycles') IS NOT NULL)::int+(to_regclass('public.roam_approvals_shown') IS NOT NULL)::int`);
-    await w.root.all(fixture("bookingRoamExpiryRehearsal"));
     const below = await parts(), s = await r.stop();
     // Without the paired layer, which is optional, and a second time with it.
     await w.root.all(fixture(LAYER));
@@ -545,11 +546,15 @@ describe("PROPOSED: the coordinator cycle layer is installed and rolled back on 
     assert.deepEqual((await s.durable()).consented, [], "the rollback gives no approval back");
     assert.equal((await s.action(s.guest, "consent", { checkpoint: 1 })).myConsent, true);
 
-    await w.root.all(fixture("bookingRecoveryRollbackProposal"));
+    await roamPause(w);
+    for (const n of [4434, 4433]) await w.root.all(rollback(n));
+    await roamPause(w, false);
     // The layer needs the one below it.
     await refused(LAYER, /roam_end_removed_permission\(\)" does not exist/);
     assert.equal(await left(), 0);
-    await w.root.all(fixture("bookingRoamExpiryRehearsal"));
+    await roamPause(w);
+    for (const n of [4433, 4434]) await w.root.all(migration(n));
+    await roamPause(w, false);
     await w.root.all(fixture("bookingPairedExpiryRehearsal"));
     const both = await parts();
     await w.root.all(fixture(LAYER));

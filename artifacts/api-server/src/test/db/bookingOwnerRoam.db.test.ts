@@ -17,7 +17,7 @@ import { randomUUID } from "node:crypto";
 
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, gate, type World } from "./bookingOwnerWorld.ts";
-import { AFTER_APPROVAL_WRITTEN, roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
+import { AFTER_APPROVAL_WRITTEN, before4434, roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
 
 type Json = Record<string, any>;
 
@@ -252,37 +252,73 @@ describe("standalone Roam coordinator recovery", { skip: !HAVE_DB }, () => {
     assert.deepEqual(d.jobs.map((j) => [j.state, j.receipt]), [["submitted", receipt]]);
   });
 
-  it("the grant ends before the worker reserves: nothing is requested and the operation can never execute", async () => {
-    const s = await r.stop(), a = await r.worker(s);
-    await w.root.all("UPDATE public.roam_trip_coordinators SET expires_at=clock_timestamp()-interval '1 second' WHERE trip=$1", [s.trip]);
-    assert.equal(await a.run(), "needs_review");
-    let d = await settled(s, null);
-    assert.deepEqual([d.jobs[0]!.state, d.native[0]!.state], ["needs_review", "fenced"]);
-    // A later grant does not reopen the old operation. A fresh review is a new one.
-    await w.root.all("UPDATE public.roam_trip_coordinators SET expires_at=clock_timestamp()+interval '20 minutes' WHERE trip=$1", [s.trip]);
-    assert.deepEqual(await coordinate(s, "execute", { operation: s.operation, review: d.jobs[0]!.review }), { error: "party_review_required" });
+  const permission = (s: Stop, change: string) => w.root.all(`UPDATE public.roam_trip_coordinators SET ${change} WHERE trip=$1`, [s.trip]);
+  const ENDED = "expires_at=clock_timestamp()-interval '1 second'", BACK = "expires_at=clock_timestamp()+interval '20 minutes'";
+  /** A later grant does not reopen the old operation. A fresh review is a new one. */
+  async function onlyFreshReview(s: Stop, refusal: string, approve: () => Promise<void>) {
+    await permission(s, BACK);
+    assert.deepEqual(await coordinate(s, "execute", { operation: s.operation, review: (await s.durable()).jobs[0]!.review }), { error: refusal });
+    await approve();
     const fresh = await s.enqueue();
     assert.notEqual(fresh.operation, s.operation);
     assert.equal(await (await r.worker(s)).run(), "submitted");
-    d = await s.durable();
+    const d = await s.durable();
     await settled(s, d.jobs.find((j) => j.operation === fresh.operation)!.receipt);
+  }
+  it("the grant ends before the worker reserves: nothing is requested and the operation can never execute", async () => {
+    const s = await r.stop(), a = await r.worker(s);
+    await permission(s, ENDED);
+    // 4434 closed the job with the grant, so the worker finds nothing.
+    assert.equal(await a.run(), "idle");
+    const d = await settled(s, null);
+    assert.deepEqual([d.jobs[0]!.state, d.consented, r.ownerCalls(s.link).length], ["needs_review", [], 0]);
+    // Without the approvals and the handover the coordinator has no access to this review at all.
+    await onlyFreshReview(s, "forbidden", async () => {
+      assert.deepEqual(await s.enqueue(), { error: "party_review_required" });
+      for (const who of s.people) assert.equal((await s.action(who, "consent", { checkpoint: 1 })).myConsent, true);
+    });
   });
 
-  it("the trip's coordinator is replaced between reserve and execute: the earlier principal can no longer act and the new one inherits nothing", async () => {
+  it("CONTROL: before 4434 the worker closes the job of a grant that ended before it reserves, and the approvals stay", () => before4434(w, async () => {
+    const s = await r.stop(), a = await r.worker(s);
+    await permission(s, ENDED);
+    assert.equal(await a.run(), "needs_review");
+    const d = await settled(s, null);
+    assert.deepEqual([d.jobs[0]!.state, d.native[0]!.state], ["needs_review", "fenced"]);
+    await onlyFreshReview(s, "party_review_required", async () => {});
+  }));
+
+  /** The trip gets another coordinator while the first one's execute is on its way. */
+  async function replacedBeforeExecute() {
     const s = await r.stop(), a = await r.worker(s);
     const hold = gate(), held = r.ownerFault(s.link, "execute", { hold: hold.opened });
     const run = a.run(); run.catch(() => {});
     await held.arrived();
     await w.root.all("UPDATE public.roam_trip_coordinators SET principal=$2 WHERE trip=$1", [s.trip, s.outsider]);
     hold.open();
-    assert.equal(await run, "fenced");
+    return { s, run };
+  }
+  async function nobodyCanAct(s: Stop, job: string) {
     assert.deepEqual(r.ownerCalls(s.link, "execute").map((c) => [c.status, c.data]), [[403, { error: "forbidden" }]]);
     const d = await settled(s, null);
-    assert.deepEqual([d.jobs[0]!.state, d.native[0]!.state], ["fenced", "fenced"]);
+    assert.deepEqual([d.jobs[0]!.state, d.native[0]!.state], [job, "fenced"]);
     for (const op of ["reserve", "execute"])
       assert.deepEqual(await coordinate(s, op, { operation: s.operation, review: d.jobs[0]!.review }, s.outsider), { error: "forbidden" });
     await settled(s, null);
+  }
+  it("the trip's coordinator is replaced between reserve and execute: the earlier principal can no longer act and the new one inherits nothing", async () => {
+    const { s, run } = await replacedBeforeExecute();
+    // 4434 closed the job at the change, so the worker has no lease left to finish it with. It says so and changes nothing.
+    await assert.rejects(run, /lease or outcome requires reconciliation/);
+    await nobodyCanAct(s, "needs_review");
+    assert.equal(await (await r.worker(s)).run(), "idle");
   });
+
+  it("CONTROL: before 4434 the worker itself records that the replaced coordinator's operation is fenced", () => before4434(w, async () => {
+    const { s, run } = await replacedBeforeExecute();
+    assert.equal(await run, "fenced");
+    await nobodyCanAct(s, "fenced");
+  }));
 
   it("the owner's session is killed inside execute, after the admission was written: nothing survives, and the retry makes the one request", async () => {
     const s = await r.stop(), a = await r.worker(s);

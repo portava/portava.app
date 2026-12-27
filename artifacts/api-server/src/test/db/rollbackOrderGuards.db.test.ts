@@ -49,7 +49,7 @@ const ORDER: [number, string[], string[]][] = [
   [4340, ["4342"], ["reviewed_trail_option_bookings(uuid,uuid,uuid,uuid,bigint)"]],
   [4348, ["4391"], ["roam_apply_block_endings(public.roam_trip_links)"]],
   [4359, ["4364"], ["event_claim_offer_withdrawal_pushes(uuid)"]],
-  [4363, ["4391", "4369"], ["roam_apply_block_endings(public.roam_trip_links)", "trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)"]],
+  [4363, ["4434", "4391", "4369"], ["roam_end_unsubmitted(uuid,text)", "roam_apply_block_endings(public.roam_trip_links)", "trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)"]],
   [4369, ["4391"], ["roam_apply_block_endings(public.roam_trip_links)"]],
   [4370, ["4378", "4376"], ["erase_account_post(uuid,uuid,uuid,uuid,uuid,uuid,text,text)", "remove_account_media_asset(uuid,jsonb,uuid,uuid,uuid,uuid,text,text)"]],
   [4389, ["4391"], ["roam_apply_block_endings(public.roam_trip_links)"]],
@@ -79,7 +79,7 @@ const ALONE = [4324, 4345, 4346, 4352, 4371, 4375, 4379, 4380, 4381, 4382, 4384,
 // These scripts undo the whole file. A receipt left behind tells the planner that the protection is still there.
 // 4336 and 4341 only pause: their objects stay, and applying the file again is not the way back. They keep their receipt.
 it("a script that undoes a whole file also takes its receipt back", () => {
-  for (const n of [...ALONE, 4319, 4323, 4325, 4326, 4327, 4328, 4329, 4330, 4335, 4340, 4342, 4370, 4376, 4378, 4355, 4356, 4357, 4358, 4359, 4364, 4416, 4417, 4418, 4419, 4420, 4421, 4422, 4423, 4424, 4425, 4427, 4428, 4429, 4430, 4431, 4432, 4433]) {
+  for (const n of [...ALONE, 4319, 4323, 4325, 4326, 4327, 4328, 4329, 4330, 4335, 4340, 4342, 4370, 4376, 4378, 4355, 4356, 4357, 4358, 4359, 4364, 4416, 4417, 4418, 4419, 4420, 4421, 4422, 4423, 4424, 4425, 4427, 4428, 4429, 4430, 4431, 4432, 4433, 4434]) {
     assert.ok(statements(n).includes(`DELETE FROM public.schema_migration_ledger WHERE filename='${fileOf(n)}';`), String(n));
   }
 });
@@ -137,7 +137,7 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
       if (n === 4363) {
         await w.root.all(`INSERT INTO public.feature_flags(flag,enabled) VALUES ('shared_moments_enabled',false)
           ON CONFLICT(flag) DO UPDATE SET enabled=false`);
-        for (const above of [4429, 4391, 4369]) await w.script(statements(above));
+        for (const above of [4434, 4429, 4391, 4369]) await w.script(statements(above));
       }
       await w.script(part(n));
       await w.root.all("INSERT INTO public.schema_migration_ledger(filename,checksum,applied_by) VALUES ($1,md5('synthetic'),'ci')", [fileOf(later)]);
@@ -151,7 +151,7 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
       await w.root.all(`INSERT INTO public.feature_flags(flag,enabled) VALUES ('shared_moments_enabled',false)
         ON CONFLICT(flag) DO UPDATE SET enabled=false`);
       // 4333 checks its other successors first.
-      if (n === 4333) for (const above of [4429, 4391, 4369, 4368, 4363, 4353, 4348, 4343, 4334]) await w.script(statements(above));
+      if (n === 4333) for (const above of [4434, 4429, 4391, 4369, 4368, 4363, 4353, 4348, 4343, 4334]) await w.script(statements(above));
       for (const later of [...laters].reverse()) {
         await w.root.all("SAVEPOINT s");
         await assert.rejects(w.script(statements(n)), new RegExp(`Roll back ${later} before ${n}`));
@@ -359,7 +359,7 @@ describe("rollback scripts keep their order", { skip: !HAVE_DB }, () => {
   });
 });
 
-const DISPATCH = [4323, 4330, 4331, 4332, 4333, 4334, 4343, 4348, 4353, 4363, 4368, 4369, 4391, 4428, 4429, 4430, 4431, 4432];
+const DISPATCH = [4323, 4330, 4331, 4332, 4333, 4334, 4343, 4348, 4353, 4363, 4368, 4369, 4391, 4428, 4429, 4430, 4431, 4432, 4434];
 const DEADLINES = [4372, 4373, 4374];
 const FILING = [4350, 4351, 4390];
 const INVITATIONS = [4325, 4326, 4327, 4328, 4329, 4427];
@@ -426,7 +426,7 @@ it("related proposals install, reverse and reapply together in a paused database
       ON CONFLICT(flag) DO UPDATE SET enabled=false`);
     // Numbers are migrations, which the clone has already. Names are proposals.
     const steps: (number | string)[] = [
-      4428, 4429, 4430, 4431, 4432,
+      4428, 4429, 4430, 4431, 4432, 4433, 4434,
       "tripReturnChatRecovery", "tripRemovedChatReturn", "tripChatReturnFloor", "telegraphCardOncePlan",
       "safeReturnShareReplacement", "safeReturnShareReceipt", "postcardShellDraft", "eventAudience",
     ];

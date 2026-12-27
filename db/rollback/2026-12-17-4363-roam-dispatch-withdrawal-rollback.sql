@@ -1,6 +1,8 @@
 BEGIN;
--- Order 4432, 4391, 4369, 4363.
+-- Order 4434, 4432, 4391, 4369, 4363.
 DO $order$ BEGIN
+ -- 4434 calls roam_fence_delegation, which this file removes.
+ IF to_regprocedure('public.roam_end_unsubmitted(uuid,text)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4434 before 4363'; END IF;
  IF to_regprocedure('public.roam_apply_block_endings(public.roam_trip_links)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4391 before 4363'; END IF;
  IF to_regprocedure('public.trail_retire_unsubmitted(public.trail_mixed_recoveries,jsonb)') IS NOT NULL THEN RAISE EXCEPTION 'Roll back 4369 before 4363'; END IF;
  -- 4432 has to run again after 4363 returns: without it an ended approval leaves the handover usable.

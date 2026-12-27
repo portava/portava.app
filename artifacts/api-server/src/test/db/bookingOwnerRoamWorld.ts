@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { runRoamCoordinator } from "../../server/trips/roamCoordinator.ts";
 import { roamTripsOwner } from "../../services/roam/TripsCoordination.ts";
 import type { World } from "./bookingOwnerWorld.ts";
+import { migration, rollback } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
 type Store = Parameters<typeof runRoamCoordinator>[0];
@@ -235,4 +236,16 @@ export async function roamWorld(w: World) {
   };
 
   return { service, endpoint, person, stop, worker, workerProcess, killedAt, killedDuring, ownerFault, ownerCalls, ownerPids };
+}
+
+/** Run `run` on this database as it was before 4434, with Roam on, and install 4434 again after it. */
+export async function before4434(w: World, run: () => Promise<void>) {
+  const paused = async (sql: string) => {
+    // The 30 seconds that a worker may hold a job have passed.
+    await w.root.all("UPDATE public.roam_core_jobs SET due=clock_timestamp() WHERE lease IS NOT NULL AND due>clock_timestamp()");
+    await w.root.all("UPDATE public.feature_flags SET enabled=false WHERE flag='shared_moments_enabled'");
+    try { await w.root.all(sql); } finally { await w.root.all("UPDATE public.feature_flags SET enabled=true WHERE flag='shared_moments_enabled'"); }
+  };
+  await paused(rollback(4434));
+  try { await run(); } finally { await w.sweep(); await paused(migration(4434)); }
 }

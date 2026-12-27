@@ -16,7 +16,8 @@ import { readFileSync } from "node:fs";
 import { exec, HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
-import { bare } from "./proposalFixtures.ts";
+import { pause } from "./trailPairWorld.ts";
+import { bare, rollback } from "./proposalFixtures.ts";
 import { age } from "./bookingDecisionsWorld.ts";
 
 type Json = Record<string, any>;
@@ -32,7 +33,6 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
   before(async () => {
     w = await bookingOwnerWorld("roam_notices");
     r = await roamWorld(w);
-    await w.root.all(fixture("bookingRoamExpiryRehearsal"));
     originalReader = await reader();
     await w.root.all("BEGIN");
     try {
@@ -45,15 +45,14 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
     await w.root.all(draft);
   });
   it("requires notice removal before recovery rollback and lets a refused worker finish afterwards", async () => {
-    const recovery = fixture("bookingRecoveryRollbackProposal");
+    const recovery = rollback(4434);
+    await pause(w);
     const installed = await reader();
     try {
-      await assert.rejects(w.root.all(recovery), {
-        message: "booking_recovery_rollback_refused",
-        detail: "Remove the Roam notice layer before rolling back recovery.",
-      });
+      await assert.rejects(w.root.all(recovery), /Remove the Roam notice layer before rolling back 4434/);
     } finally {
       await w.root.all("ROLLBACK");
+      await pause(w, false);
     }
     assert.equal(await reader(), installed);
     const s = await r.stop({ enqueue: false });
@@ -61,7 +60,9 @@ describe("Roam notices for a stopped request and for changed hosts (unnumbered d
     await w.root.all("BEGIN");
     try {
       await w.root.all(readFileSync(new URL("../../../../../docs/qualification/rc-notification-cutover/roam-notices-rollback-fixture.sql", import.meta.url), "utf8"));
+      await pause(w);
       await w.root.all(bare(recovery));
+      await pause(w, false);
       assert.equal(await reader(), originalReader);
       const scope = await w.root.one<Json>("SELECT public.roam_coordinate($1,$2,'proposal','{}')", [s.booker, s.link]);
       const queued = await w.root.one<Json>("SELECT public.roam_core_enqueue($1,$2,$3)", [s.booker, s.link, JSON.stringify({ checkpoint: scope.checkpoint, scope: scope.scope })]);

@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 import { HAVE_DB } from "./localDb.ts";
 import { bookingOwnerWorld, gate, type World } from "./bookingOwnerWorld.ts";
 import { roamWorld, type RoamWorld, type Stop } from "./bookingOwnerRoamWorld.ts";
-import { migration, rollbackAbove } from "./proposalFixtures.ts";
+import { migration, rollback, rollbackAbove } from "./proposalFixtures.ts";
 
 type Json = Record<string, any>;
 const file = (path: string) => readFileSync(new URL(`../../../../../${path}`, import.meta.url), "utf8");
@@ -54,6 +54,8 @@ describe("Roam grants across the 4363 cutover", { skip: !HAVE_DB }, () => {
 
   before(async () => {
     w = await bookingOwnerWorld("legacy"); r = await roamWorld(w);
+    // First, because this rollback closes every queued job.
+    await paused(rollback(4434));
     // Work that exists when the rollback is taken: one request made, one dispatch queued.
     s.submitted = await r.stop(); s.pending = await r.stop();
     assert.equal(await (await r.worker(s.submitted)).run(), "submitted");
@@ -245,6 +247,8 @@ describe("Roam trip access across the 4343 cutover", { skip: !HAVE_DB }, () => {
   });
 
   it("a paused rollback preserves work and reapply removes only the inaccessible outstanding grant", async () => {
+    // First, because this rollback closes every queued job.
+    await pause(true); await w.script(rollback(4434)); await pause(false);
     const restricted = await r.stop(), queued = await r.stop(), sent = await r.stop();
     assert.equal(await (await r.worker(sent)).run(),"submitted");
     const sentBefore = await sent.durable(), queuedBefore = await queued.durable();

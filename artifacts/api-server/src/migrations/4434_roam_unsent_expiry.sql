@@ -1,4 +1,52 @@
--- Disposable standalone coordinator rehearsal. Paired jobs have a different owner.
+-- A handover to the Roam coordinator runs out 15 minutes after it was first queued, and ends for good when the
+-- coordinator or the hosts change (owner decisions 3 and 4 of 2026-12-22 and their follow-up).
+--
+-- What changes, for reviews whose request was not sent:
+--   * A queued job runs out 15 minutes after it was first queued. Retries and leases do not move that time. The job is
+--     closed (needs_review) and the booker's handover ends. The members' approvals stay: the booker hands over again.
+--   * A coordinator who is replaced, or whose permission is removed or shortened, ends the handover and every member's
+--     approval, also when the permission comes back unchanged. Renewing the same person ends neither.
+--   * A co-host who is added or removed ends the approvals and the handover. A party that is admitted already keeps its
+--     places and confirms again, within the time the outing gives for that.
+-- A request that was sent is never closed by its age: the worker finishes it on its receipt.
+--
+-- Paired Trail stops (trail_mixed_recoveries) are not covered by the 15 minutes or by the coordinator rule. Their own
+-- rule is not ready for a number. A change of co-hosts does end the approvals and the handover of an unsent paired stop.
+--
+-- Switches: none of its own. Roam is off until shared_moments_enabled is on.
+-- Queued jobs from before this file have no time of their own and none is invented: they are closed here, and the booker
+-- hands over again. In the rollout window 4430 has closed them and told their people, so run this after 4428 to 4432.
+-- Pause Roam, stop the Roam workers and wait 30 seconds for their last lease. It refuses unless Roam is paused, and while
+-- a worker holds a job. Only a database that has neither the switch nor a single Roam review, so a new one, is let
+-- through without a pause. When a lock is not free within three seconds nothing has changed: run it again. A second
+-- install is refused and changes nothing. The steps are in docs/qualification/roam/apply-4428-4432.md.
+-- Rollback: db/rollback/2026-12-27-4434-roam-unsent-expiry-rollback.sql, before that of 4363.
+BEGIN;
+SET LOCAL lock_timeout = '3s';
+DO $pre$
+BEGIN
+  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('public.roam_core_claim(uuid,uuid)'))
+     IS DISTINCT FROM 'a304c43d17c569466d98c381fda75f42' THEN
+    RAISE EXCEPTION 'roam_core_claim is not the 4283 body';
+  END IF;
+  IF to_regprocedure('public.roam_apply_block_endings(public.roam_trip_links)') IS NULL THEN
+    RAISE EXCEPTION 'Install 4391 before the expiry of unsent requests';
+  END IF;
+  IF NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.trail_mixed_register(uuid,uuid,uuid,jsonb)')
+      AND position('roam=x.roam,roam_dispatch_digest=NULL' IN prosrc)>0) THEN
+    RAISE EXCEPTION 'Install 4429 before the expiry of unsent requests';
+  END IF;
+  IF NOT EXISTS (SELECT FROM public.feature_flags WHERE flag='shared_moments_enabled' AND enabled IS FALSE FOR SHARE)
+     AND (EXISTS (SELECT FROM public.feature_flags WHERE flag='shared_moments_enabled') OR EXISTS (SELECT FROM public.roam_trip_links)) THEN
+    RAISE EXCEPTION 'Pause the Roam owner before the expiry of unsent requests';
+  END IF;
+  LOCK TABLE public.roam_trip_links, public.roam_core_jobs IN SHARE ROW EXCLUSIVE MODE;
+  IF EXISTS (SELECT FROM public.roam_core_jobs WHERE state='queued' AND lease IS NOT NULL AND due>clock_timestamp()) THEN
+    RAISE EXCEPTION 'A worker still holds an unsent request. Stop the Roam workers and wait 30 seconds';
+  END IF;
+END
+$pre$;
+
 ALTER TABLE public.roam_core_jobs ADD COLUMN enqueued_at timestamptz,
  ADD COLUMN unsent_reason text CHECK (unsent_reason IN ('expired','revoked'));
 ALTER TABLE public.roam_core_jobs ALTER COLUMN enqueued_at SET DEFAULT clock_timestamp();
@@ -122,7 +170,7 @@ CREATE TRIGGER roam_close_expired_review AFTER UPDATE OF state ON public.roam_co
  EXECUTE FUNCTION public.roam_close_expired_review();
 
 -- Invalidate stale consent commands even after everyone approves again.
-CREATE OR REPLACE FUNCTION public.roam_review_changed_hosts() RETURNS trigger
+CREATE FUNCTION public.roam_review_changed_hosts() RETURNS trigger
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public AS $hosts$
 DECLARE l record; j record; t timestamptz:=clock_timestamp();
 BEGIN
@@ -138,7 +186,11 @@ BEGIN
    FOR j IN SELECT operation FROM public.roam_core_jobs WHERE link=l.id AND state='queued'
             ORDER BY operation FOR UPDATE NOWAIT LOOP
      IF EXISTS (SELECT FROM public.trail_mixed_recoveries WHERE roam=j.operation) THEN
-       PERFORM public.trail_stop_pair((SELECT id FROM public.trail_mixed_recoveries WHERE roam=j.operation),true,true);
+       -- Without the paired expiry the pair keeps its row. The fence below ends its operation as a withdrawal
+       -- does, and 4429 lets it go on once everyone has approved the new hosts.
+       IF to_regprocedure('public.trail_stop_pair(uuid,boolean,boolean)') IS NOT NULL THEN
+         PERFORM public.trail_stop_pair((SELECT id FROM public.trail_mixed_recoveries WHERE roam=j.operation),true,true);
+       END IF;
      ELSE
        PERFORM public.roam_end_unsubmitted(j.operation,'revoked');
      END IF;
@@ -153,3 +205,34 @@ END $hosts$;
 REVOKE ALL ON FUNCTION public.roam_review_changed_hosts() FROM PUBLIC,anon,authenticated,service_role;
 CREATE TRIGGER roam_review_changed_hosts BEFORE UPDATE OF cohosts ON public.roam_occurrences
  FOR EACH ROW EXECUTE FUNCTION public.roam_review_changed_hosts();
+
+DO $post$
+DECLARE f text; t text;
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure('public.roam_core_claim(uuid,uuid)') AND prosecdef AND md5(prosrc)='aaccac320fc047c485e2b1efc2e3ea1c')
+     OR NOT has_function_privilege('service_role','public.roam_core_claim(uuid,uuid)','EXECUTE')
+     OR has_function_privilege('anon','public.roam_core_claim(uuid,uuid)','EXECUTE')
+     OR has_function_privilege('authenticated','public.roam_core_claim(uuid,uuid)','EXECUTE') THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4434): roam_core_claim was not changed as reviewed, or a client may call it';
+  END IF;
+  IF (SELECT count(*) FROM pg_attribute WHERE attrelid='public.roam_core_jobs'::regclass AND attname IN ('enqueued_at','unsent_reason') AND NOT attisdropped)<>2
+     OR NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.roam_core_jobs'::regclass AND attname='enqueued_at' AND atthasdef) THEN
+    RAISE EXCEPTION 'POSTCONDITION FAILED (4434): a queued job would have no time of its own';
+  END IF;
+  FOREACH f IN ARRAY ARRAY['public.roam_end_unsubmitted(uuid,text)','public.roam_end_removed_permission()','public.roam_refuse_late_submission()',
+      'public.roam_close_expired_review()','public.roam_review_changed_hosts()'] LOOP
+    IF NOT EXISTS (SELECT FROM pg_proc WHERE oid=to_regprocedure(f) AND prosecdef AND proconfig=ARRAY['search_path=pg_catalog, public'])
+     OR EXISTS (SELECT FROM unnest(ARRAY['anon','authenticated','service_role']) r WHERE has_function_privilege(r,to_regprocedure(f),'EXECUTE')) THEN
+      RAISE EXCEPTION 'POSTCONDITION FAILED (4434): % is missing or can be called directly',f;
+    END IF;
+  END LOOP;
+  FOR f,t IN VALUES ('roam_end_removed_permission','public.roam_trip_coordinators'),('roam_refuse_late_submission','public.roam_coord_operations'),
+      ('roam_close_expired_review','public.roam_core_jobs'),('roam_review_changed_hosts','public.roam_occurrences') LOOP
+    IF NOT EXISTS (SELECT FROM pg_trigger WHERE tgname=f AND tgrelid=t::regclass AND NOT tgisinternal AND tgenabled='O'
+        AND tgfoid=to_regprocedure('public.'||f||'()')) THEN
+      RAISE EXCEPTION 'POSTCONDITION FAILED (4434): the trigger % is missing or off',f;
+    END IF;
+  END LOOP;
+END
+$post$;
+COMMIT;
