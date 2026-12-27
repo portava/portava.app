@@ -273,10 +273,10 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
   useEffect(() => {
     if (compassSuggestTimer.current) clearTimeout(compassSuggestTimer.current);
     if (title.trim().length < 3) { setCompassSuggestions([]); return; }
-    compassSuggestTimer.current = setTimeout(() => {
+    let current = true; compassSuggestTimer.current = setTimeout(() => { // an answer to an earlier title is dropped
       postCompassCreateSuggestions({ type: 'event', titleDraft: title.trim() })
         .then((res) => {
-          if (res.ok && res.suggestions) {
+          if (current && res.ok && res.suggestions) {
             setCompassSuggestions(res.suggestions);
             setDismissedSuggestions(new Set());
           }
@@ -284,7 +284,7 @@ function EventWizard({ params, locationAccountEpoch }: { params: WizardParams; l
         .catch(() => {});
     }, 600);
     return () => {
-      if (compassSuggestTimer.current) clearTimeout(compassSuggestTimer.current);
+      current = false; if (compassSuggestTimer.current) clearTimeout(compassSuggestTimer.current);
     };
   }, [title]);
 
