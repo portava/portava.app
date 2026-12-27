@@ -84,12 +84,11 @@ jest.mock('../../src/components/AvailabilityGrid', () => ({ AvailabilityGrid: ()
 jest.mock('../../src/components/BestDaysBanner', () => ({ BestDaysBanner: () => null }));
 // NOTE: intentional stub — the meetup sheet stays closed.
 jest.mock('../../src/components/MeetupCreationSheet', () => ({ MeetupCreationSheet: () => null }));
-// NOTE: intentional stub — highlight rings read the API.
-jest.mock('../../src/components/HighlightRing', () => ({ HighlightRing: () => null }));
+let mockHighlights = false;
 // NOTE: intentional stub — the highlight viewer stays closed.
 jest.mock('../../src/components/HighlightViewer', () => ({ HighlightViewer: () => null }));
-// NOTE: intentionally exhaustive — no highlight rings.
-jest.mock('../../src/hooks/useHighlightRingState', () => ({ useHighlightRingState: () => ({ rings: {}, seen: new Set(), markSeen: jest.fn() }) }));
+// NOTE: intentionally exhaustive — the real hook reads the API. No highlights unless a case asks for them.
+jest.mock('../../src/hooks/useHighlightRingState', () => ({ useHighlightRingState: () => ({ hasActive: mockHighlights, allViewed: false, highlights: [] }) }));
 // NOTE: intentional stub — the row's interactive name/avatar/menu are not under test.
 jest.mock('../../src/components/interaction/UserAvatarButton', () => ({ UserAvatarButton: () => null }));
 // NOTE: intentional stub — the row's interactive name/avatar/menu are not under test.
@@ -136,6 +135,15 @@ async function block(name: string) {
   jest.useRealTimers();
   expect(screen.queryByRole('button', { name: `More options for ${name}` })).toBeNull();
 }
+
+it('the ring of each person says whose highlights it opens', async () => {
+  mockHighlights = true;
+  try {
+    await render(<BlockedIdsProvider><CircleScreen /></BlockedIdsProvider>);
+    expect(await screen.findByRole('button', { name: 'Open highlights for Ben' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open highlights for Cy' })).toBeTruthy();
+  } finally { mockHighlights = false; }
+});
 
 it('moves to the next row, then the previous one, then the selected tab', async () => {
   await render(<BlockedIdsProvider><CircleScreen /></BlockedIdsProvider>);

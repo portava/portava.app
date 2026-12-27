@@ -62,7 +62,7 @@ function CircleUserRow({
           size={52}
           ringWidth={2}
           gap={2}
-          onPress={ringState?.hasActive ? () => setViewerOpen(true) : undefined}
+          onPress={ringState?.hasActive ? () => setViewerOpen(true) : undefined} accessibilityLabel={`Open highlights for ${displayName}`}
         >
           <UserAvatarButton userId={u.id} handle={u.handle} avatarUrl={u.avatarUrl} size={52} />
         </HighlightRing>

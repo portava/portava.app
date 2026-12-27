@@ -442,7 +442,7 @@ describe('under the share sheet', () => {
       await render(<HighlightPage />);
     },
     'the strip of the inbox': async () => { await render(<InboxFollowingHighlights viewerId={ME} excluded={new Set()} />); await wait(20); await press("View ana's highlights"); },
-    'the page of a circle': async () => { await render(<CirclePage />); await wait(20); await act(async () => { fireEvent(screen.getByLabelText('Open highlights'), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } }); }); },
+    'the page of a circle': async () => { await render(<CirclePage />); await wait(20); await act(async () => { fireEvent(screen.getByLabelText('Open highlights for Ana'), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } }); }); },
     'an avatar with a ring': async () => { await render(<Anew />); await wait(20); await act(async () => { fireEvent.press(screen.getByText('Highlights of Ana')); }); },
   };
   const happens: Record<string, () => Promise<unknown>> = {

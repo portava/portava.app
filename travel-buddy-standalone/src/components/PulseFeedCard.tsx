@@ -165,7 +165,7 @@ function AuthorRow({
           size={AVATAR_SIZE}
           ringWidth={2}
           gap={2}
-          onPress={ringState?.hasActive ? () => setViewerOpen(true) : handleAuthorPress}
+          onPress={ringState?.hasActive ? () => setViewerOpen(true) : handleAuthorPress} accessibilityLabel={`${ringState?.hasActive ? 'Open highlights for' : 'Open profile of'} ${authorText}`}
         >
           <AvatarImage
             uri={item.author.avatarUrl ?? undefined}

@@ -308,7 +308,7 @@ export function SectionHead({ title, onViewAll }: { title: string; onViewAll?: (
    ───────────────────────────────────────────────────────────────────────────── */
 
 /** Shared avatar with optional HighlightRing for Discovery user avatars. */
-function DiscoveryUserAvatar({ userId, avatarUrl, size, handle }: { userId?: string; avatarUrl: string; size: number; handle?: string | null }) {
+function DiscoveryUserAvatar({ userId, avatarUrl, size, handle, byline }: { userId?: string; avatarUrl: string; size: number; handle?: string | null; /** The name as the byline beside it shows it. */ byline: string }) {
   const ringState = useHighlightRingState(userId ?? null);
   const [viewerOpen, setViewerOpen] = useState(false);
   const onPress = ringState?.hasActive
@@ -324,7 +324,7 @@ function DiscoveryUserAvatar({ userId, avatarUrl, size, handle }: { userId?: str
         size={size}
         ringWidth={1.5}
         gap={1.5}
-        onPress={onPress}
+        onPress={onPress} accessibilityLabel={`${ringState?.hasActive ? 'Open highlights for' : 'Open profile of'} ${byline}`}
       >
         <Avatar uri={avatarUrl} name={handle} size={size} />
       </HighlightRing>
@@ -416,7 +416,7 @@ export function HiddenGemCard({ gem, onAddToRoute }: { gem: DiscoveryItem; onAdd
           )}
           {gem.submittedBy ? (
             <View style={g.byRow}>
-              <DiscoveryUserAvatar userId={gem.submittedBy.id} avatarUrl={gem.submittedBy.avatarUrl} size={18} handle={gem.submittedBy.handle} />
+              <DiscoveryUserAvatar userId={gem.submittedBy.id} avatarUrl={gem.submittedBy.avatarUrl} size={18} handle={gem.submittedBy.handle} byline={communityBylineText(gem.submittedBy)} />
               <Pressable accessibilityRole={gem.submittedBy.handle ? "button" : "text"} disabled={!gem.submittedBy.handle}
                 hitSlop={layout.hitSlop}
                 onPress={gem.submittedBy.handle ? () => router.push(`/u/${encodeURIComponent(gem.submittedBy!.handle!)}` as any) : undefined}
@@ -520,7 +520,7 @@ export function TravelerPickCard({ pick, onAddToRoute }: { pick: TravelerPick; o
   return (
     <View style={tpk.card}>
       <View style={tpk.head}>
-        <DiscoveryUserAvatar userId={pick.user.id} avatarUrl={pick.user.avatarUrl} size={32} handle={pick.user.handle} />
+        <DiscoveryUserAvatar userId={pick.user.id} avatarUrl={pick.user.avatarUrl} size={32} handle={pick.user.handle} byline={communityBylineText(pick.user)} />
         <View style={{ flex: 1 }}>
           <Pressable accessibilityRole={pick.user.handle ? "button" : "text"} disabled={!pick.user.handle}
             hitSlop={layout.hitSlop}
