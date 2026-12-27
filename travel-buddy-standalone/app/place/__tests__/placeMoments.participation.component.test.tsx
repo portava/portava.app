@@ -138,6 +138,21 @@ describe('a title that is typed and not sent yet', () => {
     expect(mockList).toHaveBeenCalledTimes(1);
   });
 
+  // The page stays open below the profile on which somebody is blocked. The server leaves that person's invitations out.
+  it('stays after a block, while the invitations and suggestions are read again', async () => {
+    mockInvites.mockResolvedValue({ ok: true, data: [{ moment: pm('sm1', 'place-1', 'Sunset at the pier'), invitedBy: 'o', invitedAt: 'x' }] });
+    mockSuggestions.mockResolvedValue({ ok: true, data: [{ id: 'sg1', momentId: 'sm9', kind: 'compass', reason: 'You were both here at sunset', label: LABEL, createdAt: 'x' }] });
+    await typed();
+    expect(await screen.findByText('Sunset at the pier')).toBeTruthy();
+    mockInvites.mockResolvedValue({ ok: true, data: [] });
+    mockSuggestions.mockResolvedValue({ ok: true, data: [] });
+    await act(async () => { invalidateDiscoveryCaches(); });
+    expect(screen.queryByText('Sunset at the pier')).toBeNull();
+    expect(screen.queryByText('You were both here at sunset')).toBeNull();
+    expect(screen.queryByDisplayValue('Sunset walk')).toBeTruthy();
+    expect(mockInvites).toHaveBeenCalledTimes(2);
+  });
+
   it.each<[string, string | null]>([['signing out', null], ['another account signs in', 'owner-b']])('control: goes when %s', async (_what, next) => {
     await typed();
     await act(async () => {

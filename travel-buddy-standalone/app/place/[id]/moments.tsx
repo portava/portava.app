@@ -15,7 +15,7 @@ export default function PlaceMomentsScreen() { return <ViewerMoments key={useAcc
   const [moments, setMoments] = useState<SharedMoment[] | null>(null);
   const [listFailed, setListFailed] = useState(false);
   const [title, setTitle] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(false); const invitesKey = usePrivateSurfaceKey(); // follows a block too: only the invitations and suggestions are read again
 
   // `listSharedMoments` answers null for a failed read; that is not "no Moments" (DV-83).
   const load = useCallback(async () => {
@@ -42,7 +42,7 @@ export default function PlaceMomentsScreen() { return <ViewerMoments key={useAcc
       <FormScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={styles.content}>
         <Text style={styles.heading}>Gather travel activity intentionally</Text>
         <Text style={styles.body}>Nothing is added or shared until a person chooses it.</Text>
-        <MomentInvitesAndSuggestions placeId={placeId} />
+        <MomentInvitesAndSuggestions key={invitesKey} placeId={placeId} />
         <View style={styles.create}><TextInput value={title} onChangeText={setTitle} placeholder="Name this Moment" placeholderTextColor={color.faint} style={styles.input} maxLength={140} /><Pressable accessibilityRole="button" testID="create-shared-moment" onPress={create} style={[styles.button, (!title.trim() || creating) && styles.disabled]} disabled={!title.trim() || creating}><Text style={styles.buttonText}>{creating ? 'Creating…' : 'Create'}</Text></Pressable></View>
         {moments.length === 0 ? <View style={styles.empty}><Text style={styles.title}>No Shared Moments yet</Text><Text style={styles.body}>Start one for people who want to contribute together.</Text></View> :
           moments.map((moment) => <Pressable accessibilityRole="button" key={moment.id} style={styles.card} onPress={() => router.push(`/shared-moments/${moment.id}` as any)}><Text style={styles.title}>{moment.title}</Text>{moment.description ? <Text style={styles.body}>{moment.description}</Text> : null}<Text style={styles.meta}>{moment.role === 'owner' ? 'You manage this Moment' : 'Member'}</Text></Pressable>)}
@@ -60,4 +60,4 @@ const styles = StyleSheet.create({
 });
 
 // Testing mode WP-07 (HM-F17, HM-F18). Imported at the TAIL; ESM hoists it.
-import { MomentInvitesAndSuggestions } from '../../../src/features/sharedMoments/MomentInvitesAndSuggestions.tsx'; import { useAccountKey } from '../../../src/hooks/useAccountKey.ts';
+import { MomentInvitesAndSuggestions } from '../../../src/features/sharedMoments/MomentInvitesAndSuggestions.tsx'; import { useAccountKey } from '../../../src/hooks/useAccountKey.ts'; import { usePrivateSurfaceKey } from '../../../src/hooks/usePrivateSurfaceKey.ts';
