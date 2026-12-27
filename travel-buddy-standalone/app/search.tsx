@@ -9,7 +9,7 @@ import {
   ActivityIndicator, ScrollView,
 } from 'react-native';
 import { KeyboardSafeScrollView } from '../src/components/ui/KeyboardSafeView';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams, router } from 'expo-router'; import { closeThenNavigate } from '../src/lib/deferredNavigate.ts';
 import { Search, X, Clock, Zap, MapPin, AlertCircle, Sparkles, PlusCircle } from 'lucide-react-native';
 import { ScreenHeader } from '../src/components/ScreenHeader';
 import { SearchResultCard } from '../src/components/search/SearchResultCard';
@@ -1034,7 +1034,7 @@ function SearchForViewer({ params }: { params: { q?: string; type?: string } }) 
         visible={tripAction?.action === 'reorder_plan'}
         onClose={() => setTripAction(null)}
         viewerUserId={viewerId ?? null}
-        onPick={(tripId) => { setTripAction(null); router.push({ pathname: '/trip/edit', params: { id: tripId } } as any); }}
+        onPick={(tripId) => closeThenNavigate(() => setTripAction(null), { pathname: '/trip/edit', params: { id: tripId } } as any)}
       />
     </KeyboardSafeScrollView>
   );

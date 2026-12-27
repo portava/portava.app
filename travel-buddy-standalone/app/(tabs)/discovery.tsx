@@ -7,7 +7,7 @@ import {
   View, Text, Pressable, ScrollView, StyleSheet, Platform, TextInput,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams, router } from 'expo-router'; import { closeThenNavigate } from '../../src/lib/deferredNavigate.ts';
 import { usePrivateFocusEffect } from '../../src/hooks/usePrivateSurfaceKey'; import { useUnderShareSheet } from '../../src/hooks/useUnderShareSheet';
 import { readCompassPlace } from '../../src/services/compass';
 import {
@@ -1209,9 +1209,9 @@ function DiscoveryHubScreen({ audienceEpoch }: { audienceEpoch: number }) {
         initialStops={routeBuilderDraft ? [routeBuilderDraft] : []}
         onClose={() => { setRouteBuilderOpen(false); setRouteBuilderDraft(null); }}
         onRouteCreated={(route) => {
-          setRouteBuilderOpen(false);
-          setRouteBuilderDraft(null);
-          router.push(`/route/${route.plan.id}`);
+          // the sheet goes first, then the page of the new route
+          closeThenNavigate(() => { setRouteBuilderOpen(false); setRouteBuilderDraft(null); },
+            `/route/${route.plan.id}`);
         }}
       />
 

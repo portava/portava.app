@@ -51,6 +51,7 @@
  *   closeSheet(          — imperative close call
  *   closeModal(
  *   dismiss(             — dismiss() on modal refs
+ *   setSelected(null)    — the sheet is open while something is selected (any setter given null)
  *
  * SCOPE LIMITATION
  * ----------------
@@ -103,7 +104,7 @@ const ALREADY_DEFERRED_RE = /\bsetTimeout\s*\(/;
  * first half of the BUG CC/CD race when immediately followed by a navigate.
  */
 const CLOSE_RE =
-  /\bonClose\s*\(|set(?:Open|IsOpen|Visible|ModalVisible|SheetOpen|SheetVisible)\s*\(\s*false|hide(?:Modal|Sheet)\s*\(|close(?:Sheet|Modal)\s*\(|\bdismiss\s*\(/;
+  /\bonClose\s*\(|set(?:Open|IsOpen|Visible|ModalVisible|SheetOpen|SheetVisible)\s*\(\s*false|hide(?:Modal|Sheet)\s*\(|close(?:Sheet|Modal)\s*\(|\bdismiss\s*\(|\bset[A-Z]\w*\s*\(\s*null\s*\);\s*(?:$|router\b)/;
 
 function collectFiles(dir, out = []) {
   let entries;

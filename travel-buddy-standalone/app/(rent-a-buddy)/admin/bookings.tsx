@@ -9,7 +9,7 @@ import {
   View, Text, FlatList, Pressable, Modal, TextInput,
   StyleSheet, ActivityIndicator, RefreshControl, ScrollView,
 } from 'react-native'; import { FormScrollView } from '../../../src/components/ui/FormScrollView.tsx';
-import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx'; import { closeThenNavigate } from '../../../src/lib/deferredNavigate.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, DollarSign, AlertTriangle } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
@@ -251,8 +251,8 @@ export default function AdminBookingsScreen() {
                   {selected.telegraphThreadId && (
                     <Pressable accessibilityRole="button" style={detail.threadBtn}
                       onPress={() => {
-                        setSelected(null);
-                        router.push(`/messages/${selected.telegraphThreadId}` as any);
+                        closeThenNavigate(() => setSelected(null),
+                          `/messages/${selected.telegraphThreadId}`);
                       }}>
                       <Text style={detail.threadBtnText}>View Booking Thread →</Text>
                     </Pressable>

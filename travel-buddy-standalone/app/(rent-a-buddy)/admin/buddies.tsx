@@ -9,7 +9,7 @@ import {
   View, Text, FlatList, Pressable, Modal, TextInput,
   StyleSheet, ActivityIndicator, Alert, RefreshControl, ScrollView,
 } from 'react-native';
-import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx'; import { closeThenNavigate } from '../../../src/lib/deferredNavigate.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, Search, Shield, ShieldOff, Star } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
@@ -303,8 +303,8 @@ export default function AdminBuddiesScreen() {
                       // /profile/[handle] resolves by @handle, not user id — a raw
                       // UUID 404s. The buddy's public listing page takes the buddy id.
                       const buddyId = selected.id;
-                      setSelected(null);
-                      router.push(`/(rent-a-buddy)/buddy/${buddyId}` as any);
+                      closeThenNavigate(() => setSelected(null),
+                        `/(rent-a-buddy)/buddy/${buddyId}`);
                     }}>
                     <Text style={detail.profileLinkText}>View Buddy Listing →</Text>
                   </Pressable>

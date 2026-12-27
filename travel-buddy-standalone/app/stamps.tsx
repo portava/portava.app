@@ -11,7 +11,7 @@ import { getMyPassportStamps, updateStampVisibility } from '../src/services/pass
 import type { PassportStampNew, SettableStampVisibility } from '../src/services/passportStamps';
 import { deriveStampVerification, stampEarnedLabel, toLegacyStamp as toLegacy } from '../src/services/passportStampMappers.ts';
 import { VERIFICATION_META } from '../src/features/passport/stampVerificationPresentation.ts';
-import { journeysHref } from '../src/features/passport/passportNav.ts';
+import { journeysHref } from '../src/features/passport/passportNav.ts'; import { closeThenNavigate } from '../src/lib/deferredNavigate.ts';
 import { color, space, radius, type as t, avatar } from '../src/theme/tokens';
 import { useNavBarScrollHandler } from '../src/hooks/useNavBarCollapse';
 import { NavBarFiller } from '../src/hooks/useNavBarCollapse';
@@ -214,8 +214,7 @@ function StampList() {
                 </View>
                 {!selected.isRevoked && selected.tripId && (
                   <Pressable accessibilityRole="button" style={styles.row} onPress={() => {
-                    setSelected(null);
-                    router.push(journeysHref(null, selected.tripId) as never);
+                    closeThenNavigate(() => setSelected(null), journeysHref(null, selected.tripId) as never);
                   }}>
                     <Text style={styles.rowVal}>View Journey</Text>
                   </Pressable>

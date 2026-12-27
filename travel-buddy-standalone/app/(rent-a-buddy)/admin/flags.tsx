@@ -16,7 +16,7 @@ import {
   View, Text, FlatList, Pressable, Modal, TextInput,
   StyleSheet, ActivityIndicator, Alert, RefreshControl, ScrollView,
 } from 'react-native';
-import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx';
+import { router } from 'expo-router'; import { returnToPreviousScreen } from '../../../src/components/ui/RouteBackButton.tsx'; import { closeThenNavigate } from '../../../src/lib/deferredNavigate.ts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context'; import { KeyboardSafeScrollView } from '../../../src/components/ui/KeyboardSafeView';
 import { ArrowLeft, ShieldAlert, ShieldCheck, ShieldOff } from 'lucide-react-native';
 import { color, space, radius, type as t } from '../../../src/theme/tokens';
@@ -367,8 +367,8 @@ export default function AdminFlagsScreen() {
                 {selected.bookingId && (
                   <Pressable accessibilityRole="button" style={detail.threadLink}
                     onPress={() => {
-                      setSelected(null);
-                      router.push({ pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: selected.bookingId } });
+                      closeThenNavigate(() => setSelected(null),
+                        { pathname: '/(rent-a-buddy)/booking/[id]' as any, params: { id: selected.bookingId } });
                     }}>
                     <Text style={detail.threadLinkText}>View Booking & Chat Context →</Text>
                   </Pressable>

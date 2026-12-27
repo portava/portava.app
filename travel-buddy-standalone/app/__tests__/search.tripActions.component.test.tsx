@@ -8,7 +8,7 @@
  * Harness copied from search.openCompassDispatch.component.test.tsx.
  */
 import React from 'react';
-import { act, fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import SearchScreen from '../search.tsx';
 import { searchUnified } from '../../src/services/discovery.ts';
 
@@ -300,7 +300,7 @@ describe('SearchScreen — §21 Trip actions (G135)', () => {
     const r = await render(<SearchScreen />);
     await typeAndTap(r, 'reorder my trip', 'ta-reorder_plan');
     await fireEvent.press(await r.findByTestId('trip-reorder-row-trip-mine', undefined, { timeout: 4000 }));
-    expect(mockRouterPush).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/trip/edit', params: { id: 'trip-mine' } }));
+    await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/trip/edit', params: { id: 'trip-mine' } }))); // once the sheet has closed
     expect(sendTripInvite).not.toHaveBeenCalled();
   });
 
