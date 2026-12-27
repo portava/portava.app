@@ -991,7 +991,7 @@ router.post("/events", async (req, res) => {
       location_lng:     b.locationLng ?? null,
       starts_at:        b.startsAt ?? null,
       ends_at:          b.endsAt ?? null,
-      cover_url:         b.coverUrl ?? null,
+      cover_url:         b.coverUrl ?? null, ...(b.coverUrl ? chosenCoverFields(b.coverUrl) : {}),
       cover_media_type:  b.coverMediaType ?? null,
       cover_image_width:  b.coverImageWidth ?? null,
       cover_image_height: b.coverImageHeight ?? null,
@@ -2299,7 +2299,7 @@ router.post("/events/drafts/:draftId/publish", async (req, res) => {
     location_lng:     b.locationLng ?? null,
     starts_at:        b.startsAt,
     ends_at:          b.endsAt ?? null,
-    cover_url:         b.coverUrl ?? null,
+    cover_url:         b.coverUrl ?? null, ...(b.coverUrl ? chosenCoverFields(b.coverUrl) : {}),
     cover_media_type:  b.coverMediaType ?? null,
     cover_image_width:  b.coverImageWidth ?? null,
     cover_image_height: b.coverImageHeight ?? null,
@@ -2765,7 +2765,7 @@ router.patch("/events/:id", async (req, res) => {
   if (b.locationLng     !== undefined) patch.location_lng     = b.locationLng;
   if (b.startsAt        !== undefined) patch.starts_at        = b.startsAt;
   if (b.endsAt          !== undefined) patch.ends_at          = b.endsAt;
-  if (b.coverUrl        !== undefined) patch.cover_url         = b.coverUrl;
+  if (b.coverUrl        !== undefined) patch.cover_url         = b.coverUrl; if (b.coverUrl !== undefined && b.coverUrl !== ((current as any).cover_url ?? null)) Object.assign(patch, chosenCoverFields(b.coverUrl)); // a form that sends back the cover that is there chooses nothing
   if (b.coverMediaType  !== undefined) patch.cover_media_type  = b.coverMediaType;
   if (b.coverImageWidth  !== undefined) patch.cover_image_width  = b.coverImageWidth;
   if (b.coverImageHeight !== undefined) patch.cover_image_height = b.coverImageHeight;
@@ -8313,3 +8313,4 @@ async function takesPart(sc: any, eventId: string, userId: string, roles: readon
 }
 
 import { readFirstByIds } from "../lib/idParts.js";
+import { chosenCoverFields } from "../lib/visuals/priority.js";

@@ -98,9 +98,9 @@
  *                        write CT-01 names. Safe because production has 0 rows in
  *                        both autopilot tables. This is the first entry to reach
  *                        direct: 0; every other file above still carries its twin.
- *   lib/visuals/service.ts  gated: finalizeVisual's trips.cover_url
- *                        -> SET_TRIP_COVER (system actor — a pipeline completing,
- *                        nobody asked at that moment), key visual:<job>.
+ *   lib/visuals/service.ts  gated: placeVisual's trips.cover_url
+ *                        -> SET_TRIP_COVER (system actor), key visual:<job> when a
+ *                        pipeline completes, visual-accept:<job>:<at> on acceptance.
  *   routes/airport.ts    ALL 3 gated: the layover mirror -> UPDATE_PLAN when the
  *                        mirror row exists, ADD_PLAN when not (crew, fresh key —
  *                        the mirror is not idempotent today either); POST
@@ -250,7 +250,7 @@ export interface WriterBaseline {
 export const TRIP_KERNEL_DIRECT_WRITERS: Record<string, WriterBaseline> = {
   "compass/CompassAutopilotEngine.ts":     { direct: 0, ungated: 0 }, // KERNEL-ONLY (sixth pass, census-compass CT-01): the legacy twin is GONE — flag off => the confirm refuses and the proposal stays pending. Kept listed at 0 so a new direct write here fails the check as a re-introduction, not as a first offence.
   "server/trips/projectionWorkers/tripReminderScheduler.ts":          { direct: 3, ungated: 0, nonAggregate: 3 }, // DECLARED NON-AGGREGATE per column (fifth pass): reminder_sent_at / reminder_retry_count / reminder_delivered_at
-  "lib/visuals/service.ts":                { direct: 1, ungated: 0 }, // KERNEL-GATED (fourth pass): finalizeVisual cover_url -> SET_TRIP_COVER (system)
+  "lib/visuals/service.ts":                { direct: 1, ungated: 0 }, // KERNEL-GATED (fourth pass): placeVisual cover_url -> SET_TRIP_COVER (system)
   "routes/admin.ts":                       { direct: 3, ungated: 0, nonAggregate: 1 }, // 2 x visibility hide KERNEL-GATED (fourth pass) -> ADMIN_HIDE_TRIP (admin); 1 x reminder reset DECLARED NON-AGGREGATE per column (fifth pass)
   "routes/airport.ts":                     { direct: 3, ungated: 0 }, // ALL KERNEL-GATED (fourth pass): mirror -> UPDATE_PLAN / ADD_PLAN; session plan -> ADD_PLAN (crew)
   "routes/compass.ts":                     { direct: 1, ungated: 0 }, // KERNEL-GATED (fourth pass): proposal confirm -> ADD_PLAN (crew)

@@ -429,6 +429,7 @@ test("finalizeVisual applies heroUrl to trips.cover_url", async () => {
         delete()                     { return b; },
         insert()                     { return b; },
         eq()                         { return b; },
+        is()                         { return b; },
         in()                         { return b; },
         gte()                        { return b; },
         limit()                      { return b; },
@@ -436,12 +437,13 @@ test("finalizeVisual applies heroUrl to trips.cover_url", async () => {
         maybeSingle()                { return b.single(); },
         async single() {
           if (table === "generated_visuals") {
-            return { data: { id: "vis-trip-1", entity_type: "trip", entity_id: TRIP_ID_X, purpose: "trip_cover", attempt_count: 0, provider: "category_fallback", style: "portava_editorial", input_snapshot: { category: "travel", entityType: "trip" }, final_prompt: "trip prompt", negative_prompt: "", aspect_ratio: "16:9" }, error: null };
+            return { data: { id: "vis-trip-1", status: "generating", owner_user_id: "trip-cover-owner", entity_type: "trip", entity_id: TRIP_ID_X, purpose: "trip_cover", attempt_count: 0, provider: "category_fallback", style: "portava_editorial", input_snapshot: { category: "travel", entityType: "trip" }, final_prompt: "trip prompt", negative_prompt: "", aspect_ratio: "16:9" }, error: null };
           }
-          if (table === "trips") return { data: { id: TRIP_ID_X, cover_url: null, header_image_source: null, header_image_updated_at: null }, error: null };
+          if (table === "trips") return { data: { id: TRIP_ID_X, owner_id: "trip-cover-owner", cover_url: null, header_image_source: null, header_image_updated_at: null }, error: null };
           return { data: null, error: null };
         },
-        async then(onF: any) { return onF({ data: null, error: null, count: 0 }); },
+        // A write answers with the rows it changed.
+        async then(onF: any) { return onF({ data: table === "generated_visuals" || table === "trips" ? [{ id: "changed" }] : null, error: null, count: 0 }); },
       };
       return b;
     },

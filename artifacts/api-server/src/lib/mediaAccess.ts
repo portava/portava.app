@@ -911,7 +911,7 @@ async function decide(
       .in("status", ["ready", "replaced"])
       .limit(1);
     const gv = (gvs as any[])?.[0];
-    if (gv && (gv.status !== "replaced" || await isCurrentTripCover(sc, gv, urlForms))) {
+    if (gv && (gv.status !== "replaced" || await isCurrentCover(sc, gv, urlForms))) {
       if (gv.owner_user_id === viewerId) return true;
       if (gv.entity_type === "place") {
         // Discovery places are publicly viewable.
@@ -1214,15 +1214,15 @@ async function tripCoverOpens(
 }
 
 /**
- * A regenerated image gets status `replaced`, and the trip may still show it:
- * while the new one is being made, and when that fails. Its crew keeps it as
- * long as this very trip has it as its cover. 3g's rules for the trip still
- * apply after this.
+ * A regenerated image gets status `replaced`, and its trip, event or place may
+ * still show it: until somebody accepts another one. It stays open as long as
+ * this very item has it as its cover. 3g's rules for the item still apply
+ * after this.
  */
-async function isCurrentTripCover(sc: SupabaseClient, visual: { entity_type: string; entity_id: string }, urlForms: string[]): Promise<boolean> {
-  if (visual.entity_type !== "trip") return false;
-  const { data, error } = await sc.from("trips").select("id").eq("id", visual.entity_id).in("cover_url", urlForms).maybeSingle();
-  noteLookupFailure("3g current trip cover", error, { tripId: visual.entity_id });
+async function isCurrentCover(sc: SupabaseClient, visual: { entity_type: string; entity_id: string }, urlForms: string[]): Promise<boolean> {
+  const { data, error } = visual.entity_type === "trip" ? await sc.from("trips").select("id").eq("id", visual.entity_id).in("cover_url", urlForms).maybeSingle()
+    : visual.entity_type === "event" ? await sc.from("events").select("id").eq("id", visual.entity_id).in("cover_url", urlForms).maybeSingle() : visual.entity_type === "place" ? await sc.from("discovery_places").select("id").eq("id", visual.entity_id).in("header_image_url", urlForms).maybeSingle() : { data: null, error: null };
+  noteLookupFailure("3g current cover", error, { entityType: visual.entity_type, entityId: visual.entity_id });
   return !error && data !== null;
 }
 

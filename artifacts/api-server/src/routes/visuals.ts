@@ -16,7 +16,7 @@ import { coerceStyle } from "../lib/visuals/styles.js";
 import {
   requestGeneration,
   categoryFallbackUrl,
-  type GenerationRequest,
+  type GenerationRequest, placeVisual, sourceOfVisual,
 } from "../lib/visuals/service.js";
 import { emitVisualEvent } from "../lib/visuals/analytics.js";
 import type { VisualEntityType, VisualPurpose } from "../lib/visuals/types.js";
@@ -248,7 +248,7 @@ router.post(
     if (!sc) return sendError(res, "server_not_configured");
     const { data: v, error: readErr } = await sc
       .from("generated_visuals")
-      .select("entity_type, entity_id, purpose, style, status")
+      .select("id, entity_type, entity_id, purpose, style, status, provider, input_snapshot, source_image_url")
       .eq("id", req.params.id)
       .maybeSingle();
     if (readErr) return sendError(res, "db_error", readErr.message);
@@ -275,6 +275,11 @@ router.post(
         Date.parse(accepted.accepted_at) !== Date.parse(now)) {
       return sendError(res, "invalid_state_transition", NOT_ACCEPTABLE);
     }
+    // The receipt only records the acceptance; this puts the picture on the
+    // item. Until it is there the answer is not "ok", and accepting again is safe.
+    const placed = await placeVisual(sc, v, { url: v.source_image_url, source: sourceOfVisual(v), actorId: auth.user.id, chosenAt: now });
+    if (placed === "refused") return sendError(res, "forbidden");
+    if (placed === "unavailable") return sendError(res, "degraded_unavailable", "The image could not be applied right now. Please try again.");
     emitVisualEvent("visual_generation_accepted", {
       entity_type: v.entity_type,
       entity_id:   v.entity_id,

@@ -273,7 +273,7 @@ export async function runVisualGenerationCycle(): Promise<{
         locked_by:    null,
         updated_at:   retryNowIso,
       })
-      .eq("id", visualId);
+      .eq("id", visualId).eq("status", "failed"); // not one replaced or blocked since the read above
 
     logger.info({
       event:         "visual_worker.job_retry_scheduled",
