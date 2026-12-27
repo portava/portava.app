@@ -30,7 +30,7 @@ import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { color } from '../tokens.ts';
-import { MEDIA_SHEET_PAIRS, SF, SHEET_SURFACES, ALL_SHEET_SURFACES, SF_NESTED, hexA, type Kind, type Needle, type SheetPair, type SheetSurface } from './sharedSheetContrast.pairs.ts';
+import { MEDIA_SHEET_PAIRS, MUTE_BEFORE, SF, SHEET_SURFACES, ALL_SHEET_SURFACES, SF_NESTED, hexA, type Kind, type Needle, type SheetPair, type SheetSurface } from './sharedSheetContrast.pairs.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // …/src/theme/__tests__ → the standalone app root.
@@ -119,10 +119,10 @@ function importersOf(target: string): string[] {
 
 // ── 1 and 2. The tokens ──────────────────────────────────────────────────────
 
-/** `color` at e9e0b0404, the tree §33 started from. */
+/** `color` at e9e0b0404, the tree §33 started from. `mute` was MUTE_BEFORE there; it has the shade of muteStrong now, which reads higher on every light ground, and all pairs here are measured with it. */
 const TOKENS_BEFORE = {
   ink: '#11110F', paper: '#FAF9F6', paperRaised: '#FFFFFF', signal: '#FF4D2E', signalDim: '#E5391C', deep: '#0A3D4A',
-  haze: '#E8E5DE', mute: '#6B6862', faint: '#9C988F', scrimTop: 'rgba(17,17,15,0)', scrimBottom: 'rgba(17,17,15,0.78)',
+  haze: '#E8E5DE', mute: '#696660', faint: '#9C988F', scrimTop: 'rgba(17,17,15,0)', scrimBottom: 'rgba(17,17,15,0.78)',
   onInk: '#FAF9F6', onInkMute: 'rgba(250,249,246,0.72)', success: '#2E7D5B', warn: '#C8851A',
 } as const;
 
@@ -291,11 +291,12 @@ test('the new tokens are the lightest same-hue shades that clear AA where they a
   assert.ok(worstAt(0.77) >= 4.5, `×0.77 reads ${worstAt(0.77).toFixed(3)}`);
   assert.ok(worstAt(0.78) < 4.5, `×0.78 would also clear (${worstAt(0.78).toFixed(3)}) — signalStrong is darker than it needs to be`);
   // muteStrong: secondary text on a haze fill.
-  const onHaze = MEASURED.filter((m) => m.pair.fg === color.muteStrong);
-  assert.ok(onHaze.length >= 2 && onHaze.every((m) => m.pair.on === 'sheetHaze'));
-  assert.equal(color.muteStrong, scale(color.mute, 0.98), 'muteStrong is mute ×0.98');
+  const onHaze = MEASURED.filter((m) => m.pair.fg === color.muteStrong && m.pair.on === 'sheetHaze');
+  assert.ok(onHaze.length >= 2);
+  assert.equal(color.muteStrong, scale(MUTE_BEFORE, 0.98), 'muteStrong is the former mute ×0.98');
+  assert.equal(color.mute, color.muteStrong, 'secondary text can stand on every light ground, haze too');
   assert.ok(ratioOn(color.muteStrong, SHEET_SURFACES.sheetHaze) >= 4.5);
-  assert.ok(ratioOn(scale(color.mute, 0.99), SHEET_SURFACES.sheetHaze) < 4.5, 'mute ×0.99 would also clear');
+  assert.ok(ratioOn(scale(MUTE_BEFORE, 0.99), SHEET_SURFACES.sheetHaze) < 4.5, 'mute ×0.99 would also clear');
 });
 
 test('every consumer pair is anchored in the source: each needle is found in its file', () => {
@@ -844,11 +845,11 @@ function tripsCardAdopters(): TokenAdopter[] {
         [TRIP, '<TripCrewSection tripId={trip.id} refreshKey={crewRefreshKey} />'], [TRIP, '<View style={{ flex: 1, backgroundColor: color.paper }}>']], { consumer: cms }),
     ]),
     card(tps, /<TripPlanSection\b/, [TRIP], [
-      pair(tps, 'planSection.readOnly.note', color.muteStrong, color.mute, 'sheetHaze', 'text', [
+      pair(tps, 'planSection.readOnly.note', color.muteStrong, MUTE_BEFORE, 'sheetHaze', 'text', [
         [tps, '<View style={ps.readOnlyBanner}>'], [tps, /\breadOnlyBanner: \{[^}]*backgroundColor: color\.haze,/],
         [tps, 'readOnlyText:   { ...t.small, color: color.muteStrong, flex: 1 },'], [tps, '<Text style={ps.readOnlyText}>Only the organizer can edit this plan</Text>']]),
       // The Timeline / Map toggle: an unchosen segment paints nothing, so its label sits on the toggle's haze track.
-      pair(tps, 'planSection.viewToggle.unchosen', color.muteStrong, color.mute, 'sheetHaze', 'text', [
+      pair(tps, 'planSection.viewToggle.unchosen', color.muteStrong, MUTE_BEFORE, 'sheetHaze', 'text', [
         [tps, '<View style={vt.wrap}>'], [tps, "wrap:         { flexDirection: 'row', backgroundColor: color.haze, borderRadius: radius.md, padding: 2 },"],
         [tps, "btn:          { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },"],
         [tps, "btnText:      { ...t.small, color: color.muteStrong, fontWeight: '600', fontSize: 11 },"],
@@ -943,7 +944,7 @@ test('the city field of the full map: every pair it shows is the sheet\'s own, a
   assert.ok(sheet.includes("{icon === 'clock' && <Clock size={15} color={color.mute} />}") && sheet.includes("{icon === 'pin' && <MapPin size={15} color={color.mute} />}"));
 });
 
-/** Quiet words and hints on a haze fill, where `mute` stops at 4.41:1: the file, every line that uses the token, the fill. */
+/** Quiet words and hints on a haze fill, where `mute` stopped at 4.41:1: the file, every line that uses the token, the fill. */
 const TEXT_ON_HAZE: [file: string, lines: string[], ground: RegExp][] = [
   ['app/destinations/[city].tsx', ['heroPlaceholderText: { ...t.heading, color: color.muteStrong },'], /heroPlaceholder: \{[^}]*backgroundColor: color\.haze,/],
   ['app/event/[id].tsx', ["archived:  { label: 'Archived',       bg: color.haze, fg: color.muteStrong },"], /archived: [^}]*bg: color\.haze/],
@@ -957,7 +958,7 @@ const TEXT_ON_HAZE: [file: string, lines: string[], ground: RegExp][] = [
   ['src/features/passport/TrustScreen.tsx', ['color: color.muteStrong,'], /standingPillOff: \{\s*backgroundColor: color\.haze,/],
 ];
 test('quiet words on a haze fill take the stronger tone and clear AA there', () => {
-  assert.ok(measureRatio(color.muteStrong, adopterGround('sheetHaze')) >= 4.5 && measureRatio(color.mute, adopterGround('sheetHaze')) < 4.5);
+  assert.ok(measureRatio(color.muteStrong, adopterGround('sheetHaze')) >= 4.5 && measureRatio(MUTE_BEFORE, adopterGround('sheetHaze')) < 4.5);
   for (const [file, lines, ground] of TEXT_ON_HAZE) {
     assert.match(source(file), ground, file);
     assert.deepEqual(source(file).split('\n').map((l) => l.trim()).filter((l) => /\bcolor\.muteStrong\b/.test(l)), lines, `${file}: a use on a ground nobody measured`);

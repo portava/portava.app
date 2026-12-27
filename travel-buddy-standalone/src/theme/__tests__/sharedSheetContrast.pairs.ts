@@ -38,6 +38,8 @@
  * not paired, as §31 did not pair the Media sheets' own.
  */
 import { color } from '../tokens.ts';
+/** `color.mute` until it took the shade of `muteStrong`: 4.41:1 on haze. The pairs below record what they were drawn in. */
+export const MUTE_BEFORE = '#6B6862';
 
 export type Needle = readonly [file: string, needle: string | RegExp];
 export type Kind = 'text' | 'ui' | 'decor';
@@ -184,7 +186,7 @@ add({ id: 'comments.inlineEdit.outline', fg: color.haze, on: 'sheetPaper', kind:
 const SAVE: Needle = [CS, 'inlineEditBtnSave: { backgroundColor: color.signalStrong, borderColor: color.signalStrong },'];
 add({ id: 'comments.inlineSave.label', fg: color.onInk, on: 'sheetSignalStrong', wasOn: 'sheetSignal', kind: 'text', at: [SAVE, [CS, "inlineEditBtnSaveText: { fontSize: 12, fontWeight: '700', color: color.onInk },"]] });
 add({ id: 'comments.inlineSave.spinner', fg: color.onInk, on: 'sheetSignalStrong', wasOn: 'sheetSignal', kind: 'ui', at: [SAVE, [CS, '? <ActivityIndicator size="small" color={color.onInk} />\n                      : <Text style={s.inlineEditBtnSaveText}>Save</Text>}']] });
-add({ id: 'comments.disabledBanner', fg: color.muteStrong, was: color.mute, on: 'sheetHaze', kind: 'text', at: [[CS, /disabledBanner: \{\s*backgroundColor: color\.haze,/], [CS, "disabledText: { fontSize: 13, color: color.muteStrong, fontStyle: 'italic' },"]] });
+add({ id: 'comments.disabledBanner', fg: color.muteStrong, was: MUTE_BEFORE, on: 'sheetHaze', kind: 'text', at: [[CS, /disabledBanner: \{\s*backgroundColor: color\.haze,/], [CS, "disabledText: { fontSize: 13, color: color.muteStrong, fontStyle: 'italic' },"]] });
 const REPLY_CTX: Needle = [CS, /replyContext: \{[^}]*backgroundColor: color\.paper,/];
 add({ id: 'comments.replyContext.text', fg: color.mute, was: color.faint, on: 'sheetPaper', kind: 'text', at: [REPLY_CTX, [CS, "replyContextText: { fontSize: 12, color: color.mute, fontStyle: 'italic', flex: 1, marginRight: space.sm },"]] });
 // The sheet's own JSX (CommentsSection repeats it one indent deeper; the guard anchors that copy separately).
@@ -350,7 +352,7 @@ add({ id: 'planPicker.date.done', fg: color.signalStrong, was: color.signal, on:
 // LockTypeSelector — its own chips.
 const LT = SF.lockType;
 const LT_USED: Needle = [PL, '<LockTypeSelector value={lockType} onChange={setLockType} />'];
-add({ id: 'planPicker.lock.chip', fg: color.muteStrong, was: color.mute, on: 'sheetHaze', kind: 'text', at: [LT_USED, [LT, "chip:           { borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: color.haze },"], [LT, "chipText:       { ...t.small, color: color.muteStrong, fontWeight: '600' },"]] });
+add({ id: 'planPicker.lock.chip', fg: color.muteStrong, was: MUTE_BEFORE, on: 'sheetHaze', kind: 'text', at: [LT_USED, [LT, "chip:           { borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: color.haze },"], [LT, "chipText:       { ...t.small, color: color.muteStrong, fontWeight: '600' },"]] });
 add({ id: 'planPicker.lock.chipActive', fg: '#FFFFFF', on: 'sheetDeep', kind: 'text', at: [LT_USED, [LT, 'chipActive:     { backgroundColor: color.deep },'], [LT, "chipTextActive: { color: '#fff' },"]] });
 add({ id: 'planPicker.lock.selectedFill', fg: color.deep, on: 'sheetPaper', kind: 'ui', at: [LT_USED, PL_SHEET, [LT, 'chipActive:     { backgroundColor: color.deep },']] });
 add({ id: 'planPicker.lock.chipFill', fg: color.haze, on: 'sheetPaper', kind: 'decor', at: [LT_USED, [LT, "chip:           { borderRadius: 8, paddingHorizontal: 12, paddingVertical: 6, backgroundColor: color.haze },"]] }); // each chip's label names it
@@ -464,7 +466,7 @@ add({ id: 'tagPreview.user.bio', fg: color.mute, on: 'sheetPaperRaised', kind: '
 add({ id: 'tagPreview.user.avatarInitials', fg: color.ink, on: 'sheetHaze', kind: 'text', at: [[TP, '<Avatar uri={data.avatarUrl} name={primaryIdentityText(data)} size={56} />'], ...AVATAR_FALLBACK] });
 add({ id: 'tagPreview.cta', fg: color.onInk, on: 'sheetInk', kind: 'text', at: [[TP, /viewBtnFull: \{[^}]*backgroundColor: color\.ink,/], [TP, "viewBtnFullText: { ...t.bodyStrong, color: color.onInk, fontWeight: '700' },"]] });
 add({ id: 'tagPreview.minimal.title', fg: color.ink, on: 'sheetPaperRaised', kind: 'text', at: [TP_SHEET, [TP, "entityTitle: { ...t.bodyStrong, color: color.ink, textAlign: 'center', fontWeight: '700' },"]] });
-add({ id: 'tagPreview.minimal.close', fg: color.muteStrong, was: color.mute, on: 'sheetHaze', kind: 'text', at: [[TP, /dimBtnFull: \{[^}]*backgroundColor: color\.haze,/], [TP, "dimBtnText: { ...t.bodyStrong, color: color.muteStrong, fontWeight: '600' },"]] });
+add({ id: 'tagPreview.minimal.close', fg: color.muteStrong, was: MUTE_BEFORE, on: 'sheetHaze', kind: 'text', at: [[TP, /dimBtnFull: \{[^}]*backgroundColor: color\.haze,/], [TP, "dimBtnText: { ...t.bodyStrong, color: color.muteStrong, fontWeight: '600' },"]] });
 for (const [kind, fg, on, needle] of [
   ['trip', color.deep, 'sheetPrDeep18', "iconBg={color.deep + '18'}"],
   ['circle', color.warn, 'sheetPrWarn18', "iconBg={color.warn + '18'}"],
@@ -501,7 +503,7 @@ add({ id: 'likers.row.name', fg: color.ink, on: 'sheetPaper', kind: 'text', at: 
 add({ id: 'likers.row.verified', fg: '#1A3A5C', on: 'sheetPaper', kind: 'ui', at: [[EU, '{user.verified ? <VerifiedStamp size="sm" /> : null}'], [SF.verified, "const ink = dark ? 'rgba(250,249,246,0.92)' : '#1A3A5C';"]] });
 add({ id: 'likers.row.handle', fg: color.mute, was: color.faint, on: 'sheetPaper', kind: 'text', at: [EU_SHEET, [EU, /handle: \{\s*\.\.\.t\.small,\s*color: color\.mute,/]] });
 add({ id: 'likers.row.avatarInitials', fg: color.ink, on: 'sheetHaze', kind: 'text', at: [[EU, '<Avatar'], ...AVATAR_FALLBACK] });
-add({ id: 'likers.row.followsYou', fg: color.muteStrong, was: color.mute, on: 'sheetHaze', kind: 'text', at: [[EU, /followsYouBadge: \{\s*backgroundColor: color\.haze,/], [EU, /followsYouText: \{[^}]*color: color\.muteStrong,/]] });
+add({ id: 'likers.row.followsYou', fg: color.muteStrong, was: MUTE_BEFORE, on: 'sheetHaze', kind: 'text', at: [[EU, /followsYouBadge: \{\s*backgroundColor: color\.haze,/], [EU, /followsYouText: \{[^}]*color: color\.muteStrong,/]] });
 const EU_FOLLOW: Needle = [EU, /followBtn: \{[^}]*backgroundColor: color\.signalStrong,/];
 add({ id: 'likers.row.follow', fg: color.onInk, on: 'sheetSignalStrong', wasOn: 'sheetSignal', kind: 'text', at: [EU_FOLLOW, [EU, /followText: \{\s*\.\.\.t\.bodyStrong,\s*color: color\.onInk,/]] });
 add({ id: 'likers.row.followSpinner', fg: color.onInk, on: 'sheetSignalStrong', wasOn: 'sheetSignal', kind: 'ui', at: [EU_FOLLOW, [EU, 'color={isFollowing ? color.mute : color.onInk}']] });
@@ -559,7 +561,7 @@ add({ id: 'report.source.libraryIcon', fg: color.deep, on: 'sheetPrDeep18', kind
 add({ id: 'report.source.libraryLoading', fg: color.deep, on: 'sheetPrDeep18', kind: 'ui', at: [MS_LIBRARY, [MS, '<ActivityIndicator size="small" color={color.deep} />']] });
 add({ id: 'report.source.label', fg: color.ink, on: 'sheetPaperRaised', kind: 'text', at: [MS_SHEET, [MS, /rowLabel: \{\s*\.\.\.t\.bodyStrong,\s*color: color\.ink,/]] });
 add({ id: 'report.source.sub', fg: color.mute, was: color.faint, on: 'sheetPaperRaised', kind: 'text', at: [MS_SHEET, [MS, /rowSub: \{\s*\.\.\.t\.small,\s*color: color\.mute,/]] });
-add({ id: 'report.source.deniedLabel', fg: color.mute, was: atOpacity(color.mute, 0.7, color.paperRaised), on: 'sheetPaperRaised', kind: 'text', at: [MS_DENIED, [MS, /rowLabelDenied: \{\s*color: color\.mute,/]] });
+add({ id: 'report.source.deniedLabel', fg: color.mute, was: atOpacity(MUTE_BEFORE, 0.7, color.paperRaised), on: 'sheetPaperRaised', kind: 'text', at: [MS_DENIED, [MS, /rowLabelDenied: \{\s*color: color\.mute,/]] });
 add({ id: 'report.source.deniedSub', fg: color.mute, was: atOpacity(color.faint, 0.7, color.paperRaised), on: 'sheetPaperRaised', kind: 'text', at: [MS_DENIED, [MS, /rowSub: \{\s*\.\.\.t\.small,\s*color: color\.mute,/]] });
 add({ id: 'report.source.deniedSettings', fg: color.ink, was: atOpacity(color.ink, 0.7, color.paperRaised), on: 'sheetHaze', wasOn: 'sheetDeniedSettingsWas', kind: 'text', at: [MS_DENIED, [MS, /settingsBtn: \{[^}]*backgroundColor: color\.haze,/], [MS, /settingsBtnText: \{[^}]*color: color\.ink,/]] });
 add({ id: 'report.source.deniedIcon', fg: color.mute, was: color.faint, on: 'sheetPrSignal18', kind: 'decor', at: [MS_DENIED, [MS, '<Camera size={20} color={cameraDenied ? color.mute : color.signal} />']] }); // beside the denied row's label

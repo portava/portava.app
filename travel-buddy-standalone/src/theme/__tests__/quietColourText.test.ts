@@ -1,6 +1,6 @@
 /**
  * `color.faint` has a contrast of 2.3 to 2.9 on the light grounds of the app, so words, hints in a field and signs in it
- * cannot be read there: they take `color.mute`, or `color.muteStrong` on `color.haze`. Every place that keeps it is
+ * cannot be read there: they take `color.mute`. Every place that keeps it is
  * named here with the reason. The palettes of Telegraph (`palette.faint`) follow the same rule.
  */
 import assert from 'node:assert/strict';
@@ -50,13 +50,12 @@ function uses(file: string, code: string): number {
 test('the pale grey can be read on ink only, and its replacements on every light ground', () => {
   for (const ground of [color.paper, color.paperRaised, color.haze]) assert.ok(contrastOf(color.faint, ground)! < 3);
   assert.ok(contrastOf(color.faint, color.ink)! >= 4.5);
-  for (const ground of [color.paper, color.paperRaised]) assert.ok(contrastOf(color.mute, ground)! >= 4.5);
-  assert.ok(contrastOf(color.muteStrong, color.haze)! >= 4.5);
+  for (const ground of [color.paper, color.paperRaised, color.haze]) assert.ok(contrastOf(color.mute, ground)! >= 4.5);
 });
 test('it is counted in code and not in a comment', () => {
   assert.equal(uses('x.tsx', "// color.faint\nconst s = { a: { color: color.faint }, b: on ? p.faint : 'x' }; <T placeholderTextColor={color.faint} />"), 3);
 });
 test('no words, hint or sign on a light ground are written in the pale grey', () => {
   const found = Object.fromEntries([...appSources()].filter(([file]) => !/^src\/theme\/|telegraphTheme\.ts$/.test(file)).map(([file, code]) => [file, uses(file, code)] as const).filter(([, n]) => n > 0));
-  assert.deepEqual(found, { ...DARK, ...DISABLED, ...DRAWN }, 'take color.mute (color.muteStrong on color.haze); a place that may keep it is named above with its reason');
+  assert.deepEqual(found, { ...DARK, ...DISABLED, ...DRAWN }, 'take color.mute; a place that may keep it is named above with its reason');
 });

@@ -10884,7 +10884,7 @@ named exactly in §33.8:
 
 | ID | Was | Now | Evidence |
 | --- | --- | --- | --- |
-| MD403 | **W** | **W** | **The owner ruled H7 YES on 2026-09-27** (§33.2), so the four shared sheets Media opens, and CreationAssist's "See all" DisambiguationSheet, are inside §46. **Re-measured, they failed on 43 pairs in 26 colour/ground groups**: 25 in the four sheets against the 19 §31.13.6 counted, and 1 in DisambiguationSheet. The difference is that the components drawn inside the sheets were measured too (§33.3). **Fixed through the design system:** two role tokens, `travel-buddy-standalone/src/theme/tokens.ts:13#signalStrong: '#C43B23'` and `travel-buddy-standalone/src/theme/tokens.ts:16#muteStrong: '#696660'`, and ten shared components moved onto them or onto `mute`; no existing token changed value (§33.4). **Asserted as Media's own pairs:** 170 sheet pairs, 127 asserted and all passing, 43 decorative, none pinned (`travel-buddy-standalone/src/features/media/__tests__/mediaContrast.test.ts:1552#test('census-media §33: the shared sheets Media opens are measured surfaces`); the whole file now holds 762 pairs, 689 asserted and passing, 0 pinned. **No other consumer regressed:** `travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:311#test('no consumer pair got worse, and none that is asserted ends below WCAG AA'` measures 205 pairs on the grounds of 54 consumer files, before and after: 74 improved, 131 unchanged, 0 worse, 0 below AA (§33.6). Every change was seen red when reverted (§33.7). Readings (a)–(c) of §31.13.8 stand as stated. **RED WHEN** both hold: (1) the four modal sheets the comment sheet opens from inside itself — `travel-buddy-standalone/src/components/TagPreviewSheet.tsx`, `travel-buddy-standalone/src/components/ProfilePreviewCard.tsx`, `travel-buddy-standalone/src/components/EngagementUserListSheet.tsx` and `travel-buddy-standalone/src/components/ReportSheet.tsx` — are measured as asserted pairs and pass, or the owner rules that H7 stops at the sheets it names; and (2) the owner's "until verified" is met: the visible changes of §31.8, §31.13.15 and §33.5 are reviewed on a device (H8). **Blocker:** branch work for (1); two owner decisions for (1)'s alternative and for (2). |
+| MD403 | **W** | **W** | **The owner ruled H7 YES on 2026-09-27** (§33.2), so the four shared sheets Media opens, and CreationAssist's "See all" DisambiguationSheet, are inside §46. **Re-measured, they failed on 43 pairs in 26 colour/ground groups**: 25 in the four sheets against the 19 §31.13.6 counted, and 1 in DisambiguationSheet. The difference is that the components drawn inside the sheets were measured too (§33.3). **Fixed through the design system:** two role tokens, `travel-buddy-standalone/src/theme/tokens.ts:13#signalStrong: '#C43B23'` and `travel-buddy-standalone/src/theme/tokens.ts:16#muteStrong: '#696660'`, and ten shared components moved onto them or onto `mute`; no existing token changed value (§33.4). **Asserted as Media's own pairs:** 170 sheet pairs, 127 asserted and all passing, 43 decorative, none pinned (`travel-buddy-standalone/src/features/media/__tests__/mediaContrast.test.ts:1552#test('census-media §33: the shared sheets Media opens are measured surfaces`); the whole file now holds 762 pairs, 689 asserted and passing, 0 pinned. **No other consumer regressed:** `travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:312#test('no consumer pair got worse, and none that is asserted ends below WCAG AA'` measures 205 pairs on the grounds of 54 consumer files, before and after: 74 improved, 131 unchanged, 0 worse, 0 below AA (§33.6). Every change was seen red when reverted (§33.7). Readings (a)–(c) of §31.13.8 stand as stated. **RED WHEN** both hold: (1) the four modal sheets the comment sheet opens from inside itself — `travel-buddy-standalone/src/components/TagPreviewSheet.tsx`, `travel-buddy-standalone/src/components/ProfilePreviewCard.tsx`, `travel-buddy-standalone/src/components/EngagementUserListSheet.tsx` and `travel-buddy-standalone/src/components/ReportSheet.tsx` — are measured as asserted pairs and pass, or the owner rules that H7 stops at the sheets it names; and (2) the owner's "until verified" is met: the visible changes of §31.8, §31.13.15 and §33.5 are reviewed on a device (H8). **Blocker:** branch work for (1); two owner decisions for (1)'s alternative and for (2). |
 
 ### 33.2 The ruling
 
@@ -10910,7 +10910,7 @@ The owner's words, verbatim:
 Each sheet was read as it renders when Media opens it, with every shared
 component drawn inside its own layout. The pairs, with the needles that tie
 each colour to its source line, are in
-`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.pairs.ts:382#export const MEDIA_SHEET_PAIRS`.
+`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.pairs.ts:384#export const MEDIA_SHEET_PAIRS`.
 
 | Sheet (opened from) | Drawn inside it | Pairs | Asserted | Decor | Failing before | Groups | §31.13.6 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -10988,7 +10988,7 @@ result below was run on this tree and restored. For `mute`, what rules it out is
   visible brand change, and it would break the dark surfaces.
 - **`mute`**, documented as "secondary text", has 2,645 uses in 494 files. It
   clears AA on paper (5.27) and paperRaised (5.55), and misses only on `haze`
-  (4.41). `haze` is documented as "dividers, card edges", not as a text
+  (4.41; since 27 Dec 2026 `mute` has the shade of `muteStrong`, #696660, 4.55 there). `haze` is documented as "dividers, card edges", not as a text
   ground. A value 2% darker (`#696660`) clears 4.5:1 on `haze` and raises every pair on a light ground. But this lane
   cannot measure 2,645 uses one by one, and any `mute` on a dark ground
   (3.40:1 on ink) would get worse. So the change is confined to the two
@@ -11119,7 +11119,7 @@ four things.
 4. **It fails on regressions and on moved counts.** It fails if any pair got
    worse, or if an asserted pair ends below AA. It also fails if the recorded
    counts move
-   (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:340#assert.deepEqual(counts, { changedComponents: 10`).
+   (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:341#assert.deepEqual(counts, { changedComponents: 10`).
 
 | Changed components | Consumer files | Pairs | Asserted | Improved | Unchanged | Worse | Failing before | Failing after |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -11235,7 +11235,7 @@ is a scratch script, not committed.
    - Plain-View drag handles carry no state and name no control, as §31 did
      not pair the Media sheets' own.
    - The comment sheet's pressable handle is classed decorative
-     (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.pairs.ts:145#id: 'comments.handle'`).
+     (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.pairs.ts:147#id: 'comments.handle'`).
      It is hidden from assistive tech, the labelled ✕ closes the sheet, and
      scrolling to the top collapses it. Like readings (a)–(c), it is the owner's to overrule.
    - OS-drawn UI is not in the source: Alert dialogs, the OS share sheet
@@ -11363,7 +11363,7 @@ question.
 
 | ID | Was | Now | Evidence |
 | --- | --- | --- | --- |
-| MD403 | **W** | **W** | **Implementation complete; verification remaining.** §33's statement stands for the five sheets: 170 pairs, all asserted pairs pass, none pinned. It now also holds for everything they open without leaving the Media flow (§33.13.2): the four nested sheets the comment sheet opens (TagPreviewSheet, ProfilePreviewCard, EngagementUserListSheet, ReportSheet), and the photo button, source sheet and photo card ReportSheet opens for a safety report. Those add 102 pairs: 82 asserted and all passing, 20 decorative, 7 floored over the picked photo. They were measured in the shared fixture (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.pairs.ts:398#export const SF_NESTED`) and asserted as Media's own (`travel-buddy-standalone/src/features/media/__tests__/mediaContrast.test.ts:1615#test('census-media §33.13: the nested sheets the comment sheet opens are measured surfaces`). The whole Media file holds 864 pairs: 771 asserted, all passing, 0 pinned. **Re-measured, the nested sheets failed on 21 pairs in 18 groups.** Each was fixed with the §33 tokens or at the shared component (§33.13.4). **No consumer regressed:** the guard now covers 16 changed components on 67 consumer files, 310 pairs: 103 improved, 207 unchanged, 0 worse, 0 below AA (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:340#changedComponents: 16`). **Not paired, and not app source:** OS-drawn UI — the Alert dialogs, the OS share sheet, the camera and photo library, Settings, the browser and the native date/time picker. **Out of the flow:** a navigation to another screen, such as a profile, a trip, Telegraph, a hashtag feed, Discovery or trip/new. Readings (a)–(c) of §31.13.8, and §33.8 item 3's classification of the comment sheet's pressable handle, stand as stated. **Blocker:** VERIFICATION: owner visual review (H8, extended to the §33 changes) and an on-device review; no implementation remaining. |
+| MD403 | **W** | **W** | **Implementation complete; verification remaining.** §33's statement stands for the five sheets: 170 pairs, all asserted pairs pass, none pinned. It now also holds for everything they open without leaving the Media flow (§33.13.2): the four nested sheets the comment sheet opens (TagPreviewSheet, ProfilePreviewCard, EngagementUserListSheet, ReportSheet), and the photo button, source sheet and photo card ReportSheet opens for a safety report. Those add 102 pairs: 82 asserted and all passing, 20 decorative, 7 floored over the picked photo. They were measured in the shared fixture (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.pairs.ts:400#export const SF_NESTED`) and asserted as Media's own (`travel-buddy-standalone/src/features/media/__tests__/mediaContrast.test.ts:1615#test('census-media §33.13: the nested sheets the comment sheet opens are measured surfaces`). The whole Media file holds 864 pairs: 771 asserted, all passing, 0 pinned. **Re-measured, the nested sheets failed on 21 pairs in 18 groups.** Each was fixed with the §33 tokens or at the shared component (§33.13.4). **No consumer regressed:** the guard now covers 16 changed components on 67 consumer files, 310 pairs: 103 improved, 207 unchanged, 0 worse, 0 below AA (`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:341#changedComponents: 16`). **Not paired, and not app source:** OS-drawn UI — the Alert dialogs, the OS share sheet, the camera and photo library, Settings, the browser and the native date/time picker. **Out of the flow:** a navigation to another screen, such as a profile, a trip, Telegraph, a hashtag feed, Discovery or trip/new. Readings (a)–(c) of §31.13.8, and §33.8 item 3's classification of the comment sheet's pressable handle, stand as stated. **Blocker:** VERIFICATION: owner visual review (H8, extended to the §33 changes) and an on-device review; no implementation remaining. |
 
 #### 33.13.2 Every surface reachable from the five sheets
 
@@ -11522,7 +11522,7 @@ each of them paper. MediaPickerButton and AvatarImage did not change.
 Every addition is line-neutral or at the file's tail, so §33's cited lines do
 not move. A photo ground is floored over the same 16-level grid the Media
 test uses
-(`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:359#function measureRatio`).
+(`travel-buddy-standalone/src/theme/__tests__/sharedSheetContrast.consumers.test.ts:360#function measureRatio`).
 
 | | Changed components | Consumer files | Pairs | Asserted | Improved | Unchanged | Worse | Failing before | Failing after |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
