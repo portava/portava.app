@@ -425,6 +425,27 @@ describe("E: entity share landing pages", () => {
     assert.doesNotMatch((await getReq(`/stamp/${EID}`)).text, /Withheld stamp/);
   });
 
+  it("withholds a stamp whose owner's passport is closed to visitors: banned, suspended, unreadable or private", async () => {
+    const stamp = { id: EID, user_id: USER_ID, visibility: "public", is_revoked: false, title_override: "Withheld stamp" };
+    for (const [why, profile, states] of [
+      ["deactivated", { account_status: "deactivated" }, []],
+      ["banned", {}, [{ user_id: USER_ID, state: "banned", expires_at: null }]],
+      ["suspended", {}, [{ user_id: USER_ID, state: "suspended", expires_at: null }]],
+      ["private", { is_private: true }, []],
+    ] as const) {
+      _setTestServiceClient(makeEntitySc({
+        user_stamps: [stamp], profiles: [{ id: USER_ID, account_status: "active", is_private: false, ...profile }], user_account_states: [...states],
+      }) as any);
+      const { status, text } = await getReq(`/stamp/${EID}`);
+      assert.ok(!text.includes("Withheld stamp"), why);
+      assertGenericCard(status, text);
+    }
+    for (const table of ["profiles", "user_account_states"]) {
+      _setTestServiceClient(makeEntitySc({ user_stamps: [stamp] }, table) as any);
+      assert.doesNotMatch((await getReq(`/stamp/${EID}`)).text, /Withheld stamp/, `${table} unreadable`);
+    }
+  });
+
   it("serves the generic card for a private post, trip, event, memory and stamp", async () => {
     _setTestServiceClient(makeEntitySc({
       posts: [{ id: EID, author_id: USER_ID, content: "SECRET-POST", visibility: "private", status: "active", post_status: "published", deleted_at: null }],
@@ -698,6 +719,22 @@ describe("F: buddy profile share pages", () => {
         rent_buddy_profiles: [buddy(o)], profile_privacy_settings: optedIn,
       }) as any);
       const { status, text } = await getReq(`/buddy/${EID}`);
+      assertGenericCard(status, text, "Ana Sousa");
+    }
+  });
+
+  it("withholds a buddy whose account is closed or cannot be read", async () => {
+    for (const profile of [
+      { account_status: "deactivated" },
+      { account_status: "active", user_account_states: [{ state: "banned", expires_at: null }] },
+      { account_status: "active", user_account_states: [{ state: "suspended", expires_at: null }] },
+      { account_status: "active", user_account_states: "not a list" },
+    ]) {
+      _setTestServiceClient(makeEntitySc({
+        rent_buddy_profiles: [buddy()], profile_privacy_settings: optedIn, profiles: [{ id: BUDDY_USER, ...profile }],
+      }) as any);
+      const { status, text } = await getReq(`/buddy/${EID}`);
+      assert.ok(!text.includes("Fado and food tours"), JSON.stringify(profile));
       assertGenericCard(status, text, "Ana Sousa");
     }
   });

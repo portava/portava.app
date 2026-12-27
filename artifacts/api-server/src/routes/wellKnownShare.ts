@@ -564,7 +564,7 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (data.is_revoked) return null;
       if (data.visibility !== "public") return null;
 
-      if (!await mayShowCollectedStamps(sc, data.user_id)) return null;
+      if (!await mayShowCollectedStamps(sc, data.user_id) || await passportAudience(sc, data.user_id, null) !== "open") return null; // nor out of a passport that is closed to visitors, as GET /stamps/:stampId
       let name = clamp(data.title_override, 60);
       if (!name && data.stamp_definition_id) {
         // One extra primary-key lookup, only for stamps already proven public.
@@ -633,7 +633,7 @@ const ENTITY_SPECS: EntitySpec[] = [
       if (!data) return null;
       if (data.status !== "active") return null;
       if (data.admin_status !== "active") return null;
-      if (data.risk_hold === true) return null;
+      if (data.risk_hold === true || await ownerRefused(sc, data.user_id, "buddy link")) return null; // the account behind the offer
 
       const where = joinPlace(data.city, data.country);
       let name = "";
@@ -775,8 +775,8 @@ function readShareToken(raw: unknown): ShareToken {
   return { sent: raw !== undefined, query: token ? `?share=${token}` : "" };
 }
 
-/** Whether the account behind a trip, an event or a gem is gone, closed or cannot be read: then its page is open to no visitor, and a link says nothing. */
+/** Whether the account behind a trip, an event, a gem or an offer is gone, closed or cannot be read: then its page is open to no visitor, and a link says nothing. */
 async function ownerRefused(sc: any, ownerId: string | null, where: string): Promise<boolean> {
   return !ownerId || (await refusedOwners(sc, null, [ownerId], undefined, where)).size > 0;
 }
-import { refusedOwners } from "../lib/contentOwnerAccounts.js"; import { ANYBODY, filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
+import { passportAudience } from "../services/passport/PassportAudience.js"; import { refusedOwners } from "../lib/contentOwnerAccounts.js"; import { ANYBODY, filterCurrentPostAuthors } from "../lib/postAuthorAudience.js";
