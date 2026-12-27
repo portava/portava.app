@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { currentDiscoveryScope } from '../services/discoveryViewerScope.ts';
 /** All device-only Layover cache families; session UUIDs are not account isolation. */
-const PRIVATE_LAYOVER_PREFIXES = ['layover.plan.v1:', 'layover.deadline.v1:', 'layover.crewProximity.v1:', 'layover.return-route.v1.', 'layover.experience.v1:', 'layover.answerSeen.v1:', 'layover.disruption.v1:'] as const;
+const PRIVATE_LAYOVER_PREFIXES = ['layover.plan.v1:', 'layover.deadline.v1:', 'layover.crewProximity.v1:', 'layover.return-route.v1.', 'layover.experience.v1:', 'layover.answerSeen.v1:', 'layover.disruption.v1:', 'layover.returnRemindersArrived.v1:'] as const;
 /**
  * That a share may run. Erased at sign-out and when another account signs in, not for whoever is refused one layover: they
  * may still be sharing there and need the Stop. Nor for the account that a record names, when the first answer about the

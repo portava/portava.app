@@ -547,7 +547,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
       // Replace any previously scheduled local notification — never stack them.
       // An earlier visit to this page may have set it; the name finds it all the same.
       await cancelScheduledNotification(remindMeId);
-      const res = await setReturnDeadline(id, 30);
+      const res = await setReturnDeadline(id, 30); if (account.current !== layoverAccountRevision()) return; // an alert set now would be the next person's, and no sign-out would find it
       if (!res) { showToast('Could not set the reminder'); return; }
       setOverview((prev) => prev ? { ...prev, returnReminderAt: res.reminderAt ?? prev.returnReminderAt } : prev);
       let scheduled = false;
@@ -557,7 +557,7 @@ export default function LayoverDashboardScreen() { return <ViewerLayover key={us
           body: `Be back at the airport by ${fmtClock(res.hardReturnTime, overview.airport.timezone)} for your flight.`,
           data: { actionUrl: `/layover/${id}`, url: `/layover/${id}` },
         });
-        if (notifId) scheduled = true;
+        if (account.current !== layoverAccountRevision()) { await cancelScheduledNotification(remindMeId); return; } if (notifId) scheduled = true;
       }
       // With the traveller's permission now given, the certified alerts take
       // over: RETURN_SOON fires at this same instant, so the one-off reminder

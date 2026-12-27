@@ -369,3 +369,18 @@ it('"Remind me" has one name on the phone, so a tap on a later visit takes back 
   expect(notifications.cancelScheduledNotification).toHaveBeenCalledWith('layover:sess-1:remind_me');
   expect(notifications.scheduleLocalNotificationAt.mock.calls[0][1]).toMatchObject({ identifier: 'layover:sess-1:remind_me' });
 });
+
+/* The phone records an alert for whoever is signed in when it is set. One set after its traveler signed out would show their flight to the next person, and no sign-out would find it. */
+it.each(['while the server saves the reminder', 'while the phone sets the alert'])('"Remind me" leaves no alert behind for somebody who signs out %s', async (when) => {
+  const { clearLayoverOfflineStorage } = require('../../../src/lib/layoverOfflineStorage');
+  await mountWith({ granted: false, status: 'undetermined' });
+  const saved = { reminderAt: new Date(NOW + 3 * HOUR).toISOString(), hardReturnTime: HARD_RETURN }, waiting = new Set<string>();
+  const signOut = () => { void clearLayoverOfflineStorage(); };
+  layoverService.setReturnDeadline.mockImplementationOnce(async () => { if (when.includes('server')) signOut(); return saved; });
+  notifications.scheduleLocalNotificationAt.mockImplementation(async (_at: Date, a: { identifier: string }) => { if (when.includes('phone')) signOut(); waiting.add(a.identifier); return a.identifier; });
+  notifications.cancelScheduledNotification.mockImplementation(async (name: string) => { waiting.delete(name); });
+  await waitFor(() => expect(screen.getByTestId('layover-return-alerts-enable')).toBeTruthy());
+  await act(async () => { fireEvent.press(screen.getByTestId('layover-return-alerts-enable')); });
+  expect(layoverService.setReturnDeadline).toHaveBeenCalled();
+  expect([...waiting]).toEqual([]);
+});
